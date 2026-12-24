@@ -1,0 +1,212 @@
+//! Local statistics records and SQLite storage. No audio or renderer ownership.
+mod query;
+mod store;
+pub mod worker;
+pub use query::{BestResult, Cell, Page, Query, Row, SongHistory, SongPast, Spotlight, View};
+use rsing_format::Song;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::sync::atomic::{AtomicU64, Ordering};
+pub use store::Store;
+
+pub const SCORING_VERSION: i64 = 1;
+/// Version 2 rated the lyrics, too. Such rounds are read but never written.
+pub const LATEST_SCORING_VERSION: i64 = 2;
+pub const PAGE_SIZE: usize = 10;
+pub const PROFILE_PAGE_SIZE: usize = 12;
+pub type Result<T> = std::result::Result<T, String>;
+
+/// Why a record was not written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WriteError {
+    /// The record itself is invalid. Trying again cannot help.
+    Rejected(String),
+    /// The database is busy, full or unreachable. The same record may succeed.
+    Database(String),
+}
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Rejected(message) | Self::Database(message)) = self;
+        f.write_str(message)
+    }
+}
+impl From<String> for WriteError {
+    fn from(message: String) -> Self {
+        Self::Rejected(message)
+    }
+}
+impl From<&str> for WriteError {
+    fn from(message: &str) -> Self {
+        Self::Rejected(message.into())
+    }
+}
+impl From<WriteError> for String {
+    fn from(error: WriteError) -> Self {
+        error.to_string()
+    }
+}
+impl From<rusqlite::Error> for WriteError {
+    fn from(error: rusqlite::Error) -> Self {
+        use rusqlite::{Error, ErrorCode};
+        let message = error.to_string();
+        match error {
+            // A missing row means that the matching start was rejected.
+            Error::QueryReturnedNoRows
+            | Error::ToSqlConversionFailure(_)
+            | Error::FromSqlConversionFailure(..)
+            | Error::IntegralValueOutOfRange(..)
+            | Error::InvalidColumnType(..) => Self::Rejected(message),
+            Error::SqliteFailure(e, _)
+                if matches!(
+                    e.code,
+                    ErrorCode::ConstraintViolation | ErrorCode::TooBig | ErrorCode::TypeMismatch
+                ) =>
+            {
+                Self::Rejected(message)
+            }
+            _ => Self::Database(message),
+        }
+    }
+}
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+/// Short presentation label derived from the complete persistent identity.
+pub fn short_id(id: &str) -> String {
+    format!("{:x}", Sha256::digest(id.as_bytes()))[..8].to_string()
+}
+
+/// Process-local sequence plus process/time namespace, retained across retries.
+pub fn new_id() -> String {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    format!(
+        "{ns:032x}-{:08x}-{:016x}",
+        std::process::id(),
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub id: Option<String>,
+    pub name: String,
+}
+impl Person {
+    pub fn named(name: String) -> Self {
+        Self {
+            id: Some(new_id()),
+            name,
+        }
+    }
+    pub fn guest(name: String) -> Self {
+        Self { id: None, name }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Start {
+    pub id: String,
+    pub song: Song,
+    pub category: String,
+    pub players: Vec<Person>,
+    /// One per player.
+    pub difficulties: Vec<String>,
+    pub mode: String,
+    pub started: i64,
+}
+fn counted() -> bool {
+    true
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Score {
+    /// False when the microphone failed: kept in the attempt, but left out of
+    /// highscores and player statistics.
+    #[serde(default = "counted", skip_serializing_if = "Clone::clone")]
+    pub counted: bool,
+    pub score: i64,
+    pub hit: usize,
+    pub scored: usize,
+    pub streak: usize,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Finish {
+    pub id: String,
+    pub ended: i64,
+    pub status: String,
+    /// The final one of every player.
+    pub difficulties: Vec<String>,
+    pub changed: bool,
+    pub scores: Vec<Score>,
+    pub round: Option<RoundResult>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tournament {
+    pub id: String,
+    pub started: i64,
+    pub rounds: usize,
+    pub players: Vec<Person>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundResult {
+    pub tournament: String,
+    pub number: usize,
+    pub players: [usize; 2],
+    pub category: String,
+    pub jokers: usize,
+    /// Final ranks from the authoritative pure Challenge state.
+    pub ranks: Option<Vec<usize>>,
+}
+
+/// v1 canonical chart: length-prefixed UTF-8 identity labels, big-endian finite
+/// IEEE-754 numbers (negative zero normalized), line boundaries and note kinds.
+/// Media names, paths, category and display lyrics deliberately do not participate.
+/// The names in `recorded_as` come first, because stored scores belong to them.
+pub fn fingerprint(song: &Song) -> Result<String> {
+    fn number(hash: &mut Sha256, value: f64) -> Result<()> {
+        if !value.is_finite() {
+            return Err("Non-finite chart timing".into());
+        }
+        hash.update(
+            if value == 0.0 { 0.0f64 } else { value }
+                .to_bits()
+                .to_be_bytes(),
+        );
+        Ok(())
+    }
+    let mut hash = Sha256::new();
+    hash.update(b"rsing-chart-v1");
+    let names = (&song.metadata.title, &song.metadata.artist);
+    let recorded = song.metadata.recorded_as.as_ref();
+    let (title, artist) = recorded.map_or(names, |(title, artist)| (title, artist));
+    for label in [title, artist] {
+        let label = label.trim();
+        hash.update((label.len() as u64).to_be_bytes());
+        hash.update(label.as_bytes());
+    }
+    number(&mut hash, song.metadata.bpm)?;
+    hash.update(song.metadata.gap_ms.to_be_bytes());
+    for section in [&song.lines, &song.p1_lines, &song.p2_lines] {
+        hash.update((section.len() as u64).to_be_bytes());
+        for line in section {
+            number(&mut hash, line.end_beat)?;
+            hash.update((line.notes.len() as u64).to_be_bytes());
+            for n in &line.notes {
+                hash.update(n.note_type.symbol().as_bytes());
+                number(&mut hash, n.start_beat)?;
+                number(&mut hash, n.length)?;
+                hash.update(n.pitch.to_be_bytes());
+            }
+        }
+    }
+    Ok(format!("v1:{:x}", hash.finalize()))
+}
+
+#[cfg(test)]
+mod tests;

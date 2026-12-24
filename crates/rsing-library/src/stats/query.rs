@@ -1,0 +1,466 @@
+use super::*;
+use rusqlite::{params, types::ValueRef, OptionalExtension};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Overview,
+    Highscores,
+    Songs,
+    Players,
+    PlayerScores,
+    Party,
+    Tournaments,
+    Standings,
+    History,
+    Attempt,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Query {
+    pub view: View,
+    pub song: String,
+    pub player: String,
+    pub tournament: String,
+    pub attempt: String,
+    pub search: String,
+    pub category: String,
+    pub difficulty: String,
+    pub mode: String,
+    pub since: i64,
+    pub until: i64,
+    pub version: i64,
+    pub completed_only: bool,
+    pub page: usize,
+    pub reverse: bool,
+    pub sort_column: Option<usize>,
+}
+impl Default for Query {
+    fn default() -> Self {
+        Self {
+            view: View::Overview,
+            song: String::new(),
+            player: String::new(),
+            tournament: String::new(),
+            attempt: String::new(),
+            search: String::new(),
+            category: String::new(),
+            difficulty: String::new(),
+            mode: String::new(),
+            since: 0,
+            until: i64::MAX,
+            version: SCORING_VERSION,
+            completed_only: false,
+            page: 0,
+            reverse: false,
+            sort_column: None,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cell {
+    Text(String),
+    Label(String),
+    Guest(String),
+    Date(i64),
+}
+impl Cell {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Text(s) | Self::Label(s) | Self::Guest(s) => s.clone(),
+            Self::Date(t) => t.to_string(),
+        }
+    }
+}
+#[derive(Clone, Debug, Default)]
+pub struct Row {
+    pub key: String,
+    pub cells: Vec<Cell>,
+}
+#[derive(Clone, Debug, Default)]
+pub struct Spotlight {
+    pub name: String,
+    pub detail: String,
+    pub value: i64,
+    pub guest: bool,
+}
+#[derive(Clone, Debug, Default)]
+pub struct Page {
+    pub headers: Vec<&'static str>,
+    pub rows: Vec<Row>,
+    pub total: usize,
+    pub highlights: Vec<Spotlight>,
+    pub summary: Vec<(&'static str, i64)>,
+    pub created: i64,
+}
+
+/// The singing history per song, by chart fingerprint.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SongHistory(HashMap<String, SongPast>);
+
+impl SongHistory {
+    pub fn get(&self, key: &str) -> Option<&SongPast> {
+        self.0.get(key)
+    }
+    pub fn insert(&mut self, key: String, past: SongPast) {
+        self.0.insert(key, past);
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SongPast {
+    /// Rounds that were sung to the end.
+    pub plays: u32,
+    /// Best result of anybody per entry of `DIFFICULTIES`.
+    pub best: [Option<BestResult>; 3],
+    /// The same for the profile that was asked for.
+    pub own: [Option<BestResult>; 3],
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BestResult {
+    pub name: String,
+    pub score: i64,
+}
+
+impl Store {
+    /// The best score that anybody, guests included, reached in the song of
+    /// `attempt` before, for every player of the attempt: same scoring rules
+    /// and same difficulty as the player, sung to the end.
+    pub fn records_before(&self, attempt: &str) -> Result<Vec<Option<i64>>> {
+        self.db
+            .prepare(
+                "SELECT (SELECT max(p.score) FROM attempts a JOIN performances p ON p.attempt=a.id
+                   WHERE a.song=now.song AND a.version=now.version AND a.id!=now.id
+                   AND a.status='completed' AND p.hit IS NOT NULL AND p.difficulty=own.initial)
+                 FROM performances own JOIN attempts now ON now.id=own.attempt
+                 WHERE now.id=?1 ORDER BY own.slot",
+            )
+            .and_then(|mut records| records.query_map([attempt], |r| r.get(0))?.collect())
+            .map_err(|e| e.to_string())
+    }
+    /// The best score of a song, by its fingerprint, and who sang it first:
+    /// same rules, at one difficulty, guests included.
+    pub fn record_holder(&self, song: &str, difficulty: &str) -> Result<Option<(i64, String)>> {
+        self.db
+            .query_row(
+                "SELECT p.score,p.name FROM attempts a JOIN performances p ON p.attempt=a.id
+                 WHERE a.song=?1 AND a.version=?3 AND a.status='completed' AND p.hit IS NOT NULL
+                 AND p.difficulty=?2 ORDER BY p.score DESC,a.ended,a.id,p.slot LIMIT 1",
+                params![song, difficulty, SCORING_VERSION],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())
+    }
+    /// What the song list tells about every song that was ever sung to the end.
+    pub fn song_history(&self, profile: Option<&str>) -> Result<SongHistory> {
+        self.limited(|| self.read_songs(profile).map_err(|e| e.to_string()))
+    }
+    fn read_songs(&self, profile: Option<&str>) -> rusqlite::Result<SongHistory> {
+        let mut history = SongHistory::default();
+        let mut plays = self
+            .db
+            .prepare("SELECT song,count(*) FROM attempts WHERE status='completed' GROUP BY song")?;
+        let mut rows = plays.query([])?;
+        while let Some(row) = rows.next()? {
+            history.0.entry(row.get(0)?).or_default().plays = row.get(1)?;
+        }
+        // A round with changed difficulties is no opponent for one without, so
+        // "mixed" finds no place in the lists.
+        let mut best = self.db.prepare(
+            "SELECT song,difficulty,name,score FROM (
+               SELECT a.song,p.difficulty,p.name,p.score,ROW_NUMBER() OVER(
+                 PARTITION BY a.song,p.difficulty ORDER BY p.score DESC,a.ended,a.id,p.slot) AS place
+               FROM attempts a JOIN performances p ON p.attempt=a.id
+               WHERE a.status='completed' AND a.version=?1 AND p.hit IS NOT NULL
+               AND (?2 IS NULL OR p.player=?2)) WHERE place=1",
+        )?;
+        let whose = [None, profile];
+        for (own, who) in whose
+            .iter()
+            .enumerate()
+            .filter(|(i, who)| *i == 0 || who.is_some())
+        {
+            let mut rows = best.query(params![super::SCORING_VERSION, who])?;
+            while let Some(row) = rows.next()? {
+                let difficulty: String = row.get(1)?;
+                let level = crate::DIFFICULTIES.iter().position(|d| *d == difficulty);
+                let Some(level) = level else { continue };
+                let past = history.0.entry(row.get(0)?).or_default();
+                [&mut past.best, &mut past.own][own][level] = Some(BestResult {
+                    name: row.get(2)?,
+                    score: row.get(3)?,
+                });
+            }
+        }
+        Ok(history)
+    }
+    /// Run a read that gives up after two seconds.
+    fn limited<T>(&self, read: impl FnOnce() -> Result<T>) -> Result<T> {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        self.db
+            .progress_handler(1000, Some(move || Instant::now() > deadline));
+        let result = read();
+        self.db.progress_handler(0, None::<fn() -> bool>);
+        result
+    }
+    pub fn query(&self, q: &Query) -> Result<Page> {
+        if let Some((_, page)) = self.cache.borrow().iter().find(|(key, _)| key == q) {
+            return Ok(page.clone());
+        }
+        let result = self.limited(|| self.query_inner(q));
+        if let Ok(page) = &result {
+            let mut cache = self.cache.borrow_mut();
+            if cache.len() == 8 {
+                cache.pop_front();
+            }
+            cache.push_back((q.clone(), page.clone()));
+        }
+        result
+    }
+    fn query_inner(&self, q: &Query) -> Result<Page> {
+        let mut page = Page {
+            created: self
+                .db
+                .query_row("SELECT created FROM meta", [], |r| r.get(0))
+                .map_err(|e| e.to_string())?,
+            ..Default::default()
+        };
+        // All filters are bound parameters. Search is literal, not SQL wildcards.
+        let base="WITH filtered AS (
+          SELECT a.id,a.song,a.title,a.artist,a.category,a.mode,a.started,a.ended,a.status,a.version,p.slot,p.player,p.name,p.difficulty,p.score,p.hit,p.scored,p.streak,p.initial,p.final,p.changed
+          FROM attempts a JOIN performances p ON p.attempt=a.id
+          WHERE COALESCE(a.ended,a.started)>=?1 AND COALESCE(a.ended,a.started)<?2
+          AND (?3='' OR a.mode=?3) AND (?4='' OR p.difficulty=?4)
+          AND (?5='' OR a.song=?5) AND (?6='' OR p.player=?6)
+          AND (?7='' OR a.category=?7) AND (?8='' OR instr(lower(a.title||' '||a.artist||' '||p.name),lower(?8))>0)
+          AND (?9=0 OR a.version=?9)
+        ), eligible AS (SELECT * FROM filtered WHERE status='completed' AND hit IS NOT NULL),
+        round_scores AS (
+          SELECT r.tournament,r.number,r.attempt,t.status AS tournament_status,t.ended AS tournament_ended,
+          tp.slot AS roster,tp.player,tp.name,tp.rank, p.score,op.score AS opponent,p.hit IS NOT NULL AS counted,
+          a.ended, a.song,a.category,a.version,p.difficulty
+          FROM tournament_rounds r JOIN tournaments t ON t.id=r.tournament
+          JOIN attempts a ON a.id=r.attempt
+          JOIN performances p ON p.attempt=r.attempt
+          JOIN performances op ON op.attempt=r.attempt AND op.slot!=p.slot
+          JOIN tournament_players tp ON tp.tournament=r.tournament AND tp.slot=CASE p.slot WHEN 0 THEN r.first ELSE r.second END
+        ), selected_rounds AS (
+          SELECT * FROM round_scores WHERE ended>=?1 AND ended<?2
+          AND (?3='' OR ?3='challenge') AND (?4='' OR difficulty=?4)
+          AND (?5='' OR song=?5) AND (?6='' OR player=?6)
+          AND (?7='' OR category=?7) AND (?8='' OR instr(lower(name),lower(?8))>0)
+          AND (?9=0 OR version=?9) AND (?12=0 OR tournament_status='completed')
+        ) ";
+        let (headers,body,order,date_columns,label_columns): (Vec<&'static str>,String,&str,Vec<usize>,Vec<usize>)=match q.view {
+            View::Songs => (vec!["Rank","Song","Artist","Played","Performances","Last played"],
+                "SELECT song AS key, RANK() OVER(ORDER BY count(DISTINCT id) DESC),max(title),max(artist),count(DISTINCT id),count(*),max(ended) FROM eligible GROUP BY song".into(),"4 DESC,2, key",vec![5],vec![]),
+            View::Highscores if q.song.is_empty() => (
+                vec!["Song","Artist","Player","Points","Difficulty","Date"],
+                "SELECT json_array(song,player) AS key,title,artist,name,score,difficulty,ended FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY song ORDER BY score DESC,ended,id,slot) AS winner FROM eligible e WHERE difficulty!='mixed' OR ?4='mixed') WHERE winner=1".into(),
+                "lower(c0),lower(c1),key",vec![5],vec![4]),
+            View::Highscores => {
+                // A separate group for each difficulty/rules version; guests stay in history.
+                (vec!["Rank","Player","Points","Difficulty","Rules","Date","Mode"],
+                "WITH best_scores AS (SELECT player,difficulty,version,max(score) AS best FROM eligible WHERE player IS NOT NULL GROUP BY player,difficulty,version) SELECT json_array(id,player) AS key,RANK() OVER(PARTITION BY difficulty,version ORDER BY score DESC),name,score,difficulty,version,ended,mode FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY e.player,e.difficulty,e.version ORDER BY e.ended,e.id) AS first FROM eligible e JOIN best_scores b ON b.player=e.player AND b.difficulty=e.difficulty AND b.version=e.version AND b.best=e.score) WHERE first=1".into(),"5,4,3 DESC,6,key",vec![5],vec![3,6])
+            }
+            View::Players => (vec!["Rank","Player","Played","Songs","Last played"],
+                "SELECT player AS key,RANK() OVER(ORDER BY count(*) DESC),max(name),count(*),count(DISTINCT song),max(ended) FROM eligible WHERE player IS NOT NULL GROUP BY player".into(),"3 DESC,2,key",vec![4],vec![]),
+            View::PlayerScores => (vec!["Difficulty","Rules","Played","Songs","Best","Average"],
+                "SELECT '' AS key,difficulty,version,count(*),count(DISTINCT song),max(score),CAST(round(avg(score)) AS INTEGER) FROM eligible WHERE player=?6 AND ?6!='' GROUP BY player,difficulty,version".into(),"2,1,key",vec![],vec![0]),
+            View::Party => (vec!["Player","Participations","Finished","Wins","Shared wins","W / D / L","Win rate"],
+                "SELECT player AS key,max(name),count(DISTINCT tournament),count(DISTINCT CASE WHEN tournament_status='completed' THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 AND (SELECT count(*) FROM tournament_players tp WHERE tp.tournament=s.tournament AND tp.rank=1)>1 THEN tournament END),sum(counted AND score>opponent)||' / '||sum(counted AND score=opponent)||' / '||sum(counted AND score<opponent),printf('%.1f%% (%d)',100.0*sum(counted AND score>opponent)/max(sum(counted),1),sum(counted)) FROM selected_rounds s WHERE player IS NOT NULL GROUP BY player".into(),"4 DESC,2 DESC,1,key",vec![],vec![]),
+            View::Tournaments => (vec!["Date","Status","Rounds","Players"],
+                "SELECT t.id AS key,COALESCE(t.ended,t.started),t.status,(SELECT count(*) FROM tournament_rounds r WHERE r.tournament=t.id)||' / '||t.planned,(SELECT group_concat(name,', ') FROM tournament_players tp WHERE tp.tournament=t.id) FROM tournaments t WHERE COALESCE(t.ended,t.started)>=?1 AND COALESCE(t.ended,t.started)<?2 AND (?3='' OR ?3='challenge') AND (?12=0 OR t.status='completed') AND (?6='' OR EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament=t.id AND p.player=?6)) AND (?8='' OR EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament=t.id AND instr(lower(p.name),lower(?8))>0)) AND ((?4='' AND ?5='' AND ?7='' AND ?9 IN (0,1)) OR EXISTS(SELECT 1 FROM selected_rounds r WHERE r.tournament=t.id))".into(),"1 DESC,key",vec![0],vec![1]),
+            View::Standings => (vec!["Rank","Player","Played","W / D / L","Difference","Points"],
+                "SELECT p.player AS key,COALESCE(p.rank,RANK() OVER(ORDER BY COALESCE(sum(2*(r.score>r.opponent)+(r.score=r.opponent)),0) DESC,COALESCE(sum(r.score-r.opponent),0) DESC)),p.name,count(r.number),COALESCE(sum(r.score>r.opponent),0)||' / '||COALESCE(sum(r.score=r.opponent),0)||' / '||COALESCE(sum(r.score<r.opponent),0),COALESCE(sum(r.score-r.opponent),0),COALESCE(sum(2*(r.score>r.opponent)+(r.score=r.opponent)),0) FROM tournament_players p LEFT JOIN round_scores r ON r.tournament=p.tournament AND r.roster=p.slot WHERE p.tournament=?10 GROUP BY p.slot".into(),"1,2,key",vec![],vec![]),
+            _ => (vec!["Player","Song","Points","Difficulty","Mode","Status","Date"],
+                "SELECT json_array(id,player) AS key,name,title,CASE WHEN status='completed' AND hit IS NULL THEN NULL ELSE score END,difficulty,mode,status,COALESCE(ended,started) FROM filtered WHERE (?11='' OR id=?11) AND (?10='' OR id IN (SELECT attempt FROM tournament_rounds WHERE tournament=?10))".into(),"7 DESC,key,1",vec![6],vec![3,4,5]),
+        };
+        page.headers = headers;
+        let args = params![
+            q.since,
+            q.until,
+            q.mode,
+            q.difficulty,
+            q.song,
+            q.player,
+            q.category,
+            q.search,
+            q.version,
+            q.tournament,
+            q.attempt,
+            q.completed_only
+        ];
+        // SQLite requires every numbered binding to exist, including unused detail filters.
+        let prefix = format!("{base}, bounds AS (SELECT ?10,?11,?12) ");
+        let count_sql = format!("{prefix} SELECT count(*) FROM ({body})");
+        page.total = self
+            .db
+            .query_row(&count_sql, args, |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        let order = order
+            .split(',')
+            .map(|part| {
+                let mut parts = part.split_whitespace();
+                let first = parts.next().unwrap_or("key");
+                let col = first
+                    .parse::<usize>()
+                    .map(|n| format!("c{}", n - 1))
+                    .unwrap_or_else(|_| first.into());
+                format!("{} {}", col, parts.next().unwrap_or("ASC"))
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let order = q
+            .sort_column
+            .filter(|&i| i < page.headers.len())
+            .map(|i| match page.headers[i] {
+                // Texts that begin with the number to sort by.
+                "W / D / L" | "Win rate" | "Rounds" => format!("c{i}+0,key"),
+                "Song" | "Artist" | "Player" | "Players" => format!("lower(c{i}),key"),
+                _ => format!("c{i},key"),
+            })
+            .unwrap_or(order);
+        let order = if q.reverse {
+            order
+                .split(',')
+                .map(|part| {
+                    let mut p = part.split_whitespace();
+                    format!(
+                        "{} {}",
+                        p.next().unwrap(),
+                        if p.next() == Some("DESC") {
+                            "ASC"
+                        } else {
+                            "DESC"
+                        }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        } else {
+            order
+        };
+        let aliases = (0..page.headers.len())
+            .map(|i| format!("c{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let data_sql=format!("{prefix}, data(key,{aliases}) AS ({body}) SELECT * FROM data ORDER BY {order} LIMIT {} OFFSET {}",PAGE_SIZE,q.page.min(usize::MAX/PAGE_SIZE)*PAGE_SIZE);
+        let mut stmt = self.db.prepare(&data_sql).map_err(|e| e.to_string())?;
+        let columns = page.headers.len();
+        let rows = stmt
+            .query_map(args, |r| {
+                let key = r.get::<_, Option<String>>(0)?.unwrap_or_default();
+                let (key, profile) = if key.starts_with('[') {
+                    let ids: Vec<Option<String>> = serde_json::from_str(&key).unwrap_or_default();
+                    (
+                        ids.first().cloned().flatten().unwrap_or_default(),
+                        ids.get(1).cloned().flatten(),
+                    )
+                } else {
+                    let profile = if matches!(q.view, View::Players | View::Party | View::Standings)
+                        && !key.is_empty()
+                    {
+                        Some(key.clone())
+                    } else {
+                        None
+                    };
+                    (key, profile)
+                };
+                let mut cells = Vec::with_capacity(columns);
+                for i in 0..columns {
+                    let cell = if date_columns.contains(&i) {
+                        Cell::Date(r.get(i + 1)?)
+                    } else {
+                        let value = match r.get_ref(i + 1)? {
+                            ValueRef::Null => "—".into(),
+                            ValueRef::Integer(v) => v.to_string(),
+                            ValueRef::Real(v) => format!("{v:.1}"),
+                            ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+                            ValueRef::Blob(_) => "—".into(),
+                        };
+                        if label_columns.contains(&i) {
+                            Cell::Label(value)
+                        } else {
+                            Cell::Text(value)
+                        }
+                    };
+                    cells.push(cell);
+                }
+                Ok((Row { key, cells }, profile))
+            })
+            .map_err(|e| e.to_string())?;
+        let identified = rows
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| e.to_string())?;
+        for (mut row, profile) in identified {
+            if profile.is_none() && q.view == View::Highscores && q.song.is_empty() {
+                row.cells[2] = Cell::Guest(row.cells[2].text());
+            }
+            if let (Some(id), Some(column)) =
+                (profile, page.headers.iter().position(|h| *h == "Player"))
+            {
+                if let Cell::Text(name) = &mut row.cells[column] {
+                    let ambiguous: bool = self
+                        .db
+                        .query_row(
+                            "SELECT EXISTS(SELECT 1 FROM players WHERE name=?1 AND id!=?2)",
+                            params![name.as_str(), id],
+                            |r| r.get(0),
+                        )
+                        .map_err(|e| e.to_string())?;
+                    if ambiguous {
+                        *name = format!("{} · {}", short_id(&id), name);
+                    }
+                }
+            }
+            page.rows.push(row);
+        }
+        if q.view == View::Overview {
+            let summary_sql=format!("{prefix} SELECT count(DISTINCT id),count(*),count(DISTINCT player),count(DISTINCT song) FROM eligible");
+            page.summary = self
+                .db
+                .query_row(&summary_sql, args, |r| {
+                    Ok(vec![
+                        ("Song plays", r.get(0)?),
+                        ("Performances", r.get(1)?),
+                        ("Players", r.get(2)?),
+                        ("Songs", r.get(3)?),
+                    ])
+                })
+                .map_err(|e| e.to_string())?;
+            let completed_sql=format!("{prefix} SELECT count(DISTINCT t.id) FROM tournaments t WHERE t.status='completed' AND t.ended>=?1 AND t.ended<?2 AND (?3='' OR ?3='challenge') AND ((?4='' AND ?5='' AND ?6='' AND ?7='' AND ?8='' AND ?9 IN (0,1)) OR EXISTS(SELECT 1 FROM selected_rounds r WHERE r.tournament=t.id))");
+            let completed = self
+                .db
+                .query_row(&completed_sql, args, |r| r.get(0))
+                .map_err(|e| e.to_string())?;
+            page.summary.push(("Finished", completed));
+            for (index,body) in [
+                "SELECT max(title),max(artist),count(DISTINCT id) AS plays,NULL FROM eligible GROUP BY song ORDER BY plays DESC,max(title),song LIMIT 1",
+                "SELECT max(name),'',count(*) AS plays,player FROM eligible WHERE player IS NOT NULL GROUP BY player ORDER BY plays DESC,max(name),player LIMIT 1",
+                "SELECT title,name,score,player FROM eligible WHERE difficulty!='mixed' OR ?4='mixed' ORDER BY score DESC,ended,id,slot LIMIT 1",
+            ].iter().enumerate() {
+                let sql = format!("{prefix} {body}");
+                let mut statement = self.db.prepare(&sql).map_err(|e| e.to_string())?;
+                let mut rows = statement.query(args).map_err(|e| e.to_string())?;
+                let highlight = if let Some(row) = rows.next().map_err(|e| e.to_string())? {
+                    let profile: Option<String> = row.get(3).map_err(|e| e.to_string())?;
+                    let mut item = Spotlight { name: row.get(0).map_err(|e| e.to_string())?, detail: row.get(1).map_err(|e| e.to_string())?, value: row.get(2).map_err(|e| e.to_string())?, guest: index==2 && profile.is_none() };
+                    if let Some(id) = profile {
+                        let name = if index==1 { &mut item.name } else { &mut item.detail };
+                        let ambiguous: bool = self.db.query_row("SELECT EXISTS(SELECT 1 FROM players WHERE name=?1 AND id!=?2)",params![name.as_str(),id],|r|r.get(0)).map_err(|e|e.to_string())?;
+                        if ambiguous { *name=format!("{} · {}",short_id(&id),name); }
+                    }
+                    item
+                } else { Spotlight::default() };
+                page.highlights.push(highlight);
+            }
+        }
+        Ok(page)
+    }
+}

@@ -1,0 +1,1321 @@
+//! Medley orchestration and bounded asynchronous preparation at the app edge.
+use super::*;
+use rsing_audio::DecodedAudio;
+use rsing_format::{medley::Medley, Song};
+use std::{collections::VecDeque, sync::mpsc};
+
+pub(super) const QUEUE_LIMIT: usize = 10;
+pub(super) const BROWSER_FRACTION: f32 = 0.72;
+
+pub(super) struct Prepared {
+    pub(super) song: Song,
+    audio: Arc<DecodedAudio>,
+    video: Option<rsing_video::VideoPlayer>,
+    /// For opening the video again at another position.
+    video_path: Option<PathBuf>,
+    clock: Arc<SongClock>,
+    end_ms: f64,
+    pub(super) pictures: Option<song_pictures::Pictures>,
+}
+impl Prepared {
+    pub(super) fn range(&self) -> song_start::Range {
+        song_start::Range {
+            start_ms: self.clock.position_ms(),
+            end_ms: Some(self.end_ms),
+        }
+    }
+}
+enum Job {
+    Prepare {
+        epoch: u64,
+        entry: Box<rsing_library::SongIndexEntry>,
+        /// How long the excerpt runs on after its last note.
+        tail_ms: f64,
+        /// How far the video runs ahead, see [`App::video_gap_ms`].
+        ahead_ms: f64,
+    },
+    Retire(rsing_video::VideoPlayer),
+}
+
+pub(super) struct MedleyMode {
+    pub enabled: bool,
+    pub cursor: usize,
+    pub browser_focus: Option<usize>,
+    pub queue: Vec<usize>,
+    pub remaining: VecDeque<usize>,
+    pub total: usize,
+    pub played: usize,
+    totals: Vec<rsing_ui::ResultRow>,
+    pub error: Option<&'static str>,
+    pub end_ms: Option<f64>,
+    epoch: u64,
+    pending: bool,
+    pub(super) ready: Option<Prepared>,
+    tx: mpsc::Sender<Job>,
+    rx: mpsc::Receiver<(u64, Result<Prepared, String>)>,
+}
+impl MedleyMode {
+    pub fn new() -> Self {
+        let (tx, jobs) = mpsc::channel();
+        let (ready, rx) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("rsing-medley".into())
+            .spawn(move || {
+                while let Ok(job) = jobs.recv() {
+                    match job {
+                        Job::Prepare {
+                            epoch,
+                            entry,
+                            tail_ms,
+                            ahead_ms,
+                        } => {
+                            let excerpt = prepare(&entry, tail_ms, ahead_ms);
+                            if ready.send((epoch, excerpt)).is_err() {
+                                break;
+                            }
+                        }
+                        Job::Retire(video) => drop(video),
+                    }
+                }
+            })
+            .expect("spawn medley worker");
+        Self {
+            enabled: false,
+            cursor: 0,
+            browser_focus: None,
+            queue: Vec::new(),
+            remaining: VecDeque::new(),
+            total: 0,
+            played: 0,
+            totals: Vec::new(),
+            error: None,
+            end_ms: None,
+            epoch: 0,
+            pending: false,
+            ready: None,
+            tx,
+            rx,
+        }
+    }
+    pub fn cancel(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.remaining.clear();
+        self.end_ms = None;
+        if let Some(mut ready) = self.ready.take() {
+            self.retire_video(ready.video.take());
+        }
+    }
+    fn retire_video(&self, video: Option<rsing_video::VideoPlayer>) {
+        if let Some(video) = video {
+            let _ = self.tx.send(Job::Retire(video));
+        }
+    }
+    pub fn poll(&mut self) {
+        while let Ok((epoch, result)) = self.rx.try_recv() {
+            self.pending = false;
+            match result {
+                Ok(mut ready) if epoch != self.epoch => self.retire_video(ready.video.take()),
+                Ok(ready) => {
+                    self.ready = Some(ready);
+                    self.error = None;
+                }
+                Err(error) if epoch == self.epoch => {
+                    eprintln!("[rsing] medley preparation failed: {error}");
+                    self.error = Some("Medley unavailable. Choose another song or retry.");
+                }
+                Err(_) => {}
+            }
+        }
+    }
+}
+
+fn prepare(
+    entry: &rsing_library::SongIndexEntry,
+    tail_ms: f64,
+    ahead_ms: f64,
+) -> Result<Prepared, String> {
+    let source = rsing_format::read_song(&entry.txt_path).map_err(|e| e.to_string())?;
+    if !rsing_format::validate(&source).is_empty() {
+        return Err("Invalid chart".into());
+    }
+    let section: Medley =
+        rsing_format::medley::select(&source).ok_or("No usable medley section")?;
+    let start_ms = (section.start_ms(&source) - 2000.0)
+        .max(source.metadata.start_sec.unwrap_or(0.0) * 1000.0)
+        .max(0.0);
+    // Let the delayed microphone blocks finalize the last note before ending.
+    let end_ms = section.end_ms(&source) + tail_ms;
+    let mut audio = rsing_audio::decode_song_limited(
+        entry.folder.join(
+            rsing_library::resolve_name(&entry.folder, source.metadata.audio.as_ref())
+                .ok_or("Missing audio")?,
+        ),
+        256 * 1024 * 1024,
+    )?;
+    if audio.duration_ms() < section.end_ms(&source) {
+        return Err("Audio ends before medley section".into());
+    }
+    // A chart ending exactly at physical EOF still needs microphone latency
+    // compensation. Output silence supplies those final samples on the same clock.
+    let tail_frames = (end_ms * audio.sample_rate as f64 / 1000.0).ceil() as usize;
+    let tail_samples = tail_frames.saturating_mul(audio.channels);
+    if tail_samples > 256 * 1024 * 1024 / std::mem::size_of::<f32>() {
+        return Err("Medley exceeds audio memory budget".into());
+    }
+    audio.extend_to_ms(end_ms)?;
+    let audio = Arc::new(audio);
+    let clock = Arc::new(SongClock::new());
+    clock.set_position_ms(start_ms);
+    let video_name = rsing_library::resolve_name(&entry.folder, source.metadata.video.as_ref());
+    let video_path = video_name.map(|name| entry.folder.join(name));
+    let gap_ms = source.metadata.video_gap * 1000.0 + ahead_ms;
+    let video = video_path.clone().and_then(|path| {
+        rsing_video::VideoPlayer::open_at(
+            path,
+            clock.clone(),
+            gap_ms,
+            rsing_video::WindowConfig {
+                max_buffer_bytes: 64 * 1024 * 1024,
+                ..Default::default()
+            },
+            (start_ms + gap_ms).max(0.0),
+        )
+        .ok()
+    });
+    Ok(Prepared {
+        song: section.excerpt(&source),
+        audio,
+        video,
+        video_path,
+        clock,
+        end_ms,
+        pictures: Some(song_pictures::load(entry)),
+    })
+}
+
+impl App {
+    pub(super) fn open_medley(&mut self) {
+        self.start_sing();
+        self.medley.enabled = true;
+        self.medley.cancel();
+        self.medley.queue.clear();
+        self.medley.error = None;
+        self.medley.cursor = 0;
+    }
+    pub(super) fn medley_key(&mut self, key: KeyCode) {
+        let count = 5;
+        match key {
+            KeyCode::Escape => {
+                self.medley.cancel();
+                self.game.state = AppState::PlayerSelect;
+            }
+            KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::ArrowLeft | KeyCode::ArrowRight => {
+                use rsing_ui::navigation::{neighbor, Direction};
+                let direction = match key {
+                    KeyCode::ArrowUp => Direction::Up,
+                    KeyCode::ArrowDown => Direction::Down,
+                    KeyCode::ArrowLeft => Direction::Left,
+                    _ => Direction::Right,
+                };
+                let targets: Vec<_> = (0..count)
+                    .map(|i| {
+                        let [x, y, w, h] = bounds(i);
+                        Rect::new(x, y, w, h)
+                    })
+                    .collect();
+                self.medley.cursor = neighbor(&targets, self.medley.cursor, direction);
+            }
+            KeyCode::Tab => {
+                self.medley.cursor = (self.medley.cursor
+                    + if self.modifiers.shift_key() {
+                        count - 1
+                    } else {
+                        1
+                    })
+                    % count
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => match self.medley.cursor {
+                0 => {
+                    self.medley.browser_focus = None;
+                    self.song_select = rsing_ui::SongSelectState::for_medley(&self.game.library);
+                    self.song_select
+                        .set_queued_songs(&self.game.library, &self.medley.queue);
+                    self.game.state = AppState::SongSelect;
+                }
+                1..=3 => {
+                    let count = [5, 10, 20][self.medley.cursor - 1];
+                    let pool: Vec<_> = self
+                        .game
+                        .library
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, e)| e.medley.is_some().then_some(i))
+                        .collect();
+                    let mut bag = Vec::new();
+                    let mut songs = Vec::new();
+                    for _ in 0..count {
+                        if pool.is_empty() {
+                            break;
+                        }
+                        if bag.is_empty() {
+                            bag = pool.clone();
+                        }
+                        // `next_random` is uniform in [0, 1); scale it to the bag.
+                        let mut position =
+                            ((self.next_random() * bag.len() as f64) as usize).min(bag.len() - 1);
+                        if bag.len() > 1 && songs.last() == bag.get(position) {
+                            position = (position + 1) % bag.len();
+                        }
+                        songs.push(bag.swap_remove(position));
+                    }
+                    if !songs.is_empty() {
+                        self.start_medley_round(songs);
+                    }
+                }
+                4 => self.game.state = AppState::PlayerSelect,
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    pub(super) fn medley_queue_action(&mut self, action: usize) {
+        if !self.medley.enabled || self.game.state != AppState::SongSelect {
+            return;
+        }
+        match action {
+            0 if !self.medley.queue.is_empty() => {
+                self.start_medley_round(self.medley.queue.clone())
+            }
+            1 => self.medley.queue.clear(),
+            i if i >= 2 && i - 2 < self.medley.queue.len() => {
+                self.medley.queue.remove(i - 2);
+            }
+            _ => {}
+        }
+        self.song_select
+            .set_queued_songs(&self.game.library, &self.medley.queue);
+        if let Some(focus) = self.medley.browser_focus.as_mut() {
+            *focus = (*focus).min(self.medley.queue.len() + 1);
+        }
+    }
+    pub(super) fn medley_browser_key(&mut self, key: KeyCode) -> bool {
+        if !self.medley.enabled || self.game.state != AppState::SongSelect {
+            return false;
+        }
+        self.medley.browser_focus = None;
+        if key == KeyCode::F9 {
+            self.medley_queue_action(0);
+            return true;
+        }
+        // Keep navigation and random selection on the normal song-browser path.
+        false
+    }
+
+    fn start_medley_round(&mut self, songs: Vec<usize>) {
+        self.medley.cancel();
+        self.medley.error = None;
+        self.medley.total = songs.len();
+        self.medley.played = 0;
+        self.medley.totals.clear();
+        self.medley.remaining = songs.into();
+        self.next_medley();
+    }
+    fn next_medley(&mut self) {
+        self.medley.end_ms = None;
+        if let Some(index) = self.medley.remaining.pop_front() {
+            self.game.select_song(index);
+            if self.medley.played > 0 {
+                // Only the first excerpt is counted in; later excerpts follow
+                // immediately, normally from the excerpt prefetched during play.
+                self.game.countdown_ms = 0.0;
+            }
+        } else {
+            self.game.state = AppState::Results;
+            self.open_results();
+        }
+    }
+    pub(super) fn prepare_medley(&mut self) {
+        self.medley.poll();
+        if !self.medley.enabled {
+            return;
+        }
+        let entry = match self.game.state {
+            AppState::Countdown => {
+                if self.medley.error.is_some() {
+                    self.medley.cancel();
+                    self.game.state = AppState::Medley;
+                    return;
+                }
+                self.game.selected_song()
+            }
+            // Prefetch the next excerpt while the current one plays, so it can
+            // start without a count-in. Its failure surfaces when it is due and
+            // is not worth another attempt in every frame until then.
+            AppState::Gameplay | AppState::ConfirmExit if self.medley.error.is_none() => self
+                .medley
+                .remaining
+                .front()
+                .and_then(|&index| self.game.library.get(index)),
+            _ => return,
+        };
+        if !self.medley.pending && self.medley.ready.is_none() {
+            if let Some(entry) = entry {
+                let tail_ms = self.settings.mic_delay_ms as f64 + 300.0;
+                self.medley.pending = self
+                    .medley
+                    .tx
+                    .send(Job::Prepare {
+                        epoch: self.medley.epoch,
+                        entry: Box::new(entry.clone()),
+                        tail_ms,
+                        ahead_ms: self.settings.picture_offset_ms as f64,
+                    })
+                    .is_ok();
+                if !self.medley.pending {
+                    self.medley.error = Some("Medley unavailable. Choose another song or retry.");
+                }
+            }
+        }
+    }
+    pub(super) fn begin_medley(&mut self) {
+        let Some(mut ready) = self.medley.ready.take() else {
+            self.game.state = AppState::Countdown;
+            return;
+        };
+        let mut audio = AudioPlayer::new(Some(ready.clock.clone()));
+        let start = ready.clock.position_ms();
+        audio.load_decoded(ready.audio);
+        audio.seek_softly(start);
+        let num_players = self.game.session.num_players.max(1);
+        let mut mic = self.take_mic(num_players);
+        let difficulties = self.round_difficulties(num_players);
+        let mut engine = rsing_ui::GameplayEngine::new(
+            &ready.song,
+            num_players,
+            44100,
+            2048,
+            ready.clock,
+            difficulties[0],
+        );
+        self.configure_engine(&mut engine);
+        audio.start();
+        if !audio.is_playing() {
+            mic.stop();
+            self.medley.retire_video(ready.video.take());
+            self.medley.cancel();
+            self.medley.error = Some("Medley unavailable. Choose another song or retry.");
+            self.game.state = AppState::Medley;
+            return;
+        }
+        let video_gap_ms = self.video_gap_ms(&ready.song.metadata);
+        self.ui_motion.start_revision = self.ui_motion.start_revision.wrapping_add(1);
+        self.medley.end_ms = Some(ready.end_ms.min(audio.duration_ms()));
+        let song_start::Stage { model, show } = {
+            let view = self.stage_view();
+            self.counting.take_stage(&ready.song, view)
+        };
+        self.screen = Screen::Gameplay(Box::new(GameplaySession {
+            song: ready.song,
+            engine,
+            audio,
+            video: ready.video.map(|video| self.song_videos.adopt(video)),
+            mic,
+            num_players,
+            names: self.game.players.names.clone(),
+            recording: None,
+            model,
+            show,
+            audio_duration_ms: Some(ready.end_ms),
+            audio_started: true,
+            paused: false,
+            playback: Playback {
+                start_ms: start,
+                video_path: ready.video_path,
+                video_gap_ms,
+                ..Default::default()
+            },
+        }));
+    }
+    pub(super) fn finish_medley(&mut self, mut session: Box<GameplaySession>) {
+        let completed = self
+            .medley
+            .end_ms
+            .is_some_and(|end| session.audio.position_ms() + 1.0 >= end);
+        self.results = session
+            .engine
+            .results(&session.song)
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                session.result_row(i, session.names.get(i).cloned().unwrap_or_default(), r)
+            })
+            .collect();
+        session.mic.stop();
+        if !completed {
+            self.medley.cancel();
+            self.medley.error = Some("Medley unavailable. Choose another song or retry.");
+            self.game.state = AppState::Medley;
+            return;
+        }
+        for (i, result) in self.results.iter().enumerate() {
+            if let Some(total) = self.medley.totals.get_mut(i) {
+                total.score += result.score;
+                total.mic_failed |= result.mic_failed;
+                total.mic_muted |= result.mic_muted;
+                if let (Some(total), Some(part)) = (&mut total.parts, &result.parts) {
+                    total.notes += part.notes;
+                    total.golden += part.golden;
+                    total.line_bonus += part.line_bonus;
+                }
+                total.hit_count += result.hit_count;
+                total.scored_count += result.scored_count;
+                total.longest_streak = total.longest_streak.max(result.longest_streak);
+                total.performance.append(result.performance.clone());
+            } else {
+                self.medley.totals.push(result.clone());
+            }
+        }
+        self.medley.played += 1;
+        if self.medley.remaining.is_empty() {
+            self.results = std::mem::take(&mut self.medley.totals);
+            for row in &mut self.results {
+                row.score = (row.score + self.medley.played as i64 / 2) / self.medley.played as i64;
+                row.parts = row.parts.map(|sum| {
+                    let average = |points: i64| points as f64 / self.medley.played as f64;
+                    let sums = [sum.notes, sum.golden, sum.line_bonus];
+                    rsing_scoring::ScoreParts::split(row.score, sums.map(average))
+                });
+                row.performance.average_over(self.medley.played);
+                row.percent = if row.scored_count == 0 {
+                    0.0
+                } else {
+                    100.0 * row.hit_count as f64 / row.scored_count as f64
+                };
+            }
+        }
+        self.next_medley();
+    }
+}
+
+fn bounds(index: usize) -> [f32; 4] {
+    match index {
+        0 => [80.0, 184.0, 1120.0, 164.0],
+        1..=3 => [80.0 + (index - 1) as f32 * 384.0, 376.0, 352.0, 222.0],
+        _ => [80.0, 640.0, 180.0, 44.0],
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw(
+    mode: &MedleyMode,
+    library: &[rsing_library::SongIndexEntry],
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    use rsing_ui::starlight::{label, panel};
+    let scale = rsing_ui::viewport_scale(w, h);
+    let left = (w - 1280.0 * scale) / 2.0;
+    label(
+        text,
+        gpu,
+        list,
+        tr("Medley"),
+        left + 80.0 * scale,
+        46.0 * scale,
+        FontSpec::heading(52.0 * scale),
+        rsing_render::TEXT,
+        1120.0 * scale,
+    );
+    label(
+        text,
+        gpu,
+        list,
+        tr("Your songs. Your medley."),
+        left + 80.0 * scale,
+        116.0 * scale,
+        FontSpec::body(24.0 * scale),
+        rsing_render::TEXT_DIM,
+        1120.0 * scale,
+    );
+    for i in 0..4 {
+        let [x, y, cw, ch] = bounds(i);
+        let r = Rect::new(left + x * scale, y * scale, cw * scale, ch * scale);
+        let accent = [ACCENT2, ACCENT, ACCENT_HOT, rsing_render::GOLD][i];
+        panel(list, r, scale, accent);
+        if mode.cursor == i {
+            list.gradient(
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                20.0 * scale,
+                rsing_render::PANEL.lerp(accent, 0.25),
+                rsing_render::PANEL,
+                true,
+            );
+            list.rrect_stroke(r.x, r.y, r.w, r.h, 20.0 * scale, 2.0 * scale, accent);
+        }
+        hits.push(HitRegion::new(r, Action::Menu(i)).rounded(20.0 * scale));
+        if i == mode.cursor {
+            rsing_ui::motion::mark_focus(Action::Menu(i), r, 20.0 * scale);
+        }
+        if i == 0 {
+            list.rrect(
+                r.x + 28.0 * scale,
+                r.y + 34.0 * scale,
+                94.0 * scale,
+                94.0 * scale,
+                24.0 * scale,
+                accent.with_alpha(0.15),
+            );
+            rsing_render::draw_icon(
+                list,
+                "mic",
+                Rect::new(
+                    r.x + 52.0 * scale,
+                    r.y + 58.0 * scale,
+                    46.0 * scale,
+                    46.0 * scale,
+                ),
+                accent,
+            );
+            label(
+                text,
+                gpu,
+                list,
+                tr("Free choice"),
+                r.x + 150.0 * scale,
+                r.y + 31.0 * scale,
+                FontSpec::heading(35.0 * scale),
+                rsing_render::TEXT,
+                800.0 * scale,
+            );
+            label(
+                text,
+                gpu,
+                list,
+                tr("Build your own queue · up to 10 songs"),
+                r.x + 150.0 * scale,
+                r.y + 91.0 * scale,
+                FontSpec::body(23.0 * scale),
+                rsing_render::TEXT_DIM,
+                840.0 * scale,
+            );
+            rsing_render::draw_icon(
+                list,
+                "arrow_right",
+                Rect::new(
+                    r.right() - 66.0 * scale,
+                    r.y + 58.0 * scale,
+                    36.0 * scale,
+                    36.0 * scale,
+                ),
+                accent,
+            );
+        } else {
+            label(
+                text,
+                gpu,
+                list,
+                ["", "5", "10", "20"][i],
+                r.x + 28.0 * scale,
+                r.y + 18.0 * scale,
+                FontSpec::heading(76.0 * scale),
+                accent,
+                r.w - 56.0 * scale,
+            );
+            label(
+                text,
+                gpu,
+                list,
+                tr("Random medleys"),
+                r.x + 28.0 * scale,
+                r.y + 134.0 * scale,
+                FontSpec::body(25.0 * scale),
+                rsing_render::TEXT,
+                r.w - 56.0 * scale,
+            );
+            label(
+                text,
+                gpu,
+                list,
+                tr("Let the music surprise you"),
+                r.x + 28.0 * scale,
+                r.y + 176.0 * scale,
+                FontSpec::body(18.0 * scale),
+                rsing_render::TEXT_DIM,
+                r.w - 56.0 * scale,
+            );
+        }
+    }
+    let mut c = rsing_ui::stats::Canvas {
+        gpu,
+        text,
+        list,
+        hits,
+        scale,
+        left,
+    };
+    c.button(tr("Back"), bounds(4), Action::Menu(4), mode.cursor == 4);
+    let hint = mode
+        .error
+        .unwrap_or(if library.iter().any(|e| e.medley.is_some()) {
+            "Medley scores are shown for this round only"
+        } else {
+            "No suitable medley songs found"
+        });
+    c.label(tr(hint), 290.0, 653.0, 19.0, 910.0, rsing_render::TEXT_DIM);
+}
+
+/// Opaque sidebar is emitted after all carousel layers. Its actions are separate
+/// from Enter-to-enqueue, and remain reachable without leaving song browsing.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_queue(
+    mode: &MedleyMode,
+    library: &[rsing_library::SongIndexEntry],
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    let scale = rsing_ui::viewport_scale(w, h);
+    let x = w * BROWSER_FRACTION;
+    list.rrect(x, 0.0, w - x, h, 0.0, rsing_render::PANEL);
+    list.rrect(x, 0.0, scale, h, 0.0, rsing_render::PANEL_BORDER);
+    let width = (w - x) / scale;
+    let mut c = rsing_ui::stats::Canvas {
+        gpu,
+        text,
+        list,
+        hits,
+        scale,
+        left: x,
+    };
+    c.label(
+        &numbered("Your queue · {n}/10", mode.queue.len()),
+        22.0,
+        35.0,
+        25.0,
+        width - 44.0,
+        rsing_render::TEXT,
+    );
+    c.label(
+        tr("Enter adds the selected song"),
+        22.0,
+        78.0,
+        17.0,
+        width - 44.0,
+        rsing_render::TEXT_DIM,
+    );
+    for (i, &index) in mode.queue.iter().enumerate() {
+        if let Some(song) = library.get(index) {
+            c.button(
+                &format!("{}. {}", i + 1, song.title),
+                [22.0, 119.0 + i as f32 * 42.0, width - 44.0, 35.0],
+                Action::MedleyQueue(i + 2),
+                mode.browser_focus == Some(i + 2),
+            );
+        }
+    }
+    if mode.queue.is_empty() {
+        c.label(
+            tr("Choose songs for your medley"),
+            22.0,
+            170.0,
+            20.0,
+            width - 44.0,
+            rsing_render::TEXT_DIM,
+        );
+    }
+    let status = if mode.queue.len() == QUEUE_LIMIT {
+        "Queue full · select an entry to remove"
+    } else {
+        "Select an entry to remove it"
+    };
+    c.label(
+        tr(status),
+        22.0,
+        552.0,
+        17.0,
+        width - 44.0,
+        rsing_render::TEXT_DIM,
+    );
+    let start = Rect::new(
+        x + 22.0 * scale,
+        588.0 * scale,
+        (width - 44.0) * scale,
+        48.0 * scale,
+    );
+    let available = !mode.queue.is_empty();
+    c.list.rrect(
+        start.x,
+        start.y,
+        start.w,
+        start.h,
+        12.0 * scale,
+        if available {
+            ACCENT2
+        } else {
+            rsing_render::SURFACE
+        },
+    );
+    if mode.browser_focus == Some(0) {
+        c.list.rrect_stroke(
+            start.x - 3.0 * scale,
+            start.y - 3.0 * scale,
+            start.w + 6.0 * scale,
+            start.h + 6.0 * scale,
+            15.0 * scale,
+            2.0 * scale,
+            rsing_render::TEXT,
+        );
+    }
+    rsing_ui::starlight::button_content(
+        c.text,
+        c.gpu,
+        c.list,
+        tr("Sing now"),
+        start,
+        FontSpec::body(21.0 * scale),
+        if available {
+            BG
+        } else {
+            rsing_render::TEXT_DIM
+        },
+        Some("mic"),
+    );
+    if available {
+        c.hits
+            .push(HitRegion::new(start, Action::MedleyQueue(0)).rounded(12.0 * scale));
+    }
+    c.button(
+        tr("Clear queue"),
+        [22.0, 646.0, width - 44.0, 34.0],
+        Action::MedleyQueue(1),
+        mode.browser_focus == Some(1),
+    );
+    c.label(
+        tr("F9: sing now"),
+        22.0,
+        694.0,
+        14.0,
+        width - 44.0,
+        rsing_render::TEXT_DIM,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+    const TAIL: f64 = 500.0;
+
+    fn entry(index: usize) -> rsing_library::SongIndexEntry {
+        rsing_library::SongIndexEntry {
+            title: format!("Synthetic {index}"),
+            artist: "Test".into(),
+            lyrics: Default::default(),
+            txt_path: format!("/missing-medley/{index}.txt").into(),
+            folder: "/missing-medley".into(),
+            category: "Test".into(),
+            metadata: Default::default(),
+            audio: None,
+            video: None,
+            cover: None,
+            background: None,
+            facts: Default::default(),
+            medley: (index < 7).then_some(Medley {
+                start_beat: 16.0,
+                end_beat: 48.0,
+                automatic: false,
+            }),
+        }
+    }
+    fn app() -> App {
+        App::from_library(
+            (0..9).map(entry).collect(),
+            Default::default(),
+            rsing_render::ThemeCatalog::from_dir(std::path::Path::new(
+                "/nonexistent-rsing-test-themes",
+            )),
+        )
+    }
+    #[test]
+    fn queue_is_bounded_editable_and_sing_remains_unfiltered() {
+        let mut app = app();
+        app.game.library = (0..12)
+            .map(|i| {
+                let mut song = entry(i);
+                song.medley = entry(0).medley;
+                song
+            })
+            .collect();
+        app.open_medley();
+        app.game.confirm_players(vec!["Guest".into()]);
+        app.game.state = AppState::Medley;
+        app.medley_key(KeyCode::Enter);
+        app.song_select
+            .set_filter("Synthetic 3".into(), &app.game.library);
+        for _ in 0..12 {
+            app.key_down(KeyCode::Enter, None);
+        }
+        assert_eq!(app.game.state, AppState::SongSelect);
+        assert_eq!(app.medley.queue, vec![3]);
+        assert_eq!(app.song_select.filter, "Synthetic 3");
+        for i in 0..12 {
+            app.song_select
+                .set_filter(format!("Synthetic {i}"), &app.game.library);
+            app.key_down(KeyCode::Enter, None);
+        }
+        assert_eq!(app.medley.queue.len(), QUEUE_LIMIT);
+        assert_eq!(
+            app.medley
+                .queue
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            QUEUE_LIMIT
+        );
+        app.medley_queue_action(11);
+        assert_eq!(app.medley.queue.len(), 9);
+        // The first Esc ends the search.
+        app.key_down(KeyCode::Escape, None);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        app.key_down(KeyCode::Escape, None);
+        assert_eq!(app.game.state, AppState::Medley);
+        app.medley.cursor = 0;
+        app.medley_key(KeyCode::Enter);
+        assert_eq!(app.medley.queue.len(), 9);
+        app.key_down(KeyCode::F9, None);
+        assert_eq!(app.game.state, AppState::Countdown);
+        assert_eq!(app.medley.remaining.len(), 8);
+        app.key_down(KeyCode::Escape, None);
+        assert_eq!(app.game.state, AppState::Medley);
+        assert!(app.medley.remaining.is_empty());
+        app.start_sing();
+        assert!(!app.song_select.medley_only);
+        assert!(!app.medley.enabled);
+    }
+    #[test]
+    fn queued_songs_disappear_and_return_when_removed() {
+        let mut app = app();
+        app.open_medley();
+        app.game.state = AppState::Medley;
+        app.medley_key(KeyCode::Enter);
+        for expected in 0..7 {
+            assert_eq!(app.song_select.selected(&app.game.library), Some(expected));
+            app.key_down(KeyCode::Enter, None);
+            assert_eq!(
+                app.song_select.visible(&app.game.library).len(),
+                6 - expected
+            );
+        }
+        assert_eq!(app.song_select.selected(&app.game.library), None);
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.medley.queue.len(), 7);
+        app.key_down(KeyCode::Tab, None);
+        assert_eq!(app.song_select.selected(&app.game.library), None);
+        app.medley_queue_action(5);
+        assert_eq!(app.song_select.selected(&app.game.library), Some(3));
+        app.song_select
+            .set_filter("Synthetic 3".into(), &app.game.library);
+        app.key_down(KeyCode::Enter, None);
+        assert!(app.song_select.visible(&app.game.library).is_empty());
+        assert_eq!(app.song_select.filter, "Synthetic 3");
+        app.medley_queue_action(1);
+        assert_eq!(app.song_select.selected(&app.game.library), Some(3));
+        app.song_select.set_filter(String::new(), &app.game.library);
+        assert_eq!(app.song_select.visible(&app.game.library).len(), 7);
+        assert_eq!(app.song_select.selected(&app.game.library), Some(3));
+        app.key_down(KeyCode::Enter, None);
+        app.key_down(KeyCode::Escape, None);
+        app.medley_key(KeyCode::Enter);
+        assert_eq!(app.song_select.visible(&app.game.library).len(), 6);
+        assert_eq!(app.song_select.selected(&app.game.library), Some(0));
+    }
+
+    #[test]
+    fn random_rounds_exclude_ineligible_and_refill_without_adjacent_repeats() {
+        let mut app = app();
+        app.open_medley();
+        for (cursor, count) in [(1, 5), (2, 10), (3, 20)] {
+            app.medley.cursor = cursor;
+            app.medley_key(KeyCode::Enter);
+            let songs: Vec<_> = std::iter::once(app.game.session.song_index.unwrap())
+                .chain(app.medley.remaining.iter().copied())
+                .collect();
+            assert_eq!(songs.len(), count);
+            assert!(songs.iter().all(|&i| i < 7));
+            assert!(songs.windows(2).all(|w| w[0] != w[1]));
+            for chunk in songs.chunks(7) {
+                assert_eq!(
+                    chunk.iter().collect::<std::collections::HashSet<_>>().len(),
+                    chunk.len()
+                );
+            }
+        }
+        app.game.library.clear();
+        app.game.state = AppState::Medley;
+        app.medley_key(KeyCode::Enter);
+        assert_eq!(app.game.state, AppState::Medley);
+    }
+    #[test]
+    fn random_rounds_differ_between_sessions() {
+        let mut firsts = std::collections::HashSet::new();
+        let mut orders = std::collections::HashSet::new();
+        for seed in 1..=40u64 {
+            let mut app = app();
+            app.rng_state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            app.open_medley();
+            app.medley.cursor = 1;
+            app.medley_key(KeyCode::Enter);
+            let first = app.game.session.song_index.unwrap();
+            firsts.insert(first);
+            orders.insert(
+                std::iter::once(first)
+                    .chain(app.medley.remaining.iter().copied())
+                    .collect::<Vec<_>>(),
+            );
+        }
+        assert_eq!(firsts.len(), 7, "every eligible song can open a round");
+        assert!(orders.len() > 30, "round orders vary: {}", orders.len());
+    }
+    #[test]
+    fn search_and_categories_never_expose_ineligible_songs() {
+        let mut lib: Vec<_> = (0..9).map(entry).collect();
+        lib[8].category = "Excluded".into();
+        let mut state = rsing_ui::SongSelectState::for_medley(&lib);
+        assert_eq!(state.categories, ["Test"]);
+        assert_eq!(state.visible(&lib).len(), 7);
+        state.set_filter("Synthetic".into(), &lib);
+        assert_eq!(state.visible(&lib).len(), 7);
+        state.set_filter("Synthetic 8".into(), &lib);
+        assert!(state.visible(&lib).is_empty());
+    }
+    fn session(score: bool) -> Box<GameplaySession> {
+        let source = rsing_format::parse_song("#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n#MEDLEYSTARTBEAT:16\n#MEDLEYENDBEAT:48\n: 0 16 0 Intro\n- 16\n* 16 32 0 Chorus\n- 48\n: 48 32 0 Outro\nE\n");
+        let section = rsing_format::medley::select(&source).unwrap();
+        let song = section.excerpt(&source);
+        let clock = Arc::new(SongClock::new());
+        let mut audio = AudioPlayer::new(Some(clock.clone()));
+        audio.load_decoded(Arc::new(DecodedAudio {
+            samples: vec![0.0; 8000],
+            channels: 1,
+            sample_rate: 1000,
+        }));
+        let mut engine = rsing_ui::GameplayEngine::new(
+            &song,
+            1,
+            44100,
+            2048,
+            clock.clone(),
+            rsing_scoring::Difficulty::Hard,
+        );
+        for beat in 16..48 {
+            clock.set_position_ms((beat as f64 + 0.5) * 125.0 + engine.mic_delay_ms);
+            engine.record_pitch(0, score.then_some(0.0));
+        }
+        audio.seek(6500.0);
+        let model = rsing_ui::song_model::SongModel::new(&song);
+        Box::new(GameplaySession {
+            song,
+            engine,
+            audio,
+            video: None,
+            mic: rsing_platform::mic::MicCapture::new(44100, 2048, 1),
+            num_players: 1,
+            names: vec!["Guest".into()],
+            recording: None,
+            model,
+            show: Default::default(),
+            audio_duration_ms: Some(6500.0),
+            audio_started: true,
+            paused: false,
+            playback: Default::default(),
+        })
+    }
+    #[test]
+    fn excerpts_normalize_and_rounds_advance_then_average() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0, 1]);
+        app.medley.end_ms = Some(6500.0);
+        app.game.state = AppState::Gameplay;
+        app.finish_medley(session(true));
+        assert_eq!(app.results[0].score, 10000);
+        assert_eq!(app.game.state, AppState::Countdown);
+        assert_eq!(app.game.session.song_index, Some(1));
+        assert!(
+            app.game.countdown_ms <= 0.0,
+            "later excerpts start without a count-in"
+        );
+        app.game.tick_countdown(0.0);
+        assert_eq!(app.game.state, AppState::Gameplay);
+        app.medley.end_ms = Some(6500.0);
+        app.game.state = AppState::Gameplay;
+        app.finish_medley(session(false));
+        assert_eq!(app.game.state, AppState::Results);
+        assert_eq!(app.results[0].score, 5000);
+        assert_eq!(app.medley.played, 2);
+        // The parts, the map and the show belong to both excerpts.
+        let parts = app.results[0].parts.unwrap();
+        assert_eq!(parts.notes + parts.golden + parts.line_bonus, 5000);
+        let strip = &app.results_screen.review.strips[0];
+        let lines = session(true).song.lines.len();
+        assert_eq!(strip.blocks.len(), 2 * lines);
+        assert_eq!(strip.blocks[0].coverage, 1.0);
+        assert_eq!(strip.blocks[lines].coverage, 0.0);
+        // Only one way leads on, and the medley song is not sung again.
+        app.show_for(5000.0);
+        for key in [KeyCode::KeyR, KeyCode::ArrowLeft, KeyCode::F7] {
+            app.key_down(key, None);
+            assert_eq!(app.game.state, AppState::Results);
+        }
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.game.state, AppState::Medley);
+    }
+    #[test]
+    fn only_the_first_excerpt_is_counted_in_and_the_next_is_prefetched_during_play() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0, 1]);
+        assert_eq!(app.game.state, AppState::Countdown);
+        assert_eq!(app.game.countdown_ms, 3000.0);
+        app.prepare_medley();
+        assert!(
+            app.medley.pending,
+            "the first excerpt loads during its count-in"
+        );
+        let deadline = Instant::now() + std::time::Duration::from_secs(3);
+        while app.medley.pending && Instant::now() < deadline {
+            app.medley.poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // The synthetic first entry has no media; clear that outcome and
+        // continue as if it had started.
+        app.medley.error = None;
+        app.game.state = AppState::Gameplay;
+        app.prepare_medley();
+        assert!(app.medley.pending, "the next excerpt loads while singing");
+        while app.medley.pending && Instant::now() < deadline {
+            app.medley.poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!app.medley.pending);
+        // A failed prefetch does not interrupt the current excerpt ...
+        app.prepare_medley();
+        assert_eq!(app.game.state, AppState::Gameplay);
+        // ... but stops the round once the next excerpt is due.
+        app.medley.end_ms = Some(6500.0);
+        app.finish_medley(session(true));
+        assert_eq!(app.game.state, AppState::Countdown);
+        app.prepare_medley();
+        assert_eq!(app.game.state, AppState::Medley);
+        assert!(app.medley.error.is_some());
+        assert!(app.medley.remaining.is_empty());
+    }
+    #[test]
+    fn a_failed_prefetch_is_not_repeated_in_every_frame_of_the_song() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0, 1]);
+        app.game.state = AppState::Gameplay;
+        app.medley.error = Some("failed");
+        for _ in 0..3 {
+            app.prepare_medley();
+            assert!(!app.medley.pending);
+        }
+    }
+    #[test]
+    fn a_prepared_excerpt_clears_an_earlier_failure() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0, 1]);
+        let (results, rx) = mpsc::sync_channel(2);
+        app.medley.rx = rx;
+        let prepared = |song: &Song| Prepared {
+            song: song.clone(),
+            audio: Arc::new(DecodedAudio {
+                samples: vec![0.0; 10],
+                channels: 1,
+                sample_rate: 1000,
+            }),
+            video: None,
+            video_path: None,
+            clock: Arc::new(SongClock::new()),
+            end_ms: 10.0,
+            pictures: Some(Default::default()),
+        };
+        let song = session(true).song;
+        app.medley.error = Some("failed");
+        // A leftover of an earlier round says nothing about this one.
+        let old = app.medley.epoch.wrapping_sub(1);
+        results.send((old, Ok(prepared(&song)))).unwrap();
+        app.medley.poll();
+        assert!(app.medley.error.is_some() && app.medley.ready.is_none());
+        results
+            .send((app.medley.epoch, Ok(prepared(&song))))
+            .unwrap();
+        app.prepare_medley();
+        assert!(app.medley.ready.is_some());
+        assert_eq!(app.game.state, AppState::Countdown);
+        // The count-in takes over its pictures and shows its stage.
+        app.tick_start(16.0);
+        let ready = app.medley.ready.as_ref().unwrap();
+        assert!(ready.pictures.is_none());
+        assert_eq!(ready.range().end_ms, Some(10.0));
+    }
+    #[test]
+    fn nothing_is_prefetched_during_the_last_excerpt() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0]);
+        app.game.state = AppState::Gameplay;
+        app.prepare_medley();
+        assert!(!app.medley.pending);
+    }
+    #[test]
+    fn early_audio_failure_stops_round_and_abort_clears_pending_songs() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0, 1]);
+        app.medley.end_ms = Some(7500.0);
+        app.finish_medley(session(false));
+        assert_eq!(app.game.state, AppState::Medley);
+        assert!(app.medley.error.is_some());
+        assert!(app.medley.remaining.is_empty());
+        app.start_medley_round(vec![0, 1]);
+        app.screen = Screen::Gameplay(session(false));
+        app.abort_song();
+        assert_eq!(app.game.state, AppState::Medley);
+        assert!(app.medley.remaining.is_empty());
+        assert!(matches!(app.screen, Screen::None));
+    }
+    #[test]
+    fn cancelled_worker_errors_cannot_contaminate_a_new_round() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0]);
+        app.prepare_medley();
+        assert!(app.medley.pending);
+        app.key_down(KeyCode::Escape, None);
+        let deadline = Instant::now() + std::time::Duration::from_secs(3);
+        while app.medley.pending && Instant::now() < deadline {
+            app.medley.poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!app.medley.pending);
+        assert!(app.medley.error.is_none());
+        app.start_medley_round(vec![1]);
+        app.prepare_medley();
+        while app.medley.pending && Instant::now() < deadline {
+            app.prepare_medley();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        app.prepare_medley();
+        assert_eq!(app.game.state, AppState::Medley);
+        assert!(app.medley.error.is_some());
+    }
+    #[test]
+    fn preparation_handles_eof_missing_corrupt_media_and_preserves_source_clock() {
+        let folder =
+            std::env::temp_dir().join(format!("rsing-medley-media-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut e = entry(0);
+        e.folder = folder.clone();
+        e.txt_path = folder.join("song.txt");
+        e.audio = Some("audio.wav".into());
+        std::fs::write(&e.txt_path, "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n#AUDIO:audio.wav\n#MEDLEYSTARTBEAT:32\n#MEDLEYENDBEAT:48\n: 0 16 0 Intro\n- 16\n: 32 16 0 Chorus\nE\n").unwrap();
+        let path = folder.join("audio.wav");
+        let _ = std::fs::remove_file(&path);
+        assert!(prepare(&e, TAIL, 0.0).is_err());
+        std::fs::write(&path, b"corrupt audio").unwrap();
+        assert!(prepare(&e, TAIL, 0.0).is_err());
+        let write_audio = |frames: u32| {
+            let data_size = frames * 2;
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(b"RIFF");
+            bytes.extend_from_slice(&(36 + data_size).to_le_bytes());
+            bytes.extend_from_slice(b"WAVEfmt ");
+            bytes.extend_from_slice(&16u32.to_le_bytes());
+            bytes.extend_from_slice(&1u16.to_le_bytes());
+            bytes.extend_from_slice(&1u16.to_le_bytes());
+            bytes.extend_from_slice(&1000u32.to_le_bytes());
+            bytes.extend_from_slice(&2000u32.to_le_bytes());
+            bytes.extend_from_slice(&2u16.to_le_bytes());
+            bytes.extend_from_slice(&16u16.to_le_bytes());
+            bytes.extend_from_slice(b"data");
+            bytes.extend_from_slice(&data_size.to_le_bytes());
+            bytes.resize(44 + data_size as usize, 0);
+            std::fs::write(&path, bytes).unwrap();
+        };
+        write_audio(5000);
+        assert!(
+            prepare(&e, TAIL, 0.0).is_err(),
+            "truncated media must not count as completed"
+        );
+        write_audio(6000);
+        e.audio = Some("stale-index.wav".into());
+        let ready = prepare(&e, TAIL, 0.0).unwrap();
+        assert_eq!(ready.clock.position_ms(), 2000.0);
+        assert_eq!(ready.end_ms, 6500.0);
+        assert_eq!(
+            ready.audio.duration_ms(),
+            6500.0,
+            "EOF has an audio-clock-driven latency tail"
+        );
+        assert_eq!(ready.song.lines[0].start_beat(), 32.0);
+        assert_eq!(ready.song.lines.len(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+    #[test]
+    fn arrows_follow_cards_and_browser_tab_keeps_random_selection() {
+        let mut app = app();
+        app.open_medley();
+        app.medley_key(KeyCode::ArrowDown);
+        assert_eq!(app.medley.cursor, 2);
+        app.medley_key(KeyCode::ArrowRight);
+        assert_eq!(app.medley.cursor, 3);
+        app.medley_key(KeyCode::ArrowUp);
+        assert_eq!(app.medley.cursor, 0);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..5 {
+            seen.insert(app.medley.cursor);
+            app.medley_key(KeyCode::Tab);
+        }
+        assert_eq!(seen.len(), 5);
+        app.game.state = AppState::Medley;
+        app.medley.cursor = 0;
+        app.medley_key(KeyCode::Enter);
+        app.key_down(KeyCode::F9, None);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        app.medley.queue.clear();
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(app.song_select.selected(&app.game.library).unwrap());
+        for _ in 0..6 {
+            app.medley.browser_focus = Some(0);
+            app.key_down(KeyCode::Tab, None);
+            seen.insert(app.song_select.selected(&app.game.library).unwrap());
+            assert_eq!(app.medley.browser_focus, None);
+            assert!(app.medley.queue.is_empty());
+            assert_eq!(app.game.state, AppState::SongSelect);
+        }
+        assert_eq!(seen.len(), 7, "Tab traverses the eligible shuffle bag");
+        app.medley.browser_focus = Some(1);
+        let selected = app.song_select.selected(&app.game.library).unwrap();
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.medley.queue, vec![selected]);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        app.medley.browser_focus = Some(2);
+        app.key_down(KeyCode::ArrowRight, None);
+        assert_ne!(app.song_select.selected(&app.game.library), Some(selected));
+        app.key_down(KeyCode::F9, None);
+        assert_eq!(app.game.state, AppState::Countdown);
+    }
+}

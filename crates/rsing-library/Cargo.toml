@@ -1,0 +1,19 @@
+[package]
+name = "rsing-library"
+description = "Song folder scanning, song index and lyric search, settings, singing statistics."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[dependencies]
+rsing-format = { path = "../rsing-format" }
+rsing-platform = { path = "../rsing-platform" }
+serde_json = "1.0.151"
+rusqlite = { version = "=0.32.1", features = ["bundled", "backup", "hooks", "functions"] }
+sha2 = "0.10.9"
+serde = { version = "1", features = ["derive"] }

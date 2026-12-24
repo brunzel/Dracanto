@@ -1,0 +1,429 @@
+# Architecture
+
+How Dracanto is built, which rules always hold, and why things are the way they are. Players
+find their documentation in [GUIDE.md](GUIDE.md), instructions for building and testing are in
+[DEVELOPMENT.md](DEVELOPMENT.md). Dracanto began as a rewrite of a Python prototype.
+
+## Crates
+
+The game is a Cargo workspace. Each crate owns one topic, and reusable behavior lives in the
+narrowest crate that can own it. State and arithmetic can be tested without a window; the GPU,
+media files and devices stay at the edges.
+
+```mermaid
+graph TD
+    bin[rsing-bin<br/>uses every crate] --> ui[rsing-ui]
+    bin --> video[rsing-video]
+    ui --> scoring[rsing-scoring]
+    ui --> library[rsing-library]
+    ui --> pitch[rsing-pitch]
+    ui --> audio[rsing-audio]
+    ui --> render[rsing-render]
+    ui --> platform[rsing-platform]
+    video --> audio
+    video --> render
+    video --> platform
+    library --> format[rsing-format]
+    library --> platform
+    scoring --> format
+    ui --> format
+```
+
+| Crate | Owns |
+|---|---|
+| `rsing-format` | UltraStar model, parser, validation, beat and time conversion, medley excerpts |
+| `rsing-library` | Song scan, search, song facts, settings, statistics database |
+| `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, visualizer |
+| `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader |
+| `rsing-pitch` | Pitch detection (YIN) in pure Rust |
+| `rsing-scoring` | Matching of voice and notes, points, estimate of the microphone delay |
+| `rsing-render` | 2D renderer on wgpu, text, icons, images, themes, 3D scene of the mascot |
+| `rsing-ui` | State and layout of all screens, texts, motion; writes draw lists only |
+| `rsing-platform` | System differences: paths, microphones, hardware choice, display |
+| `rsing-bin` | The program `rsing`: window, input, and ownership of all live media and devices |
+
+A frame runs like this: `rsing-bin` polls its workers, reads the song clock, advances the
+state in `rsing-ui`, collects one draw list, and gives it to `rsing-render`. Microphone blocks
+travel from the worker in `rsing-platform` through `rsing-pitch` into one scoring engine per
+singer.
+
+## Invariants
+
+**The audio output is the only song clock.** The output callback counts the source frames it
+has played, and `SongClock` publishes that number. Video, lyrics, pitch samples and scoring read
+it. No timer, frame time or animation ever advances the song, so nothing can drift from what is
+heard. The clock has two readings. `position_ms()` is exact and used for points. `display_ms()`
+smooths the steps between two callbacks, which would make lyrics and notes jerk, and never runs
+ahead of the exact position.
+
+**Scores are exactly 0 to 10,000 for every singer and every song.** Golden notes weigh twice as
+much. Silence and unvoiced sounds are not a wrong pitch, and a missing microphone block is not
+silence. Presentation never changes points.
+
+**No CPU color conversion in the normal video path.** Decoded planes go to the GPU as they are
+and a shader converts them. On macOS, hardware frames reach Metal without a copy. The software
+path stays complete, because every step above it may be refused by a driver.
+
+**Every resource has a limit.** Queues, caches, frame windows, threads, retries and animation
+events are bounded. A longer song, a larger library or a broken file may cost quality, never
+unlimited memory.
+
+**Nothing blocks the UI thread.** Files, decoders, devices, the database and even the closing of
+media run on workers. Results carry a generation number, so an answer to an old question is
+dropped. Media that fades out or is still in use by the GPU stays alive until it is safe to
+release.
+
+**System differences belong to `rsing-platform`.** Two exceptions exist: the zero-copy import in
+`rsing-video` needs CoreVideo and Metal types at the place where frames are drawn, and
+`rsing-bin` picks the usual fullscreen key of the system.
+
+**Embedded fonts and theme tokens only.** The interface uses the embedded fonts and every color is a
+token of the active theme. System fonts, emoji and colors written into a screen would look
+different on every computer or fail in one of the themes.
+
+## Song format and scanning
+
+The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
+
+- **Tolerant reading.** Libraries contain charts of twenty years. Malformed numbers fall back to
+  defaults, unknown tags are skipped with a warning, and one bad song never stops the scan.
+  Required are title, artist, a positive BPM and an audio file that exists.
+- **Encoding.** UTF-8 comes first, then CP1252. CP1250 is used only if `#ENCODING` names it.
+  Other values of that tag are ignored, because the tag is often wrong.
+- **`#MP3` and `#RELATIVE`** are deprecated but frequent, so both work. In relative charts only
+  the end of a phrase moves the offset, as in UltraStar Deluxe.
+- **Continuation notes** (`~`) are drawn and scored; only their text is suppressed. Word
+  boundaries survive them.
+- **File names** that differ from the tag in case or accents only are accepted if exactly one
+  file matches. Libraries move between systems with different rules for names.
+- **Duets are left out** of the library. The parser reads both parts, but there is no mode that
+  could score them correctly.
+- **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
+  point to a wrong song that way. New folders need a restart.
+- **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
+  title, artist, timing and notes. File names, category and lyrics are left out, so scores,
+  favorites and the last song survive a moved or renamed folder. A chart with CP1250 letters
+  keeps the fingerprint of its CP1252 reading, which older results use.
+- **Difficulty marks** from 1 to 5 come from pitch range, steps between notes, syllables per
+  second, the longest note and the share of rap. They are an estimate that divides a normal
+  library into useful groups, not a rule.
+- **Search** compares folded text: case, accents, quotes and dashes do not matter. The index is
+  built once during the scan and includes the lyrics.
+
+## Scoring and difficulty
+
+- **Rules.** 9,000 points are shared among all notes by length, golden notes count twice. Another
+  1,000 points are divided equally among all lines with scored notes. A line pays nothing up to
+  40% of its beats, everything from 90%, and `((share - 0.4) * 2)²` between. These rules are the
+  ones of Vocaluxe, see [Credits](#credits).
+- **Pitch.** The sung pitch is rounded to a semitone and moved to the nearest octave of the note.
+  It may be 2 semitones off on Easy, 1 on Medium, 0 on Hard. The free octave lets every voice
+  sing every song.
+- **Rap** is hit by any voiced sound, because charts leave its pitch at an arbitrary value.
+  Freestyle notes earn nothing and cost nothing.
+- **Each beat is decided once,** at its middle, by the first pitch at or after it. The time is
+  the song clock minus the microphone delay. A beat stays open for one beat or two microphone
+  blocks (93 ms), whichever is longer; otherwise fast charts could not reach full points even
+  with perfect singing. Longer gaps earn nothing, so lost input is never filled in.
+- **Overlapping analysis windows** were tried and rejected: twice the work, no better scores.
+- **Voice detection** accepts tones with a YIN value up to 0.30. A strict limit loses a voice
+  that sings over music. The volume gate, not this limit, keeps the loudspeakers out.
+- **A level for every singer.** A level is stored only if it differs from the common one. A
+  change during a song applies to all singers and to the beats that follow, and marks the round
+  as Mixed. Mixed rounds are no opponent for rounds at one level.
+- **Memory** depends on the number of notes and lines, not on the length of the song. Live and
+  final scores read the same sums.
+- **Rounding.** The parts shown in the results are rounded together, so they always add up.
+- **Delay hint.** After a song the program compares the singing with the notes at other delays,
+  up to 300 ms in both directions. It speaks up only with about 9 seconds of voice, 60% matches
+  and a clear gain, and never changes the setting itself: it cannot tell a late microphone from a
+  singer who drags.
+
+`SCORING_VERSION` is stored with each round, and only rounds with the same version compete. New
+rounds have version 1. Version 2 belongs to rounds whose lyrics were scored too; they stay
+readable, but nothing writes them. Other rules need version 3.
+
+## Audio
+
+- **Decoding is pure Rust** (Symphonia: MP3, Ogg Vorbis, WAV, FLAC, AAC and MP4). Sound works
+  without FFmpeg, and there is one native dependency less where it matters most.
+- **A song is decoded completely** on a worker while the count-in runs. Seeking, skipping and
+  returning after a pause are then exact and immediate.
+- **Damaged packets become silence of the same length.** The clock counts samples; leaving a
+  packet out would move the rest of the song.
+- **One thread owns every output stream.** `cpal::Stream` cannot change threads, and opening or
+  closing one takes 10 ms to a second, which would stop the picture.
+- **Volume changes are ramps** per sample, and a stream closes only after its fade. Both avoid
+  clicks.
+- **A lost device:** the song goes on at the new default device, up to three times. A device that
+  keeps failing ends the song.
+- **Loudness.** Songs, previews and videos are brought to −16 LUFS (BS.1770) with −12 to +6 dB and
+  a peak of at most −1 dBFS. The gain is constant within a song and measured on the worker that
+  decodes it.
+- **Effects** for menus, count-in and results are synthesized in code, so no recordings need a
+  license. They are silent while a song exists, because the microphones would hear them. The
+  output rests after 30 seconds, since an open one keeps some computers awake.
+- **Jetson modules** often have a default output that leads to pins instead of the television. The
+  game then chooses the HDMI output for its own process only. It uses the sound server and not
+  the device itself, because a crossfade needs two streams at once.
+
+## Microphones
+
+- **One worker owns all input streams,** and the search for devices has a thread of its own. Both
+  can block for seconds or forever, for example while the system asks for permission.
+- **Three states:** a microphone works, is muted or has failed. Exact zeros for 2 seconds mean
+  muted, no data for 2 seconds means failed. The difference matters, because a singer can fix a
+  mute switch at once if the screen names it.
+- **A failed microphone** marks its singer for this round. The result appears, but does not count
+  in highscores and personal statistics, even if the device comes back. The other singers are not
+  affected, and a Challenge keeps the duel.
+- **Missing devices** are tried again every 3 seconds. A silent one is reopened at most 6 times
+  with growing pauses, because cpal does not release a closed input on macOS.
+- **Assignment.** Up to 4 singers, up to 8 channels per device. A saved choice is used while its
+  device is present and kept while it is missing. Otherwise every device gives its first channel
+  before any device gives its second one, starting with the default device.
+- **Names, not numbers.** Devices are remembered by name, since their order changes. Two devices
+  with one name are numbered. Swapping two identical ones cannot be detected.
+- **Gate and delay apply to all singers.** People in one room share the loudspeakers and usually
+  the kind of microphone; separate values would be harder to set.
+- **The picture offset** (−300 to +300 ms) is separate from the microphone delay. It moves notes,
+  lyrics, lights and video, because a television delays all of them. Scoring keeps the clock.
+- **Linux** offers many entries for the same device and some that are no microphones. The list is
+  reduced to one entry per real capture device; `RSING_MIC_FILTER=0` shows everything.
+
+## Video
+
+FFmpeg decodes, not GStreamer: it hands out the native frames that a zero-copy path needs, and it
+is small enough to ship. There are three ways from the file to the screen.
+
+| Way | Decoding | Transport |
+|---|---|---|
+| Software | CPU | Planes are uploaded, the shader converts |
+| Hardware with copy | Video chip | Frame is copied to memory as NV12, then like software |
+| Zero-copy, macOS only | VideoToolbox | `CVPixelBuffer` becomes a Metal texture without a copy |
+
+- **Order of attempts.** `rsing-platform` lists the hardware decoders of each system, and
+  `RSING_VIDEO_HWACCEL` overrides the list (`none` forces software). A chosen decoder must
+  deliver 30 frames within 5 seconds on a separate thread, since a driver can hang.
+- **Failures.** A failing device type is switched off for the session, so it costs one attempt
+  and not one per song. A damaged or unsuitable file falls back alone. Three suspect files in a
+  row switch the device type off as well.
+- **VideoToolbox decodes H.264 only.** Opening an HEVC session can block forever. Software decodes
+  HEVC fast enough.
+- **Zero-copy** accepts 8-bit 4:2:0 surfaces in the exact size of the frame. Everything else is
+  copied. A surface stays referenced until the GPU has finished with it, so the decoder cannot
+  overwrite a frame that is being drawn. Surfaces count towards the memory limit of the window.
+- **The frame window** holds 5 seconds ahead and 2 seconds behind, up to 1 GiB. Previews, Medley
+  and the videos of the menu get much less. A full window pauses the decoder and never drops a
+  frame that is due.
+- **The decoder never holds the shared lock** while it decodes or sleeps, so drawing never waits.
+- **Colors.** Matrix and range come from the file. Without a statement, HD sizes use BT.709 and
+  smaller ones BT.601. The pixel aspect ratio is applied when the picture is cropped.
+- **`#VIDEOGAP`** counts from the first picture of the video, not from the zero of its container.
+- **A video is never a condition.** Opening happens on a worker during the count-in, and the song
+  starts without it if necessary.
+
+Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it.
+
+## Renderer
+
+- **An own 2D renderer on wgpu,** no GUI toolkit. The game needs a video layer, partly filled
+  lyrics, notes and text in one order, and few ordinary controls. Every element is one instance
+  of 80 bytes in one ordered list; the order of the list is the order on the screen.
+- **Glows** are one distance field with a soft edge. Stacked transparent shapes show rings. A
+  little dithering hides the steps of 8-bit color.
+- **Clipping** is part of each instance, so moving content never leaves the note sheet.
+- **A target without sRGB conversion** is preferred, since theme colors are written as sRGB. Sizes
+  come from the acquired image and not from the window; both differ while a window is resized.
+- **Layout.** Screens are designed for 1280x720 and scaled by the smaller side. The window cannot
+  become smaller than half of that, because texts would cover each other.
+- **At most 60 frames per second,** without catching up after a delay. Faster drawing would
+  only cost power, most of all on computers that draw without a graphics card.
+- **Text** is shaped by cosmic-text and kept in a glyph atlas. Headings use Fraunces, everything
+  else Dracanto Sans, a renamed subset of Source Sans 3. Letters that these fonts lack come from the embedded Noto fonts, because a
+  system font would look different on every computer. Only scripts without an embedded font, such
+  as Arabic or Thai in a song title, fall back to the fonts of the system.
+- **Themes.** Starlight is the default; Aurora, Afterglow, Midnight, Warm Sand and Sage are built
+  in, and YAML files add others. Draw calls name a token, and the active palette resolves it once
+  per frame. A missing token takes its value from a built-in palette, so a theme may be
+  incomplete.
+- **Singers have fixed colors:** blue, red, amber and mint. Two-channel microphone sets are often
+  marked in blue and red. Only the shade follows the background, for a contrast of at least 3:1.
+  Circle, diamond, triangle and square mark the singers without color, and the four colors stay
+  apart with a red-green deficiency.
+- **Motion** has three levels. Reduced shows the same states without movement. Keys and hits act at
+  once, whatever an animation is doing.
+- **Mouse targets are the drawn shapes.** Screens return the rectangles they have drawn, so a
+  target cannot miss its control. A click counts when pressed and released on the same control.
+- **The 3D mascot** has a small renderer of its own, described in [CANTI.md](CANTI.md).
+
+## Singing screen
+
+- **One layout, one model, one show.** `stage_layout.rs` owns all geometry including mouse
+  targets. `song_model.rs` answers questions about the chart as pure functions of the song time,
+  so a pause, skip or restart cannot leave a wrong picture. `show.rs` smooths what is drawn and
+  never influences points.
+- **The view follows the melody.** The sheet shows the pitches of the current and the next line, at
+  least 14 semitones, and moves only between lines. One range for the whole song makes notes flat.
+- **Notes are gauges.** The sung part fills the note in the color of the singer, and up to four
+  singers share its height. Separate pitch traces would have to be compared by eye.
+- **Feedback comes from decided notes only,** so nothing shown is ever taken back. Every singer has
+  one reserved place for messages. A more important message replaces another, the rest is dropped:
+  a queue would praise a line that is long over.
+- **Weak lines get no comment** below 30%. Nobody should be discouraged in front of others.
+- **Vibrato and long notes** get praise but no points; points would make scores incomparable.
+- **Light pulses at most 3 times per second,** for people with photosensitive epilepsy. Faster
+  charts are halved until they fit.
+- **Long rests** of 8 seconds or more belong to the stage. Sheet and lyrics come back 4 seconds
+  before the entry.
+- **Lyrics have a smallest size.** Long lines break into two rows instead of shrinking. The next
+  line appears halfway through a rest and at most 3 seconds early.
+- **Three views:** everything, notes and lyrics, or lyrics only. Points always count. A Challenge
+  shows the notes in any case, because a contest needs them.
+- **Count-in.** It is drawn over the real stage at a negative display time; the song clock does not
+  start early. It waits for the chart and the sound, never for microphones or pictures.
+- **Pause** goes back to 3 seconds before the last decided position. The engine ignores input until
+  that position, so no beat counts twice and none is lost.
+- **Skipping** needs 7 free seconds and leaves 4 as a run-up. It moves the audio player, so the
+  clock stays the only source of time.
+- **`#START` and `#END`** are honored unless they cut off a note or the count-in.
+- **Leaving after the last note** keeps the result, since everything has been sung.
+
+## Results
+
+- **The reveal** takes 4.2 seconds. The first key completes it and the next one acts. Keys are
+  ignored for a moment, because somebody may still hold one from singing.
+- **The race** of several singers shows the distance to the leader. Totals only grow, so their
+  curves would all look like the same diagonal.
+- **Stars follow the points,** not the share of notes. The first star needs a single point, the
+  others 2,500, 5,000, 7,000 and 9,000.
+- **The headline** has levels, because praise for zero points is not believable. It follows the
+  best singer.
+- **The trophy** marks the best counted score among at least two singers. A failed microphone, a
+  solo or a round without points has none.
+
+## Song selection
+
+- **Groups before folders:** Favorites, New, Never sung, Most sung and All songs. Empty groups are
+  hidden.
+- **Covers** are decoded by two workers, at 512 pixels, 64 at a time, at most two uploads per
+  frame. Neighbors in the direction of travel come first.
+- **Previews** run on two workers. A fast change of the selection discards everything that belongs
+  to the song before.
+- **Esc ends the search first** and leaves the screen with the next press.
+- **Tab picks a random song** from a shuffled bag, so songs do not repeat until all had a turn.
+- **F6 changes the order.** While a statistics error is shown, the key means "continue without
+  recording" instead; the button on the screen always changes the order.
+
+## Challenge
+
+A tournament of duels for 2 to 9 people and 1 to 99 rounds. The rules follow the Challenge mode of
+a mod for UltraStar Deluxe, see [Credits](#credits).
+
+- **Rules.** The first singer of a duel chooses the category and draws a song. Five jokers allow
+  another draw. A win gives 2 points, a draw 1. Equal points are ordered by the difference of the
+  scores, and equal places are shared.
+- **The schedule** is a round robin with a return leg that swaps the roles. Everybody meets
+  everybody equally often, which random pairing cannot promise.
+- **Songs do not repeat** until the category is used up. A song that cannot be played is replaced
+  without a joker, and the category may change, since nobody is to blame.
+- **One level for all.** Personal levels would decide a contest before it starts.
+- **An aborted duel** gives no points and keeps its pairing. A tournament does not survive the end
+  of the program.
+- **Left out** are the party games and the handicap of the mod. They need systems that Dracanto
+  does not have.
+
+## Medley
+
+- **The excerpt** is taken from the medley tags of the chart if they are valid. Otherwise it is
+  chosen from the lyrics: 20 to 75 seconds of whole phrases, with repeated words, much singing and
+  a length near one minute. Song files are never changed.
+- **Every excerpt has its own 0 to 10,000 points,** and the round shows the average. Notes are cut
+  at the borders of the excerpt.
+- **Excerpts follow each other without a count-in,** except for the first. While one is sung, a
+  worker prepares the next, and only that one. This limits the memory to two excerpts: 256 MiB of
+  sound and 64 MiB of video for each.
+- **A failed excerpt** does not interrupt the singing. The message appears when it is due.
+- **Results are not stored.** Averages of random excerpts would not be comparable with songs.
+
+## Statistics database
+
+SQLite, bundled with the program, in the folder of the settings.
+
+- **One worker thread owns the database.** Up to 64 records wait for it, and a song starts only if
+  its own records will fit. Queries give up after 2 seconds; outdated ones are skipped.
+- **Every record has a stable identity,** and writing it twice changes nothing. A retry after an
+  error is therefore always safe.
+- **Safety before speed:** write-ahead log, full synchronization, foreign keys. A song that was
+  running when the program stopped is marked as interrupted at the next start.
+- **One program at a time** uses the file. A second instance offers to go on without recording.
+- **Schema version 2.** An older file is copied before it is changed. A newer or unknown file is
+  left alone, and the program offers to go on without recording.
+- **Profiles are chosen, never guessed from a name:** two people may share one. Guests belong to
+  their round only. A deleted profile disappears from the choice, but its results stay.
+- **A Challenge round is stored together with its result,** so the table can never disagree with
+  the duels.
+- **Temporary errors are shown and can be retried** or ignored. A record that can never be stored
+  is dropped with a message, so it does not block the ones behind it.
+- **Quitting waits** up to 3 seconds for open records and then asks.
+
+Settings are a JSON file next to the database. It is saved with every change through a temporary
+file and a rename. A damaged file is kept as `settings.json.bak`. Both files are in the folder
+`rsing`, for example `~/.config/rsing` on Linux.
+
+## Localization
+
+The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how to change them.
+
+- **The English text is the key.** Source code stays readable, and a missing translation shows
+  English instead of a code.
+- **Everything is embedded,** texts and fonts for all scripts. Tests compare the keys and the
+  placeholders of all languages.
+- **Song titles, lyrics, names and log messages are never translated.**
+
+## Packaging and licenses
+
+- **Dracanto** is published under the MIT license. The embedded fonts are under the SIL Open Font
+  License; their notices are beside the font files.
+- **FFmpeg 7.1.3 is built from a pinned source archive** with a checksum, without GPL parts,
+  encoders, muxers and network access. It is linked dynamically under the LGPL 2.1, and the
+  packages contain its source, the configuration and the license.
+- **The packages use their own FFmpeg.** An update of a package manager cannot break them, and all
+  systems decode the same. The program finds the libraries relative to itself.
+- **Windows** has separate packages for x64 and ARM64. Emulation would cost too much on ARM64.
+- **Linux** packages are built in a container with the system libraries of the target, because a
+  program does not run on an older glibc than the one it was built with. Libraries that winit
+  opens at run time are included.
+
+## Not included, and why
+
+| Idea | Reason |
+|---|---|
+| Practicing a passage | Needs its own scoring for every repetition |
+| Duets, party games | Need rules, layouts and scoring of their own |
+| Applause | Synthesized applause needs a listening test |
+| Automatic microphone delay | A late singer looks like a late microphone |
+| Preventing display sleep on Linux | Needs another dependency, and every desktop has its own way |
+
+## Credits
+
+The author of Dracanto also wrote the mod named below and developed Vocaluxe. Both projects have
+other contributors too, so Dracanto took over rules, not code.
+
+- **Challenge.** The rules follow the Challenge mode of the *UltraStar Deluxe Challenge, Medley &
+  Duet Mod r9.22* by brunzel(chen):
+  [tournament](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Classes/UPartyM2.pas),
+  [options](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenPartyOptionsM2.pas),
+  [song choice](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenSong.pas).
+  The schedule of the duels is a different one.
+- **Scoring.** The distribution of the points, the curve of the line bonus and the tolerances
+  follow `UpdatePoints` in
+  [CGame.cs](https://github.com/Vocaluxe/Vocaluxe/blob/develop/Vocaluxe/Base/CGame.cs) of
+  Vocaluxe. The code is written for Dracanto: it decides beats one by one from timed samples.
+- **Ideas.** [UltraStar Deluxe](https://github.com/UltraStar-Deluxe/USDX) and
+  [Vocaluxe](https://github.com/Vocaluxe/Vocaluxe) were the references for what singers expect:
+  the behavior of the two games, their themes and the wishes of their users.
+
+---
+
+*This text was written with AI. See [Made with AI](../README.md#made-with-ai).*

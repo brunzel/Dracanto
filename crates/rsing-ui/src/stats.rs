@@ -1,0 +1,1238 @@
+//! Pure statistics navigation and bounded table presentation.
+use crate::{
+    i18n::{message, tr},
+    pointer::{Action, HitRegion},
+    starlight,
+};
+use rsing_library::stats::{Cell, Page, Query, View, PAGE_SIZE};
+use rsing_render::*;
+
+pub const TABS: [&str; 6] = [
+    "Overview",
+    "Song records",
+    "Most sung",
+    "Singing stars",
+    "Challenge",
+    "History",
+];
+pub const VIEWS: [View; 6] = [
+    View::Overview,
+    View::Highscores,
+    View::Songs,
+    View::Players,
+    View::Party,
+    View::History,
+];
+#[derive(Default)]
+pub struct StatsState {
+    pub query: Query,
+    pub page: Page,
+    pub tab: usize,
+    pub focus: usize,
+    pub selected: usize,
+    pub loading: bool,
+    /// Why reading failed. Players see a general text instead.
+    pub error: Option<String>,
+    pub generation: u64,
+    pub days: usize,
+    pub filters_open: bool,
+    pub adjusting: bool,
+    pub sort_focus: usize,
+    pub history: Vec<(Query, usize, usize, String)>,
+    pub detail_label: String,
+}
+impl StatsState {
+    pub fn overview(&self) -> bool {
+        self.query.view == View::Overview
+    }
+    pub fn player_detail(&self) -> bool {
+        self.query.view == View::PlayerScores
+            || self
+                .history
+                .iter()
+                .any(|(q, _, _, _)| matches!(q.view, View::Players | View::Party))
+    }
+    pub fn filters_active(&self) -> bool {
+        !self.query.search.is_empty()
+            || !self.query.category.is_empty()
+            || (!self.query.player.is_empty() && !self.player_detail())
+            || !self.query.difficulty.is_empty()
+            || !self.query.mode.is_empty()
+            || self.query.version != rsing_library::stats::SCORING_VERSION
+            || self.days > 0
+    }
+    pub fn reset_filters(&mut self) {
+        self.adjusting = false;
+        let keep_player = self.player_detail();
+        let q = &mut self.query;
+        q.search.clear();
+        q.category.clear();
+        if !keep_player {
+            q.player.clear();
+        }
+        q.difficulty.clear();
+        q.mode.clear();
+        q.version = rsing_library::stats::SCORING_VERSION;
+        q.since = 0;
+        q.until = i64::MAX;
+        q.page = 0;
+        q.completed_only = false;
+        self.days = 0;
+        self.selected = 0;
+    }
+    /// Shared authored bounds for drawing, focus traversal and mouse targets.
+    pub fn controls(&self) -> Vec<(usize, [f32; 4])> {
+        let mut controls = vec![(0, [60.0 + self.tab as f32 * 195.0, 114.0, 185.0, 46.0])];
+        if self.overview() {
+            if self.filters_active() {
+                controls.push((15, [800.0, 25.0, 210.0, 38.0]));
+            }
+            controls.push((5, [980.0, 190.0, 240.0, 40.0]));
+            for i in 0..3 {
+                controls.push((20 + i, [60.0 + i as f32 * 395.0, 280.0, 370.0, 265.0]));
+            }
+            controls.push((23, [60.0, 574.0, 1160.0, 50.0]));
+        } else {
+            controls.extend([
+                (1, [60.0, 184.0, 520.0, 40.0]),
+                (5, [590.0, 184.0, 200.0, 40.0]),
+                (14, [800.0, 184.0, 200.0, 40.0]),
+                (15, [1010.0, 184.0, 210.0, 40.0]),
+            ]);
+            if self.filters_open {
+                controls.extend([
+                    (2, [60.0, 238.0, 250.0, 40.0]),
+                    (3, [320.0, 238.0, 220.0, 40.0]),
+                    (4, [550.0, 238.0, 170.0, 40.0]),
+                    (6, [730.0, 238.0, 100.0, 40.0]),
+                    (16, [840.0, 238.0, 180.0, 40.0]),
+                    (8, [1030.0, 238.0, 190.0, 40.0]),
+                ]);
+            }
+            if !self.query.player.is_empty()
+                && matches!(self.query.view, View::History | View::PlayerScores)
+            {
+                controls.push((19, [940.0, 69.0, 280.0, 32.0]));
+            }
+            if matches!(self.query.view, View::Party | View::Tournaments) {
+                controls.extend([
+                    (9, [760.0, 69.0, 250.0, 32.0]),
+                    (10, [1020.0, 69.0, 200.0, 32.0]),
+                ]);
+            }
+            if !self.page.headers.is_empty() {
+                controls.push((13, [60.0, self.table_top(), 1160.0, 37.0]));
+            }
+            if !self.page.rows.is_empty() && !self.loading && self.error.is_none() {
+                controls.push((
+                    7,
+                    [
+                        60.0,
+                        self.table_top() + 39.0,
+                        1160.0,
+                        586.0 - self.table_top(),
+                    ],
+                ));
+            }
+            if self.query.page > 0 {
+                controls.push((17, [60.0, 637.0, 55.0, 38.0]));
+            }
+            if (self.query.page + 1) * PAGE_SIZE < self.page.total {
+                controls.push((18, [1165.0, 637.0, 55.0, 38.0]));
+            }
+        }
+        if self.error.is_some() {
+            controls.push((11, [1020.0, 25.0, 200.0, 38.0]));
+        }
+        controls
+    }
+    pub fn table_top(&self) -> f32 {
+        if self.filters_open {
+            318.0
+        } else {
+            264.0
+        }
+    }
+    pub fn focus_next(&mut self, delta: i32) {
+        self.adjusting = false;
+        let controls = self.controls();
+        let index = controls.iter().position(|c| c.0 == self.focus).unwrap_or(0);
+        self.focus = controls[(index as i32 + delta).rem_euclid(controls.len() as i32) as usize].0;
+    }
+    pub fn navigate(&mut self, direction: crate::navigation::Direction) {
+        self.adjusting = false;
+        use crate::navigation::Direction::*;
+        if self.focus == 7 {
+            if matches!(direction, Down) && self.selected + 1 < self.page.rows.len() {
+                self.move_row(1);
+                return;
+            }
+            if matches!(direction, Up) && self.selected > 0 {
+                self.move_row(-1);
+                return;
+            }
+        }
+        let controls = self.controls();
+        let rects: Vec<_> = controls
+            .iter()
+            .map(|(_, r)| Rect::new(r[0], r[1], r[2], r[3]))
+            .collect();
+        let index = controls.iter().position(|c| c.0 == self.focus).unwrap_or(0);
+        self.focus = controls[crate::navigation::neighbor(&rects, index, direction)].0;
+    }
+    pub fn refresh(&mut self) -> (u64, Query) {
+        if self.days > 0 {
+            self.query.until = rsing_library::stats::now() + 1;
+            self.query.since = self.query.until
+                - if self.days == 1 {
+                    30 * 86400
+                } else {
+                    7 * 86400
+                };
+        }
+        self.generation += 1;
+        self.loading = true;
+        self.error = None;
+        (self.generation, self.query.clone())
+    }
+    pub fn accept(&mut self, id: u64, result: Result<Page, String>) -> bool {
+        if id != self.generation {
+            return false;
+        }
+        self.loading = false;
+        match result {
+            Ok(page) => {
+                self.page = page;
+                self.sort_focus = self
+                    .sort_focus
+                    .min(self.page.headers.len().saturating_sub(1));
+                self.selected = self.selected.min(self.page.rows.len().saturating_sub(1));
+                if !self.controls().iter().any(|c| c.0 == self.focus) {
+                    self.focus = if !self.overview() && !self.page.rows.is_empty() {
+                        7
+                    } else {
+                        0
+                    };
+                }
+            }
+            Err(e) => self.error = Some(e),
+        }
+        true
+    }
+    pub fn tab(&mut self, index: usize) {
+        self.adjusting = false;
+        self.query.sort_column = None;
+        self.tab = index % TABS.len();
+        self.query.reverse = false;
+        self.focus = 0;
+        self.query.view = VIEWS[self.tab];
+        self.query.song.clear();
+        self.query.player.clear();
+        self.query.tournament.clear();
+        self.query.attempt.clear();
+        self.query.page = 0;
+        self.selected = 0;
+        self.history.clear();
+        self.detail_label.clear();
+    }
+    pub fn cycle(&mut self, delta: i32) {
+        match self.focus {
+            0 => self.tab((self.tab as i32 + delta).rem_euclid(TABS.len() as i32) as usize),
+            3 => cycle(
+                &mut self.query.difficulty,
+                &["", "easy", "medium", "hard", "mixed"],
+                delta,
+            ),
+            4 => cycle(&mut self.query.mode, &["", "sing", "challenge"], delta),
+            5 => {
+                self.days = (self.days as i32 + delta).rem_euclid(3) as usize;
+                self.query.until = if self.days == 0 {
+                    i64::MAX
+                } else {
+                    rsing_library::stats::now() + 1
+                };
+                self.query.since = match self.days {
+                    1 => self.query.until - 30 * 86400,
+                    2 => self.query.until - 7 * 86400,
+                    _ => 0,
+                };
+            }
+            6 => {
+                self.query.version = (self.query.version + delta as i64)
+                    .clamp(0, rsing_library::stats::LATEST_SCORING_VERSION)
+            }
+            _ => {}
+        }
+        self.query.page = 0;
+        self.selected = 0;
+    }
+    pub fn type_char(&mut self, c: char) {
+        if c.is_control() {
+            return;
+        }
+        let target = if self.focus == 2 {
+            &mut self.query.category
+        } else {
+            self.focus = 1;
+            &mut self.query.search
+        };
+        if target.chars().count() < 128 {
+            target.push(c);
+        }
+        self.query.page = 0;
+        self.selected = 0;
+    }
+    pub fn backspace(&mut self) {
+        if self.focus == 2 {
+            self.query.category.pop();
+        } else {
+            self.query.search.pop();
+        }
+        self.query.page = 0;
+        self.selected = 0;
+    }
+    pub fn move_row(&mut self, delta: i32) {
+        self.adjusting = false;
+        if self.overview() || self.loading || self.error.is_some() {
+            return;
+        }
+        self.focus = 7;
+        self.selected = (self.selected as i32 + delta)
+            .clamp(0, self.page.rows.len().saturating_sub(1) as i32)
+            as usize;
+    }
+    pub fn paginate(&mut self, delta: i32) {
+        let max = self.page.total.saturating_sub(1) / PAGE_SIZE;
+        self.query.page = (self.query.page as i64 + delta as i64).clamp(0, max as i64) as usize;
+        self.selected = 0;
+    }
+    pub fn open(&mut self) -> bool {
+        if self.loading || self.error.is_some() {
+            return false;
+        }
+        let Some(row) = self.page.rows.get(self.selected) else {
+            return false;
+        };
+        if row.key.is_empty() {
+            return false;
+        }
+        if self.history.len() == 8 {
+            self.history.remove(0);
+        }
+        self.history.push((
+            self.query.clone(),
+            self.selected,
+            self.focus,
+            self.detail_label.clone(),
+        ));
+        self.detail_label = self
+            .page
+            .headers
+            .iter()
+            .position(|h| matches!(*h, "Song" | "Player"))
+            .and_then(|i| row.cells.get(i))
+            .map(Cell::text)
+            .unwrap_or_default();
+        match self.query.view {
+            View::Songs | View::Highscores
+                if self.query.song.is_empty() || self.query.view == View::Songs =>
+            {
+                self.query.song = row.key.clone();
+                self.query.view = if self.query.view == View::Highscores {
+                    View::History
+                } else {
+                    View::Highscores
+                };
+            }
+            View::Players | View::Party => {
+                self.query.player = row.key.clone();
+                self.query.view = if self.query.view == View::Party {
+                    View::Tournaments
+                } else {
+                    View::History
+                };
+            }
+            View::Tournaments => {
+                self.query.tournament = row.key.clone();
+                self.query.view = View::Standings;
+            }
+            View::Standings => {
+                self.query.player = row.key.clone();
+                self.query.view = View::History;
+            }
+            View::Attempt | View::PlayerScores => {
+                self.history.pop();
+                return false;
+            }
+            _ => {
+                self.query.attempt = row.key.clone();
+                self.query.view = View::Attempt;
+                // Everyone who sang along, not only the player looked up.
+                self.query.player.clear();
+                self.query.search.clear();
+                self.query.difficulty.clear();
+            }
+        }
+        self.query.sort_column = None;
+        self.query.reverse = false;
+        self.query.page = 0;
+        self.selected = 0;
+        self.focus = 7;
+        true
+    }
+    pub fn back(&mut self) -> bool {
+        if let Some((q, row, focus, label)) = self.history.pop() {
+            self.query = q;
+            self.selected = row;
+            self.focus = focus;
+            self.detail_label = label;
+            true
+        } else {
+            false
+        }
+    }
+    pub fn tournaments(&mut self) {
+        if self.query.view == View::Tournaments {
+            return;
+        }
+        if self.history.len() == 8 {
+            self.history.remove(0);
+        }
+        self.history.push((
+            self.query.clone(),
+            self.selected,
+            self.focus,
+            self.detail_label.clone(),
+        ));
+        self.query.sort_column = None;
+        self.query.view = View::Tournaments;
+        self.query.page = 0;
+        self.selected = 0;
+    }
+}
+fn cycle(value: &mut String, choices: &[&str], delta: i32) {
+    let index = choices.iter().position(|s| s == value).unwrap_or(0);
+    *value = choices[(index as i32 + delta).rem_euclid(choices.len() as i32) as usize].into();
+}
+
+pub struct Canvas<'a> {
+    pub gpu: &'a Gpu,
+    pub text: &'a mut TextRenderer,
+    pub list: &'a mut DrawList,
+    pub hits: &'a mut Vec<HitRegion>,
+    pub scale: f32,
+    pub left: f32,
+}
+impl Canvas<'_> {
+    pub fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::new(
+            self.left + x * self.scale,
+            y * self.scale,
+            w * self.scale,
+            h * self.scale,
+        )
+    }
+    pub fn label(&mut self, value: &str, x: f32, y: f32, size: f32, width: f32, color: Color) {
+        starlight::label(
+            self.text,
+            self.gpu,
+            self.list,
+            value,
+            self.left + x * self.scale,
+            y * self.scale,
+            FontSpec::body(size * self.scale),
+            color,
+            width * self.scale,
+        );
+    }
+    /// Focus has an outline; numeric editing fills the control and its arrows.
+    pub fn stepper(
+        &mut self,
+        value: &str,
+        r: [f32; 4],
+        actions: [Action; 3],
+        active: bool,
+        editing: bool,
+    ) {
+        let [x, y, w, h] = r;
+        let [decrease, activate, increase] = actions;
+        let editing = active && editing;
+        for (bounds, action, icon) in [
+            ([x + h + 8.0, y, w - 2.0 * h - 16.0, h], activate, None),
+            ([x, y, h, h], decrease, Some("arrow_left")),
+            ([x + w - h, y, h, h], increase, Some("arrow_right")),
+        ] {
+            let [bx, by, bw, bh] = bounds;
+            let rect = self.rect(bx, by, bw, bh);
+            let s = self.scale;
+            if active && icon.is_none() {
+                crate::motion::mark_focus(action, rect, 8.0 * s);
+            }
+            if editing {
+                self.list
+                    .glow_rrect(rect.x, rect.y, rect.w, rect.h, 8.0 * s, ACCENT2, 0.25);
+            }
+            self.list.rrect(
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                8.0 * s,
+                if editing { ACCENT2 } else { SURFACE },
+            );
+            self.list.rrect_stroke(
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                8.0 * s,
+                if editing { 2.0 * s } else { s },
+                if editing {
+                    ACCENT2
+                } else if active {
+                    ACCENT
+                } else {
+                    PANEL_BORDER
+                },
+            );
+            let ink = if editing {
+                SCRIM
+            } else if active {
+                ACCENT
+            } else {
+                TEXT
+            };
+            if let Some(icon) = icon {
+                let size = if editing { 26.0 } else { 18.0 } * s;
+                draw_icon(
+                    self.list,
+                    icon,
+                    Rect::new(
+                        rect.centerx() - size / 2.0,
+                        rect.centery() - size / 2.0,
+                        size,
+                        size,
+                    ),
+                    ink,
+                );
+            } else {
+                starlight::button_content(
+                    self.text,
+                    self.gpu,
+                    self.list,
+                    value,
+                    rect,
+                    FontSpec::body(17.0 * s),
+                    ink,
+                    None,
+                );
+            }
+            self.hits.push(HitRegion::new(rect, action));
+        }
+    }
+    pub fn button(&mut self, value: &str, r: [f32; 4], action: Action, active: bool) {
+        let [x, y, w, h] = r;
+        let rect = self.rect(x, y, w, h);
+        if active {
+            crate::motion::mark_focus(action, rect, 8.0 * self.scale);
+        }
+        self.list
+            .rrect(rect.x, rect.y, rect.w, rect.h, 8.0 * self.scale, SURFACE);
+        self.list.rrect_stroke(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            8.0 * self.scale,
+            self.scale,
+            if active { ACCENT } else { PANEL_BORDER },
+        );
+        starlight::button_content(
+            self.text,
+            self.gpu,
+            self.list,
+            value,
+            rect,
+            FontSpec::body(17.0 * self.scale),
+            if active { ACCENT } else { TEXT },
+            None,
+        );
+        self.hits.push(HitRegion::new(rect, action));
+    }
+}
+fn nav_button(
+    c: &mut Canvas<'_>,
+    label: &str,
+    bounds: [f32; 4],
+    action: Action,
+    selected: bool,
+    focused: bool,
+) {
+    let [x, y, w, h] = bounds;
+    let r = c.rect(x, y, w, h);
+    if focused {
+        crate::motion::mark_focus(action, r, 10.0 * c.scale);
+    }
+    c.list.rrect(
+        r.x,
+        r.y,
+        r.w,
+        r.h,
+        10.0 * c.scale,
+        if selected { ACCENT2 } else { SURFACE },
+    );
+    c.list.rrect_stroke(
+        r.x,
+        r.y,
+        r.w,
+        r.h,
+        10.0 * c.scale,
+        if focused { 2.0 } else { 1.0 } * c.scale,
+        if focused { ACCENT } else { PANEL_BORDER },
+    );
+    starlight::button_content(
+        c.text,
+        c.gpu,
+        c.list,
+        label,
+        r,
+        FontSpec::body(17.0 * c.scale),
+        if selected { SCRIM } else { TEXT },
+        None,
+    );
+    c.hits.push(HitRegion::new(r, action));
+}
+fn description(state: &StatsState) -> &'static str {
+    match state.query.view {
+        View::Overview => "Your voices. Your songs. Your best moments.",
+        View::Highscores if state.query.song.is_empty() => "One song, one record. Who set the bar?",
+        View::Highscores => "Personal bests by difficulty. Every voice can shine.",
+        View::Songs => "The songs you keep coming back to.",
+        View::Players => "Every song counts. Meet your most active singers.",
+        View::PlayerScores => "Personal bests by difficulty. Every voice can shine.",
+        View::Party | View::Tournaments | View::Standings => "Great rounds. Shared victories.",
+        _ => "Every session has a story. Find yours here.",
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub fn draw(
+    state: &StatsState,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    let s = crate::viewport_scale(w, h);
+    let mut c = Canvas {
+        gpu,
+        text,
+        list,
+        hits,
+        scale: s,
+        left: (w - 1280.0 * s) / 2.0,
+    };
+    c.label(tr("Stats"), 60.0, 22.0, 40.0, 700.0, ACCENT);
+    c.label(tr(description(state)), 60.0, 76.0, 18.0, 690.0, TEXT_DIM);
+    for (i, tab) in TABS.iter().enumerate() {
+        nav_button(
+            &mut c,
+            tr(tab),
+            [60.0 + i as f32 * 195.0, 114.0, 185.0, 46.0],
+            Action::Stats(0, i as i32),
+            i == state.tab,
+            state.focus == 0 && i == state.tab,
+        );
+    }
+    for (id, r) in state.controls() {
+        let label = match id {
+            0 | 7 | 13 | 20..=22 => continue,
+            1 => format!(
+                "{}{}{}",
+                tr("Search songs or singers"),
+                if state.query.search.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", state.query.search)
+                },
+                if state.focus == 1 { " |" } else { "" }
+            ),
+            2 => format!(
+                "{}: {}{}",
+                tr("Category"),
+                state.query.category,
+                if state.focus == 2 { " |" } else { "" }
+            ),
+            3 => format!(
+                "{}: {}",
+                tr("Difficulty"),
+                tr(if state.query.difficulty.is_empty() {
+                    "All"
+                } else {
+                    &state.query.difficulty
+                })
+            ),
+            4 => format!(
+                "{}: {}",
+                tr("Mode"),
+                tr(if state.query.mode.is_empty() {
+                    "All"
+                } else {
+                    &state.query.mode
+                })
+            ),
+            5 => tr(["All time", "Last 30 days", "Last 7 days"][state.days]).into(),
+            6 => format!(
+                "{}: {}",
+                tr("Rules"),
+                if state.query.version == 0 {
+                    tr("All").into()
+                } else {
+                    state.query.version.to_string()
+                }
+            ),
+            8 => tr(if state.query.reverse {
+                "Sort ↑"
+            } else {
+                "Sort ↓"
+            })
+            .into(),
+            9 => tr("Tournament history").into(),
+            10 => tr(if state.query.completed_only {
+                "Finished only"
+            } else {
+                "All tournaments"
+            })
+            .into(),
+            11 => tr("Retry saving").into(),
+            14 => format!(
+                "{}{}",
+                tr(if state.filters_open {
+                    "Hide filters"
+                } else {
+                    "Filters"
+                }),
+                if state.filters_active() { " •" } else { "" }
+            ),
+            15 => tr("Reset filters").into(),
+            16 => tr(if state.query.player.is_empty() {
+                "All players"
+            } else {
+                "Selected player"
+            })
+            .into(),
+            19 => tr(if state.query.view == View::PlayerScores {
+                "Performance history"
+            } else {
+                "Personal score overview"
+            })
+            .into(),
+            17 => "‹".into(),
+            18 => "›".into(),
+            23 => tr("Explore your singing history").into(),
+            _ => continue,
+        };
+        nav_button(
+            &mut c,
+            &label,
+            r,
+            if id == 16 {
+                Action::OpenProfiles
+            } else {
+                Action::Stats(id, 1)
+            },
+            (id == 14 && state.filters_open)
+                || (state.adjusting && state.focus == id && matches!(id, 3..=6)),
+            state.focus == id,
+        );
+    }
+    if state.overview() {
+        draw_overview(state, &mut c);
+    } else {
+        draw_table(state, &mut c);
+    }
+    c.label(
+        tr(if state.adjusting {
+            "Left/Right: change value · Enter / Esc: done"
+        } else {
+            "Arrows / Tab: choose · Enter: select or edit · Esc: back"
+        }),
+        60.0,
+        677.0,
+        15.0,
+        1160.0,
+        TEXT_DIM,
+    );
+}
+fn draw_overview(state: &StatsState, c: &mut Canvas<'_>) {
+    for (i, index) in [0, 2, 3].iter().enumerate() {
+        let (label, value) = state
+            .page
+            .summary
+            .get(*index)
+            .copied()
+            .unwrap_or((["Song plays", "Players", "Songs"][i], 0));
+        let x = 60.0 + i as f32 * 300.0;
+        c.label(
+            &if state.loading || state.error.is_some() {
+                "—".into()
+            } else {
+                value.to_string()
+            },
+            x,
+            183.0,
+            36.0,
+            110.0,
+            ACCENT2,
+        );
+        c.label(tr(label), x + 110.0, 200.0, 18.0, 180.0, TEXT_DIM);
+    }
+    let titles = ["Most sung song", "Most active singer", "Highest score"];
+    let icons = ["disc", "mic", "trophy"];
+    let accents = [ACCENT2, ACCENT, GOLD];
+    for i in 0..3 {
+        let bounds = [60.0 + i as f32 * 395.0, 280.0, 370.0, 265.0];
+        let r = c.rect(bounds[0], bounds[1], bounds[2], bounds[3]);
+        let x = bounds[0];
+        c.list.rrect(r.x, r.y, r.w, r.h, 18.0 * c.scale, SURFACE);
+        c.list.rrect_stroke(
+            r.x,
+            r.y,
+            r.w,
+            r.h,
+            18.0 * c.scale,
+            if state.focus == 20 + i { 2.0 } else { 1.0 } * c.scale,
+            if state.focus == 20 + i {
+                accents[i]
+            } else {
+                PANEL_BORDER
+            },
+        );
+        let ir = c.rect(x + 24.0, 300.0, 34.0, 34.0);
+        draw_icon(c.list, icons[i], ir, accents[i]);
+        c.label(tr(titles[i]), x + 72.0, 308.0, 20.0, 274.0, accents[i]);
+        let item = state.page.highlights.get(i).filter(|h| !h.name.is_empty());
+        if let Some(item) = item.filter(|_| !state.loading && state.error.is_none()) {
+            c.label(&item.name, x + 24.0, 362.0, 26.0, 322.0, TEXT);
+            let detail = if item.guest {
+                format!("{} · {}", item.detail, tr("Guest"))
+            } else {
+                item.detail.clone()
+            };
+            c.label(&detail, x + 24.0, 400.0, 17.0, 322.0, TEXT_DIM);
+            c.label(
+                &item.value.to_string(),
+                x + 24.0,
+                432.0,
+                40.0,
+                165.0,
+                accents[i],
+            );
+            c.label(
+                tr(if i == 2 { "Points" } else { "Completed songs" }),
+                x + 185.0,
+                452.0,
+                17.0,
+                161.0,
+                TEXT_DIM,
+            );
+        } else {
+            c.label(
+                tr(if state.loading {
+                    "Loading statistics…"
+                } else if state.error.is_some() {
+                    "Statistics unavailable. Retry saving."
+                } else {
+                    "Your next song starts the story."
+                }),
+                x + 24.0,
+                365.0,
+                21.0,
+                322.0,
+                TEXT,
+            );
+        }
+        c.label(
+            tr([
+                "Discover favorite songs",
+                "Meet your singing stars",
+                "Explore song records",
+            ][i]),
+            x + 24.0,
+            506.0,
+            17.0,
+            322.0,
+            accents[i],
+        );
+        c.hits
+            .push(HitRegion::new(r, Action::Stats(20 + i, 0)).rounded(18.0 * c.scale));
+    }
+    c.label(
+        tr("Completed songs count here. Unfinished sessions stay in History."),
+        60.0,
+        249.0,
+        16.0,
+        1160.0,
+        TEXT_DIM,
+    );
+    if !state.loading && state.error.is_none() {
+        let total = state.page.summary.get(1).map_or(0, |v| v.1);
+        let parties = state.page.summary.get(4).map_or(0, |v| v.1);
+        c.label(
+            &message(
+                "{songs} voices on stage · {parties} Challenges completed",
+                &[
+                    ("songs", total.to_string()),
+                    ("parties", parties.to_string()),
+                ],
+            ),
+            60.0,
+            644.0,
+            16.0,
+            1160.0,
+            TEXT_DIM,
+        );
+    }
+}
+fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
+    let top = state.table_top();
+    let title = if state.detail_label.is_empty() {
+        tr(match state.query.view {
+            View::Highscores => "Song records",
+            View::Songs => "Most sung",
+            View::Players => "Singing stars",
+            View::PlayerScores => "Personal score overview",
+            View::Party => "Challenge",
+            View::Tournaments => "Tournament history",
+            View::Standings => "Standings",
+            _ => "Performance history",
+        })
+    } else {
+        &state.detail_label
+    };
+    c.label(title, 60.0, top - 29.0, 20.0, 850.0, TEXT);
+    c.label(
+        &message("{n} results", &[("n", state.page.total.to_string())]),
+        950.0,
+        top - 26.0,
+        16.0,
+        270.0,
+        TEXT_DIM,
+    );
+    let panel = c.rect(50.0, top, 1180.0, 625.0 - top);
+    c.list
+        .rrect(panel.x, panel.y, panel.w, panel.h, 12.0 * c.scale, SURFACE);
+    let weights: Vec<f32> = state
+        .page
+        .headers
+        .iter()
+        .map(|h| match *h {
+            "Rank" => 0.45,
+            "Player" | "Song" => 1.8,
+            "Artist" => 1.4,
+            "Date" | "Last played" => 1.6,
+            "W / D / L" => 1.3,
+            _ => 1.0,
+        })
+        .collect();
+    let sum: f32 = weights.iter().sum();
+    let widths: Vec<f32> = weights.iter().map(|v| 1160.0 * v / sum).collect();
+    let mut x = 60.0;
+    for (i, header) in state.page.headers.iter().enumerate() {
+        let label = if state.query.sort_column == Some(i) {
+            format!(
+                "{} {}",
+                tr(header),
+                if state.query.reverse { "↓" } else { "↑" }
+            )
+        } else {
+            tr(header).into()
+        };
+        if state.focus == 13 && state.sort_focus == i {
+            let r = c.rect(x, top, widths[i], 37.0);
+            c.list
+                .rrect_stroke(r.x, r.y, r.w, r.h, 6.0 * c.scale, 2.0 * c.scale, ACCENT2);
+        }
+        c.label(
+            &label,
+            x + 8.0,
+            top + 10.0,
+            16.0,
+            widths[i] - 16.0,
+            TEXT_DIM,
+        );
+        c.hits.push(HitRegion::new(
+            c.rect(x, top, widths[i], 37.0),
+            Action::Stats(13, i as i32),
+        ));
+        x += widths[i];
+    }
+    if state.loading || state.error.is_some() || state.page.rows.is_empty() {
+        let msg = if state.loading {
+            "Loading statistics…"
+        } else if state.error.is_some() {
+            "Statistics unavailable. Retry saving."
+        } else if state.filters_active() {
+            "No matches yet. Try resetting your filters."
+        } else {
+            "Your next song starts the story."
+        };
+        let icon = c.rect(601.0, top + 86.0, 58.0, 58.0);
+        draw_icon(c.list, "mic", icon, ACCENT2);
+        c.label(tr(msg), 180.0, top + 172.0, 24.0, 920.0, TEXT);
+    } else {
+        let row_h = (625.0 - top - 42.0) / PAGE_SIZE as f32;
+        for (ri, row) in state.page.rows.iter().take(PAGE_SIZE).enumerate() {
+            let y = top + 39.0 + ri as f32 * row_h;
+            let r = c.rect(55.0, y, 1170.0, row_h);
+            if ri == state.selected && state.focus == 7 {
+                crate::motion::mark_focus(Action::Stats(7, ri as i32), r, 6.0 * c.scale);
+                c.list.rrect(r.x, r.y, r.w, r.h, 6.0 * c.scale, PANEL);
+                c.list
+                    .rrect_stroke(r.x, r.y, r.w, r.h, 6.0 * c.scale, 2.0 * c.scale, ACCENT2);
+            } else if ri % 2 == 0 {
+                c.list.rrect(r.x, r.y, r.w, r.h, 6.0 * c.scale, PANEL);
+            }
+            let mut x = 60.0;
+            for (i, cell) in row.cells.iter().take(widths.len()).enumerate() {
+                let value = match cell {
+                    Cell::Text(s) => s.clone(),
+                    Cell::Label(s) => tr(s).into(),
+                    Cell::Guest(s) => format!("{} · {}", s, tr("Guest")),
+                    Cell::Date(t) => rsing_platform::config::format_local_date(*t),
+                };
+                let highlight = matches!(state.page.headers[i], "Points" | "Played")
+                    || (state.page.headers[i] == "Rank" && cell.text() == "1");
+                c.label(
+                    &value,
+                    x + 8.0,
+                    y + (row_h - 21.0) / 2.0,
+                    17.0,
+                    widths[i] - 16.0,
+                    if highlight { ACCENT2 } else { TEXT },
+                );
+                x += widths[i];
+            }
+            c.hits.push(HitRegion::new(r, Action::Stats(7, ri as i32)));
+        }
+    }
+    c.label(
+        &message(
+            "Page {page} · {total} results",
+            &[
+                ("page", (state.query.page + 1).to_string()),
+                ("total", state.page.total.to_string()),
+            ],
+        ),
+        135.0,
+        647.0,
+        17.0,
+        650.0,
+        TEXT_DIM,
+    );
+    if state.page.created > 0 {
+        c.label(
+            &format!(
+                "{} {}",
+                tr("Recording since"),
+                rsing_platform::config::format_local_date(state.page.created)
+            ),
+            780.0,
+            647.0,
+            15.0,
+            370.0,
+            TEXT_DIM,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn resetting_filters_preserves_the_player_whose_details_are_open() {
+        let mut ui = StatsState::default();
+        ui.tab(3);
+        ui.page = Page {
+            headers: vec!["Player"],
+            rows: vec![rsing_library::stats::Row {
+                key: "player-id".into(),
+                cells: vec![Cell::Text("Singer".into())],
+            }],
+            ..Default::default()
+        };
+        assert!(ui.open());
+        ui.query.difficulty = "hard".into();
+        ui.reset_filters();
+        assert_eq!(ui.query.player, "player-id");
+        assert_eq!(ui.detail_label, "Singer");
+        assert!(!ui.filters_active());
+        ui.query.view = View::PlayerScores;
+        ui.reset_filters();
+        assert_eq!(ui.query.player, "player-id");
+    }
+    #[test]
+    fn players_never_read_the_technical_cause_of_an_error() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::embedded_only();
+        for tab in [0, 1] {
+            let mut drawn = |cause: &str| {
+                let mut ui = StatsState::default();
+                ui.tab(tab);
+                ui.error = Some(cause.into());
+                let mut list = DrawList::new();
+                draw(&ui, &gpu, &mut text, &mut list, 1280.0, 720.0, &mut vec![]);
+                list.items.len()
+            };
+            assert_eq!(drawn(""), drawn("database disk image is malformed"));
+        }
+    }
+    #[test]
+    fn visible_controls_are_reachable_without_hidden_filter_stops() {
+        use crate::navigation::Direction::*;
+        for tab in 0..TABS.len() {
+            for expanded in [false, true] {
+                let mut ui = StatsState::default();
+                ui.tab(tab);
+                ui.filters_open = expanded;
+                ui.page = Page {
+                    headers: vec!["Song"],
+                    total: 25,
+                    rows: vec![rsing_library::stats::Row::default(); 10],
+                    ..Default::default()
+                };
+                let controls = ui.controls();
+                for &(id, _) in &controls {
+                    assert_eq!(ui.focus, id);
+                    ui.focus_next(1);
+                }
+                assert_eq!(ui.focus, 0);
+                ui.focus_next(-1);
+                assert_eq!(ui.focus, controls.last().unwrap().0);
+                assert_eq!(controls.iter().any(|c| c.0 == 3), expanded && tab != 0);
+                for (_, r) in &controls {
+                    assert!(
+                        r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= 1280.0 && r[1] + r[3] <= 720.0
+                    );
+                }
+                if tab == 0 {
+                    ui.focus = 20;
+                    ui.navigate(Right);
+                    assert_eq!(ui.focus, 21);
+                    ui.navigate(Right);
+                    assert_eq!(ui.focus, 22);
+                    ui.navigate(Down);
+                    assert_eq!(ui.focus, 23);
+                } else {
+                    ui.focus = 7;
+                    ui.selected = 0;
+                    ui.navigate(Up);
+                    assert_eq!(ui.focus, 13);
+                    ui.navigate(Down);
+                    assert_eq!(ui.focus, 7);
+                    ui.navigate(Down);
+                    assert_eq!(ui.selected, 1);
+                }
+            }
+        }
+    }
+    #[test]
+    fn record_details_include_guest_history_and_restore_song_context() {
+        let mut ui = StatsState::default();
+        ui.tab(1);
+        ui.page = Page {
+            headers: vec!["Song"],
+            rows: vec![rsing_library::stats::Row {
+                key: "chart".into(),
+                cells: vec![Cell::Text("Song title".into())],
+            }],
+            ..Default::default()
+        };
+        assert!(ui.open());
+        assert_eq!(ui.query.view, View::History);
+        assert_eq!(ui.query.song, "chart");
+        assert_eq!(ui.detail_label, "Song title");
+        ui.page = Page {
+            headers: vec!["Player", "Song"],
+            rows: vec![rsing_library::stats::Row {
+                key: "attempt".into(),
+                cells: vec![
+                    Cell::Guest("Visitor".into()),
+                    Cell::Text("Song title".into()),
+                ],
+            }],
+            ..Default::default()
+        };
+        ui.query.player = "player-id".into();
+        ui.query.search = "vis".into();
+        assert!(ui.open());
+        assert_eq!(ui.query.view, View::Attempt);
+        assert!(ui.query.player.is_empty() && ui.query.search.is_empty());
+        assert!(ui.back());
+        assert_eq!(ui.query.view, View::History);
+        assert_eq!(ui.query.player, "player-id");
+        assert_eq!(ui.query.search, "vis");
+        assert_eq!(ui.detail_label, "Song title");
+        assert!(ui.back());
+        assert_eq!(ui.query.view, View::Highscores);
+        assert!(ui.query.song.is_empty());
+    }
+    #[test]
+    fn stale_queries_and_detail_return_preserve_filters() {
+        let mut ui = StatsState::default();
+        ui.tab(2);
+        ui.query.category = "Pop".into();
+        let (old, _) = ui.refresh();
+        let (latest, _) = ui.refresh();
+        assert!(!ui.accept(old, Ok(Page::default())));
+        ui.accept(
+            latest,
+            Ok(Page {
+                rows: vec![rsing_library::stats::Row {
+                    key: "song-id".into(),
+                    cells: vec![Cell::Text("A song".into())],
+                }],
+                total: 1,
+                ..Default::default()
+            }),
+        );
+        assert!(ui.open());
+        assert_eq!(ui.query.view, View::Highscores);
+        assert_eq!(ui.query.song, "song-id");
+        assert_eq!(ui.query.category, "Pop");
+        assert!(ui.back());
+        assert_eq!(ui.query.view, View::Songs);
+        assert_eq!(ui.query.category, "Pop");
+        assert!(!ui.back());
+    }
+    #[test]
+    fn bounded_navigation_and_search() {
+        let mut ui = StatsState::default();
+        ui.page.total = 25;
+        ui.paginate(100);
+        assert_eq!(ui.query.page, 2);
+        ui.paginate(-100);
+        assert_eq!(ui.query.page, 0);
+        ui.focus = 3;
+        ui.cycle(-1);
+        assert_eq!(ui.query.difficulty, "mixed");
+        ui.focus = 5;
+        ui.cycle(1);
+        ui.refresh();
+        assert!(ui.query.since > 0);
+        ui.cycle(2);
+        assert_eq!(ui.query.until, i64::MAX);
+        assert_eq!(ui.query.since, 0);
+        ui.focus = 1;
+        for _ in 0..200 {
+            ui.type_char('ü');
+        }
+        assert_eq!(ui.query.search.chars().count(), 128);
+        ui.backspace();
+        assert_eq!(ui.query.search.chars().count(), 127);
+    }
+}

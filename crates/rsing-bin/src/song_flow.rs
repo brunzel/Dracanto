@@ -1,0 +1,319 @@
+//! Leaving, pausing and resuming a song.
+use super::*;
+
+/// How far a song goes back when it continues after a pause, so that nobody has
+/// to enter in the middle of a word.
+const RUN_UP_MS: f64 = 3_000.0;
+
+impl GameplaySession {
+    pub(super) fn toggle_pause(&mut self, videos: &song_video::Worker) {
+        self.paused = !self.paused;
+        if self.paused {
+            self.freeze();
+        } else {
+            self.resume(videos);
+        }
+    }
+
+    pub(super) fn pause_for_exit_confirmation(&mut self) {
+        if !self.paused {
+            self.freeze();
+        }
+    }
+
+    /// Return to an existing user pause, or continue the song.
+    pub(super) fn resume_from_exit_confirmation(&mut self, videos: &song_video::Worker) {
+        // Input captured while frozen is never scored.
+        let _ = self.mic.read_available();
+        if !self.paused {
+            self.resume(videos);
+        }
+    }
+
+    fn freeze(&mut self) {
+        // Account for the freshest input before freezing the shared audio
+        // clock.
+        let blocks = self.mic.read_available();
+        self.engine.process_block(&blocks);
+        self.audio.pause();
+        // What was sung last is still on its way through the microphones and
+        // has to be sung again. A pause during the run-up does not add to it.
+        let decided =
+            self.audio.position_ms() - self.engine.mic_delay_ms - self.engine.block_duration_ms();
+        self.playback.continues_at_ms = Some(self.run_up().unwrap_or(decided));
+    }
+
+    /// Continue with a run-up. Beats that were decided before the pause stay
+    /// decided: the engine ignores input until the song is past them again.
+    fn resume(&mut self, videos: &song_video::Worker) {
+        let _ = self.mic.read_available();
+        let goal = self.playback.continues_at_ms.unwrap_or(f64::INFINITY);
+        let start = (goal - RUN_UP_MS).max(self.playback.start_ms);
+        if start < self.audio.position_ms() && !self.engine.all_decided() {
+            self.jump_to(start, videos);
+        }
+        self.audio.resume();
+    }
+
+    /// Where singing goes on, while the song still runs up to it.
+    pub(super) fn run_up(&self) -> Option<f64> {
+        self.playback
+            .continues_at_ms
+            .filter(|&goal| self.audio.position_ms() < goal)
+    }
+}
+
+impl App {
+    /// Confirmed leaving, also by closing the window. Everything that could be
+    /// scored is sung in the outro, so the result stays.
+    pub(super) fn leave_song(&mut self) {
+        match &mut self.screen {
+            Screen::Gameplay(session)
+                if session.playback.skippable && session.engine.all_decided() =>
+            {
+                session.playback.outro_skipped = true;
+                self.game.state = AppState::Gameplay;
+                self.finish_song();
+            }
+            _ => self.abort_song(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{app_with, long_session};
+
+    /// A song whose last note is behind the singers, but which still plays.
+    fn sung_to_the_end() -> App {
+        let session = long_session();
+        let mut app = app_with(&session.song);
+        session.audio.seek(45_000.0);
+        app.screen = Screen::Gameplay(Box::new(session));
+        if let Screen::Gameplay(session) = &mut app.screen {
+            session.engine.process_block(&[Vec::new()]);
+            assert!(session.engine.all_decided());
+        }
+        app
+    }
+
+    #[test]
+    fn leaving_a_completely_sung_song_from_the_pause_keeps_its_result() {
+        let mut app = sung_to_the_end();
+        app.key_down(KeyCode::KeyP, None);
+        app.key_down(KeyCode::KeyY, None);
+        assert_eq!(app.game.state, AppState::ConfirmExit);
+        app.key_down(KeyCode::KeyY, None);
+        assert_eq!(app.game.state, AppState::Results);
+        assert_eq!(app.results.len(), 1);
+
+        // Before the last note there is no result to keep.
+        let session = long_session();
+        let mut app = app_with(&session.song);
+        app.screen = Screen::Gameplay(Box::new(session));
+        app.key_down(KeyCode::Escape, None);
+        app.key_down(KeyCode::KeyY, None);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        assert!(app.results.is_empty());
+
+        // Starting again asks for another attempt, not for the result.
+        let mut app = sung_to_the_end();
+        app.key_down(KeyCode::KeyP, None);
+        app.key_down(KeyCode::KeyR, None);
+        assert_eq!(app.game.state, AppState::Countdown);
+        assert!(app.results.is_empty());
+    }
+
+    #[test]
+    fn closing_the_window_in_the_outro_keeps_the_result_and_the_silence() {
+        let mut app = sung_to_the_end();
+        app.request_statistics_quit();
+        assert!(app.quit_requested);
+        assert_eq!(app.results.len(), 1);
+        assert!(app.results_media.is_none());
+    }
+
+    #[test]
+    fn the_quit_command_of_the_system_saves_like_closing_the_window() {
+        let mut app = sung_to_the_end();
+        app.statistics.worker = Some(rsing_library::stats::worker::Worker::open(None));
+        app.finish_before_exit();
+        assert!(app.quit_requested);
+        assert_eq!(app.results.len(), 1);
+        let worker = app.statistics.worker.as_ref().unwrap();
+        assert_eq!(worker.pending(), 0);
+        // After the window was closed there is nothing left to do.
+        app.finish_before_exit();
+        assert_eq!(app.results.len(), 1);
+    }
+
+    /// Sing the song on a simulated clock with `voice` (song time to pitch, and
+    /// whether the run-up is on), pausing at the given positions.
+    fn perform(
+        mut session: GameplaySession,
+        pauses: &[f64],
+        voice: impl Fn(f64, bool) -> Option<f64>,
+    ) -> (GameplaySession, usize) {
+        const FRAME_MS: f64 = 1_000.0 / 60.0;
+        let videos = song_video::Worker::new();
+        let clock = session.audio.clock().clone();
+        let block_ms = session.engine.block_duration_ms();
+        let mut pauses = pauses.iter().copied().peekable();
+        let (mut now, mut captured) = (0.0, 0.0);
+        let mut announced = 0;
+        while clock.position_ms() < 45_000.0 {
+            // The output moves on in its own buffers, the microphone in its
+            // blocks, whatever the song position is.
+            now += FRAME_MS;
+            clock.advance_ms(FRAME_MS);
+            if now - captured >= block_ms {
+                captured += block_ms;
+                let heard = clock.position_ms() - session.engine.mic_delay_ms;
+                let run_up = session
+                    .playback
+                    .continues_at_ms
+                    .is_some_and(|goal| heard < goal);
+                session.engine.record_pitch(0, voice(heard, run_up));
+            }
+            session.engine.update(&session.model);
+            let live = session.engine.live_scores();
+            session.engine.feedback.advance(FRAME_MS, &live);
+            announced += session
+                .engine
+                .feedback
+                .events()
+                .iter()
+                .filter(|event| event.age_ms == FRAME_MS)
+                .count();
+            if pauses.next_if(|at| clock.position_ms() >= *at).is_some() {
+                session.toggle_pause(&videos);
+                assert!(session.paused);
+                session.toggle_pause(&videos);
+            }
+        }
+        (session, announced)
+    }
+
+    /// Holds every note one block longer, so that the phase of the blocks does
+    /// not matter.
+    fn singer(song: &rsing_format::Song) -> impl Fn(f64, bool) -> Option<f64> {
+        use rsing_ui::sheet::{active_pitch, note_timings};
+        let notes = note_timings(song);
+        move |ms, _| active_pitch(ms, &notes).or_else(|| active_pitch(ms - 50.0, &notes))
+    }
+
+    #[test]
+    fn a_pause_neither_scores_twice_nor_costs_points() {
+        let beats = |result: &rsing_scoring::PlayerResult| -> Vec<_> {
+            let notes = result.note_results.iter();
+            notes.map(|n| (n.coverage, n.hit, n.complete)).collect()
+        };
+        let song = long_session().song;
+        let (whole, comments) = perform(long_session(), &[], singer(&song));
+        let expected = whole.engine.results(&song).remove(0);
+        assert_eq!(expected.score, 10_000);
+        assert!(comments > 0);
+        for pauses in [
+            vec![20_100.0],
+            vec![20_500.0, 40_300.0],
+            // Again during the run-up, and right behind a note.
+            vec![20_500.0, 18_500.0, 20_100.0, 41_150.0],
+        ] {
+            let (session, repeated) = perform(long_session(), &pauses, singer(&song));
+            let result = session.engine.results(&song).remove(0);
+            assert_eq!(result.score, expected.score, "{pauses:?}");
+            assert_eq!(beats(&result), beats(&expected), "{pauses:?}");
+            assert_eq!(repeated, comments, "{pauses:?}");
+
+            // Silence during the run-up costs nothing either.
+            let sing = singer(&song);
+            let (session, _) = perform(long_session(), &pauses, |ms, run_up| {
+                sing(ms, run_up).filter(|_| !run_up)
+            });
+            assert_eq!(session.engine.live_scores(), [10_000], "{pauses:?}");
+        }
+        // Whoever missed a note cannot repair it with a pause.
+        let sing = singer(&song);
+        let late = |ms: f64, _: bool| sing(ms, false).filter(|_| ms >= 20_500.0);
+        let (session, _) = perform(long_session(), &[], late);
+        let once = session.engine.live_scores();
+        let caught_up = std::cell::Cell::new(false);
+        let (session, _) = perform(long_session(), &[20_800.0], |ms, run_up| {
+            caught_up.set(caught_up.get() || run_up);
+            sing(ms, false).filter(|_| ms >= 20_500.0 || caught_up.get())
+        });
+        assert!(caught_up.get());
+        assert_eq!(session.engine.live_scores(), once);
+    }
+
+    #[test]
+    fn a_song_continues_three_seconds_before_the_place_where_singing_goes_on() {
+        let mut app = app_with(&long_session().song);
+        app.screen = Screen::Gameplay(Box::new(long_session()));
+        let run_up = |app: &App| match &app.screen {
+            Screen::Gameplay(s) => (s.audio.position_ms(), s.run_up()),
+            Screen::None => panic!("no song"),
+        };
+        let seek = |app: &App, ms| match &app.screen {
+            Screen::Gameplay(s) => s.audio.seek(ms),
+            Screen::None => panic!("no song"),
+        };
+        seek(&app, 20_500.0);
+        app.key_down(KeyCode::Space, None);
+        assert_eq!(run_up(&app), (20_500.0, None));
+        app.key_down(KeyCode::Space, None);
+        let (start, goal) = run_up(&app);
+        let goal = goal.unwrap();
+        // One microphone delay and one block before the pause.
+        assert!((20_250.0..20_260.0).contains(&goal));
+        assert_eq!(start, (goal - 3_000.0).floor());
+        // The leave dialog does the same, but not once more.
+        seek(&app, 19_000.0);
+        app.key_down(KeyCode::Escape, None);
+        app.key_down(KeyCode::Escape, None);
+        assert_eq!(run_up(&app), (start, Some(goal)));
+        // The run-up is over at its goal.
+        seek(&app, 20_300.0);
+        assert_eq!(run_up(&app).1, None);
+
+        // Never before the place where the song or Medley excerpt began ...
+        if let Screen::Gameplay(session) = &mut app.screen {
+            session.playback.start_ms = 19_000.0;
+        }
+        app.key_down(KeyCode::Space, None);
+        app.key_down(KeyCode::Space, None);
+        assert_eq!(run_up(&app).0, 19_000.0);
+        seek(&app, 19_100.0);
+        app.key_down(KeyCode::Space, None);
+        app.key_down(KeyCode::Space, None);
+        assert_eq!(run_up(&app).0, 19_000.0);
+        // ... and not in the outro, where nothing is left to sing.
+        let mut app = sung_to_the_end();
+        app.key_down(KeyCode::Space, None);
+        app.key_down(KeyCode::Space, None);
+        assert_eq!(run_up(&app), (45_000.0, None));
+    }
+
+    #[test]
+    fn shortcuts_of_the_system_are_not_game_keys() {
+        let session = long_session();
+        let mut app = app_with(&session.song);
+        app.game.state = AppState::SongSelect;
+        app.modifiers = ModifiersState::SUPER;
+        app.keyboard(KeyCode::KeyM, Some('m'));
+        assert_eq!(app.song_select.filter, "");
+        app.modifiers = ModifiersState::empty();
+        app.keyboard(KeyCode::KeyM, Some('m'));
+        assert_eq!(app.song_select.filter, "m");
+
+        app.screen = Screen::Gameplay(Box::new(session));
+        app.game.state = AppState::Gameplay;
+        app.modifiers = ModifiersState::SUPER;
+        let difficulty = app.settings.difficulty.clone();
+        app.keyboard(KeyCode::KeyD, Some('d'));
+        app.keyboard(KeyCode::KeyS, Some('s'));
+        assert_eq!(app.settings.difficulty, difficulty);
+        assert!(matches!(&app.screen, Screen::Gameplay(s) if s.audio.position_ms() == 0.0));
+    }
+}

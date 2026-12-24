@@ -1,0 +1,1887 @@
+//! Drawing of the singing screen. All decisions come from the song model, the
+//! show state and the engine; this module only turns them into shapes.
+
+use crate::feedback::{effect_style, HitKind, LineGrade, Message, PerformanceFeedback};
+use crate::i18n::{numbered, tr};
+use crate::lyrics::{draw_lyrics, LyricsScene};
+use crate::mic_test::mic_notice;
+use crate::performance::grade_color;
+use crate::shapes::player_mark;
+use crate::sheet::{self, NoteTiming, NoteVisual, SheetLayout};
+use crate::show::{Show, Singer, LONG_NOTE_MS, STREAK_SHOWN};
+use crate::song_model::SongModel;
+use crate::stage_layout::StageLayout;
+use crate::starlight::{label, panel, score_label};
+use crate::STAR_POINTS;
+use rsing_library::StageView;
+use rsing_platform::mic::MicState;
+use rsing_render::*;
+use rsing_scoring::{Difficulty, PitchSample};
+
+/// Most sparks on the screen at the same time.
+const MAX_PARTICLES: usize = 192;
+/// Lead at which the bar between two singers is full.
+const CLEAR_LEAD: f32 = 1_500.0;
+
+/// Borrowed per-frame view data for the gameplay scene renderer.
+#[derive(Clone, Copy)]
+pub struct GameplayView<'a> {
+    pub model: &'a SongModel,
+    pub feedback: Option<&'a PerformanceFeedback>,
+    pub names: &'a [String],
+    pub mics: &'a [MicState],
+    pub scores: &'a [i64],
+    /// Best score each player can still reach.
+    pub attainable: &'a [i64],
+    pub samples: &'a [Vec<PitchSample>],
+    /// Per player, per flattened `song.lines` note: evaluated hit state.
+    pub note_hits: &'a [Vec<Option<bool>>],
+    /// Caption of the difficulty button.
+    pub difficulty: &'static str,
+    /// One per player; decides what counts as a hit in the picture.
+    pub difficulties: &'a [Difficulty],
+    pub mic_delay_ms: f64,
+    pub audio_duration_ms: Option<f64>,
+    pub playback_start_ms: Option<f64>,
+    /// False: draw the animated theme background (no video layer).
+    pub has_video: bool,
+    /// Whether the skip key does something right now.
+    pub can_skip: bool,
+    pub large_lyrics: bool,
+    /// Time until the song starts, while it is counted in: the stage stands
+    /// already, but scores and controls come in with the start.
+    pub count_in_ms: Option<f64>,
+    /// Where singing goes on after a pause, while the song runs up to it.
+    pub continues_at_ms: Option<f64>,
+}
+
+impl<'a> GameplayView<'a> {
+    /// The notice instead of the voice of `player`, see [`mic_notice`].
+    fn mic_notice(&self, player: usize) -> Option<&'static str> {
+        self.mics.get(player).copied().and_then(mic_notice)
+    }
+
+    /// A stage without singers.
+    pub fn new(model: &'a SongModel) -> Self {
+        Self {
+            model,
+            feedback: None,
+            names: &[],
+            mics: &[],
+            scores: &[],
+            attainable: &[],
+            samples: &[],
+            note_hits: &[],
+            difficulty: "easy",
+            difficulties: &[],
+            mic_delay_ms: 0.0,
+            audio_duration_ms: None,
+            playback_start_ms: None,
+            has_video: false,
+            can_skip: false,
+            large_lyrics: false,
+            count_in_ms: None,
+            continues_at_ms: None,
+        }
+    }
+
+    fn tolerance(&self, player: usize) -> f64 {
+        let own = self.difficulties.get(player);
+        own.map_or(2.0, |difficulty| difficulty.pitch_tolerance())
+    }
+
+    fn widest_tolerance(&self) -> f64 {
+        (0..self.difficulties.len().max(1))
+            .map(|player| self.tolerance(player))
+            .fold(0.0, f64::max)
+    }
+
+    fn score(&self, player: usize) -> i64 {
+        let real = self.scores.get(player).copied().unwrap_or(0);
+        match self.feedback {
+            Some(feedback) if !crate::motion::policy().reduced() => {
+                feedback.displayed_scores[player].round() as i64
+            }
+            _ => real,
+        }
+    }
+}
+
+/// Where the notes are drawn in this frame.
+struct Sheet {
+    layout: SheetLayout,
+    lo: f64,
+    hi: f64,
+    now_ms: f64,
+    note_height: f32,
+}
+
+impl Sheet {
+    fn x(&self, ms: f64) -> f32 {
+        sheet::x_for(ms, self.now_ms, &self.layout)
+    }
+
+    fn y(&self, pitch: f64) -> f32 {
+        sheet::y_for(pitch, self.lo, self.hi, &self.layout)
+    }
+
+    /// Bar of a note from left to right, at least a few pixels wide.
+    fn bar(&self, note: &NoteTiming) -> (f32, f32) {
+        let x0 = self.x(note.start_ms);
+        (x0, (self.x(note.end_ms) - x0).max(3.0 * self.layout.scale))
+    }
+}
+
+/// What the stage light needs from the song and the singers.
+pub fn stage_show(model: &SongModel, show: &Show, players: usize, ms: f64) -> crate::stage::Song {
+    crate::stage::Song {
+        light: model.beat_light(ms),
+        chorus: model.chorus_level(ms),
+        heat: show.stage_heat(players),
+    }
+}
+
+/// Draw the gameplay scene: background light, lyrics, the shared note sheet
+/// with all voices, score cards, time bar and messages. The caller draws the
+/// video beneath this and passes `width`/`height` as the render target size.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_gameplay(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    song: &rsing_format::Song,
+    clock_ms: f64,
+    view: &GameplayView<'_>,
+    show: &mut Show,
+    width: f32,
+    height: f32,
+) {
+    let layout = StageLayout::new(view.names.len(), view.large_lyrics, width, height);
+    let presence = {
+        // The first line is shown while the song is counted in, even if a long
+        // intro follows.
+        let own = view.model.presence(clock_ms, view.mic_delay_ms);
+        let waiting = view.count_in_ms.unwrap_or(0.0);
+        own.max(1.0 - crate::count_in::handover(waiting))
+    };
+    let entered = view.count_in_ms.map_or(1.0, crate::count_in::display_alpha);
+    let alone = show.view(StageView::Lyrics);
+    let full = show.view(StageView::Full);
+    let sheet_alpha = presence * (1.0 - alone);
+
+    draw_backdrop(list, view, clock_ms, presence, alone, width, height);
+    let sparks = MAX_PARTICLES
+        .saturating_sub(view.feedback.map_or(0, |f| event_particles(f).iter().sum()))
+        .min(MAX_PARTICLES);
+    let start = list.items.len();
+    let burst = if full > 0.0 {
+        draw_chorus_burst(list, view.model, clock_ms, sparks, width, height)
+    } else {
+        0
+    };
+    list.present_since(start, [0.0, 0.0], full);
+
+    // The lyrics change their place while they are invisible.
+    let scene = LyricsScene {
+        lines: &song.lines,
+        bpm: song.metadata.bpm,
+        gap_ms: song.metadata.gap_ms as f64,
+        now_ms: clock_ms,
+        layout: &layout,
+        large: view.large_lyrics,
+        alone: alone > 0.5,
+        over_video: view.has_video,
+        alpha: presence * (1.0 - 2.0 * alone).abs(),
+    };
+    draw_lyrics(text, gpu, list, &mut show.lyrics, &scene);
+
+    let still = crate::motion::policy().reduced();
+    let (lo, hi) = view.model.pitch_range(clock_ms, still);
+    let sheet = Sheet {
+        layout: layout.sheet,
+        lo,
+        hi,
+        now_ms: clock_ms,
+        note_height: sheet::note_height(view.widest_tolerance(), view.samples.len(), &layout.sheet),
+    };
+    if sheet_alpha > 0.0 {
+        let start = list.items.len();
+        draw_sheet(list, &layout, &sheet, view, show, sparks - burst, full);
+        list.present_since(start, [0.0, 0.0], sheet_alpha);
+        // Text is not clipped with the notes.
+        let start = list.items.len();
+        if view.continues_at_ms.is_none() {
+            draw_streaks(text, gpu, list, &sheet, view, show);
+        }
+        list.present_since(start, [0.0, 0.0], sheet_alpha * full);
+    }
+    // In a long rest nothing is sung at the goal, so there is no hurry to show.
+    if let Some(goal) = view.continues_at_ms.filter(|_| presence > 0.5) {
+        crate::run_up::draw(text, gpu, list, clock_ms, goal, &layout, alone < 0.5);
+    }
+
+    draw_break(text, gpu, list, &layout, view, clock_ms, 1.0 - presence);
+    // Cards step back while nobody sings.
+    let resting = 0.6 + 0.4 * presence;
+    if full > 0.0 {
+        let start = list.items.len();
+        for player in 0..layout.players {
+            draw_card(text, gpu, list, &layout, view, show, player);
+        }
+        draw_duel(text, gpu, list, &layout, view, show);
+        draw_crown(list, &layout, show);
+        list.present_since(start, [0.0, 0.0], full * resting * entered);
+    }
+    let focus = show.view(StageView::Focus);
+    if focus > 0.0 {
+        let start = list.items.len();
+        for player in 0..layout.players {
+            draw_slim_card(text, gpu, list, &layout, view, player);
+        }
+        list.present_since(start, [0.0, 0.0], focus * resting * entered);
+    }
+    let start = list.items.len();
+    draw_header(text, gpu, list, song, view, show, width, height);
+    draw_time_bar(text, gpu, list, &layout, view, show, clock_ms);
+    if entered < 1.0 {
+        list.present_since(start, [0.0, 0.0], entered);
+    }
+    if let Some(feedback) = view.feedback.filter(|_| alone < 1.0) {
+        let start = list.items.len();
+        for player in 0..layout.players {
+            draw_message(text, gpu, list, &layout, feedback, player);
+        }
+        list.present_since(start, [0.0, 0.0], 1.0 - alone);
+        // Rings and flying points belong to the full cards.
+        let start = list.items.len();
+        for player in 0..layout.players {
+            draw_quiet_ring(list, &layout, feedback, player);
+        }
+        draw_flights(list, &layout, feedback);
+        list.present_since(start, [0.0, 0.0], full);
+    }
+}
+
+/// Background, stage light and the dark layers that keep text readable.
+fn draw_backdrop(
+    list: &mut DrawList,
+    view: &GameplayView<'_>,
+    clock_ms: f64,
+    presence: f32,
+    alone: f32,
+    w: f32,
+    h: f32,
+) {
+    if !view.has_video {
+        crate::background::draw_background(list, w, h, clock_ms);
+    }
+    if let Some(stage) = crate::stage::current() {
+        if view.has_video {
+            crate::stage::draw_stage(list, stage, w, h);
+        }
+        crate::stage::draw_opening(list, stage, w, h);
+    }
+    if view.has_video {
+        // Breaks belong to the video.
+        let singing = 0.08 + 0.16 * presence;
+        let dark = singing + (0.15 - singing) * alone;
+        list.rrect(0.0, 0.0, w, h, 0.0, SCRIM.with_alpha(dark));
+    }
+    // Top/bottom scrims for HUD and lyric legibility.
+    let clear = SCRIM.with_alpha(0.0);
+    list.vfade_up(0.0, 0.0, w, h * 0.2, clear, 0.80);
+    let bottom = 0.25 + 0.45 * presence;
+    list.vfade(0.0, h * 0.55, w, h * 0.45, clear, bottom);
+}
+
+/// Sparks from both sides when a chorus begins. Returns their number.
+fn draw_chorus_burst(
+    list: &mut DrawList,
+    model: &SongModel,
+    now_ms: f64,
+    limit: usize,
+    w: f32,
+    h: f32,
+) -> usize {
+    const DURATION_MS: f64 = 900.0;
+    const PER_SIDE: usize = 24;
+    let policy = crate::motion::policy();
+    let age = model.chorus_age_ms(now_ms).filter(|age| *age < DURATION_MS);
+    let Some(age) = age.filter(|_| !policy.reduced()) else {
+        return 0;
+    };
+    let s = sheet::viewport_scale(w, h);
+    let t = (age / DURATION_MS) as f32;
+    let count = (2 * PER_SIDE).min(limit);
+    for i in 0..count {
+        let (side, i) = (i % 2, i / 2);
+        // Spread over the first 400 ms, each with an own angle and speed.
+        let spread = |k: usize| ((i * k + side * 7) % PER_SIDE) as f32 / PER_SIDE as f32;
+        let own = ((t - spread(7) * 0.35) / 0.65).clamp(0.0, 1.0);
+        if own <= 0.0 {
+            continue;
+        }
+        let reach = (120.0 + 200.0 * spread(11)) * s * policy.amplitude();
+        let out = reach * (1.0 - (1.0 - own).powi(2));
+        let rise = (170.0 + 190.0 * spread(5)) * s * (own - 0.75 * own * own);
+        let x = if side == 0 { out } else { w - out };
+        let y = h * 0.86 - rise * 1.6;
+        let d = (4.0 + 6.0 * spread(13)) * s * (1.0 - 0.5 * own);
+        let color = [ACCENT, ACCENT2, ON_SCRIM][i % 3].with_alpha(1.0 - own);
+        list.star(x - d / 2.0, y - d / 2.0, d, 4, 0.35, 0.0, color);
+    }
+    count
+}
+
+// ------------------------------------------------------------ note sheet
+
+/// Panel, notes, voices, line meters and effects, clipped to the panel.
+fn draw_sheet(
+    list: &mut DrawList,
+    layout: &StageLayout,
+    sheet: &Sheet,
+    view: &GameplayView<'_>,
+    show: &Show,
+    sparks: usize,
+    full: f32,
+) {
+    let (r, s) = (&sheet.layout, layout.scale);
+    let panel = layout.sheet_panel();
+    let start = list.items.len();
+    list.gradient(
+        panel.x,
+        panel.y,
+        panel.w,
+        panel.h,
+        16.0 * s,
+        SCRIM.with_alpha(0.86),
+        SCRIM.with_alpha(0.74),
+        false,
+    );
+    // One quiet line per semitone, a stronger one per octave.
+    for v in (sheet.lo.ceil() as i32)..=(sheet.hi.floor() as i32) {
+        let alpha = if v.rem_euclid(12) == 0 { 0.13 } else { 0.055 };
+        let (y, x) = (sheet.y(v as f64), r.left + 2.0 * s);
+        let color = ON_SCRIM.with_alpha(alpha);
+        list.line(x, y, r.left + r.width - 2.0 * s, y, s.max(1.0), color);
+    }
+    draw_target_notes(list, sheet, view);
+    list.line(
+        r.playhead_x,
+        r.top + 2.0 * s,
+        r.playhead_x,
+        r.bottom() - 2.0 * s,
+        2.0 * s,
+        ON_SCRIM.with_alpha(0.85),
+    );
+    draw_voices(list, sheet, view, show);
+    if full > 0.0 {
+        let effects = list.items.len();
+        draw_events(list, sheet, view);
+        draw_sparks(list, sheet, show, sparks);
+        list.present_since(effects, [0.0, 0.0], full);
+    }
+    for player in 0..layout.players {
+        draw_meter(list, layout, &show.singers[player], player);
+    }
+    list.clip_since(start, panel);
+}
+
+/// Thickness of a note's frame; the singers fill the space inside it.
+fn note_border(rap: bool, scale: f32) -> f32 {
+    scale * if rap { 1.5 } else { 2.0 }
+}
+
+/// The rectangles that make up a note bar: one, or a row of short blocks for
+/// rap, which is spoken in time but has no pitch to hit.
+fn note_blocks(rap: bool, x: f32, w: f32, scale: f32) -> impl Iterator<Item = (f32, f32)> {
+    let gap = 3.0 * scale;
+    let count = if rap {
+        ((w + gap) / (11.0 * scale)).floor().max(1.0)
+    } else {
+        1.0
+    };
+    let block = (w + gap) / count;
+    (0..count as usize).map(move |i| (x + i as f32 * block, block - gap))
+}
+
+fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
+    let still = crate::motion::policy().reduced();
+    let scale = sheet.layout.scale;
+    let height = sheet.note_height;
+    let upcoming = BORDER.lerp(INFO, 0.4);
+    let now_ms = sheet.now_ms;
+    for (i, n) in view.model.notes.iter().enumerate() {
+        if !sheet::visible(n.start_ms, n.end_ms, now_ms) {
+            continue;
+        }
+        // Hit by any player (merged shared sheet).
+        let results = view.note_hits.iter().filter_map(|p| p.get(i).copied());
+        let result = results.fold(None, |best: Option<bool>, hit| match (best, hit) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (one, other) => one.or(other),
+        });
+        let visual = sheet::note_visual(n.start_ms, n.end_ms, now_ms, result);
+        let (x0, bw) = sheet.bar(n);
+        let center = sheet.y(n.pitch);
+        let y = center - height / 2.0;
+        let start = list.items.len();
+        let edge = sheet::edge_alpha(x0, x0 + bw, &sheet.layout);
+
+        if !n.scored {
+            // Freestyle earns nothing: a slim outline that is never red.
+            let alpha = match visual {
+                NoteVisual::Active => 0.9,
+                NoteVisual::Upcoming => 0.5,
+                _ => 0.25,
+            };
+            list.rrect_stroke(
+                x0,
+                center - height / 4.0,
+                bw,
+                height / 2.0,
+                height / 4.0,
+                1.5 * scale,
+                ON_SCRIM.with_alpha(alpha * edge),
+            );
+            continue;
+        }
+
+        let base = if n.golden { GOLD.resolved() } else { upcoming };
+        let radius = if n.rap { 2.0 } else { 6.0 } * scale;
+        // Frame and tint; what was sung is painted inside.
+        let framed = match visual {
+            NoteVisual::Upcoming => {
+                let end = base.lerp(BORDER, if n.golden { 0.25 } else { 0.35 });
+                for (x, w) in note_blocks(n.rap, x0, bw, scale) {
+                    list.gradient(x, y, w, height, radius, base, end, false);
+                }
+                None
+            }
+            NoteVisual::Active => {
+                let t = (now_ms.rem_euclid(500.0)) / 500.0;
+                let pulse = if still {
+                    0.0
+                } else {
+                    0.5 + 0.5 * (t * std::f64::consts::TAU).sin() as f32
+                };
+                let color = if n.golden {
+                    GOLD.lerp(TEXT, pulse * 0.2)
+                } else {
+                    SUCCESS.lerp(ACCENT, pulse * 0.18)
+                };
+                list.glow_rrect(x0, y, bw, height, radius, color, 0.8);
+                Some((color, 0.6))
+            }
+            NoteVisual::Pending => Some((base, 0.35)),
+            NoteVisual::ElapsedHit => Some((if n.golden { GOLD } else { SUCCESS }, 0.45)),
+            NoteVisual::ElapsedMiss => Some((DANGER.with_alpha(0.75), 0.28)),
+        };
+        if let Some((frame, tint)) = framed {
+            let border = note_border(n.rap, scale);
+            for (x, w) in note_blocks(n.rap, x0, bw, scale) {
+                list.rrect(x, y, w, height, radius, frame);
+                if w > 2.0 * border {
+                    list.rrect(
+                        x + border,
+                        y + border,
+                        w - 2.0 * border,
+                        height - 2.0 * border,
+                        (radius - border).max(0.0),
+                        SCRIM.with_alpha(1.0 - tint),
+                    );
+                }
+            }
+        }
+        if n.golden && matches!(visual, NoteVisual::Upcoming | NoteVisual::Active) {
+            draw_gold(list, sheet, view.model, n, (x0, y, bw, height), radius);
+        }
+        list.present_since(start, [0.0, 0.0], edge);
+    }
+}
+
+/// Golden notes announce themselves: a calm band of light runs over them, a
+/// star marks them without color.
+fn draw_gold(
+    list: &mut DrawList,
+    sheet: &Sheet,
+    model: &SongModel,
+    note: &NoteTiming,
+    (x, y, w, h): (f32, f32, f32, f32),
+    radius: f32,
+) {
+    const PERIOD_MS: f64 = 1_200.0;
+    let s = sheet.layout.scale;
+    if crate::motion::policy().reduced() {
+        list.rrect_stroke(x, y, w, h, radius, 2.0 * s, Color::WHITE.with_alpha(0.8));
+    } else {
+        let close = note.start_ms - sheet.now_ms;
+        let near = close > 0.0 && close < model.visible_beat_ms();
+        let light = Color::WHITE.with_alpha(if near { 0.57 } else { 0.38 });
+        let band = 46.0 * s;
+        let t = (sheet.now_ms.rem_euclid(PERIOD_MS) / PERIOD_MS) as f32;
+        let at = x - 2.0 * band + (w + 2.0 * band) * t;
+        let start = list.items.len();
+        let clear = light.with_alpha(0.0);
+        list.gradient(at, y, band, h, 0.0, clear, light, true);
+        list.gradient(at + band, y, band, h, 0.0, light, clear, true);
+        list.clip_since(start, Rect::new(x + s, y + s, w - 2.0 * s, h - 2.0 * s));
+    }
+    if w > 28.0 * s {
+        let d = (h * 0.62).min(14.0 * s);
+        let icon = Rect::new(x + 6.0 * s, y + (h - d) / 2.0, d, d);
+        draw_icon(list, "star", icon, SCRIM.with_alpha(0.72));
+    }
+}
+
+fn player_color(player: usize) -> Color {
+    PLAYER_COLORS[player % PLAYER_COLORS.len()]
+}
+
+/// The singers' voices. Hits fill the note in the player color, each player in
+/// an own band; wrong notes are thin lines at the sung pitch. The orb at the
+/// playhead follows the voice at once.
+fn draw_voices(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>, show: &Show) {
+    let players = view.samples.len().min(4);
+    for player in 0..players {
+        draw_voice(list, sheet, view, &show.singers[player], player, players);
+    }
+    // Orbs lie above all fills.
+    let places = orb_places(sheet, view, show, players);
+    for (player, place) in places.into_iter().enumerate().take(players) {
+        let singer = &show.singers[player];
+        draw_orb(list, sheet, singer, place, player, players);
+    }
+}
+
+/// Offset that keeps simultaneous wrong notes of several players apart.
+fn lane(player: usize, players: usize, s: f32) -> f32 {
+    (player as f32 - (players.max(1) - 1) as f32 / 2.0) * 3.0 * s
+}
+
+fn draw_voice(
+    list: &mut DrawList,
+    sheet: &Sheet,
+    view: &GameplayView<'_>,
+    singer: &Singer,
+    player: usize,
+    players: usize,
+) {
+    let (r, s) = (&sheet.layout, sheet.layout.scale);
+    let notes = &view.model.notes;
+    let color = player_color(player);
+    let off = color.lerp(Color::WHITE, 0.5);
+    let trace = sheet::build_trace(
+        &view.samples[player],
+        notes,
+        sheet.now_ms,
+        view.tolerance(player),
+        (sheet.lo, sheet.hi),
+        r,
+    );
+    let height = sheet.note_height;
+    let (room_top, room) = sheet::player_band(player, players, height, 2.0 * s);
+    let (own, widest) = (view.tolerance(player), view.widest_tolerance());
+    let band = room * sheet::strictness(own, widest, players, r);
+    let band_top = room_top + (room - band) / 2.0;
+    let voice = &singer.voice;
+    let still = crate::motion::policy().reduced();
+    let newest = trace.fills.len().wrapping_sub(1);
+    // The microphone answers late. Until then the held voice goes on in a
+    // paler color that cannot be mistaken for earned points.
+    let assumed = voice.note.map(|note| sheet::Fill {
+        note,
+        x0: trace
+            .fills
+            .last()
+            .filter(|fill| fill.note == note)
+            .map_or(sheet.x(notes[note].start_ms), |fill| fill.x1),
+        x1: r.playhead_x.min(sheet.x(notes[note].end_ms)),
+    });
+    let fills = trace.fills.iter().enumerate();
+    let fills = fills.map(|(i, fill)| (*fill, 1.0, i == newest && voice.note == Some(fill.note)));
+    for (fill, alpha, live) in fills.chain(assumed.map(|fill| (fill, 0.4, false))) {
+        let note = &notes[fill.note];
+        let (x0, bar) = sheet.bar(note);
+        let edge = sheet::edge_alpha(x0, x0 + bar, r);
+        let y = sheet.y(note.pitch) - height / 2.0 + band_top;
+        let radius = if note.rap { 0.0 } else { band / 2.0 }.min(3.0 * s);
+        if live && fill.x1 > fill.x0 {
+            let w = fill.x1 - fill.x0;
+            list.glow_rrect(fill.x0, y, w, band, radius, off, 0.6 * edge);
+            if !still && note.end_ms - note.start_ms >= LONG_NOTE_MS {
+                // A held note grows brighter for a second and a half.
+                let grown = (voice.held_ms / 1_500.0).clamp(0.0, 1.0) as f32;
+                let d = 8.0 * s * grown;
+                let glow = color.with_alpha(0.20 * grown * edge);
+                list.soft_light(fill.x0 - d, y - d, w + 2.0 * d, band + 2.0 * d, glow);
+            }
+        }
+        let border = note_border(note.rap, s);
+        for (x, w) in note_blocks(note.rap, x0, bar, s) {
+            let left = fill.x0.max(x + border);
+            let right = fill.x1.min(x + w - border);
+            if right <= left {
+                continue;
+            }
+            let shade = color.with_alpha(alpha * edge);
+            list.rrect(left, y, right - left, band, radius, shade);
+            if live && voice.centered {
+                // Right in the middle of the note: a bright core.
+                let core = band / 3.0;
+                let light = Color::WHITE.with_alpha(0.55 * edge);
+                list.rrect(left, y + core, right - left, core, core / 2.0, light);
+            }
+        }
+        if live && voice.vibrato && !still {
+            draw_vibrato(list, sheet, &view.samples[player], note, off);
+        }
+    }
+    let lane = lane(player, players, s);
+    for [x0, y0, x1, y1] in trace.misses {
+        let edge = sheet::edge_alpha(x1, x1, r).min(1.0);
+        let shade = off.with_alpha(edge);
+        list.line(x0, y0 + lane, x1, y1 + lane, 3.0 * s, shade);
+    }
+    if let (None, Some(pitch), Some(head)) = (voice.note, voice.pitch, trace.head) {
+        if !head.on_pitch && singing_now(view.model, sheet.now_ms) {
+            let y = sheet.y(pitch) + lane;
+            let shade = off.with_alpha(0.4);
+            list.line(head.x, head.y + lane, r.playhead_x, y, 3.0 * s, shade);
+        }
+    }
+}
+
+/// The edge of the fill swings with the voice.
+fn draw_vibrato(
+    list: &mut DrawList,
+    sheet: &Sheet,
+    samples: &[PitchSample],
+    note: &NoteTiming,
+    color: Color,
+) {
+    const WINDOW_MS: f64 = 700.0;
+    let s = sheet.layout.scale;
+    let from = samples.partition_point(|p| p.time_ms < sheet.now_ms - WINDOW_MS - 200.0);
+    let limit = sheet.note_height * 0.4;
+    let semitone = sheet.layout.height / (sheet.hi - sheet.lo).max(1.0) as f32;
+    let points: Vec<(f32, f32)> = samples[from..]
+        .iter()
+        .filter(|p| p.time_ms >= note.start_ms && p.time_ms <= sheet.now_ms)
+        .filter_map(|p| {
+            let sung = sheet::fold_to_target(p.pitch?, Some(note.pitch));
+            let swing = (sung - note.pitch) as f32 * semitone;
+            Some((
+                sheet.x(p.time_ms),
+                sheet.y(note.pitch) - swing.clamp(-limit, limit),
+            ))
+        })
+        .collect();
+    for pair in points.windows(2) {
+        let [(x0, y0), (x1, y1)] = [pair[0], pair[1]];
+        list.line(x0, y0, x1, y1, 2.5 * s, color);
+    }
+}
+
+/// Orbs hide where nobody has to hold a pitch: in rap, freestyle and rests.
+fn singing_now(model: &SongModel, now_ms: f64) -> bool {
+    const REST_MS: f64 = 2_000.0;
+    let pitched = |n: &NoteTiming| n.scored && !n.rap;
+    if let Some(i) = sheet::active_note(now_ms, &model.notes) {
+        return pitched(&model.notes[i]);
+    }
+    let near = |n: &NoteTiming| n.start_ms - REST_MS < now_ms && now_ms < n.end_ms + REST_MS;
+    model.notes.iter().any(|n| pitched(n) && near(n))
+}
+
+/// Height of a player's voice marker, if it is shown.
+fn orb_y(
+    sheet: &Sheet,
+    view: &GameplayView<'_>,
+    singer: &Singer,
+    player: usize,
+    players: usize,
+) -> Option<f32> {
+    let pitch = singer.voice.pitch?;
+    if !singing_now(view.model, sheet.now_ms) {
+        return None;
+    }
+    let s = sheet.layout.scale;
+    let offset = if singer.voice.note.is_some() {
+        let (top, band) = sheet::player_band(player, players, sheet.note_height, 2.0 * s);
+        top + band / 2.0 - sheet.note_height / 2.0
+    } else {
+        lane(player, players, s)
+    };
+    Some(sheet.y(pitch) + offset)
+}
+
+/// Diameter of a voice marker.
+fn orb_size(players: usize, s: f32) -> f32 {
+    if players > 2 {
+        12.0 * s
+    } else {
+        15.0 * s
+    }
+}
+
+/// Voices on the same pitch step aside, so nobody disappears behind another.
+fn orb_places(
+    sheet: &Sheet,
+    view: &GameplayView<'_>,
+    show: &Show,
+    players: usize,
+) -> [Option<(f32, f32)>; 4] {
+    let d = orb_size(players, sheet.layout.scale) + 3.0 * sheet.layout.scale;
+    let mut heights = [None; 4];
+    for (player, height) in heights.iter_mut().enumerate().take(players) {
+        *height = orb_y(sheet, view, &show.singers[player], player, players);
+    }
+    std::array::from_fn(|player| {
+        let y: f32 = heights[player]?;
+        let mut x = sheet.layout.playhead_x;
+        for (other, place) in heights.iter().enumerate() {
+            if let Some(place) = place.filter(|_| other != player) {
+                let near = (1.25 - (place - y).abs() / d).clamp(0.0, 1.0);
+                x += if player > other { near } else { -near } * d * 0.5;
+            }
+        }
+        Some((x, y))
+    })
+}
+
+fn draw_orb(
+    list: &mut DrawList,
+    sheet: &Sheet,
+    singer: &Singer,
+    place: Option<(f32, f32)>,
+    player: usize,
+    players: usize,
+) {
+    let Some((x, y)) = place else {
+        return;
+    };
+    let s = sheet.layout.scale;
+    let voice = &singer.voice;
+    let color = player_color(player);
+    let still = crate::motion::policy().reduced();
+    let d = orb_size(players, s);
+    if !still {
+        // Longer streaks shine brighter.
+        let streak = match singer.streak.count {
+            50.. => 1.0,
+            30.. => 0.8,
+            10.. => 0.6,
+            _ => 0.4,
+        };
+        let halo = d * (1.6 + 1.2 * streak);
+        let glow = color.with_alpha(0.16 + 0.22 * streak);
+        list.soft_light(x - halo, y - halo, 2.0 * halo, 2.0 * halo, glow);
+        // The ring answers to the loudness at once, before any pitch is known.
+        let ring = d * (1.25 + 0.5 * voice.level);
+        let alpha = (voice.level * 1.6).min(0.8);
+        list.circle_stroke(
+            x - ring / 2.0,
+            y - ring / 2.0,
+            ring,
+            1.5 * s,
+            color.with_alpha(alpha),
+        );
+    }
+    player_mark(list, player, (x, y), d + 3.0 * s, Color::WHITE);
+    player_mark(list, player, (x, y), d, color);
+    player_mark(list, player, (x, y), d * 0.38, Color::WHITE);
+    if voice.guide != 0 {
+        // Higher or lower: the way to the note.
+        let up = -f32::from(voice.guide);
+        let (tip, size) = (y + up * (d * 0.5 + 13.0 * s), 9.0 * s);
+        let left = (x - size, tip - up * size * 0.8);
+        let right = (x + size, tip - up * size * 0.8);
+        list.tri(left, right, (x, tip), color.lerp(Color::WHITE, 0.35));
+    }
+}
+
+/// The streak grows beside the voice, where the eyes are.
+fn draw_streaks(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    sheet: &Sheet,
+    view: &GameplayView<'_>,
+    show: &Show,
+) {
+    let players = view.samples.len().min(4);
+    let s = sheet.layout.scale;
+    let size = if players > 2 { 18.0 } else { 24.0 } * s;
+    let font = FontSpec {
+        family: FontFamily::Body,
+        weight: Weight::Bold,
+        size,
+    };
+    let places = orb_places(sheet, view, show, players).map(|place| place.map(|(_, y)| y));
+    let still = crate::motion::policy().reduced();
+    for player in 0..players {
+        let streak = &show.singers[player].streak;
+        // Beside what has been sung: the notes ahead stay free.
+        let right = sheet.layout.playhead_x - 30.0 * s;
+        let center = |y: f32| y - 26.0 * s;
+        let mut number = |list: &mut DrawList, n: usize, y: f32, color: Color, scale: f32| {
+            let value = n.to_string();
+            let w = text.measure(&value, font, None).0;
+            let start = list.items.len();
+            // In a very flat window the upper edge wins.
+            let y = (center(y).min(sheet.layout.bottom())).max(sheet.layout.top + size / 2.0);
+            let (x, top) = (right - w, y - size * 0.62);
+            let (pad, high) = (8.0 * s, size * 1.15);
+            let shade = SCRIM.with_alpha(0.72 * color.0[3]);
+            let left = x - pad;
+            list.rrect(left, y - high / 2.0, w + 2.0 * pad, high, high / 2.0, shade);
+            text.draw(
+                &gpu.device,
+                &gpu.queue,
+                list,
+                x,
+                top,
+                &value,
+                font,
+                color,
+                None,
+            );
+            list.scale_since(start, [x + w / 2.0, y], scale);
+        };
+        if let Some((count, age)) = streak.lost {
+            // A long streak ends without blame: the number loses its color.
+            let gone = (age / 600.0).clamp(0.0, 1.0) as f32;
+            let (drop, time) = if count > 20 { (20.0, 1.0) } else { (0.0, 3.0) };
+            let fall = if still { 0.0 } else { drop * s * gone };
+            let y = places[player].unwrap_or(sheet.layout.top + sheet.layout.height / 2.0) + fall;
+            let color = ON_SCRIM.with_alpha(0.8 * (1.0 - gone * time).max(0.0));
+            number(list, count, y, color, 1.0);
+        }
+        let Some(y) = places[player].filter(|_| streak.count >= STREAK_SHOWN) else {
+            continue;
+        };
+        // Of several numbers in one place only the longest streak is shown.
+        let covered = (0..players).any(|other| {
+            let count = show.singers[other].streak.count;
+            other != player
+                && places[other].is_some_and(|place| (place - y).abs() < 20.0 * s)
+                && (count, player) > (streak.count, other)
+        });
+        if !covered {
+            let color = player_color(player).lerp(Color::WHITE, 0.3);
+            let scale = if still { 1.0 } else { streak.scale };
+            number(list, streak.count, y, color, scale);
+        }
+    }
+}
+
+/// How much of the running line is earned, against the marks of the bonus.
+fn draw_meter(list: &mut DrawList, layout: &StageLayout, singer: &Singer, player: usize) {
+    let meter = &singer.meter;
+    if meter.line.is_none() || meter.earned + meter.open <= 0.001 {
+        return;
+    }
+    let (s, r) = (layout.scale, layout.meter(player));
+    let radius = r.h / 2.0;
+    list.rrect(r.x, r.y, r.w, r.h, radius, ON_SCRIM.with_alpha(0.16));
+    let full = meter.full_ms.is_some();
+    let color = if full { GOLD } else { player_color(player) };
+    let earned = (r.w * meter.earned).min(r.w);
+    let possible = (r.w * (meter.earned + meter.open)).min(r.w);
+    list.rrect(r.x, r.y, possible, r.h, radius, color.with_alpha(0.35));
+    if earned >= 1.0 {
+        list.rrect(r.x, r.y, earned, r.h, radius, color);
+    }
+    // The line bonus starts at the first mark and is complete at the second.
+    for mark in [0.4, 0.9] {
+        let x = r.x + r.w * mark;
+        list.rrect(x - s, r.y, 2.0 * s, r.h, 0.0, SCRIM.with_alpha(0.9));
+    }
+    let flash = meter.full_ms.map_or(0.0, |age| 1.0 - (age / 250.0) as f32);
+    if flash > 0.0 && !crate::motion::policy().reduced() {
+        list.glow_rrect(r.x, r.y, r.w, r.h, radius, GOLD, flash);
+    }
+}
+
+fn event_particles(feedback: &PerformanceFeedback) -> Vec<usize> {
+    crate::feedback::particle_quotas(feedback.events(), crate::motion::policy())
+}
+
+fn event_color(kind: HitKind) -> Color {
+    match kind {
+        HitKind::Golden
+        | HitKind::Record
+        | HitKind::Line(LineGrade::Perfect | LineGrade::Flawless) => GOLD,
+        HitKind::Streak => ACCENT_HOT,
+        HitKind::Vibrato => ACCENT2,
+        HitKind::Line(LineGrade::Good | LineGrade::Almost | LineGrade::Quiet) => ON_SCRIM,
+        _ => SUCCESS,
+    }
+}
+
+/// Stars and rings that leave the playhead when something was achieved.
+fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
+    let Some(feedback) = view.feedback else {
+        return;
+    };
+    let (r, s) = (&sheet.layout, sheet.layout.scale);
+    let policy = crate::motion::policy();
+    for (event, count) in feedback.events().iter().zip(event_particles(feedback)) {
+        let style = effect_style(event, policy);
+        if count == 0 || event.age_ms >= style.duration_ms {
+            continue;
+        }
+        let c = event_color(event.kind);
+        let y = sheet.y(event.pitch);
+        let t = (event.age_ms / style.duration_ms) as f32;
+        let a = (1. - t).powi(2);
+        let golden = event.kind == HitKind::Golden;
+        let fan = golden || (event.kind == HitKind::Streak && event.streak >= 30);
+        for i in 0..count {
+            let angle = if fan {
+                let spread = std::f32::consts::PI * if golden { 0.8 } else { 1.2 };
+                (i as f32 / count as f32 - 0.5) * spread - std::f32::consts::FRAC_PI_2
+            } else {
+                i as f32 * 2.399963 + event.player as f32
+            };
+            let reach = (20. + (i * 17 % 85) as f32) * style.travel * s * (1. - (1. - t).powi(3));
+            let d = (if i % 3 == 0 { 7. } else { 4. }) * s;
+            let x = r.playhead_x + angle.cos() * reach - d / 2.;
+            let y = y + angle.sin() * reach * 0.65 - d / 2.;
+            list.star(x, y, d, 4, 0.3, 0., c.with_alpha(a));
+        }
+        if style.ring {
+            let d = (12. + 65. * t) * s;
+            let ring = c.with_alpha(a * 0.45);
+            list.circle_stroke(r.playhead_x - d / 2., y - d / 2., d, s, ring);
+        }
+    }
+}
+
+/// Sparks that stream from a voice on a golden note.
+fn draw_sparks(list: &mut DrawList, sheet: &Sheet, show: &Show, limit: usize) {
+    let s = sheet.layout.scale;
+    if crate::motion::policy().reduced() {
+        return;
+    }
+    for spark in show.sparks.sparks().iter().take(limit) {
+        let d = spark.size * (0.4 + 0.6 * spark.fade()) * s;
+        let x = sheet.layout.playhead_x + spark.x * s;
+        let y = sheet.y(spark.pitch) + spark.y * s;
+        let color = GOLD.lerp(player_color(spark.player), 0.25);
+        let color = color.with_alpha(spark.fade());
+        list.star(x - d / 2.0, y - d / 2.0, d, 4, 0.35, 0.0, color);
+    }
+}
+
+// ------------------------------------------------------------------ HUD
+
+/// Drawn HUD controls and their mouse targets share translated physical bounds.
+pub fn hud_controls(
+    text: &mut TextRenderer,
+    difficulty: &str,
+    can_skip: bool,
+    w: f32,
+    h: f32,
+) -> Vec<(Rect, String, crate::pointer::Command)> {
+    use crate::{pointer::Command, viewport_scale};
+    let s = viewport_scale(w, h);
+    let mut captions = vec![
+        (
+            format!("D · {}", capitalized(tr(difficulty))),
+            Command::Difficulty,
+        ),
+        (format!("V · {}", tr("View")), Command::View),
+        (format!("P · {}", tr("Pause")), Command::Pause),
+        (format!("Esc · {}", tr("Leave")), Command::Back),
+    ];
+    if can_skip {
+        captions.insert(0, (format!("S · {}", tr("Skip")), Command::Skip));
+    }
+    let widths: Vec<_> = captions
+        .iter()
+        .map(|(caption, _)| text.measure(caption, FontSpec::body(18.0 * s), None).0 + 24.0 * s)
+        .collect();
+    let gaps = 8.0 * s * widths.len().saturating_sub(1) as f32;
+    let mut x = w - 40.0 * s - widths.iter().sum::<f32>() - gaps;
+    captions
+        .into_iter()
+        .zip(widths)
+        .map(|((caption, command), width)| {
+            let rect = Rect::new(x, 24.0 * s, width, 34.0 * s);
+            x += width + 8.0 * s;
+            (rect, caption, command)
+        })
+        .collect()
+}
+
+fn capitalized(word: &str) -> String {
+    let mut rest = word.chars();
+    let first = rest.next().map(|c| c.to_uppercase().to_string());
+    first.unwrap_or_default() + rest.as_str()
+}
+
+/// Song title on the left, buttons on the right.
+#[allow(clippy::too_many_arguments)]
+fn draw_header(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    song: &rsing_format::Song,
+    view: &GameplayView<'_>,
+    show: &Show,
+    w: f32,
+    h: f32,
+) {
+    let s = sheet::viewport_scale(w, h);
+    // The title ends before the buttons, whether they are visible or not.
+    let buttons = hud_controls(text, view.difficulty, view.can_skip, w, h);
+    let title_w = (buttons[0].0.x - 60.0 * s).min(w * 0.5);
+    let start = list.items.len();
+    let mut line = |list: &mut DrawList, value: &str, y: f32, size: f32, alpha: f32| {
+        let color = ON_SCRIM.with_alpha(alpha);
+        let font = FontSpec::body(size * s);
+        label(
+            text,
+            gpu,
+            list,
+            value,
+            40.0 * s,
+            y * s,
+            font,
+            color,
+            title_w,
+        );
+    };
+    line(list, &song.metadata.title, 20.0, 23.0, 1.0);
+    line(list, &song.metadata.artist, 48.0, 18.0, 0.85);
+    list.outline_since(start, 1.4 * s, Color::BLACK.with_alpha(0.5));
+    for (rect, caption, command) in buttons {
+        let skip = command == crate::pointer::Command::Skip;
+        let alpha = if skip { 1.0 } else { show.controls_alpha() };
+        if alpha <= 0.0 {
+            continue;
+        }
+        let start = list.items.len();
+        list.rrect(rect.x, rect.y, rect.w, rect.h, 12.0 * s, PANEL);
+        list.rrect_stroke(rect.x, rect.y, rect.w, rect.h, 12.0 * s, s, PANEL_BORDER);
+        let (x, y) = (rect.x + 12.0 * s, rect.y + 5.0 * s);
+        let font = FontSpec::body(18.0 * s);
+        label(
+            text,
+            gpu,
+            list,
+            &caption,
+            x,
+            y,
+            font,
+            TEXT_DIM,
+            rect.w - 24.0 * s,
+        );
+        list.present_since(start, [0.0, 0.0], alpha);
+    }
+}
+
+fn score_font(size: f32) -> FontSpec {
+    FontSpec {
+        family: FontFamily::Body,
+        weight: Weight::SemiBold,
+        size,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_card(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    layout: &StageLayout,
+    view: &GameplayView<'_>,
+    show: &Show,
+    player: usize,
+) {
+    let s = layout.scale;
+    let still = crate::motion::policy().reduced();
+    let card = layout.card(player);
+    let singer = &show.singers[player];
+    let color = player_color(player);
+    let Rect { x, y, w, h } = card;
+    panel(list, card, s, color);
+
+    // Good form glows from below; a weak one is only calm.
+    let heat = ((singer.heat - 0.3) / 0.7).clamp(0.0, 1.0);
+    if heat > 0.0 {
+        let start = list.items.len();
+        let rise = 30.0 * s * heat;
+        let glow = color.lerp(ACCENT_HOT, heat * 0.6).with_alpha(0.42 * heat);
+        list.soft_light(x - 0.1 * w, y + h - rise, 1.2 * w, 2.0 * rise, glow);
+        let inset = 3.0 * s;
+        list.clip_since(start, Rect::new(x + inset, y, w - 2.0 * inset, h - s));
+    }
+    let streak = view.feedback.and_then(|f| {
+        f.events()
+            .iter()
+            .rev()
+            .find(|e| e.player == player && e.kind == HitKind::Streak && e.animated)
+    });
+    let moments = [
+        (streak.map(|e| e.age_ms), 750.0, color),
+        (singer.record_ms, 1_000.0, GOLD),
+        (
+            show.crown
+                .filter(|c| c.player == player && c.from.is_some())
+                .map(|c| c.age_ms),
+            500.0,
+            color,
+        ),
+    ];
+    for (age, duration, color) in moments {
+        let Some(age) = age.filter(|age| !still && *age < duration) else {
+            continue;
+        };
+        let a = (1.0 - age / duration) as f32;
+        list.glow_rrect(x, y, w, h, 20.0 * s, color, a * 0.5);
+        list.rrect_stroke(x, y, w, h, 20.0 * s, 2.0 * s, color.with_alpha(a));
+    }
+
+    player_mark(list, player, (x + 27.0 * s, y + 21.0 * s), 15.0 * s, color);
+    let mut name_w = w - 62.0 * s;
+    let mixed = view.difficulties.windows(2).any(|pair| pair[0] != pair[1]);
+    if let Some(own) = view.difficulties.get(player).filter(|_| mixed) {
+        // Points of different difficulties are not worth the same.
+        let badge = tr(own.as_str());
+        let font = FontSpec::body(18.0 * s);
+        let badge_w = text.measure(badge, font, None).0.min(name_w * 0.5);
+        let left = x + w - 18.0 * s - badge_w;
+        label(
+            text,
+            gpu,
+            list,
+            badge,
+            left,
+            y + 9.0 * s,
+            font,
+            TEXT_MUTED,
+            badge_w + s,
+        );
+        name_w -= badge_w + 10.0 * s;
+    }
+    let name = view.names.get(player).map_or("", String::as_str);
+    let font = FontSpec::body(19.0 * s);
+    label(
+        text,
+        gpu,
+        list,
+        name,
+        x + 44.0 * s,
+        y + 8.0 * s,
+        font,
+        TEXT_DIM,
+        name_w,
+    );
+
+    let score = view.score(player);
+    let shown = score_label(score);
+    let start = list.items.len();
+    let font = score_font(41.0 * s);
+    label(
+        text,
+        gpu,
+        list,
+        &shown,
+        x + 19.0 * s,
+        y + 27.0 * s,
+        font,
+        TEXT,
+        w - 38.0 * s,
+    );
+    let score_w = text.measure(&shown, font, None).0;
+    let punch = view.feedback.map_or(1.0, |f| f.score_scale(player));
+    if punch != 1.0 {
+        let center = [x + 19.0 * s + score_w / 2.0, y + 53.0 * s];
+        list.scale_since(start, center, punch);
+    }
+    draw_record_name(text, gpu, list, card, show, score_w, s);
+
+    let track = Rect::new(x + 20.0 * s, y + h - 17.0 * s, w - 40.0 * s, 6.0 * s);
+    if let Some(notice) = view.mic_notice(player) {
+        let icon = Rect::new(track.x, track.y - 4.0 * s, 16.0 * s, 16.0 * s);
+        draw_icon(list, "mic", icon, DANGER);
+        let font = FontSpec::body(18.0 * s);
+        let (lx, ly) = (track.x + 22.0 * s, track.y - 7.0 * s);
+        label(
+            text,
+            gpu,
+            list,
+            tr(notice),
+            lx,
+            ly,
+            font,
+            DANGER,
+            track.w - 22.0 * s,
+        );
+        return;
+    }
+    let attainable = view.attainable.get(player).copied().unwrap_or(score);
+    draw_star_track(list, track, singer, show, color, (score, attainable), s);
+}
+
+/// The name of the record holder, for the first seconds of the song.
+fn draw_record_name(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    card: Rect,
+    show: &Show,
+    score_w: f32,
+    s: f32,
+) {
+    let alpha = show.record_name_alpha();
+    let Some(record) = show
+        .record()
+        .filter(|r| alpha > 0.0 && !r.holder.is_empty())
+    else {
+        return;
+    };
+    let room = card.w - score_w - 70.0 * s;
+    if room < 40.0 * s {
+        return;
+    }
+    let font = FontSpec::body(18.0 * s);
+    let w = text.measure(&record.holder, font, None).0.min(room);
+    let x = card.right() - 20.0 * s - w;
+    let y = card.y + 44.0 * s;
+    let icon = Rect::new(x - 20.0 * s, y + 4.0 * s, 15.0 * s, 15.0 * s);
+    draw_icon(list, "trophy", icon, GOLD.with_alpha(alpha));
+    let color = TEXT_DIM.with_alpha(alpha);
+    label(text, gpu, list, &record.holder, x, y, font, color, w + s);
+}
+
+/// Points on the way to 10,000 with the stars, the record and what is still
+/// within reach.
+fn draw_star_track(
+    list: &mut DrawList,
+    track: Rect,
+    singer: &Singer,
+    show: &Show,
+    color: Color,
+    (score, attainable): (i64, i64),
+    s: f32,
+) {
+    let still = crate::motion::policy().reduced();
+    let at = |points: i64| track.w * (points as f32 / 10_000.0).clamp(0.0, 1.0);
+    let radius = track.h / 2.0;
+    list.rrect(track.x, track.y, track.w, track.h, radius, SURFACE_SOFT);
+    let reachable = color.with_alpha(0.28);
+    list.rrect(track.x, track.y, at(attainable), track.h, radius, reachable);
+    if score > 0 {
+        let w = at(score).max(track.h);
+        list.gradient(
+            track.x, track.y, w, track.h, radius, color, ACCENT_HOT, true,
+        );
+    }
+    // The first star needs a single point, so it has no mark.
+    for (index, &points) in STAR_POINTS[1..].iter().enumerate() {
+        let reached = score >= points;
+        let newest = reached && singer.stars == index + 2;
+        let pop = singer
+            .star_ms
+            .filter(|age| newest && !still && *age < 330.0)
+            .map_or(0.0, |age| (age / 330.0 * std::f64::consts::PI).sin() as f32);
+        let d = 14.0 * s * (1.0 + 0.4 * pop);
+        let (cx, cy) = (track.x + at(points), track.centery());
+        // A dark rim keeps the star apart from the track.
+        let rim = d + 5.0 * s;
+        list.circle(cx - rim / 2.0, cy - rim / 2.0, rim, PANEL);
+        let shade = if reached {
+            GOLD
+        } else {
+            TEXT_MUTED.with_alpha(0.75)
+        };
+        let icon = Rect::new(cx - d / 2.0, cy - d / 2.0, d, d);
+        draw_icon(
+            list,
+            if reached { "star" } else { "star_outline" },
+            icon,
+            shade,
+        );
+        let spark = singer
+            .star_ms
+            .filter(|age| newest && !still && *age < 500.0);
+        if let Some(age) = spark {
+            let t = (age / 500.0) as f32;
+            for i in 0..5 {
+                let angle = i as f32 * 1.2566 - 1.57;
+                let reach = (8.0 + 18.0 * t) * s;
+                let (x, y) = (cx + angle.cos() * reach, cy + angle.sin() * reach);
+                let d = 5.0 * s * (1.0 - t);
+                let gold = GOLD.with_alpha(1.0 - t);
+                list.star(x - d / 2.0, y - d / 2.0, d, 4, 0.35, 0.0, gold);
+            }
+        }
+    }
+    if let Some(record) = show.record() {
+        let x = track.x + at(record.score);
+        let beaten = singer.record_ms.is_some();
+        let gold = GOLD.with_alpha(if beaten { 0.45 } else { 1.0 });
+        let (w, h) = (2.5 * s, 16.0 * s);
+        list.rrect(x - w / 2.0, track.centery() - h / 2.0, w, h, w / 2.0, gold);
+    }
+}
+
+/// One quiet row: name and score.
+fn draw_slim_card(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    layout: &StageLayout,
+    view: &GameplayView<'_>,
+    player: usize,
+) {
+    let s = layout.scale;
+    let r = layout.slim_card(player);
+    let color = player_color(player);
+    list.rrect(r.x, r.y, r.w, r.h, 12.0 * s, PANEL.with_alpha(0.92));
+    let mark = (r.x + 20.0 * s, r.centery());
+    player_mark(list, player, mark, 14.0 * s, color);
+    let score = score_label(view.score(player));
+    let font = score_font(24.0 * s);
+    let score_w = text.measure(&score, font, None).0;
+    let x = r.right() - 16.0 * s - score_w;
+    label(
+        text,
+        gpu,
+        list,
+        &score,
+        x,
+        r.y + 5.0 * s,
+        font,
+        TEXT,
+        score_w + s,
+    );
+    let (name, shade) = match view.mic_notice(player) {
+        Some(notice) => (tr(notice), DANGER),
+        None => (view.names.get(player).map_or("", String::as_str), TEXT_DIM),
+    };
+    let left = r.x + 36.0 * s;
+    let font = FontSpec::body(18.0 * s);
+    label(
+        text,
+        gpu,
+        list,
+        name,
+        left,
+        r.y + 9.0 * s,
+        font,
+        shade,
+        x - left - 8.0 * s,
+    );
+}
+
+/// Lead of one of exactly two singers, between their cards.
+fn draw_duel(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    layout: &StageLayout,
+    view: &GameplayView<'_>,
+    show: &Show,
+) {
+    let Some(r) = layout.duel().filter(|_| show.compared(2)) else {
+        return;
+    };
+    let s = layout.scale;
+    let gap = view.score(0) - view.score(1);
+    let leader = usize::from(gap < 0);
+    let bar = Rect::new(r.centerx() - 30.0 * s, r.y + 56.0 * s, 60.0 * s, 5.0 * s);
+    underlay(list, bar, s);
+    list.rrect(
+        bar.x,
+        bar.y,
+        bar.w,
+        bar.h,
+        bar.h / 2.0,
+        ON_SCRIM.with_alpha(0.25),
+    );
+    let share = (gap.unsigned_abs() as f32 / CLEAR_LEAD).min(1.0);
+    let w = bar.w / 2.0 * share;
+    let x = bar.centerx() - if leader == 0 { w } else { 0.0 };
+    let color = player_color(leader);
+    list.rrect(x, bar.y, w, bar.h, bar.h / 2.0, color);
+    list.rrect(
+        bar.centerx() - s,
+        bar.y - 2.0 * s,
+        2.0 * s,
+        bar.h + 4.0 * s,
+        0.0,
+        ON_SCRIM,
+    );
+    if gap != 0 {
+        let value = format!("+{}", gap.unsigned_abs());
+        let font = score_font(21.0 * s);
+        let start = list.items.len();
+        let shade = color.lerp(Color::WHITE, 0.35);
+        let y = r.y + 26.0 * s;
+        crate::starlight::centered(text, gpu, list, &value, r.centerx(), y, font, shade);
+        list.outline_since(start, 1.6 * s, Color::BLACK.with_alpha(0.7));
+    }
+}
+
+/// The leader wears the crown; it jumps when the lead changes.
+fn draw_crown(list: &mut DrawList, layout: &StageLayout, show: &Show) {
+    const JUMP_MS: f64 = 400.0;
+    let Some(crown) = show.crown.filter(|c| c.player < layout.players) else {
+        return;
+    };
+    let s = layout.scale;
+    let place = |player: usize| {
+        let card = layout.card(player);
+        (card.right() - 32.0 * s, card.y - 3.0 * s)
+    };
+    let (mut x, mut y) = place(crown.player);
+    let t = (crown.age_ms / JUMP_MS) as f32;
+    let from = crown.from.filter(|p| *p < layout.players && t < 1.0);
+    if let Some(from) = from.filter(|_| !crate::motion::policy().reduced()) {
+        let (fx, fy) = place(from);
+        let e = crate::motion::ease(f64::from(t));
+        x = fx + (x - fx) * e;
+        y = fy + (y - fy) * e - 30.0 * s * (e * std::f32::consts::PI).sin();
+    }
+    let d = 26.0 * s;
+    let rect = Rect::new(x - d / 2.0, y - d / 2.0, d, d);
+    list.soft_light(x - d, y - d, 2.0 * d, 2.0 * d, GOLD.with_alpha(0.25));
+    draw_icon(list, "crown", rect, GOLD);
+}
+
+/// Song position, sung stretches and how well each line went.
+fn draw_time_bar(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    layout: &StageLayout,
+    view: &GameplayView<'_>,
+    show: &Show,
+    clock_ms: f64,
+) {
+    let s = layout.scale;
+    let model = view.model;
+    let origin = view.playback_start_ms.unwrap_or(0.0);
+    let end = view.audio_duration_ms.unwrap_or_else(|| model.end_ms());
+    let total = (end - origin).max(1.0);
+    let r = layout.time_bar();
+    let radius = r.h / 2.0;
+    let at = |ms: f64| r.x + r.w * ((ms - origin) / total).clamp(0.0, 1.0) as f32;
+    underlay(list, r, s);
+    let mut stretch = |from: f64, to: f64, color: Color| {
+        let (x0, x1) = (at(from), at(to));
+        if x1 > x0 {
+            list.rrect(x0, r.y, (x1 - x0).max(1.0), r.h, radius.min(1.5 * s), color);
+        }
+    };
+    stretch(origin, end, ON_SCRIM.with_alpha(0.14));
+    // Where there is something to sing, so breaks can be seen coming. The
+    // chorus stands out.
+    for &(from, to) in &model.sections {
+        stretch(from, to, ON_SCRIM.with_alpha(0.32));
+    }
+    for &(from, to) in &model.choruses {
+        stretch(from, to, ON_SCRIM.with_alpha(0.30));
+    }
+    for (index, line) in model.lines.iter().enumerate() {
+        if let Some(result) = show.line_result(index) {
+            stretch(line.start_ms, line.end_ms, line_color(f64::from(result)));
+        }
+    }
+    let now = at(clock_ms);
+    let (w, h) = (4.0 * s, 16.0 * s);
+    list.rrect(
+        now - w / 2.0,
+        r.centery() - h / 2.0,
+        w,
+        h,
+        w / 2.0,
+        ON_SCRIM,
+    );
+
+    let font = FontSpec::body(18.0 * s);
+    let y = r.centery() - 12.0 * s;
+    let clock = mmss((clock_ms - origin).clamp(0.0, total));
+    let start = list.items.len();
+    label(
+        text,
+        gpu,
+        list,
+        &clock,
+        40.0 * s,
+        y,
+        font,
+        ON_SCRIM,
+        60.0 * s,
+    );
+    let total = mmss(total);
+    let tw = text.measure(&total, font, None).0;
+    let x = layout.width - 40.0 * s - tw;
+    label(text, gpu, list, &total, x, y, font, ON_SCRIM, tw + s);
+    list.outline_since(start, 1.2 * s, Color::BLACK.with_alpha(0.5));
+}
+
+/// A dark bed that keeps thin bars visible on every background.
+fn underlay(list: &mut DrawList, bar: Rect, s: f32) {
+    let pad = 2.0 * s;
+    let (w, h) = (bar.w + 2.0 * pad, bar.h + 2.0 * pad);
+    let shade = SCRIM.with_alpha(0.45);
+    list.rrect(bar.x - pad, bar.y - pad, w, h, h / 2.0, shade);
+}
+
+/// Color of a finished line: as in the results, but a badly sung one is red
+/// instead of muted.
+fn line_color(coverage: f64) -> Color {
+    match LineGrade::from_coverage(coverage) {
+        LineGrade::Almost | LineGrade::Quiet => DANGER.lerp(SCRIM, 0.35),
+        _ => grade_color(coverage),
+    }
+}
+
+/// Format milliseconds as `m:ss` (e.g. `3:45`).
+pub(crate) fn mmss(ms: f64) -> String {
+    let total_seconds = (ms / 1000.0).round().max(0.0) as i64;
+    format!("{}:{:02}", total_seconds / 60, total_seconds % 60)
+}
+
+/// Time to the next entry in a long rest.
+fn draw_break(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    layout: &StageLayout,
+    view: &GameplayView<'_>,
+    now_ms: f64,
+    alpha: f32,
+) {
+    let rest = view.model.long_rest(now_ms).filter(|r| r.to_ms.is_finite());
+    let Some(rest) = rest.filter(|_| alpha > 0.0) else {
+        return;
+    };
+    let s = layout.scale;
+    let r = layout.countdown();
+    let from = rest.from_ms.max(view.playback_start_ms.unwrap_or(0.0));
+    let remaining = (rest.to_ms - now_ms).max(0.0);
+    let share = (remaining / (rest.to_ms - from).max(1.0)).clamp(0.0, 1.0) as f32;
+    let start = list.items.len();
+    let (pad_x, pad_y) = (22.0 * s, 46.0 * s);
+    list.rrect(
+        r.x - pad_x,
+        r.y - pad_y,
+        r.w + 2.0 * pad_x,
+        pad_y + 24.0 * s,
+        18.0 * s,
+        SCRIM.with_alpha(0.55),
+    );
+    list.rrect(r.x, r.y, r.w, r.h, r.h / 2.0, ON_SCRIM.with_alpha(0.2));
+    // It shrinks towards the middle, like the time that is left.
+    let w = r.w * share;
+    let x = r.centerx() - w / 2.0;
+    list.gradient(x, r.y, w, r.h, r.h / 2.0, ACCENT, ACCENT2, true);
+    let seconds = ((remaining / 1000.0).ceil() as i64).to_string();
+    let font = score_font(26.0 * s);
+    let y = r.y - 39.0 * s;
+    crate::starlight::centered(text, gpu, list, &seconds, r.centerx(), y, font, ON_SCRIM);
+    list.present_since(start, [0.0, 0.0], alpha);
+}
+
+// ------------------------------------------------------------- messages
+
+fn message_text(message: &Message) -> String {
+    match message.kind {
+        HitKind::Perfect => tr("Perfect note!").to_string(),
+        HitKind::Golden => tr("Golden moment!").to_string(),
+        HitKind::Streak => numbered("{n} in a row!", message.streak),
+        HitKind::Vibrato => tr("Vibrato!").to_string(),
+        HitKind::Record => tr("New record!").to_string(),
+        HitKind::Line(LineGrade::Flawless) => tr("Flawless!").to_string(),
+        HitKind::Line(LineGrade::Perfect) => tr("Perfect line!").to_string(),
+        HitKind::Line(LineGrade::Great) => tr("Great!").to_string(),
+        HitKind::Line(LineGrade::Good) => tr("Good!").to_string(),
+        HitKind::Line(LineGrade::Almost) => tr("Almost!").to_string(),
+        HitKind::Line(LineGrade::Quiet) | HitKind::Hit => String::new(),
+    }
+}
+
+/// Better results speak louder.
+fn message_look(kind: HitKind) -> (f32, Option<&'static str>) {
+    match kind {
+        HitKind::Record => (27.0, Some("trophy")),
+        HitKind::Line(LineGrade::Flawless) => (27.0, Some("star")),
+        HitKind::Line(LineGrade::Perfect) => (25.0, Some("star")),
+        HitKind::Line(LineGrade::Great) => (23.0, Some("sparkle")),
+        HitKind::Line(LineGrade::Good) => (21.0, None),
+        HitKind::Line(_) => (20.0, None),
+        HitKind::Golden => (23.0, Some("star")),
+        HitKind::Streak => (24.0, Some("sparkle")),
+        HitKind::Perfect | HitKind::Vibrato | HitKind::Hit => (21.0, None),
+    }
+}
+
+/// One message per player in its reserved place, never above notes or lyrics.
+fn draw_message(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    layout: &StageLayout,
+    feedback: &PerformanceFeedback,
+    player: usize,
+) {
+    let place = layout.message(player);
+    let s = layout.scale;
+    let Some(message) = feedback.message(player) else {
+        return;
+    };
+    let word = message_text(message);
+    if word.is_empty() {
+        return;
+    }
+    let still = crate::motion::policy().reduced();
+    let (size, icon) = message_look(message.kind);
+    let points = (message.points > 0).then(|| format!("+{}", message.points));
+    let mut font = FontSpec::heading(size * s);
+    let mut points_font = score_font(size * 0.86 * s);
+    let icon_d = if icon.is_some() { size * 0.8 * s } else { 0.0 };
+    let gap = 9.0 * s;
+    let mut measure = |font: FontSpec, points_font: FontSpec| {
+        let word_w = text.measure(&word, font, None).0;
+        let points_w = points
+            .as_ref()
+            .map_or(0.0, |p| text.measure(p, points_font, None).0 + gap);
+        let icon_w = if icon.is_some() { icon_d + gap } else { 0.0 };
+        (word_w, icon_w, icon_w + word_w + points_w)
+    };
+    let (mut word_w, mut icon_w, mut total) = measure(font, points_font);
+    let room = place.w - 32.0 * s;
+    if total > room {
+        let shrink = (room / total).max(0.6);
+        font.size *= shrink;
+        points_font.size *= shrink;
+        (word_w, icon_w, total) = measure(font, points_font);
+    }
+    // A single singer reads it at the playhead, several below their cards.
+    let center = if layout.players <= 1 {
+        place.x + total / 2.0 + 16.0 * s
+    } else {
+        place.centerx()
+    };
+    let color = event_color(message.kind);
+    let start = list.items.len();
+    let pill = Rect::new(
+        center - total / 2.0 - 16.0 * s,
+        place.y,
+        total + 32.0 * s,
+        place.h,
+    );
+    let radius = pill.h / 2.0;
+    list.glow_rrect(pill.x, pill.y, pill.w, pill.h, radius, color, 0.35);
+    list.rrect(
+        pill.x,
+        pill.y,
+        pill.w,
+        pill.h,
+        radius,
+        SCRIM.with_alpha(0.84),
+    );
+    let mut x = center - total / 2.0;
+    if let Some(icon) = icon {
+        let rect = Rect::new(x, pill.centery() - icon_d / 2.0, icon_d, icon_d);
+        draw_icon(list, icon, rect, color);
+        x += icon_w;
+    }
+    let mut write = |list: &mut DrawList, value: &str, x: f32, font: FontSpec, color: Color| {
+        let y = pill.centery() - font.size * 0.64;
+        text.draw(
+            &gpu.device,
+            &gpu.queue,
+            list,
+            x,
+            y,
+            value,
+            font,
+            color,
+            None,
+        );
+    };
+    write(list, &word, x, font, color);
+    if let Some(points) = &points {
+        write(list, points, x + word_w + gap, points_font, ON_SCRIM);
+    }
+    if !still {
+        list.scale_since(start, [center, pill.centery()], message.scale());
+    }
+    list.present_since(start, [0.0, 0.0], message.alpha());
+}
+
+/// The game listened, even when there is nothing to praise about a line.
+fn draw_quiet_ring(
+    list: &mut DrawList,
+    layout: &StageLayout,
+    feedback: &PerformanceFeedback,
+    player: usize,
+) {
+    let quiet = HitKind::Line(LineGrade::Quiet);
+    let calm = feedback
+        .events()
+        .iter()
+        .find(|e| e.player == player && e.kind == quiet && e.age_ms < 420.0);
+    if let Some(event) = calm.filter(|_| feedback.message(player).is_none()) {
+        let t = (event.age_ms / 420.0) as f32;
+        let card = layout.card(player);
+        let s = layout.scale;
+        let ring = ON_SCRIM.with_alpha(0.35 * (1.0 - t));
+        list.rrect_stroke(card.x, card.y, card.w, card.h, 20.0 * s, 2.0 * s, ring);
+    }
+}
+
+/// Line bonuses fly from the message to the score they belong to.
+fn draw_flights(list: &mut DrawList, layout: &StageLayout, feedback: &PerformanceFeedback) {
+    let s = layout.scale;
+    for flight in feedback.flights().filter(|f| f.player < layout.players) {
+        let place = layout.message(flight.player);
+        let card = layout.card(flight.player);
+        let from = if layout.players <= 1 {
+            (place.x + 90.0 * s, place.centery())
+        } else {
+            (place.centerx(), place.centery())
+        };
+        let to = (card.x + 60.0 * s, card.y + 52.0 * s);
+        let color = player_color(flight.player);
+        let at = |t: f32| {
+            let lift = 34.0 * s * (t * std::f32::consts::PI).sin();
+            (
+                from.0 + (to.0 - from.0) * t,
+                from.1 + (to.1 - from.1) * t - lift,
+            )
+        };
+        let t = flight.progress();
+        for i in (1..6).rev() {
+            let behind = at((t - i as f32 * 0.035).max(0.0));
+            let d = (11.0 - 1.5 * i as f32) * s;
+            let trail = color.with_alpha(0.55 - 0.09 * i as f32);
+            list.circle(behind.0 - d / 2.0, behind.1 - d / 2.0, d, trail);
+        }
+        let (x, y) = at(t);
+        let d = 14.0 * s;
+        list.soft_light(x - d, y - d, 2.0 * d, 2.0 * d, color.with_alpha(0.6));
+        list.star(x - d / 2.0, y - d / 2.0, d, 5, 0.5, 0.0, GOLD);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rap_blocks_stay_inside_the_authored_bar() {
+        for width in [3.0, 11.0, 25.0, 200.0] {
+            let blocks: Vec<_> = note_blocks(true, 50.0, width, 1.0).collect();
+            assert_eq!(blocks[0].0, 50.0);
+            let (x, w) = *blocks.last().unwrap();
+            assert!((x + w - 50.0 - width).abs() < 0.01, "{width}: {blocks:?}");
+            assert!(blocks.iter().all(|(_, w)| *w >= 2.9), "{blocks:?}");
+        }
+        assert_eq!(note_blocks(false, 5.0, 40.0, 2.0).count(), 1);
+    }
+
+    #[test]
+    fn continuation_bars_keep_authored_duration_pitch_and_hit_index() {
+        let song = rsing_format::parse_song(
+            "#BPM:120\n#GAP:500\n: 0 1.5 0 Sing\n: 1.5 8 12 ~\n* 9.5 4 0 ~\nE",
+        );
+        let model = SongModel::new(&song);
+        // At 120 BPM a chart beat lasts 125 ms, including fractional beats.
+        let intervals = [(500.0, 687.5), (687.5, 1687.5), (1687.5, 2187.5)];
+        let hits = [vec![Some(false), Some(true), None]];
+        let view = GameplayView {
+            note_hits: &hits,
+            ..GameplayView::new(&model)
+        };
+        for (w, h) in [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            let layout = StageLayout::new(1, false, w, h).sheet;
+            let (lo, hi) = model.pitch_range(0.0, false);
+            let height = sheet::note_height(2.0, 1, &layout);
+            for now in [-500.0, 900.0, 1800.0] {
+                let sheet = Sheet {
+                    layout,
+                    lo,
+                    hi,
+                    now_ms: now,
+                    note_height: height,
+                };
+                let mut list = DrawList::new();
+                draw_target_notes(&mut list, &sheet, &view);
+                for (i, (start, end)) in intervals.into_iter().enumerate() {
+                    let note = &model.notes[i];
+                    assert_eq!((note.start_ms, note.end_ms), (start, end));
+                    let x = layout.playhead_x + ((start - now) / 4800.0) as f32 * layout.width;
+                    let expected_width = ((end - start) / 4800.0) as f32 * layout.width;
+                    let bar = list
+                        .items
+                        .iter()
+                        .find(|item| {
+                            (item.pos_size[0] - x).abs() < 0.001
+                                && (item.pos_size[2] - expected_width).abs() < 0.001
+                                && (item.pos_size[3] - height).abs() < 0.001
+                        })
+                        .unwrap_or_else(|| {
+                            panic!("missing full-length note {i} at {now} ms / {w}x{h}")
+                        });
+                    assert_eq!(
+                        bar.pos_size[1],
+                        sheet::y_for(note.pitch, lo, hi, &layout) - height / 2.0
+                    );
+                    if i == 1 && now == 1800.0 {
+                        assert_eq!(bar.color[..3], SUCCESS.resolved().0[..3]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stars_on_the_track_match_the_rating() {
+        for (index, &points) in STAR_POINTS[1..].iter().enumerate() {
+            assert_eq!(crate::star_count(points), index + 2);
+            assert_eq!(crate::star_count(points - 1), index + 1);
+        }
+    }
+
+    #[test]
+    fn the_orb_rests_in_rap_and_long_gaps() {
+        // 125 ms per beat: pitched 0-1000, rap 1000-2000, pitched 8000-9000 ms.
+        let song =
+            rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 8 0 a\nR 8 8 0 b\n- 16\n: 64 8 0 c\nE");
+        let model = SongModel::new(&song);
+        let shown = |ms| singing_now(&model, ms);
+        assert!(shown(500.0) && !shown(1500.0));
+        assert!(shown(2500.0) && !shown(5000.0) && shown(7000.0));
+    }
+
+    #[test]
+    fn every_message_says_something_and_quiet_lines_do_not() {
+        let message = |kind| Message {
+            kind,
+            streak: 10,
+            points: 0,
+            age_ms: 0.0,
+        };
+        for kind in [
+            HitKind::Perfect,
+            HitKind::Golden,
+            HitKind::Streak,
+            HitKind::Vibrato,
+            HitKind::Record,
+            HitKind::Line(LineGrade::Flawless),
+            HitKind::Line(LineGrade::Almost),
+        ] {
+            assert!(!message_text(&message(kind)).is_empty(), "{kind:?}");
+        }
+        assert!(message_text(&message(HitKind::Line(LineGrade::Quiet))).is_empty());
+    }
+}

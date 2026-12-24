@@ -1,0 +1,512 @@
+{
+  "generator": "reference implementation",
+  "note_type_symbols": {
+    "NORMAL": ":",
+    "GOLDEN": "*",
+    "FREESTYLE": "F",
+    "RAP": "R",
+    "RAP_GOLDEN": "G"
+  },
+  "no_pitch": -1,
+  "songs": [
+    {
+      "file": "01_basic.txt",
+      "metadata": {
+        "title": "Golden Meadow",
+        "artist": "The Reference Tones",
+        "bpm": 120.0,
+        "gap_ms": 800,
+        "audio": "audio.ogg",
+        "video": "video.mp4",
+        "video_gap": 1.5,
+        "cover": "cover.jpg",
+        "background": "bg.jpg",
+        "vocals": null,
+        "instrumental": null,
+        "genre": [
+          "Pop",
+          "Synth"
+        ],
+        "tags": [
+          "tag1",
+          "tag2"
+        ],
+        "edition": [
+          "Test Edition"
+        ],
+        "creator": [
+          "Agent;Second"
+        ],
+        "language": [
+          "English",
+          "German"
+        ],
+        "year": 2026,
+        "start_sec": 2.5,
+        "end_ms": 123456,
+        "preview_start": 12.5,
+        "medley_start_beat": 16,
+        "medley_end_beat": 48,
+        "calc_medley": true,
+        "p1": null,
+        "p2": null,
+        "providedby": "Fixture",
+        "comment": "Synthetic fixture song",
+        "version": "1.1.0",
+        "relative": false
+      },
+      "lines": [
+        {
+          "end_beat": 12.0,
+          "start_beat": 0.0,
+          "lyric": "GoldenMea-dow",
+          "notes": [
+            {
+              "type": ":",
+              "start": 0.0,
+              "length": 4.0,
+              "pitch": 12,
+              "text": "Golden",
+              "space_before": false
+            },
+            {
+              "type": ":",
+              "start": 4.0,
+              "length": 4.0,
+              "pitch": 14,
+              "text": "Mea-",
+              "space_before": false
+            },
+            {
+              "type": ":",
+              "start": 8.0,
+              "length": 4.0,
+              "pitch": 14,
+              "text": "dow",
+              "space_before": false
+            }
+          ]
+        },
+        {
+          "end_beat": 16.0,
+          "start_beat": 12.0,
+          "lyric": "shala la",
+          "notes": [
+            {
+              "type": "*",
+              "start": 12.0,
+              "length": 2.0,
+              "pitch": 16,
+              "text": "sha",
+              "space_before": false
+            },
+            {
+              "type": "*",
+              "start": 14.0,
+              "length": 2.0,
+              "pitch": 16,
+              "text": "la la",
+              "space_before": false
+            }
+          ]
+        },
+        {
+          "end_beat": 20.0,
+          "start_beat": 16.0,
+          "lyric": "free style",
+          "notes": [
+            {
+              "type": "F",
+              "start": 16.0,
+              "length": 4.0,
+              "pitch": 0,
+              "text": "free style",
+              "space_before": false
+            }
+          ]
+        },
+        {
+          "end_beat": 30.0,
+          "start_beat": 20.0,
+          "lyric": "rap time doubleodd",
+          "notes": [
+            {
+              "type": "R",
+              "start": 20.0,
+              "length": 4.0,
+              "pitch": 10,
+              "text": "rap time",
+              "space_before": false
+            },
+            {
+              "type": "G",
+              "start": 24.0,
+              "length": 4.0,
+              "pitch": 12,
+              "text": "double",
+              "space_before": true
+            },
+            {
+              "type": ":",
+              "start": 28.0,
+              "length": 2.0,
+              "pitch": 0,
+              "text": "odd",
+              "space_before": false
+            }
+          ]
+        }
+      ],
+      "p1_lines": [],
+      "p2_lines": [],
+      "warnings": [
+        "non-integer pitch 'z9' coerced to 0: ': 28 2 z9 odd'"
+      ],
+      "validator": []
+    },
+    {
+      "file": "02_duet.txt",
+      "metadata": {
+        "title": "Duet Fixture",
+        "artist": "Two Voices",
+        "bpm": 90.0,
+        "gap_ms": 0,
+        "audio": "duet.mp3",
+        "video": null,
+        "video_gap": 0.0,
+        "cover": null,
+        "background": null,
+        "vocals": null,
+        "instrumental": null,
+        "genre": [],
+        "tags": [],
+        "edition": [],
+        "creator": [],
+        "language": [],
+        "year": null,
+        "start_sec": null,
+        "end_ms": null,
+        "preview_start": null,
+        "medley_start_beat": null,
+        "medley_end_beat": null,
+        "calc_medley": null,
+        "p1": "Left",
+        "p2": "Right",
+        "providedby": null,
+        "comment": null,
+        "version": null,
+        "relative": false
+      },
+      "lines": [],
+      "p1_lines": [
+        {
+          "end_beat": 8.0,
+          "start_beat": 0.0,
+          "lyric": "onetwo",
+          "notes": [
+            {
+              "type": ":",
+              "start": 0.0,
+              "length": 4.0,
+              "pitch": 5,
+              "text": "one",
+              "space_before": false
+            },
+            {
+              "type": ":",
+              "start": 4.0,
+              "length": 4.0,
+              "pitch": 7,
+              "text": "two",
+              "space_before": false
+            }
+          ]
+        }
+      ],
+      "p2_lines": [
+        {
+          "end_beat": 8.0,
+          "start_beat": 0.0,
+          "lyric": "threefour",
+          "notes": [
+            {
+              "type": ":",
+              "start": 0.0,
+              "length": 4.0,
+              "pitch": 9,
+              "text": "three",
+              "space_before": false
+            },
+            {
+              "type": "*",
+              "start": 4.0,
+              "length": 4.0,
+              "pitch": 11,
+              "text": "four",
+              "space_before": false
+            }
+          ]
+        },
+        {
+          "end_beat": 12.0,
+          "start_beat": 8.0,
+          "lyric": "rap p2",
+          "notes": [
+            {
+              "type": "R",
+              "start": 8.0,
+              "length": 4.0,
+              "pitch": 13,
+              "text": "rap p2",
+              "space_before": false
+            }
+          ]
+        }
+      ],
+      "warnings": [
+        "deprecated tag honored: #DUETSINGERP1",
+        "deprecated tag honored: #DUETSINGERP2",
+        "phrase-end marker with no open line (beat 0.0)",
+        "phrase-end marker with no open line (beat 0.0)"
+      ],
+      "validator": []
+    },
+    {
+      "file": "03_relative.txt",
+      "metadata": {
+        "title": "Relative Deprecated",
+        "artist": "Legacy Files",
+        "bpm": 92.5,
+        "gap_ms": 1500,
+        "audio": "legacy.mp3",
+        "video": null,
+        "video_gap": 0.0,
+        "cover": null,
+        "background": null,
+        "vocals": null,
+        "instrumental": null,
+        "genre": [],
+        "tags": [],
+        "edition": [],
+        "creator": [],
+        "language": [],
+        "year": null,
+        "start_sec": null,
+        "end_ms": null,
+        "preview_start": null,
+        "medley_start_beat": null,
+        "medley_end_beat": null,
+        "calc_medley": null,
+        "p1": null,
+        "p2": null,
+        "providedby": null,
+        "comment": null,
+        "version": null,
+        "relative": true
+      },
+      "lines": [
+        {
+          "end_beat": 4.0,
+          "start_beat": 0.0,
+          "lyric": "firstsecond",
+          "notes": [
+            {
+              "type": ":",
+              "start": 0.0,
+              "length": 2.0,
+              "pitch": 12,
+              "text": "first",
+              "space_before": false
+            },
+            {
+              "type": ":",
+              "start": 2.0,
+              "length": 2.0,
+              "pitch": 14,
+              "text": "second",
+              "space_before": false
+            }
+          ]
+        },
+        {
+          "end_beat": 6.0,
+          "start_beat": 4.0,
+          "lyric": "third",
+          "notes": [
+            {
+              "type": ":",
+              "start": 4.0,
+              "length": 2.0,
+              "pitch": 16,
+              "text": "third",
+              "space_before": false
+            }
+          ]
+        },
+        {
+          "end_beat": 14.0,
+          "start_beat": 10.0,
+          "lyric": "fourth with pitch x",
+          "notes": [
+            {
+              "type": ":",
+              "start": 10.0,
+              "length": 4.0,
+              "pitch": 16,
+              "text": "fourth with pitch x",
+              "space_before": false
+            }
+          ]
+        }
+      ],
+      "p1_lines": [],
+      "p2_lines": [],
+      "warnings": [
+        "deprecated tag honored: #MP3 (use #AUDIO)",
+        "deprecated tag honored: #RELATIVE",
+        "deprecated tag ignored: #RESOLUTION",
+        "deprecated tag ignored: #NOTESGAP",
+        "deprecated tag ignored: #ENCODING",
+        "deprecated tag ignored: #AUTHOR",
+        "deprecated tag ignored: #PREVIEW",
+        "deprecated tag ignored: #ALBUM",
+        "deprecated tag ignored: #SOURCE",
+        "deprecated tag ignored: #YOUTUBE",
+        "deprecated tag ignored: #LENGTH",
+        "deprecated tag ignored: #FIXER",
+        "unknown tag ignored: #TOTALLYUNKNOWN",
+        "malformed tag line ignored: '#badtagline no colon'",
+        "unrecognized line ignored: 'x this line is not a note'"
+      ],
+      "validator": []
+    },
+    {
+      "file": "04_minimal.txt",
+      "metadata": {
+        "title": "Minimal Song",
+        "artist": "No Audio",
+        "bpm": 60.0,
+        "gap_ms": 0,
+        "audio": null,
+        "video": null,
+        "video_gap": 0.0,
+        "cover": null,
+        "background": null,
+        "vocals": null,
+        "instrumental": null,
+        "genre": [],
+        "tags": [],
+        "edition": [],
+        "creator": [],
+        "language": [],
+        "year": null,
+        "start_sec": null,
+        "end_ms": null,
+        "preview_start": null,
+        "medley_start_beat": null,
+        "medley_end_beat": null,
+        "calc_medley": null,
+        "p1": null,
+        "p2": null,
+        "providedby": null,
+        "comment": null,
+        "version": null,
+        "relative": false
+      },
+      "lines": [
+        {
+          "end_beat": 4.0,
+          "start_beat": 0.0,
+          "lyric": "la",
+          "notes": [
+            {
+              "type": ":",
+              "start": 0.0,
+              "length": 4.0,
+              "pitch": 0,
+              "text": "la",
+              "space_before": false
+            }
+          ]
+        }
+      ],
+      "p1_lines": [],
+      "p2_lines": [],
+      "warnings": [],
+      "validator": [
+        "missing audio (#AUDIO/#MP3)"
+      ]
+    },
+    {
+      "file": "05_cp1252.txt",
+      "metadata": {
+        "title": "Frühling in Wien",
+        "artist": "Sänger Zwei",
+        "bpm": 100.0,
+        "gap_ms": 200,
+        "audio": "wien.mp3",
+        "video": null,
+        "video_gap": 0.0,
+        "cover": null,
+        "background": null,
+        "vocals": null,
+        "instrumental": null,
+        "genre": [],
+        "tags": [],
+        "edition": [],
+        "creator": [],
+        "language": [],
+        "year": null,
+        "start_sec": null,
+        "end_ms": null,
+        "preview_start": null,
+        "medley_start_beat": null,
+        "medley_end_beat": null,
+        "calc_medley": null,
+        "p1": null,
+        "p2": null,
+        "providedby": null,
+        "comment": null,
+        "version": null,
+        "relative": false
+      },
+      "lines": [
+        {
+          "end_beat": 12.0,
+          "start_beat": 0.0,
+          "lyric": "Übenfürcafé",
+          "notes": [
+            {
+              "type": ":",
+              "start": 0.0,
+              "length": 4.0,
+              "pitch": 12,
+              "text": "Üben",
+              "space_before": false
+            },
+            {
+              "type": ":",
+              "start": 4.0,
+              "length": 4.0,
+              "pitch": 14,
+              "text": "für",
+              "space_before": false
+            },
+            {
+              "type": ":",
+              "start": 8.0,
+              "length": 4.0,
+              "pitch": 16,
+              "text": "café",
+              "space_before": false
+            }
+          ]
+        }
+      ],
+      "p1_lines": [],
+      "p2_lines": [],
+      "warnings": [],
+      "validator": []
+    }
+  ]
+}

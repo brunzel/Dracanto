@@ -1,0 +1,54 @@
+Dracanto @VERSION@ for NVIDIA Jetson (@VARIANT@)
+
+  jetson-r35  Xavier NX, L4T R35 (JetPack 5, Ubuntu 20.04)
+  jetson-r39  Orin NX, L4T R39 (JetPack 7, Ubuntu 24.04)
+  The two packages are not interchangeable.
+
+START
+  In the desktop session (X11):
+
+    ./dracanto                     songs from the folder Songs
+    ./dracanto /path/to/songs      songs from another folder
+
+  Over SSH, name the display of the session: DISPLAY=:0 ./dracanto
+  Your user needs the groups audio, video and render. The game starts in full
+  screen; F11 switches it, RSING_FULLSCREEN=0 starts in a window.
+
+SOUND
+  When a display is connected over HDMI, the game plays there and leaves the
+  rest of the system alone. This needs pactl; on JetPack 7 install it with
+
+    sudo apt install pulseaudio-utils
+
+  RSING_AUDIO_OUTPUT=<sink> chooses another output and
+  RSING_AUDIO_OUTPUT=default the output of the system.
+
+MICROPHONES
+  Use a USB microphone or audio interface. The game leaves out the capture
+  devices of the Tegra APE, which are no microphones. If your board has an
+  audio codec behind it, RSING_MIC_FILTER=0 lists everything.
+
+VIDEO
+  Videos are decoded in software.
+
+SONGS, KEYS
+  Dracanto comes without music. Put your UltraStar song folders into the
+  folder Songs. Arrows choose, Enter selects, Esc goes back, P pauses a song.
+
+MORE
+  Guide and source code: https://github.com/brunzel/Dracanto
+  Licenses: folder licenses
+  Dracanto uses FFmpeg under the LGPL 2.1. Its unchanged source code and the
+  build configuration are in the folder source. You may replace the libraries
+  in lib/. That folder also holds libxkbcommon, libxkbcommon-x11 and libxcb-xkb
+  from Ubuntu for the keyboard.
+
+MADE WITH AI
+  The program, its texts and translations, its pictures and Canti were made
+  with artificial intelligence, as directed by the author. The game itself
+  contains no AI and sends nothing anywhere.
+
+MIT KI ERSTELLT
+  Das Programm, seine Texte und Übersetzungen, seine Bilder und Canti wurden
+  mit künstlicher Intelligenz nach Vorgaben des Autors erstellt. Im Spiel
+  selbst steckt keine KI, und es schickt nichts weg.

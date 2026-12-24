@@ -1,0 +1,40 @@
+Dracanto @VERSION@ for Windows (@ARCH@)
+
+  x64    PCs with an Intel or AMD processor, Windows 10 or later (64-bit)
+  arm64  Windows 11 on ARM
+
+START
+  Extract the whole ZIP file into a folder of its own and keep Dracanto.exe
+  and the DLL files together. Double-click Dracanto.exe. The program is not
+  signed: if Windows SmartScreen appears, choose More info > Run anyway.
+  You need a current graphics driver with Direct3D 12, Vulkan or OpenGL.
+
+SONGS
+  Dracanto comes without music. Put your UltraStar song folders into the
+  folder Songs beside Dracanto.exe, or drag your song folder onto
+  Dracanto.exe.
+
+KEYS
+  Arrows choose, Enter selects, Esc goes back, P pauses a song, F11 switches
+  full screen. The mouse works everywhere.
+
+IF SOMETHING GOES WRONG
+  Start the game in a command prompt and read the messages in log.txt:
+
+    Dracanto.exe 2> log.txt
+
+MORE
+  Guide and source code: https://github.com/brunzel/Dracanto
+  Licenses: folder licenses
+  Dracanto uses FFmpeg under the LGPL 2.1. Its unchanged source code and the
+  build configuration are in the folder source. You may replace the DLL files.
+
+MADE WITH AI
+  The program, its texts and translations, its pictures and Canti were made
+  with artificial intelligence, as directed by the author. The game itself
+  contains no AI and sends nothing anywhere.
+
+MIT KI ERSTELLT
+  Das Programm, seine Texte und Übersetzungen, seine Bilder und Canti wurden
+  mit künstlicher Intelligenz nach Vorgaben des Autors erstellt. Im Spiel
+  selbst steckt keine KI, und es schickt nichts weg.

@@ -1,0 +1,724 @@
+//! Presentation state of the singing screen: what moves smoothly between two
+//! decided results. It reads the engine and never influences points or time.
+
+use crate::feedback::LineGrade;
+use crate::gameplay::{FinishedLine, GameplayEngine};
+use crate::motion::MotionPolicy;
+use crate::sheet::{fold_to_target, nearest_pitch, Sparks};
+use crate::song_model::SongModel;
+use rsing_library::StageView;
+use rsing_scoring::PitchSample;
+
+/// Silence longer than this lets go of the voice marker.
+const SILENCE_MS: f64 = 200.0;
+/// Beside the note for this long: show the way back.
+const GUIDE_AFTER_MS: f64 = 150.0;
+/// Notes from this length on build up while they are held.
+pub const LONG_NOTE_MS: f64 = 1_000.0;
+/// Shortest streak worth a number.
+pub const STREAK_SHOWN: usize = 5;
+/// Buttons rest after this time without any input.
+const CONTROLS_REST_MS: f64 = 4_000.0;
+
+/// The voice of one singer at the playhead.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Voice {
+    /// Smoothed height in semitones, folded into the octave of the notes.
+    pub pitch: Option<f64>,
+    /// Note that is being hit.
+    pub note: Option<usize>,
+    /// +1: the note is higher than the voice, -1: lower, 0: no help needed.
+    pub guide: i8,
+    /// Within a quarter of a semitone.
+    pub centered: bool,
+    /// Loudness, 0 to 1, for the ring around the marker.
+    pub level: f32,
+    /// How long the current note has been hit without a break.
+    pub held_ms: f64,
+    pub vibrato: bool,
+    beside_ms: f64,
+    silent_ms: f64,
+    seen: usize,
+    praised: Option<usize>,
+}
+
+/// The streak number beside the voice marker.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StreakView {
+    pub count: usize,
+    pub scale: f32,
+    /// The number that just ended and the time since then.
+    pub lost: Option<(usize, f64)>,
+}
+
+/// Progress of the line that is being decided.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LineMeter {
+    pub line: Option<usize>,
+    pub earned: f32,
+    pub open: f32,
+    /// Time since the full line bonus was safe.
+    pub full_ms: Option<f64>,
+}
+
+/// Best stored score of this song at this difficulty.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SongRecord {
+    pub score: i64,
+    pub holder: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crown {
+    pub player: usize,
+    pub from: Option<usize>,
+    pub age_ms: f64,
+}
+
+/// One singer's part of the show.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Singer {
+    pub voice: Voice,
+    pub streak: StreakView,
+    pub meter: LineMeter,
+    pub stars: usize,
+    /// Time since the newest star was reached.
+    pub star_ms: Option<f64>,
+    /// Form of the last lines, 0 to 1.
+    pub heat: f32,
+    heat_target: f32,
+    lines: usize,
+    /// Time since the record was beaten.
+    pub record_ms: Option<f64>,
+    stream: f64,
+}
+
+#[derive(Debug)]
+pub struct Show {
+    pub singers: [Singer; 4],
+    pub sparks: Sparks,
+    pub lyrics: crate::lyrics::LyricsCache,
+    pub crown: Option<Crown>,
+    /// Sum and number of the line coverages of all singers.
+    lines: Vec<(f32, u8)>,
+    record: Option<SongRecord>,
+    record_age_ms: f64,
+    view: StageView,
+    views: [f32; 3],
+    idle_ms: f64,
+    controls: f32,
+}
+
+impl Default for Show {
+    fn default() -> Self {
+        let singer = Singer {
+            heat: 0.5,
+            heat_target: 0.5,
+            ..Default::default()
+        };
+        Self {
+            singers: [singer; 4],
+            sparks: Sparks::default(),
+            lyrics: Default::default(),
+            crown: None,
+            lines: Vec::new(),
+            record: None,
+            record_age_ms: 0.0,
+            view: StageView::Full,
+            views: [1.0, 0.0, 0.0],
+            idle_ms: 0.0,
+            controls: 1.0,
+        }
+    }
+}
+
+/// Move `value` towards `target`; `per_second` is the speed of the approach.
+fn follow(value: &mut f32, target: f32, per_second: f64, dt_ms: f64) {
+    *value += (target - *value) * (1.0 - (-per_second * dt_ms / 1000.0).exp()) as f32;
+}
+
+impl Show {
+    pub fn new(view: StageView) -> Self {
+        let mut show = Self {
+            view,
+            ..Default::default()
+        };
+        show.views = show.targets();
+        show
+    }
+
+    /// The best score to beat, once the statistics have answered.
+    pub fn set_record(&mut self, record: Option<SongRecord>) {
+        self.record = record.filter(|r| r.score > 0);
+        self.record_age_ms = 0.0;
+    }
+
+    pub fn record(&self) -> Option<&SongRecord> {
+        self.record.as_ref()
+    }
+
+    /// The holder's name is news only for a moment.
+    pub fn record_name_alpha(&self) -> f32 {
+        const SHOWN_MS: f64 = 6_000.0;
+        ((SHOWN_MS - self.record_age_ms) / 400.0).clamp(0.0, 1.0) as f32
+    }
+
+    pub fn set_view(&mut self, view: StageView) {
+        self.view = view;
+    }
+
+    fn targets(&self) -> [f32; 3] {
+        let mut targets = [0.0; 3];
+        targets[self.view as usize] = 1.0;
+        targets
+    }
+
+    /// Share of a view in the picture, during a change of several ones.
+    pub fn view(&self, view: StageView) -> f32 {
+        self.views[view as usize]
+    }
+
+    /// Any key or mouse movement brings the buttons back.
+    pub fn wake_controls(&mut self) {
+        self.idle_ms = 0.0;
+    }
+
+    pub fn controls_alpha(&self) -> f32 {
+        self.controls
+    }
+
+    /// Average coverage of a line over all singers who finished it.
+    pub fn line_result(&self, line: usize) -> Option<f32> {
+        let (sum, count) = *self.lines.get(line)?;
+        (count > 0).then(|| sum / count as f32)
+    }
+
+    /// Mean form of the group.
+    pub fn stage_heat(&self, players: usize) -> f32 {
+        let players = players.clamp(1, 4);
+        self.singers[..players].iter().map(|s| s.heat).sum::<f32>() / players as f32
+    }
+
+    /// Follow the engine by one frame. `now_ms` is the time that is drawn.
+    pub fn advance(
+        &mut self,
+        dt_ms: f64,
+        now_ms: f64,
+        engine: &mut GameplayEngine,
+        model: &SongModel,
+        finished: &[FinishedLine],
+        policy: MotionPolicy,
+    ) {
+        let dt = if dt_ms.is_finite() {
+            dt_ms.clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        self.lines.resize(model.lines.len(), (0.0, 0));
+        for line in finished {
+            self.line_finished(line);
+        }
+        let scores = engine.live_scores();
+        let players = engine.num_players.min(4);
+        for (player, singer) in self.singers.iter_mut().enumerate().take(players) {
+            let tolerance = engine.difficulties()[player].pitch_tolerance();
+            let level = engine.levels().get(player).copied().unwrap_or(0.0);
+            // After a pause the song goes back, but the newest sample is still
+            // the one from before. Nobody is heard until new ones count.
+            let heard_ms = engine.clock.position_ms() - engine.mic_delay_ms;
+            let samples = &engine.samples[player][..];
+            let old = samples.last().is_some_and(|s| s.time_ms > heard_ms + 1.0);
+            let heard = Heard {
+                samples: if old { &[] } else { samples },
+                now_ms: now_ms - engine.mic_delay_ms,
+                tolerance,
+                level,
+            };
+            singer.voice.advance(dt, &heard, model);
+            singer.streak.advance(dt, engine.feedback.streaks[player]);
+            singer.meter.advance(dt, engine, player, model, now_ms);
+            singer.advance_stars(dt, engine.feedback.displayed_scores[player]);
+            follow(&mut singer.heat, singer.heat_target, 1.0 / 0.6, dt);
+            // A held golden note throws 24 sparks per second.
+            let golden = singer.voice.note.filter(|&n| model.notes[n].golden);
+            match golden.filter(|_| !policy.reduced()) {
+                Some(note) => {
+                    singer.stream += dt * 24.0 / 1000.0;
+                    while singer.stream >= 1.0 {
+                        singer.stream -= 1.0;
+                        self.sparks.emit(player, model.notes[note].pitch);
+                    }
+                }
+                None => singer.stream = 0.0,
+            }
+            if singer.voice.praise(model) {
+                engine.feedback.observe_vibrato(player);
+            }
+            // A failed microphone sings no records.
+            let beaten = self
+                .record
+                .as_ref()
+                .is_some_and(|r| scores[player] > r.score && !engine.uncounted[player]);
+            if let Some(age) = &mut singer.record_ms {
+                *age += dt;
+            } else if beaten {
+                singer.record_ms = Some(0.0);
+                let pitch = singer.voice.pitch.unwrap_or(0.0);
+                engine.feedback.observe_record(player, pitch);
+            }
+        }
+        self.advance_crown(dt, &scores, engine);
+        self.record_age_ms += dt;
+        let targets = self.targets();
+        for (view, target) in self.views.iter_mut().zip(targets) {
+            let step = (dt / 250.0) as f32;
+            *view += (target - *view).clamp(-step, step);
+        }
+        self.idle_ms += dt;
+        let (goal, step) = if self.idle_ms < CONTROLS_REST_MS {
+            (1.0, dt / 160.0)
+        } else {
+            (0.0, dt / 400.0)
+        };
+        let step = step as f32;
+        self.controls += (goal - self.controls).clamp(-step, step);
+        self.sparks.advance(dt as f32);
+    }
+
+    /// Whether every one of these singers has finished a line.
+    pub fn compared(&self, players: usize) -> bool {
+        players > 1 && self.singers[..players.min(4)].iter().all(|s| s.lines > 0)
+    }
+
+    fn line_finished(&mut self, line: &FinishedLine) {
+        let singer = &mut self.singers[line.player];
+        singer.lines += 1;
+        // Good lines lift the stage quickly, weak ones only calm it down.
+        let change = match LineGrade::from_coverage(line.result.earned) {
+            LineGrade::Flawless | LineGrade::Perfect => 0.12,
+            LineGrade::Great => 0.07,
+            LineGrade::Good => 0.02,
+            LineGrade::Almost => -0.05,
+            LineGrade::Quiet => -0.10,
+        };
+        singer.heat_target = (singer.heat_target + change).clamp(0.0, 1.0);
+        if let Some((sum, count)) = self.lines.get_mut(line.line) {
+            *sum += line.result.earned as f32;
+            *count += 1;
+        }
+    }
+
+    /// The crown moves only between lines that everybody has finished, and
+    /// not back and forth in a close race.
+    fn advance_crown(&mut self, dt: f64, scores: &[i64], engine: &GameplayEngine) {
+        const LEAD: i64 = 100;
+        const KEEP_MS: f64 = 3_000.0;
+        if let Some(crown) = &mut self.crown {
+            crown.age_ms += dt;
+        }
+        let players = engine.num_players.min(4);
+        let lines = self.singers[0].lines;
+        if players < 2 || lines == 0 || self.singers[..players].iter().any(|s| s.lines != lines) {
+            return;
+        }
+        let Some(best) = (0..players).max_by_key(|&p| scores[p]) else {
+            return;
+        };
+        let second = (0..players).filter(|&p| p != best).map(|p| scores[p]).max();
+        let clear = scores[best] - second.unwrap_or(0) >= LEAD;
+        let settled = self
+            .crown
+            .is_none_or(|c| c.player != best && c.age_ms >= KEEP_MS);
+        if clear && settled {
+            self.crown = Some(Crown {
+                player: best,
+                from: self.crown.map(|c| c.player),
+                age_ms: 0.0,
+            });
+        }
+    }
+}
+
+struct Heard<'a> {
+    samples: &'a [PitchSample],
+    /// The moment whose voice arrives now.
+    now_ms: f64,
+    tolerance: f64,
+    level: f32,
+}
+
+impl Voice {
+    fn advance(&mut self, dt: f64, heard: &Heard<'_>, model: &SongModel) {
+        // Fast attack, slow release: the ring answers in the next frame.
+        let speed = if heard.level > self.level { 50.0 } else { 6.7 };
+        follow(&mut self.level, heard.level, speed, dt);
+        let newest = heard
+            .samples
+            .last()
+            .filter(|s| heard.now_ms - s.time_ms < SILENCE_MS && s.time_ms - heard.now_ms < 1_000.0)
+            .and_then(|s| s.pitch.map(|pitch| (s.time_ms, pitch)));
+        let Some((time_ms, pitch)) = newest else {
+            self.silent_ms += dt;
+            self.note = None;
+            self.held_ms = 0.0;
+            self.beside_ms = 0.0;
+            self.guide = 0;
+            self.centered = false;
+            if self.silent_ms > SILENCE_MS {
+                self.pitch = None;
+            }
+            return;
+        };
+        self.silent_ms = 0.0;
+        let folded = fold_to_target(pitch, nearest_pitch(time_ms, &model.notes));
+        let active = crate::sheet::active_note(time_ms, &model.notes);
+        let hit = active.filter(|&i| model.notes[i].hit_by(pitch, heard.tolerance));
+        let wanted = match hit {
+            // A hit belongs on its bar, but may show which way it leans.
+            Some(i) if !model.notes[i].rap => {
+                model.notes[i].pitch + (folded - model.notes[i].pitch) * 0.3
+            }
+            Some(i) => model.notes[i].pitch,
+            None => folded,
+        };
+        self.pitch = Some(match self.pitch {
+            Some(now) => now + (wanted - now) * (1.0 - (-30.0 * dt / 1000.0).exp()),
+            None => wanted,
+        });
+        self.held_ms = if hit.is_some() && hit == self.note {
+            self.held_ms + dt
+        } else {
+            0.0
+        };
+        self.note = hit;
+        self.centered = hit
+            .is_some_and(|i| !model.notes[i].rap && (folded - model.notes[i].pitch).abs() <= 0.25);
+        match active.filter(|&i| hit.is_none() && model.notes[i].scored) {
+            Some(i) => {
+                self.beside_ms += dt;
+                self.guide = if self.beside_ms > GUIDE_AFTER_MS {
+                    if model.notes[i].pitch > folded {
+                        1
+                    } else {
+                        -1
+                    }
+                } else {
+                    0
+                };
+            }
+            None => {
+                self.beside_ms = 0.0;
+                self.guide = 0;
+            }
+        }
+        if self.seen != heard.samples.len() {
+            self.seen = heard.samples.len();
+            self.vibrato = hit.is_some_and(|i| !model.notes[i].rap && self.held_ms > 600.0)
+                && vibrato(heard.samples);
+        }
+        if hit.is_none() {
+            self.vibrato = false;
+        }
+    }
+
+    /// True once per long note that is sung with vibrato.
+    fn praise(&mut self, model: &SongModel) -> bool {
+        let Some(note) = self.note.filter(|_| self.vibrato) else {
+            return false;
+        };
+        let long = model.notes[note].end_ms - model.notes[note].start_ms >= LONG_NOTE_MS;
+        long && self.praised.replace(note) != Some(note)
+    }
+}
+
+/// Whether the newest samples swing like a trained voice: 4.5 to 8 times per
+/// second, 20 to 120 cents to either side. It rather misses a vibrato than
+/// praises a wobble.
+pub fn vibrato(samples: &[PitchSample]) -> bool {
+    const WINDOW_MS: f64 = 700.0;
+    const LEAST: usize = 13;
+    let Some(end) = samples.last().map(|s| s.time_ms) else {
+        return false;
+    };
+    let from = samples.partition_point(|s| s.time_ms < end - WINDOW_MS);
+    let window = &samples[from..];
+    if window.len() < LEAST || window.iter().any(|s| s.pitch.is_none()) {
+        return false;
+    }
+    let points: Vec<(f64, f64)> = window
+        .iter()
+        .map(|s| ((s.time_ms - end) / 1000.0, s.pitch.unwrap_or_default()))
+        .collect();
+    // Remove a slide: subtract the best straight line.
+    let n = points.len() as f64;
+    let (mt, mp) = points
+        .iter()
+        .fold((0.0, 0.0), |(t, p), v| (t + v.0 / n, p + v.1 / n));
+    let (cov, var) = points.iter().fold((0.0, 0.0), |(c, v), (t, p)| {
+        (c + (t - mt) * (p - mp), v + (t - mt).powi(2))
+    });
+    let slope = if var > 0.0 { cov / var } else { 0.0 };
+    let swing: Vec<(f64, f64)> = points
+        .iter()
+        .map(|(t, p)| (*t, p - mp - slope * (t - mt)))
+        .collect();
+    let rms = (swing.iter().map(|(_, p)| p * p).sum::<f64>() / n).sqrt();
+    let amplitude = rms * std::f64::consts::SQRT_2;
+    if !(0.2..=1.2).contains(&amplitude) {
+        return false;
+    }
+    // Zero crossings, placed between the samples.
+    let crossings: Vec<f64> = swing
+        .windows(2)
+        .filter(|w| (w[0].1 < 0.0) != (w[1].1 < 0.0))
+        .map(|w| w[0].0 + (w[1].0 - w[0].0) * w[0].1 / (w[0].1 - w[1].1))
+        .collect();
+    if crossings.len() < 6 {
+        return false;
+    }
+    let gaps: Vec<f64> = crossings.windows(2).map(|w| w[1] - w[0]).collect();
+    let mean = gaps.iter().sum::<f64>() / gaps.len() as f64;
+    let rate = 0.5 / mean;
+    let even = gaps.iter().all(|gap| (gap / mean - 1.0).abs() < 0.6);
+    (4.5..=8.0).contains(&rate) && even && explained(&swing, rate) > 0.6
+}
+
+/// Share of the movement that one sine wave of this rate explains. Noise can
+/// cross the middle regularly by chance, but it never follows a wave.
+fn explained(swing: &[(f64, f64)], rate: f64) -> f64 {
+    let (mut ss, mut cc, mut sc, mut ps, mut pc, mut total) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for (t, p) in swing {
+        let (sin, cos) = (t * rate * std::f64::consts::TAU).sin_cos();
+        ss += sin * sin;
+        cc += cos * cos;
+        sc += sin * cos;
+        ps += p * sin;
+        pc += p * cos;
+        total += p * p;
+    }
+    let det = ss * cc - sc * sc;
+    if det <= 1e-9 || total <= 0.0 {
+        return 0.0;
+    }
+    let (a, b) = ((ps * cc - pc * sc) / det, (pc * ss - ps * sc) / det);
+    (a * ps + b * pc) / total
+}
+
+impl StreakView {
+    fn advance(&mut self, dt: f64, streak: usize) {
+        if let Some((_, age)) = &mut self.lost {
+            *age += dt;
+        }
+        self.lost = self.lost.filter(|(_, age)| *age < 600.0);
+        self.scale = self.scale.max(1.0);
+        self.scale += (1.0 - self.scale) * (1.0 - (-dt / 110.0).exp()) as f32;
+        if streak > self.count {
+            self.scale = (self.scale * 1.1).min(1.4);
+        } else if streak < self.count && self.count >= STREAK_SHOWN {
+            self.lost = Some((self.count, 0.0));
+            self.scale = 1.0;
+        }
+        self.count = streak;
+    }
+}
+
+impl LineMeter {
+    fn advance(
+        &mut self,
+        dt: f64,
+        engine: &GameplayEngine,
+        player: usize,
+        model: &SongModel,
+        now_ms: f64,
+    ) {
+        let heard_ms = now_ms - engine.mic_delay_ms;
+        // Results come late: the old line stays until the next one is heard.
+        let next = engine.scoring_line(player).filter(|&line| {
+            self.line.is_none()
+                || model
+                    .lines
+                    .get(line)
+                    .is_some_and(|l| l.start_ms <= heard_ms)
+        });
+        if let Some(line) = next.filter(|line| Some(*line) != self.line) {
+            self.line = Some(line);
+            self.full_ms = None;
+        }
+        let progress = self
+            .line
+            .and_then(|line| engine.line_progress(player, line))
+            .unwrap_or_default();
+        let (earned, open) = (progress.earned as f32, progress.open as f32);
+        let speed = if earned < self.earned { 30.0 } else { 12.0 };
+        follow(&mut self.earned, earned, speed, dt);
+        follow(&mut self.open, open, speed, dt);
+        match &mut self.full_ms {
+            Some(age) => *age += dt,
+            None if earned >= 0.9 => self.full_ms = Some(0.0),
+            None => {}
+        }
+    }
+}
+
+impl Singer {
+    fn advance_stars(&mut self, dt: f64, score: f64) {
+        let stars = crate::star_count(score.round() as i64);
+        if let Some(age) = &mut self.star_ms {
+            *age += dt;
+        }
+        // The first star needs one point only; it is no event.
+        if stars > self.stars && stars > 1 {
+            self.star_ms = Some(0.0);
+        }
+        self.stars = stars;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn voice(rate: f64, cents: f64, extra: impl Fn(usize, f64) -> f64) -> Vec<PitchSample> {
+        (0..40)
+            .map(|i| {
+                let t = i as f64 * 0.0464;
+                let swing = (t * rate * std::f64::consts::TAU).sin() * cents / 100.0;
+                PitchSample {
+                    time_ms: t * 1000.0,
+                    pitch: Some(12.0 + swing + extra(i, t)),
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn vibrato_is_heard_and_wobbles_are_not() {
+        let still = |_: usize, _: f64| 0.0;
+        for rate in [4.8, 5.5, 6.0, 6.5, 7.2] {
+            for cents in [35.0, 60.0, 100.0] {
+                assert!(
+                    vibrato(&voice(rate, cents, still)),
+                    "{rate} Hz {cents} cents"
+                );
+            }
+        }
+        // A slide under the swing does not hide it.
+        assert!(vibrato(&voice(6.0, 60.0, |_, t| t * 0.8)));
+        for (rate, cents) in [
+            (6.0, 0.0),
+            (6.0, 10.0),
+            (6.0, 200.0),
+            (2.0, 60.0),
+            (3.5, 60.0),
+        ] {
+            assert!(
+                !vibrato(&voice(rate, cents, still)),
+                "{rate} Hz {cents} cents"
+            );
+        }
+        // A step between two notes, a slide alone, and too few samples.
+        assert!(!vibrato(&voice(0.0, 0.0, |i, _| if i > 32 {
+            1.0
+        } else {
+            0.0
+        })));
+        assert!(!vibrato(&voice(0.0, 0.0, |_, t| t * 3.0)));
+        assert!(!vibrato(&voice(6.0, 60.0, still)[..10]));
+        assert!(!vibrato(&[]));
+        let mut gap = voice(6.0, 60.0, still);
+        gap[35].pitch = None;
+        assert!(!vibrato(&gap));
+        // Random jitter of up to 60 cents.
+        let mut hits = 0;
+        for seed in 0..200_u64 {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+            let noise: Vec<f64> = (0..40)
+                .map(|_| {
+                    state = state
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(12345);
+                    ((state >> 40) as f64 / (1u64 << 24) as f64 - 0.5) * 1.2
+                })
+                .collect();
+            hits += usize::from(vibrato(&voice(0.0, 0.0, |i, _| noise[i])));
+        }
+        assert!(hits <= 4, "{hits} of 200 noisy voices praised");
+    }
+
+    #[test]
+    fn a_streak_pops_and_a_long_one_leaves_a_trace() {
+        let mut view = StreakView::default();
+        for streak in 1..=30 {
+            view.advance(16.0, streak);
+            assert!((1.0..=1.4).contains(&view.scale));
+        }
+        assert!(view.scale > 1.2);
+        for _ in 0..60 {
+            view.advance(16.0, 30);
+        }
+        assert!(view.scale < 1.01);
+        view.advance(16.0, 0);
+        assert_eq!(view.lost, Some((30, 0.0)));
+        for _ in 0..40 {
+            view.advance(16.0, 0);
+        }
+        assert_eq!(view.lost, None);
+        view.advance(16.0, 3);
+        view.advance(16.0, 0);
+        assert_eq!(view.lost, None, "short streaks end quietly");
+    }
+
+    #[test]
+    fn nobody_is_heard_before_the_place_of_the_newest_sample() {
+        let mut show = Show::new(StageView::Full);
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 400 0 a\nE");
+        let model = SongModel::new(&song);
+        let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
+        let easy = rsing_scoring::Difficulty::Easy;
+        let mut engine = GameplayEngine::new(&song, 1, 44100, 2048, clock.clone(), easy);
+        engine.mic_delay_ms = 0.0;
+        engine.samples[0] = voice(0.0, 0.0, |_, _| 0.0);
+        let last = engine.samples[0].last().unwrap().time_ms;
+        let mut heard = |at: f64| {
+            clock.set_position_ms(at);
+            show.advance(10.0, at, &mut engine, &model, &[], MotionPolicy::default());
+            show.singers[0].voice.note.is_some()
+        };
+        assert!(heard(last + 20.0));
+        // The run-up after a pause starts three seconds earlier.
+        assert!(!heard(last - 500.0));
+        assert!(heard(last + 20.0));
+    }
+
+    #[test]
+    fn views_cross_over_and_controls_rest() {
+        let mut show = Show::new(StageView::Full);
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 4 0 a\nE");
+        let model = SongModel::new(&song);
+        let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
+        let easy = rsing_scoring::Difficulty::Easy;
+        let mut engine = GameplayEngine::new(&song, 1, 44100, 2048, clock, easy);
+        let mut run = |show: &mut Show, ms: f64| {
+            for _ in 0..(ms / 10.0) as usize {
+                show.advance(10.0, 0.0, &mut engine, &model, &[], MotionPolicy::default());
+            }
+        };
+        run(&mut show, 3_900.0);
+        assert_eq!(show.controls_alpha(), 1.0);
+        run(&mut show, 600.0);
+        assert_eq!(show.controls_alpha(), 0.0);
+        show.wake_controls();
+        run(&mut show, 170.0);
+        assert_eq!(show.controls_alpha(), 1.0);
+        show.set_view(StageView::Lyrics);
+        run(&mut show, 120.0);
+        let sum: f32 = [StageView::Full, StageView::Focus, StageView::Lyrics]
+            .map(|v| show.view(v))
+            .iter()
+            .sum();
+        assert!((sum - 1.0).abs() < 0.001 && show.view(StageView::Full) > 0.0);
+        run(&mut show, 200.0);
+        assert_eq!(show.view(StageView::Lyrics), 1.0);
+        assert_eq!(show.view(StageView::Full), 0.0);
+    }
+}

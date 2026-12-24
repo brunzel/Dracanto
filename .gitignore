@@ -1,0 +1,7 @@
+/target/
+
+# OS
+.DS_Store
+
+# Your own songs in the main folder. fixtures/songs belongs to the tests.
+/Songs/

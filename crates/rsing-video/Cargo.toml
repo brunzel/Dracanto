@@ -1,0 +1,19 @@
+[package]
+name = "rsing-video"
+description = "FFmpeg video decoding, hardware acceleration, frame scheduling and video rendering."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytemuck = { version = "1.25.2", features = ["derive"] }
+ffmpeg-sys-next = { version = "9.0.0", default-features = false, features = ["avformat", "avcodec", "swscale"] }
+rsing-audio = { path = "../rsing-audio" }
+rsing-platform = { path = "../rsing-platform" }
+rsing-render = { path = "../rsing-render" }
+wgpu = "26.0.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+metal = "0.32"

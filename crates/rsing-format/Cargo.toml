@@ -1,0 +1,12 @@
+[package]
+name = "rsing-format"
+description = "UltraStar song format: data model, parser, validation, beat and time conversion."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,56 @@
+# Third-party notices
+
+Dracanto is published under the [MIT License](LICENSE). It contains or uses the
+following work of others.
+
+## In the source code and in every package
+
+| Work | Used for | License |
+|---|---|---|
+| [Fraunces](https://github.com/undercasetype/Fraunces), © 2018 The Fraunces Project Authors | headings, as a subset | SIL Open Font License 1.1, [text](crates/rsing-render/assets/fonts/OFL-Fraunces.txt) |
+| [Source Sans 3](https://github.com/adobe-fonts/source-sans), © 2023 Adobe, with Reserved Font Name "Source" | texts, as a subset with the name Dracanto Sans | SIL Open Font License 1.1, [text](crates/rsing-render/assets/fonts/OFL-SourceSans3.txt) |
+| [Noto Sans](https://github.com/notofonts) and its Bengali, Devanagari, Tamil and Telugu fonts, © The Noto Project Authors | other scripts | SIL Open Font License 1.1, texts in [assets/fonts/noto](crates/rsing-render/assets/fonts/noto) |
+| [Noto Sans CJK](https://github.com/notofonts/noto-cjk), © 2014-2021 Adobe | Chinese, Japanese, Korean | SIL Open Font License 1.1, [text](crates/rsing-render/assets/fonts/noto/CJK-LICENSE.txt) |
+| [UltraStar format specification](https://github.com/UltraStar-Deluxe/format), © 2023 UltraStar Karaoke | sections 1 to 7 of [docs/SONG-FORMAT.md](docs/SONG-FORMAT.md) | MIT, [text](packaging/licenses/UltraStar-format-MIT.txt) |
+| [Distance functions](https://iquilezles.org/articles/distfunctions/) by Inigo Quilez | rounded boxes and ellipses in the shaders | short published formulas, credited here |
+
+## In the packages only
+
+| Work | Used for | License |
+|---|---|---|
+| [FFmpeg](https://ffmpeg.org) 7.1.3 | video decoding | LGPL 2.1 or later |
+| [Symphonia](https://github.com/pdeljanov/Symphonia) 0.5 and [option-ext](https://github.com/soc/option-ext) | audio decoding, folders of the system | MPL 2.0, [text](packaging/licenses/MPL-2.0.txt) |
+| [SQLite](https://sqlite.org) | statistics | public domain |
+| Rust crates | see `Rust-crates.txt` in the `licenses` folder of a package | mostly MIT, Apache 2.0, BSD, Zlib |
+| Rust standard library | see `Rust-standard-library.html` in the same folder | MIT or Apache 2.0, and others for parts |
+| Parts of [mingw-w64](https://www.mingw-w64.org) and [Zig](https://ziglang.org) (Windows only) | start of the program | [ZPL 2.1 and others](packaging/licenses/windows/mingw-w64.txt), [MIT](packaging/licenses/windows/Zig-MIT.txt) |
+| libxkbcommon, libxkbcommon-x11, libxcb-xkb (Linux only) | keyboard | MIT and X11 licenses |
+| [KDE Plasma protocol "blur"](https://invent.kde.org/libraries/plasma-wayland-protocols) (Linux only) | its interface definition, through winit | LGPL 2.1 or later |
+
+FFmpeg is linked dynamically and built without its GPL and nonfree parts. Every
+package holds its unchanged source code and the build configuration, and its
+libraries may be replaced. Symphonia and option-ext are used unchanged; their
+source code is available at the addresses above.
+
+This software is based in part on the work of the Independent JPEG Group.
+
+Some video and audio formats, for example H.264, HEVC and AAC, may be covered by
+patents in some countries. The licenses above are copyright licenses and do not
+include such patent rights.
+
+## Rules and ideas
+
+The points per beat, the line bonus and the tolerances follow the scoring of
+[Vocaluxe](https://github.com/Vocaluxe/Vocaluxe), and the Challenge follows a
+mod for [UltraStar Deluxe](https://github.com/UltraStar-Deluxe/USDX). Dracanto
+implements these rules with code of its own. See the
+[credits](docs/ARCHITECTURE.md#credits).
+
+## Names
+
+UltraStar, Vocaluxe, SingStar, macOS, Windows and other names belong to their
+owners. They are used only to describe what Dracanto works with.
+
+---
+
+*This text was written with AI. See [Made with AI](README.md#made-with-ai).*

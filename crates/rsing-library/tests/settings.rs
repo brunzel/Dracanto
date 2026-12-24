@@ -1,0 +1,377 @@
+//! Settings roundtrip + tolerant loading.
+
+use std::collections::BTreeMap;
+
+use tempfile::TempDir;
+
+use rsing_library::{
+    load_settings, load_settings_reported, save_settings, Settings, SongSort, StageView,
+};
+
+#[test]
+fn default_settings() {
+    let s = Settings::default();
+    assert!(s.player_names.is_empty());
+    assert!(s.channel_map.is_empty());
+    assert_eq!(s.difficulty, "easy");
+    assert_eq!(s.background_mode, "animation");
+    assert_eq!(s.collage_count, 3);
+    assert_eq!(s.collage_volume, 60);
+    assert_eq!(s.collage_tenure, 10);
+    assert_eq!(s.theme, "starlight");
+}
+
+#[test]
+fn roundtrip() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    let mut s = Settings {
+        player_names: vec!["Alice".into(), "Bob".into()],
+        player_ids: vec![Some("alice-id".into()), None],
+        challenge_player_names: (0..9).map(|i| format!("Player {i}")).collect(),
+        challenge_player_ids: (0..9)
+            .map(|i| (i != 1).then(|| format!("profile-{i}")))
+            .collect(),
+        ..Settings::default()
+    };
+    s.channel_map.insert(0, ("USB Mic".into(), 1));
+    s.difficulty = "hard".into();
+    save_settings(&s, Some(&path)).unwrap();
+
+    let loaded = load_settings(Some(&path));
+    assert_eq!(loaded, s);
+}
+
+#[test]
+fn missing_file_yields_defaults() {
+    let tmp = TempDir::new().unwrap();
+    let s = load_settings(Some(&tmp.path().join("nope.json")));
+    assert_eq!(s, Settings::default());
+}
+
+#[test]
+fn corrupt_file_yields_defaults() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(&path, "{not json").unwrap();
+    assert_eq!(load_settings(Some(&path)), Settings::default());
+}
+
+#[test]
+fn tolerant_and_clamped_fields() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "player_names": ["A", 5, "B"],
+            "channel_map": {"1": ["dev", 2], "x": ["bad", 0], "2": "junk", "3": [7]},
+            "difficulty": "impossible"
+        }"#,
+    )
+    .unwrap();
+    let s = load_settings(Some(&path));
+    assert_eq!(s.player_names, ["A", "B"]);
+    let mut expected = BTreeMap::new();
+    expected.insert(1, ("dev".to_string(), 2));
+    assert_eq!(s.channel_map, expected);
+    assert_eq!(s.difficulty, "easy"); // invalid -> default
+}
+
+#[test]
+fn missing_fields_get_their_defaults() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "background_mode": "collage",
+            "collage_count": 4,
+            "collage_tenure": 15,
+            "collage_volume": 80,
+            "difficulty": "medium",
+            "player_names": ["Kim"],
+            "appearance_version": 1,
+            "theme": "midnight"
+        }"#,
+    )
+    .unwrap();
+    let s = load_settings(Some(&path));
+    let expected = Settings {
+        player_names: vec!["Kim".into()],
+        difficulty: "medium".into(),
+        background_mode: "collage".into(),
+        collage_count: 4,
+        collage_volume: 80,
+        collage_tenure: 15,
+        theme: "midnight".into(),
+        ..Settings::default()
+    };
+    assert_eq!(s, expected);
+}
+
+#[test]
+fn unknown_fields_are_ignored_and_not_written_back() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "appearance_version": 1,
+            "difficulty": "hard",
+            "octave_free": false,
+            "relative_display": false,
+            "theme": "midnight",
+            "unheard_of": [1, {"a": null}]
+        }"#,
+    )
+    .unwrap();
+    let (loaded, problem) = load_settings_reported(Some(&path));
+    let expected = Settings {
+        difficulty: "hard".into(),
+        theme: "midnight".into(),
+        ..Settings::default()
+    };
+    assert_eq!((&loaded, problem), (&expected, None));
+    save_settings(&loaded, Some(&path)).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    for key in ["octave_free", "relative_display", "unheard_of"] {
+        assert!(!text.contains(key), "{key}");
+    }
+    assert_eq!(load_settings(Some(&path)), expected);
+}
+
+#[test]
+fn visual_fields_clamp_and_reject() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "background_mode": "slideshow",
+            "collage_count": 99,
+            "collage_volume": -5,
+            "collage_tenure": 3,
+            "mic_delay_ms": 9000,
+            "mic_gate_db": -200,
+            "theme": "../escape"
+        }"#,
+    )
+    .unwrap();
+    let s = load_settings(Some(&path));
+    assert_eq!(s.background_mode, "animation"); // invalid mode -> default
+    assert_eq!(s.collage_count, 6); // clamped to max
+    assert_eq!(s.collage_volume, 0); // clamped to min
+    assert_eq!(s.collage_tenure, 5); // clamped to min
+    assert_eq!((s.mic_delay_ms, s.mic_gate_db), (500, -60));
+    assert_eq!(s.theme, "starlight"); // path-like -> default
+}
+
+#[test]
+fn microphone_settings_round_trip() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    let settings = Settings {
+        mic_delay_ms: 320,
+        mic_gate_db: -34,
+        ..Default::default()
+    };
+    save_settings(&settings, Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)), settings);
+}
+
+#[test]
+fn stage_and_song_choices_round_trip() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    let settings = Settings {
+        lyrics_large: true,
+        sound_volume: 35,
+        picture_offset_ms: 120,
+        stage_view: StageView::Focus,
+        player_difficulties: vec!["hard".into(), String::new(), "medium".into()],
+        favourites: ["Demo/One".to_string(), "Demo/Two".to_string()].into(),
+        song_sort: SongSort::Year,
+        last_category: "Demo".into(),
+        last_song: "Demo/One".into(),
+        ..Default::default()
+    };
+    save_settings(&settings, Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)), settings);
+    let of = |player| settings.difficulty_of(player);
+    assert_eq!(
+        [of(0), of(1), of(2), of(3)],
+        ["hard", "easy", "medium", "easy"]
+    );
+}
+
+#[test]
+fn damaged_stage_and_song_choices_fall_back() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "lyrics_size": 7, "sound_volume": 900, "picture_offset_ms": -5000,
+            "stage_view": "cinema", "player_difficulties": ["insane", 3, "hard"],
+            "favourites": ["Demo/One", 4], "song_sort": "colour",
+            "last_category": [], "last_song": null
+        }"#,
+    )
+    .unwrap();
+    let expected = Settings {
+        sound_volume: 100,
+        picture_offset_ms: -300,
+        player_difficulties: vec![String::new(), String::new(), "hard".into()],
+        favourites: ["Demo/One".to_string()].into(),
+        ..Default::default()
+    };
+    assert_eq!(load_settings(Some(&path)), expected);
+}
+
+#[test]
+fn numeric_strings_and_floats_are_accepted() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{
+            "collage_count": "4",
+            "collage_volume": 55.0,
+            "collage_tenure": 20.0
+        }"#,
+    )
+    .unwrap();
+    let s = load_settings(Some(&path));
+    assert_eq!(s.collage_count, 4);
+    assert_eq!(s.collage_volume, 55);
+    assert_eq!(s.collage_tenure, 20);
+}
+
+#[test]
+fn saves_visual_fields_roundtrip_defaults() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    save_settings(&Settings::default(), Some(&path)).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    // The file must carry the visual keys even with default values.
+    for key in [
+        "background_mode",
+        "collage_count",
+        "collage_tenure",
+        "collage_volume",
+        "theme",
+    ] {
+        assert!(text.contains(&format!("\"{key}\"")), "missing {key}");
+    }
+    assert_eq!(load_settings(Some(&path)), Settings::default());
+}
+
+#[test]
+fn starlight_migration_is_once_and_preserves_custom_themes() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"theme":"midnight","difficulty":"hard","player_names":["Alex"]}"#,
+    )
+    .unwrap();
+    let mut s = load_settings(Some(&path));
+    assert_eq!(s.theme, "starlight");
+    assert_eq!(s.difficulty, "hard");
+    assert_eq!(s.player_names, vec!["Alex"]);
+    s.theme = "midnight".into();
+    save_settings(&s, Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)).theme, "midnight");
+    std::fs::write(&path, r#"{"theme":"custom_ocean"}"#).unwrap();
+    assert_eq!(load_settings(Some(&path)).theme, "custom_ocean");
+}
+
+#[test]
+fn languages_roundtrip_and_wrap_without_changing_other_settings() {
+    use rsing_library::{Language, PERSISTED_LANGUAGE_CODES};
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    for language in Language::ALL {
+        let settings = Settings {
+            language,
+            player_names: vec!["Élodie".into()],
+            difficulty: "hard".into(),
+            ..Settings::default()
+        };
+        save_settings(&settings, Some(&path)).unwrap();
+        assert_eq!(load_settings(Some(&path)), settings);
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(json["language"], language.code());
+        assert_eq!(language.cycle(1).cycle(-1), language);
+        assert_eq!(language.cycle(Language::ALL.len() as i32), language);
+    }
+    assert_eq!(Language::ALL.map(Language::code), PERSISTED_LANGUAGE_CODES);
+    assert_eq!(Language::ALL[0].cycle(-1), *Language::ALL.last().unwrap());
+    for value in [
+        r#"{}"#,
+        r#"{"language":"xx","difficulty":"hard"}"#,
+        r#"{"language":42}"#,
+        r#"{"language":null}"#,
+    ] {
+        std::fs::write(&path, value).unwrap();
+        let loaded = load_settings(Some(&path));
+        assert_eq!(loaded.language, Language::default());
+        if value.contains("hard") {
+            assert_eq!(loaded.difficulty, "hard");
+        }
+    }
+
+    let mut codes = PERSISTED_LANGUAGE_CODES.to_vec();
+    codes.sort_unstable();
+    codes.dedup();
+    assert_eq!(codes.len(), PERSISTED_LANGUAGE_CODES.len());
+}
+
+#[test]
+fn damaged_file_is_kept_as_a_backup_and_reported() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    let backup = tmp.path().join("settings.json.bak");
+    let settings = Settings {
+        player_names: vec!["Alice".into()],
+        ..Settings::default()
+    };
+    save_settings(&settings, Some(&path)).unwrap();
+    let full = std::fs::read(&path).unwrap();
+    for damaged in [&full[..full.len() / 2], b"", b"[1, 2]", b"\xff\xfe{}"] {
+        std::fs::write(&path, damaged).unwrap();
+        let (loaded, report) = load_settings_reported(Some(&path));
+        assert_eq!(loaded, Settings::default());
+        assert!(report.unwrap().contains("settings.json.bak"));
+        save_settings(&loaded, Some(&path)).unwrap();
+        assert_eq!(std::fs::read(&backup).unwrap(), damaged);
+        assert_eq!(load_settings_reported(Some(&path)).1, None);
+    }
+    let missing = tmp.path().join("missing.json");
+    assert_eq!(
+        load_settings_reported(Some(&missing)),
+        (Settings::default(), None)
+    );
+}
+
+#[test]
+fn failed_save_keeps_the_previous_settings() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    let settings = Settings {
+        player_names: vec!["Alice".into()],
+        ..Settings::default()
+    };
+    save_settings(&settings, Some(&path)).unwrap();
+    // A folder in place of the temporary file makes the write fail.
+    let temporary = tmp.path().join("settings.json.tmp");
+    std::fs::create_dir(&temporary).unwrap();
+    assert!(save_settings(&Settings::default(), Some(&path)).is_err());
+    assert_eq!(load_settings(Some(&path)), settings);
+    std::fs::remove_dir(&temporary).unwrap();
+    save_settings(&Settings::default(), Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)), Settings::default());
+    assert!(!temporary.exists());
+}

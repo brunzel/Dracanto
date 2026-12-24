@@ -1,0 +1,87 @@
+{
+  "generator": "reference implementation",
+  "ms_per_minute": 60000.0,
+  "bpm_multiplier": 4.0,
+  "cases": [
+    {
+      "bpm": 0.0,
+      "beat": 0.0,
+      "gap_ms": 0.0,
+      "ms_per_beat": 0.0,
+      "beat_to_ms": 0.0,
+      "ms_to_beat": 0.0
+    },
+    {
+      "bpm": 0.0,
+      "beat": 10.0,
+      "gap_ms": 500.0,
+      "ms_per_beat": 0.0,
+      "beat_to_ms": 500.0,
+      "ms_to_beat": 0.0
+    },
+    {
+      "bpm": -30.0,
+      "beat": 5.0,
+      "gap_ms": 0.0,
+      "ms_per_beat": 0.0,
+      "beat_to_ms": 0.0,
+      "ms_to_beat": 0.0
+    },
+    {
+      "bpm": 60.0,
+      "beat": 0.0,
+      "gap_ms": 0.0,
+      "ms_per_beat": 250.0,
+      "beat_to_ms": 0.0,
+      "ms_to_beat": 0.0
+    },
+    {
+      "bpm": 60.0,
+      "beat": 1.0,
+      "gap_ms": 0.0,
+      "ms_per_beat": 250.0,
+      "beat_to_ms": 250.0,
+      "ms_to_beat": 1.0
+    },
+    {
+      "bpm": 60.0,
+      "beat": 4.5,
+      "gap_ms": 800.0,
+      "ms_per_beat": 250.0,
+      "beat_to_ms": 1925.0,
+      "ms_to_beat": 4.5
+    },
+    {
+      "bpm": 120.0,
+      "beat": 12.0,
+      "gap_ms": 800.0,
+      "ms_per_beat": 125.0,
+      "beat_to_ms": 2300.0,
+      "ms_to_beat": 12.0
+    },
+    {
+      "bpm": 92.5,
+      "beat": 16.0,
+      "gap_ms": 1500.0,
+      "ms_per_beat": 162.16216216216216,
+      "beat_to_ms": 4094.5945945945946,
+      "ms_to_beat": 16.0
+    },
+    {
+      "bpm": 100.0,
+      "beat": -2.0,
+      "gap_ms": 200.0,
+      "ms_per_beat": 150.0,
+      "beat_to_ms": -100.0,
+      "ms_to_beat": -2.0
+    },
+    {
+      "bpm": 333.333,
+      "beat": 7.25,
+      "gap_ms": 0.0,
+      "ms_per_beat": 45.000045000045,
+      "beat_to_ms": 326.2503262503262,
+      "ms_to_beat": 7.25
+    }
+  ]
+}

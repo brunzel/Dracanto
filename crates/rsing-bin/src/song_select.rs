@@ -1,0 +1,1640 @@
+//! Song selection: keys, the remembered place in the list, and drawing.
+
+use std::path::Path;
+use std::sync::mpsc;
+
+use super::*;
+use crate::covers::Covers;
+use rsing_library::stats::{BestResult, SongHistory, SongPast};
+use rsing_library::{SongIndexEntry, SongSort};
+use rsing_render::{BORDER, GOLD, SURFACE, SURFACE_SOFT, TEXT, TEXT_DIM, TEXT_MUTED};
+use rsing_ui::motion::{ease, policy};
+use rsing_ui::song_list::{clock, search_text};
+use rsing_ui::starlight::{label, score_label};
+use rsing_ui::{Group, HeldBrowse, ListContext, SongSelectState};
+
+/// The facts of a song wait until the selection rests, then fade in.
+const FACTS_REST_MS: f64 = 150.0;
+const FACTS_FADE_MS: f64 = 160.0;
+const HEART_POP_MS: f64 = 200.0;
+/// Covers loaded ahead in the direction of travel.
+const COVERS_AHEAD: i32 = 6;
+
+/// What the screen remembers between frames, apart from the list itself.
+#[derive(Default)]
+pub(super) struct Browsing {
+    pub held: HeldBrowse,
+    /// The screen was shown in the last frame.
+    open: bool,
+    /// The selected song, and for how long.
+    selection: Option<usize>,
+    pub rested_ms: f64,
+    /// The song whose heart was just set, and since when.
+    pub heart: Option<(usize, f64)>,
+}
+
+impl Browsing {
+    pub fn rest(&mut self, selection: Option<usize>, dt_ms: f64) {
+        if self.selection != selection {
+            self.selection = selection;
+            self.rested_ms = 0.0;
+        } else {
+            self.rested_ms += dt_ms;
+        }
+        if let Some((_, age)) = &mut self.heart {
+            *age += dt_ms;
+        }
+        self.heart.take_if(|(_, age)| *age >= HEART_POP_MS);
+    }
+
+    fn facts_alpha(&self) -> f32 {
+        let since = self.rested_ms - FACTS_REST_MS;
+        if policy().reduced() {
+            f32::from(since >= 0.0)
+        } else {
+            ease(since / FACTS_FADE_MS)
+        }
+    }
+
+    /// Overshoots once and settles at full size.
+    fn heart_scale(&self, song: usize) -> f32 {
+        let policy = policy();
+        match self.heart {
+            Some((index, age)) if index == song && !policy.reduced() => {
+                let t = (age / HEART_POP_MS) as f32;
+                let bounce = 0.35 * policy.amplitude() * (t * std::f32::consts::PI).sin();
+                0.4 + 0.6 * t + bounce
+            }
+            _ => 1.0,
+        }
+    }
+}
+
+/// Read the library on its own thread: a large one, or one on a slow disk,
+/// takes longer than a window may take to appear.
+pub(super) fn read_library(root: std::path::PathBuf) -> mpsc::Receiver<rsing_library::Library> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("rsing-library".into())
+        .spawn(move || {
+            let library = rsing_library::scan_library(&root);
+            eprintln!(
+                "[rsing] library {}: {} songs, {} errors",
+                root.display(),
+                library.songs.len(),
+                library.errors.len()
+            );
+            for error in &library.errors {
+                eprintln!("[rsing]   {error}");
+            }
+            let _ = sender.send(library);
+        })
+        .expect("spawn library worker");
+    receiver
+}
+
+impl App {
+    /// Take over the songs once they are read. Until then the library is
+    /// empty, so nothing can refer to a song by its index yet.
+    pub(super) fn poll_library(&mut self) {
+        let Some(reading) = &self.library_reading else {
+            return;
+        };
+        match reading.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return,
+            Ok(library) => self.game.library = library.songs,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                eprintln!("[rsing] the library could not be read");
+            }
+        }
+        self.library_reading = None;
+        let typed = std::mem::take(&mut self.song_select.filter);
+        self.song_select = if self.song_select.medley_only {
+            SongSelectState::for_medley(&self.game.library)
+        } else {
+            SongSelectState::new(&self.game.library)
+        };
+        self.browsing.open = false;
+        if self.game.state == AppState::SongSelect && !typed.is_empty() {
+            // Somebody was faster than the disk.
+            self.open_song_select();
+            self.song_select.set_filter(typed, &self.game.library);
+        }
+    }
+
+    /// Called in every frame. Entering the screen fills the groups, returns to
+    /// the last place and asks for the history of the singers.
+    pub(super) fn update_song_select(&mut self, dt_ms: f64) {
+        let open = self.game.state == AppState::SongSelect;
+        if open && !self.browsing.open {
+            self.open_song_select();
+        }
+        self.browsing.open = open;
+        if !open {
+            self.browsing.held.stop();
+            return;
+        }
+        let steps = self.browsing.held.advance(dt_ms);
+        if steps != 0 {
+            self.song_select.browse(steps);
+        }
+    }
+
+    fn open_song_select(&mut self) {
+        let profile = self.settings.player_ids.first().cloned().flatten();
+        self.statistics.request_songs(profile);
+        self.enter_song_list();
+        self.browsing.open = true;
+    }
+
+    fn enter_song_list(&mut self) {
+        let context = ListContext {
+            favourites: &self.settings.favourites,
+            history: self.statistics.songs.as_ref(),
+            level: level(&self.settings),
+            now: rsing_library::stats::now(),
+        };
+        let songs = &self.game.library;
+        self.song_select.sort = self.settings.song_sort;
+        self.song_select.refresh(songs, &context);
+        if !std::mem::replace(&mut self.song_select.placed, true) {
+            let (group, song) = (&self.settings.last_category, &self.settings.last_song);
+            self.song_select.restore(songs, group, song);
+        }
+    }
+
+    /// The next order of the list. The key can mean something else while the
+    /// statistics cannot be saved; the button on the screen never does.
+    pub(super) fn change_song_order(&mut self) {
+        if self.game.state != AppState::SongSelect || !self.song_select.sortable() {
+            return;
+        }
+        let sort = self.settings.song_sort.next();
+        self.song_select.set_sort(sort, &self.game.library);
+        self.settings.song_sort = sort;
+        self.save_settings();
+    }
+
+    /// Keep group and song for the next start. A medley picks many songs and
+    /// has no place to return to.
+    pub(super) fn remember_song(&mut self) {
+        if self.song_select.medley_only {
+            return;
+        }
+        let Some((group, song)) = self.song_select.place(&self.game.library) else {
+            return;
+        };
+        if (&self.settings.last_category, &self.settings.last_song) != (&group, &song) {
+            (self.settings.last_category, self.settings.last_song) = (group, song);
+            self.save_settings();
+        }
+    }
+
+    pub(super) fn song_select_key(&mut self, key: KeyCode, typed: Option<char>) {
+        let songs = &self.game.library;
+        match key {
+            // The first Esc ends the search, the next one leaves.
+            KeyCode::Escape if !self.song_select.filter.is_empty() => {
+                self.song_select.set_filter(String::new(), songs);
+            }
+            KeyCode::Escape if self.medley.enabled => self.game.state = AppState::Medley,
+            KeyCode::Escape => {
+                self.remember_song();
+                self.player_select.reset_entry();
+                self.game.state = AppState::PlayerSelect;
+            }
+            KeyCode::ArrowLeft | KeyCode::ArrowRight => {
+                let direction = if key == KeyCode::ArrowLeft { -1 } else { 1 };
+                self.song_select.move_cursor(direction, songs);
+            }
+            KeyCode::ArrowUp => self.song_select.move_category(-1, songs),
+            KeyCode::ArrowDown => self.song_select.move_category(1, songs),
+            KeyCode::PageUp | KeyCode::PageDown => {
+                let direction = if key == KeyCode::PageUp { -1 } else { 1 };
+                self.song_select.jump(direction, songs);
+                self.browsing.held.show_heading();
+            }
+            KeyCode::Home | KeyCode::End => self.song_select.go_to_end(key == KeyCode::End),
+            KeyCode::F3 => self.toggle_favourite(),
+            KeyCode::F6 => self.change_song_order(),
+            KeyCode::Tab => {
+                let r = self.next_random();
+                self.song_select
+                    .random_select(&self.game.library, &mut || r);
+            }
+            KeyCode::Backspace => {
+                self.medley.browser_focus = None;
+                let mut filter = self.song_select.filter.clone();
+                filter.pop();
+                self.song_select.set_filter(filter, songs);
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => self.choose_song(),
+            _ => {
+                if let Some(c) = typed.filter(|c| !c.is_control()) {
+                    self.medley.browser_focus = None;
+                    let mut filter = self.song_select.filter.clone();
+                    filter.push(c);
+                    self.song_select.set_filter(filter, songs);
+                }
+            }
+        }
+    }
+
+    /// A key went down on the keyboard. Clicks run the same commands, but
+    /// nothing would end the browsing that they begin.
+    pub(super) fn hold_key(&mut self, key: KeyCode) {
+        if self.game.state != AppState::SongSelect {
+            return;
+        }
+        match key {
+            KeyCode::ArrowLeft => self.browsing.held.press(-1),
+            KeyCode::ArrowRight => self.browsing.held.press(1),
+            // Any other key wants the song that is selected now.
+            _ => self.browsing.held.stop(),
+        }
+    }
+
+    pub(super) fn key_up(&mut self, key: KeyCode) {
+        match key {
+            KeyCode::ArrowLeft => self.browsing.held.release(-1),
+            KeyCode::ArrowRight => self.browsing.held.release(1),
+            _ => {}
+        }
+    }
+
+    /// Whether a held key acts again: only to delete typed text. Held arrows
+    /// have their own speed, everything else happens once per press.
+    pub(super) fn repeats(&self, key: KeyCode) -> bool {
+        let typing = matches!(
+            self.game.state,
+            AppState::SongSelect | AppState::Stats | AppState::Profiles
+        );
+        key == KeyCode::Backspace && typing
+    }
+
+    fn choose_song(&mut self) {
+        let Some(index) = self.song_select.selected(&self.game.library) else {
+            return;
+        };
+        if !self.medley.enabled {
+            self.remember_song();
+            self.game.select_song(index);
+            return;
+        }
+        if self.medley.queue.len() < medley::QUEUE_LIMIT && !self.medley.queue.contains(&index) {
+            self.medley.queue.push(index);
+            self.song_select
+                .set_queued_songs(&self.game.library, &self.medley.queue);
+        }
+        self.medley.browser_focus = None;
+    }
+
+    /// Marks belong to the chart, so every copy of it in the library has them.
+    fn toggle_favourite(&mut self) {
+        let songs = &self.game.library;
+        let Some(selected) = self.song_select.selected(songs) else {
+            return;
+        };
+        let key = &songs[selected].facts.key;
+        if key.is_empty() {
+            return;
+        }
+        let marked = !self.settings.favourites.remove(key);
+        if marked {
+            self.settings.favourites.insert(key.clone());
+        }
+        for (index, _) in songs
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.facts.key == *key)
+        {
+            self.song_select.mark_favourite(songs, index, marked);
+        }
+        self.browsing.heart = Some((selected, 0.0));
+        self.save_settings();
+    }
+}
+
+/// The difficulty whose records count: the one of the first singer.
+fn level(settings: &rsing_library::Settings) -> usize {
+    let own = settings.difficulty_of(0);
+    rsing_library::DIFFICULTIES
+        .iter()
+        .position(|d| *d == own)
+        .unwrap_or(0)
+}
+
+/// Everything the song selection shows.
+pub(super) struct SongSelectView<'a> {
+    pub library: &'a [SongIndexEntry],
+    pub state: &'a SongSelectState,
+    pub settings: &'a rsing_library::Settings,
+    pub history: Option<&'a SongHistory>,
+    pub browsing: &'a Browsing,
+    /// Where songs are looked for, and whether that still goes on.
+    pub root: &'a Path,
+    pub reading: bool,
+    pub eq_levels: &'a [f32],
+    pub motion: Option<(
+        &'a ui_motion::CaptionDeck,
+        &'a rsing_ui::carousel_motion::CarouselMotion,
+    )>,
+}
+
+/// One cover card. Layers are drawn from back to front.
+pub(super) struct SongSelectCardLayer<'a> {
+    pub image: Option<rsing_render::ImageDraw<'a>>,
+    pub chrome: DrawList,
+}
+
+/// The canvas of one frame, to keep the argument lists short.
+struct Pen<'a> {
+    gpu: &'a Gpu,
+    text: &'a mut TextRenderer,
+    list: &'a mut DrawList,
+    hits: &'a mut Vec<HitRegion>,
+    w: f32,
+    h: f32,
+    scale: f32,
+}
+
+impl Pen<'_> {
+    fn width(&mut self, content: &str, font: FontSpec) -> f32 {
+        self.text.measure(content, font, None).0
+    }
+
+    /// Shrink the font a little and then shorten the text until it fits.
+    fn fit(&mut self, content: &str, mut font: FontSpec, max_w: f32) -> (String, FontSpec) {
+        let floor = font.size * 0.65;
+        while self.width(content, font) > max_w && font.size > floor {
+            font.size = (font.size - 1.0).max(floor);
+        }
+        let mut fitted = content.to_string();
+        while self.width(&fitted, font) > max_w && fitted.chars().count() > 1 {
+            if fitted.ends_with('…') {
+                fitted.pop();
+            }
+            fitted.pop();
+            fitted.push('…');
+        }
+        (fitted, font)
+    }
+
+    /// One line whose middle is at `cy`.
+    fn line(&mut self, content: &str, x: f32, cy: f32, font: FontSpec, color: Color, max_w: f32) {
+        let (content, font) = self.fit(content, font, max_w);
+        let y = cy - self.text.measure(&content, font, None).1 / 2.0;
+        let (device, queue) = (&self.gpu.device, &self.gpu.queue);
+        self.text
+            .draw(device, queue, self.list, x, y, &content, font, color, None);
+    }
+
+    fn pill(&mut self, rect: Rect, fill: Color, border: Option<Color>, action: Action) {
+        let radius = rect.h / 2.0;
+        self.hits.push(HitRegion::new(rect, action).rounded(radius));
+        self.list
+            .rrect(rect.x, rect.y, rect.w, rect.h, radius, fill);
+        if let Some(border) = border {
+            self.list
+                .rrect_stroke(rect.x, rect.y, rect.w, rect.h, radius, 1.0, border);
+        }
+    }
+
+    fn icon(&mut self, name: &str, cx: f32, cy: f32, size: f32, color: Color) {
+        let rect = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
+        rsing_render::draw_icon(self.list, name, rect, color);
+    }
+}
+
+/// Song selection: header and search, groups and order, the selected song,
+/// the cover carousel and the keys. The covers are returned as layers, so that
+/// the application can draw them between the background and the interface.
+///
+/// Text colors stay the same over a preview video. Its brightness is adapted
+/// in the background pass, otherwise titles would change color mid-selection.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_song_select<'a>(
+    view: &SongSelectView<'_>,
+    covers: &'a Covers,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) -> Vec<SongSelectCardLayer<'a>> {
+    let mut pen = Pen {
+        gpu,
+        text,
+        list,
+        hits,
+        w,
+        h,
+        scale: rsing_ui::viewport_scale(w, h),
+    };
+    draw_header(&mut pen, view.state);
+    draw_groups(&mut pen, view.state);
+    let Some(selected) = view.state.selected(view.library) else {
+        draw_empty(&mut pen, view);
+        return Vec::new();
+    };
+    draw_captions(&mut pen, view, selected);
+    draw_equalizer(&mut pen, view.eq_levels);
+    if !view.state.medley_only {
+        draw_facts(&mut pen, view, &view.library[selected]);
+    }
+    draw_keys(&mut pen, view.state);
+    let mut layers = draw_cards(&mut pen, view, covers);
+    let heading_alpha = view.browsing.held.heading_alpha();
+    if heading_alpha > 0.0 {
+        let mut bubble = DrawList::new();
+        let mut pen = Pen {
+            list: &mut bubble,
+            ..pen
+        };
+        draw_heading(&mut pen, &view.state.heading(view.library));
+        bubble.present_since(0, [0.0; 2], heading_alpha);
+        layers.push(SongSelectCardLayer {
+            image: None,
+            chrome: bubble,
+        });
+    }
+    layers
+}
+
+fn draw_header(pen: &mut Pen, state: &SongSelectState) {
+    let (w, h) = (pen.w, pen.h);
+    let title = tr(if state.medley_only {
+        "Free choice"
+    } else {
+        "Find your next moment"
+    });
+    let font = FontSpec::heading(ui_height(w, h, 0.058));
+    let (x, y) = (w * 0.05, h * 0.04);
+    let title_h = pen.text.measure(title, font, None).1;
+    label(
+        pen.text,
+        pen.gpu,
+        pen.list,
+        title,
+        x,
+        y,
+        font,
+        TEXT,
+        w * 0.52,
+    );
+    let rule_h = (h * 0.006).max(3.0);
+    let rule_y = y + title_h + h * 0.012;
+    pen.list
+        .rrect(x + 2.0, rule_y, w * 0.06, rule_h, rule_h / 2.0, ACCENT);
+
+    // Search field; `mouse::draw_controls` adds the button that empties it.
+    let field = Rect::new(w * 0.59, h * 0.048, w * 0.36, h * 0.05);
+    pen.pill(field, SURFACE, Some(BORDER), Action::Search);
+    let icon_d = field.h * 0.5;
+    let pad = field.w * 0.03;
+    pen.icon(
+        "search",
+        field.x + pad + icon_d / 2.0,
+        field.centery(),
+        icon_d,
+        TEXT_DIM,
+    );
+    let font = FontSpec::body(ui_height(w, h, 0.026));
+    let text_x = field.x + pad + icon_d + 8.0;
+    let max_w = field.right() - field.h - 4.0 - text_x;
+    let (content, color) = if state.filter.is_empty() {
+        (tr("Type to search").to_string(), TEXT_MUTED)
+    } else {
+        let typed = search_text(&state.filter, max_w, |part| {
+            pen.text.measure(part, font, None).0
+        });
+        (typed, TEXT_DIM)
+    };
+    pen.line(&content, text_x, field.centery(), font, color, max_w);
+}
+
+/// Groups as far as they fit around the current one, and the order at the end
+/// of the same row.
+fn draw_groups(pen: &mut Pen, state: &SongSelectState) {
+    let (w, h) = (pen.w, pen.h);
+    let (y, tab_h, gap) = (h * 0.145, h * 0.05, h * 0.016);
+    let font = FontSpec::body(ui_height(w, h, 0.026));
+    let pad = tab_h * 0.65;
+    let mut right = w * 0.95;
+    if state.visible_indices().len() > 1 {
+        right -= draw_order(pen, state, right, y, tab_h, font) + gap;
+    }
+
+    let groups: Vec<&Group> = state.groups().collect();
+    // A line separates the groups that the game fills from the folders.
+    let divided = |i: usize| i > 0 && groups[i - 1].smart() && !groups[i].smart();
+    let widths: Vec<f32> = groups
+        .iter()
+        .enumerate()
+        .map(|(i, group)| {
+            let divider = if divided(i) { gap } else { 0.0 };
+            pen.width(group.label(), font) + pad * 2.0 + divider
+        })
+        .collect();
+    let mut x = w * 0.05;
+    let window = rsing_ui::category_window(&widths, state.group_index, right - x, gap, tab_h);
+    let more = |pen: &mut Pen, x: f32, icon: &str, command: Command| {
+        let rect = Rect::new(x, y, tab_h, tab_h);
+        pen.pill(rect, SURFACE_SOFT, Some(BORDER), Action::Command(command));
+        pen.icon(
+            icon,
+            rect.centerx(),
+            rect.centery(),
+            tab_h * 0.42,
+            TEXT_MUTED,
+        );
+    };
+    if window.start > 0 {
+        more(pen, x, "arrow_left", Command::PreviousCategory);
+        x += tab_h + gap;
+    }
+    let hidden_right = window.end < groups.len();
+    let room = right - if hidden_right { tab_h + gap } else { 0.0 };
+    for i in window {
+        if divided(i) {
+            pen.list.rrect(
+                x,
+                y + tab_h * 0.2,
+                1.5 * pen.scale,
+                tab_h * 0.6,
+                0.0,
+                TEXT_MUTED,
+            );
+            x += gap;
+        }
+        let divider = if divided(i) { gap } else { 0.0 };
+        let pill_w = (widths[i] - divider).min((room - x).max(1.0));
+        let rect = Rect::new(x, y, pill_w, tab_h);
+        let (fill, border, color) = if i == state.group_index {
+            (ACCENT, None, SCRIM)
+        } else {
+            (SURFACE_SOFT, Some(BORDER), TEXT_DIM)
+        };
+        pen.pill(rect, fill, border, Action::Category(i));
+        let name = groups[i].label();
+        // Only a name that is wider than the row leaves less than the padding.
+        let text_w = pen.width(name, font).min(pill_w - pad).max(1.0);
+        pen.line(
+            name,
+            rect.centerx() - text_w / 2.0,
+            rect.centery(),
+            font,
+            color,
+            text_w + 0.5,
+        );
+        x += pill_w + gap;
+    }
+    if hidden_right {
+        more(pen, x, "arrow_right", Command::NextCategory);
+    }
+}
+
+/// The order of the songs with its key. Returns the width of the control,
+/// which is the same for every order, so that the groups stay where they are.
+fn draw_order(
+    pen: &mut Pen,
+    state: &SongSelectState,
+    right: f32,
+    y: f32,
+    tab_h: f32,
+    font: FontSpec,
+) -> f32 {
+    let name = |sort: SongSort| {
+        tr(match sort {
+            SongSort::Artist => "Artist",
+            SongSort::Title => "Title",
+            SongSort::Year => "Year",
+            SongSort::Length => "Length",
+            SongSort::Best => "Best",
+        })
+    };
+    let key_font = FontSpec::body(font.size * 0.8);
+    let (pad, icon) = (tab_h * 0.45, tab_h * 0.5);
+    let key_w = pen.width("F6", key_font);
+    let widest = SongSort::ALL
+        .into_iter()
+        .map(|sort| pen.width(name(sort), font))
+        .fold(0.0, f32::max)
+        .min(pen.w * 0.14);
+    let width = pad * 3.0 + icon + widest + key_w;
+    if state.sortable() {
+        let rect = Rect::new(right - width, y, width, tab_h);
+        pen.pill(rect, SURFACE, Some(BORDER), Action::Command(Command::Sort));
+        let cy = rect.centery();
+        pen.icon("sort", rect.x + pad + icon / 2.0, cy, icon, TEXT_DIM);
+        let x = rect.x + pad * 1.5 + icon;
+        pen.line(name(state.sort), x, cy, font, TEXT_DIM, widest + 0.5);
+        pen.line(
+            "F6",
+            rect.right() - pad - key_w,
+            cy,
+            key_font,
+            TEXT_MUTED,
+            key_w + 0.5,
+        );
+    }
+    width
+}
+
+fn draw_empty(pen: &mut Pen, view: &SongSelectView) {
+    let (w, h) = (pen.w, pen.h);
+    let mut centered = |content: &str, y: f32, font: FontSpec, color: Color| {
+        let max_w = w * 0.9;
+        let width = pen.width(content, font).min(max_w);
+        pen.line(content, (w - width) / 2.0, y, font, color, max_w + 0.5);
+    };
+    let (title, hint) = if view.reading {
+        (tr("Loading songs…"), None)
+    } else if view.library.is_empty() {
+        let path = rsing_platform::config::display_path(view.root);
+        let hint = message(
+            "Add song folders to {path} and restart the game",
+            &[("path", path)],
+        );
+        (tr("No songs found"), Some(hint))
+    } else {
+        let hint = tr("Esc clears the search").to_string();
+        let searching = !view.state.filter.is_empty();
+        (tr("No matches"), searching.then_some(hint))
+    };
+    centered(
+        title,
+        h * 0.5,
+        FontSpec::heading(ui_height(w, h, 0.05)),
+        TEXT_DIM,
+    );
+    if let Some(hint) = hint {
+        centered(
+            &hint,
+            h * 0.57,
+            FontSpec::body(ui_height(w, h, 0.028)),
+            TEXT_DIM,
+        );
+    }
+}
+
+fn draw_captions(pen: &mut Pen, view: &SongSelectView, selected: usize) {
+    let Some((captions, motion)) = view.motion else {
+        let caption = ui_motion::SongCaption::new(
+            &view.library[selected],
+            &view.state.filter,
+            view.state.medley_only,
+        );
+        draw_caption(pen, &caption);
+        return;
+    };
+    for (caption, incoming) in [(&captions.previous, false), (&captions.current, true)] {
+        let pose = motion.metadata_pose(incoming, policy());
+        if let Some(caption) = caption.as_ref().filter(|_| pose.alpha > 0.0) {
+            let start = pen.list.items.len();
+            draw_caption(pen, caption);
+            let offset = pose.offset.map(|v| (v * pen.scale).round());
+            pen.list.present_since(start, offset, pose.alpha);
+        }
+    }
+}
+
+fn draw_caption(pen: &mut Pen, caption: &ui_motion::SongCaption) {
+    let (w, h, s) = (pen.w, pen.h, pen.scale);
+    let query = caption.filter.as_str();
+    for (line, y, font, color, query) in [
+        (0, 0.635, FontSpec::body(21.0 * s), TEXT_DIM, query),
+        (1, 0.70, FontSpec::heading(38.0 * s), TEXT, query),
+        (2, 0.773, FontSpec::body(23.0 * s), TEXT_DIM, query),
+        (3, 0.825, FontSpec::body(20.0 * s), TEXT_DIM, ""),
+    ] {
+        let content = &caption.lines[line];
+        if !content.is_empty() {
+            draw_search_label(pen, content, query, w / 2.0, h * y, font, color, w * 0.56);
+        }
+    }
+}
+
+/// Fit a centered label and color matching characters in the same shaped line.
+#[allow(clippy::too_many_arguments)]
+fn draw_search_label(
+    pen: &mut Pen,
+    content: &str,
+    query: &str,
+    cx: f32,
+    y: f32,
+    font: FontSpec,
+    color: Color,
+    max_w: f32,
+) {
+    let (fitted, font) = pen.fit(content, font, max_w);
+    let ranges = rsing_library::search::match_ranges(content, query)
+        .into_iter()
+        .filter_map(|r| {
+            let end = r.end.min(if fitted == content {
+                fitted.len()
+            } else {
+                fitted.len() - '…'.len_utf8()
+            });
+            (r.start < end).then_some(r.start..end)
+        })
+        .collect::<Vec<_>>();
+    let width = pen.width(&fitted, font);
+    pen.text.draw_highlighted(
+        &pen.gpu.device,
+        &pen.gpu.queue,
+        pen.list,
+        cx - width / 2.0,
+        y,
+        &fitted,
+        font,
+        color,
+        &ranges,
+        ACCENT2,
+        None,
+    );
+}
+
+/// Year, language, genre and length, as far as the chart tells them.
+fn facts_line(song: &SongIndexEntry) -> String {
+    let meta = &song.metadata;
+    let mut facts = Vec::new();
+    facts.extend(meta.year.filter(|&y| y > 0).map(|year| year.to_string()));
+    if !meta.language.is_empty() {
+        let shown = meta.language.len().min(2);
+        facts.push(meta.language[..shown].join(" / "));
+    }
+    facts.extend(meta.genre.first().cloned());
+    if song.facts.length_ms > 0.0 {
+        facts.push(clock(song.facts.length_ms));
+    }
+    facts.join("  ·  ")
+}
+
+/// The record at the current difficulty, and the best result of the first
+/// singer unless that is the record.
+fn scores_to_beat(past: Option<&SongPast>, level: usize) -> [Option<&BestResult>; 2] {
+    let find = |list: fn(&SongPast) -> &[Option<BestResult>; 3]| {
+        past.and_then(|past| list(past).get(level)?.as_ref())
+    };
+    let (best, own) = (find(|p| &p.best), find(|p| &p.own));
+    [best, own.filter(|own| Some(*own) != best)]
+}
+
+/// What helps to decide: one line under the artist, and beside the title how
+/// hard the song is and which score has to be beaten.
+fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
+    let alpha = view.browsing.facts_alpha();
+    if alpha <= 0.0 {
+        return;
+    }
+    let (w, h, s) = (pen.w, pen.h, pen.scale);
+    let start = pen.list.items.len();
+    let font = FontSpec::body(20.0 * s);
+    draw_search_label(
+        pen,
+        &facts_line(song),
+        "",
+        w / 2.0,
+        h * 0.825,
+        font,
+        TEXT_DIM,
+        w * 0.56,
+    );
+
+    // The same column as the equalizer below.
+    let (x, right) = (w * 0.80, w * 0.95);
+    let mut y = h * 0.75 - 98.0 * s;
+    if song.facts.marks > 0 {
+        let (mark, step) = (10.0 * s, 15.0 * s);
+        let marks_w = step * 4.0 + mark;
+        let max_w = right - x - marks_w - 10.0 * s;
+        let font = FontSpec::body(16.0 * s);
+        pen.line(tr("Difficulty"), x, y, font, TEXT_DIM, max_w);
+        for i in 0..5u8 {
+            let mark_x = right - marks_w + f32::from(i) * step;
+            let top = y - mark / 2.0;
+            let color = if i < song.facts.marks {
+                ACCENT
+            } else {
+                TEXT_MUTED.with_alpha(0.35)
+            };
+            pen.list.circle(mark_x, top, mark, color);
+        }
+    }
+    let past = view.history.and_then(|h| h.get(&song.facts.key));
+    let results = scores_to_beat(past, level(view.settings));
+    for (result, record) in [(results[0], true), (results[1], false)] {
+        y += 26.0 * s;
+        let Some(result) = result else { continue };
+        let font = FontSpec::body(17.0 * s);
+        let color = if record { TEXT } else { TEXT_DIM };
+        let score = score_label(result.score);
+        let score_w = pen.width(&score, font);
+        let name_x = x + 23.0 * s;
+        let name = match result.name.as_str() {
+            "" => tr("Guest"),
+            name => name,
+        };
+        let max_w = right - score_w - 8.0 * s - name_x;
+        pen.line(name, name_x, y, font, color, max_w);
+        pen.line(&score, right - score_w, y, font, color, score_w + 0.5);
+        if !record {
+            // The first singer has this color on the other screens, too.
+            let d = 9.0 * s;
+            let left = x + 8.0 * s - d / 2.0;
+            pen.list.circle(left, y - d / 2.0, d, PLAYER_COLORS[0]);
+            continue;
+        }
+        pen.icon("trophy", x + 8.0 * s, y, 17.0 * s, GOLD);
+        y += 18.0 * s;
+        let stars = rsing_ui::star_count(result.score);
+        for i in 0..5 {
+            let (icon, color) = if i < stars {
+                ("star", GOLD)
+            } else {
+                ("star_outline", TEXT_MUTED)
+            };
+            let cx = name_x + (6.0 + 15.0 * i as f32) * s;
+            pen.icon(icon, cx, y, 12.0 * s, color);
+        }
+    }
+    pen.list.present_since(start, [0.0; 2], alpha);
+}
+
+/// Bars of the preview; without sound they rest at the bottom.
+fn draw_equalizer(pen: &mut Pen, levels: &[f32]) {
+    let (w, h, s) = (pen.w, pen.h, pen.scale);
+    let card = Rect::new(w * 0.80, h * 0.75, w * 0.15, h * 0.06);
+    pen.list
+        .rrect(card.x, card.y, card.w, card.h, 12.0, SURFACE);
+    pen.list
+        .rrect_stroke(card.x, card.y, card.w, card.h, 12.0, 1.0, BORDER);
+    let gap = 3.0 * s;
+    let count = levels.len().max(1) as f32;
+    let bar_w = ((card.w - gap * (count - 1.0)) / count).max(4.0);
+    let inner_h = card.h - 12.0 * s;
+    let baseline = card.bottom() - 6.0;
+    for (i, level) in levels.iter().enumerate() {
+        let bar_h = inner_h.max(4.0) * level.clamp(0.0, 1.0);
+        let color = if i % 2 == 0 { ACCENT } else { ACCENT2 };
+        let x = card.x + i as f32 * (bar_w + gap);
+        if bar_h >= 1.0 {
+            let radius = (bar_w / 2.0).max(2.0);
+            pen.list
+                .rrect(x, baseline - bar_h, bar_w, bar_h, radius, color);
+        }
+    }
+}
+
+/// The keys of the screen, each of them clickable.
+fn draw_keys(pen: &mut Pen, state: &SongSelectState) {
+    enum Run<'a> {
+        Icon(&'a str),
+        Text(&'a str),
+    }
+    let enter = tr(if state.medley_only {
+        "Enter add to queue"
+    } else {
+        "Enter play"
+    });
+    let escape = tr(if state.filter.is_empty() {
+        "Esc back"
+    } else {
+        "Esc clears the search"
+    });
+    let runs = [
+        (Run::Icon("arrow_left"), Some(Command::Previous)),
+        (Run::Icon("arrow_right"), Some(Command::Next)),
+        (Run::Text(tr("browse")), None),
+        (Run::Icon("arrow_up"), Some(Command::PreviousCategory)),
+        (Run::Icon("arrow_down"), Some(Command::NextCategory)),
+        (Run::Text(tr("category")), None),
+        (Run::Text(tr("Tab random")), Some(Command::Random)),
+        (Run::Text("F3"), Some(Command::Favourite)),
+        (Run::Icon("heart"), Some(Command::Favourite)),
+        (Run::Text(enter), Some(Command::Confirm)),
+        (Run::Text(escape), Some(Command::Back)),
+    ];
+    let (w, h) = (pen.w, pen.h);
+    let layout = |pen: &mut Pen, size: f32| {
+        let font = FontSpec::body(size);
+        let widths: Vec<f32> = runs
+            .iter()
+            .map(|(run, _)| match run {
+                Run::Icon("arrow_left" | "arrow_right") => size * 1.7,
+                Run::Icon(_) => size * 1.1,
+                Run::Text(content) => pen.width(content, font),
+            })
+            .collect();
+        // A key stands close to its word, and away from the next key.
+        let gaps: Vec<f32> = runs
+            .iter()
+            .map(|(run, _)| match run {
+                Run::Icon("heart") => size * 1.8,
+                Run::Icon(_) | Run::Text("F3") => size * 0.6,
+                Run::Text(_) => size * 1.8,
+            })
+            .collect();
+        let total = widths.iter().sum::<f32>() + gaps[..gaps.len() - 1].iter().sum::<f32>();
+        (widths, gaps, total)
+    };
+    let mut size = ui_height(w, h, 0.024);
+    let (_, _, total) = layout(pen, size);
+    size *= (w * 0.94 / total).min(1.0);
+    let (widths, gaps, total) = layout(pen, size);
+    let mut x = (w - total) / 2.0;
+    let y = h * 0.94;
+    for (i, (run, command)) in runs.iter().enumerate() {
+        if let Some(command) = command {
+            let rect = Rect::new(x, y - size * 0.85, widths[i], size * 1.7);
+            pen.hits
+                .push(HitRegion::new(rect, Action::Command(*command)));
+        }
+        match run {
+            Run::Icon(name) => {
+                let icon = size * if *name == "heart" { 1.2 } else { 1.7 };
+                pen.icon(name, x + widths[i] / 2.0, y, icon, TEXT_MUTED);
+            }
+            Run::Text(content) => {
+                let font = FontSpec::body(size);
+                pen.line(content, x, y, font, TEXT_MUTED, widths[i] + 0.5);
+            }
+        }
+        x += widths[i] + gaps[i];
+    }
+}
+
+/// Cover cards from the outermost to the selected one.
+fn draw_cards<'a>(
+    pen: &mut Pen,
+    view: &SongSelectView,
+    covers: &'a Covers,
+) -> Vec<SongSelectCardLayer<'a>> {
+    let (w, h, s) = (pen.w, pen.h, pen.scale);
+    let state = view.state;
+    let visible = state.visible_indices();
+    let n = visible.len();
+    let picture = |at: usize| {
+        let song = &view.library[visible[at]];
+        song.cover.as_deref().or(song.background.as_deref())
+    };
+    let (big, step, _, _) = rsing_ui::carousel_metrics(w, h);
+    let wraps = rsing_ui::carousel_wraps(n, w, h);
+    let items = rsing_ui::carousel_items(state.carousel.scroll, state.cursor, n, wraps, w, h);
+
+    // The nearest cards first, then the ones that will come next.
+    let ahead = (1..=COVERS_AHEAD).filter_map(|i| {
+        let at = state.cursor as i64 + i64::from(i * state.travel);
+        if wraps {
+            Some(at.rem_euclid(n as i64) as usize)
+        } else {
+            usize::try_from(at).ok().filter(|at| *at < n)
+        }
+    });
+    covers.want(
+        items
+            .iter()
+            .rev()
+            .map(|item| item.index)
+            .chain(ahead)
+            .filter_map(picture),
+    );
+
+    let mut layers = Vec::with_capacity(items.len() * 2);
+    let mut heart_button = None;
+    for item in items {
+        let index = visible[item.index];
+        let song = &view.library[index];
+        let distance = item.d.abs() as f32;
+        let size = (big * (1.0 - distance.min(3.0) * 0.16)).max(big * 0.4);
+        let card = Rect::new(
+            w / 2.0 + item.d as f32 * step - size / 2.0,
+            h * 0.445 - size / 2.0,
+            size,
+            size,
+        );
+        let radius = if item.is_cursor { 20.0 } else { 16.0 } * s;
+        pen.hits
+            .push(HitRegion::new(card, Action::Song(item.index)).rounded(radius));
+
+        let picture = picture(item.index).and_then(|path| covers.get(path));
+        // The card without its picture stays below it while it fades in.
+        if picture.is_none_or(|(_, alpha)| alpha < 1.0) {
+            let mut chrome = DrawList::new();
+            let mut pen = Pen {
+                gpu: pen.gpu,
+                text: &mut *pen.text,
+                list: &mut chrome,
+                hits: &mut *pen.hits,
+                ..*pen
+            };
+            draw_record_card(&mut pen, card, radius, &song.title, &state.filter);
+            layers.push(SongSelectCardLayer {
+                image: None,
+                chrome,
+            });
+        }
+
+        let mut chrome = DrawList::new();
+        let favourite = view.settings.favourites.contains(&song.facts.key);
+        if item.is_cursor {
+            draw_selection(&mut chrome, card, radius, view, s);
+        } else {
+            chrome.rrect_stroke(card.x, card.y, size, size, radius, 1.0, BORDER);
+        }
+        if (item.is_cursor || favourite) && !song.facts.key.is_empty() {
+            let button = draw_heart(
+                &mut chrome,
+                card,
+                item,
+                favourite,
+                view.browsing.heart_scale(index),
+                s,
+            );
+            heart_button = item.is_cursor.then_some(button);
+        }
+        if !item.is_cursor {
+            let shade = 1.0 - (1.0 - distance * 0.25).clamp(0.12, 1.0);
+            let shade = SCRIM.with_alpha(150.0 / 255.0 * shade);
+            chrome.rrect(card.x, card.y, size, size, radius, shade);
+        }
+        layers.push(SongSelectCardLayer {
+            image: picture.map(|(texture, alpha)| rsing_render::ImageDraw {
+                texture,
+                rect: [card.x, card.y, size, size],
+                radius,
+                alpha,
+            }),
+            chrome,
+        });
+    }
+    // On top of the cover, which starts the song.
+    if let Some(button) = heart_button {
+        let favourite = Action::Command(Command::Favourite);
+        pen.hits
+            .push(HitRegion::new(button, favourite).rounded(button.h / 2.0));
+    }
+    layers
+}
+
+fn draw_selection(list: &mut DrawList, card: Rect, radius: f32, view: &SongSelectView, s: f32) {
+    let pulse = rsing_ui::stage::current().map_or(0.0, rsing_ui::stage::pulse);
+    let arrival = view
+        .motion
+        .and_then(|(_, m)| m.arrival_age_ms())
+        .map_or(0.0, |age| (1.0 - age as f32 / 220.0).max(0.0));
+    let around = |by: f32| {
+        let by = by * s;
+        (
+            card.x - by,
+            card.y - by,
+            card.w + 2.0 * by,
+            card.h + 2.0 * by,
+            radius + by,
+        )
+    };
+    let (x, y, w, h, r) = around(6.0);
+    let glow = (0.12 + 0.2 * pulse + 0.25 * arrival).min(0.55);
+    list.glow_rrect(x, y, w, h, r, ACCENT, glow);
+    let (x, y, w, h, r) = around(5.0);
+    list.rrect_stroke(x, y, w, h, r, 2.0 * s, ACCENT);
+    let (x, y, w, h, r) = around(8.0);
+    list.rrect_stroke(x, y, w, h, r, 2.0 * s, ACCENT.with_alpha(0.18));
+}
+
+/// A heart on a dark disc, which keeps it readable on every picture.
+fn draw_heart(
+    list: &mut DrawList,
+    card: Rect,
+    item: rsing_ui::CarouselItem,
+    favourite: bool,
+    scale: f32,
+    s: f32,
+) -> Rect {
+    let (disc, icon) = if item.is_cursor {
+        (38.0, 24.0)
+    } else {
+        (30.0, 18.0)
+    };
+    let (disc, icon) = (disc * s, icon * s * scale);
+    // The next card covers the inner side of the cards to the left.
+    let x = if item.is_cursor || item.d >= 0.0 {
+        card.right() - disc - 10.0 * s
+    } else {
+        card.x + 10.0 * s
+    };
+    let rect = Rect::new(x, card.y + 10.0 * s, disc, disc);
+    list.circle(rect.x, rect.y, disc, SCRIM.with_alpha(0.62));
+    let place = Rect::new(
+        rect.centerx() - icon / 2.0,
+        rect.centery() - icon / 2.0,
+        icon,
+        icon,
+    );
+    if favourite {
+        rsing_render::draw_icon(list, "heart", place, ACCENT);
+    } else {
+        rsing_render::draw_icon(list, "heart_outline", place, rsing_render::ON_SCRIM);
+    }
+    rect
+}
+
+/// Stands for a cover that is missing or still loading.
+fn draw_record_card(pen: &mut Pen, card: Rect, radius: f32, title: &str, query: &str) {
+    let Rect { x, y, w, h } = card;
+    let top = ACCENT.lerp(SURFACE, 0.15);
+    pen.list.gradient(x, y, w, h, radius, top, SURFACE, false);
+    for j in 0..5 {
+        let inset = w * (0.10 + j as f32 * 0.055);
+        let ring = ACCENT_HOT.with_alpha(0.25);
+        pen.list
+            .circle_stroke(x + inset, y + inset, w - inset * 2.0, w * 0.012, ring);
+    }
+    pen.icon("music_note", x + w * 0.5, y + h * 0.33, w * 0.26, TEXT);
+    let font = FontSpec::heading(w * 0.10);
+    draw_search_label(
+        pen,
+        title,
+        query,
+        x + w * 0.5,
+        y + h * 0.70,
+        font,
+        TEXT,
+        w * 0.8,
+    );
+}
+
+/// The letter or value under which the selected song is found, large enough to
+/// read while the covers fly past.
+fn draw_heading(pen: &mut Pen, heading: &str) {
+    let d = 96.0 * pen.scale;
+    let (cx, cy) = (pen.w / 2.0, pen.h * 0.445);
+    let (x, y) = (cx - d / 2.0, cy - d / 2.0);
+    pen.list.circle(x, y, d, SURFACE.with_alpha(0.94));
+    pen.list.circle_stroke(x, y, d, 3.0 * pen.scale, ACCENT);
+    let mut font = FontSpec::heading(46.0 * pen.scale);
+    let width = pen.width(heading, font);
+    font.size *= (d * 0.78 / width.max(1.0)).min(1.0);
+    let width = pen.width(heading, font);
+    pen.line(heading, cx - width / 2.0, cy, font, TEXT, width + 1.0);
+}
+
+/// The cover in a round of the Challenge.
+pub(super) fn challenge_cover<'a>(
+    song: &SongIndexEntry,
+    age_ms: f64,
+    covers: &'a Covers,
+    w: f32,
+    h: f32,
+) -> Option<rsing_render::ImageDraw<'a>> {
+    let path = song.cover.as_deref()?;
+    covers.want([path]);
+    let (texture, alpha) = covers.get(path)?;
+    let rect = rsing_ui::challenge_screen::song_cover_bounds(w, h, age_ms);
+    Some(rsing_render::ImageDraw {
+        texture,
+        rect: [rect.x, rect.y, rect.w, rect.h],
+        radius: 8.0 * rsing_ui::viewport_scale(w, h),
+        alpha,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rsing_library::{Settings, SongFacts};
+
+    fn library() -> Vec<SongIndexEntry> {
+        (0..40)
+            .map(|i| SongIndexEntry {
+                medley: None,
+                title: format!("Song {i:02}"),
+                // Two songs per letter.
+                artist: format!("{} Band", (b'A' + i / 2) as char),
+                txt_path: format!("song{i}.txt").into(),
+                folder: ".".into(),
+                category: ["Pop", "Rock"][usize::from(i % 2)].into(),
+                metadata: Default::default(),
+                lyrics: Default::default(),
+                audio: None,
+                video: None,
+                cover: None,
+                background: None,
+                facts: SongFacts {
+                    key: format!("key {i}"),
+                    ..Default::default()
+                },
+            })
+            .collect()
+    }
+
+    fn app_with(settings: Settings) -> App {
+        let themes = Path::new("/nonexistent-rsing-test-themes");
+        let themes = rsing_render::ThemeCatalog::from_dir(themes);
+        let mut app = App::from_library(library(), settings, themes);
+        app.game.state = AppState::SongSelect;
+        app.update_song_select(16.0);
+        app
+    }
+
+    fn press(app: &mut App, key: KeyCode) {
+        app.key_down(key, None);
+        app.hold_key(key);
+        app.key_up(key);
+    }
+
+    fn write(app: &mut App, text: &str) {
+        for c in text.chars() {
+            app.key_down(KeyCode::KeyA, Some(c));
+        }
+    }
+
+    fn selected(app: &App) -> &str {
+        let index = app.song_select.selected(&app.game.library).unwrap();
+        &app.game.library[index].title
+    }
+
+    fn group(app: &App) -> &str {
+        app.song_select.group().map_or("", Group::code)
+    }
+
+    #[test]
+    fn the_first_escape_ends_the_search_and_the_second_leaves() {
+        let mut app = app_with(Settings::default());
+        for _ in 0..5 {
+            press(&mut app, KeyCode::ArrowRight);
+        }
+        let before = selected(&app).to_string();
+        write(&mut app, "song 3");
+        assert_eq!(app.song_select.visible_indices().len(), 10);
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(app.song_select.filter, "song ");
+        press(&mut app, KeyCode::Escape);
+        assert!(app.song_select.filter.is_empty());
+        assert_eq!(app.game.state, AppState::SongSelect);
+        assert_eq!(selected(&app), before);
+        // Without a search, Backspace has nothing to do.
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(selected(&app), before);
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(app.game.state, AppState::PlayerSelect);
+    }
+
+    #[test]
+    fn only_backspace_in_a_text_repeats() {
+        let mut app = app_with(Settings::default());
+        for (state, repeats) in [
+            (AppState::SongSelect, true),
+            (AppState::Stats, true),
+            (AppState::Profiles, true),
+            // Backspace leaves this screen, which must not happen twice.
+            (AppState::Settings, false),
+        ] {
+            app.game.state = state;
+            assert_eq!(app.repeats(KeyCode::Backspace), repeats, "{state:?}");
+            assert!(!app.repeats(KeyCode::Enter) && !app.repeats(KeyCode::ArrowRight));
+        }
+    }
+
+    #[test]
+    fn a_held_arrow_moves_on_until_it_is_released() {
+        let mut app = app_with(Settings::default());
+        let seconds = |app: &mut App, seconds: f64| {
+            for _ in 0..(seconds * 100.0) as usize {
+                app.update_song_select(10.0);
+            }
+            app.song_select.cursor
+        };
+        app.key_down(KeyCode::ArrowRight, None);
+        app.hold_key(KeyCode::ArrowRight);
+        assert_eq!(app.song_select.cursor, 1);
+        assert_eq!(seconds(&mut app, 0.25), 1);
+        assert!(!app.browsing.held.flying());
+        let cursor = seconds(&mut app, 0.75);
+        assert!((7..=9).contains(&cursor), "{cursor}");
+        assert!(app.browsing.held.flying());
+        app.key_up(KeyCode::ArrowRight);
+        assert!(!app.browsing.held.flying());
+        assert_eq!(seconds(&mut app, 1.0), cursor);
+
+        // A click has no release and moves by one song.
+        app.mouse_action(Action::Command(Command::Next));
+        assert_eq!(seconds(&mut app, 1.0), cursor + 1);
+        // Another key takes over, also when the release got lost.
+        app.key_down(KeyCode::ArrowLeft, None);
+        app.hold_key(KeyCode::ArrowLeft);
+        press(&mut app, KeyCode::ArrowDown);
+        let cursor = app.song_select.cursor;
+        assert_eq!(seconds(&mut app, 1.0), cursor);
+    }
+
+    #[test]
+    fn page_keys_go_from_letter_to_letter() {
+        let mut app = app_with(Settings::default());
+        press(&mut app, KeyCode::PageDown);
+        assert_eq!(selected(&app), "Song 02");
+        assert!(app.browsing.held.heading_alpha() > 0.0);
+        assert_eq!(app.song_select.heading(&app.game.library), "B");
+        press(&mut app, KeyCode::End);
+        assert_eq!(selected(&app), "Song 39");
+        press(&mut app, KeyCode::PageUp);
+        assert_eq!(selected(&app), "Song 38");
+        press(&mut app, KeyCode::Home);
+        assert_eq!(selected(&app), "Song 00");
+    }
+
+    #[test]
+    fn favourites_are_kept_by_chart_and_get_their_own_group() {
+        let mut app = app_with(Settings::default());
+        press(&mut app, KeyCode::ArrowRight);
+        press(&mut app, KeyCode::F3);
+        assert_eq!(app.settings.favourites, ["key 1".to_string()].into());
+        assert!(app.browsing.heart.is_some());
+        app.mouse_action(Action::Command(Command::Favourite));
+        assert!(app.settings.favourites.is_empty());
+        press(&mut app, KeyCode::F3);
+
+        // The new group appears at once, but the list stays where it was.
+        assert_eq!(app.song_select.groups().next(), Some(&Group::Favourites));
+        assert_eq!((group(&app), selected(&app)), ("/all", "Song 01"));
+        app.mouse_action(Action::Category(0));
+        assert_eq!(app.song_select.visible_indices(), [1]);
+    }
+
+    #[test]
+    fn group_order_and_song_survive_a_restart() {
+        let mut app = app_with(Settings::default());
+        press(&mut app, KeyCode::ArrowDown); // the folder "Pop"
+        press(&mut app, KeyCode::F6);
+        for _ in 0..3 {
+            press(&mut app, KeyCode::ArrowRight);
+        }
+        assert_eq!((group(&app), selected(&app)), ("Pop", "Song 06"));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.game.state, AppState::Countdown);
+
+        let app = app_with(app.settings.clone());
+        assert_eq!((group(&app), selected(&app)), ("Pop", "Song 06"));
+        assert_eq!(app.song_select.sort, SongSort::Title);
+
+        // Songs come and go; a lost one leaves the group in place.
+        let mut settings = app.settings.clone();
+        settings.last_song = "gone".into();
+        let app = app_with(settings);
+        assert_eq!((group(&app), selected(&app)), ("Pop", "Song 00"));
+    }
+
+    #[test]
+    fn a_medley_does_not_move_the_remembered_place() {
+        let mut app = app_with(Settings::default());
+        app.medley.enabled = true;
+        app.song_select = SongSelectState::for_medley(&app.game.library);
+        app.remember_song();
+        assert_eq!(app.settings, Settings::default());
+    }
+
+    #[test]
+    fn the_order_key_is_free_once_recording_is_off() {
+        let mut app = app_with(Settings::default());
+        app.statistics.suspended = true;
+        press(&mut app, KeyCode::F6);
+        assert_eq!(app.settings.song_sort, SongSort::Title);
+        app.mouse_action(Action::Command(Command::Sort));
+        assert_eq!(app.settings.song_sort, SongSort::Year);
+        // The button sorts even while the key belongs to a failed save.
+        app.statistics.suspended = false;
+        let mut worker = rsing_library::stats::worker::Worker::open(None);
+        worker.error = Some("disk full".into());
+        app.statistics.worker = Some(worker);
+        app.mouse_action(Action::Command(Command::Sort));
+        assert_eq!(app.settings.song_sort, SongSort::Year.next());
+        assert!(!app.statistics.suspended);
+        press(&mut app, KeyCode::F6);
+        assert!(app.statistics.suspended);
+        assert_eq!(app.settings.song_sort, SongSort::Year.next());
+    }
+
+    #[test]
+    fn songs_may_arrive_while_the_screen_is_open() {
+        let mut app = app_with(Settings {
+            last_category: "Rock".into(),
+            last_song: "key 7".into(),
+            ..Default::default()
+        });
+        let songs = std::mem::take(&mut app.game.library);
+        app.song_select = SongSelectState::new(&[]);
+        let (sender, receiver) = mpsc::channel();
+        app.library_reading = Some(receiver);
+        app.browsing = Browsing::default();
+        app.poll_library();
+        app.update_song_select(16.0);
+        for key in [
+            KeyCode::ArrowRight,
+            KeyCode::ArrowDown,
+            KeyCode::PageDown,
+            KeyCode::End,
+            KeyCode::Tab,
+            KeyCode::F3,
+            KeyCode::F6,
+            KeyCode::Enter,
+        ] {
+            press(&mut app, key);
+            assert_eq!(app.game.state, AppState::SongSelect, "{key:?}");
+        }
+        write(&mut app, "song");
+        assert!(app.library_reading.is_some());
+
+        let library = rsing_library::Library {
+            songs,
+            errors: Vec::new(),
+        };
+        sender.send(library).unwrap();
+        app.poll_library();
+        app.update_song_select(16.0);
+        assert!(app.library_reading.is_none());
+        assert_eq!(app.song_select.filter, "song", "typed in the meantime");
+        press(&mut app, KeyCode::Escape);
+        assert_eq!((group(&app), selected(&app)), ("Rock", "Song 07"));
+        assert!(app.settings.favourites.is_empty());
+    }
+
+    #[test]
+    fn the_library_is_read_on_its_own_thread() {
+        let root = std::env::temp_dir().join(format!("rsing-read-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Song")).unwrap();
+        let chart = "#TITLE:A\n#ARTIST:B\n#BPM:120\n#MP3:a.mp3\n: 0 4 0 La\nE\n";
+        std::fs::write(root.join("Song/a.txt"), chart).unwrap();
+        std::fs::write(root.join("Song/a.mp3"), b"").unwrap();
+        let library = read_library(root.clone()).recv().unwrap();
+        assert_eq!(library.songs.len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn every_text_of_the_screen_is_translated() {
+        let source = include_str!("song_select.rs");
+        let source = &source[..source.find("mod tests").unwrap()];
+        let strings = source.split("tr(\"").skip(1).chain(
+            source
+                .split("message(")
+                .skip(1)
+                .map(|s| s.trim_start().trim_start_matches('"')),
+        );
+        for key in strings.map(|rest| rest.split('"').next().unwrap()) {
+            let hindi = rsing_ui::i18n::translate(rsing_library::Language::Hindi, key);
+            assert_ne!(hindi, key, "no translation");
+        }
+    }
+
+    #[test]
+    fn facts_name_what_the_chart_tells() {
+        let mut song = library().remove(0);
+        assert_eq!(facts_line(&song), "");
+        song.metadata.year = Some(1984);
+        song.metadata.language = ["English", "French", "German"].map(String::from).into();
+        song.metadata.genre = ["Pop", "Rock"].map(String::from).into();
+        song.facts.length_ms = 222_000.0;
+        assert_eq!(
+            facts_line(&song),
+            "1984  ·  English / French  ·  Pop  ·  3:42"
+        );
+        song.metadata.year = None;
+        song.metadata.genre.clear();
+        assert_eq!(facts_line(&song), "English / French  ·  3:42");
+    }
+
+    #[test]
+    fn own_best_is_shown_only_beside_a_record_of_somebody_else() {
+        let result = |name: &str, score| {
+            Some(BestResult {
+                name: name.into(),
+                score,
+            })
+        };
+        let mut past = SongPast::default();
+        assert_eq!(scores_to_beat(None, 0), [None, None]);
+        assert_eq!(scores_to_beat(Some(&past), 0), [None, None]);
+        past.best[1] = result("Kim", 8000);
+        past.own[1] = result("Alex", 7000);
+        let shown = scores_to_beat(Some(&past), 1).map(|r| r.unwrap().score);
+        assert_eq!(shown, [8000, 7000]);
+        // Other difficulties have their own records.
+        assert_eq!(scores_to_beat(Some(&past), 0), [None, None]);
+        past.best[1] = past.own[1].clone();
+        assert_eq!(scores_to_beat(Some(&past), 1)[1], None);
+    }
+
+    #[test]
+    fn every_control_can_be_clicked_in_every_language() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let fixture = song_scenes::Fixture::new(&gpu, 60);
+        let mut state = SongSelectState::new(&fixture.library);
+        fixture.refresh(&mut state);
+        let mut text = TextRenderer::new();
+        let (w, h) = (1280.0, 720.0);
+        for language in rsing_library::Language::ALL {
+            rsing_ui::i18n::set_language(language);
+            text.atlas = rsing_render::text::GlyphAtlas::new();
+            text.atlas.begin_frame(&gpu.device, &gpu.queue);
+            let (mut list, mut hits) = (DrawList::new(), Vec::new());
+            draw_song_select(
+                &fixture.view(&state, &Browsing::default()),
+                &fixture.covers,
+                &gpu,
+                &mut text,
+                &mut list,
+                w,
+                h,
+                &mut hits,
+            );
+            for command in [
+                Command::Favourite,
+                Command::Sort,
+                Command::NextCategory,
+                Command::Random,
+                Command::Confirm,
+                Command::Back,
+            ] {
+                let action = Action::Command(command);
+                assert!(hits.iter().any(|hit| hit.action == action), "{command:?}");
+            }
+            for hit in &hits {
+                let Rect { x, y, .. } = hit.rect;
+                if !matches!(hit.action, Action::Song(_)) {
+                    let inside = x >= 0.0 && y >= 0.0 && hit.rect.right() <= w;
+                    assert!(inside && hit.rect.bottom() <= h, "{language:?}: {hit:?}");
+                    let center = [hit.rect.centerx(), hit.rect.centery()];
+                    let at = rsing_ui::pointer::hit_index(&hits, center).unwrap();
+                    assert_eq!(hits[at].action, hit.action, "{language:?}");
+                }
+            }
+        }
+        rsing_ui::i18n::set_language(rsing_library::Language::English);
+    }
+
+    #[test]
+    fn facts_wait_for_the_selection_to_rest() {
+        let mut browsing = Browsing::default();
+        browsing.rest(Some(3), 16.0);
+        browsing.rest(Some(3), FACTS_REST_MS);
+        assert_eq!(browsing.facts_alpha(), 0.0);
+        browsing.rest(Some(3), FACTS_FADE_MS / 2.0);
+        assert!((0.1..1.0).contains(&browsing.facts_alpha()));
+        browsing.rest(Some(3), FACTS_FADE_MS);
+        assert_eq!(browsing.facts_alpha(), 1.0);
+        browsing.rest(Some(4), 16.0);
+        assert_eq!(browsing.facts_alpha(), 0.0);
+    }
+    /// `cargo test --release -p rsing-bin measure_song_select -- --ignored --nocapture`
+    #[test]
+    #[ignore = "manual measurement"]
+    fn measure_song_select_with_a_large_library() {
+        let gpu = rsing_render::create_gpu().expect("GPU required");
+        let mut fixture = song_scenes::Fixture::new(&gpu, 5000);
+        let mut text = TextRenderer::new();
+        for (name, search) in [("folder", ""), ("search", "la"), ("no hits", "qqq")] {
+            let mut state = SongSelectState::new(&fixture.library);
+            fixture.refresh(&mut state);
+            state.set_filter(search.into(), &fixture.library);
+            let browsing = Browsing {
+                rested_ms: 1000.0,
+                ..Default::default()
+            };
+            let mut times = Vec::new();
+            for frame in 0..400 {
+                text.atlas.begin_frame(&gpu.device, &gpu.queue);
+                fixture.covers.begin_frame(&gpu, 16.0);
+                let start = std::time::Instant::now();
+                // Every tenth frame shows a new song.
+                state.browse(i32::from(frame % 10 == 0));
+                state.carousel.scroll = state.cursor as f64;
+                let (mut list, mut hits) = (DrawList::new(), Vec::new());
+                let view = fixture.view(&state, &browsing);
+                draw_song_select(
+                    &view,
+                    &fixture.covers,
+                    &gpu,
+                    &mut text,
+                    &mut list,
+                    1920.0,
+                    1080.0,
+                    &mut hits,
+                );
+                times.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+            times.sort_by(f64::total_cmp);
+            println!(
+                "{name}: {} songs, median {:.3} ms, 99 % {:.3} ms, longest {:.3} ms",
+                state.visible_indices().len(),
+                times[200],
+                times[396],
+                times[399]
+            );
+        }
+    }
+}

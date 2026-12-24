@@ -1,0 +1,156 @@
+# UltraStar Format – Specification
+
+**Version:** 1.1.0 · **Last update:** 21 Nov 2023 · Source: [usdx.eu/format](https://usdx.eu/format/#source)
+
+Sections 1 to 7 are adapted from the specification of the
+[UltraStar format project](https://github.com/UltraStar-Deluxe/format), © 2023 UltraStar Karaoke,
+under the [MIT License](../packaging/licenses/UltraStar-format-MIT.txt).
+
+The UltraStar format is an open, community-driven text format (`.txt`) for karaoke songs, used by numerous games/editors (UltraStar Deluxe, UltraStar World Party, Vocaluxe, Performous, UltraStar Play, Yass, Karedi). The goal of the FORMAT project is to unite the various communities, define tags consistently, and version the format.
+
+---
+
+## 1. Encoding & File
+
+- **Encoding:** UTF-8 **without BOM** (important for correct display of special characters across all languages).
+- **File container:** plain **TXT** file (deliberately not XML etc., for simplicity for non-coders).
+- **Empty lines** are ignored (including lines that consist only of whitespace).
+
+---
+
+## 2. Mandatory Attributes
+
+| Tag | Meaning | Example |
+|---|---|---|
+| `#VERSION` *(new)* | Semantic-versioning number of the file, helps apps recognize how up to date the file is. Should be set automatically by editors/tools. | `#VERSION:1.1.0` |
+| `#TITLE` | Song title, shown in the song selection screen. | `#TITLE:Song Title` |
+| `#ARTIST` | Artist/performer of the song. | `#ARTIST:Artist` |
+| `#MP3` *(deprecated, removed in 2025)* | Filename of the audio file, must be in the same folder as the TXT file. Supports at least MP3 (CBR), WAV, OGG. Replaced by `#AUDIO`. | `#MP3:Artist - Title.mp3` |
+| `#AUDIO` *(new, successor of #MP3)* | Audio file containing the full mix (vocals + instrumental). | `#AUDIO:Artist - Title.mp3` |
+| `#BPM` | Speed in UltraStar beats per minute. This is not the real beat per minute of the song. It is just used inside the program for this specific song. Internally it will be multiplied with 4 for the calculations. | `#BPM:400` |
+
+**App support (status):** `VERSION` and `AUDIO` are to be supported starting 2024 (except UltraStar World Party: declined). `TITLE`, `ARTIST`, `MP3`, `BPM` are already supported by all listed apps.
+
+---
+
+## 3. Note Lines (Notes)
+
+Each note line has the format:
+
+```
+NoteType StartBeat Length Pitch Text
+```
+Example: `: 10 10 10 Text`
+
+- **StartBeat/Length:** beat numbers, calculated taking `BPM`, `GAP`, and `RELATIVE` into account.
+- **Pitch:** a number, where `0` = note C4 = MIDI note 60.
+- **Text:** the part of the lyrics sung on this note.
+
+### Special Lines
+- **End of phrase:** `- StartBeat` – marks the end of a line/phrase.
+- **End of file:** `E` – marks the end of the file.
+- **Player delimiter:** `P1` / `P2` – separates note sections for player 1 or player 2 (duet).
+
+### NoteTypes
+
+Dracanto preserves word boundaries authored either as an extra space before a
+syllable or as trailing whitespace after the previous syllable. One whitespace
+character after Pitch is the syntax separator. Syllables without an authored
+boundary remain joined; gaps in note timing do not imply spaces. Boundaries
+survive intervening `~` continuation notes, and mixed leading/trailing styles
+produce a single separating space.
+
+A `~` lyric continues the previous syllable without adding visible text. It
+still has its own authored pitch and duration on the note sheet, and scoring
+follows its NoteType. A `~` attached to letters (`~oh`, `lo~`) is only a mark and
+is not shown. At BPM 120, for example, a Length of 8 lasts 1000 ms
+(`8 × 60000 / (120 × 4)`), regardless of the lyric marker.
+
+| Symbol | Name | Meaning |
+|---|---|---|
+| `:` | Normal | Standard note. |
+| `*` | Golden | Gives double the points of a normal note. |
+| `F` | Freestyle | **Not** scored. |
+| `R` | Rap | Rap note (treated as Freestyle in Vocaluxe). |
+| `G` | Rap Golden | Golden rap note, double the points of a rap note (treated as Freestyle in Vocaluxe). |
+
+**App support:** `Normal` and `Freestyle` supported by all; `Golden` by nearly all (unclear for Performous); `Rap`/`Rap Golden` mostly supported, treated as Freestyle in Vocaluxe; `P1`/`P2` supported by all.
+
+---
+
+## 4. Optional Attributes
+
+| Tag | Meaning | Example |
+|---|---|---|
+| `#GAP` | Delay (ms) before the vocals start, so the first word starts at 0. | `#GAP:12345` |
+| `#COVER` | Cover image, filename ending in `[CO].jpg`, square aspect ratio, max. 1920×1920px. | `#COVER:Artist - Title [CO].jpg` |
+| `#BACKGROUND` | Background image, filename ending in `[BG].jpg`, shown when no video is available. | `#BACKGROUND:Artist - Title [BG].jpg` |
+| `#VIDEO` | Music video file (e.g. MP4, AVI); audio track is generally not played (exception: no audio file present). | `#VIDEO:Artist - Title.mp4` |
+| `#VIDEOGAP` | Delay (seconds) between video start and song start, for synchronization. | `#VIDEOGAP:12345` |
+| `#VOCALS` *(new)* | Audio file containing only vocals (a cappella), e.g. for adjusting the singer's volume; requires `#INSTRUMENTAL`. Filename with `[VOC]`. | `#VOCALS:Artist - Title [VOC].mp3` |
+| `#INSTRUMENTAL` *(new)* | Audio file containing only instruments (no vocals), for true karaoke. Filename with `[INSTR]`. | `#INSTRUMENTAL:Artist - Title [INSTR].mp3` |
+| `#GENRE` | Genre(s) of the song, comma-separated for multiple values. | `#GENRE:Pop, Rock, Punkfunk` |
+| `#TAGS` *(new)* | Free-form keywords for categorization (e.g. Party, Christmas), comma-separated. | `#TAGS:Love Songs, Movie, 80s` |
+| `#EDITION` | Membership in a curated list/series (e.g. SingStar, GuitarHero, Rockband), comma-separated for multiple values. | `#EDITION:SingStar Rocks! [DE]` |
+| `#CREATOR` | Creator(s) of the TXT file, comma-separated for multiple people. | `#CREATOR:dagegg, bohning, roller girl` |
+| `#LANGUAGE` | Language(s) of the song, in **English** language names (e.g. "French", not "Français"), comma-separated. | `#LANGUAGE:English, French` |
+| `#YEAR` | Release year (four digits). | `#YEAR:2022` |
+| `#START` | Start time (seconds) from the beginning of the audio file, to skip silence/intro. | `#START:1.5` |
+| `#END` | End time (milliseconds) from the beginning of the audio file, to stop playback before silence/outro (simple rule: seconds + "000"). | `#END:678000` |
+| `#PREVIEWSTART` | Start time (seconds) for the preview played while browsing songs. | `#PREVIEWSTART:12,34` |
+| `#MEDLEYSTARTBEAT` | Start beat of a medley section (requires `MEDLEYENDBEAT`). | `#MEDLEYSTARTBEAT:10` |
+| `#MEDLEYENDBEAT` | End beat of a medley section (requires `MEDLEYSTARTBEAT`). | `#MEDLEYENDBEAT:20` |
+| `#CALCMEDLEY` | `on`/`off` – enable/disable automatic medley calculation based on note data. | `#CALCMEDLEY:on` |
+| `#P1` / `#P2` | Names of the singers for a duet song. | `#P1:John` |
+| `#PROVIDEDBY` *(new)* | Source/URL the TXT file originated from (for traceability of quality). | `#PROVIDEDBY:https://usdb.animux.de` |
+| `#COMMENT` | Free-text comment for song creators, not shown in-game, no fixed definition. | `#COMMENT:made with Karedi and YASS Editor` |
+
+**App support (brief):** Most optional attributes are already widely supported; `VOCALS`, `INSTRUMENTAL`, `TAGS`, `PROVIDEDBY` are new tags planned for support starting 2024 (except UltraStar World Party: declined). `CALCMEDLEY`, `MEDLEYSTARTBEAT/ENDBEAT`, and `P1/P2` are not supported by all apps (e.g. UltraStar Play lacks medley support, World Party lacks P1/P2/CALCMEDLEY).
+
+---
+
+## 5. Deprecated Attributes (do not use anymore)
+
+| Tag | Reason |
+|---|---|
+| `#RESOLUTION` | Only affects the editor's grid view, nothing to do with singing. |
+| `#NOTESGAP` | Unclear origin/purpose, should not be used. |
+| `#RELATIVE` | Indicates whether note timings are relative (`yes`) instead of absolute. If absent, absolute timing is assumed. Relative timing makes editing easier (inserting a pause without adjusting all following timestamps), but is considered legacy. Beats then count from the start of their line; a phrase end `- a b` closes the line at `a` and moves the start of the next one on by `b` (by `a` if `b` is missing). |
+| `#DUETSINGERP1` / `#DUETSINGERP2` | Duplicate of `#P1` / `#P2` – use those instead. |
+| `#ENCODING` | Not needed, since UTF-8 without BOM is mandatory by default. Files that are not UTF-8 are read as CP1252, or as CP1250 if this tag says so. |
+| `#AUTHOR` | Duplicate of `#CREATOR`. |
+| `#PREVIEW` | Duplicate of `#PREVIEWSTART`. |
+| `#ALBUM`, `#SOURCE`, `#YOUTUBE`, `#LENGTH`, `#FIXER` | Not necessary; should be removed/updated from files. |
+
+---
+
+## 6. Source Code References (parsers of the individual programs)
+
+To understand exactly how each software interprets the song files:
+
+- **USDX:** [USong.pas](https://github.com/UltraStar-Deluxe/USDX/blob/master/src/base/USong.pas#L1246)
+- **US World Party:** [USong.pas](https://github.com/ultrastares/ultrastar-worldparty/blob/master/src/base/USong.pas#L649)
+- **Vocaluxe:** [CSongLoader.cs](https://github.com/Vocaluxe/Vocaluxe/blob/develop/VocaluxeLib/Songs/CSongLoader.cs#L135)
+- **Yass:** [YassSong.java](https://github.com/SarutaSan72/Yass/blob/master/src/yass/YassSong.java), [YassNote.java](https://github.com/SarutaSan72/Yass/blob/master/src/yass/renderer/YassNote.java), [YassSongList.java](https://github.com/SarutaSan72/Yass/blob/master/src/yass/YassSongList.java#L3260)
+- **UltraStar Play:** [SongMetaBuilder.cs](https://github.com/UltraStar-Deluxe/Play/blob/master/UltraStar%20Play/Packages/playshared/Runtime/Song/Builder/SongMetaBuilder.cs#L11)
+- **Performous:** [song.cc](https://github.com/performous/performous/blob/master/game/song.cc)
+
+---
+
+## 7. Project & Community
+
+The FORMAT project is a collaboration effort within the open-source karaoke scene (backed by, among others, UltraStar Deluxe, Karedi, USDB.animux, UltraStar Manager, UltraSinger, Melody Mania, USDB Syncer, Performous, Yass reloaded, UltraStar Play, My Little Karaoke, Vocaluxe). Contribute via [GitHub](https://github.com/UltraStar-Deluxe/format) or [Discord](https://discord.gg/tNEXZw2QJX).
+
+---
+
+## 8. What Dracanto Does Differently
+
+- A byte order mark at the start of the file is accepted.
+- Duet charts (`P1` / `P2`) are left out of the library.
+- `#MP3`, `#RELATIVE` and `#DUETSINGERP1` / `#DUETSINGERP2` still work. The other
+  deprecated tags are skipped with a warning; `#ENCODING` only selects CP1250.
+- `#VOCALS` and `#INSTRUMENTAL` are read, but the game plays only the full mix.
+
+---
+
+*This text was written with AI. See [Made with AI](../README.md#made-with-ai).*

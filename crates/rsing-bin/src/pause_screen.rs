@@ -1,0 +1,399 @@
+//! The pause screen in the application: its keys, its quick settings and how it
+//! leaves.
+use super::*;
+use rsing_ui::pause::{self, PauseRow, PauseScene, EXIT_MS};
+use rsing_ui::ConfirmChoice;
+
+#[derive(Default)]
+pub(super) struct PauseScreen {
+    pub row: PauseRow,
+    /// What was shown last: it leaves softly while the song already goes on.
+    last: Option<PauseScene>,
+    leaving_ms: f64,
+}
+
+impl PauseScreen {
+    /// The scene to draw and its opacity; `shown` while the song is paused.
+    fn update(
+        &mut self,
+        shown: Option<PauseScene>,
+        singing: bool,
+        dt_ms: f64,
+    ) -> Option<(PauseScene, f32)> {
+        if let Some(scene) = shown {
+            self.leaving_ms = 0.0;
+            self.last = Some(scene.clone());
+            return Some((scene, 1.0));
+        }
+        self.leaving_ms += dt_ms.clamp(0.0, 100.0);
+        if !singing || self.leaving_ms >= EXIT_MS || rsing_ui::motion::policy().reduced() {
+            self.last = None;
+        }
+        let left = 1.0 - self.leaving_ms / EXIT_MS;
+        self.last.clone().map(|scene| (scene, left as f32))
+    }
+}
+
+impl App {
+    /// Every dialog opens on the choice that changes nothing.
+    pub(super) fn reset_dialog_focus(&mut self) {
+        self.dialog_focus = Default::default();
+        self.pause.row = Default::default();
+    }
+
+    /// Keys that only the pause screen knows; true if this was one.
+    pub(super) fn pause_key(&mut self, key: KeyCode) -> bool {
+        let row = self.pause.row;
+        match key {
+            KeyCode::ArrowUp => self.pause.row = row.step(-1),
+            KeyCode::ArrowDown => self.pause.row = row.step(1),
+            KeyCode::ArrowLeft if row != PauseRow::Buttons => self.change_pause_setting(row, -1),
+            KeyCode::ArrowRight if row != PauseRow::Buttons => self.change_pause_setting(row, 1),
+            // Goes on behind the last button and returns to the first one.
+            KeyCode::Tab if row == PauseRow::LyricsSize => self.reset_dialog_focus(),
+            KeyCode::Tab
+                if row != PauseRow::Buttons || self.dialog_focus == ConfirmChoice::Abort =>
+            {
+                self.pause.row = row.step(1);
+            }
+            // There is nothing to confirm: values apply at once.
+            KeyCode::Enter | KeyCode::NumpadEnter => return row != PauseRow::Buttons,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Change a setting without losing the song. It applies at once and stays.
+    pub(super) fn change_pause_setting(&mut self, row: PauseRow, delta: i32) {
+        self.pause.row = row;
+        if delta == 0 {
+            return;
+        }
+        match row {
+            PauseRow::Buttons => return,
+            PauseRow::MicDelay => {
+                use rsing_library::{MIC_DELAY_MAX_MS, MIC_DELAY_STEP_MS};
+                let old = self.settings.mic_delay_ms;
+                let new = (old + i64::from(delta) * MIC_DELAY_STEP_MS).clamp(0, MIC_DELAY_MAX_MS);
+                self.settings.mic_delay_ms = new;
+                self.shift_song_end((new - old) as f64);
+            }
+            PauseRow::LyricsSize => self.settings.lyrics_large = !self.settings.lyrics_large,
+        }
+        self.save_settings();
+    }
+
+    /// The song that is being sung also ends later or earlier, because the last
+    /// notes arrive that much later or earlier. What is decided stays decided:
+    /// singing goes on at the same place of the song.
+    fn shift_song_end(&mut self, change_ms: f64) {
+        let Screen::Gameplay(session) = &mut self.screen else {
+            return;
+        };
+        let delay_ms = self.settings.mic_delay_ms as f64;
+        session.engine.mic_delay_ms = delay_ms;
+        session.playback.delay_changed |= change_ms != 0.0;
+        if let (true, Some(end)) = (self.medley.enabled, &mut self.medley.end_ms) {
+            // The decoded excerpt has no more than its own tail.
+            *end = (*end + change_ms).min(session.audio.duration_ms());
+        } else {
+            session.playback.end_ms = rsing_ui::playback_range(&session.song, delay_ms).1;
+        }
+    }
+
+    /// What the pause screen shows in this frame, if it is there.
+    pub(super) fn update_pause(&mut self, dt_ms: f64) -> Option<(PauseScene, f32)> {
+        let singing = self.game.state == AppState::Gameplay;
+        let shown = match &self.screen {
+            Screen::Gameplay(session) if singing && session.paused => {
+                Some(self.pause_scene(session))
+            }
+            _ => None,
+        };
+        self.pause.update(shown, singing, dt_ms)
+    }
+
+    fn pause_scene(&self, session: &GameplaySession) -> PauseScene {
+        let start = session.playback.start_ms;
+        let end = (session.playback.end_ms)
+            .or(session.audio_duration_ms)
+            .unwrap_or_else(|| session.audio.duration_ms());
+        let medley = &self.medley;
+        let names = session.names.iter().cloned();
+        PauseScene {
+            title: session.song.metadata.title.clone(),
+            artist: session.song.metadata.artist.clone(),
+            note: if medley.enabled {
+                song_start::medley_place(medley.played, medley.total)
+            } else {
+                String::new()
+            },
+            has_cover: self.song_pictures.has_cover(),
+            elapsed_ms: session.audio.position_ms() - start,
+            total_ms: end - start,
+            singers: names.zip(session.engine.live_scores()).collect(),
+            // Not those of the stopped stage: the notice goes when it is solved.
+            mics: session.mic.states(),
+            mic_delay_ms: self.settings.mic_delay_ms,
+            lyrics_large: self.settings.lyrics_large,
+            row: self.pause.row,
+        }
+    }
+}
+
+/// Draw the pause screen over the frozen stage, and return the place of the
+/// cover. With an `alpha` below one it is leaving and takes no input.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw(
+    scene: &PauseScene,
+    alpha: f32,
+    focus: ConfirmChoice,
+    can_restart: bool,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) -> Option<(Rect, f32)> {
+    let targets = hits.len();
+    let start = list.items.len();
+    list.rrect(0.0, 0.0, w, h, 0.0, SCRIM.with_alpha(pause::DARKNESS));
+    rsing_ui::motion::mark_dialog(list.items.len());
+    pause::draw(scene, text, gpu, list, w, h, hits);
+    let selected = (scene.row == PauseRow::Buttons).then_some(focus);
+    let mut buttons = vec![
+        (tr("Resume"), Command::Pause, ConfirmChoice::Resume),
+        (tr("Leave"), Command::Back, ConfirmChoice::Abort),
+    ];
+    if can_restart {
+        let restart = (tr("Restart"), Command::Restart, ConfirmChoice::Restart);
+        buttons.insert(1, restart);
+    }
+    let rects = pause::buttons(buttons.len(), w, h);
+    mouse::draw_buttons(rects, &buttons, selected, gpu, text, list, w, h, hits);
+    if alpha < 1.0 {
+        hits.truncate(targets);
+        rsing_ui::motion::take_focus();
+        list.present_since(start, [0.0; 2], alpha);
+    }
+    (scene.has_cover).then(|| (pause::cover(w, h), alpha))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{app_with, long_session};
+
+    fn paused() -> App {
+        let session = long_session();
+        let mut app = app_with(&session.song);
+        session.audio.seek(20_500.0);
+        app.screen = Screen::Gameplay(Box::new(session));
+        app.key_down(KeyCode::KeyP, None);
+        assert!(app.user_paused());
+        app
+    }
+
+    fn session(app: &App) -> &GameplaySession {
+        match &app.screen {
+            Screen::Gameplay(session) => session,
+            Screen::None => panic!("no song"),
+        }
+    }
+
+    #[test]
+    fn rows_are_reached_with_up_and_down_and_the_buttons_keep_their_keys() {
+        let mut app = paused();
+        app.key_down(KeyCode::ArrowDown, None);
+        assert_eq!(app.pause.row, PauseRow::MicDelay);
+        // Enter confirms nothing here, and the song stays paused.
+        app.key_down(KeyCode::Enter, None);
+        assert!(app.user_paused());
+        app.key_down(KeyCode::ArrowDown, None);
+        app.key_down(KeyCode::ArrowDown, None);
+        assert_eq!(app.pause.row, PauseRow::LyricsSize);
+        app.key_down(KeyCode::ArrowUp, None);
+        app.key_down(KeyCode::ArrowUp, None);
+        app.key_down(KeyCode::ArrowUp, None);
+        assert_eq!(app.pause.row, PauseRow::Buttons);
+        assert_eq!(app.dialog_focus, ConfirmChoice::Resume);
+        app.key_down(KeyCode::ArrowRight, None);
+        assert_ne!(app.dialog_focus, ConfirmChoice::Resume);
+
+        // Tab visits everything once.
+        app.reset_dialog_focus();
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            seen.push((app.pause.row, app.dialog_focus));
+            app.key_down(KeyCode::Tab, None);
+        }
+        assert_eq!((app.pause.row, app.dialog_focus), seen[0]);
+        assert_eq!(seen[1], (PauseRow::Buttons, ConfirmChoice::Restart));
+        assert_eq!(seen[2], (PauseRow::Buttons, ConfirmChoice::Abort));
+        assert_eq!(seen[3].0, PauseRow::MicDelay);
+        assert_eq!(seen[4].0, PauseRow::LyricsSize);
+
+        // Resuming works from every row, and the next pause starts afresh.
+        app.key_down(KeyCode::ArrowDown, None);
+        app.key_down(KeyCode::Escape, None);
+        assert!(!app.user_paused());
+        app.key_down(KeyCode::KeyP, None);
+        assert_eq!(app.pause.row, PauseRow::Buttons);
+        assert_eq!(app.dialog_focus, ConfirmChoice::Resume);
+    }
+
+    #[test]
+    fn quick_settings_apply_at_once_and_have_limits() {
+        let mut app = paused();
+        app.settings.mic_delay_ms = 20;
+        app.key_down(KeyCode::ArrowDown, None);
+        assert!(!session(&app).playback.delay_changed);
+        for expected in [10, 0, 0] {
+            app.key_down(KeyCode::ArrowLeft, None);
+            assert_eq!(app.settings.mic_delay_ms, expected);
+            assert_eq!(session(&app).engine.mic_delay_ms, expected as f64);
+            assert!(session(&app).playback.delay_changed);
+        }
+        for _ in 0..60 {
+            app.key_down(KeyCode::ArrowRight, None);
+        }
+        assert_eq!(app.settings.mic_delay_ms, rsing_library::MIC_DELAY_MAX_MS);
+        app.key_down(KeyCode::ArrowDown, None);
+        let large = app.settings.lyrics_large;
+        app.key_down(KeyCode::ArrowRight, None);
+        assert_eq!(app.settings.lyrics_large, !large);
+        app.key_down(KeyCode::ArrowLeft, None);
+        assert_eq!(app.settings.lyrics_large, large);
+        assert!(app.user_paused());
+    }
+
+    #[test]
+    fn a_new_delay_moves_the_end_but_not_the_place_where_singing_goes_on() {
+        let mut app = paused();
+        app.change_pause_setting(PauseRow::MicDelay, 1);
+        let place = session(&app).playback.continues_at_ms;
+        if let Screen::Gameplay(session) = &mut app.screen {
+            // Ends right behind the last note.
+            let last = rsing_ui::sheet::note_timings(&session.song)
+                .iter()
+                .fold(0.0, |end: f64, n| end.max(n.end_ms));
+            session.song.metadata.end_ms = Some(last.ceil() as i64);
+        }
+        app.change_pause_setting(PauseRow::MicDelay, 1);
+        let end = session(&app).playback.end_ms.unwrap();
+        app.change_pause_setting(PauseRow::MicDelay, 5);
+        assert_eq!(session(&app).playback.end_ms, Some(end + 50.0));
+        assert_eq!(session(&app).playback.continues_at_ms, place);
+
+        // A Medley excerpt never ends behind its decoded tail.
+        app.medley.enabled = true;
+        app.medley.end_ms = Some(30_000.0);
+        app.change_pause_setting(PauseRow::MicDelay, -2);
+        assert_eq!(app.medley.end_ms, Some(29_980.0));
+        app.medley.end_ms = Some(session(&app).audio.duration_ms() - 5.0);
+        app.change_pause_setting(PauseRow::MicDelay, 2);
+        assert_eq!(app.medley.end_ms, Some(session(&app).audio.duration_ms()));
+    }
+
+    #[test]
+    fn the_screen_tells_song_place_and_scores_and_leaves_softly() {
+        let mut app = paused();
+        if let Screen::Gameplay(session) = &mut app.screen {
+            session.playback.start_ms = 500.0;
+        }
+        let (scene, alpha) = app.update_pause(16.0).unwrap();
+        assert_eq!(alpha, 1.0);
+        assert_eq!(scene.title, session(&app).song.metadata.title);
+        assert_eq!(scene.elapsed_ms, 20_000.0);
+        assert_eq!(scene.singers.len(), session(&app).num_players);
+        assert!(scene.note.is_empty());
+
+        app.key_down(KeyCode::Escape, None);
+        let (leaving, alpha) = app.update_pause(40.0).unwrap();
+        assert!(alpha > 0.5 && alpha < 0.8);
+        assert_eq!(
+            leaving.elapsed_ms, scene.elapsed_ms,
+            "it does not jump back"
+        );
+        assert!(app.update_pause(40.0).unwrap().1 < alpha);
+        assert!(app.update_pause(40.0).is_none());
+
+        // Asking for the way out replaces it at once.
+        app.key_down(KeyCode::KeyP, None);
+        assert!(app.update_pause(16.0).is_some());
+        app.key_down(KeyCode::KeyY, None);
+        assert_eq!(app.game.state, AppState::ConfirmExit);
+        assert!(app.update_pause(16.0).is_none());
+    }
+
+    #[test]
+    fn a_contest_always_shows_the_notes_and_keeps_the_setting() {
+        use rsing_library::StageView::{Focus, Full, Lyrics};
+        let mut app = paused();
+        app.key_down(KeyCode::Escape, None);
+        app.settings.stage_view = Lyrics;
+        assert_eq!(app.stage_view(), Lyrics);
+        let names = vec!["A".into(), "B".into()];
+        app.challenge = rsing_ui::challenge::Challenge::new(names, 1, 0);
+        assert_eq!(app.stage_view(), Focus);
+        assert_eq!(app.settings.stage_view, Lyrics, "for the next song");
+        for expected in [Full, Focus, Full] {
+            app.key_down(KeyCode::KeyV, None);
+            assert_eq!(app.stage_view(), expected);
+        }
+        app.challenge = None;
+        app.settings.stage_view = Focus;
+        app.key_down(KeyCode::KeyV, None);
+        assert_eq!(app.stage_view(), Lyrics);
+    }
+
+    #[test]
+    fn medley_and_challenge_pause_like_a_single_song_but_cannot_start_again() {
+        for medley in [true, false] {
+            let mut app = paused();
+            if medley {
+                (app.medley.enabled, app.medley.played, app.medley.total) = (true, 1, 5);
+            } else {
+                let names = vec!["A".into(), "B".into()];
+                app.challenge = rsing_ui::challenge::Challenge::new(names, 1, 0);
+            }
+            if let Screen::Gameplay(session) = &mut app.screen {
+                session.playback.restartable = false;
+                session.playback.start_ms = 18_500.0;
+            }
+            let note = app.update_pause(16.0).unwrap().0.note;
+            assert_eq!(note, if medley { "Medley 2/5" } else { "" });
+            app.key_down(KeyCode::KeyR, None);
+            assert!(app.user_paused());
+            app.key_down(KeyCode::ArrowRight, None);
+            assert_eq!(app.dialog_focus, ConfirmChoice::Abort);
+            app.key_down(KeyCode::Escape, None);
+            // The run-up never leaves the excerpt.
+            assert_eq!(session(&app).audio.position_ms(), 18_500.0);
+            assert!(session(&app).run_up().is_some());
+        }
+    }
+
+    #[test]
+    fn the_mouse_selects_and_changes_the_quick_settings() {
+        let mut app = paused();
+        app.settings.mic_delay_ms = 100;
+        app.hit_screen = Some(AppState::Gameplay);
+        let place = Rect::new(0.0, 0.0, 40.0, 40.0);
+        app.hit_regions = vec![HitRegion::new(
+            place,
+            Action::PauseSetting(PauseRow::MicDelay, 1),
+        )];
+        app.mouse_move([20.0, 20.0]);
+        assert_eq!(app.pause.row, PauseRow::MicDelay);
+        app.mouse_button(winit::event::MouseButton::Left, true);
+        app.mouse_button(winit::event::MouseButton::Left, false);
+        assert_eq!(app.settings.mic_delay_ms, 110);
+        app.hit_screen = Some(AppState::Gameplay);
+        app.hit_regions = vec![HitRegion::new(place, Action::Command(Command::Pause))];
+        app.mouse_move([21.0, 20.0]);
+        assert_eq!(app.pause.row, PauseRow::Buttons);
+        assert_eq!(app.dialog_focus, ConfirmChoice::Resume);
+    }
+}

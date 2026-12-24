@@ -1,0 +1,38 @@
+#TITLE:Golden Meadow
+#ARTIST:The Reference Tones
+#BPM:120
+#GAP:800
+#AUDIO:audio.ogg
+#VIDEO:video.mp4
+#VIDEOGAP:1.5
+#COVER:cover.jpg
+#BACKGROUND:bg.jpg
+#YEAR:2026
+#GENRE:Pop,Synth
+#LANGUAGE:English,German
+#EDITION:Test Edition
+#CREATOR:Agent;Second
+#TAGS:tag1,tag2
+#PREVIEWSTART:12.5
+#MEDLEYSTARTBEAT:16
+#MEDLEYENDBEAT:48
+#CALCMEDLEY:yes
+#START:2.5
+#END:123456
+#VERSION:1.1.0
+#PROVIDEDBY:Fixture
+#COMMENT:Synthetic fixture song
+: 0 4 12 Golden
+: 4 4 14 Mea-
+: 8 4 14 dow
+- 12
+* 12 2 16 sha
+* 14 2 16 la~ la
+- 16
+F 16 4 0 free style
+- 20
+R 20 4 10 rap time
+G 24 4 12  double
+: 28 2 z9 odd
+- 30
+E

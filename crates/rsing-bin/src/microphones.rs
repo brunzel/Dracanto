@@ -1,0 +1,1235 @@
+//! The microphone page, and the microphones that listen before a song.
+
+use super::*;
+use rsing_library::{
+    MIC_DELAY_MAX_MS, MIC_DELAY_STEP_MS, MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB,
+    PICTURE_OFFSET_MAX_MS, PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_STEP_MS,
+};
+use rsing_platform::mic::{self, InputDevices, MicCapture, MicState, MAX_PLAYERS};
+use rsing_render::DANGER;
+use rsing_ui::mic_test::{self, mic_notice, MUTED_HELP, OFFSET_CLICK_MS, OFFSET_TEST_MS};
+use rsing_ui::MicField;
+
+const SAMPLE_RATE: u32 = 44_100;
+const BLOCK_SIZE: usize = 2048;
+
+/// Pause between two searches while the page waits for a new microphone.
+const SEARCH_INTERVAL_MS: f64 = 3000.0;
+
+/// Everything that records goes through here: tests never open a microphone.
+fn listen(mic: &mut MicCapture, players: usize, saved: &mic::Assignments) {
+    if !cfg!(test) {
+        mic.start(players, saved);
+    }
+}
+
+fn search_devices() {
+    if !cfg!(test) {
+        mic::refresh_input_devices();
+    }
+}
+
+/// The microphones of the players while they are chosen and during the
+/// countdown. The song takes them over, so it starts with open inputs.
+pub(super) struct SetupMic {
+    mic: MicCapture,
+    pub(super) states: Vec<MicState>,
+    /// How loud everybody is: 0 at the noise gate, 1 for a loud voice.
+    pub(super) levels: Vec<f32>,
+}
+
+impl SetupMic {
+    fn new() -> Self {
+        search_devices();
+        SetupMic {
+            mic: MicCapture::new(SAMPLE_RATE, BLOCK_SIZE, MAX_PLAYERS),
+            states: vec![MicState::Works; MAX_PLAYERS],
+            levels: vec![0.0; MAX_PLAYERS],
+        }
+    }
+
+    /// A state to draw, without a device behind it.
+    #[cfg(test)]
+    pub(super) fn sample(states: [MicState; MAX_PLAYERS], levels: [f32; MAX_PLAYERS]) -> Self {
+        SetupMic {
+            states: states.to_vec(),
+            levels: levels.to_vec(),
+            ..Self::new()
+        }
+    }
+
+    fn update(&mut self, players: usize, settings: &rsing_library::Settings) {
+        // How much a level falls per block, so that it does not flicker.
+        const FALL: f32 = 0.12;
+        listen(&mut self.mic, players, &settings.channel_map);
+        self.states = self.mic.states();
+        for (player, block) in self.mic.read_available().iter().enumerate() {
+            if !block.is_empty() {
+                let level = rsing_pitch::level_db(block);
+                let level = mic_test::level_fraction(level, settings.mic_gate_db as f64);
+                self.levels[player] = level.max(self.levels[player] - FALL);
+            }
+        }
+    }
+}
+
+/// Live mic-test session: screen state + a 4-player capture opened with the
+/// resolved assignments.
+pub(super) struct PitchTestSession {
+    pub(super) state: rsing_ui::PitchTestState,
+    mic: MicCapture,
+    detectors: Vec<rsing_pitch::PitchDetector>,
+    /// The search result that `state` shows.
+    devices: Option<Arc<InputDevices>>,
+    next_search_ms: f64,
+    /// Plays the clicks of the picture offset while that value is chosen.
+    clicks: Option<AudioPlayer>,
+}
+
+impl PitchTestSession {
+    fn new(settings: &rsing_library::Settings) -> Self {
+        let detector = rsing_pitch::PitchDetector {
+            sample_rate: SAMPLE_RATE,
+            silence_threshold: rsing_pitch::db_to_rms(settings.mic_gate_db as f64),
+            ..Default::default()
+        };
+        PitchTestSession {
+            state: rsing_ui::PitchTestState::new(&settings.channel_map, Vec::new(), None),
+            mic: MicCapture::new(SAMPLE_RATE, BLOCK_SIZE, MAX_PLAYERS),
+            detectors: vec![detector; MAX_PLAYERS],
+            devices: None,
+            next_search_ms: 0.0,
+            clicks: None,
+        }
+    }
+
+    /// Return from the picture offset to the microphones.
+    pub(super) fn show_pitch(&mut self) {
+        if self.state.field == MicField::PictureOffset {
+            self.state.field = MicField::Channel;
+        }
+    }
+
+    /// Brightness of the test disc, `None` while the page shows the pitch.
+    pub(super) fn flash(&self, settings: &rsing_library::Settings) -> Option<f32> {
+        (self.state.field == MicField::PictureOffset).then(|| {
+            let clock_ms = self.clicks.as_ref().map(AudioPlayer::display_ms);
+            clock_ms.map_or(0.0, |ms| {
+                mic_test::offset_flash(
+                    mic_test::picture_time_ms(ms, settings.picture_offset_ms),
+                    rsing_ui::motion::policy().reduced(),
+                )
+            })
+        })
+    }
+
+    fn update(&mut self, dt_ms: f64, settings: &rsing_library::Settings) {
+        self.next_search_ms -= dt_ms;
+        if self.next_search_ms <= 0.0 {
+            self.next_search_ms = SEARCH_INTERVAL_MS;
+            search_devices();
+        }
+        self.show_devices(mic::input_devices());
+        listen(&mut self.mic, MAX_PLAYERS, self.state.saved());
+        for (player, block) in self.mic.read_available().iter().enumerate() {
+            if !block.is_empty() {
+                let pitch = self.detectors[player].detect(block);
+                let level = rsing_pitch::level_db(block);
+                self.state.observe(player, pitch, level);
+            }
+        }
+        self.state.observe_mics(&self.mic.states());
+        self.run_clicks(settings);
+    }
+
+    /// Take over a new search result; `None` while the first one is running.
+    fn show_devices(&mut self, devices: Option<Arc<InputDevices>>) {
+        let Some(new) = devices else {
+            return;
+        };
+        if !self.devices.as_ref().is_some_and(|d| Arc::ptr_eq(d, &new)) {
+            self.state
+                .update_devices(new.list.clone(), new.default_index);
+            self.devices = Some(new);
+        }
+    }
+
+    fn run_clicks(&mut self, settings: &rsing_library::Settings) {
+        if self.state.field != MicField::PictureOffset {
+            if let Some(mut clicks) = self.clicks.take() {
+                clicks.stop(None);
+            }
+            return;
+        }
+        let clicks = self.clicks.get_or_insert_with(|| {
+            let mut player = AudioPlayer::new(None);
+            player.load_decoded(Arc::new(click_track()));
+            if !cfg!(test) {
+                player.start();
+            }
+            player
+        });
+        // The comparison needs a sound, even with the menu sounds off.
+        let volume = match settings.sound_volume {
+            0 => 0.6,
+            percent => percent as f32 / 100.0,
+        };
+        clicks.set_volume(volume);
+        // Go back by whole seconds in the silence between two clicks.
+        let position = clicks.position_ms();
+        if position >= CLICKS as f64 * OFFSET_TEST_MS - 100.0 {
+            clicks.seek_softly(position - (CLICKS - 1) as f64 * OFFSET_TEST_MS);
+        }
+    }
+}
+
+/// Clicks in one pass of the test track.
+const CLICKS: usize = 10;
+
+/// One short click per second, in the format of an ordinary song so that it
+/// takes the same way to the loudspeaker.
+fn click_track() -> rsing_audio::DecodedAudio {
+    const CLICK_MS: f64 = 14.0;
+    let rate = SAMPLE_RATE as f64;
+    let frames = |ms: f64| (ms / 1000.0 * rate) as usize;
+    let mut samples = vec![0.0; CLICKS * frames(OFFSET_TEST_MS) * 2];
+    for click in 0..CLICKS {
+        let start = click * frames(OFFSET_TEST_MS) + frames(OFFSET_CLICK_MS);
+        for frame in 0..frames(CLICK_MS) {
+            let t = frame as f64 / rate;
+            let fade = 1.0 - frame as f64 / frames(CLICK_MS) as f64;
+            let value = (t * 1800.0 * std::f64::consts::TAU).sin() * fade * fade * 0.5;
+            samples[2 * (start + frame)] = value as f32;
+            samples[2 * (start + frame) + 1] = value as f32;
+        }
+    }
+    rsing_audio::DecodedAudio {
+        samples,
+        channels: 2,
+        sample_rate: SAMPLE_RATE,
+    }
+}
+
+impl App {
+    /// Open the mic test screen with the saved assignments and a live
+    /// 4-player capture.
+    pub(super) fn start_pitch_test(&mut self) {
+        self.pitch_test = Some(PitchTestSession::new(&self.settings));
+        self.game.state = AppState::PitchTest;
+    }
+
+    /// Keep an assignment change. The capture follows with the next frame.
+    pub(super) fn save_inputs(&mut self) {
+        if let Some(session) = &self.pitch_test {
+            self.settings.channel_map = session.state.saved().clone();
+            self.save_settings();
+        }
+    }
+
+    /// Change what Left/Right stands for on the microphone page.
+    pub(super) fn change_mic_setting(&mut self, field: MicField, delta: i32) {
+        let Some(session) = &mut self.pitch_test else {
+            return;
+        };
+        session.state.field = field;
+        let settings = &mut self.settings;
+        let delta = delta as i64;
+        match field {
+            MicField::Channel => {
+                if session.state.move_channel(delta as i32) {
+                    self.save_inputs();
+                }
+                return;
+            }
+            MicField::Gate => {
+                settings.mic_gate_db = (settings.mic_gate_db + delta * MIC_GATE_STEP_DB)
+                    .clamp(MIC_GATE_MIN_DB, MIC_GATE_MAX_DB);
+                for detector in &mut session.detectors {
+                    detector.silence_threshold =
+                        rsing_pitch::db_to_rms(settings.mic_gate_db as f64);
+                }
+            }
+            MicField::Delay => {
+                settings.mic_delay_ms =
+                    (settings.mic_delay_ms + delta * MIC_DELAY_STEP_MS).clamp(0, MIC_DELAY_MAX_MS);
+            }
+            MicField::PictureOffset => {
+                settings.picture_offset_ms = (settings.picture_offset_ms
+                    + delta * PICTURE_OFFSET_STEP_MS)
+                    .clamp(PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_MAX_MS);
+            }
+        }
+        if delta != 0 {
+            self.save_settings();
+        }
+    }
+
+    /// Stop the capture of the mic test, wherever the game goes next.
+    pub(super) fn close_pitch_test(&mut self) {
+        self.pitch_test = None;
+    }
+
+    /// Leave the mic test.
+    pub(super) fn stop_pitch_test(&mut self) {
+        self.close_pitch_test();
+        self.game.state = AppState::Settings;
+    }
+
+    /// Follow the microphones on every screen that listens without a song.
+    pub(super) fn update_microphones(&mut self, dt_ms: f64) {
+        if let Some(session) = &mut self.pitch_test {
+            session.update(dt_ms, &self.settings);
+        }
+        let players = match self.game.state {
+            AppState::PlayerSelect => self.player_select.num_players,
+            AppState::Countdown => self.game.session.num_players.max(1),
+            _ => {
+                self.setup_mic = None;
+                return;
+            }
+        };
+        self.setup_mic
+            .get_or_insert_with(SetupMic::new)
+            .update(players, &self.settings);
+    }
+
+    /// The capture for a new song, with the inputs that the microphone page
+    /// shows for these players. Normally it is running since the countdown.
+    pub(super) fn take_mic(&mut self, players: usize) -> MicCapture {
+        let setup = self.setup_mic.take();
+        let mut mic = setup.unwrap_or_else(SetupMic::new).mic;
+        listen(&mut mic, players, &self.settings.channel_map);
+        // What was heard before the song does not belong to it.
+        let _ = mic.read_available();
+        mic
+    }
+}
+
+/// Mic test screen: player chips with level meters, the device panel with
+/// per-channel squares, the settings, and above them the absolute + relative
+/// pitch cards. Their place also holds the help for a muted microphone and
+/// the test of the picture offset.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_pitch_test(
+    st: &rsing_ui::PitchTestState,
+    settings: &rsing_library::Settings,
+    flash: Option<f32>,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    let s = rsing_ui::viewport_scale(w, h);
+    // Header.
+    let title = tr("Mic setup & pitch test");
+    let tfont = FontSpec::body(ui_height(w, h, 0.03));
+    let (tw, th) = text.measure(title, tfont, None);
+    text_draw(
+        gpu,
+        text,
+        list,
+        (w - tw) / 2.0,
+        h * 0.05 - th / 2.0,
+        title,
+        tfont,
+        rsing_render::TEXT_DIM,
+        None,
+    );
+    let hint = tr("1-4 = player   Up/Down = device   Left/Right = channel   Esc = back");
+    let hfont = FontSpec::body(ui_height(w, h, 0.022));
+    let (hw, hh) = text.measure(hint, hfont, None);
+    text_draw(
+        gpu,
+        text,
+        list,
+        (w - hw) / 2.0,
+        h * 0.08 - hh / 2.0,
+        hint,
+        hfont,
+        rsing_render::TEXT_DIM,
+        None,
+    );
+
+    // Player chips.
+    let chip_w = w * 0.09;
+    let chip_h = h * 0.04;
+    let gap = w * 0.015;
+    let total = chip_w * 4.0 + gap * 3.0;
+    let mut cx = (w - total) / 2.0;
+    let cy = h * 0.105;
+    for i in 0..rsing_platform::mic::MAX_PLAYERS {
+        let color = PLAYER_COLORS[i % PLAYER_COLORS.len()];
+        let active = i == st.current;
+        let chip = Rect::new(cx, cy, chip_w, chip_h);
+        hits.push(HitRegion::new(chip, Action::MicPlayer(i)).rounded(14.0));
+        let label = format!("P{}", i + 1);
+        let lfont = FontSpec::body(ui_height(w, h, 0.04 * 0.42));
+        if active {
+            list.rrect(cx, cy, chip_w, chip_h, 14.0, color);
+        } else {
+            list.rrect(cx, cy, chip_w, chip_h, 14.0, rsing_render::PANEL_SOFT);
+            list.rrect_stroke(
+                cx,
+                cy,
+                chip_w,
+                chip_h,
+                14.0,
+                1.0,
+                rsing_render::PANEL_BORDER,
+            );
+        }
+        let (_, lh) = text.measure(&label, lfont, None);
+        let (lw, _) = text.measure(&label, lfont, None);
+        text_draw(
+            gpu,
+            text,
+            list,
+            cx + chip_w / 2.0 - lw / 2.0,
+            cy + chip_h / 2.0 - lh / 2.0,
+            &label,
+            lfont,
+            if active { BG } else { rsing_render::TEXT_DIM },
+            None,
+        );
+        if st.mics[i] != MicState::Works {
+            let size = 15.0 * s;
+            rsing_render::draw_icon(
+                list,
+                "mic",
+                Rect::new(
+                    cx + (chip_w - size) / 2.0,
+                    cy + chip_h + 6.0 * s,
+                    size,
+                    size,
+                ),
+                DANGER,
+            );
+        }
+        // Who holds which microphone shows at once when somebody sings.
+        let level = (st.levels[i] - MIC_METER_MIN_DB) / -MIC_METER_MIN_DB;
+        let meter_w = chip_w * level.clamp(0.0, 1.0) as f32;
+        if meter_w > 1.0 {
+            let loud = st.levels[i] >= settings.mic_gate_db as f64;
+            let fill = if loud {
+                color
+            } else {
+                rsing_render::TEXT_MUTED
+            };
+            list.rrect(cx, cy + chip_h + 5.0 * s, meter_w, 4.0 * s, 2.0 * s, fill);
+        }
+        cx += chip_w + gap;
+    }
+
+    // --- device panel (left) ---
+    let panel = (w * 0.04, h * 0.20, w * 0.34, h * 0.72);
+    list.rrect(
+        panel.0,
+        panel.1,
+        panel.2,
+        panel.3,
+        20.0,
+        rsing_render::PANEL,
+    );
+    list.rrect_stroke(
+        panel.0,
+        panel.1,
+        panel.2,
+        panel.3,
+        20.0,
+        1.0,
+        rsing_render::PANEL_BORDER,
+    );
+    let dev_title = tr("INPUT DEVICES");
+    let dfont = FontSpec::body(ui_height(w, h, 0.022));
+    let (dw2, dh2) = text.measure(dev_title, dfont, None);
+    text_draw(
+        gpu,
+        text,
+        list,
+        panel.0 + panel.2 / 2.0 - dw2 / 2.0,
+        panel.1 + h * 0.03 - dh2 / 2.0,
+        dev_title,
+        dfont,
+        rsing_render::TEXT_DIM,
+        None,
+    );
+
+    if st.devices.is_empty() {
+        let msg = tr("none found");
+        let empty_font = FontSpec::body(ui_height(w, h, 0.03));
+        let (mw, mh) = text.measure(msg, empty_font, None);
+        text_draw(
+            gpu,
+            text,
+            list,
+            panel.0 + panel.2 / 2.0 - mw / 2.0,
+            panel.1 + panel.3 / 2.0 - mh / 2.0,
+            msg,
+            empty_font,
+            rsing_render::TEXT_DIM,
+            None,
+        );
+    } else {
+        let (dev_name, ch) = st.assignment_for(st.current);
+        let color = PLAYER_COLORS[st.current % PLAYER_COLORS.len()];
+        let top = panel.1 + h * 0.075;
+        let space = panel.1 + panel.3 - h * 0.05 - top;
+        let row_h = (h * 0.052).min(space / st.devices.len() as f32);
+        for (i, d) in st.devices.iter().enumerate() {
+            let row_y = top + i as f32 * row_h;
+            let selected = d.name == dev_name;
+            hits.push(HitRegion::new(
+                Rect::new(panel.0 + 8.0, row_y, panel.2 - 16.0, row_h - 4.0),
+                Action::MicDevice(i),
+            ));
+            if selected {
+                rsing_ui::motion::mark_focus(
+                    Action::MicDevice(i),
+                    Rect::new(panel.0 + 8., row_y, panel.2 - 16., row_h - 4.),
+                    12.0,
+                );
+                list.rrect(
+                    panel.0 + 8.0,
+                    row_y,
+                    panel.2 - 16.0,
+                    row_h - 4.0,
+                    12.0,
+                    rsing_render::PANEL_SOFT,
+                );
+                list.rrect_stroke(
+                    panel.0 + 8.0,
+                    row_y,
+                    panel.2 - 16.0,
+                    row_h - 4.0,
+                    12.0,
+                    1.0,
+                    color,
+                );
+            }
+            // Channel squares on the right.
+            let sq = row_h * 0.5;
+            let mut sx = panel.0 + panel.2 - 14.0 - d.max_input_channels as f32 * sq * 1.5;
+            for c in 0..d.max_input_channels {
+                hits.push(HitRegion::new(
+                    Rect::new(sx, row_y + (row_h - 4.0 - sq) / 2.0, sq, sq),
+                    Action::MicChannel(i, c),
+                ));
+                if selected && c as i64 == ch {
+                    list.rrect(
+                        sx,
+                        row_y + (row_h - 4.0 - sq) / 2.0,
+                        sq,
+                        sq,
+                        sq / 3.0,
+                        color,
+                    );
+                } else {
+                    list.rrect_stroke(
+                        sx,
+                        row_y + (row_h - 4.0 - sq) / 2.0,
+                        sq,
+                        sq,
+                        sq / 3.0,
+                        1.0,
+                        rsing_render::PANEL_BORDER,
+                    );
+                }
+                sx += sq * 1.5;
+            }
+            let name_font = FontSpec::body(ui_height(w, h, 0.02));
+            let avail = panel.2 - 24.0 - d.max_input_channels as f32 * sq * 1.5;
+            text_draw(
+                gpu,
+                text,
+                list,
+                panel.0 + 20.0,
+                row_y + (row_h - 4.0) / 2.0 - h * 0.011,
+                &d.name,
+                name_font,
+                if selected {
+                    rsing_render::TEXT
+                } else {
+                    rsing_render::TEXT_DIM
+                },
+                Some(avail),
+            );
+        }
+        // Summary line.
+        let summary = message(
+            "{device} · channel {channel}",
+            &[
+                ("device", dev_name.to_string()),
+                ("channel", channel_label(ch)),
+            ],
+        );
+        let sfont = FontSpec::body(ui_height(w, h, 0.024));
+        let (sw, sh) = text.measure(&summary, sfont, None);
+        text_draw(
+            gpu,
+            text,
+            list,
+            panel.0 + panel.2 / 2.0 - sw / 2.0,
+            panel.1 + panel.3 - h * 0.025 - sh / 2.0,
+            &summary,
+            sfont,
+            color,
+            None,
+        );
+    }
+
+    let page = Page::new(w, h);
+    draw_mic_settings(st, settings, gpu, text, list, page.settings, s, hits);
+    if let Some(flash) = flash {
+        draw_offset_test(flash, gpu, text, list, page.top, s);
+    } else if st.mics[st.current] == MicState::Muted {
+        draw_muted(gpu, text, list, page.top, s);
+    } else {
+        draw_pitch(st, gpu, text, list, page.pitch, s);
+        draw_tuning(st, gpu, text, list, page.tuning, s);
+    }
+}
+
+/// The first two inputs are a stereo pair; players count the others from 1.
+fn channel_label(channel: i64) -> String {
+    match channel {
+        0 => "L".into(),
+        1 => "R".into(),
+        other => (other + 1).to_string(),
+    }
+}
+
+/// The cards on the right side of the page.
+struct Page {
+    /// What the microphone of the selected player hears.
+    top: Rect,
+    /// The two halves of `top`.
+    pitch: Rect,
+    tuning: Rect,
+    settings: Rect,
+}
+
+impl Page {
+    fn new(w: f32, h: f32) -> Self {
+        let gap = h * 0.015;
+        let top = Rect::new(w * 0.40, h * 0.20, w * 0.56, h * 0.205);
+        let half = (top.w - gap) / 2.0;
+        let y = top.bottom() + gap;
+        Page {
+            pitch: Rect::new(top.x, top.y, half, top.h),
+            tuning: Rect::new(top.right() - half, top.y, half, top.h),
+            settings: Rect::new(top.x, y, top.w, h * 0.92 - y),
+            top,
+        }
+    }
+}
+
+fn draw_card(list: &mut DrawList, card: Rect, s: f32) {
+    use rsing_render::{PANEL, PANEL_BORDER};
+    list.rrect(card.x, card.y, card.w, card.h, 22.0 * s, PANEL);
+    list.rrect_stroke(card.x, card.y, card.w, card.h, 22.0 * s, s, PANEL_BORDER);
+}
+
+/// One line in the middle of a card whose center stands at `y`.
+#[allow(clippy::too_many_arguments)]
+fn card_line(
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    card: Rect,
+    y: f32,
+    content: &str,
+    font: FontSpec,
+    color: Color,
+) {
+    let line = Rect::new(card.x, y - font.size, card.w, 2.0 * font.size);
+    rsing_ui::starlight::button_content(text, gpu, list, content, line, font, color, None);
+}
+
+/// The note that the selected player sings.
+fn draw_pitch(
+    st: &rsing_ui::PitchTestState,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    card: Rect,
+    s: f32,
+) {
+    use rsing_render::{GOLD, TEXT, TEXT_DIM, TEXT_MUTED};
+    draw_card(list, card, s);
+    let title = numbered("PLAYER {n} — ABSOLUTE", st.current + 1);
+    let mut line = |y: f32, content: &str, font: FontSpec, color: Color| {
+        card_line(gpu, text, list, card, y, content, font, color);
+    };
+    line(
+        card.y + 24.0 * s,
+        &title,
+        FontSpec::body(16.0 * s),
+        TEXT_DIM,
+    );
+    let (middle, bottom) = (card.centery(), card.bottom() - 24.0 * s);
+    let (big, small) = (FontSpec::heading(58.0 * s), FontSpec::body(20.0 * s));
+    let (shown, stale) = st.shown_pitch(st.current);
+    if let Some(pitch) = shown {
+        let ink = |color| if stale { TEXT_MUTED } else { color };
+        let info = message(
+            "{pitch} semitones   {hz} Hz",
+            &[
+                ("pitch", format!("{pitch:+.2}")),
+                ("hz", format!("{:.1}", rsing_pitch::pitch_to_hz(pitch))),
+            ],
+        );
+        line(middle, &rsing_pitch::pitch_to_note(pitch), big, ink(TEXT));
+        line(bottom, &info, small, ink(GOLD));
+    } else {
+        let (notice, color) = match mic_notice(st.mics[st.current]) {
+            Some(notice) => (notice, DANGER),
+            None => ("no pitch detected", TEXT_DIM),
+        };
+        line(middle, "--", big, TEXT_MUTED);
+        line(bottom, tr(notice), small, color);
+    }
+}
+
+/// The size of the value in cents. Some languages end with the number, so it
+/// must never be cut off; and it is the same for every value, or it would jump.
+fn cents_font(text: &mut TextRenderer, card: Rect, s: f32) -> FontSpec {
+    let widest = message("{cents} cents", &[("cents", "+50".into())]);
+    let font = FontSpec::heading(38.0 * s);
+    rsing_ui::starlight::fit(text, &widest, font, card.w - 56.0 * s, 0.5).1
+}
+
+/// How far the sung note is from the exact one.
+fn draw_tuning(
+    st: &rsing_ui::PitchTestState,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    card: Rect,
+    s: f32,
+) {
+    use rsing_render::{GOLD, SUCCESS, SURFACE_SOFT, TEXT, TEXT_DIM, TEXT_MUTED};
+    draw_card(list, card, s);
+    let value_font = cents_font(text, card, s);
+    let mut line = |list: &mut DrawList, y: f32, content: &str, font: FontSpec, color: Color| {
+        card_line(gpu, text, list, card, y, content, font, color);
+    };
+    let title = FontSpec::body(16.0 * s);
+    line(
+        list,
+        card.y + 24.0 * s,
+        tr("RELATIVE (tuning)"),
+        title,
+        TEXT_DIM,
+    );
+    let (shown, stale) = st.shown_pitch(st.current);
+    let Some(pitch) = shown else {
+        let font = FontSpec::body(20.0 * s);
+        let hint = tr("— sing to see tuning —");
+        line(list, card.centery() + 4.0 * s, hint, font, TEXT_DIM);
+        return;
+    };
+    let cents = rsing_pitch::pitch_to_cents(pitch);
+    let color = match (stale, rsing_ui::cents_bucket(cents)) {
+        (true, _) => TEXT_MUTED,
+        (_, 0) => SUCCESS,
+        (_, 1) => GOLD,
+        (_, _) => DANGER,
+    };
+    let label = message("{cents} cents", &[("cents", format!("{cents:+.0}"))]);
+    line(list, card.centery(), &label, value_font, color);
+    // Tuning gauge: track, ±10c zone, needle.
+    let width = card.w * 0.76;
+    let (middle, height) = (card.centerx(), 14.0 * s);
+    let y = card.bottom() - 34.0 * s;
+    let round = height / 2.0;
+    list.rrect(middle - width / 2.0, y, width, height, round, SURFACE_SOFT);
+    let zone = width * 0.2;
+    let good = SUCCESS.lerp(BG, 0.65);
+    list.rrect(middle - zone / 2.0, y, zone, height, round, good);
+    list.line(middle, y, middle, y + height, 2.0 * s, TEXT);
+    let half = 50.0f64;
+    let x = middle + (cents.clamp(-half, half) / half) as f32 * (width / 2.0);
+    let over = 4.0 * s;
+    list.line(x, y - over, x, y + height + over, 3.0 * s, color);
+}
+
+/// What to do about a microphone that sends nothing but silence.
+fn draw_muted(gpu: &Gpu, text: &mut TextRenderer, list: &mut DrawList, card: Rect, s: f32) {
+    use rsing_ui::starlight;
+    draw_card(list, card, s);
+    let d = 84.0 * s;
+    let (x, y) = (card.x + 28.0 * s, card.centery() - d / 2.0);
+    list.circle(x, y, d, BG.lerp(DANGER, 0.14));
+    list.circle_stroke(x, y, d, 2.0 * s, DANGER);
+    let icon = Rect::new(x + d * 0.24, y + d * 0.24, d * 0.52, d * 0.52);
+    rsing_render::draw_icon(list, "mic", icon, DANGER);
+    let left = x + d + 26.0 * s;
+    let width = card.right() - 24.0 * s - left;
+    let notice = mic_notice(MicState::Muted).unwrap_or_default();
+    let title = FontSpec::body(24.0 * s);
+    let top = card.y + 20.0 * s;
+    starlight::label(text, gpu, list, tr(notice), left, top, title, DANGER, width);
+    let help = muted_help(card, s);
+    let font = FontSpec::body(HELP_SIZE * s);
+    let color = rsing_render::TEXT;
+    starlight::paragraph(text, gpu, list, tr(MUTED_HELP), help, font, color);
+}
+
+/// Where the help of [`draw_muted`] stands.
+fn muted_help(card: Rect, s: f32) -> Rect {
+    let (left, top) = (card.x + 138.0 * s, card.y + 56.0 * s);
+    Rect::new(
+        left,
+        top,
+        card.right() - 24.0 * s - left,
+        card.bottom() - 12.0 * s - top,
+    )
+}
+
+/// The disc that lights up together with a click once per second. Eye and ear
+/// find the picture offset without any numbers.
+fn draw_offset_test(
+    flash: f32,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    card: Rect,
+    s: f32,
+) {
+    use rsing_render::{ACCENT, SURFACE_SOFT, TEXT_DIM};
+    draw_card(list, card, s);
+    let font = FontSpec::body(16.0 * s);
+    let title = tr("Picture offset");
+    card_line(
+        gpu,
+        text,
+        list,
+        card,
+        card.y + 24.0 * s,
+        title,
+        font,
+        TEXT_DIM,
+    );
+    let size = 88.0 * s;
+    let x = card.centerx() - size / 2.0;
+    let y = card.bottom() - 18.0 * s - size;
+    list.circle_glow(x, y, size, ACCENT, 0.9 * flash);
+    list.circle(x, y, size, SURFACE_SOFT);
+    list.circle(x, y, size, ACCENT.with_alpha(flash));
+    list.circle_stroke(x, y, size, 2.0 * s, ACCENT);
+}
+
+fn offset_label(settings: &rsing_library::Settings) -> String {
+    match settings.picture_offset_ms {
+        0 => "0 ms".to_string(),
+        offset => format!("{offset:+} ms").replace('-', "−"),
+    }
+}
+
+/// The settings that Tab reaches, and what each of them is good for. Nobody
+/// has to select one to learn that.
+const SETTINGS: [(MicField, &str, &str); 3] = [
+    (
+        MicField::Gate,
+        "Noise gate",
+        "Sounds below the mark count as silence. Raise it if music from the loudspeakers scores points, lower it if quiet singing is not recognized.",
+    ),
+    (
+        MicField::Delay,
+        "Mic delay",
+        "Every voice reaches the game a little late, over Bluetooth even more. Raise this if your voice appears too late on the notes, lower it if it appears too early.",
+    ),
+    (
+        MicField::PictureOffset,
+        "Picture offset",
+        "Many TVs show the picture later than they play the sound. This shifts notes, lyrics and video so that both match again. Select it for a test with a circle and a click: raise it if the circle flashes too late, lower it if it flashes too early.",
+    ),
+];
+
+/// Text size of the explanations at 720p.
+const HELP_SIZE: f32 = 16.0;
+
+/// The rows of the settings card: label and value, with the explanation below.
+struct SettingRow {
+    all: Rect,
+    /// Height of the line with label and value.
+    head: f32,
+    help: Rect,
+}
+
+fn setting_rows(card: Rect, s: f32) -> [SettingRow; 3] {
+    // The picture offset needs the longest explanation.
+    const SHARES: [f32; 3] = [0.31, 0.31, 0.38];
+    let (pad, gap, footer) = (12.0 * s, 4.0 * s, 24.0 * s);
+    let room = card.h - 2.0 * pad - footer - 2.0 * gap;
+    let mut y = card.y + pad;
+    SHARES.map(|share| {
+        let all = Rect::new(card.x + pad, y, card.w - 2.0 * pad, room * share);
+        y = all.bottom() + gap;
+        let (side, head) = (14.0 * s, 36.0 * s);
+        let help = Rect::new(
+            all.x + side,
+            all.y + head,
+            all.w - 2.0 * side,
+            all.h - head - 4.0 * s,
+        );
+        SettingRow { all, head, help }
+    })
+}
+
+/// Noise gate with the live level, microphone delay and picture offset.
+#[allow(clippy::too_many_arguments)]
+fn draw_mic_settings(
+    st: &rsing_ui::PitchTestState,
+    settings: &rsing_library::Settings,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    card: Rect,
+    s: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    use rsing_render::{PANEL_SOFT, TEXT, TEXT_DIM, TEXT_MUTED};
+    use rsing_ui::starlight;
+    // Visible on the panels of light and dark themes.
+    let groove = TEXT.with_alpha(0.12);
+    let color = PLAYER_COLORS[st.current % PLAYER_COLORS.len()];
+    draw_card(list, card, s);
+    let label_w = card.w * 0.30;
+    let value_w = 178.0 * s;
+    let rows = setting_rows(card, s);
+    for ((field, label, explanation), row) in SETTINGS.into_iter().zip(&rows) {
+        let value = match field {
+            MicField::Gate => format!("{} dB", settings.mic_gate_db).replace('-', "−"),
+            MicField::Delay => format!("{} ms", settings.mic_delay_ms),
+            _ => offset_label(settings),
+        };
+        let (all, middle) = (row.all, row.all.y + row.head / 2.0);
+        let selected = st.field == field;
+        hits.push(HitRegion::new(all, Action::MicSetting(field, 0)).rounded(11.0 * s));
+        if selected {
+            list.rrect(all.x, all.y, all.w, all.h, 11.0 * s, PANEL_SOFT);
+            list.rrect_stroke(all.x, all.y, all.w, all.h, 11.0 * s, s, color);
+        }
+        let font = FontSpec::body(18.0 * s);
+        starlight::label(
+            text,
+            gpu,
+            list,
+            tr(label),
+            row.help.x,
+            middle - 12.0 * s,
+            font,
+            TEXT,
+            label_w - 20.0 * s,
+        );
+        let help = FontSpec::body(HELP_SIZE * s);
+        let shade = if selected { TEXT } else { TEXT_DIM };
+        starlight::paragraph(text, gpu, list, tr(explanation), row.help, help, shade);
+        let button = 28.0 * s;
+        let y = middle - button / 2.0;
+        let left = Rect::new(all.right() - value_w, y, button, button);
+        let right = Rect::new(all.right() - button - 5.0 * s, y, button, button);
+        starlight::centered(
+            text,
+            gpu,
+            list,
+            &value,
+            (left.right() + right.x) / 2.0,
+            middle - 12.0 * s,
+            font,
+            TEXT,
+        );
+        for (rect, icon, delta) in [(left, "arrow_left", -1), (right, "arrow_right", 1)] {
+            list.rrect(rect.x, rect.y, rect.w, rect.h, 8.0 * s, groove);
+            let inset = 7.0 * s;
+            rsing_render::draw_icon(
+                list,
+                icon,
+                Rect::new(
+                    rect.x + inset,
+                    rect.y + inset,
+                    rect.w - 2.0 * inset,
+                    rect.h - 2.0 * inset,
+                ),
+                TEXT,
+            );
+            hits.push(HitRegion::new(rect, Action::MicSetting(field, delta)).rounded(8.0 * s));
+        }
+        if field == MicField::Gate {
+            let bar = Rect::new(
+                all.x + label_w,
+                middle - 5.0 * s,
+                left.x - 18.0 * s - all.x - label_w,
+                10.0 * s,
+            );
+            let share =
+                |db: f64| ((db - MIC_METER_MIN_DB) / -MIC_METER_MIN_DB).clamp(0.0, 1.0) as f32;
+            let level = st.levels[st.current];
+            let gate = settings.mic_gate_db as f64;
+            list.rrect(bar.x, bar.y, bar.w, bar.h, bar.h / 2.0, groove);
+            let filled = bar.w * share(level);
+            if filled > bar.h {
+                let fill = if level >= gate { color } else { TEXT_MUTED };
+                list.rrect(bar.x, bar.y, filled, bar.h, bar.h / 2.0, fill);
+            }
+            let x = bar.x + bar.w * share(gate);
+            list.line(x, bar.y - 5.0 * s, x, bar.bottom() + 5.0 * s, 2.5 * s, TEXT);
+        }
+    }
+    let help = rows[0].help;
+    starlight::label(
+        text,
+        gpu,
+        list,
+        tr("Tab switches between the channel and these settings."),
+        help.x,
+        card.bottom() - 30.0 * s,
+        FontSpec::body(14.0 * s),
+        TEXT_DIM,
+        help.w,
+    );
+}
+
+/// Left end of the level meter; the right end is full scale.
+const MIC_METER_MIN_DB: f64 = -70.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rsing_platform::mic::DeviceSpec;
+
+    fn app() -> App {
+        App::from_library(
+            Vec::new(),
+            Default::default(),
+            rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/nonexistent-rsing-themes")),
+        )
+    }
+
+    /// An app that saves into a temporary file.
+    struct Saving(App, PathBuf);
+
+    impl Saving {
+        fn new(name: &str) -> Self {
+            let file =
+                std::env::temp_dir().join(format!("rsing-mics-{name}-{}.json", std::process::id()));
+            let mut app = app();
+            app.settings_file = Some(file.clone());
+            Saving(app, file)
+        }
+
+        fn saved(&self) -> rsing_library::Settings {
+            rsing_library::load_settings_reported(Some(&self.1)).0
+        }
+    }
+
+    impl Drop for Saving {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.1);
+        }
+    }
+
+    fn devices(names: &[&str]) -> Option<Arc<InputDevices>> {
+        let list = names.iter().enumerate();
+        Some(Arc::new(InputDevices {
+            list: list
+                .map(|(index, name)| DeviceSpec {
+                    index,
+                    name: name.to_string(),
+                    max_input_channels: 2,
+                })
+                .collect(),
+            default_index: Some(0),
+        }))
+    }
+
+    #[test]
+    fn channels_after_the_stereo_pair_are_counted_from_one() {
+        assert_eq!([0, 1, 2, 7].map(channel_label), ["L", "R", "3", "8"]);
+    }
+
+    #[test]
+    fn every_change_on_the_microphone_page_is_saved_at_once() {
+        // Cmd+Q ends the program without leaving the page first.
+        let mut game = Saving::new("page");
+        game.0.start_pitch_test();
+        let session = game.0.pitch_test.as_mut().unwrap();
+        session.show_devices(devices(&["Built-in", "USB"]));
+        game.0.key_down(KeyCode::ArrowDown, None);
+        assert_eq!(game.saved().channel_map[&0], ("USB".to_string(), 0));
+        game.0.key_down(KeyCode::ArrowRight, None);
+        assert_eq!(game.saved().channel_map[&0], ("USB".to_string(), 1));
+
+        for _ in 0..3 {
+            game.0.key_down(KeyCode::Tab, None);
+            game.0.key_down(KeyCode::ArrowRight, None);
+        }
+        let saved = game.saved();
+        let before = rsing_library::Settings::default();
+        assert_eq!(saved.mic_gate_db, before.mic_gate_db + MIC_GATE_STEP_DB);
+        assert_eq!(saved.mic_delay_ms, before.mic_delay_ms + MIC_DELAY_STEP_MS);
+        assert_eq!(saved.picture_offset_ms, PICTURE_OFFSET_STEP_MS);
+        for _ in 0..50 {
+            game.0.change_mic_setting(MicField::PictureOffset, 1);
+        }
+        assert_eq!(game.saved().picture_offset_ms, PICTURE_OFFSET_MAX_MS);
+        // A click on the row only selects it.
+        game.0.change_mic_setting(MicField::Delay, 0);
+        assert_eq!(game.saved().mic_delay_ms, saved.mic_delay_ms);
+
+        game.0.request_statistics_quit();
+        assert!(game.0.quit_requested && game.0.pitch_test.is_none());
+    }
+
+    #[test]
+    fn a_new_microphone_appears_while_the_page_is_open() {
+        let mut app = app();
+        app.start_pitch_test();
+        let session = app.pitch_test.as_mut().unwrap();
+        session.show_devices(None);
+        assert!(session.state.devices.is_empty());
+        session.show_devices(devices(&["Built-in"]));
+        assert_eq!(session.state.assignment_for(2).0, "Built-in");
+        session.show_devices(devices(&["Built-in", "USB"]));
+        assert_eq!(session.state.devices.len(), 2);
+        assert_eq!(session.state.assignment_for(1).0, "USB");
+    }
+
+    #[test]
+    fn every_language_has_room_for_the_explanations() {
+        use rsing_ui::i18n::set_language;
+        use rsing_ui::starlight::paragraph_font;
+        // Smaller than this would be hard to read next to the labels.
+        const SMALLEST: f32 = 13.0;
+        let mut text = TextRenderer::embedded_only();
+        for language in rsing_library::Language::ALL {
+            set_language(language);
+            for (w, h) in [
+                (1280.0, 720.0),
+                (2560.0, 1440.0),
+                (640.0, 360.0),
+                (1024.0, 768.0),
+                (3440.0, 1440.0),
+            ] {
+                let s = rsing_ui::viewport_scale(w, h);
+                let page = Page::new(w, h);
+                assert!(page.top.bottom() < page.settings.y);
+                assert!(page.pitch.right() < page.tuning.x);
+                let rows = setting_rows(page.settings, s);
+                assert!(rows[2].all.bottom() < page.settings.bottom() - 30.0 * s);
+                let mut texts: Vec<_> = SETTINGS
+                    .iter()
+                    .zip(&rows)
+                    .map(|((_, _, explanation), row)| (*explanation, row.help))
+                    .collect();
+                texts.push((MUTED_HELP, muted_help(page.top, s)));
+                for (content, room) in texts {
+                    let font = FontSpec::body(HELP_SIZE * s);
+                    let room = (room.w, room.h);
+                    let font = paragraph_font(&mut text, tr(content), font, room, 0.65);
+                    let (width, height) = text.measure(tr(content), font, Some(room.0));
+                    let place = format!("{language:?} {w}x{h}: {}", tr(content));
+                    assert!(width <= room.0 + 0.01 && height <= room.1, "{place}");
+                    assert!(font.size >= SMALLEST * s, "{} px, {place}", font.size / s);
+                }
+            }
+        }
+        set_language(rsing_library::Language::default());
+    }
+
+    #[test]
+    fn no_language_cuts_off_a_line_beside_the_voice() {
+        use rsing_ui::i18n::set_language;
+        use rsing_ui::starlight::fit;
+        let mut text = TextRenderer::embedded_only();
+        for language in rsing_library::Language::ALL {
+            set_language(language);
+            for (w, h) in [(1280.0, 720.0), (1024.0, 768.0), (3440.0, 1440.0)] {
+                let s = rsing_ui::viewport_scale(w, h);
+                let Page { pitch, tuning, .. } = Page::new(w, h);
+                let note = [("pitch", "+10.25".into()), ("hz", "1046.5".into())];
+                let muted = mic_notice(MicState::Muted).unwrap();
+                let failed = mic_notice(MicState::Failed).unwrap();
+                let (small, title) = (FontSpec::body(20.0 * s), FontSpec::body(16.0 * s));
+                let cents = cents_font(&mut text, tuning, s);
+                for (content, font, card) in [
+                    (numbered("PLAYER {n} — ABSOLUTE", 4), title, pitch),
+                    (message("{pitch} semitones   {hz} Hz", &note), small, pitch),
+                    (tr("no pitch detected").into(), small, pitch),
+                    (tr(muted).into(), small, pitch),
+                    (tr(failed).into(), small, pitch),
+                    (tr("RELATIVE (tuning)").into(), title, tuning),
+                    (tr("— sing to see tuning —").into(), small, tuning),
+                    (
+                        message("{cents} cents", &[("cents", "−48".into())]),
+                        cents,
+                        tuning,
+                    ),
+                ] {
+                    // The room that `button_content` leaves for one line.
+                    let shown = fit(&mut text, &content, font, card.w - font.size, 0.65);
+                    assert_eq!(shown.0, content, "{language:?} {w}x{h}");
+                }
+            }
+        }
+        set_language(rsing_library::Language::default());
+    }
+
+    #[test]
+    fn the_disc_belongs_to_the_picture_offset_only() {
+        let mut app = app();
+        app.start_pitch_test();
+        app.change_mic_setting(MicField::PictureOffset, -1);
+        assert_eq!(app.settings.picture_offset_ms, -PICTURE_OFFSET_STEP_MS);
+        app.update_microphones(16.0);
+        let session = app.pitch_test.as_mut().unwrap();
+        let clicks = session.clicks.as_ref().unwrap();
+        let clock = clicks.clock().clone();
+        clock.set_position_ms(3500.0 + PICTURE_OFFSET_STEP_MS as f64);
+        assert_eq!(session.flash(&app.settings), Some(1.0));
+        clock.set_position_ms(3500.0);
+        assert_eq!(session.flash(&app.settings), Some(0.0), "not yet");
+        // The page returns to the pitch as soon as a microphone is chosen.
+        session.show_pitch();
+        assert_eq!(session.flash(&app.settings), None);
+        app.update_microphones(16.0);
+        assert!(app.pitch_test.as_ref().unwrap().clicks.is_none());
+    }
+
+    #[test]
+    fn the_test_track_clicks_where_the_disc_expects_it() {
+        let track = click_track();
+        assert_eq!(track.duration_ms(), CLICKS as f64 * OFFSET_TEST_MS);
+        let rate = SAMPLE_RATE as usize;
+        for click in 0..CLICKS {
+            let second = &track.samples[click * rate * 2..(click + 1) * rate * 2];
+            let first = second.iter().position(|s| s.abs() > 0.01).unwrap() / 2;
+            let last = second.iter().rposition(|s| s.abs() > 0.001).unwrap() / 2;
+            assert!(first.abs_diff(rate / 2) < 10, "{first}");
+            assert!(last < rate * 52 / 100, "{last}");
+        }
+    }
+
+    #[test]
+    fn microphones_listen_in_the_setup_and_the_countdown_and_move_into_the_song() {
+        let mut app = app();
+        for state in [AppState::PlayerSelect, AppState::Countdown] {
+            app.game.state = state;
+            app.update_microphones(16.0);
+            assert!(app.setup_mic.is_some(), "{state:?}");
+        }
+        let mic = app.take_mic(2);
+        assert!(app.setup_mic.is_none());
+        assert_eq!(mic.states(), [MicState::Works; MAX_PLAYERS]);
+        for state in [AppState::MainMenu, AppState::SongSelect, AppState::Gameplay] {
+            app.game.state = AppState::PlayerSelect;
+            app.update_microphones(16.0);
+            app.game.state = state;
+            app.update_microphones(16.0);
+            assert!(app.setup_mic.is_none(), "{state:?}");
+        }
+    }
+}

@@ -1,0 +1,6 @@
+#TITLE:Minimal Song
+#ARTIST:No Audio
+#BPM:60
+: 0 4 0 la
+- 4
+E

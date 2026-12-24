@@ -1,0 +1,183 @@
+//! Lyrics model tests.
+
+use rsing_format::parse_song;
+use rsing_ui::{build_line_lyric, current_line_index, entry_cue};
+
+#[test]
+fn trailing_word_spaces_reach_display_and_unicode_highlight_ranges() {
+    let song = rsing_format::parse_song(
+        "#BPM:120\n#GAP:800\n: 0 2 0 Grü\n: 2 2 0 ße \n: 4 4 2 ~\n: 8 2 0 an \n: 10 2 0 euch\nE",
+    );
+    let (lyric, highlights) = build_line_lyric(&song.lines[0], 120.0, 800.0);
+    assert_eq!(lyric, "Grüße an euch");
+    assert_eq!(lyric, song.lines[0].lyric());
+    let syllables: Vec<String> = highlights
+        .iter()
+        .map(|h| {
+            lyric
+                .chars()
+                .skip(h.char_start)
+                .take(h.char_end - h.char_start)
+                .collect()
+        })
+        .collect();
+    assert_eq!(syllables, ["Grü", "ße", "an", "euch"]);
+    assert_eq!(highlights[1].end_ms, 1800.0);
+    assert_eq!(highlights[2].start_ms, 1800.0);
+}
+
+const TXT: &str = "\
+#TITLE:T
+#ARTIST:A
+#BPM:120
+#GAP:0
+: 0 4 12 la
+: 4 4 14 ~
+: 8 4 16 la
+- 12
+: 12 4 10 next
+: 16 4 12 line
+- 20
+E
+";
+
+#[test]
+fn line_lyric_and_ranges() {
+    let song = parse_song(TXT);
+    let line = &song.lines[0];
+    let (lyric, highlights) = build_line_lyric(line, 120.0, 0.0);
+    // BPM 120 -> 125 ms/beat (bpm*4). The "~" melisma merges into the previous
+    // syllable's window (no own text): la(0..4) holds through (4..8).
+    assert_eq!(lyric, "lala");
+    assert_eq!(highlights.len(), 2);
+    assert_eq!((highlights[0].char_start, highlights[0].char_end), (0, 2));
+    assert_eq!((highlights[1].char_start, highlights[1].char_end), (2, 4));
+    assert!((highlights[0].start_ms - 0.0).abs() < 1e-9);
+    assert!((highlights[0].end_ms - 1000.0).abs() < 1e-9);
+    assert!((highlights[1].start_ms - 1000.0).abs() < 1e-9);
+    assert!((highlights[1].end_ms - 1500.0).abs() < 1e-9);
+}
+
+#[test]
+fn progress_and_line_window() {
+    let song = parse_song(TXT);
+    let (_, highlights) = build_line_lyric(&song.lines[0], 120.0, 0.0);
+    let progress = |ms| [0, 1].map(|i| highlights[i].progress_at(ms));
+    // The melisma extends the first syllable to 0..1000 ms; the second one
+    // lasts from 1000 to 1500 ms.
+    assert_eq!(progress(-10.0), [0.0, 0.0]);
+    assert_eq!(progress(500.0), [0.5, 0.0]);
+    assert_eq!(progress(1100.0), [1.0, 0.2]);
+    assert_eq!(progress(1500.0), [1.0, 1.0]);
+
+    // With no rest the second line becomes current exactly at its onset.
+    assert_eq!(current_line_index(&song.lines, 120.0, 0.0, 1499.0), 0);
+    assert_eq!(current_line_index(&song.lines, 120.0, 0.0, 1500.0), 1);
+    // Before the first line: still line 0 (pre-roll).
+    assert_eq!(current_line_index(&song.lines, 120.0, 0.0, -500.0), 0);
+}
+
+#[test]
+fn a_rest_shows_the_next_line_without_starting_the_highlight() {
+    let song = parse_song(
+        "#BPM:120\n#GAP:800\n: 0 4 0 hold\n: 4 4 2 ~\n- 11\n: 12 4 1 next\n- 16\n: 20 4 0 last\nE",
+    );
+    // The held note ends at 1800 ms. The next starts at 2300 ms.
+    let index = |ms| current_line_index(&song.lines, 120.0, 800.0, ms);
+    assert_eq!(index(2049.0), 0);
+    assert_eq!(index(2050.0), 1);
+    let (lyric, highlights) = build_line_lyric(&song.lines[1], 120.0, 800.0);
+    assert_eq!(lyric, "next");
+    assert_eq!(highlights[0].progress_at(2050.0), 0.0);
+    assert_eq!(highlights[0].progress_at(2550.0), 0.5);
+}
+
+#[test]
+fn long_rest_limits_the_lead_and_keeps_the_last_line() {
+    let song = parse_song("#BPM:240\n: 0 8 0 start\n- 8\n: 160 8 0 end\nE");
+    let index = |ms| current_line_index(&song.lines, 240.0, 0.0, ms);
+    assert_eq!(index(6999.0), 0);
+    assert_eq!(index(7000.0), 1);
+    assert_eq!(index(15000.0), 1);
+}
+
+#[test]
+fn the_entry_is_counted_down_after_the_intro_and_long_rests_only() {
+    // Lines at 5000-5500, 7500-8000 (short rest) and 14000-14500 ms (long).
+    let song = parse_song("#BPM:240\n#GAP:5000\n: 0 8 0 a\n- 8\n: 40 8 0 b\n- 48\n: 144 8 0 c\nE");
+    let cue = |ms| entry_cue(&song.lines, 240.0, 5000.0, ms);
+    assert_eq!(cue(1999.0), None);
+    assert_eq!(cue(2000.0), Some(3000.0));
+    assert_eq!(cue(4999.0), Some(1.0));
+    assert_eq!(cue(5000.0), None);
+    assert_eq!(cue(7000.0), None, "two seconds of rest need no countdown");
+    assert_eq!(cue(10999.0), None);
+    assert_eq!(cue(12500.0), Some(1500.0));
+    assert_eq!(cue(14000.0), None);
+    assert_eq!(entry_cue(&[], 240.0, 0.0, 0.0), None);
+}
+
+#[test]
+fn gap_shifts_everything() {
+    let song = parse_song(TXT);
+    let (lyric, highlights) = build_line_lyric(&song.lines[0], 120.0, 800.0);
+    assert_eq!(lyric, "lala");
+    assert!((highlights[0].start_ms - 800.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_song_without_lines_has_no_current_line() {
+    assert_eq!(current_line_index(&[], 120.0, 0.0, 0.0), -1);
+}
+
+#[test]
+fn unsung_current_lyrics_are_bright_on_midnight_scrim() {
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("no GPU adapter - skipping");
+        return;
+    };
+    let song = parse_song(TXT);
+    rsing_render::set_active_palette(rsing_render::palette_for("midnight", "gameplay"));
+    let mut text = rsing_render::TextRenderer::new();
+    let mut list = rsing_render::DrawList::new();
+    let layout = rsing_ui::stage_layout::StageLayout::new(1, false, 1280.0, 720.0);
+    rsing_ui::lyrics::draw_lyrics(
+        &mut text,
+        &gpu,
+        &mut list,
+        &mut Default::default(),
+        &rsing_ui::lyrics::LyricsScene {
+            lines: &song.lines,
+            bpm: song.metadata.bpm,
+            gap_ms: song.metadata.gap_ms as f64,
+            now_ms: 100.0,
+            layout: &layout,
+            large: false,
+            alone: false,
+            over_video: false,
+            alpha: 1.0,
+        },
+    );
+
+    let (texture, view) = rsing_render::offscreen_target(&gpu.device, 1280, 720);
+    let target = rsing_render::Target {
+        view: &view,
+        width: 1280,
+        height: 720,
+    };
+    text.atlas.prepare(&gpu.device, &gpu.queue);
+    let mut renderer = rsing_render::Renderer::new(rsing_render::Gpu {
+        instance: gpu.instance.clone(),
+        adapter: gpu.adapter.clone(),
+        device: gpu.device.clone(),
+        queue: gpu.queue.clone(),
+    });
+    renderer.render(&mut text.atlas, &target, Some(rsing_render::BG), &list);
+    let image = rsing_render::readback_rgba8(&gpu, &texture, 1280, 720);
+    let bright_unsung = image
+        .chunks_exact(4)
+        .filter(|pixel| pixel[0] > 215 && pixel[1] > 210 && pixel[2] > 200)
+        .count();
+    rsing_render::set_active_palette(rsing_render::palette_for("warm_sand", "gameplay"));
+    assert!(bright_unsung > 100, "bright unsung pixels: {bright_unsung}");
+}

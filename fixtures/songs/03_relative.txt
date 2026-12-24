@@ -1,0 +1,26 @@
+#TITLE:Relative Deprecated
+#ARTIST:Legacy Files
+#BPM:92,5
+#GAP:1500.9
+#MP3:legacy.mp3
+#RELATIVE:yes
+#RESOLUTION:4
+#NOTESGAP:0
+#ENCODING:CP1252
+#AUTHOR:Someone
+#PREVIEW:10
+#ALBUM:Greatest
+#SOURCE:web
+#YOUTUBE:xyz
+#LENGTH:200
+#FIXER:tool
+#TOTALLYUNKNOWN:some value
+#badtagline no colon
+: 0 2 12 first
+: 2 2 14 second
+- 4
+: 0 2 16 third
+- 2
+x this line is not a note
+: 4 4 16 fourth with pitch x
+E

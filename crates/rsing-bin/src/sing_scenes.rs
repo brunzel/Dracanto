@@ -1,0 +1,424 @@
+//! Synthetic singers on a synthetic chart: the real engine, feedback and show
+//! state run up to any moment, so exported scenes look like a real round.
+
+use super::*;
+use rsing_platform::mic::MicState;
+use rsing_ui::gameplay::GameplayView;
+use rsing_ui::sheet::NoteTiming;
+use rsing_ui::show::{Show, SongRecord};
+use rsing_ui::song_model::SongModel;
+
+/// Two verses, a repeated chorus with golden notes, rap, freestyle, a long
+/// line, held notes and a solo of eighteen seconds.
+pub(super) const CHART: &str = "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:240\n#GAP:9000\n\
+: 0 6 0 Lan\n: 6 6 2 terns \n: 12 10 4 float \n: 24 6 5 a\n: 30 14 4 bove\n- 46\n\
+: 52 6 2 Riv\n: 58 6 0 ers \n: 64 10 -3 glow \n: 76 6 0 be\n: 82 16 2 low\n- 100\n\
+* 108 8 7 Shine \n* 116 8 9 on \n: 126 20 7 through\n: 146 12 5 ~\n- 160\n\
+: 166 8 4 Shine \n: 174 8 5 on \n* 184 30 12 home\n- 216\n\
+R 224 4 0 Tick \nR 228 4 0 tock \nR 232 4 0 clock \nR 236 6 0 stops \nF 244 8 0 hey\n- 254\n\
+: 262 5 0 Eve\n: 267 5 2 ry \n: 272 5 4 sin\n: 277 5 5 gle \n: 282 5 7 win\n: 287 5 5 dow \n\
+: 292 5 4 in \n: 297 5 2 the \n: 302 5 0 sleep\n: 307 5 2 ing \n: 312 5 4 har\n: 317 5 5 bour \n\
+: 322 5 7 waits \n: 327 5 9 for \n: 332 5 7 some\n: 337 5 5 bo\n: 342 5 4 dy \n: 347 5 2 to \n: 352 12 0 sing\n- 366\n\
+* 654 8 7 Shine \n* 662 8 9 on \n: 672 20 7 through\n: 692 12 5 ~\n- 706\n\
+: 712 8 4 Shine \n: 720 8 5 on \n* 730 30 12 home\n- 762\n\
+: 770 6 0 Good\n: 776 6 2  night \n: 784 24 4 all\nE\n";
+
+/// How well each of four singers follows the melody.
+pub(super) fn voice(player: usize, ms: f64, note: Option<&NoteTiming>) -> Option<f64> {
+    let note = note?;
+    let into = ms - note.start_ms;
+    // Everybody breathes, and the later ones come in too late.
+    if into < 25.0 * player as f64 || note.end_ms - ms < 40.0 {
+        return None;
+    }
+    let vibrato = if note.end_ms - note.start_ms > 900.0 && into > 500.0 {
+        0.45 * (ms / 1000.0 * 5.8 * std::f64::consts::TAU).sin()
+    } else {
+        0.05 * (ms / 90.0).sin()
+    };
+    let wrong = match player {
+        0 => false,
+        1 => (note.start_ms as u64 / 125).is_multiple_of(7),
+        2 => (note.start_ms as u64 / 125).is_multiple_of(4),
+        _ => (note.start_ms as u64 / 125).is_multiple_of(3),
+    };
+    Some(note.pitch + vibrato + if wrong { 3.6 } else { 0.0 } + 0.1 * player as f64)
+}
+
+pub(super) struct Simulation {
+    pub song: rsing_format::Song,
+    pub model: SongModel,
+    pub engine: rsing_ui::GameplayEngine,
+    pub show: Show,
+    clock: Arc<SongClock>,
+    pub now_ms: f64,
+}
+
+impl Simulation {
+    pub fn new(song: rsing_format::Song, players: usize) -> Self {
+        let clock = Arc::new(SongClock::new());
+        let engine = rsing_ui::GameplayEngine::new(
+            &song,
+            players,
+            44_100,
+            2_048,
+            clock.clone(),
+            rsing_scoring::Difficulty::Medium,
+        );
+        Self {
+            model: SongModel::new(&song),
+            engine,
+            show: Show::default(),
+            song,
+            clock,
+            now_ms: 0.0,
+        }
+    }
+
+    /// Sing until this moment, one microphone block and three frames at a time.
+    pub fn run_to(
+        &mut self,
+        until_ms: f64,
+        voice: impl Fn(usize, f64, Option<&NoteTiming>) -> Option<f64>,
+    ) {
+        let block = self.engine.block_duration_ms();
+        let policy = rsing_ui::motion::policy();
+        while self.now_ms < until_ms {
+            let step = block.min(until_ms - self.now_ms).max(0.01);
+            self.now_ms += step;
+            self.clock.set_position_ms(self.now_ms);
+            let heard = self.now_ms - self.engine.mic_delay_ms;
+            let note = |n: &&NoteTiming| n.start_ms <= heard && heard < n.end_ms;
+            let active = self.model.notes.iter().find(note);
+            for player in 0..self.engine.num_players {
+                let sung = voice(player, heard, active);
+                self.engine
+                    .hear(player, if sung.is_some() { 0.7 } else { 0.02 });
+                self.engine.record_pitch(player, sung);
+            }
+            let finished = self.engine.update(&self.model);
+            let scores = self.engine.live_scores();
+            for frame in 0..3 {
+                let dt = step / 3.0;
+                self.engine.feedback.advance(dt, &scores);
+                if policy.reduced() {
+                    self.engine.feedback.reduce_motion(&scores);
+                }
+                let now = self.now_ms - step + dt * (frame + 1) as f64;
+                let lines = if frame == 0 { &finished[..] } else { &[] };
+                self.show
+                    .advance(dt, now, &mut self.engine, &self.model, lines, policy);
+            }
+        }
+    }
+
+    pub fn draw(
+        &mut self,
+        text: &mut TextRenderer,
+        gpu: &Gpu,
+        list: &mut DrawList,
+        names: &[String],
+        (w, h): (f32, f32),
+        adjust: impl Fn(&mut GameplayView<'_>),
+    ) {
+        let scores = self.engine.live_scores();
+        let attainable = self.engine.attainable_scores();
+        let mut view = GameplayView {
+            feedback: Some(&self.engine.feedback),
+            names: &names[..self.engine.num_players],
+            mics: &self.engine.mics,
+            scores: &scores,
+            attainable: &attainable,
+            samples: &self.engine.samples,
+            note_hits: self.engine.note_hits(),
+            difficulty: "medium",
+            difficulties: self.engine.difficulties(),
+            mic_delay_ms: self.engine.mic_delay_ms,
+            audio_duration_ms: Some(self.model.end_ms() + 6_000.0),
+            ..GameplayView::new(&self.model)
+        };
+        adjust(&mut view);
+        rsing_ui::gameplay::draw_gameplay(
+            text,
+            gpu,
+            list,
+            &self.song,
+            self.now_ms,
+            &view,
+            &mut self.show,
+            w,
+            h,
+        );
+    }
+
+    fn publish(&self) {
+        rsing_ui::stage::publish(rsing_ui::stage::StageFrame {
+            time_ms: self.now_ms,
+            role: rsing_ui::stage::StageRole::Singing,
+            policy: rsing_ui::motion::policy(),
+            song: Some(rsing_ui::singing::stage_show(
+                &self.model,
+                &self.show,
+                self.engine.num_players,
+                self.now_ms,
+            )),
+            ..Default::default()
+        });
+    }
+}
+
+fn names() -> Vec<String> {
+    ["Alex", "Samantha", "Kim", "Robin"]
+        .map(String::from)
+        .to_vec()
+}
+
+/// A bright, busy picture instead of a video: the worst case for all text.
+fn bright_picture(list: &mut DrawList, w: f32, h: f32) {
+    let white = rsing_render::Color::WHITE;
+    list.gradient(
+        0.0,
+        0.0,
+        w,
+        h,
+        0.0,
+        white,
+        rsing_render::Color::rgb8(214, 232, 250),
+        false,
+    );
+    for i in 0..9 {
+        let d = h * (0.16 + 0.05 * (i % 4) as f32);
+        let (x, y) = (
+            w * (0.05 + 0.11 * i as f32),
+            h * (0.1 + 0.27 * (i % 3) as f32),
+        );
+        let shade = [
+            rsing_render::Color::rgb8(255, 214, 120),
+            rsing_render::Color::rgb8(120, 200, 220),
+            rsing_render::Color::rgb8(240, 150, 160),
+        ][i % 3];
+        list.circle(x, y, d, shade.with_alpha(0.75));
+    }
+}
+
+#[test]
+fn the_stage_is_drawn_in_windows_of_every_shape() {
+    use rsing_library::StageView;
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("skipped: no GPU");
+        return;
+    };
+    let mut text = TextRenderer::new();
+    for (players, view) in [
+        (1, StageView::Full),
+        (2, StageView::Focus),
+        (4, StageView::Full),
+        (1, StageView::Lyrics),
+    ] {
+        let mut sim = Simulation::new(rsing_format::parse_song(CHART), players);
+        sim.show = Show::new(view);
+        sim.run_to(21_600.0, voice);
+        for size in [
+            (1280.0, 230.0),
+            (1280.0, 90.0),
+            (120.0, 900.0),
+            (60.0, 40.0),
+        ] {
+            for large in [false, true] {
+                let mut list = DrawList::new();
+                sim.draw(&mut text, &gpu, &mut list, &names(), size, |view| {
+                    view.large_lyrics = large;
+                });
+                assert!(!list.items.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_run_up_shows_only_where_somebody_sings() {
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("skipped: no GPU");
+        return;
+    };
+    let mut text = TextRenderer::new();
+    // A verse, and the middle of the long break.
+    for (now, shown) in [(15_300.0, true), (36_000.0, false)] {
+        let mut sim = Simulation::new(rsing_format::parse_song(CHART), 1);
+        sim.run_to(now, voice);
+        let mut items = |goal: Option<f64>| {
+            let mut list = DrawList::new();
+            let size = (1280.0, 720.0);
+            sim.draw(&mut text, &gpu, &mut list, &names(), size, |view| {
+                view.continues_at_ms = goal;
+            });
+            list.items.len()
+        };
+        assert_eq!(items(Some(now + 2_000.0)) > items(None), shown, "{now}");
+    }
+}
+
+/// `RSING_SING_OUTPUT=dir cargo test -p rsing-bin export_singing_scenes -- --ignored`
+/// Optional: RSING_SCENE_FILTER, RSING_SCENE_THEME, RSING_SCENE_LANGUAGE and
+/// RSING_SCENE_SIZES ("1280x720,1920x1080").
+#[test]
+#[ignore = "manual GPU scene export; set RSING_SING_OUTPUT"]
+fn export_singing_scenes() {
+    use rsing_library::StageView;
+    let out = PathBuf::from(std::env::var_os("RSING_SING_OUTPUT").expect("RSING_SING_OUTPUT"));
+    std::fs::create_dir_all(&out).unwrap();
+    let setting = |key: &str, default: &str| std::env::var(key).unwrap_or_else(|_| default.into());
+    let filter = setting("RSING_SCENE_FILTER", "");
+    let theme = setting("RSING_SCENE_THEME", "starlight");
+    let code = setting("RSING_SCENE_LANGUAGE", "en");
+    rsing_ui::i18n::set_language(rsing_library::Language::from_code(&code));
+    rsing_render::set_active_palette(rsing_render::palette_for(&theme, "gameplay"));
+    let sizes: Vec<(u32, u32)> = setting("RSING_SCENE_SIZES", "1280x720")
+        .split(',')
+        .map(|size| {
+            let (w, h) = size.split_once('x').expect("WIDTHxHEIGHT");
+            (w.parse().unwrap(), h.parse().unwrap())
+        })
+        .collect();
+    let gpu = rsing_render::create_gpu().expect("GPU required for visual acceptance");
+    let mut renderer = Renderer::new(Gpu {
+        instance: gpu.instance.clone(),
+        adapter: gpu.adapter.clone(),
+        device: gpu.device.clone(),
+        queue: gpu.queue.clone(),
+    });
+    let mut text = TextRenderer::new();
+    // Name, players, moment, view, bright video.
+    let scenes = [
+        ("intro-solo", 1, 2_000.0, StageView::Full, true),
+        ("entry-solo", 1, 8_300.0, StageView::Full, false),
+        ("verse-solo", 1, 10_900.0, StageView::Full, false),
+        ("handover-solo", 1, 11_970.0, StageView::Full, false),
+        ("chorus-solo", 1, 17_600.0, StageView::Full, false),
+        ("golden-solo", 1, 21_900.0, StageView::Full, true),
+        ("line-solo", 1, 22_800.0, StageView::Full, false),
+        ("flight-solo", 1, 24_050.0, StageView::Full, false),
+        ("rap-solo", 1, 23_900.0, StageView::Full, true),
+        ("long-solo", 1, 28_500.0, StageView::Full, true),
+        ("break-solo", 1, 38_000.0, StageView::Full, true),
+        ("outro-solo", 1, 60_500.0, StageView::Full, true),
+        ("verse-duel", 2, 15_300.0, StageView::Full, false),
+        ("golden-duel", 2, 21_600.0, StageView::Full, true),
+        ("line-duel", 2, 25_500.0, StageView::Full, false),
+        ("verse-three", 3, 15_300.0, StageView::Full, false),
+        ("golden-four", 4, 21_600.0, StageView::Full, false),
+        ("long-four", 4, 28_500.0, StageView::Full, true),
+        ("focus-duel", 2, 21_600.0, StageView::Focus, true),
+        ("lyrics-solo", 1, 28_500.0, StageView::Lyrics, true),
+        ("large-solo", 1, 28_500.0, StageView::Full, true),
+        ("large-duel", 2, 10_900.0, StageView::Full, false),
+        ("failed-duel", 2, 15_300.0, StageView::Full, false),
+        ("mixed-duel", 2, 15_300.0, StageView::Full, false),
+    ];
+    for (name, players, now, stage_view, bright) in scenes {
+        if !filter.is_empty() && !filter.split(',').any(|part| name.contains(part)) {
+            continue;
+        }
+        let mut sim = Simulation::new(rsing_format::parse_song(CHART), players);
+        sim.show = Show::new(stage_view);
+        sim.show.set_record(Some(SongRecord {
+            score: 7_450,
+            holder: "Robin".into(),
+        }));
+        if name.starts_with("mixed") {
+            use rsing_scoring::Difficulty::{Easy, Hard};
+            sim.engine.set_player_difficulties(&[Easy, Hard]);
+        }
+        if name.starts_with("failed") {
+            sim.engine
+                .observe_mics(&[MicState::Muted, MicState::Failed]);
+        }
+        sim.run_to(now, voice);
+        let can_skip = sim.engine.skip(&sim.model, now).is_some();
+        for &(width, height) in &sizes {
+            let (w, h) = (width as f32, height as f32);
+            text.atlas.begin_frame(&gpu.device, &gpu.queue);
+            sim.publish();
+            let mut list = DrawList::new();
+            if bright {
+                bright_picture(&mut list, w, h);
+            }
+            sim.draw(&mut text, &gpu, &mut list, &names(), (w, h), |view| {
+                view.has_video = bright;
+                view.can_skip = can_skip;
+                view.large_lyrics = name.starts_with("large");
+            });
+            let (texture, target) = rsing_render::offscreen_target(&gpu.device, width, height);
+            text.atlas.prepare(&gpu.device, &gpu.queue);
+            renderer.render(
+                &mut text.atlas,
+                &Target {
+                    view: &target,
+                    width,
+                    height,
+                },
+                Some(rsing_render::BG),
+                &list,
+            );
+            let pixels = rsing_render::readback_rgba8(&gpu, &texture, width, height);
+            let suffix = if height == 720 {
+                String::new()
+            } else {
+                format!("-{height}")
+            };
+            rsing_render::save_rgba8_png(
+                &out.join(format!("{name}{suffix}.png")),
+                width,
+                height,
+                &pixels,
+            )
+            .unwrap();
+        }
+    }
+}
+
+/// Building the picture must stay far below one frame, at the end of a song as
+/// well as at its start.
+#[test]
+#[ignore = "timing; run in a release build"]
+fn measure_gameplay_draw_time() {
+    let gpu = rsing_render::create_gpu().expect("GPU");
+    let mut text = TextRenderer::new();
+    // The chart again and again: six minutes.
+    let mut chart = String::from("#TITLE:Long\n#ARTIST:Synthetic\n#BPM:240\n#GAP:3000\n");
+    for round in 0..80 {
+        for i in 0..9 {
+            let kind = if i % 4 == 3 { '*' } else { ':' };
+            let start = round * 72 + i * 7;
+            chart += &format!("{kind} {start} 6 {} la{} \n", (i * 5 + round) % 13, i);
+        }
+        chart += &format!("- {}\n", round * 72 + 66);
+    }
+    let mut sim = Simulation::new(rsing_format::parse_song(&chart), 4);
+    for until in [10_000.0, 180_000.0, 350_000.0] {
+        sim.run_to(until, voice);
+        sim.publish();
+        let mut times: Vec<f64> = (0..200)
+            .map(|_| {
+                text.atlas.begin_frame(&gpu.device, &gpu.queue);
+                let mut list = DrawList::new();
+                let start = std::time::Instant::now();
+                sim.draw(
+                    &mut text,
+                    &gpu,
+                    &mut list,
+                    &names(),
+                    (2560.0, 1440.0),
+                    |_| {},
+                );
+                start.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        println!(
+            "at {until} ms: median {:.2} ms, 95 % {:.2} ms",
+            times[100], times[190]
+        );
+        assert!(times[100] < 2.0, "median {} ms", times[100]);
+    }
+}

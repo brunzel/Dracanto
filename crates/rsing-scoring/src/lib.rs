@@ -1,0 +1,524 @@
+//! Karaoke scoring: binary beat hits, 9,000 duration-weighted note points and
+//! 1,000 phrase-bonus points. Input timestamps use the audio clock after
+//! microphone-latency compensation. No renderer or device ownership.
+
+use rsing_format::{beat_to_ms, Note, Song};
+
+pub mod delay_fit;
+
+pub const NOTE_POINTS: f64 = 9000.0;
+pub const LINE_BONUS_POINTS: f64 = 1000.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Difficulty {
+    Easy,
+    Medium,
+    Hard,
+}
+
+impl Difficulty {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Easy => "easy",
+            Self::Medium => "medium",
+            Self::Hard => "hard",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "easy" => Some(Self::Easy),
+            "medium" => Some(Self::Medium),
+            "hard" => Some(Self::Hard),
+            _ => None,
+        }
+    }
+
+    /// Inclusive tolerance after rounding the detected pitch to a semitone.
+    pub fn pitch_tolerance(self) -> f64 {
+        match self {
+            Self::Easy => 2.0,
+            Self::Medium => 1.0,
+            Self::Hard => 0.0,
+        }
+    }
+
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::Easy => Self::Medium,
+            Self::Medium => Self::Hard,
+            Self::Hard => Self::Easy,
+        }
+    }
+}
+
+/// The detector emits fractional semitones, but charts have integer tones.
+/// Round to the nearest semitone (ties away from zero), then fold octaves.
+pub fn pitch_matches(sung: f64, expected: f64, tolerance: f64) -> bool {
+    sung.is_finite()
+        && expected.is_finite()
+        && ((sung.round() - expected + 6.0).rem_euclid(12.0) - 6.0).abs() <= tolerance
+}
+
+/// Whether a voice hits a note; `expected` is `None` for rap.
+pub fn note_matches(sung: f64, expected: Option<f64>, tolerance: f64) -> bool {
+    match expected {
+        Some(expected) => pitch_matches(sung, expected, tolerance),
+        None => sung.is_finite(),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PitchSample {
+    pub time_ms: f64,
+    pub pitch: Option<f64>,
+}
+
+#[derive(Debug)]
+pub struct NoteResult<'a> {
+    pub note: &'a Note,
+    /// Fraction of the note's beat weight hit, including missing/unvoiced beats.
+    pub score: f64,
+    pub coverage: f64,
+    /// Binary hits have full accuracy; zero when there were no hits.
+    pub accuracy: f64,
+    /// At least 50% beat coverage; only for presentation and statistics.
+    pub hit: bool,
+    pub complete: bool,
+}
+
+#[derive(Debug)]
+pub struct PlayerResult<'a> {
+    pub score: i64,
+    pub note_points: f64,
+    /// Subset of note_points earned on golden notes, not an extra bonus.
+    pub golden_points: f64,
+    pub line_bonus: f64,
+    pub note_results: Vec<NoteResult<'a>>,
+    pub hit_count: usize,
+    pub scored_count: usize,
+    pub longest_streak: usize,
+}
+
+/// Where the points of a result come from. The parts add up to the score.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScoreParts {
+    /// Points of all notes that are not golden.
+    pub notes: i64,
+    pub golden: i64,
+    pub line_bonus: i64,
+}
+
+impl ScoreParts {
+    /// Split a rounded score like its exact points: plain notes, golden notes
+    /// and line bonus. What rounding down leaves over goes to the parts that
+    /// lost most by it, so the sum is right and no part appears out of nothing.
+    pub fn split(score: i64, points: [f64; 3]) -> Self {
+        // Sums of many beats miss whole numbers by a hair.
+        let mut parts = points.map(|p| (p + 1e-6).floor() as i64);
+        let mut order = [0, 1, 2];
+        order.sort_by(|&a, &b| {
+            let lost = |i: usize| points[i] - parts[i] as f64;
+            lost(b).total_cmp(&lost(a))
+        });
+        let missing = (score - parts.iter().sum::<i64>()).max(0) as usize;
+        for &part in order.iter().take(missing) {
+            parts[part] += 1;
+        }
+        let [notes, golden, line_bonus] = parts;
+        Self {
+            notes,
+            golden,
+            line_bonus,
+        }
+    }
+}
+
+impl PlayerResult<'_> {
+    pub fn parts(&self) -> ScoreParts {
+        ScoreParts::split(
+            self.score,
+            [
+                self.note_points - self.golden_points,
+                self.golden_points,
+                self.line_bonus,
+            ],
+        )
+    }
+
+    pub fn percent_notes_hit(&self) -> f64 {
+        if self.scored_count == 0 {
+            0.0
+        } else {
+            // This order keeps whole percents whole.
+            100.0 * self.hit_count as f64 / self.scored_count as f64
+        }
+    }
+}
+
+/// Nonlinear phrase reward for the share of weighted beats that were hit.
+pub fn line_bonus_factor(coverage: f64) -> f64 {
+    if coverage <= 0.4 {
+        0.0
+    } else if coverage >= 0.9 {
+        1.0
+    } else {
+        ((coverage - 0.4) * 2.0).powi(2)
+    }
+}
+
+#[derive(Clone, Debug)]
+struct NoteState {
+    source_index: usize,
+    line: usize,
+    start_ms: f64,
+    length: f64,
+    /// `None` for rap: any voice hits.
+    pitch: Option<f64>,
+    weight: f64,
+    hit_weight: f64,
+    complete: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct LineState {
+    weight: f64,
+    hit_weight: f64,
+    /// Weight of the beats that are decided, hit or not.
+    decided_weight: f64,
+    last_note: usize,
+}
+
+/// A note whose last beat has been decided.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecidedNote {
+    /// Index into the flattened notes of `song.lines`.
+    pub index: usize,
+    pub line: usize,
+    /// False for freestyle, which can neither be hit nor missed.
+    pub scored: bool,
+    pub coverage: f64,
+    pub hit: bool,
+}
+
+/// How far one line has come, as shares of its weighted beats.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LineProgress {
+    pub earned: f64,
+    /// Not decided yet, so still possible.
+    pub open: f64,
+    /// Points of the hit beats, and of the bonus once the line is finished.
+    pub points: f64,
+    /// Part of `points` that only the end of the line grants.
+    pub bonus: f64,
+    pub finished: bool,
+}
+
+/// One player's incremental session. Memory is proportional to notes/lines,
+/// not song duration or number of beats. Each beat and line is awarded once;
+/// difficulty changes affect only future beats.
+#[derive(Clone, Debug)]
+pub struct ScoringEngine {
+    difficulty: Difficulty,
+    beat_ms: f64,
+    /// How long after its midpoint a beat can still be decided.
+    window_ms: f64,
+    notes: Vec<NoteState>,
+    lines: Vec<LineState>,
+    total_weight: f64,
+    scored_lines: usize,
+    cursor: usize,
+    offset: f64,
+    last_sample_ms: f64,
+    note_points: f64,
+    golden_points: f64,
+    line_bonus: f64,
+}
+
+impl ScoringEngine {
+    pub fn new(song: &Song, difficulty: Difficulty) -> Self {
+        let bpm = song.metadata.bpm;
+        let mut engine = Self {
+            difficulty,
+            beat_ms: 15000.0 / bpm,
+            window_ms: 15000.0 / bpm,
+            notes: Vec::new(),
+            lines: vec![LineState::default(); song.lines.len()],
+            total_weight: 0.0,
+            scored_lines: 0,
+            cursor: 0,
+            offset: 0.0,
+            last_sample_ms: f64::NEG_INFINITY,
+            note_points: 0.0,
+            golden_points: 0.0,
+            line_bonus: 0.0,
+        };
+        if !bpm.is_finite() || bpm <= 0.0 || !engine.beat_ms.is_finite() {
+            return engine;
+        }
+        let mut source_index = 0;
+        for (li, line) in song.lines.iter().enumerate() {
+            for note in &line.notes {
+                let index = source_index;
+                source_index += 1;
+                let start_ms = beat_to_ms(note.start_beat, bpm, song.metadata.gap_ms as f64);
+                if !start_ms.is_finite()
+                    || !note.length.is_finite()
+                    || note.length <= 0.0
+                    || !(start_ms + note.length * engine.beat_ms).is_finite()
+                {
+                    continue;
+                }
+                let weight = if !note.note_type.scored() {
+                    0.0
+                } else if note.note_type.golden() {
+                    2.0
+                } else {
+                    1.0
+                };
+                engine.notes.push(NoteState {
+                    source_index: index,
+                    line: li,
+                    start_ms,
+                    length: note.length,
+                    pitch: (!note.note_type.rap()).then_some(note.pitch as f64),
+                    weight,
+                    hit_weight: 0.0,
+                    complete: false,
+                });
+                engine.lines[li].weight += note.length * weight;
+                engine.total_weight += note.length * weight;
+            }
+        }
+        engine
+            .notes
+            .sort_by(|a, b| a.start_ms.total_cmp(&b.start_ms));
+        for (index, note) in engine.notes.iter().enumerate() {
+            engine.lines[note.line].last_note = index;
+        }
+        engine.scored_lines = engine.lines.iter().filter(|l| l.weight > 0.0).count();
+        engine
+    }
+
+    pub fn set_difficulty(&mut self, difficulty: Difficulty) {
+        self.difficulty = difficulty;
+    }
+
+    /// Declare that each sample stands for `capture_ms` of audio.
+    ///
+    /// On fast charts one captured block spans several beats and has to decide
+    /// all of them. Reads also arrive up to a frame and an output buffer late,
+    /// so a beat stays open for two blocks. A longer gap means that audio was
+    /// lost, and beats in it still earn nothing.
+    pub fn set_capture_interval(&mut self, capture_ms: f64) {
+        if capture_ms.is_finite() {
+            self.window_ms = self.beat_ms.max(2.0 * capture_ms);
+        }
+    }
+
+    /// Midpoint of the current beat cell. Standard integer charts match
+    /// floor(recorded_beat - 0.5). Fractional final cells retain their duration
+    /// weight and use their own midpoint instead of truncating the note.
+    fn midpoint(&self) -> Option<f64> {
+        self.notes.get(self.cursor).map(|note| {
+            let length = (note.length - self.offset).min(1.0);
+            note.start_ms + (self.offset + length * 0.5) * self.beat_ms
+        })
+    }
+
+    /// Close beats for which no timely input arrived. A later pitch must not
+    /// fill a capture gap. Skip whole runs arithmetically, including huge notes.
+    pub fn advance_without_input(&mut self, time_ms: f64) {
+        if !time_ms.is_finite() {
+            return;
+        }
+        while let Some(midpoint) = self.midpoint() {
+            let overdue = time_ms - midpoint - self.window_ms;
+            if overdue < 0.0 {
+                break;
+            }
+            let remaining = self.notes[self.cursor].length - self.offset;
+            let missed = (overdue / self.beat_ms).floor() + 1.0;
+            self.close_beats(missed.min(remaining));
+        }
+    }
+
+    /// Consume fresh input once, at or after a beat midpoint. The first sample
+    /// in [midpoint, midpoint + window) decides that beat, including silence.
+    /// The window is one beat, or longer for coarse capture blocks.
+    pub fn process_sample(&mut self, sample: PitchSample) {
+        if !sample.time_ms.is_finite() || sample.time_ms <= self.last_sample_ms {
+            return;
+        }
+        self.last_sample_ms = sample.time_ms;
+        self.advance_without_input(sample.time_ms);
+        while let Some(midpoint) = self.midpoint() {
+            if midpoint > sample.time_ms {
+                break;
+            }
+            let note = &mut self.notes[self.cursor];
+            let length = (note.length - self.offset).min(1.0);
+            let tolerance = self.difficulty.pitch_tolerance();
+            if note.weight > 0.0
+                && sample
+                    .pitch
+                    .is_some_and(|sung| note_matches(sung, note.pitch, tolerance))
+            {
+                let hit_weight = length * note.weight;
+                note.hit_weight += hit_weight;
+                self.lines[note.line].hit_weight += hit_weight;
+                let points = NOTE_POINTS * hit_weight / self.total_weight;
+                self.note_points += points;
+                if note.weight == 2.0 {
+                    self.golden_points += points;
+                }
+            }
+            self.close_beats(length);
+        }
+    }
+
+    /// The next `beats` of the current note are decided, hit or not.
+    fn close_beats(&mut self, beats: f64) {
+        self.offset += beats;
+        let note = &mut self.notes[self.cursor];
+        self.lines[note.line].decided_weight += beats * note.weight;
+        if self.offset < note.length {
+            return;
+        }
+        note.complete = true;
+        let line = &self.lines[note.line];
+        if line.last_note == self.cursor && line.weight > 0.0 {
+            self.line_bonus += LINE_BONUS_POINTS / self.scored_lines as f64
+                * line_bonus_factor(line.hit_weight / line.weight);
+        }
+        self.cursor += 1;
+        self.offset = 0.0;
+    }
+
+    /// Share of its weighted beats that a finished line earned. `None` while
+    /// the line runs, and for a line without scored notes.
+    pub fn line_coverage(&self, line: usize) -> Option<f64> {
+        let line = self.lines.get(line)?;
+        (line.weight > 0.0 && self.cursor > line.last_note).then(|| line.hit_weight / line.weight)
+    }
+
+    /// Number of notes whose beats are all decided. It only grows, so callers
+    /// can take over new results without looking at old ones again.
+    pub fn decided_notes(&self) -> usize {
+        self.cursor
+    }
+
+    /// The `n`th decided note in singing order.
+    pub fn decided_note(&self, n: usize) -> Option<DecidedNote> {
+        let note = self.notes[..self.cursor].get(n)?;
+        let scored = note.weight > 0.0;
+        let coverage = if scored {
+            (note.hit_weight / (note.length * note.weight)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        Some(DecidedNote {
+            index: note.source_index,
+            line: note.line,
+            scored,
+            coverage,
+            hit: scored && coverage >= 0.5,
+        })
+    }
+
+    /// Line of the next undecided beat.
+    pub fn current_line(&self) -> Option<usize> {
+        self.notes.get(self.cursor).map(|note| note.line)
+    }
+
+    /// `None` for a line without scored notes.
+    pub fn line_progress(&self, line: usize) -> Option<LineProgress> {
+        let finished = self.line_coverage(line).is_some();
+        let state = self.lines.get(line).filter(|l| l.weight > 0.0)?;
+        let earned = state.hit_weight / state.weight;
+        let bonus = if finished {
+            LINE_BONUS_POINTS / self.scored_lines as f64 * line_bonus_factor(earned)
+        } else {
+            0.0
+        };
+        Some(LineProgress {
+            earned,
+            open: (1.0 - state.decided_weight / state.weight).clamp(0.0, 1.0),
+            points: NOTE_POINTS * state.hit_weight / self.total_weight + bonus,
+            bonus,
+            finished,
+        })
+    }
+
+    /// The best score that is still possible from here.
+    pub fn attainable_score(&self) -> i64 {
+        let mut points = 0.0;
+        for state in self.lines.iter().filter(|l| l.weight > 0.0) {
+            let best = state.weight - (state.decided_weight - state.hit_weight);
+            points += NOTE_POINTS * best / self.total_weight
+                + LINE_BONUS_POINTS / self.scored_lines as f64
+                    * line_bonus_factor(best / state.weight);
+        }
+        points.round_ties_even().clamp(0.0, 10000.0) as i64
+    }
+
+    pub fn live_score(&self) -> i64 {
+        (self.note_points + self.line_bonus)
+            .round_ties_even()
+            .clamp(0.0, 10000.0) as i64
+    }
+
+    /// True once every beat of the song has been decided.
+    pub fn finished(&self) -> bool {
+        self.cursor >= self.notes.len()
+    }
+
+    /// Results refer to the same, immutable song used at construction. An
+    /// early end keeps the whole-song denominator and grants no unfinished bonus.
+    pub fn results<'a>(&self, song: &'a Song) -> PlayerResult<'a> {
+        let source = all_note_refs(song);
+        let note_results: Vec<_> = self
+            .notes
+            .iter()
+            .filter(|n| n.weight > 0.0)
+            .map(|n| {
+                let score = (n.hit_weight / (n.length * n.weight)).clamp(0.0, 1.0);
+                NoteResult {
+                    note: source[n.source_index],
+                    score,
+                    coverage: score,
+                    accuracy: if n.hit_weight > 0.0 { 1.0 } else { 0.0 },
+                    hit: score >= 0.5,
+                    complete: n.complete,
+                }
+            })
+            .collect();
+        let mut hit_count = 0;
+        let mut streak = 0;
+        let mut longest_streak = 0;
+        for result in &note_results {
+            if result.hit {
+                hit_count += 1;
+                streak += 1;
+                longest_streak = longest_streak.max(streak);
+            } else {
+                streak = 0;
+            }
+        }
+        PlayerResult {
+            score: self.live_score(),
+            note_points: self.note_points,
+            golden_points: self.golden_points,
+            line_bonus: self.line_bonus,
+            scored_count: note_results.len(),
+            note_results,
+            hit_count,
+            longest_streak,
+        }
+    }
+}
+
+/// The notes that all players share. Duet sections take no part in gameplay.
+pub fn all_note_refs(song: &Song) -> Vec<&Note> {
+    song.lines.iter().flat_map(|l| l.notes.iter()).collect()
+}

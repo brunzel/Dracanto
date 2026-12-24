@@ -1,0 +1,51 @@
+# Changelog
+
+## 1.0.0
+
+The first release.
+
+**Singing**
+
+- 1 to 4 singers with live pitch detection, golden notes, streaks and up to
+  10,000 points each. Every singer has their own difficulty.
+- Notes that follow the melody, an answer to every line, stars and records to
+  chase, and a stage that reacts to the chorus and to the singers.
+- Results with points, stars, a map of all lines and the course of the round.
+- A notice when a microphone is muted, before, during and after a song.
+- A page that explains and checks each microphone and its delay.
+
+**Songs**
+
+- UltraStar songs with audio, video, covers and backgrounds. Song files are
+  never changed.
+- Favorites, never sung, most sung, sorting, and search in titles, artists and
+  lyrics.
+
+**More ways to play**
+
+- Challenge, a tournament for 2 to 9 people on two microphones.
+- Medley, a row of short excerpts, drawn at random or chosen by you.
+- Statistics and profiles, stored on your computer only.
+
+**Look**
+
+- Canti, a 3D plush dragon with 17 animations.
+- Six themes, themes of your own, and three levels of motion.
+- 21 languages.
+
+**Platforms**
+
+- macOS on Apple Silicon, Windows on x64 and ARM64, Linux on x64 and ARM64.
+  The scripts can also build packages for NVIDIA Jetson.
+
+**Known limits**
+
+- The packages are not signed by a registered developer. macOS and Windows ask
+  before the first start.
+- Duet charts are skipped.
+- On Linux the display may turn off during a song when the system is set to do
+  so.
+
+---
+
+*This text was written with AI. See [Made with AI](README.md#made-with-ai).*

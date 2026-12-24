@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "socket": "mouth_socket",
+  "fire_start": 0.65,
+  "fire_end": 2.05
+}

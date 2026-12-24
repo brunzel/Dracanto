@@ -1,0 +1,26 @@
+// Linked into Dracanto.exe by tools/build-windows.sh, which fills in the version.
+1 ICON "Dracanto.ico"
+
+1 VERSIONINFO
+FILEVERSION @COMMAS@
+PRODUCTVERSION @COMMAS@
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Dracanto"
+            VALUE "ProductName", "Dracanto"
+            VALUE "FileVersion", "@VERSION@"
+            VALUE "ProductVersion", "@VERSION@"
+            VALUE "OriginalFilename", "Dracanto.exe"
+            VALUE "LegalCopyright", "MIT License, Dracanto contributors"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -1,0 +1,431 @@
+//! Mic test / channel-assignment model: players 1-4 pick an input device +
+//! channel, with live pitch feedback state. Pure logic, headless-testable;
+//! the executable owns capture and rendering.
+
+use rsing_platform::mic::{assign_inputs, Assignments, DeviceSpec, MicState, MAX_PLAYERS};
+
+/// One player's routing: (device name, channel index). Device names (not
+/// indices) survive renumbering between sessions.
+pub type Assignment = (String, i64);
+
+/// What Left/Right changes on the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MicField {
+    #[default]
+    Channel,
+    Gate,
+    Delay,
+    PictureOffset,
+}
+
+impl MicField {
+    /// Tab walks through the fields.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Channel => Self::Gate,
+            Self::Gate => Self::Delay,
+            Self::Delay => Self::PictureOffset,
+            Self::PictureOffset => Self::Channel,
+        }
+    }
+}
+
+/// The catalog key of the short notice for a microphone without a voice. A
+/// muted one is named, because the singer can change that at once.
+pub fn mic_notice(state: MicState) -> Option<&'static str> {
+    match state {
+        MicState::Works => None,
+        MicState::Muted => Some("Microphone is muted"),
+        MicState::Failed => Some("Microphone not working"),
+    }
+}
+
+/// What to do about [`MicState::Muted`].
+pub const MUTED_HELP: &str = "Only silence arrives. Check the mute switch on the microphone, and the input volume and microphone permission in the system settings.";
+
+/// How loud a voice is: 0 at the noise gate, 1 for loud singing.
+pub fn level_fraction(level_db: f64, gate_db: f64) -> f32 {
+    const LOUD_DB: f64 = -10.0;
+    ((level_db - gate_db) / (LOUD_DB - gate_db)).clamp(0.0, 1.0) as f32
+}
+
+/// The time that the singing screen draws. A television shows the picture
+/// later than the loudspeaker plays the sound, so the picture runs ahead of
+/// the song clock by `offset_ms`. Scoring never uses this time.
+pub fn picture_time_ms(clock_ms: f64, offset_ms: i64) -> f64 {
+    clock_ms + offset_ms as f64
+}
+
+/// Distance between two clicks of the picture offset test.
+pub const OFFSET_TEST_MS: f64 = 1000.0;
+/// Position of the click within that distance.
+pub const OFFSET_CLICK_MS: f64 = 500.0;
+
+/// Brightness of the test disc, 1 exactly at the click and then fading. With
+/// `reduced` motion it only switches on and off.
+pub fn offset_flash(picture_ms: f64, reduced: bool) -> f32 {
+    const HOLD_MS: f64 = 90.0;
+    const FADE_MS: f64 = 260.0;
+    let since = (picture_ms - OFFSET_CLICK_MS).rem_euclid(OFFSET_TEST_MS);
+    if since < HOLD_MS {
+        1.0
+    } else if reduced {
+        0.0
+    } else {
+        (1.0 - (since - HOLD_MS) / FADE_MS).max(0.0) as f32
+    }
+}
+
+/// How fast a level falls after a loud block, in dB per block.
+const LEVEL_FALL_DB: f64 = 4.0;
+
+/// Mic test screen state.
+pub struct PitchTestState {
+    /// The input-capable devices that are connected now.
+    pub devices: Vec<DeviceSpec>,
+    default_index: Option<usize>,
+    /// What the user chose, per player. Choices for devices that are not
+    /// connected now stay until they are replaced.
+    saved: Assignments,
+    /// The input that serves each player: the choice, or a free input.
+    assignment: Vec<Assignment>,
+    /// Currently selected player (0-based).
+    pub current: usize,
+    pub field: MicField,
+    /// Last detected pitch per player (None = silence in the last block).
+    pub pitches: Vec<Option<f64>>,
+    /// Last ever-detected pitch per player (shown dimmed during silence).
+    pub last_pitches: Vec<Option<f64>>,
+    /// Input level per player in dB below full scale.
+    pub levels: Vec<f64>,
+    /// How the microphone of every player does.
+    pub mics: Vec<MicState>,
+}
+
+impl PitchTestState {
+    /// `default_index` is the system's default device.
+    pub fn new(
+        saved: &Assignments,
+        devices: Vec<DeviceSpec>,
+        default_index: Option<usize>,
+    ) -> Self {
+        let mut state = PitchTestState {
+            devices,
+            default_index,
+            saved: saved.clone(),
+            assignment: Vec::new(),
+            current: 0,
+            field: MicField::default(),
+            pitches: vec![None; MAX_PLAYERS],
+            last_pitches: vec![None; MAX_PLAYERS],
+            levels: vec![rsing_pitch::LEVEL_FLOOR_DB; MAX_PLAYERS],
+            mics: vec![MicState::Works; MAX_PLAYERS],
+        };
+        state.assign();
+        state
+    }
+
+    /// Take over a new search. The choices stay, whether their devices are
+    /// connected or not.
+    pub fn update_devices(&mut self, devices: Vec<DeviceSpec>, default_index: Option<usize>) {
+        self.devices = devices;
+        self.default_index = default_index;
+        self.assign();
+    }
+
+    fn assign(&mut self) {
+        let inputs = assign_inputs(MAX_PLAYERS, &self.saved, &self.devices, self.default_index);
+        let name = |index| {
+            let device = self.devices.iter().find(|d| d.index == index);
+            device.map(|d| d.name.clone()).unwrap_or_default()
+        };
+        self.assignment = inputs
+            .into_iter()
+            .map(|(index, channel)| (name(index), channel as i64))
+            .collect();
+    }
+
+    /// The choices to save. Automatic inputs are not among them: they follow
+    /// the devices that are connected at the next start.
+    pub fn saved(&self) -> &Assignments {
+        &self.saved
+    }
+
+    /// The input of `player`; empty without any device.
+    pub fn assignment_for(&self, player: usize) -> Assignment {
+        self.assignment.get(player).cloned().unwrap_or_default()
+    }
+
+    /// Keys 1-4: select the edited player.
+    pub fn select_player(&mut self, player: usize) {
+        self.current = player.min(MAX_PLAYERS - 1);
+    }
+
+    /// Give the selected player an input. Returns true when the choice is new
+    /// (the caller saves it).
+    fn choose(&mut self, device: usize, channel: i64) -> bool {
+        let Some(spec) = self.devices.get(device) else {
+            return false;
+        };
+        let last = spec.max_input_channels as i64 - 1;
+        if last < 0 {
+            return false;
+        }
+        let new = (spec.name.clone(), channel.clamp(0, last));
+        let old = self.saved.insert(self.current as i64, new.clone());
+        self.assign();
+        old != Some(new)
+    }
+
+    /// Up/Down: cycle the selected player's device; the channel clamps to
+    /// the new device's capability.
+    pub fn move_device(&mut self, delta: i32) -> bool {
+        if self.devices.len() < 2 {
+            return false;
+        }
+        let (name, channel) = self.assignment_for(self.current);
+        let count = self.devices.len() as i64;
+        let index = self.devices.iter().position(|d| d.name == name);
+        let index = index.map_or(0, |i| (i as i64 + delta as i64).rem_euclid(count));
+        self.choose(index as usize, channel)
+    }
+
+    /// Direct device/channel selection from a rendered mouse target.
+    pub fn select_input(&mut self, index: usize, channel: Option<usize>) -> bool {
+        let channel = channel.map_or(self.assignment_for(self.current).1, |c| c as i64);
+        self.choose(index, channel)
+    }
+
+    /// Left/Right: cycle the channel within the device (no-op on mono
+    /// devices).
+    pub fn move_channel(&mut self, delta: i32) -> bool {
+        let (name, channel) = self.assignment_for(self.current);
+        let Some(index) = self.devices.iter().position(|d| d.name == name) else {
+            return false;
+        };
+        let channels = self.devices[index].max_input_channels as i64;
+        if channels <= 1 {
+            return false;
+        }
+        self.choose(index, (channel + delta as i64).rem_euclid(channels))
+    }
+
+    /// Take over what was heard in a fresh block. Between two blocks the last
+    /// values stay: the screen draws more often than the microphone delivers.
+    pub fn observe(&mut self, player: usize, pitch: Option<f64>, level_db: f64) {
+        if player >= self.pitches.len() {
+            return;
+        }
+        self.pitches[player] = pitch;
+        if pitch.is_some() {
+            self.last_pitches[player] = pitch;
+        }
+        self.levels[player] = level_db.max(self.levels[player] - LEVEL_FALL_DB);
+    }
+
+    /// Note which microphones deliver nothing.
+    pub fn observe_mics(&mut self, mics: &[MicState]) {
+        for (player, &mic) in mics.iter().enumerate().take(self.mics.len()) {
+            self.mics[player] = mic;
+            if mic != MicState::Works {
+                // An old note must not hide that nothing arrives any more.
+                self.pitches[player] = None;
+                self.last_pitches[player] = None;
+                self.levels[player] = rsing_pitch::LEVEL_FLOOR_DB;
+            }
+        }
+    }
+
+    /// The pitch to display: the live one, else the last detected (dimmed).
+    pub fn shown_pitch(&self, player: usize) -> (Option<f64>, bool) {
+        let p = self
+            .pitches
+            .get(player)
+            .copied()
+            .flatten()
+            .or_else(|| self.last_pitches.get(player).copied().flatten());
+        let stale = self.pitches.get(player).copied().flatten().is_none();
+        (p, stale)
+    }
+}
+
+/// Color bucket for the cents display: green within 10 cents, gold within 25,
+/// red beyond.
+pub fn cents_bucket(cents: f64) -> u8 {
+    let a = cents.abs();
+    if a <= 10.0 {
+        0
+    } else if a <= 25.0 {
+        1
+    } else {
+        2
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn device(name: &str, index: usize, channels: usize) -> DeviceSpec {
+        DeviceSpec {
+            index,
+            name: name.into(),
+            max_input_channels: channels,
+        }
+    }
+
+    fn devices() -> Vec<DeviceSpec> {
+        vec![device("USB Mic", 0, 2), device("Built-in", 1, 1)]
+    }
+
+    #[test]
+    fn direct_mouse_assignment_clamps_and_ignores_stale_targets() {
+        let mut state = PitchTestState::new(
+            &BTreeMap::new(),
+            vec![device("Stereo", 0, 2), device("Mono", 1, 1)],
+            None,
+        );
+        assert!(state.select_input(0, Some(1)));
+        assert_eq!(state.assignment_for(0), ("Stereo".into(), 1));
+        assert!(state.select_input(1, None));
+        assert_eq!(state.assignment_for(0), ("Mono".into(), 0));
+        assert!(!state.select_input(1, Some(100)));
+        assert!(!state.select_input(99, None));
+        state.select_player(1);
+        assert_eq!(state.assignment_for(1), ("Stereo".into(), 0));
+        assert!(state.select_input(0, Some(1)));
+        assert_eq!(state.assignment_for(0), ("Mono".into(), 0));
+    }
+
+    #[test]
+    fn everybody_gets_an_own_input_without_saving_it() {
+        let st = PitchTestState::new(&BTreeMap::new(), devices(), Some(1));
+        // The default device comes first, then the channels of the other one.
+        assert_eq!(st.assignment_for(0), ("Built-in".into(), 0));
+        assert_eq!(st.assignment_for(1), ("USB Mic".into(), 0));
+        assert_eq!(st.assignment_for(2), ("USB Mic".into(), 1));
+        // No fourth input: share the first.
+        assert_eq!(st.assignment_for(3), ("Built-in".into(), 0));
+        // Looking at the page is not a choice.
+        assert!(st.saved().is_empty());
+    }
+
+    #[test]
+    fn choices_for_absent_devices_survive_a_visit() {
+        let gone = ("Gone Device".to_string(), 0);
+        let mut saved = BTreeMap::new();
+        saved.insert(0, gone.clone());
+        saved.insert(1, ("Built-in".to_string(), 0));
+        let mut st = PitchTestState::new(&saved, devices(), None);
+        assert_eq!(st.assignment_for(0), ("USB Mic".into(), 0));
+        assert_eq!(st.assignment_for(1), ("Built-in".into(), 0));
+        st.select_player(1);
+        assert!(st.select_input(0, Some(1)));
+        assert_eq!(st.saved()[&0], gone);
+        assert_eq!(st.saved()[&1], ("USB Mic".into(), 1));
+        assert_eq!(st.saved().len(), 2);
+        // A new choice replaces the absent device.
+        st.select_player(0);
+        assert!(st.select_input(1, None));
+        assert_eq!(st.saved()[&0], ("Built-in".into(), 0));
+    }
+
+    #[test]
+    fn a_chosen_device_returns_when_it_is_plugged_in_again() {
+        let saved = BTreeMap::from([(0, ("Late".to_string(), 0))]);
+        let mut st = PitchTestState::new(&saved, devices(), Some(1));
+        assert_eq!(st.assignment_for(0), ("Built-in".into(), 0));
+        let mut more = devices();
+        more.push(device("Late", 2, 1));
+        st.update_devices(more, Some(1));
+        assert_eq!(st.assignment_for(0), ("Late".into(), 0));
+        st.update_devices(Vec::new(), None);
+        assert_eq!(st.assignment_for(0), (String::new(), 0));
+        assert_eq!(st.saved(), &saved);
+    }
+
+    #[test]
+    fn device_cycling_wraps_and_clamps_channel() {
+        let mut st = PitchTestState::new(&BTreeMap::new(), devices(), None);
+        // USB ch 1 -> next device Built-in (mono): channel clamps to 0.
+        assert!(st.move_channel(1));
+        assert!(st.move_device(1));
+        assert_eq!(st.assignment_for(0), ("Built-in".into(), 0));
+        // Cycle again wraps back to USB; the channel stays clamped at 0 and
+        // is not restored.
+        assert!(st.move_device(1));
+        assert_eq!(st.assignment_for(0), ("USB Mic".into(), 0));
+        // Backwards wraps to Built-in.
+        assert!(st.move_device(-1));
+        assert_eq!(st.assignment_for(0), ("Built-in".into(), 0));
+    }
+
+    #[test]
+    fn channel_cycling_wraps_within_device() {
+        let mut st = PitchTestState::new(&BTreeMap::new(), devices(), None);
+        st.select_player(0); // USB ch 0 (stereo)
+        assert!(st.move_channel(1));
+        assert_eq!(st.assignment_for(0), ("USB Mic".into(), 1));
+        assert!(st.move_channel(1));
+        assert_eq!(st.assignment_for(0), ("USB Mic".into(), 0)); // wrapped
+        assert!(st.move_channel(-1));
+        assert_eq!(st.assignment_for(0), ("USB Mic".into(), 1));
+    }
+
+    #[test]
+    fn channel_cycling_noop_on_mono_devices() {
+        let mut st = PitchTestState::new(&BTreeMap::new(), devices(), None);
+        st.select_player(1); // Built-in (mono)
+        assert!(!st.move_channel(1));
+        assert_eq!(st.assignment_for(1), ("Built-in".into(), 0));
+    }
+
+    #[test]
+    fn observe_tracks_live_and_last_pitch() {
+        let mut st = PitchTestState::new(&BTreeMap::new(), devices(), None);
+        st.observe(0, Some(60.0), -20.0);
+        assert_eq!(st.shown_pitch(0), (Some(60.0), false), "live pitch");
+        assert_eq!(st.shown_pitch(1), (None, true), "no pitch yet");
+        st.observe(0, None, -70.0);
+        assert_eq!(st.shown_pitch(0), (Some(60.0), true), "dimmed last pitch");
+        // The level falls visibly instead of dropping at once.
+        assert_eq!(st.levels[0], -24.0);
+        for state in [MicState::Muted, MicState::Failed] {
+            st.observe(0, Some(60.0), -20.0);
+            st.observe_mics(&[state, MicState::Works]);
+            assert_eq!(st.mics[0], state);
+            assert_eq!(st.levels[0], rsing_pitch::LEVEL_FLOOR_DB);
+            assert_eq!(st.shown_pitch(0), (None, true));
+        }
+        st.observe(99, Some(1.0), 0.0);
+    }
+
+    #[test]
+    fn the_test_disc_lights_up_with_the_click_at_every_offset() {
+        // Offset 120: the picture reaches the screen 120 ms late, so the disc
+        // has to light up 120 ms before the click is heard.
+        let click = 7_500.0;
+        for offset in [-100, 0, 120, 300] {
+            let at = |clock| offset_flash(picture_time_ms(clock, offset), false);
+            let lit = click - offset as f64;
+            assert_eq!(at(lit), 1.0);
+            assert_eq!(at(lit - 1.0), 0.0);
+            assert!((0.01..1.0).contains(&at(lit + 200.0)));
+            assert_eq!(at(lit + 400.0), 0.0);
+        }
+        assert_eq!(offset_flash(click + 200.0, true), 0.0);
+        assert_eq!(offset_flash(click + 50.0, true), 1.0);
+        // Before the start of the song the time is negative, like in the count-in.
+        assert_eq!(picture_time_ms(40.0, -100), -60.0);
+    }
+
+    #[test]
+    fn cents_buckets_split_at_10_and_25() {
+        assert_eq!(cents_bucket(0.0), 0);
+        assert_eq!(cents_bucket(10.0), 0);
+        assert_eq!(cents_bucket(10.5), 1);
+        assert_eq!(cents_bucket(25.0), 1);
+        assert_eq!(cents_bucket(-30.0), 2);
+    }
+}

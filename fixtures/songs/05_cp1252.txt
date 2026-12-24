@@ -1,0 +1,10 @@
+#TITLE:Frühling in Wien
+#ARTIST:Sänger Zwei
+#BPM:100
+#GAP:200
+#AUDIO:wien.mp3
+: 0 4 12 Üben
+: 4 4 14 für
+: 8 4 16 café
+- 12
+E

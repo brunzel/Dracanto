@@ -1,0 +1,28 @@
+[package]
+name = "rsing-bin"
+description = "Dracanto executable: wiring, assets, entry point."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "rsing"
+path = "src/main.rs"
+
+[dependencies]
+rsing-audio = { path = "../rsing-audio" }
+rsing-format = { path = "../rsing-format" }
+rsing-library = { path = "../rsing-library" }
+rsing-pitch = { path = "../rsing-pitch" }
+rsing-platform = { path = "../rsing-platform" }
+rsing-render = { path = "../rsing-render" }
+rsing-scoring = { path = "../rsing-scoring" }
+rsing-ui = { path = "../rsing-ui" }
+rsing-video = { path = "../rsing-video" }
+wgpu = "26.0.1"
+winit = "0.30.13"
+
+[dev-dependencies]
+tempfile = "3.27.0"

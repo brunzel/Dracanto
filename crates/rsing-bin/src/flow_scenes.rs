@@ -1,0 +1,493 @@
+//! Exported pictures of a song's start, pause and continuation. They extend
+//! `motion_scenes`, which `tools/motion-scenes.py` runs.
+use super::*;
+use rsing_platform::mic::MicState;
+use rsing_render::image::ImageData;
+use rsing_ui::count_in::Singer;
+use rsing_ui::{motion::*, stage::*};
+
+pub(super) const CASES: [&str; 11] = [
+    "countdown",
+    "countdown-long",
+    "countdown-bare",
+    "medley-countdown",
+    "medley-loading",
+    "medley-next",
+    "pause",
+    "pause-long",
+    "pause-medley",
+    "pause-muted",
+    "run-up",
+];
+
+/// Notes and words from 0.8 to 11.3 s; nothing real is quoted.
+pub(super) fn song() -> rsing_format::Song {
+    rsing_format::parse_song(
+        "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#YEAR:2024\n#BPM:120\n#GAP:800\n#AUDIO:test.wav\n\
+         : 0 4 0 We\n: 4 4 2  light\n: 8 6 2  up\n* 14 6 5  the\n: 20 4 4  mid\n: 24 4 2 night\n- 30\n\
+         : 32 4 2 Let\n: 36 4 3  it\n: 40 8 4  shine\n- 50\n: 54 6 0 A\n: 60 8 4 gain\n: 70 14 2  tonight\nE\n",
+    )
+}
+
+/// A bright coast at noon: the hardest case for light text and notes.
+fn photo(w: u32, h: u32) -> ImageData {
+    let rgba = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
+            let wave = ((x * 23.0 + (y * 40.0).sin() * 1.5).sin() * 0.5 + 0.5) * 30.0;
+            let sun = 1.0 - ((x - 0.7).powi(2) * 3.0 + (y - 0.25).powi(2)).sqrt() * 2.6;
+            let [r, g, b] = if y < 0.55 {
+                [150.0 + 90.0 * y, 200.0 + 40.0 * y, 250.0]
+            } else {
+                [230.0 - wave, 205.0 - wave, 150.0 - wave]
+            };
+            let light = sun.clamp(0.0, 1.0) * 120.0;
+            let level = |v: f32| (v + light).clamp(0.0, 255.0) as u8;
+            [level(r), level(g), level(b), 255]
+        })
+        .collect();
+    ImageData {
+        width: w,
+        height: h,
+        rgba,
+    }
+}
+
+fn gpu_handles(gpu: &Gpu) -> Gpu {
+    Gpu {
+        instance: gpu.instance.clone(),
+        adapter: gpu.adapter.clone(),
+        device: gpu.device.clone(),
+        queue: gpu.queue.clone(),
+    }
+}
+
+fn entry(case: &str) -> rsing_library::SongIndexEntry {
+    let long = case.ends_with("-long");
+    let (title, artist) = if long {
+        (
+            "Lighthousekeepersgranddaughtersseasidecafé by Moonlight (Extended Version)",
+            "The Orchestra of the Long Forgotten Seasons feat. Maximiliana of the Mornings",
+        )
+    } else {
+        ("Dragonlight", "Canti & the Embers")
+    };
+    let mut metadata = song().metadata;
+    metadata.year = metadata.year.filter(|_| case != "countdown-bare");
+    let picture = |wanted: bool, name: &str| wanted.then(|| PathBuf::from(name));
+    rsing_library::SongIndexEntry {
+        facts: Default::default(),
+        title: title.into(),
+        artist: artist.into(),
+        medley: None,
+        txt_path: case.into(),
+        folder: ".".into(),
+        category: String::new(),
+        metadata,
+        lyrics: Default::default(),
+        audio: None,
+        video: None,
+        cover: picture(case != "countdown-bare", "cover.png"),
+        background: picture(!long, "background.png"),
+    }
+}
+
+struct Scene<'a> {
+    case: &'a str,
+    song: rsing_format::Song,
+    entry: rsing_library::SongIndexEntry,
+    names: Vec<String>,
+    counting: song_start::Counting,
+    cue: rsing_ui::countdown_motion::CountdownMotion,
+    gpu: Gpu,
+}
+
+impl Scene<'_> {
+    /// Milliseconds after the beginning of the case.
+    fn times(&self) -> &'static [f64] {
+        match self.case {
+            "countdown" => &[60.0, 700.0, 1_700.0, 2_600.0, 2_800.0, 2_920.0, 3_010.0],
+            // Its files take longer than the countdown.
+            "countdown-long" => &[1_200.0, 3_400.0],
+            "medley-loading" => &[600.0],
+            "medley-next" => &[60.0, 800.0, 1_650.0],
+            "run-up" => &[0.0, 60.0, 700.0, 1_500.0, 2_600.0],
+            // The panel comes, a setting is chosen, and the panel leaves.
+            "pause" => &[40.0, 400.0, 1_400.0, 2_040.0],
+            "pause-long" | "pause-medley" | "pause-muted" => &[1_400.0],
+            _ => &[1_700.0],
+        }
+    }
+
+    fn counted(&self, time: f64) -> bool {
+        (self.case.starts_with("countdown") && time < 3_000.0) || self.case.starts_with("medley-c")
+    }
+
+    fn state(&self, time: f64) -> AppState {
+        if self.counted(time) || self.case == "medley-loading" {
+            AppState::Countdown
+        } else {
+            AppState::Gameplay
+        }
+    }
+
+    /// Countdown time that is left. It stops short of the start while files are
+    /// missing.
+    fn remaining(&self, time: f64) -> f64 {
+        match self.case {
+            "medley-loading" => 0.0,
+            _ => (3_000.0 - time).max(if self.case == "countdown-long" {
+                rsing_ui::count_in::HANDOVER_MS
+            } else {
+                0.0
+            }),
+        }
+    }
+
+    fn step(&mut self, time: f64, dt: f64) {
+        let waiting = match self.case {
+            "medley-loading" => Some(time),
+            "countdown-long" => Some(time - 2_700.0).filter(|ms| *ms > 0.0),
+            _ => None,
+        };
+        self.counting.pose(time, waiting);
+        let remaining = self.remaining(time);
+        self.cue
+            .observe((remaining > 0.0).then_some(remaining), None);
+        self.cue.advance(dt);
+    }
+
+    /// Draw the interface, and return the place of the cover.
+    fn draw(
+        &self,
+        time: f64,
+        over_picture: bool,
+        cover: bool,
+        text: &mut TextRenderer,
+        list: &mut DrawList,
+        (w, h): (f32, f32),
+    ) -> Option<(Rect, f32)> {
+        if self.state(time) == AppState::Countdown {
+            let mut singers = Vec::new();
+            for (i, name) in self.names.iter().enumerate() {
+                singers.push(Singer {
+                    name,
+                    level: [0.7, 0.0, 0.25, 0.0][i],
+                    mic: [
+                        MicState::Works,
+                        MicState::Muted,
+                        MicState::Works,
+                        MicState::Failed,
+                    ][i],
+                });
+            }
+            let medley = self.case.starts_with("medley");
+            let song = song_start::CountedSong::new(Some(&self.entry), medley.then_some((2, 5)));
+            let settings = rsing_library::Settings::default();
+            let left = self.remaining(time);
+            let scene = self
+                .counting
+                .scene(&song, &singers, false, cover, left, &self.cue);
+            let view = rsing_library::StageView::Full;
+            let mut stage = song_start::Stage::new(&self.song, view);
+            let levels = [rsing_scoring::Difficulty::Medium; 4];
+            let look = song_start::StageLook {
+                song: &self.song,
+                range: song_start::Range {
+                    start_ms: 0.0,
+                    end_ms: Some(180_000.0),
+                },
+                age_ms: self.counting.stage_ms(),
+                difficulties: &levels[..singers.len()],
+                difficulty: "medium",
+                settings: &settings,
+            };
+            let stage = (self.case != "medley-loading").then_some((&mut stage, look));
+            let hits = &mut Vec::new();
+            let gpu = &self.gpu;
+            song_start::draw(&scene, stage, over_picture, gpu, text, list, w, h, hits);
+            let n = singers.len();
+            let (remaining, age) = (scene.remaining_ms, scene.age_ms);
+            return Some(rsing_ui::count_in::cover(n, remaining, age, w, h));
+        }
+        match self.case {
+            "run-up" => {
+                // Paused in the second line; the notes before it are sung.
+                const GOAL_MS: f64 = 5_400.0;
+                let clock = GOAL_MS - 3_000.0 + time;
+                self.gameplay(clock, GOAL_MS, over_picture, text, list, w, h);
+                None
+            }
+            "pause" | "pause-long" | "pause-medley" | "pause-muted" => {
+                self.gameplay(5_600.0, 5_600.0, over_picture, text, list, w, h);
+                None
+            }
+            "medley-next" => {
+                self.gameplay(time - 1_200.0, 0.0, over_picture, text, list, w, h);
+                let (title, artist) = (&self.entry.title, &self.entry.artist);
+                let gpu = &self.gpu;
+                rsing_ui::count_in::draw_next_title(
+                    title, artist, cover, time, text, gpu, list, w, h,
+                )
+            }
+            _ => {
+                self.gameplay(time - 3_000.0, 0.0, over_picture, text, list, w, h);
+                None
+            }
+        }
+    }
+
+    /// The pause screen over it, whether it is open and how visible it is.
+    fn pause(&self, time: f64, cover: bool) -> Option<(rsing_ui::pause::PauseScene, bool, f32)> {
+        use rsing_ui::pause::{PauseRow, EXIT_MS};
+        if !self.case.starts_with("pause") {
+            return None;
+        }
+        let medley = self.case == "pause-medley";
+        let singers = self.names.iter().cloned();
+        let scene = rsing_ui::pause::PauseScene {
+            title: self.entry.title.clone(),
+            artist: self.entry.artist.clone(),
+            note: if medley {
+                song_start::medley_place(2, 5)
+            } else {
+                String::new()
+            },
+            has_cover: cover,
+            elapsed_ms: 65_600.0,
+            total_ms: 180_000.0,
+            singers: singers.zip([10_000, 7_890, 2_760, 990]).collect(),
+            mics: match self.case {
+                "pause-muted" => vec![MicState::Works, MicState::Muted],
+                _ => Vec::new(),
+            },
+            mic_delay_ms: 120,
+            lyrics_large: medley,
+            row: if time < 1_000.0 {
+                PauseRow::Buttons
+            } else if medley {
+                PauseRow::LyricsSize
+            } else {
+                PauseRow::MicDelay
+            },
+        };
+        let left = 1.0 - (time - 2_000.0).max(0.0) / EXIT_MS;
+        Some((scene, time < 2_000.0, left as f32))
+    }
+
+    /// The singing screen with everything sung until `sung_ms`.
+    #[allow(clippy::too_many_arguments)]
+    fn gameplay(
+        &self,
+        clock: f64,
+        sung_ms: f64,
+        over_picture: bool,
+        text: &mut TextRenderer,
+        list: &mut DrawList,
+        w: f32,
+        h: f32,
+    ) {
+        let players = self.names.len();
+        let mut round = sing_scenes::Simulation::new(self.song.clone(), players);
+        round.run_to(sung_ms, sing_scenes::voice);
+        round.now_ms = clock;
+        round.draw(text, &self.gpu, list, &self.names, (w, h), |view| {
+            view.audio_duration_ms = Some(180_000.0);
+            view.has_video = over_picture;
+            view.continues_at_ms = Some(sung_ms).filter(|goal| *goal > clock);
+        });
+    }
+}
+
+pub(super) struct Export<'a> {
+    pub out: &'a std::path::Path,
+    pub case: &'a str,
+    pub mode: &'a str,
+    pub policy: MotionPolicy,
+    pub language: rsing_library::Language,
+    pub sizes: &'a str,
+    pub theme: &'a str,
+    pub players: usize,
+}
+
+pub(super) fn export(settings: Export<'_>) {
+    const STEP_MS: f64 = 20.0;
+    let Export {
+        out, case, mode, ..
+    } = settings;
+    let gpu = create_gpu().expect("GPU required; acceptance must not silently skip");
+    let mut renderer = Renderer::new(gpu_handles(&gpu));
+    let mut images = rsing_render::ImageRenderer::new(gpu_handles(&gpu));
+    let catalog = rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/nonexistent-themes"));
+    rsing_render::set_active_palette(catalog.palette_for(settings.theme, "gameplay"));
+    let names = ["Alexandra", "Sam", "Kim", "Maximiliane-Charlotte"];
+    let mut manifest = String::new();
+    for size in settings.sizes.split(',') {
+        let (w, h) = size.split_once('x').expect("WIDTHxHEIGHT");
+        let (w, h): (u32, u32) = (w.parse().unwrap(), h.parse().unwrap());
+        let (wf, hf) = (w as f32, h as f32);
+        let (texture, view) = rsing_render::offscreen_target(&gpu.device, w, h);
+        let target = Target {
+            view: &view,
+            width: w,
+            height: h,
+        };
+        let mut scene = Scene {
+            case,
+            song: song(),
+            entry: entry(case),
+            names: names[..settings.players]
+                .iter()
+                .map(|n| n.to_string())
+                .collect(),
+            counting: Default::default(),
+            cue: Default::default(),
+            gpu: gpu_handles(&gpu),
+        };
+        if !case.starts_with("medley") && case != "countdown-bare" {
+            scene.counting.record = Some(rsing_ui::show::SongRecord {
+                score: 9_120,
+                holder: "Alexandra".into(),
+            });
+        }
+        let mut pictures = song_pictures::SongPictures::default();
+        pictures.expect(&scene.entry);
+        let cover = scene.entry.cover.is_some().then(|| photo(600, 600));
+        let background = scene.entry.background.is_some();
+        let background = (background && case != "countdown-bare").then(|| photo(1_920, 1_080));
+        pictures.accept(song_pictures::Pictures::new(cover, background));
+        let mut mascot = rsing_ui::mascot::Mascot::new(7);
+        let mut model = model_test::ModelTest::ambient_fixture();
+        let mut motion = ui_motion::UiMotion::default();
+        let mut text = TextRenderer::new();
+        // The song has been running for a while when it is paused.
+        let mut stage_ms = if case.starts_with("countdown") {
+            0.0
+        } else {
+            20_000.0
+        };
+        let mut over_picture = false;
+        for steps in std::iter::once(0.0).chain(scene.times().iter().copied()) {
+            // Reach the time in small steps, so that every fade runs.
+            let first = steps == 0.0 && !scene.times().contains(&0.0);
+            let from = scene
+                .times()
+                .iter()
+                .copied()
+                .filter(|t| *t < steps)
+                .fold(0.0, f64::max);
+            let mut time = from;
+            while time < steps || (time == 0.0 && steps == 0.0) {
+                let dt = STEP_MS.min((steps - time).max(0.0));
+                time += dt;
+                stage_ms += dt;
+                scene.step(time, dt);
+                mascot.tick_context(
+                    scene.state(time),
+                    (dt / 1_000.0) as f32,
+                    false,
+                    rsing_ui::mascot::Context {
+                        countdown_elapsed: match scene.remaining(time) {
+                            left if left > 0.0 => Some(((3_000.0 - left) / 1e3) as f32),
+                            _ => Some(0.0),
+                        },
+                        motion_mode: settings.policy.mode,
+                        players: settings.players,
+                        ..Default::default()
+                    },
+                );
+                model.tick_ambient(mascot.frame(wf, hf).as_ref(), (dt / 1_000.0) as f32);
+                begin_frame();
+                publish(StageFrame {
+                    time_ms: stage_ms,
+                    opening_ms: None,
+                    beat: None,
+                    role: StageRole::Singing,
+                    policy: settings.policy,
+                    song: None,
+                });
+                let layers = song_pictures::Layers {
+                    renderer: &mut renderer,
+                    images: Some(&mut images),
+                    videos: None,
+                    text: &mut text,
+                    target: &target,
+                };
+                let fade = if case.starts_with("countdown") {
+                    dt
+                } else {
+                    100.0
+                };
+                over_picture = pictures.draw_behind(None, fade, stage_ms, layers);
+                if steps == 0.0 {
+                    break;
+                }
+            }
+            if first {
+                continue;
+            }
+            let mut list = DrawList::new();
+            let cover = scene.draw(
+                time,
+                over_picture,
+                pictures.has_cover(),
+                &mut text,
+                &mut list,
+                (wf, hf),
+            );
+            if !over_picture {
+                let mut background = DrawList::new();
+                rsing_ui::background::draw_background(&mut background, wf, hf, stage_ms);
+                renderer.render(&mut text.atlas, &target, Some(BG), &background);
+            }
+            let mut dialog = None;
+            if let Some((paused, open, alpha)) = scene.pause(time, pictures.has_cover()) {
+                let restart = !case.ends_with("medley");
+                let focus = Default::default();
+                let hits = &mut Vec::new();
+                let place = pause_screen::draw(
+                    &paused, alpha, focus, restart, &gpu, &mut text, &mut list, wf, hf, hits,
+                );
+                let state = AppState::Gameplay;
+                motion.update(state, open, 0, 0.0, false, settings.policy);
+                motion.update(state, open, 0, time.min(200.0), false, settings.policy);
+                let above = motion.finish(&mut list, hits, None, None, wf, hf);
+                let pose = motion.dialog.pose(0, settings.policy);
+                dialog = Some((above, place, pose));
+            }
+            renderer.render(&mut text.atlas, &target, None, &list);
+            if let Some((place, alpha)) = cover {
+                let radius = 16.0 * rsing_ui::viewport_scale(wf, hf);
+                if let Some(cover) = pictures.cover(place, radius, alpha) {
+                    images.draw(&target, None, &[cover]);
+                }
+            }
+            model.tick(Some(&gpu), wgpu::TextureFormat::Rgba8Unorm, 0.0);
+            if let Some(frame) = mascot.frame(wf, hf) {
+                let mut props = DrawList::new();
+                frame.draw_props(&mut props);
+                renderer.render(&mut text.atlas, &target, None, &props);
+                model.draw_ambient(&gpu, &target, &frame);
+            }
+            if let Some((dialog, place, pose)) = dialog {
+                renderer.render(&mut text.atlas, &target, None, &dialog);
+                let s = rsing_ui::viewport_scale(wf, hf);
+                if let Some((mut place, alpha)) = place {
+                    place.y += (pose.offset[1] * s).round();
+                    let cover = pictures.cover(place, 12.0 * s, alpha * pose.alpha);
+                    images.draw(&target, None, &[cover.expect("a cover")]);
+                }
+            }
+            let rgba = rsing_render::readback_rgba8(&gpu, &texture, w, h);
+            let code = settings.language.code();
+            let file = format!("{case}-{mode}-{code}-{w}x{h}-{time:05.0}ms.png");
+            rsing_render::save_rgba8_png(&out.join(&file), w, h, &rgba).unwrap();
+            manifest.push_str(&format!(
+                "{{\"file\":\"{file}\",\"case\":\"{case}\",\"mode\":\"{mode}\",\"language\":\"{code}\",\"width\":{w},\"height\":{h},\"time_ms\":{time}}}\n"
+            ));
+        }
+    }
+    let name = format!("{case}-{mode}-{}.jsonl", settings.language.code());
+    std::fs::write(out.join(name), manifest).unwrap();
+    set_policy(MotionPolicy::default());
+}

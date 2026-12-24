@@ -1,0 +1,20 @@
+[package]
+name = "rsing-ui"
+description = "State, layout and draw lists of all screens."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rsing-audio = { path = "../rsing-audio" }
+rsing-format = { path = "../rsing-format" }
+rsing-library = { path = "../rsing-library" }
+rsing-pitch = { path = "../rsing-pitch" }
+rsing-platform = { path = "../rsing-platform" }
+rsing-render = { path = "../rsing-render" }
+rsing-scoring = { path = "../rsing-scoring" }
+
+[dev-dependencies]
+serde_json = "1.0.151"
