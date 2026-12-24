@@ -69,14 +69,7 @@ done
 chmod +x "$tools"/win-*
 export PATH="$tools:$tools/bin:$PATH"
 
-if [ "$arch" = x64 ] && ! command -v nasm >/dev/null; then
-    nasm_version=2.16.03
-    download "https://www.nasm.us/pub/nasm/releasebuilds/$nasm_version/nasm-$nasm_version.tar.xz" \
-        "$build/nasm-$nasm_version.tar.xz" \
-        1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148
-    tar -xf "$build/nasm-$nasm_version.tar.xz" -C "$build"
-    (cd "$build/nasm-$nasm_version" && ./configure --prefix="$tools" && make -j"$jobs" && make install)
-fi
+if [ "$arch" = x64 ]; then need_nasm "$build" "$tools"; fi
 
 ffmpeg="$build/ffmpeg"
 source="$build/ffmpeg-$ffmpeg_version"

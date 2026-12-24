@@ -45,6 +45,18 @@ unpack_ffmpeg() {
     tar -xf "$1/ffmpeg-$ffmpeg_version.tar.xz" -C "$1"
 }
 
+# need_nasm FOLDER PREFIX: the assembler for the x64 code of FFmpeg. Without one
+# on the computer, build it in FOLDER and install it into PREFIX/bin.
+need_nasm() {
+    local nasm=nasm-2.16.03
+    command -v nasm >/dev/null && return
+    download "https://www.nasm.us/pub/nasm/releasebuilds/${nasm#nasm-}/$nasm.tar.xz" \
+        "$1/$nasm.tar.xz" \
+        1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148
+    tar -xf "$1/$nasm.tar.xz" -C "$1"
+    (cd "$1/$nasm" && ./configure --prefix="$2" && make -j"$jobs" && make install)
+}
+
 # Panic messages name source files. Keep the folders of the build computer out.
 remap_flags() {
     printf '%s\x1f%s' "--remap-path-prefix=$PWD=dracanto" \

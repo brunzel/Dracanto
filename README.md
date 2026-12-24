@@ -67,6 +67,7 @@ install: unpack it and start the game.
 | Your computer | File |
 |---|---|
 | Mac with Apple Silicon, macOS 11 or later | `Dracanto-1.0.0-macos-arm64.zip` |
+| Mac with Intel processor, macOS 11 or later | `Dracanto-1.0.0-macos-x64.zip` |
 | PC with Intel or AMD processor, Windows 10 or later | `Dracanto-1.0.0-windows-x64.zip` |
 | Windows 11 on ARM | `Dracanto-1.0.0-windows-arm64.zip` |
 | Linux PC with Intel or AMD processor | `Dracanto-1.0.0-linux-x64.tar.gz` |
@@ -225,7 +226,7 @@ the game that suits your evening.
 |---|---|---|---|---|---|---|
 | **Known for** | Canti, the dragon host; a lively stage; the race in the results | long history, song editor, party plugins | six singers, guests choose songs on their phones | phones as microphones, online play, mods | singing, guitar, drums and dance in one band | tournaments, many song menus |
 | **License** | MIT | GPL 2+ | GPL 3 | MIT | GPL 2+ | GPL 3 |
-| **Systems** | macOS (Apple Silicon), Windows, Linux | Windows, macOS, Linux | Windows; nightly builds also Linux and macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
+| **Systems** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; nightly builds also Linux and macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
 | **Latest release** | 1.0 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
 | **Singers at the same time** | 4 | 6 | 6 | no fixed limit | 11 | 6 |
 | **Duet songs** | – | ✓ | ✓ | ✓ | ✓ | ✓ |

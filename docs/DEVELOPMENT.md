@@ -358,7 +358,8 @@ its official source archive, checks the checksum and writes to `target/packages/
 
 | Script | Result | Runs on | Needs |
 |---|---|---|---|
-| `tools/build-macos.sh` | `Dracanto-<version>-macos-arm64.zip` | Mac with Apple Silicon | Rust, Xcode command line tools |
+| `tools/build-macos.sh arm64` | `Dracanto-<version>-macos-arm64.zip` | Mac with Apple Silicon | Rust, Xcode command line tools |
+| `tools/build-macos.sh x64` | `Dracanto-<version>-macos-x64.zip` | Mac with Apple Silicon | the same |
 | `tools/build-windows.sh x64` | `Dracanto-<version>-windows-x64.zip` | macOS, Linux | Rust, Zig, `cargo-zigbuild`, LLVM |
 | `tools/build-windows.sh arm64` | `Dracanto-<version>-windows-arm64.zip` | macOS, Linux | the same |
 | `tools/build-linux.sh x64` | `Dracanto-<version>-linux-x64.tar.gz` | everywhere | Docker |
@@ -366,6 +367,9 @@ its official source archive, checks the checksum and writes to `target/packages/
 
 `tools/build-linux.sh` also knows `jetson-r35` (Xavier NX, JetPack 5) and `jetson-r39`
 (Orin NX, JetPack 7), and `--test` runs the tests in the container.
+
+The Intel package for the Mac needs `rustup target add x86_64-apple-darwin`. Rosetta runs
+it on Apple Silicon, but shows neither the graphics nor the speed of an Intel Mac.
 
 The tools for the Windows packages, on a Mac with Homebrew:
 

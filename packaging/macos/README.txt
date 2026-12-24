@@ -1,4 +1,4 @@
-Dracanto @VERSION@ for macOS (Apple Silicon, macOS 11 or later)
+Dracanto @VERSION@ for macOS (@PROCESSOR@, macOS 11 or later)
 
 START
   Move Dracanto.app to your Applications folder and double-click it.

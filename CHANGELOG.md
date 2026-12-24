@@ -35,8 +35,8 @@ The first release.
 
 **Platforms**
 
-- macOS on Apple Silicon, Windows on x64 and ARM64, Linux on x64 and ARM64.
-  The scripts can also build packages for NVIDIA Jetson.
+- macOS on Apple Silicon and Intel, Windows on x64 and ARM64, Linux on x64 and
+  ARM64. The scripts can also build packages for NVIDIA Jetson.
 
 **Known limits**
 

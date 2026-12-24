@@ -28,6 +28,7 @@ It needs no installer and no extra runtime.
 | Your computer | The file name contains |
 |---|---|
 | Mac with Apple Silicon, macOS 11 or later | `macos-arm64` |
+| Mac with Intel processor, macOS 11 or later | `macos-x64` |
 | PC with Intel or AMD processor, 64-bit Windows 10 or later | `windows-x64` |
 | Windows 11 on ARM, also in a virtual machine on a Mac | `windows-arm64` |
 | Linux PC with Intel or AMD processor | `linux-x64` |
