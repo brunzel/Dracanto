@@ -17,10 +17,10 @@ jedem Song verbeugt und ab und zu die Deko in Brand setzt.
 
 [Download](#download) · [Funktionen](#funktionen) · [Songs](#songs) · [Steuerung](#steuerung) · [Community](#community) · [Handbuch (Englisch)](docs/GUIDE.md) · [Selbst bauen](#selbst-bauen) · [Mit KI erstellt](#mit-ki-erstellt)
 
-<a href="promo/Dracanto-de.mp4"><img src="promo/poster-de.jpg" alt="Promo-Video von Dracanto" width="900"></a>
+https://github.com/user-attachments/assets/d19dc5fc-79ae-46f9-a87d-590e397c7089
 
-<sub>Ein Klick auf das Bild öffnet das Promo-Video. Programm, Texte, Bilder, Musik und
-Video wurden [mit KI erstellt](#mit-ki-erstellt).</sub>
+<sub>Das Promo-Video, auch [in voller Qualität](promo/Dracanto-de.mp4). Programm, Texte,
+Bilder, Musik und Video wurden [mit KI erstellt](#mit-ki-erstellt).</sub>
 
 </div>
 

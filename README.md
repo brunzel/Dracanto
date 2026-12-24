@@ -17,10 +17,10 @@ song and now and then sets a stage ornament on fire.
 
 [Download](#download) · [Features](#features) · [Songs](#songs) · [Controls](#controls) · [Community](#community) · [Player guide](docs/GUIDE.md) · [Build it yourself](#build-it-yourself) · [Made with AI](#made-with-ai)
 
-<a href="promo/Dracanto.mp4"><img src="promo/poster.jpg" alt="Dracanto promo video" width="900"></a>
+https://github.com/user-attachments/assets/0a627fd4-d880-4357-bcfe-998c5b7427e5
 
-<sub>Click the picture for the promo video. Program, texts, pictures, music and video
-were [made with AI](#made-with-ai).</sub>
+<sub>The promo video, also [in full quality](promo/Dracanto.mp4). Program, texts,
+pictures, music and video were [made with AI](#made-with-ai).</sub>
 
 </div>
 

@@ -39,6 +39,20 @@ The cuts are on the bars of "Dragonlight" (120 beats per minute, so a bar takes 
 is filmed at the position of the song that the film has at that moment. That keeps notes, lyrics and
 sound together.
 
+## The players in the READMEs
+
+GitHub plays a video in a README only when it was attached to an issue or a comment, and on the free
+plan it may have 10 MB at most. The two players therefore show smaller versions (1280 × 720) that are
+attached to the [first issue](https://github.com/brunzel/Dracanto/issues/1). For a new film, make small
+versions, attach them there and put their addresses into both READMEs:
+
+```sh
+for pass in 1 2; do
+    ffmpeg -y -i promo/Dracanto.mp4 -vf scale=1280:-2 -c:v libx264 -b:v 1080k -maxrate 3000k -bufsize 6000k \
+        -pass $pass -passlogfile target/small -c:a aac -b:a 128k -movflags +faststart target/small.mp4
+done
+```
+
 ---
 
 *This text was written with AI. See [Made with AI](../README.md#made-with-ai).*
