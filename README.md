@@ -19,8 +19,9 @@ song and now and then sets a stage ornament on fire.
 
 https://github.com/user-attachments/assets/0a627fd4-d880-4357-bcfe-998c5b7427e5
 
-<sub>The promo video, also [in full quality](promo/Dracanto.mp4). Program, texts,
-pictures, music and video were [made with AI](#made-with-ai).</sub>
+<sub>The promo video. GitHub plays it without sound at first: switch the sound on in the
+player. Also [in full quality](promo/Dracanto.mp4). Program, texts, pictures, music and
+video were [made with AI](#made-with-ai).</sub>
 
 </div>
 

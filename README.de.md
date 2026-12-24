@@ -19,8 +19,9 @@ jedem Song verbeugt und ab und zu die Deko in Brand setzt.
 
 https://github.com/user-attachments/assets/d19dc5fc-79ae-46f9-a87d-590e397c7089
 
-<sub>Das Promo-Video, auch [in voller Qualität](promo/Dracanto-de.mp4). Programm, Texte,
-Bilder, Musik und Video wurden [mit KI erstellt](#mit-ki-erstellt).</sub>
+<sub>Das Promo-Video. GitHub spielt es zuerst ohne Ton ab: Schalte ihn im Player ein. Auch
+[in voller Qualität](promo/Dracanto-de.mp4). Programm, Texte, Bilder, Musik und Video
+wurden [mit KI erstellt](#mit-ki-erstellt).</sub>
 
 </div>
 
