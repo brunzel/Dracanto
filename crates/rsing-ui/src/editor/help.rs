@@ -31,7 +31,7 @@ pub enum Target {
 /// What the keys of the help do. They are buttons as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// New keys instead of the old ones.
+    /// New keys instead of the marked ones.
     Replace,
     /// New keys beside the old ones.
     Add,
@@ -99,7 +99,7 @@ enum State {
     Waiting {
         additional: bool,
         since: Duration,
-        /// Why the last press did not.
+        /// Why the last press, at `since`, did not.
         refused: Option<&'static str>,
     },
     /// Others have these keys.
@@ -230,7 +230,12 @@ impl Help {
             Key::Delete if plain && !chord.shift => Step::Remove,
             Key::F9 if plain && chord.shift => Step::ResetAll,
             Key::F9 if plain => Step::Reset,
-            _ => return self.walk(press, keymap),
+            _ => match self.walk(press, keymap) {
+                // A key that the player chose for the help closes it as well,
+                // unless it has another meaning here.
+                Outcome::Nothing if keymap.command(press) == Some(Command::Help) => Step::Close,
+                outcome => return outcome,
+            },
         };
         self.step(step, now, keymap, keyboard)
     }
@@ -365,7 +370,9 @@ impl Help {
 
     fn give(&mut self, press: Press, additional: bool, keymap: &mut Keymap) -> Outcome {
         let before = keymap.clone();
-        self.news = Some(match keymap.assign(self.selected, press, additional) {
+        let marked = before.chords(self.selected).get(self.shortcut);
+        let instead = marked.copied().filter(|_| !additional);
+        self.news = Some(match keymap.assign(self.selected, press, instead) {
             Ok(losers) => {
                 let shortcut = *keymap.meant(self.selected, press).expect("it has got it");
                 let mut own = keymap.chords(self.selected).iter();
@@ -424,7 +431,7 @@ impl Help {
                 near.min(at.saturating_sub(1))
             }
             Key::PageDown => self.command_near(line_of(self.selected) + page),
-            // Which of its shortcuts Delete removes.
+            // Which of its shortcuts F2 replaces and Delete removes.
             Key::Left | Key::Right => {
                 let last = keymap.chords(self.selected).len().saturating_sub(1);
                 self.news = None;
@@ -478,20 +485,22 @@ impl Help {
         match &self.state {
             State::Looking => {}
             State::Waiting {
-                refused: Some(reason),
-                ..
-            } => return status(warning, tr(reason).to_string()),
-            State::Waiting {
-                additional, since, ..
+                additional,
+                since,
+                refused,
             } => {
-                let text = if now.saturating_sub(*since) >= SILENCE {
-                    "Nothing arrived? The system may use these keys itself. Try others."
+                let (level, text) = if now.saturating_sub(*since) >= SILENCE {
+                    // Also after a refused key: the next ones may not arrive.
+                    let text = "Nothing arrived? The system may use these keys itself. Try others.";
+                    (None, text)
+                } else if let Some(reason) = refused {
+                    (warning, *reason)
                 } else if *additional {
-                    "The other shortcuts stay."
+                    (None, "The other shortcuts stay.")
                 } else {
-                    "The new shortcut replaces the old one."
+                    (None, "The new shortcut replaces the old one.")
                 };
-                return status(None, tr(text).to_string());
+                return status(level, tr(text).to_string());
             }
             State::Taken { press, owners, .. } => {
                 let key = keymap.meant(owners[0], *press).map(name);

@@ -476,6 +476,11 @@ no sound yet, and duets are refused.
 - **The help names the keys of this keyboard,** and asks the system for them each time it opens. A
   sign that the embedded fonts lack, such as a Hebrew letter, gives way to the US name, which such
   keyboards have too. A shortcut that belongs to another command on this keyboard is crossed out.
+  On Linux only the keys that were pressed are known. A letter counts as missing only when all
+  keys are known, so a German keyboard gets no warning about `Z` after the first undo.
+- **Resetting a command takes keys only from the player's own choices.** On a Dvorak keyboard two
+  original shortcuts meet on one key. Both commands keep theirs, as before any change, and undo
+  comes first.
 - **The help measures its texts once.** Laying out some hundred lines would take longer than a
   frame. Each line is measured when it is seen for the first time, and again only after a change of
   the size, the language or the keys. It scrolls by whole lines, so none is ever cut.

@@ -232,8 +232,91 @@ fn keys_without_a_name_are_refused() {
             home.press(ModifiersState::SUPER, code, None);
             assert!(home.help_says("This key cannot be assigned."), "{code:?}");
         }
+        // The usual keys for the full screen: the real Ctrl does not help here.
+        for more in [
+            ModifiersState::empty(),
+            ModifiersState::SHIFT,
+            ModifiersState::ALT,
+        ] {
+            home.key(KeyCode::Tab);
+            let held = ModifiersState::CONTROL | ModifiersState::SUPER | more;
+            home.press(held, KeyCode::KeyF, None);
+            assert!(home.help_says("This key cannot be assigned."), "{more:?}");
+        }
         home.ctrl(KeyCode::KeyF);
         assert_eq!(home.shortcuts(Edit::Golden), ["Ctrl+F"]);
+    }
+}
+
+/// Every key with every modifier: what the help accepts works in the editor.
+#[test]
+fn accepted_keys_run_their_command() {
+    let mut home = Home::with_help(&[("one", CHART)]);
+    home.app.editor_setup.shortcuts = None;
+    let kind = |home: &Home| home.editor().doc().voices[0].lines[0].notes[0].kind;
+    let all = [
+        ModifiersState::SHIFT,
+        ModifiersState::CONTROL,
+        ModifiersState::ALT,
+        ModifiersState::SUPER,
+    ];
+    let mut accepted = 0;
+    for bits in 0..16 {
+        let held = (0..4).filter(|bit| bits >> bit & 1 > 0);
+        let held = held.fold(ModifiersState::empty(), |held, bit| held | all[bit]);
+        for (code, _) in keys::keys() {
+            home.app.editor_setup.keymap = Keymap::default();
+            home.change(Edit::Golden);
+            home.press(held, *code, None);
+            // If another command has them.
+            home.help_click(HelpTarget::Button(Step::Accept));
+            let new = home.app.editor_setup.keymap.changed(Edit::Golden);
+            home.help_click(HelpTarget::Button(Step::Close));
+            assert!(!home.helps());
+            if new {
+                accepted += 1;
+                let before = kind(&home);
+                home.press(held, *code, None);
+                assert_ne!(kind(&home), before, "{held:?} {code:?}");
+            }
+            home.key(KeyCode::Tab);
+        }
+    }
+    // Without the Windows key, which belongs to the system.
+    assert!(accepted > 600, "{accepted}");
+}
+
+/// The player may have changed the keyboard since the last time.
+#[test]
+fn opening_the_help_asks_what_is_printed_on_the_keys() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.app.editor_setup.labels.system = |_| Some('x');
+    home.key(KeyCode::KeyG);
+    assert_eq!(home.app.editor_setup.labels.of(Key::G), None);
+    home.key(KeyCode::Tab);
+    assert_eq!(home.app.editor_setup.labels.of(Key::G), Some('x'));
+    home.key(KeyCode::Tab);
+    home.app.editor_setup.labels.system = |_| Some('z');
+    home.key(KeyCode::Tab);
+    assert_eq!(home.app.editor_setup.labels.of(Key::G), Some('z'));
+}
+
+#[test]
+fn an_own_key_opens_and_closes_the_help() {
+    let mut home = Home::with_help(&[("one", CHART)]);
+    home.change(Edit::Help);
+    home.key(KeyCode::F1);
+    home.key(KeyCode::Tab);
+    assert!(!home.helps());
+    let later = |home: &Home| home.app.pointer_epoch.elapsed() + Duration::from_secs(9);
+    for open in [true, false, true] {
+        home.app.keyboard(KeyCode::F1, None);
+        assert_eq!(home.helps(), open);
+        // Held down it does only one of the two.
+        home.app.repeat_editor_key(later(&home));
+        assert_eq!(home.helps(), open);
+        home.app.key_up(KeyCode::F1);
     }
 }
 
@@ -269,6 +352,9 @@ fn clicks_mark_and_assign() {
     home.help_click(HelpTarget::Command(Edit::Freestyle));
     assert!(!home.app.help_listens(), "two clicks on two commands");
     home.help_click(golden);
+    home.app.editor_wheel(1);
+    home.help_click(golden);
+    assert!(!home.app.help_listens(), "the list has moved in between");
     home.help_click(golden);
     assert!(home.app.help_listens());
     // The right button is Esc, as everywhere.

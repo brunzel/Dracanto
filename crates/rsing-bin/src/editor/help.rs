@@ -55,6 +55,9 @@ impl App {
     /// A key press while the help is open. `press` is empty for a key that the
     /// editor does not know or that belongs to the system.
     pub(super) fn help_key(&mut self, code: KeyCode, press: Option<Press>) {
+        // The full screen of macOS would come first in the editor, also with
+        // Ctrl held. F11 is refused with a better reason.
+        let press = press.filter(|_| !(MAC && self.is_fullscreen_toggle(code)));
         let Some(press) = press else {
             // Ctrl and Shift are the beginning of a shortcut.
             if !keys::is_modifier(code) {

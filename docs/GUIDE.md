@@ -683,11 +683,11 @@ Press `Tab` in the editor and choose a command. Every change is saved at once.
 | Key | Effect |
 |---|---|
 | `↑` `↓`, `Page Up` `Page Down`, `Home` `End` | choose a command |
-| `F2` | press new keys for it, instead of the old ones |
+| `F2` | press new keys for it, instead of the old ones; if it has several, choose with `←` `→` |
 | `Shift+F2` | press more keys for it; the old ones stay |
-| `Delete` | remove its keys; if there are several, choose with `←` `→` |
+| `Delete` | remove its keys; if it has several, choose with `←` `→` |
 | `F9` / `Shift+F9` | give this command / all commands the usual keys again |
-| `Tab`, `Esc`, `Enter` or `Backspace` | close the help |
+| `Tab`, `Esc`, `Enter` or `Backspace` | close the help, as does a key that you have given to it |
 
 With the mouse, a click chooses a command and a double click waits for its new keys.
 The wheel scrolls, and the keys at the bottom are buttons.
@@ -695,9 +695,9 @@ The wheel scrolls, and the keys at the bottom are buttons.
 - **Keys that are taken:** the help names the other command. `Enter` takes the keys
   away from it, `Esc` leaves everything as it is.
 - **Keys that cannot be changed:** `Tab` always opens the help, `Esc` always leaves,
-  and `F11` is reserved for the full screen. `Tab` and `Esc` can get more keys beside them. The
-  command that opens the editor needs at least one key, and it cannot have one that
-  the song selection uses.
+  and `F11` is reserved for the full screen, on macOS `Cmd+F` as well. `Tab` and `Esc`
+  can get more keys beside them. The command that opens the editor needs at least one
+  key, and it cannot have one that the song selection uses.
 - **Nothing happens when you press the new keys?** Your system uses them itself. The
   help says so after a few seconds. Choose others, or change the shortcut in the
   settings of your system. On Linux with GNOME, for example, `Ctrl+Alt+Shift` with an

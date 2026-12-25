@@ -256,9 +256,16 @@ impl Shortcut {
         let press = self.press(&labels);
         let key = press.map_or(self.chord.key, |press| press.chord.key);
         let label = if self.printed {
-            self.chord.key.name().chars().next()
+            let mut name = self.chord.key.name().chars();
+            name.next().map(|letter| letter.to_ascii_lowercase())
         } else {
             labels(key)
+        };
+        // Turkish has two of them, and the one with a dot keeps it as a capital.
+        let dotless = |key: &Key| labels(*key) == Some('ı');
+        let label = match label {
+            Some('i') if Key::ALL.iter().any(dotless) => Some('İ'),
+            label => label,
         };
         let command = mac
             && !Press {
@@ -384,11 +391,11 @@ impl Press {
     /// the real Ctrl key reaches the editor.
     pub fn kept_by_macos(self) -> bool {
         use Key::*;
-        // Quit, hide and full screen go by the letter, and the key for the next
-        // window by its accent.
+        // Quit and hide go by the letter, and the key for the next window by its
+        // accent. The full screen of the game goes by the place.
         let letter = self.letter().unwrap_or(self.chord.key);
-        matches!(letter, Q | H | F)
-            || self.chord.key == Space
+        matches!(letter, Q | H)
+            || matches!(self.chord.key, Space | F)
             || matches!(self.label, Some('`' | '´'))
             || (self.chord.shift && matches!(self.chord.key, Digit3 | Digit4 | Digit5))
     }
@@ -439,7 +446,8 @@ pub enum Reach {
     /// A printed letter and a place have met on this key, and the letter or the
     /// player's own choice comes first.
     Taken(Command),
-    /// No key has this letter.
+    /// No key has this letter. This is known only when all keys have told their
+    /// signs; until then the shortcut counts as working.
     NoKey,
 }
 
@@ -576,8 +584,12 @@ impl Keymap {
         shortcut: Shortcut,
         labels: impl Fn(Key) -> Option<char>,
     ) -> Reach {
-        let Some(press) = shortcut.press(labels) else {
-            return Reach::NoKey;
+        let Some(press) = shortcut.press(&labels) else {
+            // On Linux a key tells its sign only when it is pressed. The letter
+            // may be on one that has not told it yet.
+            let silent = |key: &Key| key.has_sign() && labels(*key).is_none();
+            let unsure = Key::ALL.iter().any(silent);
+            return if unsure { Reach::Works } else { Reach::NoKey };
         };
         if command == Command::Open && self.opens(press) {
             return Reach::Works;
@@ -653,13 +665,13 @@ impl Keymap {
         Ok(others(command).filter(has).collect())
     }
 
-    /// Give a chord to a command, instead of its other ones or in addition to
+    /// Give a chord to a command, instead of one of its own or in addition to
     /// them. The commands that had it lose it and are returned.
     pub fn assign(
         &mut self,
         command: Command,
         press: Press,
-        additional: bool,
+        instead: Option<Shortcut>,
     ) -> Result<Vec<Command>, Refusal> {
         let losers = self.taken_by(command, press)?;
         let press = press.seen_by(command);
@@ -667,11 +679,17 @@ impl Keymap {
             self.chords[*loser as usize].retain(|own| !own.fits(press));
         }
         let chords = &mut self.chords[command as usize];
-        if !additional {
-            chords.retain(|own| Some(*own) == fixed_chord(command));
-        }
-        if !chords.iter().any(|own| own.fits(press)) {
-            chords.push(press.shortcut_for(command));
+        let instead = instead.filter(|old| Some(*old) != fixed_chord(command));
+        let old = chords.iter().position(|own| Some(*own) == instead);
+        let has = chords.iter().any(|own| own.fits(press));
+        match old {
+            // The new one takes the place of the old one.
+            Some(old) if !has => chords[old] = press.shortcut_for(command),
+            None if !has => chords.push(press.shortcut_for(command)),
+            Some(old) if !chords[old].fits(press) => {
+                chords.remove(old);
+            }
+            _ => {}
         }
         Ok(losers)
     }
@@ -689,14 +707,20 @@ impl Keymap {
         Ok(())
     }
 
-    /// Give a command the chords of the original again. Commands that have one
-    /// of them on this keyboard lose it and are returned. `labels` tells what a
-    /// key writes without modifiers, as far as it is known.
+    /// Give a command the chords of the original again, if it has others.
+    /// Commands to which the player has given one of them on this keyboard lose
+    /// it and are returned. Where two chords of the original meet on one key, as
+    /// on a Dvorak keyboard, both commands keep theirs, as in the original.
+    /// `labels` tells what a key writes without modifiers, as far as it is
+    /// known.
     pub fn reset(
         &mut self,
         command: Command,
         labels: impl Fn(Key) -> Option<char>,
     ) -> Vec<Command> {
+        if !self.changed(command) {
+            return Vec::new();
+        }
         let chords = original().chords(command);
         let presses = chords.iter().filter_map(|own| own.press(&labels));
         let presses: Vec<Press> = presses.collect();
@@ -704,7 +728,10 @@ impl Keymap {
             .filter(|other| {
                 let own = &mut self.chords[*other as usize];
                 let before = own.len();
-                own.retain(|own| !presses.iter().any(|press| own.fits(*press)));
+                let usual = original().chords(*other);
+                own.retain(|own| {
+                    usual.contains(own) || !presses.iter().any(|press| own.fits(*press))
+                });
                 own.len() < before
             })
             .collect();
@@ -1031,7 +1058,7 @@ mod tests {
         assert_eq!(command("Shift+Backspace"), Some(Command::DeleteLine));
         let mut keymap = Keymap::default();
         keymap
-            .assign(Command::Golden, press("Backspace"), true)
+            .assign(Command::Golden, press("Backspace"), None)
             .unwrap();
         assert_eq!(keymap.command(press("Delete")), Some(Command::Golden));
     }
@@ -1068,19 +1095,40 @@ mod tests {
     }
 
     #[test]
-    fn a_new_chord_replaces_the_old_ones() {
+    fn a_new_chord_replaces_the_old_one() {
         let mut keymap = Keymap::default();
         assert_eq!(
-            keymap.assign(Command::Golden, press("B"), false),
+            keymap.assign(Command::Golden, press("B"), Some(shortcut("G"))),
             Ok(vec![])
         );
         assert_eq!(keymap.command(press("B")), Some(Command::Golden));
         assert_eq!(keymap.command(press("G")), None);
-        assert_eq!(keymap.assign(Command::Golden, press("G"), true), Ok(vec![]));
+        assert_eq!(keymap.assign(Command::Golden, press("G"), None), Ok(vec![]));
         assert_eq!(keymap.chords(Command::Golden).len(), 2);
         assert!(keymap.changed(Command::Golden));
         assert_eq!(keymap.remove(Command::Golden, shortcut("B")), Ok(()));
         assert!(!keymap.changed(Command::Golden));
+    }
+
+    #[test]
+    fn a_new_chord_takes_the_place_of_one_old_one() {
+        use Command::VoiceUp;
+        let own = |chords: &str| chords.split(' ').map(shortcut).collect::<Vec<_>>();
+        for (old, new, expected) in [
+            ("Ctrl+Alt+PageUp", "Home", "Home NumpadAdd"),
+            ("NumpadAdd", "Home", "Ctrl+Alt+PageUp Home"),
+            // One that it has already.
+            ("NumpadAdd", "NumpadAdd", "Ctrl+Alt+PageUp NumpadAdd"),
+            ("NumpadAdd", "Ctrl+Alt+PageUp", "Ctrl+Alt+PageUp"),
+            ("Ctrl+Alt+PageUp", "NumpadAdd", "NumpadAdd"),
+            // One that it does not have.
+            ("End", "Home", "Ctrl+Alt+PageUp NumpadAdd Home"),
+        ] {
+            let mut keymap = Keymap::default();
+            let lost = keymap.assign(VoiceUp, press(new), Some(shortcut(old)));
+            assert_eq!(lost, Ok(vec![]));
+            assert_eq!(keymap.chords(VoiceUp), own(expected), "{old} {new}");
+        }
     }
 
     #[test]
@@ -1093,7 +1141,7 @@ mod tests {
             1,
             "only a question"
         );
-        let loser = keymap.assign(Command::Golden, press("F"), false);
+        let loser = keymap.assign(Command::Golden, press("F"), Some(shortcut("G")));
         assert_eq!(loser, Ok(vec![Command::Freestyle]));
         assert!(keymap.chords(Command::Freestyle).is_empty());
         assert_eq!(keymap.command(press("F")), Some(Command::Golden));
@@ -1111,13 +1159,14 @@ mod tests {
     fn an_assigned_chord_comes_before_a_stray_modifier() {
         let mut keymap = Keymap::default();
         keymap
-            .assign(Command::Golden, press("Ctrl+S"), true)
+            .assign(Command::Golden, press("Ctrl+S"), None)
             .unwrap();
         assert_eq!(keymap.command(press("Ctrl+S")), Some(Command::Golden));
         assert_eq!(keymap.command(press("S")), Some(Command::Save));
         assert_eq!(keymap.command(press("Alt+S")), Some(Command::Save));
         // The tolerance follows the command to its new key.
-        keymap.assign(Command::Reload, press("B"), false).unwrap();
+        let old = Some(shortcut("R"));
+        keymap.assign(Command::Reload, press("B"), old).unwrap();
         assert_eq!(keymap.command(press("Ctrl+B")), Some(Command::Reload));
     }
 
@@ -1128,7 +1177,7 @@ mod tests {
         // The key that prints Z is where Y is on a US keyboard.
         let mut keymap = Keymap::default();
         let key = german("Ctrl+Y");
-        assert_eq!(keymap.assign(Golden, key, true), Ok(vec![Undo]));
+        assert_eq!(keymap.assign(Golden, key, None), Ok(vec![Undo]));
         assert!(keymap.chords(Undo).is_empty());
         assert_eq!(keymap.command(key), Some(Golden));
         assert_eq!(keymap.reset(Undo, labels(GERMAN)), [Golden]);
@@ -1136,19 +1185,47 @@ mod tests {
         assert_eq!(keymap.command(key), Some(Undo));
         // The place of Z is another key, so undo does not take that.
         assert_eq!(
-            keymap.assign(Golden, german("Ctrl+Z"), true),
+            keymap.assign(Golden, german("Ctrl+Z"), None),
             Ok(vec![Redo])
         );
         assert_eq!(keymap.reset(Undo, labels(GERMAN)), []);
         assert_eq!(keymap.command(german("Ctrl+Z")), Some(Golden));
         // Two commands from another keyboard can sit there; both lose it.
         let mut keymap = Keymap::default();
-        keymap.assign(Golden, press("Ctrl+Y"), true).unwrap();
+        keymap.assign(Golden, press("Ctrl+Y"), None).unwrap();
         keymap.reset(Redo, labels(GERMAN));
         let taken = keymap.taken_by(Freestyle, key);
         assert_eq!(taken, Ok(vec![Undo, Golden]));
-        assert_eq!(keymap.assign(Freestyle, key, true), taken);
+        assert_eq!(keymap.assign(Freestyle, key, None), taken);
         assert_eq!(keymap.command(key), Some(Freestyle));
+    }
+
+    /// Dvorak has Z on the key that splits a note.
+    #[test]
+    fn original_chords_that_meet_on_a_key_stay_with_a_reset() {
+        use Command::*;
+        let mut keymap = Keymap::default();
+        for command in [SplitNote, Undo] {
+            assert_eq!(keymap.reset(command, labels(DVORAK)), []);
+            assert_eq!(keymap, Keymap::default(), "{command:?} was as before");
+            let home = press("Ctrl+Home");
+            let old = keymap.chords(command)[0];
+            keymap.assign(command, home, Some(old)).unwrap();
+            assert_eq!(keymap.reset(command, labels(DVORAK)), []);
+            assert_eq!(keymap, Keymap::default(), "{command:?} is as before");
+        }
+        // What the player has put there gives way, but only to a command that
+        // gets its keys back.
+        let key = press_on(DVORAK, press("Ctrl+Slash").chord);
+        assert_eq!(keymap.assign(Golden, key, None), Ok(vec![Undo, SplitNote]));
+        assert_eq!(keymap.reset(SplitNote, labels(DVORAK)), [Golden]);
+        assert_eq!(keymap.reset(Undo, labels(DVORAK)), []);
+        assert_eq!(keymap, Keymap::default());
+        // The same key of a US keyboard, before the player had a German one.
+        keymap.assign(Golden, press("Ctrl+Y"), None).unwrap();
+        let before = keymap.clone();
+        assert_eq!(keymap.reset(Undo, labels(GERMAN)), []);
+        assert_eq!(keymap, before);
     }
 
     #[test]
@@ -1174,7 +1251,7 @@ mod tests {
         ] {
             let mut keymap = Keymap::default();
             let press = press_on(keyboard, press(chord).chord);
-            let lost = keymap.assign(Undo, press, false);
+            let lost = keymap.assign(Undo, press, Some(shortcut("Ctrl+'Z'")));
             assert_eq!(lost.as_deref(), Ok(losers), "{chord}");
             assert_eq!(keymap.chords(Undo), [shortcut(stored)], "{chord}");
             assert_eq!(keymap.command(press), Some(Undo), "{chord}");
@@ -1182,7 +1259,7 @@ mod tests {
         }
         let mut keymap = Keymap::default();
         keymap
-            .assign(Undo, press_on(GERMAN, press("Ctrl+Slash").chord), true)
+            .assign(Undo, press_on(GERMAN, press("Ctrl+Slash").chord), None)
             .unwrap();
         let other = press_on(GERMAN, press("Ctrl+Minus").chord);
         assert_eq!(keymap.command(other), Some(BpmDownLess));
@@ -1192,7 +1269,7 @@ mod tests {
     fn what_the_player_assigned_wins_on_another_keyboard() {
         let mut keymap = Keymap::default();
         keymap
-            .assign(Command::Golden, press("Ctrl+Y"), true)
+            .assign(Command::Golden, press("Ctrl+Y"), None)
             .unwrap();
         // Then a German keyboard is plugged in: Z for undo is on that key.
         assert_eq!(
@@ -1222,6 +1299,31 @@ mod tests {
         }
     }
 
+    /// Without a system that tells the signs, only the pressed keys are known.
+    #[test]
+    fn a_letter_is_missing_only_when_all_keys_are_known() {
+        let keymap = Keymap::default();
+        let reach = |command: Command, labels: &dyn Fn(Key) -> Option<char>| {
+            keymap.reach(command, keymap.chords(command)[0], labels)
+        };
+        // A German keyboard after the first undo or redo, a French one after W.
+        for (command, place, sign) in [
+            (Command::Redo, Key::Y, 'z'),
+            (Command::Undo, Key::Z, 'y'),
+            (Command::Undo, Key::Z, 'w'),
+        ] {
+            let pressed = |key| (key == place).then_some(sign);
+            assert_eq!(reach(command, &pressed), Reach::Works, "{sign}");
+        }
+        let all_but =
+            |missing: Key| move |key: Key| (key.has_sign() && key != missing).then_some('x');
+        for last in Key::ALL.iter().filter(|key| key.has_sign()) {
+            assert_eq!(reach(Command::Undo, &all_but(*last)), Reach::Works);
+        }
+        // Keys without a sign never tell one.
+        assert_eq!(reach(Command::Undo, &all_but(Key::Space)), Reach::NoKey);
+    }
+
     #[test]
     fn a_shortcut_shows_what_is_on_the_key() {
         let german = labels(GERMAN);
@@ -1238,12 +1340,31 @@ mod tests {
             assert!(shown(kept, true).starts_with("Ctrl+"), "{kept}");
         }
         assert!(shown("Ctrl+4", true).starts_with("Cmd+"));
+        // The full screen goes by the place: Dvorak has U there and F elsewhere.
+        let dvorak = |text: &str| shortcut(text).shown(labels(DVORAK), true);
+        assert_eq!(
+            (dvorak("Ctrl+F"), dvorak("Ctrl+Y")),
+            ("Ctrl+U".into(), "Cmd+F".into())
+        );
         // Without a label the sign of a US keyboard is better than nothing.
         assert_eq!(shortcut("Minus").shown(|_| None, false), "-");
         assert_eq!(shortcut("Minus").shown(|_| Some('ß'), false), "ß");
         assert_eq!(shortcut("Equal").shown(|_| Some('´'), true), "´");
         assert_eq!(shortcut("Ctrl+Equal").shown(|_| Some('´'), true), "Ctrl+´");
         assert_eq!(shortcut("Ctrl+Equal").shown(|_| Some('='), true), "Cmd+=");
+    }
+
+    #[test]
+    fn the_two_letters_i_of_turkish_look_different() {
+        let shown = |keyboard, text: &str| shortcut(text).shown(labels(keyboard), false);
+        // The F keyboard has the one without a dot where R is.
+        assert_eq!(shown(TURKISH, "Ctrl+R"), "Ctrl+I");
+        assert_eq!(shown(TURKISH, "Ctrl+S"), "Ctrl+İ");
+        assert_eq!(shown(TURKISH, "Ctrl+'I'"), "Ctrl+İ");
+        for keyboard in [US, GERMAN, ""] {
+            assert_eq!(shown(keyboard, "Ctrl+I"), "Ctrl+I");
+            assert_eq!(shown(keyboard, "Ctrl+'I'"), "Ctrl+I");
+        }
     }
 
     #[test]
@@ -1271,17 +1392,18 @@ mod tests {
     fn some_keys_are_fixed() {
         let mut keymap = Keymap::default();
         for chord in ["Escape", "Ctrl+Escape", "Tab", "Shift+Tab", "F11"] {
-            let refused = keymap.assign(Command::Golden, press(chord), true);
+            let refused = keymap.assign(Command::Golden, press(chord), None);
             assert_eq!(refused, Err(Refusal::Fixed), "{chord}");
         }
-        let tab = press("Tab");
-        assert_eq!(keymap.assign(Command::Help, tab, false), Ok(vec![]));
+        let (tab, fixed) = (press("Tab"), Some(shortcut("Tab")));
+        assert_eq!(keymap.assign(Command::Help, tab, fixed), Ok(vec![]));
+        assert_eq!(keymap.chords(Command::Help), [shortcut("Tab")]);
         assert_eq!(
             keymap.remove(Command::Help, shortcut("Tab")),
             Err(Refusal::Fixed)
         );
         // A second key is possible, and the first one stays.
-        keymap.assign(Command::Help, press("F1"), false).unwrap();
+        keymap.assign(Command::Help, press("F1"), fixed).unwrap();
         assert_eq!(keymap.command(tab), Some(Command::Help));
         assert_eq!(keymap.command(press("F1")), Some(Command::Help));
     }
@@ -1310,17 +1432,18 @@ mod tests {
             "Backspace",
             "Enter",
         ] {
-            let refused = keymap.assign(Command::Open, press(chord), false);
+            let refused = keymap.assign(Command::Open, press(chord), None);
             assert_eq!(refused, Err(Refusal::SongList), "{chord}");
         }
         let open = shortcut("Ctrl+E");
         assert_eq!(keymap.remove(Command::Open, open), Err(Refusal::OnlyWayIn));
         // Inside the editor F4 means something else; that is no conflict.
-        assert_eq!(keymap.assign(Command::Open, press("F4"), false), Ok(vec![]));
+        let f4 = keymap.assign(Command::Open, press("F4"), Some(open));
+        assert_eq!(f4, Ok(vec![]));
         assert!(keymap.opens(press("F4")) && !keymap.opens(press("Ctrl+E")));
         assert_eq!(keymap.command(press("F4")), Some(Command::EditText));
         assert_eq!(
-            keymap.assign(Command::Golden, press("Ctrl+E"), true),
+            keymap.assign(Command::Golden, press("Ctrl+E"), None),
             Ok(vec![])
         );
     }
@@ -1334,10 +1457,11 @@ mod tests {
     fn only_deviations_are_stored() {
         assert!(Keymap::default().stored().is_empty());
         let mut keymap = Keymap::default();
-        keymap.assign(Command::Golden, press("F"), true).unwrap();
-        keymap.assign(Command::Open, press("F8"), false).unwrap();
+        keymap.assign(Command::Golden, press("F"), None).unwrap();
+        let open = Some(shortcut("Ctrl+E"));
+        keymap.assign(Command::Open, press("F8"), open).unwrap();
         keymap
-            .assign(Command::Undo, printed("Ctrl+Y", 'x'), true)
+            .assign(Command::Undo, printed("Ctrl+Y", 'x'), None)
             .unwrap();
         let text = |id: &str, chords: &[&str]| {
             (
@@ -1374,7 +1498,7 @@ mod tests {
         ]);
         let mut expected = Keymap::default();
         expected
-            .assign(Command::Freestyle, press("Ctrl+B"), false)
+            .assign(Command::Freestyle, press("Ctrl+B"), Some(shortcut("F")))
             .unwrap();
         assert_eq!(keymap, expected);
         let open = Keymap::from_stored([("open", ["Ctrl+Alt+E"])]);
@@ -1418,9 +1542,8 @@ mod tests {
         let keyboards = [US, GERMAN, FRENCH, DVORAK, TURKISH, GREEK, ""];
         for keyboard in keyboards.iter().cycle().take(14) {
             let mut keymap = Keymap::default();
-            // Dvorak has Z on the key that splits a note.
-            let split = keymap.reset(Command::Undo, labels(keyboard));
-            assert_eq!(split.is_empty(), *keyboard != DVORAK);
+            // Two chords of the original may meet on a key.
+            let usual = |command: Command, own: &Shortcut| original().chords(command).contains(own);
             let mut before = meanings(&keymap, keyboard);
             for _ in 0..60 {
                 // Undo and redo are the difficult ones.
@@ -1440,9 +1563,20 @@ mod tests {
                 let mut replaced = true;
                 match random.below(6) {
                     0 => {
+                        let changed = keymap.changed(command);
                         let losers = keymap.reset(command, labels(keyboard));
                         assert!(!losers.contains(&command));
-                        let own = keymap.chords(command).iter();
+                        assert!(changed || losers.is_empty());
+                        let own = keymap.chords(command).iter().filter(|own| {
+                            match keymap.reach(command, **own, labels(keyboard)) {
+                                Reach::Taken(other) if changed => {
+                                    let mut others = keymap.chords(other).iter();
+                                    assert!(others.any(|own| usual(other, own)));
+                                    false
+                                }
+                                reach => changed && reach == Reach::Works,
+                            }
+                        });
                         given.extend(own.filter_map(|own| own.press(labels(keyboard))));
                     }
                     1 => {
@@ -1451,7 +1585,9 @@ mod tests {
                     }
                     n => {
                         let taken = keymap.taken_by(command, press);
-                        let losers = keymap.assign(command, press, n == 2);
+                        let own = keymap.chords(command);
+                        let old = own.get(random.below(own.len().max(1))).copied();
+                        let losers = keymap.assign(command, press, old.filter(|_| n != 2));
                         assert_eq!(losers, taken);
                         replaced = n != 2;
                         given.extend(losers.map(|_| press.seen_by(command)));
@@ -1480,7 +1616,8 @@ mod tests {
             }
             let mut seen = HashSet::new();
             for command in Command::ALL.iter().copied() {
-                for chord in keymap.chords(command) {
+                let own = keymap.chords(command).iter();
+                for chord in own.filter(|own| !usual(command, own)) {
                     let open = command == Command::Open;
                     let press = chord.press(labels(keyboard)).map(|press| press.chord);
                     let twice = press.is_some_and(|press| !seen.insert((open, press)));

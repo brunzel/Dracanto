@@ -1,4 +1,4 @@
-use super::draw::Frame;
+use super::draw::{fitting, next_line, Frame};
 use super::*;
 use rsing_render::{Rect, TextRenderer};
 
@@ -198,6 +198,17 @@ fn the_wheel_moves_the_list_and_marks_nothing() {
 }
 
 #[test]
+fn a_change_brings_back_a_command_that_was_scrolled_away() {
+    for key in ["F2", "Shift+F2", "Delete", "F9"] {
+        let mut player = Player::at(Command::Leave);
+        player.help.scroll(1000);
+        assert!(!player.sees(Command::Leave));
+        player.keys(key);
+        assert!(player.sees(Command::Leave), "{key}");
+    }
+}
+
+#[test]
 fn these_keys_close_the_help() {
     for key in ["Tab", "Escape", "Enter", "Backspace", "Shift+Tab"] {
         let mut player = Player::at(Command::Golden);
@@ -249,13 +260,13 @@ fn a_held_key_only_walks() {
 // New shortcuts
 
 #[test]
-fn a_new_shortcut_replaces_the_old_ones() {
-    let mut player = Player::at(Command::VoiceUp);
+fn a_new_shortcut_replaces_the_old_one() {
+    let mut player = Player::at(Command::Golden);
     assert_eq!(player.keys("F2"), Outcome::Nothing);
     assert!(player.help.listens());
     assert_eq!(player.text(), "The new shortcut replaces the old one.");
     assert_eq!(player.keys("Ctrl+Home"), Outcome::Changed);
-    assert_eq!(player.shortcuts(Command::VoiceUp), ["Ctrl+Home"]);
+    assert_eq!(player.shortcuts(Command::Golden), ["Ctrl+Home"]);
     assert!(!player.help.listens());
     assert_eq!(player.text(), "New shortcut: Ctrl+Home.");
     assert_eq!(player.level(), Some(Level::Done));
@@ -263,7 +274,28 @@ fn a_new_shortcut_replaces_the_old_ones() {
     player.keys("Down");
     assert_eq!(player.text(), "");
     player.keys("Up");
+    assert_eq!(player.text(), "Original shortcut: G");
+}
+
+#[test]
+fn of_several_shortcuts_only_the_marked_one_is_replaced() {
+    let up = Command::VoiceUp;
+    let mut player = Player::at(up);
+    player.click(Target::Shortcut(up, 1), false);
+    player.click(Target::Shortcut(up, 1), true);
+    assert_eq!(player.text(), "The new shortcut replaces the old one.");
+    assert_eq!(player.keys("Ctrl+Home"), Outcome::Changed);
+    assert_eq!(player.shortcuts(up), ["Ctrl+Alt+PageUp", "Ctrl+Home"]);
+    // The new one is marked now.
+    player.keys("F2 F Enter");
+    assert_eq!(player.shortcuts(up), ["Ctrl+Alt+PageUp", "F"]);
+    player.keys("Left F2 Ctrl+End");
+    assert_eq!(player.shortcuts(up), ["Ctrl+End", "F"]);
+    player.keys("Down Up");
     assert_eq!(player.text(), "Original shortcut: Ctrl+Alt+PageUp / Num +");
+    // Pressing the other one leaves only that.
+    player.keys("F2 F");
+    assert_eq!(player.shortcuts(up), ["F"]);
 }
 
 #[test]
@@ -365,6 +397,34 @@ fn help_and_leaving_keep_their_keys() {
 }
 
 #[test]
+fn the_players_own_key_for_the_help_closes_it_too() {
+    let mut player = Player::at(Command::Help);
+    player.keys("Shift+F2 F1 Shift+F2 Ctrl+G Shift+F2 Down Enter Shift+F2 F9");
+    let own = ["Tab", "F1", "Ctrl+G", "Down", "F9"];
+    assert_eq!(player.shortcuts(Command::Help), own);
+    for key in ["F1", "Ctrl+G"] {
+        assert_eq!(player.keys(key), Outcome::Closed, "{key}");
+        // It is still down from opening the help.
+        let held = Press {
+            repeat: true,
+            ..Press::new(key.parse().unwrap())
+        };
+        assert_eq!(player.press(held), Outcome::Nothing, "{key}");
+    }
+    // These have a meaning here.
+    assert_eq!(player.keys("Down"), Outcome::Moved);
+    assert_eq!(player.keys("F9"), Outcome::Nothing);
+    // While new keys are awaited it is only refused or taken.
+    player.keys("F2");
+    assert_eq!(player.keys("F1"), Outcome::Nothing);
+    assert_eq!(
+        player.text(),
+        "F1 already has a command: Open or close this help"
+    );
+    assert_eq!(player.keys("F1"), Outcome::Nothing);
+}
+
+#[test]
 fn a_taken_shortcut_changes_hands_only_with_enter() {
     let mut player = Player::at(Command::Golden);
     assert_eq!(player.keys("F2 F"), Outcome::Nothing);
@@ -447,6 +507,24 @@ fn one_command_or_all_get_their_original_keys_back() {
     assert_eq!(player.text(), "All commands have their original shortcuts.");
 }
 
+/// Dvorak has Z on the key that splits a note.
+#[test]
+fn a_command_with_its_original_keys_takes_none_from_others() {
+    let mut player = Player::at(Command::SplitNote);
+    player.keyboard.labels = &dvorak;
+    let crossed = "On your keyboard these keys do something else: Undo";
+    assert_eq!(player.text(), crossed);
+    assert_eq!(player.keys("F9"), Outcome::Nothing);
+    assert_eq!(player.keymap, Keymap::default());
+    assert_eq!(player.text(), "The command has its original shortcut.");
+    // Also after other keys: they are the original ones again.
+    assert_eq!(player.keys("F2 Ctrl+Home F9"), Outcome::Changed);
+    assert_eq!(player.text(), "The command has its original shortcut.");
+    assert_eq!(player.keymap, Keymap::default());
+    player.keys("Down Up");
+    assert_eq!(player.text(), crossed);
+}
+
 #[test]
 fn silence_is_explained_after_some_seconds() {
     let mut player = Player::at(Command::Golden);
@@ -455,10 +533,16 @@ fn silence_is_explained_after_some_seconds() {
     assert_eq!(player.text(), "The new shortcut replaces the old one.");
     player.now += Duration::from_millis(100);
     assert!(player.text().starts_with("Nothing arrived? "));
-    // A key that is refused has arrived.
+    // A key that is refused has arrived. The time begins anew.
     player.keys("Tab");
-    player.now += Duration::from_secs(60);
+    player.now += Duration::from_millis(3_900);
     assert_eq!(player.text(), "This key always has the same meaning.");
+    assert_eq!(player.level(), Some(Level::Warning));
+    player.now += Duration::from_millis(100);
+    assert!(player.text().starts_with("Nothing arrived? "));
+    assert_eq!(player.level(), None);
+    player.help.unusable(player.now);
+    assert_eq!(player.text(), "This key cannot be assigned.");
     player.keys("Escape F2");
     assert_eq!(player.text(), "The new shortcut replaces the old one.");
 }
@@ -564,6 +648,43 @@ fn a_shortcut_that_another_command_has_on_this_keyboard_is_marked() {
     assert_eq!(player.text(), "Your keyboard has no key for Ctrl+Z.");
 }
 
+/// As on Linux, where a key tells its sign only when it is pressed.
+#[test]
+fn a_keyboard_that_is_known_in_part_is_no_reason_to_warn() {
+    let mut text = TextRenderer::embedded_only();
+    let warns = |text: &mut TextRenderer, command, labels: &'static dyn Fn(Key) -> Option<char>| {
+        let mut player = Player::at(command);
+        player.keyboard.labels = labels;
+        let crossed_out = !player.line(text, command).works();
+        assert_eq!(crossed_out, !player.text().is_empty(), "{command:?}");
+        crossed_out
+    };
+    // The first undo on a German keyboard, or the first redo.
+    assert!(!warns(&mut text, Command::Redo, &|key| (key == Key::Y)
+        .then_some('z')));
+    assert!(!warns(&mut text, Command::Undo, &|key| (key == Key::Z)
+        .then_some('y')));
+    // On Dvorak one press tells enough about this one.
+    assert!(warns(&mut text, Command::SplitNote, &|key| {
+        (key == Key::Slash).then_some('z')
+    }));
+}
+
+#[test]
+fn the_letters_of_a_turkish_keyboard_are_drawn_as_they_are_printed() {
+    let mut text = TextRenderer::embedded_only();
+    let mut player = Player::at(Command::Golden);
+    player.keyboard.labels = &|key| match key {
+        Key::G => Some('ı'),
+        Key::F => Some('i'),
+        _ => None,
+    };
+    for (command, sign) in [(Command::Golden, "I"), (Command::Freestyle, "İ")] {
+        assert_eq!(player.line(&mut text, command).names(), [sign]);
+        assert!(text.embeds(sign, rsing_render::FontSpec::body(13.0)));
+    }
+}
+
 #[test]
 fn everything_works_on_the_usual_keyboards() {
     for labels in [nothing, german] {
@@ -664,6 +785,222 @@ fn every_text_fits_in_every_language() {
         }
     }
     crate::i18n::set_language(before);
+}
+
+impl Player {
+    fn view(&self) -> HelpView<'_> {
+        HelpView {
+            help: &self.help,
+            keymap: &self.keymap,
+            keyboard: self.keyboard,
+            now: self.now,
+            blink: true,
+        }
+    }
+
+    fn line(&self, text: &mut TextRenderer, command: Command) -> std::rc::Rc<super::draw::Line> {
+        next_line(&self.view(), text, SIZES[1], command)
+    }
+}
+
+#[test]
+fn a_line_is_measured_once_until_something_changes() {
+    let mut text = TextRenderer::embedded_only();
+    let golden = Command::Golden;
+    let mut player = Player::at(golden);
+    let same = |a: &std::rc::Rc<_>, b: &std::rc::Rc<_>| std::rc::Rc::ptr_eq(a, b);
+    let first = player.line(&mut text, golden);
+    player.keys("Down Up Left F2 Escape");
+    assert!(same(&first, &player.line(&mut text, golden)));
+    let larger = next_line(&player.view(), &mut text, SIZES[2], golden);
+    assert!(!same(&first, &larger));
+
+    let first = player.line(&mut text, golden);
+    crate::i18n::set_language(rsing_library::Language::German);
+    let german = player.line(&mut text, golden);
+    crate::i18n::set_language(rsing_library::Language::English);
+    assert!(!same(&first, &german));
+
+    // The help shows new keys at once, also those that another command lost.
+    for (keys, own, other) in [
+        ("Delete", &[][..], &["F"][..]),
+        ("F9", &["G"], &["F"]),
+        ("F2 Ctrl+Home", &["Ctrl", "Home"], &["F"]),
+        ("F2 F Enter", &["F"], &[]),
+        ("Shift+F9 Enter", &["G"], &["F"]),
+    ] {
+        assert_eq!(player.keys(keys), Outcome::Changed, "{keys}");
+        assert_eq!(player.line(&mut text, golden).names(), own, "{keys}");
+        let freestyle = player.line(&mut text, Command::Freestyle);
+        assert_eq!(freestyle.names(), other, "{keys}");
+    }
+}
+
+/// On Linux only the presses tell what is on the keys.
+#[test]
+fn a_press_shows_what_is_printed_on_its_key() {
+    let mut text = TextRenderer::embedded_only();
+    let pressed = Cell::new(false);
+    let labels = |key| (pressed.get() && key == Key::Semicolon).then_some('ö');
+    let keyboard = Keyboard {
+        labels: &labels,
+        mac: false,
+    };
+    let (mut help, mut keymap) = (Help::new(Command::Golden), Keymap::default());
+    let semicolon = Press::new("Semicolon".parse().unwrap());
+    let golden = Command::Golden;
+    keymap.assign(golden, semicolon, None).unwrap();
+    let mut names = |help: &Help, keymap: &Keymap| {
+        let view = HelpView {
+            help,
+            keymap,
+            keyboard,
+            now: START,
+            blink: true,
+        };
+        next_line(&view, &mut text, SIZES[1], golden).names()
+    };
+    assert_eq!(names(&help, &keymap), ["G", ";"]);
+    pressed.set(true);
+    help.key(semicolon, START, &mut keymap, keyboard);
+    assert_eq!(names(&help, &keymap), ["G", "Ö"]);
+}
+
+#[test]
+fn the_marked_shortcut_is_always_among_those_that_are_shown() {
+    let fit = |widths: &[f32], marked: usize, room: f32| {
+        let (scale, shown) = fitting(widths, 10.0, room, marked);
+        assert!(shown.contains(&marked), "{marked} of {widths:?} in {room}");
+        let gaps = 10.0 * (shown.len() - 1) as f32;
+        let width = widths[shown.clone()].iter().sum::<f32>() + gaps;
+        assert!(width * scale <= room + 0.01, "{widths:?} in {room}");
+        (scale, shown)
+    };
+    let five = [100.0; 5];
+    // Enough room, a little less, and too little for all of them.
+    for marked in 0..5 {
+        assert_eq!(fit(&five, marked, 540.0), (1.0, 0..5));
+        assert_eq!(fit(&five, marked, 432.0), (0.8, 0..5));
+    }
+    // The smallest size is 0.7, so there is room for three.
+    let shown: Vec<_> = (0..5).map(|marked| fit(&five, marked, 224.0).1).collect();
+    assert_eq!(shown, [0..3, 0..3, 0..3, 1..4, 2..5]);
+    // A single one can be too wide for the smallest size.
+    let (scale, shown) = fit(&[100.0, 900.0, 100.0], 1, 300.0);
+    assert_eq!(shown, 1..2);
+    assert!(scale < 0.7);
+}
+
+/// What the picture has in the line of a command.
+struct Drawn {
+    list: rsing_render::DrawList,
+    hits: Vec<crate::pointer::HitRegion>,
+}
+
+impl Drawn {
+    fn new(player: &Player, gpu: &rsing_render::Gpu, text: &mut TextRenderer) -> Self {
+        let (mut list, mut hits) = (rsing_render::DrawList::new(), Vec::new());
+        let (w, h) = SIZES[1];
+        draw(&player.view(), gpu, text, &mut list, w, h, &mut hits);
+        Self { list, hits }
+    }
+
+    fn place(&self, target: Target) -> Option<Rect> {
+        let action = crate::pointer::Action::EditorHelp(target);
+        let hit = self.hits.iter().find(|hit| hit.action == action);
+        hit.map(|hit| hit.rect)
+    }
+
+    /// Whether the line of the command has a shape like this one in it, with
+    /// the same kind, height and color.
+    fn has(&self, command: Command, draw: impl Fn(&mut rsing_render::DrawList)) -> bool {
+        let line = self.place(Target::Command(command)).expect("visible");
+        let mut like = rsing_render::DrawList::new();
+        draw(&mut like);
+        let like = like.items[0];
+        self.list.items.iter().any(|item| {
+            let [_, y, _, h] = item.pos_size;
+            (line.y..line.bottom()).contains(&(y + h / 2.0))
+                && item.params[0] == like.params[0]
+                && (h - like.pos_size[3]).abs() < 0.01
+                && item.color == like.color
+        })
+    }
+
+    /// A line through the keys.
+    fn crossed_out(&self, command: Command) -> bool {
+        self.has(command, |list| {
+            list.line(0.0, 0.0, 50.0, 0.0, 2.0, rsing_render::GOLD)
+        })
+    }
+
+    fn dotted(&self, command: Command) -> bool {
+        self.has(command, |list| {
+            list.circle(0.0, 0.0, 6.0, rsing_render::ACCENT2)
+        })
+    }
+}
+
+#[test]
+fn the_picture_marks_changed_and_useless_keys_and_every_shortcut_can_be_clicked() {
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("no GPU adapter - skipping");
+        return;
+    };
+    let mut text = TextRenderer::embedded_only();
+    // Ctrl+Z is on the key of Ctrl+/ on this keyboard.
+    let (split, next) = (
+        Command::SplitNote,
+        Command::ALL[Command::SplitNote as usize + 1],
+    );
+    let mut player = Player::at(split);
+    let picture = Drawn::new(&player, &gpu, &mut text);
+    assert!(!picture.crossed_out(split));
+    player = Player::at(split);
+    player.keyboard.labels = &dvorak;
+    let picture = Drawn::new(&player, &gpu, &mut text);
+    assert!(picture.crossed_out(split) && !picture.crossed_out(next));
+    assert!(!picture.dotted(split) && !picture.dotted(next));
+    player.keys("F2 Ctrl+Home");
+    let picture = Drawn::new(&player, &gpu, &mut text);
+    assert!(!picture.crossed_out(split));
+    assert!(picture.dotted(split) && !picture.dotted(next));
+
+    // Of too many, the marked one is there.
+    let mut player = Player::at(Command::Golden);
+    for key in ["Down", "Up", "Left", "Right", "Home", "End"] {
+        player.keys(&format!("Shift+F2 Ctrl+Alt+Shift+{key} Enter"));
+        player.help.mark(Command::Golden);
+    }
+    let count = player.shortcuts(Command::Golden).len();
+    for (key, marked) in [
+        ("Left", 0),
+        ("Right Right Right Right Right Right", count - 1),
+    ] {
+        player.keys(key);
+        let picture = Drawn::new(&player, &gpu, &mut text);
+        let shown = |at| {
+            picture
+                .place(Target::Shortcut(Command::Golden, at))
+                .is_some()
+        };
+        assert!(shown(marked) && !(0..count).all(shown), "{marked}");
+    }
+
+    // One shortcut is clicked with its line, several one by one.
+    let mut player = Player::at(Command::VoiceUp);
+    for (keys, count) in [("Left", 2), ("Shift+F2 Ctrl+Home", 3), ("Delete Delete", 0)] {
+        player.keys(keys);
+        let picture = Drawn::new(&player, &gpu, &mut text);
+        let place = |at| picture.place(Target::Shortcut(Command::VoiceUp, at));
+        let places: Vec<Rect> = (0..5).map_while(place).collect();
+        assert_eq!(places.len(), count, "{keys}");
+        let line = picture.place(Target::Command(Command::VoiceUp)).unwrap();
+        assert!(places
+            .iter()
+            .all(|place| place.y == line.y && place.x > line.x));
+        assert!(places.windows(2).all(|pair| pair[0].right() < pair[1].x));
+    }
 }
 
 #[test]

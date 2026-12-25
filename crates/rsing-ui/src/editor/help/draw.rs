@@ -156,7 +156,7 @@ fn measure_keys(text: &mut TextRenderer, caps: Vec<Cap>, works: bool, s: f32) ->
 
 /// How much smaller the keys of a line are, and which of them are shown: the
 /// marked one always.
-fn fitting(widths: &[f32], gap: f32, room: f32, marked: usize) -> (f32, Range<usize>) {
+pub(super) fn fitting(widths: &[f32], gap: f32, room: f32, marked: usize) -> (f32, Range<usize>) {
     let total = |range: Range<usize>| {
         let gaps = gap * range.len().saturating_sub(1) as f32;
         widths[range].iter().sum::<f32>() + gaps
@@ -654,17 +654,43 @@ pub(super) fn check(
     Ok(())
 }
 
+/// The line of a command as the next picture will show it.
 #[cfg(test)]
-impl Laid {
-    /// What is printed on the keys of a line that was drawn.
-    pub fn names(&self, command: Command) -> Vec<String> {
-        let line = self.line_of(command);
-        let caps = line.shortcuts.iter().flat_map(|keys| &keys.caps);
+pub(super) fn next_line(
+    view: &HelpView,
+    text: &mut TextRenderer,
+    (w, h): (f32, f32),
+    command: Command,
+) -> Rc<Line> {
+    let frame = Frame::new(w, h);
+    let laid = &mut *view.help.laid.borrow_mut();
+    laid.prepare(view, text, frame);
+    laid.line(view, text, &frame, command)
+}
+
+#[cfg(test)]
+impl Line {
+    /// What is printed on the keys.
+    pub fn names(&self) -> Vec<String> {
+        let caps = self.shortcuts.iter().flat_map(|keys| &keys.caps);
         let names = caps.map(|cap| match &cap.cap {
             Cap::Name(name) => name.clone(),
             Cap::Icon(name) => name.to_string(),
         });
         names.collect()
+    }
+
+    /// No shortcut is crossed out.
+    pub fn works(&self) -> bool {
+        self.shortcuts.iter().all(|keys| keys.works)
+    }
+}
+
+#[cfg(test)]
+impl Laid {
+    /// What is printed on the keys of a line that was drawn.
+    pub fn names(&self, command: Command) -> Vec<String> {
+        self.line_of(command).names()
     }
 
     pub fn line_of(&self, command: Command) -> Rc<Line> {
