@@ -822,6 +822,12 @@ fn the_preview_belongs_to_the_note_where_the_key_was_pressed() {
     assert_eq!((file(&duet).as_str(), duet.preview()), (DUET, None));
     keys(&mut duet, "Shift+Down K K");
     assert_eq!((file(&duet).as_str(), duet.preview()), (DUET, None));
+    // It stays in its voice when the lines before it change.
+    let mut twins = editor(SOLO);
+    keys(&mut twins, "Ctrl+Shift+D Shift+Down Down Down K");
+    assert_eq!(twins.preview(), Some(at(1, 2, 0)));
+    keys(&mut twins, "Up Up Right Slash");
+    assert_eq!(twins.preview(), Some(at(1, 3, 0)));
 }
 
 #[test]
@@ -1022,6 +1028,10 @@ fn the_mark_follows_its_line() {
     assert_eq!(editor.marked(), Some((0, 0)));
     keys(&mut editor, "Shift+Delete");
     assert_eq!(editor.marked(), None);
+    // Joined with the line before it, which has its notes now.
+    let mut joined = super::editor(SOLO);
+    keys(&mut joined, "Down Ctrl+C Up Shift+Slash");
+    assert_eq!(joined.marked(), Some((0, 0)));
     // Two lines that are the same are still two.
     let mut twins = super::editor("#BPM:120\n: 0 4 0 a\n- 4\n: 0 4 0 a\nE\n");
     keys(&mut twins, "Down Ctrl+C Shift+Delete");
@@ -1039,6 +1049,8 @@ fn undo_does_not_turn_back_the_mark() {
         ("Right Slash Down Ctrl+C Ctrl+Z", (0, 1)),
         ("Right Slash Ctrl+Z Down Ctrl+C Ctrl+Y", (0, 2)),
         ("Shift+Delete Down Ctrl+C Ctrl+Z", (0, 2)),
+        // The marked line is a part of the one before it again.
+        ("Right Slash Ctrl+C Ctrl+Z", (0, 0)),
         // The marked line was deleted and is back.
         ("Down Ctrl+C Shift+Delete Ctrl+Z", (0, 1)),
         ("Down G Ctrl+C Shift+Delete Ctrl+Z Ctrl+Z", (0, 1)),
@@ -1247,6 +1259,12 @@ fn edits_of_an_earlier_session_wait_until_they_are_fetched() {
     // It was seen now, so an edit forgets it like everything else.
     keys(&mut overlooked, "Ctrl+Y Ctrl+Z G Ctrl+Y");
     assert_eq!(overlooked.notice(), Some(&Notice::NothingToRedo));
+    // A held key does all that was undone, and says nothing about it.
+    let mut held = start();
+    keys(&mut held, "Shift+Right G Ctrl+Z Ctrl+Z Ctrl+Y");
+    assert_eq!(held.notice(), None);
+    hold(&mut held, "Ctrl+Y", 5);
+    assert!(file(&held).contains("\n* 1 4 0 one\n"));
     // Saving and reloading do not lose it either.
     let mut later = start();
     keys(&mut later, "G S");

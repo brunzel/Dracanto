@@ -155,6 +155,9 @@ fn needless_spaces_that_were_typed_disappear() {
     keys(&mut untouched, "Backspace Enter");
     assert_eq!(file(&untouched), chart);
     assert!(!untouched.unsaved());
+    // Moving a note is no reason to change texts.
+    keys(&mut untouched, "Shift+Right Down");
+    assert!(file(&untouched).contains("\n: 1 4 0  one  \n"));
 }
 
 #[test]
