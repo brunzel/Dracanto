@@ -205,10 +205,8 @@ impl Simulation {
     }
 }
 
-fn names() -> Vec<String> {
-    ["Alex", "Samantha", "Kim", "Robin"]
-        .map(String::from)
-        .to_vec()
+fn names() -> [String; 4] {
+    ["Alex", "Samantha", "Kim", "Robin"].map(String::from)
 }
 
 /// A bright, busy picture instead of a video: the worst case for all text.
@@ -376,7 +374,15 @@ fn export_singing_scenes() {
         ),
         ("duet-mixed", "1212", 13_400.0, StageView::Full, false),
         ("duet-failed", "12", 13_400.0, StageView::Full, false),
+        ("duet-long-names", "2111", 13_400.0, StageView::Full, false),
         ("duet-run-up", "12", 13_400.0, StageView::Full, true),
+        (
+            "duet-run-up-lyrics",
+            "2112",
+            28_500.0,
+            StageView::Lyrics,
+            false,
+        ),
         ("duet-long-lines", "12", 14_000.0, StageView::Full, false),
         ("duet-aside", "1", 36_500.0, StageView::Full, true),
         ("duet-aside-both", "22", 28_500.0, StageView::Full, false),
@@ -419,7 +425,7 @@ fn export_singing_scenes() {
     });
     let duets = duets.map(|(name, parts, now, view, bright)| {
         let chart = match name {
-            _ if name.starts_with("duet-named") => {
+            _ if name.starts_with("duet-named") || name == "duet-long-names" => {
                 format!("#P1:The Northern Lighthouse Choir\n#P2:Ember\n{DUET}")
             }
             // Every line of the first chorus is as long as three.
@@ -471,7 +477,12 @@ fn export_singing_scenes() {
             if bright {
                 bright_picture(&mut list, w, h);
             }
-            sim.draw(&mut text, &gpu, &mut list, &names(), (w, h), |view| {
+            let singers = if name == "duet-long-names" {
+                ["Alex", "Maximiliane-Charlotte", "Bartholomew", "Samantha"].map(String::from)
+            } else {
+                names()
+            };
+            sim.draw(&mut text, &gpu, &mut list, &singers, (w, h), |view| {
                 view.has_video = bright;
                 view.can_skip = can_skip;
                 view.large_lyrics = name.contains("large");

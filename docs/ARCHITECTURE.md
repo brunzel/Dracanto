@@ -357,14 +357,16 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
   its lyrics below it. With one voice it is the stage of a solo song, down to the pixel. Cards,
   messages and the upper edge of the first sheet have the same place in both cases, so only what
   belongs to a voice had to learn about storeys. A `Sheet` holds a voice, its storey and its
-  singers.
+  singers. In the view without notes, `StageLayout::run_up` keeps a gap between the words of both
+  voices for the number after a pause, because it counts for both.
 - **A player has two numbers.** The number in the round decides color, shape, card and points. The
   place among the singers of the same voice decides where bars, markers and meters stand on their
   sheet. Mixing them up would show a voice in the wrong storey or color.
 - **Nothing moves while somebody sings.** Long rests are those that all sung voices have in common
   (`common_rest`). A voice that rests alone keeps its place: its content dims, and the seconds
   until its entry stand in the free sheet. Its finished line fades away and the next one waits in
-  the lower row, because a bright line beside a singing partner looks like something to sing.
+  the lower row, because a bright line beside a singing partner looks like something to sing. The
+  panel behind it gets denser at the same time: in light themes the weaker words would be lost.
 - **What the partner sings** is a small line in the long rests of a stage with one voice. It has no
   fill and no notes, so nobody takes it for their own.
 - **Each voice has its own `LyricsCache`.** The cache tells songs apart by their number of lines

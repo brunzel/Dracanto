@@ -8,7 +8,7 @@ use crate::motion;
 use crate::pointer::{Action, Command, HitRegion};
 use crate::run_up::{draw_dial, Dial};
 use crate::stage_layout::StageLayout;
-use crate::starlight::{label, panel, score_label};
+use crate::starlight::{fit_width, label, name_and_part, panel, score_label};
 use rsing_platform::mic::MicState;
 use rsing_render::{
     draw_icon, DrawList, FontSpec, Gpu, Rect, TextRenderer, DANGER, GOLD, ON_SCRIM, PANEL,
@@ -439,24 +439,30 @@ fn draw_chip(
     let center = (r.right() - 24.0 * s, r.y + r.h / 2.0);
     crate::shapes::player_mark(list, index, center, 12.0 * s, color);
     let (x, room) = (r.x + 50.0 * s, r.w - 88.0 * s);
-    let name_y = r.y + if notice.is_some() { 6.0 } else { 14.0 } * s;
-    let font = FontSpec::body(20.0 * s);
-    if let Some(part) = singer.part {
-        let room = draw_part(singer, part, r, s, text, gpu, list);
-        label(
-            text,
-            gpu,
-            list,
-            singer.name,
-            x,
-            r.y + 5.0 * s,
-            font,
-            TEXT,
-            room,
-        );
-    } else {
-        label(text, gpu, list, singer.name, x, name_y, font, TEXT, room);
+    let down = match (singer.part, notice) {
+        (Some(_), _) => 5.0,
+        (None, Some(_)) => 6.0,
+        (None, None) => 14.0,
+    };
+    let (mut name, mut font) = (singer.name.to_string(), FontSpec::body(20.0 * s));
+    let mut name_y = r.y + down * s;
+    match singer.part {
+        Some(part) if notice.is_some() => {
+            // The notice takes the place below the name.
+            let part_font = FontSpec::body(16.0 * s);
+            let row = [(singer.name, font), (part, part_font)];
+            let [own, (part, fitted, width)] = name_and_part(text, row, room, 10.0 * s);
+            // Smaller letters keep their center.
+            let y = r.y + 8.0 * s + (part_font.size - fitted.size) * 0.64;
+            let left = x + room - width;
+            label(text, gpu, list, &part, left, y, fitted, TEXT_DIM, width + s);
+            name_y += (font.size - own.1.size) * 0.64;
+            (name, font) = (own.0, own.1);
+        }
+        Some(part) => draw_part(singer.record, part, r, s, text, gpu, list),
+        None => {}
     }
+    label(text, gpu, list, &name, x, name_y, font, TEXT, room);
     if let Some(notice) = notice {
         let font = FontSpec::body(14.0 * s);
         let y = r.y + 30.0 * s;
@@ -464,40 +470,26 @@ fn draw_chip(
     }
 }
 
-/// The part of a singer and the score to beat in it, below the name. A notice
-/// about the microphone takes that place, then the part stands beside the
-/// name. Returns the width that is left for the name.
+/// The part of a singer and the score to beat in it, below the name.
 fn draw_part(
-    singer: &Singer<'_>,
+    record: Option<i64>,
     part: &str,
     r: Rect,
     s: f32,
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
-) -> f32 {
+) {
     let font = FontSpec::body(16.0 * s);
     let (x, room, gap) = (r.x + 50.0 * s, r.w - 88.0 * s, 10.0 * s);
-    // A long name of a part loses its end rather than its size.
-    let fit = |text: &mut TextRenderer, room: f32| {
-        let (part, font) = crate::starlight::fit(text, part, font, room, 0.85);
-        let width = text.measure(&part, font, None).0;
-        (part, font, width)
-    };
-    if mic_notice(singer.mic).is_some() {
-        let name = text.measure(singer.name, FontSpec::body(20.0 * s), None).0;
-        let (part, font, width) = fit(text, (room - name - gap).max(room * 0.45));
-        let (left, y) = (x + room - width, r.y + 8.0 * s);
-        label(text, gpu, list, &part, left, y, font, TEXT_DIM, width + s);
-        return room - width - gap;
-    }
     let (y, icon) = (r.y + 28.0 * s, 15.0 * s);
-    let score = singer.record.map(score_label);
+    let score = record.map(score_label);
     let score_w = score.as_ref().map_or(0.0, |score| {
         icon + 5.0 * s + text.measure(score, font, None).0
     });
     let taken = if score.is_some() { score_w + gap } else { 0.0 };
-    let (part, part_font, width) = fit(text, room - taken);
+    // A long name of a part loses its end rather than its size.
+    let (part, part_font, width) = fit_width(text, part, font, room - taken, 0.85);
     label(text, gpu, list, &part, x, y, part_font, TEXT_DIM, room);
     if let Some(score) = score {
         let left = x + width + gap;
@@ -506,7 +498,6 @@ fn draw_part(
         let left = left + icon + 5.0 * s;
         label(text, gpu, list, &score, left, y, font, GOLD, room);
     }
-    room
 }
 
 /// The number at the playhead of every sheet, where singing will begin.

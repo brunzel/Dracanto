@@ -156,6 +156,7 @@ fn unsung_current_lyrics_are_bright_on_midnight_scrim() {
             large: false,
             alone: false,
             over_video: false,
+            rest: 0.0,
             alpha: 1.0,
         },
     );

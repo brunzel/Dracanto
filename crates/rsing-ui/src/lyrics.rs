@@ -183,6 +183,9 @@ struct Metrics {
     /// Room above the current line, below the next one, and below a line that
     /// none follows.
     pads: [f32; 3],
+    /// The words of two voices are smaller. In a small window the bar below
+    /// them would be thinner than a pixel, so it lies on whole ones.
+    whole_pixels: bool,
     max_width: f32,
     center_x: f32,
     scale: f32,
@@ -233,6 +236,7 @@ impl Metrics {
             } else {
                 [8.0, 6.0, 12.0]
             },
+            whole_pixels: shared,
             // Windows are never this narrow, but a size must stay a size.
             max_width: (area.w - 56.0 * s).max(40.0 * s),
             center_x: layout.width / 2.0,
@@ -490,13 +494,19 @@ pub struct LyricsScene<'a> {
     pub alone: bool,
     /// A moving picture needs a denser panel behind the text.
     pub over_video: bool,
+    /// How far this voice is in a long rest while another one sings, 0 to 1.
+    pub rest: f32,
     pub alpha: f32,
 }
+
+const DENSE_PANEL: f32 = 0.85;
+/// Words of a voice that rests, compared with those of one that sings.
+const RESTING: f32 = 0.75;
 
 /// Opacity of the panel behind the lyrics.
 pub fn panel_alpha(over_video: bool) -> f32 {
     if over_video {
-        0.85
+        DENSE_PANEL
     } else {
         0.59
     }
@@ -510,9 +520,18 @@ struct Style {
     alpha: f32,
     /// Paint what has been sung and lift the active syllable.
     sung: bool,
+    whole_pixels: bool,
 }
 
 impl LyricsScene<'_> {
+    /// Opacity of the panel. That of a resting voice gets denser: with weaker
+    /// words on a paler one, nobody finds the entry in a theme with a light
+    /// background.
+    fn panel_alpha(&self) -> f32 {
+        let own = panel_alpha(self.over_video);
+        own + (DENSE_PANEL - own) * self.rest
+    }
+
     /// Two voices are on the stage, so one of them may rest while the other
     /// sings. In a solo song the whole stage empties in a long rest.
     fn shared(&self) -> bool {
@@ -656,8 +675,9 @@ pub fn draw_lyrics(
         panel_w,
         bottom - top,
         18.0 * s,
-        SCRIM.with_alpha(panel_alpha(scene.over_video)),
+        SCRIM.with_alpha(scene.panel_alpha()),
     );
+    let words_start = list.items.len();
 
     if let Some(previous) = previous.as_deref() {
         let y = m.center_y(previous) - 20.0 * s * e;
@@ -671,6 +691,7 @@ pub fn draw_lyrics(
             color: LYRICS_NEXT,
             alpha: (2.0 * e - 1.0).max(0.0),
             sung: false,
+            whole_pixels: m.whole_pixels,
         };
         draw_row(text, gpu, list, &next.preview, &[], now_ms, s, &style);
     }
@@ -691,6 +712,7 @@ pub fn draw_lyrics(
             color: LYRICS_NEXT,
             alpha: 1.0 - e,
             sung: false,
+            whole_pixels: m.whole_pixels,
         };
         draw_row(text, gpu, list, &current.preview, &[], now_ms, s, &style);
         draw_rows(text, gpu, list, &current, now_ms, &m, arrived, e);
@@ -706,6 +728,8 @@ pub fn draw_lyrics(
     if t >= 1.0 {
         draw_entry(list, scene, &current, index, &m, still);
     }
+    let resting = 1.0 - (1.0 - RESTING) * scene.rest;
+    list.present_since(words_start, [0.0, 0.0], resting);
     list.present_since(start, [0.0, 0.0], scene.alpha * left);
 }
 
@@ -772,6 +796,7 @@ pub fn draw_aside(
         color: LYRICS_NEXT,
         alpha: 1.0,
         sung: false,
+        whole_pixels: m.whole_pixels,
     };
     draw_row(text, gpu, list, &laid.preview, &[], now_ms, s, &style);
     list.present_since(start, [0.0, 0.0], alpha);
@@ -802,6 +827,7 @@ fn draw_rows(
             color: ON_SCRIM,
             alpha,
             sung: true,
+            whole_pixels: m.whole_pixels,
         };
         draw_row(
             text,
@@ -916,8 +942,15 @@ fn draw_row(
     }
     if let Some((edge, active)) = wipe {
         let left = x + row.marks.first().map_or(0.0, |(_, x0, _)| *x0);
-        let y = line_y + thick + 1.0 * s;
-        list.rrect(left, y, (edge - left).max(0.0), thick, thick / 2.0, accent);
+        let (y, w) = (line_y + thick + 1.0 * s, (edge - left).max(0.0));
+        if style.whole_pixels {
+            // The edges of a rounded bar are soft, and a thin one almost
+            // vanishes between two rows of pixels. This one fills its rows.
+            let (y, h) = (y.floor(), thick.round().max(2.0));
+            list.gradient(left, y, w, h, h / 2.0, accent, accent, true);
+        } else {
+            list.rrect(left, y, w, thick, thick / 2.0, accent);
+        }
         if active && amplitude > 0.0 {
             let (w, h) = (20.0 * s, size * 1.1);
             let light = accent.with_alpha(0.30 * style.alpha);
@@ -939,7 +972,8 @@ fn draw_entry(
     const RUN_MS: f64 = 1_500.0;
     let (bpm, gap_ms, now_ms) = (scene.bpm, scene.gap_ms, scene.now_ms);
     let Some(row) = line.rows.first() else { return };
-    let y = row_centers(line, m.current_y).next().unwrap_or(m.current_y);
+    let place = m.center_y(line);
+    let y = row_centers(line, place).next().unwrap_or(place);
     let x = m.center_x - row.width / 2.0;
     if let Some((left, remaining)) = scene.cue(line, m) {
         draw_entry_cue(list, remaining, left, y, line.size);
@@ -1001,6 +1035,7 @@ fn draw_entry_cue(list: &mut DrawList, remaining_ms: f64, left: f32, center_y: f
 mod tests {
     use super::*;
     use rsing_format::parse_song;
+    use rsing_render::BG;
 
     /// 125 ms per beat.
     fn lines(body: &str) -> Vec<Line> {
@@ -1064,6 +1099,7 @@ mod tests {
             large: false,
             alone: false,
             over_video: false,
+            rest: 0.0,
             alpha: 1.0,
         };
         // Line 0 begins at 20 s. Beside a partner it waits as the next one.
@@ -1158,6 +1194,61 @@ mod tests {
         assert_eq!(lift(2000.0, &h), 1.0);
         assert!(lift(2100.0, &h) < 0.5);
         assert_eq!(lift(2350.0, &h), 0.0);
+    }
+
+    /// Whoever rests has to find the entry again. The next line waits there
+    /// weaker than usual, and in a light theme without a video it had only half
+    /// of the contrast that it needs.
+    #[test]
+    fn the_next_line_of_a_resting_voice_can_be_read_in_every_theme() {
+        use crate::results::contrast;
+        use rsing_render::draw::KIND_TEXT;
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        // The first line begins at 40 s.
+        let lines = lines(": 320 8 0 wait\n");
+        let layout = StageLayout::with_voices(2, 2, false, 1280.0, 720.0);
+        let shade = |[r, g, b, a]: [f32; 4]| Color::rgba(r, g, b, a);
+        let before = rsing_render::active_palette();
+        for theme in rsing_render::BUILTIN_THEME_NAMES {
+            rsing_render::set_active_palette(rsing_render::palette_for(theme, "gameplay"));
+            for (alone, over_video) in [(false, false), (true, false), (true, true)] {
+                let mut drawn = |rest| {
+                    let scene = LyricsScene {
+                        lines: &lines,
+                        bpm: 120.0,
+                        gap_ms: 0.0,
+                        now_ms: 10_000.0,
+                        layout: &layout,
+                        storey: 1,
+                        large: false,
+                        alone,
+                        over_video,
+                        rest,
+                        alpha: 1.0,
+                    };
+                    let mut list = DrawList::new();
+                    let mut cache = LyricsCache::default();
+                    draw_lyrics(&mut text, &gpu, &mut list, &mut cache, &scene);
+                    let behind = if over_video { Color::WHITE } else { BG };
+                    let over = |under: Color, top: Color| under.lerp(top.with_alpha(1.0), top.0[3]);
+                    let panel = over(behind, shade(list.items[0].color));
+                    let glyph = list.items.iter().rfind(|i| i.params[0] == KIND_TEXT);
+                    let word = shade(glyph.unwrap().color);
+                    let words = contrast(over(panel, word), panel);
+                    // The seconds of the rest stand on the same panel.
+                    (words, contrast(ON_SCRIM, panel), word.0[3])
+                };
+                let (sung, rests) = (drawn(0.0), drawn(1.0));
+                let at = format!("{theme} {alone} {over_video}: {sung:?} {rests:?}");
+                assert!(rests.2 < sung.2, "it steps back: {at}");
+                assert!(rests.0 >= 3.0 && rests.1 >= 4.5, "{at}");
+            }
+        }
+        rsing_render::set_active_palette(before);
     }
 
     /// Text has to stay readable on the brightest video in every theme.

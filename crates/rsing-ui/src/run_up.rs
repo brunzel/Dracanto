@@ -11,6 +11,7 @@ use rsing_render::{
 /// How much of the notes that are sung already stays visible.
 const SHOWN: f32 = 0.6;
 const DISC: f32 = 116.0;
+const NUMBER: f32 = 72.0;
 /// The number in a sheet that has only half of the stage.
 const SMALL: f32 = 0.78;
 
@@ -21,7 +22,7 @@ pub fn number(remaining_ms: f64) -> u32 {
 
 /// Draw over the note sheets of the voices `storeys`: what lies before
 /// `goal_ms` is dimmed, and a number at the playhead counts down to it. Without
-/// sheets only the number is there, above the words.
+/// sheets only the number is there, where no words are.
 pub(crate) fn draw(
     text: &mut TextRenderer,
     gpu: &Gpu,
@@ -36,28 +37,29 @@ pub(crate) fn draw(
         return;
     }
     let s = layout.scale;
-    let mut dial = Dial {
-        center: [layout.width / 2.0, 150.0 * s],
-        size: DISC * s,
-        font: 72.0 * s,
-        remaining_ms: remaining,
-        counted: true,
-        waiting_ms: None,
-        paused: false,
+    let mut dial = |center: [f32; 2], size: f32, list: &mut DrawList| {
+        let dial = Dial {
+            center,
+            size,
+            font: NUMBER * (size / DISC),
+            remaining_ms: remaining,
+            counted: true,
+            waiting_ms: None,
+            paused: false,
+        };
+        draw_dial(&dial, text, gpu, list);
     };
     let Some(storeys) = storeys else {
-        draw_dial(&dial, text, gpu, list);
+        let (center, size) = layout.run_up();
+        dial(center, size, list);
         return;
     };
-    if layout.voices > 1 {
-        dial.size *= SMALL;
-        dial.font *= SMALL;
-    }
+    let size = if layout.voices > 1 { SMALL } else { 1.0 } * DISC * s;
     for &storey in storeys {
         draw_veil(list, clock_ms, goal_ms, layout, storey);
         let sheet = layout.storey(storey).sheet;
-        dial.center = [sheet.playhead_x, sheet.top + sheet.height / 2.0];
-        draw_dial(&dial, text, gpu, list);
+        let center = [sheet.playhead_x, sheet.top + sheet.height / 2.0];
+        dial(center, size, list);
     }
 }
 

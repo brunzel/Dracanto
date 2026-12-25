@@ -11,7 +11,7 @@ use crate::sheet::{self, NoteTiming, NoteVisual, SheetLayout};
 use crate::show::{Show, Singer, SongRecord, LONG_NOTE_MS, STREAK_SHOWN};
 use crate::song_model::{common_presence, common_rest, Rest, SongModel};
 use crate::stage_layout::StageLayout;
-use crate::starlight::{label, panel, score_label};
+use crate::starlight::{fit_width, label, name_and_part, panel, score_label, Fitted};
 use crate::voices::SongVoice;
 use crate::STAR_POINTS;
 use rsing_format::Part;
@@ -294,12 +294,12 @@ pub fn draw_gameplay(
         large: view.large_lyrics,
         alone: alone > 0.5,
         over_video: view.has_video,
+        rest: 1.0 - sheet.lit,
         alpha,
     };
     let moved = (1.0 - 2.0 * alone).abs();
     for sheet in &sheets {
-        let dimmed = 0.75 + 0.25 * sheet.lit;
-        let scene = words(sheet, presence * moved * dimmed);
+        let scene = words(sheet, presence * moved);
         let cache = &mut show.lyrics[sheet.voice];
         draw_lyrics(text, gpu, list, cache, &scene);
     }
@@ -1305,45 +1305,59 @@ fn draw_card(
 
     player_mark(list, player, (x + 27.0 * s, y + 21.0 * s), 15.0 * s, color);
     let mut name_w = w - 62.0 * s;
+    let gap = 10.0 * s;
     let mixed = view.difficulties.windows(2).any(|pair| pair[0] != pair[1]);
     let voice = view.voice_of.get(player).copied().unwrap_or(0);
     // Points of different difficulties are not worth the same.
     let level = view.difficulties.get(player).filter(|_| mixed);
-    let badges = [
-        level.map(|own| tr(own.as_str()).into()),
-        view.part_name(voice),
-    ];
-    let name = view.names.get(player).map_or("", String::as_str);
-    let name_font = FontSpec::body(19.0 * s);
-    let needed = text.measure(name, name_font, None).0 + 10.0 * s;
-    let mut row = 9.0 * s;
-    for badge in badges.into_iter().flatten() {
-        let font = FontSpec::body(18.0 * s);
-        // Beside the name first, then above the record beside the score.
-        let room = if row > 10.0 * s {
-            104.0 * s
-        } else {
-            (name_w - needed).max(name_w * 0.5)
-        };
-        // A long name of a part loses its end rather than its size.
-        let (badge, font) = crate::starlight::fit(text, &badge, font, room, 0.85);
-        let badge_w = text.measure(&badge, font, None).0;
+    let part = view.part_name(voice);
+    let two_badges = level.is_some() && part.is_some();
+    let mut name = view.names.get(player).cloned().unwrap_or_default();
+    let (mut name_font, mut name_y) = (FontSpec::body(19.0 * s), 8.0 * s);
+    let font = FontSpec::body(18.0 * s);
+    let mut badge = |text: &mut TextRenderer, (badge, font, badge_w): Fitted, row, color| {
         let left = x + w - 18.0 * s - badge_w;
-        let top = y + row;
-        let color = TEXT_MUTED;
-        label(text, gpu, list, &badge, left, top, font, color, badge_w + s);
-        if row < 10.0 * s {
-            name_w -= badge_w + 10.0 * s;
+        label(
+            text,
+            gpu,
+            list,
+            &badge,
+            left,
+            y + row,
+            font,
+            color,
+            badge_w + s,
+        );
+    };
+    if let Some(level) = level {
+        let needed = text.measure(&name, name_font, None).0 + gap;
+        let room = (name_w - needed).max(name_w * 0.5);
+        let fitted = fit_width(text, tr(level.as_str()), font, room, 0.85);
+        name_w -= fitted.2 + gap;
+        badge(text, fitted, 9.0 * s, TEXT_MUTED);
+    }
+    if let Some(part) = &part {
+        if two_badges {
+            // Above the record, beside the score.
+            let fitted = fit_width(text, part, font, 104.0 * s, 0.85);
+            badge(text, fitted, 29.0 * s, TEXT_DIM);
+        } else {
+            let row = [(&*name, name_font), (&**part, font)];
+            let [own, beside] = name_and_part(text, row, name_w, gap);
+            // Smaller letters keep their center.
+            name_y += (name_font.size - own.1.size) * 0.64;
+            let down = 9.0 * s + (font.size - beside.1.size) * 0.64;
+            badge(text, beside, down, TEXT_DIM);
+            (name, name_font) = (own.0, own.1);
         }
-        row += 20.0 * s;
     }
     label(
         text,
         gpu,
         list,
-        name,
+        &name,
         x + 44.0 * s,
-        y + 8.0 * s,
+        y + name_y,
         name_font,
         TEXT_DIM,
         name_w,
@@ -1372,7 +1386,7 @@ fn draw_card(
     }
     if let Some(record) = show.record(player) {
         // Two badges leave less room above it.
-        let down = if row > 40.0 * s { 49.0 } else { 44.0 };
+        let down = if two_badges { 49.0 } else { 44.0 };
         let left = x + score_w + 70.0 * s;
         let place = Rect::new(left, y + down * s, card.right() - left, 0.0);
         draw_record_name(text, gpu, list, place, record, show.record_name_alpha(), s);
@@ -2319,6 +2333,159 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A player keeps mark, name and color wherever they sing. Only their place
+    /// on the sheet follows from the singers of the same voice.
+    #[test]
+    fn a_storey_shows_its_own_players_and_not_their_places() {
+        use rsing_render::draw::KIND_TEXT;
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\nP1\n: 0 16 0 a\nP2\n: 0 16 0 b\nE");
+        let voices = SongVoice::all(&song);
+        let names = ["K", "Bo", "Cid", "Dexa"].map(String::from);
+        let sample = |i| PitchSample {
+            time_ms: f64::from(i) * 40.0,
+            pitch: Some(0.0),
+        };
+        let samples = vec![(0..25).map(sample).collect::<Vec<_>>(); 4];
+        let mut show = Show::default();
+        for singer in &mut show.singers {
+            (singer.voice.pitch, singer.voice.note) = (Some(0.0), Some(0));
+            singer.meter.line = Some(0);
+            (singer.meter.earned, singer.meter.open) = (0.5, 0.5);
+        }
+        // Whose color this is, and all of them from the first to the last one drawn.
+        let owner = |item: &Instance| {
+            let rgb = |player: usize| player_color(player).resolved().0;
+            (0..4).find(|&player| item.color[..3] == rgb(player)[..3])
+        };
+        let owners = |list: &DrawList| -> Vec<usize> {
+            let mut owners: Vec<_> = list.items.iter().filter_map(owner).collect();
+            owners.dedup();
+            owners
+        };
+        for (voice_of, upper, lower) in [
+            (&[1, 0, 0][..], &[1, 2][..], &[0][..]),
+            (&[1, 0], &[1], &[0]),
+            (&[1, 0, 0, 0], &[1, 2, 3], &[0]),
+            (&[1, 0, 1, 1], &[1], &[0, 2, 3]),
+        ] {
+            let view = GameplayView {
+                voice_of,
+                names: &names[..voice_of.len()],
+                samples: &samples[..voice_of.len()],
+                ..GameplayView::new(&voices)
+            };
+            let players = voice_of.len();
+            let stage = StageLayout::with_voices(players, 2, false, 1280.0, 720.0);
+            for (storey, own) in [upper, lower].into_iter().enumerate() {
+                let sheet = Sheet::new(&view, storey, storey, &stage, 1_000.0);
+                let mut list = DrawList::new();
+                draw_margin(&mut list, &stage, &sheet);
+                assert_eq!(owners(&list), own, "marks: {voice_of:?}");
+                let mut marks = DrawList::new();
+                for &player in own {
+                    let (d, color) = (15.0 * stage.scale, player_color(player));
+                    player_mark(&mut marks, player, (0.0, 0.0), d, color);
+                }
+                let shapes = |list: &DrawList| -> Vec<[f32; 2]> {
+                    let marks = list.items.iter().filter(|item| owner(item).is_some());
+                    marks.map(|item| [item.params[0], item.params[1]]).collect()
+                };
+                assert_eq!(shapes(&list), shapes(&marks), "marks: {voice_of:?}");
+
+                let mut list = DrawList::new();
+                draw_voices(&mut list, &sheet, &view, &show);
+                // All fills first, and the markers above them.
+                let mut twice = [own, own].concat();
+                twice.dedup();
+                assert_eq!(owners(&list), twice, "voices: {voice_of:?}");
+
+                for (place, player) in sheet.places() {
+                    let mut list = DrawList::new();
+                    let singer = &show.singers[player];
+                    draw_meter(&mut list, &stage, &sheet, singer, player, place);
+                    assert_eq!(owners(&list), [player], "meter: {voice_of:?}");
+                    let r = stage.meter(storey, place, own.len());
+                    assert_eq!(list.items[0].pos_size, [r.x, r.y, r.w, r.h]);
+                }
+
+                // Every name has another number of letters.
+                let mut list = DrawList::new();
+                draw_singers(&mut text, &gpu, &mut list, &stage, &sheet, &view);
+                let mut letters: Vec<(usize, usize)> = Vec::new();
+                for item in &list.items {
+                    match (owner(item), letters.last_mut()) {
+                        (Some(player), last) if last.as_ref().is_none_or(|l| l.0 != player) => {
+                            letters.push((player, 0));
+                        }
+                        (None, Some(last)) if item.params[0] == KIND_TEXT => last.1 += 1,
+                        _ => {}
+                    }
+                }
+                let named: Vec<_> = own.iter().map(|&p| (p, names[p].len())).collect();
+                assert_eq!(letters, named, "names: {voice_of:?}");
+            }
+        }
+    }
+
+    /// While singing, the card is the only place that says who sings which part.
+    #[test]
+    fn the_part_on_a_card_can_be_read_in_every_theme_and_leaves_the_name_its_size() {
+        use rsing_render::draw::KIND_TEXT;
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let song = rsing_format::parse_song(
+            "#P1:The Northern Lighthouse Choir\n#P2:The Southern Lighthouse Choir\n\
+             #BPM:120\n#GAP:0\nP1\n: 0 16 0 a\nP2\n: 0 16 0 b\nE",
+        );
+        let voices = SongVoice::all(&song);
+        let names = ["Tim", "Maximiliane-Theodora"].map(String::from);
+        let before = active_palette();
+        for theme in BUILTIN_THEME_NAMES {
+            set_active_palette(palette_for(theme, "gameplay"));
+            for players in [1, 2] {
+                let view = GameplayView {
+                    voice_of: &[0, 1][..players],
+                    names: &names[..players],
+                    samples: &vec![Vec::new(); players],
+                    ..GameplayView::new(&voices)
+                };
+                let stage = StageLayout::with_voices(players, players, false, 1280.0, 720.0);
+                let (mut list, player) = (DrawList::new(), players - 1);
+                let show = Show::default();
+                draw_card(&mut text, &gpu, &mut list, &stage, &view, &show, player);
+                // The first row of the card, from left to right.
+                let row = |item: &&Instance| {
+                    let [_, y, _, h] = item.pos_size;
+                    item.params[0] == KIND_TEXT && y + h < stage.card(player).y + 34.0
+                };
+                let mut row: Vec<_> = list.items.iter().filter(row).collect();
+                row.sort_by(|a, b| a.pos_size[0].total_cmp(&b.pos_size[0]));
+                for glyph in &row {
+                    let [r, g, b, a] = glyph.color;
+                    let readable = crate::results::contrast(Color::rgba(r, g, b, a), PANEL);
+                    assert!(a == 1.0 && readable >= 3.2, "{theme}: {readable}");
+                }
+                let distance = |i: &usize| row[*i].pos_size[0] - row[*i - 1].pos_size[0];
+                let widest = (1..row.len()).max_by(|a, b| distance(a).total_cmp(&distance(b)));
+                let (name, part) = row.split_at(widest.unwrap());
+                let shortest = ["Tim", "Maximiliane"][player].len();
+                assert!(name.len() >= shortest && part.len() >= 6, "{theme}");
+                // Both begin with a T or an M, which are equally high.
+                let high = |glyphs: &[&Instance]| glyphs[0].pos_size[3];
+                assert!(high(name) >= high(part), "{theme}");
+            }
+        }
+        set_active_palette(before);
     }
 
     /// The number of a partner who loses a streak belongs to the other sheet.

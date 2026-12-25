@@ -42,6 +42,52 @@ pub fn fit(
     (shortened(fits), font)
 }
 
+/// A text that fits into its place, with its font and its width.
+pub(crate) type Fitted = (String, FontSpec, f32);
+
+pub(crate) fn fit_width(
+    text: &mut TextRenderer,
+    content: &str,
+    font: FontSpec,
+    max_w: f32,
+    floor: f32,
+) -> Fitted {
+    let (content, font) = fit(text, content, font, max_w, floor);
+    let width = text.measure(&content, font, None).0;
+    (content, font, width)
+}
+
+/// Fit the name of a singer and the part they sing into one row of `room`. The
+/// name matters more: it keeps three fifths, and nothing beside it has larger
+/// letters. A long part loses its end before it gets tiny, but the number in
+/// "Part 1" has to stay.
+pub(crate) fn name_and_part(
+    text: &mut TextRenderer,
+    [(name, name_font), (part, mut part_font)]: [(&str, FontSpec); 2],
+    room: f32,
+    gap: f32,
+) -> [Fitted; 2] {
+    let free = room - gap;
+    let part_room = (free - text.measure(name, name_font, None).0).max(free * 0.4);
+    let floor = if part.chars().count() > 12 {
+        0.85
+    } else {
+        0.65
+    };
+    let mut row = || {
+        let beside = fit_width(text, part, part_font, part_room, floor);
+        let own = fit_width(text, name, name_font, free - beside.2, 0.65);
+        part_font.size = part_font.size.min(own.1.size);
+        [own, beside]
+    };
+    let [own, beside] = row();
+    if beside.1.size <= own.1.size {
+        return [own, beside];
+    }
+    // Smaller letters beside the name leave it more room, never less.
+    row()
+}
+
 /// Single-line fitted text. Font sizes only change when content/viewport does.
 #[allow(clippy::too_many_arguments)]
 pub fn label(
@@ -731,5 +777,46 @@ mod tests {
         // Without any room something is left to see.
         assert_eq!(fit(&mut text, title, font, 1.0, 0.65).0, "A…");
         assert_eq!(fit(&mut text, "A", font, 1.0, 0.65).0, "A");
+    }
+
+    #[test]
+    fn the_name_of_a_singer_matters_more_than_the_part() {
+        let mut text = TextRenderer::embedded_only();
+        let (short, long) = ("Ann", "Maximiliane-Charlotte");
+        let choir = "The Northern Lighthouse Choir";
+        // The room on a score card, and beside a notice in the count-in.
+        for (name_size, part_size, room) in [(19.0, 18.0, 202.0), (20.0, 16.0, 136.0)] {
+            for s in [0.5, 1.0, 3.0] {
+                let fonts = [name_size, part_size].map(|size: f32| FontSpec::body(size * s));
+                let (room, gap) = (room * s, 10.0 * s);
+                let mut row = |name, part| {
+                    let row = [(name, fonts[0]), (part, fonts[1])];
+                    let [own, beside] = name_and_part(&mut text, row, room, gap);
+                    let at = format!("{name} {part} {s}: {own:?} {beside:?}");
+                    assert!(own.2 + gap + beside.2 <= room + 0.01, "{at}");
+                    assert!(own.1.size >= beside.1.size, "{at}");
+                    let wide = own.2 >= (room - gap) * 0.55;
+                    assert!(wide || own.0 == name, "{at}");
+                    (own, beside)
+                };
+                // What fits has its full size.
+                let (own, beside) = row(short, "Part 1");
+                assert_eq!((&*own.0, &*beside.0), (short, "Part 1"));
+                assert_eq!([own.1.size, beside.1.size], fonts.map(|font| font.size));
+                // The name of a part gives way, but not its number.
+                let (own, beside) = row(short, choir);
+                assert_eq!((&*own.0, own.1.size), (short, fonts[0].size));
+                assert!(beside.0.ends_with('…'));
+                for part in ["Part 2", "Stimme 2", "Партія 2"] {
+                    assert_eq!(row(long, part).1 .0, part);
+                }
+                // No length of either text turns the order around.
+                for name in (1..=long.len()).step_by(3) {
+                    for part in 1..=choir.len() {
+                        row(&long[..name], &choir[..part]);
+                    }
+                }
+            }
+        }
     }
 }

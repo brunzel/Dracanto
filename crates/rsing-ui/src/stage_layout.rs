@@ -35,6 +35,12 @@ const STOREY_BOTTOM: f32 = 56.0;
 /// Notes of a storey, compared with those of a sheet that has the whole height.
 const STOREY_NOTES: f32 = 0.72;
 
+/// The view without notes: names, words and next line of one of two voices, and
+/// the distance between the two blocks. The number of a run-up stands there.
+const WORDS_TOP: f32 = 78.0;
+const WORDS: f32 = 250.0;
+const WORDS_GAP: f32 = 86.0;
+
 /// Room for one voice: its notes, and below them its lyrics.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Storey {
@@ -175,13 +181,30 @@ impl StageLayout {
         Rect::new(0.0, r.panel.y, r.panel.x, r.lyrics.bottom() - r.panel.y)
     }
 
-    /// The view without notes gives half of its height to each of two voices.
+    /// The view without notes: the block of one of two voices. A high window
+    /// gives half of its height to each of them.
     pub fn words(&self, storey: usize) -> Rect {
         let s = self.scale;
-        let top = 78.0 * s;
-        let h = (self.height - STOREY_BOTTOM * s - top) / 2.0;
-        let y = top + storey.min(1) as f32 * h;
-        Rect::new(MARGIN * s, y, self.sheet.width, h)
+        let top = WORDS_TOP * s;
+        let half = (self.height - STOREY_BOTTOM * s - top) / 2.0;
+        let down = half.max((WORDS + WORDS_GAP) * s);
+        let y = top + storey.min(1) as f32 * down;
+        Rect::new(MARGIN * s, y, self.sheet.width, WORDS * s)
+    }
+
+    /// Center and diameter of the number of a run-up in the view without notes:
+    /// above the words, or between those of two voices.
+    pub fn run_up(&self) -> ([f32; 2], f32) {
+        const ALONE: f32 = 116.0;
+        const SHARED: f32 = 90.0;
+        const AIR: f32 = 7.0;
+        let (s, x) = (self.scale, self.width / 2.0);
+        if self.voices == 1 {
+            return ([x, 150.0 * s], ALONE * s);
+        }
+        let (above, below) = (self.words(0).bottom(), self.words(1).y);
+        let size = (SHARED * s).min(below - above - 2.0 * AIR * s);
+        ([x, (above + below) / 2.0], size)
     }
 
     /// Line meters lie in the upper padding of the sheet, around the playhead.
@@ -373,6 +396,11 @@ mod tests {
                 let [first, second] = [0, 1].map(|index| layout.words(index));
                 assert!(first.y > 58.0 * s && first.bottom() <= second.y);
                 assert!(second.bottom() < layout.lane(0).y);
+                let ([x, y], size) = layout.run_up();
+                assert_eq!(x, w / 2.0);
+                assert!(size >= 71.9 * s, "readable from the sofa: {size}");
+                assert!(y - size / 2.0 >= first.bottom() + 6.9 * s, "{w}x{h}");
+                assert!(y + size / 2.0 <= second.y - 6.9 * s, "{w}x{h}");
             }
         }
     }

@@ -2,7 +2,8 @@
 //! what is drawn needs a GPU for its glyphs.
 
 use rsing_format::{parse_song, Song};
-use rsing_render::{create_gpu, DrawList, Gpu, Instance, Rect, TextRenderer};
+use rsing_render::draw::KIND_GRADIENT;
+use rsing_render::{create_gpu, DrawList, Gpu, Instance, Rect, TextRenderer, ACCENT};
 use rsing_ui::gameplay::{draw_gameplay, GameplayView};
 use rsing_ui::lyrics::{draw_lyrics, LyricsScene};
 use rsing_ui::show::Show;
@@ -83,6 +84,7 @@ fn the_words_of_each_voice_stay_in_their_own_room() {
                         large,
                         alone,
                         over_video: false,
+                        rest: 0.0,
                         alpha: 1.0,
                     };
                     draw_lyrics(&mut text, &gpu, &mut list, &mut cache, &scene);
@@ -102,6 +104,166 @@ fn the_words_of_each_voice_stay_in_their_own_room() {
         }
     }
     set_policy(MotionPolicy::default());
+}
+
+/// Lyrics of one storey at one moment, without the glances of light.
+fn still_words(
+    (gpu, text): (&Gpu, &mut TextRenderer),
+    voices: &[SongVoice],
+    layout: &StageLayout,
+    (storey, large, alone): (usize, bool, bool),
+    now_ms: f64,
+) -> Vec<Instance> {
+    use rsing_ui::motion::{set_policy, MotionPolicy};
+    set_policy(MotionPolicy {
+        mode: rsing_library::MotionMode::Reduced,
+    });
+    let mut list = DrawList::new();
+    let scene = LyricsScene {
+        lines: &voices[storey].song.lines,
+        bpm: 120.0,
+        gap_ms: 1_000.0,
+        now_ms,
+        layout,
+        storey,
+        large,
+        alone,
+        over_video: false,
+        rest: 0.0,
+        alpha: 1.0,
+    };
+    draw_lyrics(text, gpu, &mut list, &mut Default::default(), &scene);
+    set_policy(MotionPolicy::default());
+    list.items
+}
+
+/// A line of two rows stands in the middle of its room, and the dots that count
+/// its entry down lead into its first word.
+#[test]
+fn the_dots_before_an_entry_stand_beside_the_first_row() {
+    let Some((gpu, mut text)) = tools() else {
+        return;
+    };
+    // Too long for one row, but not as wide as the storey: that leaves no dots.
+    let line = |from: usize| -> String {
+        let note = |i: usize| format!(": {} 2 0 wonderful \n", from + 2 * i);
+        (0..10).map(note).collect()
+    };
+    let song = parse_song(&format!(
+        "#TITLE:Pair\n#ARTIST:Test\n#BPM:120\n#GAP:1000\nP1\n{}P2\n: 0 16 0 la\n- 17\n{}E\n",
+        line(0),
+        line(152),
+    ));
+    let voices = SongVoice::all(&song);
+    for (w, h) in [(1280.0, 720.0), (640.0, 360.0), (3840.0, 2160.0)] {
+        for (large, alone) in [(false, false), (true, false), (false, true)] {
+            let layout = StageLayout::with_voices(2, 2, large, w, h);
+            // Two seconds and a half before 1 s and before 20 s.
+            for (storey, now_ms) in [(0, -1_500.0), (1, 17_500.0)] {
+                let look = (storey, large, alone);
+                let items = still_words((&gpu, &mut text), &voices, &layout, look, now_ms);
+                // Three dots, and in each one what is left of its second.
+                let (words, dots) = items.split_at(items.len() - 6);
+                let center = |item: &Instance| item.pos_size[1] + item.pos_size[3] / 2.0;
+                let middle = |items: &[&Instance]| {
+                    let top = items.iter().map(|i| i.pos_size[1]);
+                    let bottom = items.iter().map(|i| i.pos_size[1] + i.pos_size[3]);
+                    let (top, bottom) = (top.reduce(f32::min), bottom.reduce(f32::max));
+                    (top.unwrap() + bottom.unwrap()) / 2.0
+                };
+                let glyphs: Vec<&Instance> = words[1..].iter().collect();
+                let between = middle(&glyphs);
+                let upper = |item: &&Instance| center(item) < between;
+                let first: Vec<_> = glyphs.iter().copied().filter(upper).collect();
+                assert!(first.len() > 40 && glyphs.len() > first.len() + 40);
+                for dot in dots {
+                    let [_, _, width, height] = dot.pos_size;
+                    let away = (center(dot) - middle(&first)).abs() / layout.scale;
+                    let at = format!("{w}x{h} {look:?}: {away}");
+                    assert!(width == height && away < 5.0, "{at}");
+                }
+            }
+        }
+    }
+}
+
+/// The bar below the words shows the progress to those who do not see the
+/// change of color. In a small window it was thinner than a pixel.
+#[test]
+fn the_progress_fills_whole_pixels_in_every_window() {
+    let Some((gpu, mut text)) = tools() else {
+        return;
+    };
+    let song = duet();
+    let voices = SongVoice::all(&song);
+    for (w, h) in SIZES {
+        for (large, alone) in [(false, false), (true, false), (false, true)] {
+            let layout = StageLayout::with_voices(2, 2, large, w, h);
+            for storey in 0..2 {
+                let look = (storey, large, alone);
+                let items = still_words((&gpu, &mut text), &voices, &layout, look, 2_000.0);
+                let bar = |item: &&Instance| item.params[0] == KIND_GRADIENT;
+                let bars: Vec<_> = items.iter().filter(bar).collect();
+                assert_eq!(bars.len(), 1, "{w}x{h} {look:?}");
+                let [_, y, width, height] = bars[0].pos_size;
+                let at = format!("{w}x{h} {look:?}: {:?}", bars[0]);
+                assert!(y.fract() == 0.0 && height.fract() == 0.0, "{at}");
+                assert!(height >= 2.0 && width > 5.0 * height, "{at}");
+                assert_eq!(bars[0].color, ACCENT.resolved().0);
+            }
+        }
+    }
+}
+
+/// After a pause a number counts down to the place where singing goes on.
+/// Without notes it stands between the words of the two voices.
+#[test]
+fn the_number_of_a_run_up_covers_neither_words_nor_names() {
+    use rsing_library::StageView;
+    let Some((gpu, mut text)) = tools() else {
+        return;
+    };
+    let song = duet();
+    let voices = SongVoice::all(&song);
+    let names = ["Maximiliane-Charlotte", "Bartholomew", "Cem", "Dan"].map(String::from);
+    let samples = vec![Vec::new(); 4];
+    for (w, h) in SIZES {
+        for large in [false, true] {
+            let ([x, y], size) = StageLayout::with_voices(4, 2, large, w, h).run_up();
+            // Both sing, a voice rests, and both come back from a long rest.
+            for now_ms in [2_000.0, 5_500.0, 18_500.0, 22_000.0, 40_500.0] {
+                let mut items = |goal_ms: Option<f64>| {
+                    let view = GameplayView {
+                        names: &names,
+                        voice_of: &[1, 0, 0, 1],
+                        samples: &samples,
+                        large_lyrics: large,
+                        // No background, which would lie below everything.
+                        has_video: true,
+                        continues_at_ms: goal_ms,
+                        ..GameplayView::new(&voices)
+                    };
+                    let mut list = DrawList::new();
+                    let show = &mut Show::new(StageView::Lyrics);
+                    draw_gameplay(&mut text, &gpu, &mut list, now_ms, &view, show, w, h);
+                    list.items
+                };
+                let at = format!("{w}x{h} {large} {now_ms}");
+                let (without, with) = (items(None), items(Some(now_ms + 1_500.0)));
+                let [left, top] = [x, y].map(|center| center - size / 2.0);
+                let disc = |item: &Instance| item.pos_size == [left, top, size, size];
+                assert!(with.iter().any(disc), "{at}");
+                assert!(without.len() > 100, "{at}");
+                // Shades cover the whole width.
+                for item in without.iter().filter(|item| item.pos_size[2] < w) {
+                    let [l, t, wide, high] = item.pos_size;
+                    let beside = l >= left + size || l + wide <= left;
+                    let apart = t >= top + size || t + high <= top;
+                    assert!(beside || apart, "{at}: {item:?}");
+                }
+            }
+        }
+    }
 }
 
 /// A sung line leaves in the rest of its voice, and a shorter one waits below
@@ -135,6 +297,7 @@ fn a_line_that_leaves_never_stands_beside_its_panel() {
             large: false,
             alone: false,
             over_video: true,
+            rest: 0.0,
             alpha: 1.0,
         };
         draw_lyrics(&mut text, &gpu, &mut list, &mut cache, &scene);
