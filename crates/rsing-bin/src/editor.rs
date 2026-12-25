@@ -7,6 +7,8 @@ mod files;
 mod film;
 pub(super) mod help;
 mod keys;
+#[cfg(test)]
+mod promo;
 mod singer;
 mod sound;
 #[cfg(test)]
@@ -91,7 +93,7 @@ impl Setup {
     }
 
     fn shown(&self, shortcut: &Shortcut) -> String {
-        shortcut.shown(|key| self.labels.of(key), cfg!(target_os = "macos"))
+        shortcut.shown(|key| self.labels.of(key), keys::has_command())
     }
 
     /// For the keys of the song list: which one opens the song here.

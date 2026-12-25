@@ -181,10 +181,12 @@ pub(super) fn grip_point(
     let layout =
         rsing_ui::editor::layout::EditorLayout::new(size.0, size.1, editor.doc().is_duet());
     let staff = layout.voices().nth(place.voice)?.staff;
-    let mut best: Option<(usize, [f32; 2])> = None;
-    for y in (staff.y as i32..staff.bottom() as i32).step_by(3) {
+    // Larger steps in larger pictures: the search must not hold up the film.
+    let step = (size.0 as i32 / 960).max(1);
+    let mut best: Option<(i32, [f32; 2])> = None;
+    for y in (staff.y as i32..staff.bottom() as i32).step_by(3 * step as usize) {
         let mut row = 0;
-        for x in 0..size.0 as i32 {
+        for x in (0..size.0 as i32).step_by(step as usize) {
             let point = [x as f32, y as f32];
             let handle = Handle::at(editor, size, point);
             row = match handle {
@@ -192,7 +194,7 @@ pub(super) fn grip_point(
                 _ => 0,
             };
             if best.is_none_or(|(long, _)| row > long) && row > 0 {
-                best = Some((row, [(x - row as i32 / 2) as f32, point[1]]));
+                best = Some((row, [(x - row * step / 2) as f32, point[1]]));
             }
         }
     }

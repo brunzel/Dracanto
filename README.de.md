@@ -20,8 +20,9 @@ jedem Song verbeugt und ab und zu die Deko in Brand setzt.
 https://github.com/user-attachments/assets/d19dc5fc-79ae-46f9-a87d-590e397c7089
 
 <sub>Das Promo-Video. GitHub spielt es zuerst ohne Ton ab: Schalte ihn im Player ein. Auch
-[in voller Qualität](promo/Dracanto-de.mp4). Programm, Texte, Bilder, Musik und Video
-wurden [mit KI erstellt](#mit-ki-erstellt).</sub>
+[in voller Qualität](promo/Dracanto-de.mp4). Ein [zweites Video](promo/Dracanto-editor-de.mp4)
+zeigt den Song-Editor und Duette. Programm, Texte, Bilder, Musik und Videos wurden
+[mit KI erstellt](#mit-ki-erstellt).</sub>
 
 </div>
 
@@ -60,7 +61,7 @@ wurden [mit KI erstellt](#mit-ki-erstellt).</sub>
   </tr>
 </table>
 
-<sub>Bilder und Video zeigen Songs, Interpreten und Stimmen, die erfunden und
+<sub>Bilder und Videos zeigen Songs, Interpreten und Stimmen, die erfunden und
 [mit KI erstellt](#mit-ki-erstellt) sind. Dracanto kommt ohne Musik.</sub>
 
 ## Download
@@ -211,7 +212,7 @@ Dracanto wurde mit künstlicher Intelligenz erstellt. KI-Werkzeuge haben erzeugt
 - den Programmcode und die Tests,
 - die Texte: diese Seite, die Dokumente und die 21 Sprachen des Spiels,
 - die Bilder: das 3D-Modell von Canti, die Symbole und das Aussehen des Spiels,
-- das Promo-Video samt Song: Musik, Text, Singstimme, Cover, Interpreten und die
+- die Promo-Videos samt Songs: Musik, Texte, Singstimmen, Cover, Interpreten und die
   Leute, deren Punkte du siehst. Nichts davon ist echt.
 
 Der Autor hat die Vorgaben gemacht, die Entscheidungen getroffen und die Ergebnisse

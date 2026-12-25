@@ -20,8 +20,9 @@ song and now and then sets a stage ornament on fire.
 https://github.com/user-attachments/assets/0a627fd4-d880-4357-bcfe-998c5b7427e5
 
 <sub>The promo video. GitHub plays it without sound at first: switch the sound on in the
-player. Also [in full quality](promo/Dracanto.mp4). Program, texts, pictures, music and
-video were [made with AI](#made-with-ai).</sub>
+player. Also [in full quality](promo/Dracanto.mp4). A [second video](promo/Dracanto-editor.mp4)
+shows the song editor and duets. Program, texts, pictures, music and videos were
+[made with AI](#made-with-ai).</sub>
 
 </div>
 
@@ -59,7 +60,7 @@ video were [made with AI](#made-with-ai).</sub>
   </tr>
 </table>
 
-<sub>The pictures and the video show songs, artists and singers that were invented and
+<sub>The pictures and the videos show songs, artists and singers that were invented and
 [made with AI](#made-with-ai). Dracanto comes without music.</sub>
 
 ## Download
@@ -206,8 +207,8 @@ Dracanto was made with artificial intelligence. AI tools generated:
 - the program code and the tests,
 - the texts: this page, the documents and the 21 languages of the game,
 - the pictures: Canti's 3D model, the icons and the look of the game,
-- the promo video with its song: music, lyrics, singing voice, covers, artists and
-  the singers whose scores you see. None of them are real.
+- the promo videos with their songs: music, lyrics, singing voices, covers, artists
+  and the singers whose scores you see. None of them are real.
 
 The author gave the instructions, made the decisions and tried the results. AI
 makes mistakes, in translations too. If you find one, please

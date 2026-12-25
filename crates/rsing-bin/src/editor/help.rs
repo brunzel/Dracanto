@@ -123,7 +123,7 @@ impl App {
         let labels = |key| setup.labels.of(key);
         let keyboard = Keyboard {
             labels: &labels,
-            mac: MAC,
+            mac: keys::has_command(),
         };
         let outcome = act(open, now, &mut setup.keymap, keyboard);
         match outcome {
@@ -161,7 +161,7 @@ pub(super) fn draw(
         keymap: &setup.keymap,
         keyboard: Keyboard {
             labels: &labels,
-            mac: MAC,
+            mac: keys::has_command(),
         },
         now,
         blink: caret(now),

@@ -70,7 +70,7 @@ fn key_of(code: KeyCode) -> Option<Key> {
     keys().find(|(own, _)| *own == code).map(|(_, key)| *key)
 }
 
-fn code_of(key: Key) -> Option<KeyCode> {
+pub(super) fn code_of(key: Key) -> Option<KeyCode> {
     keys().find(|(_, own)| *own == key).map(|(code, _)| *code)
 }
 
@@ -92,6 +92,27 @@ pub(super) fn is_modifier(code: KeyCode) -> bool {
             | Fn
             | FnLock
     )
+}
+
+/// Whether the keys are named as on a keyboard with a Command key.
+pub(super) fn has_command() -> bool {
+    #[cfg(test)]
+    if AS_ON_WINDOWS.get() {
+        return false;
+    }
+    cfg!(target_os = "macos")
+}
+
+#[cfg(test)]
+thread_local! {
+    static AS_ON_WINDOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The film about the editor names the keys that most players have, wherever it
+/// is made. This holds for the rest of the thread.
+#[cfg(test)]
+pub(super) fn name_keys_as_on_windows() {
+    AS_ON_WINDOWS.set(true);
 }
 
 /// The chord of a press. On macOS Command counts as Ctrl.
