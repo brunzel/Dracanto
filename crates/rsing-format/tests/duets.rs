@@ -1,6 +1,6 @@
 //! The two voices of a duet: markers, line ends and the view of one voice.
 
-use rsing_format::{medley, parse_song, validate, Line, Note, Part, Song};
+use rsing_format::{medley, parse_song, validate, ChartDoc, Line, Note, Part, Song};
 
 fn chart(tags: &str, body: &str) -> Song {
     parse_song(&format!(
@@ -270,6 +270,27 @@ fn p1_and_p2_win_over_the_older_tags_in_any_order() {
     }
     let meta = chart("#P1:\n#DUETSINGERP2:\n", "").metadata;
     assert_eq!((meta.p1, meta.p2), (None, None));
+}
+
+#[test]
+fn the_editor_names_the_same_singers_as_the_game() {
+    let names = ["#P1", "#p1", "#DuetSingerP1", "#P2", "#DUETSINGERP2"];
+    let tags: Vec<String> = names
+        .iter()
+        .flat_map(|name| ["Kim", " Lee ", "", "  "].map(|value| format!("{name}:{value}\n")))
+        .collect();
+    let mut named = 0;
+    for first in &tags {
+        for (second, third) in tags.iter().zip(tags.iter().skip(7)) {
+            let text = format!("#BPM:300\n{first}{second}{third}P1\n: 0 1 0 a\nP2\n: 0 1 0 b\nE\n");
+            let doc = ChartDoc::parse(text.as_bytes()).unwrap();
+            let meta = parse_song(&text).metadata;
+            let singers = Part::ALL.map(|part| doc.singer(part));
+            assert_eq!(singers, [meta.p1.as_deref(), meta.p2.as_deref()], "{text}");
+            named += singers.iter().flatten().count();
+        }
+    }
+    assert!(named > 100, "{named}");
 }
 
 #[test]

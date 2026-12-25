@@ -169,7 +169,7 @@ impl Fixture {
             browsing,
             root: std::path::Path::new("/srv/karaoke/Songs"),
             reading: false,
-            edit_hint: Some("Ctrl+E edit"),
+            edit_hint: Some(editor::song_list_hint("Ctrl+E".into())),
             eq_levels: &[0.3; 16],
             motion: None,
         }

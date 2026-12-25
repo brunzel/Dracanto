@@ -46,6 +46,11 @@ pub(super) struct Setup {
     bench: rsing_audio::Bench,
 }
 
+/// What the song list says about the key of the editor.
+pub fn song_list_hint(key: String) -> String {
+    message("{key} edit", &[("key", key)])
+}
+
 impl Setup {
     /// With the files of the player.
     pub fn load() -> Self {
@@ -71,8 +76,7 @@ impl Setup {
 
     /// For the keys of the song list: which one opens the song here.
     pub fn song_list_hint(&self) -> Option<String> {
-        let key = self.keys_of(Edit::Open)?;
-        Some(message("{key} edit", &[("key", key)]))
+        self.keys_of(Edit::Open).map(song_list_hint)
     }
 
     /// The keys that help in this mode. Later steps add theirs.

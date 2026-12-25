@@ -9,7 +9,7 @@ use super::edit::{self, Edge, Work};
 use super::history::History;
 use super::play::{stops, stops_without_command, Media, PlayPlan, Playing, Range, SongState, Stop};
 use super::record::{note_pitch, Track};
-use super::{Chord, Command, Cursor, Key, Keymap, Level, Notice, Place, Press};
+use super::{Became, Chord, Command, Cursor, Key, Keymap, Level, Notice, Place, Press};
 
 /// As in the original, so that clicks and tones are heard well.
 const SONG_VOLUME: u8 = 50;
@@ -233,19 +233,25 @@ impl Editor {
             return;
         };
         let mistakes = saving.doc.check(saving.layout);
-        let (was_duet, is_duet) = (self.saved.is_duet(), saving.doc.is_duet());
-        self.notice = Some(match mistakes.first() {
-            None if saving.without_medley => Notice::SavedWithoutMedley,
-            None if is_duet && !was_duet => Notice::SavedAsDuet,
-            None if was_duet && !is_duet => Notice::SavedAsSolo,
-            None => Notice::Saved,
-            Some(first) => Notice::SavedWithMistakes {
+        let without_medley = saving.without_medley;
+        let duet = saving.doc.is_duet();
+        let became = match (self.saved.is_duet(), duet) {
+            (false, true) => Some(Became::Duet),
+            (true, false) => Some(Became::Solo),
+            _ => None,
+        };
+        self.notice = Some(match (mistakes.first(), became) {
+            (Some(first), _) => Notice::SavedWithMistakes {
                 first: *first,
                 count: mistakes.len(),
-                duet: is_duet,
-                without_medley: saving.without_medley,
-                new_duet: is_duet && !was_duet,
+                duet,
+                without_medley,
+                became,
             },
+            (None, Some(Became::Duet)) => Notice::SavedAsDuet,
+            (None, Some(Became::Solo)) => Notice::SavedAsSolo { without_medley },
+            (None, None) if without_medley => Notice::SavedWithoutMedley,
+            (None, None) => Notice::Saved,
         });
         self.relative = saving.layout == Layout::Relative;
         self.saved = saving.doc;

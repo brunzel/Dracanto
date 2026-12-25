@@ -122,6 +122,9 @@ pub struct Playing {
     /// The note where it was started. The cursor comes back to it if the take
     /// ends in its line.
     home: Place,
+    /// Where the other voice of a duet was then. Its cursor comes back to it if
+    /// the time goes back.
+    other: Cursor,
     /// The break of the line is over, but its first note has not begun.
     waiting: bool,
 }
@@ -203,6 +206,7 @@ impl Playing {
             at_ms: take.from_ms,
             take,
             home,
+            other: work.cursors[1 - work.voice],
             waiting: false,
         })
     }
@@ -267,6 +271,10 @@ impl Playing {
         // If the line was deleted, there is no way back.
         let home = follow_place(&before.doc, &after.doc, self.home);
         self.home = home.unwrap_or(after.place());
+        if !before.doc.is_duet() {
+            // A second voice that is made now starts with a cursor of its own.
+            self.other = after.cursors[1 - after.voice];
+        }
         if self.kind.range == Range::Note {
             return false;
         }
@@ -307,9 +315,9 @@ impl Playing {
         if self.kind.range == Range::Rest && work.doc.is_duet() {
             let from = beat_at(&work.doc, self.take.from_ms) - 2.0 * ROUNDING;
             let other = 1 - work.voice;
-            if let Some(cursor) = heard_since(&work.doc.voices[other].lines, from, beat) {
-                work.cursors[other] = cursor;
-            }
+            let heard = heard_since(&work.doc.voices[other].lines, from, beat);
+            work.cursors[other] = heard.unwrap_or(self.other);
+            work.stay_inside();
         }
     }
 }

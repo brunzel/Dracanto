@@ -33,6 +33,21 @@ pub struct VoiceLayout {
     pub lyrics: Rect,
 }
 
+impl VoiceLayout {
+    /// The room of the syllables, and where the name of the voice begins at the
+    /// right end of their row if there is one with this width.
+    pub fn syllables(&self, name: Option<f32>, scale: f32) -> (Rect, f32) {
+        let row = self.lyrics;
+        let (x, y) = (row.x + 18.0 * scale, row.y + 4.0 * scale);
+        let name_x = row.right() - 14.0 * scale - name.unwrap_or(0.0);
+        let end = match name {
+            Some(_) => name_x - 20.0 * scale,
+            None => row.right() - 18.0 * scale,
+        };
+        (Rect::new(x, y, end - x, row.h - 8.0 * scale), name_x)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EditorLayout {
     pub scale: f32,
@@ -412,13 +427,15 @@ pub struct Syllables {
 }
 
 impl Syllables {
-    /// From the widths of all syllables. A line that is wider than `room` goes
-    /// on beyond its edges and shows the part around the syllable `middle`.
-    pub fn new(widths: &[f32], room: Rect, middle: usize) -> Self {
+    /// From the widths of all syllables. They stand around `center` as far as
+    /// `room` lets them. A line that is wider than `room` goes on beyond its edges
+    /// and shows the part around the syllable `middle`.
+    pub fn new(widths: &[f32], room: Rect, center: f32, middle: usize) -> Self {
         let total: f32 = widths.iter().sum();
         let before: f32 = widths.iter().take(middle).sum();
         let x = if total <= room.w {
-            room.x + (room.w - total) / 2.0
+            let last = room.right() - total;
+            (center - total / 2.0).min(last).max(room.x)
         } else {
             let middle = before + widths.get(middle).copied().unwrap_or(0.0) / 2.0;
             let shift = (middle - room.w / 2.0).clamp(0.0, total - room.w);
@@ -839,17 +856,65 @@ mod tests {
     #[test]
     fn syllables_are_centered_and_a_long_line_follows_the_cursor() {
         let room = Rect::new(100.0, 0.0, 400.0, 40.0);
-        let short = Syllables::new(&[50.0, 30.0, 20.0], room, 1);
+        let short = Syllables::new(&[50.0, 30.0, 20.0], room, 300.0, 1);
         assert_eq!(short.cells, [(250.0, 50.0), (300.0, 30.0), (330.0, 20.0)]);
         let widths = [100.0; 10];
         for selected in 0..10 {
-            let long = Syllables::new(&widths, room, selected);
+            let long = Syllables::new(&widths, room, 300.0, selected);
             let (x, width) = long.cells[selected];
             assert!(x >= room.x && x + width <= room.right(), "{selected}");
             // No empty room at the ends.
             assert!(long.cells[0].0 <= room.x);
             assert!(long.cells[9].0 + 100.0 >= room.right());
         }
-        assert!(Syllables::new(&[], room, 0).cells.is_empty());
+        assert!(Syllables::new(&[], room, 300.0, 0).cells.is_empty());
+    }
+
+    #[test]
+    fn the_name_of_a_voice_takes_no_place_from_notes_or_syllables() {
+        // Up to the last semitone of the range, at every end of the line.
+        let wide = [-5, -2, 0, 4, 7, 9, 12, 15].map(|pitch| (4 * i64::from(pitch), 3, pitch));
+        let lines = [line(&wide), line(&[(0, 9, 15), (9, 9, -5), (18, 1, 15)])];
+        for (w, h) in SIZES {
+            let layout = EditorLayout::new(w, h, true);
+            let s = layout.scale;
+            for fields in layout.voices() {
+                let row = fields.lyrics;
+                let long = 0.3 * row.w;
+                for width in [60.0 * s, long] {
+                    let (room, x) = fields.syllables(Some(width), s);
+                    let name = Rect { x, w: width, ..row };
+                    assert!(inside(row, name) && inside(row, room));
+                    for line in &lines {
+                        let staff = Staff::new(line, fields.staff, s);
+                        for note in &line.notes {
+                            // With the frame and the pointer of the selected one.
+                            assert!(!touch(grown(staff.note(note), 15.0 * s), name));
+                        }
+                    }
+                    let mut before = f32::MAX;
+                    for count in 1..60 {
+                        let widths = vec![40.0 * s; count];
+                        let cells = Syllables::new(&widths, room, row.centerx(), 0).cells;
+                        let (first, last) = (cells[0].0, cells[count - 1].0 + 40.0 * s);
+                        let total = last - first;
+                        if total > room.w {
+                            // It goes on behind the edge, where it is cut off.
+                            assert!((first - room.x).abs() < 0.01);
+                            continue;
+                        }
+                        assert!(first >= room.x - 0.01 && last < name.x);
+                        // In the middle, and beside the name only if it must be.
+                        let centered = (first + last) / 2.0 - row.centerx();
+                        assert!(centered.abs() < 0.01 || (room.right() - last).abs() < 0.01);
+                        // Nothing jumps while somebody types.
+                        assert!(first <= before);
+                        before = first;
+                    }
+                }
+                let (alone, _) = fields.syllables(None, s);
+                assert!((alone.centerx() - row.centerx()).abs() < 0.01);
+            }
+        }
     }
 }

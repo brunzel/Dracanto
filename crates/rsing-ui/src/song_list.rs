@@ -331,6 +331,8 @@ impl SongSelectState {
         }
         tabs.extend(folders);
         self.tabs = tabs;
+        // A search shows its results whatever the group below it is.
+        let group = group.filter(|group| !self.filter.is_empty() || remains(songs, group, song));
         self.enter(songs, group.as_ref(), song);
     }
 
@@ -350,6 +352,7 @@ impl SongSelectState {
         let here = tab.and_then(|tab| tab.songs.iter().copied().find(is_song));
         let song = here.or_else(|| (0..songs.len()).find(is_song));
         let group = tab.map(|t| t.group.clone());
+        let group = group.filter(|group| remains(songs, group, song));
         self.cursor = 0;
         self.enter(songs, group.as_ref(), song);
     }
@@ -902,6 +905,15 @@ fn held_steps(held_ms: f64) -> f64 {
     steps.floor()
 }
 
+/// Whether the list returns to this group with the song that was selected there.
+/// In the other groups the next song takes the place of one that leaves. But a
+/// duet leaves its group only if the editor has made it a solo song, and then the
+/// player wants to go on with this one: its folder has it.
+fn remains(songs: &[SongIndexEntry], group: &Group, song: Option<usize>) -> bool {
+    let song = song.and_then(|song| songs.get(song));
+    *group != Group::Duets || song.is_none_or(|song| song.facts.duet)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1267,6 +1279,53 @@ mod tests {
             let ss = refreshed(SongSelectState::new(&lib), &lib);
             assert_eq!(codes(&ss)[0], "/all", "{titles:?}");
         }
+    }
+
+    /// The editor does that. The song is what the player worked on, so the list
+    /// must not show another one.
+    #[test]
+    fn a_duet_that_was_dissolved_is_shown_in_its_folder() {
+        let titles = ["Alpha", "Beta", "Delta"];
+        let lib = with_duets(library(), &titles);
+        let left = with_duets(library(), &["Alpha", "Delta"]);
+        let mut ss = refreshed(SongSelectState::new(&lib), &lib);
+        ss.move_category(-1, &lib);
+        while ss.selected(&lib) != Some(1) {
+            ss.move_cursor(1, &lib);
+        }
+        assert_eq!(folder(&ss), "/duets");
+        let mut searching = refreshed(SongSelectState::new(&lib), &lib);
+        searching.move_category(-1, &lib);
+
+        ss.renew(&left, 1);
+        let ss = refreshed(ss, &left);
+        assert_eq!(codes(&ss)[0], "/duets", "the others are still there");
+        assert_eq!((folder(&ss), ss.selected(&left)), ("Pop", Some(1)));
+        // The same after a restart.
+        let mut left = left;
+        for (i, song) in left.iter_mut().enumerate() {
+            song.facts.key = format!("v1:{i}");
+        }
+        let place = |key: &str| {
+            let mut later = refreshed(SongSelectState::new(&left), &left);
+            later.restore(&left, "/duets", key);
+            (folder(&later).to_string(), later.selected(&left))
+        };
+        assert_eq!(place("v1:1"), ("Pop".into(), Some(1)));
+        assert_eq!(place("v1:3"), ("/duets".into(), Some(3)));
+        assert_eq!(place("v1:gone"), ("/duets".into(), Some(0)));
+
+        // A song that was found leaves the group below the search as it is.
+        let before = searching.selected(&lib);
+        searching.set_filter("beta".into(), &lib);
+        assert_eq!(searching.selected(&lib), Some(1));
+        let mut searching = refreshed(searching, &left);
+        assert_eq!(searching.selected(&left), Some(1));
+        searching.set_filter(String::new(), &left);
+        assert_eq!(
+            (folder(&searching), searching.selected(&left)),
+            ("/duets", before)
+        );
     }
 
     #[test]

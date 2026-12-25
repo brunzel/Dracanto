@@ -1199,7 +1199,10 @@ fn a_save_tells_once_that_the_song_is_a_duet_now_or_no_longer() {
     };
     assert_eq!(saved("Ctrl+Shift+D S"), Notice::SavedAsDuet);
     assert_eq!(saved("Down G S"), Notice::Saved);
-    assert_eq!(saved("Ctrl+Shift+D S"), Notice::SavedAsSolo);
+    let solo = Notice::SavedAsSolo {
+        without_medley: false,
+    };
+    assert_eq!(saved("Ctrl+Shift+D S"), solo);
     assert_eq!(saved("G S"), Notice::Saved);
     // Made and dissolved before the file knew of it.
     assert_eq!(saved("Ctrl+Shift+D Ctrl+Shift+D S"), Notice::Saved);
@@ -1213,6 +1216,36 @@ fn a_save_tells_once_that_the_song_is_a_duet_now_or_no_longer() {
         text.starts_with("Saved. Mistakes in the notes: 1."),
         "{text}"
     );
+    // Not the other way round either, with a mistake in the voice that stays.
+    let text = saved("Shift+Up Alt+Right Ctrl+Shift+D S").text();
+    assert!(text.contains(" Line 2, note 1: "), "{text}");
+    assert!(text.contains("The song is no duet any more."), "{text}");
+    let text = saved("G S").text();
+    assert!(!text.contains("duet"), "{text}");
+}
+
+/// The tags of a medley mean nothing in a duet, but the file may have them.
+#[test]
+fn a_dissolved_duet_that_loses_its_medley_says_both() {
+    let tags = "#GAP:1000\n#MEDLEYSTARTBEAT:0\n#MEDLEYENDBEAT:44";
+    let chart = DUET.replace("#GAP:1000", tags);
+    let saved = |chords: &str| {
+        let mut editor = editor(&chart);
+        keys(&mut editor, chords);
+        editor.saved();
+        let notice = editor.notice().unwrap();
+        assert_eq!(notice.level(), Level::Warning);
+        notice.text()
+    };
+    let lost = "File saved, but without the medley: it does not work with #RELATIVE.";
+    let gone = Notice::DuetDissolved.text();
+    assert_eq!(saved("Ctrl+Shift+D Shift+S"), format!("{lost} {gone}"));
+    let text = saved("Ctrl+Shift+D Alt+Right Shift+S");
+    assert!(
+        text.starts_with("Saved without the medley. Mistakes in the notes: 1. Line 1, note 1: "),
+        "{text}"
+    );
+    assert!(text.ends_with(&gone), "{text}");
 }
 
 #[test]

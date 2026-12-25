@@ -335,7 +335,7 @@ pub(super) struct SongSelectView<'a> {
     pub root: &'a Path,
     pub reading: bool,
     /// The keys that open the song editor, and what they do.
-    pub edit_hint: Option<&'a str>,
+    pub edit_hint: Option<String>,
     pub eq_levels: &'a [f32],
     pub motion: Option<(
         &'a ui_motion::CaptionDeck,
@@ -976,7 +976,7 @@ fn draw_keys(pen: &mut Pen, view: &SongSelectView) {
     });
     // The editor works on one song, not on a medley or a Challenge.
     let single = !state.medley_only && !state.challenge_only;
-    let edit = view.edit_hint.filter(|_| single);
+    let edit = view.edit_hint.as_deref().filter(|_| single);
     let command = |command| Some(Action::Command(command));
     let mut runs = vec![
         (Run::Icon("arrow_left"), command(Command::Previous)),
@@ -1846,10 +1846,6 @@ mod tests {
                 let action = Action::Command(command);
                 assert!(hits.iter().any(|hit| hit.action == action), "{command:?}");
             }
-            // The line of keys has room for all of them.
-            let edit = hits.iter().find(|hit| hit.action == OPEN_EDITOR).unwrap();
-            let full = 1.7 * ui_height(w, h, KEY_SIZE);
-            assert!((edit.rect.h - full).abs() < 0.01, "{language:?}");
             for hit in &hits {
                 let Rect { x, y, .. } = hit.rect;
                 if !matches!(hit.action, Action::Song(_)) {
@@ -1858,6 +1854,46 @@ mod tests {
                     let center = [hit.rect.centerx(), hit.rect.centery()];
                     let at = rsing_ui::pointer::hit_index(&hits, center).unwrap();
                     assert_eq!(hits[at].action, hit.action, "{language:?}");
+                }
+            }
+        }
+        rsing_ui::i18n::set_language(rsing_library::Language::English);
+    }
+
+    /// The more it has to shrink, the harder it is to read.
+    #[test]
+    fn the_line_of_keys_has_room_for_all_of_them_in_every_language() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let fixture = song_scenes::Fixture::new(&gpu, 7);
+        let list = SongSelectState::new(&fixture.library);
+        let mut searching = SongSelectState::new(&fixture.library);
+        searching.set_filter("a".into(), &fixture.library);
+        let mut text = TextRenderer::new();
+        let browsing = Browsing::default();
+        for language in rsing_library::Language::ALL {
+            rsing_ui::i18n::set_language(language);
+            text.atlas = rsing_render::text::GlyphAtlas::new();
+            text.atlas.begin_frame(&gpu.device, &gpu.queue);
+            for (w, h) in [(1280.0, 720.0), (640.0, 360.0)] {
+                // What ends the search is longer than what leads back.
+                for (state, least) in [(&list, 1.0), (&searching, 0.9)] {
+                    let (mut list, mut hits) = (DrawList::new(), Vec::new());
+                    let mut pen = Pen {
+                        gpu: &gpu,
+                        text: &mut text,
+                        list: &mut list,
+                        hits: &mut hits,
+                        w,
+                        h,
+                        scale: rsing_ui::viewport_scale(w, h),
+                    };
+                    draw_keys(&mut pen, &fixture.view(state, &browsing));
+                    let edit = hits.iter().find(|hit| hit.action == OPEN_EDITOR).unwrap();
+                    let size = edit.rect.h / (1.7 * ui_height(w, h, KEY_SIZE));
+                    assert!(size > least - 0.001, "{language:?} {w}x{h}: {size}");
                 }
             }
         }
@@ -1888,7 +1924,7 @@ mod tests {
             };
             let browsing = Browsing::default();
             let mut view = fixture.view(state, &browsing);
-            view.edit_hint = keys;
+            view.edit_hint = keys.map(str::to_string);
             draw_keys(&mut pen, &view);
             let edit = hits.iter().find(|hit| hit.action == OPEN_EDITOR);
             edit.map(|hit| hit.rect.w)

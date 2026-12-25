@@ -16,6 +16,16 @@ pub enum Level {
     Error,
 }
 
+/// What a save has made of the file. Records and lists go by it, so it is said
+/// whatever else there is to say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Became {
+    /// It was a solo song before.
+    Duet,
+    /// It was a duet before.
+    Solo,
+}
+
 /// The result of a command, or the reason why it did nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Notice {
@@ -24,17 +34,20 @@ pub enum Notice {
     SavedWithoutMedley,
     /// Saved, and the file was a solo song before.
     SavedAsDuet,
-    /// Saved, and the file was a duet before.
-    SavedAsSolo,
+    /// Saved, and the file was a duet before. Its medley tags, which mean
+    /// something again, may not be in the file.
+    SavedAsSolo {
+        without_medley: bool,
+    },
     /// Saved, but the chart has mistakes: the first one, how many there are,
     /// whether the voice has to be named, whether the medley tags are not in the
-    /// file, and whether the file was a solo song before.
+    /// file, and whether the file was of the other kind before.
     SavedWithMistakes {
         first: Problem,
         count: usize,
         duet: bool,
         without_medley: bool,
-        new_duet: bool,
+        became: Option<Became>,
     },
     Reloaded,
     Volume(u8),
@@ -110,7 +123,9 @@ impl Notice {
         use Notice::*;
         match self {
             Saved
-            | SavedAsSolo
+            | SavedAsSolo {
+                without_medley: false,
+            }
             | Reloaded
             | Volume(_)
             | NoteDeleted
@@ -144,11 +159,11 @@ impl Notice {
                 count,
                 duet,
                 without_medley,
-                new_duet,
+                became,
             } => {
                 let first = place(first, *duet);
                 let args = [("n", count.to_string()), ("first", first)];
-                let text = if *new_duet {
+                let text = if *became == Some(Became::Duet) {
                     "Saved. As a duet the song no longer appears in Challenge and Medley. \
                      Mistakes in the notes: {n}. {first}"
                 } else if *without_medley {
@@ -156,8 +171,15 @@ impl Notice {
                 } else {
                     "Saved. Mistakes in the notes: {n}. {first}"
                 };
-                return message(text, &args);
+                let text = message(text, &args);
+                return match became {
+                    Some(Became::Solo) => dissolved(&text),
+                    _ => text,
+                };
             }
+            SavedAsSolo {
+                without_medley: true,
+            } => return dissolved(&SavedWithoutMedley.text()),
             Volume(percent) => return numbered("Song volume: {n} %", usize::from(*percent)),
             LinesPasted(n) => return numbered("Lines pasted: {n}", *n),
             LineCopied { voice } => return numbered("Line copied to voice {n}", voice + 1),
@@ -181,7 +203,7 @@ impl Notice {
             SavedAsDuet => {
                 "File saved. As a duet the song no longer appears in Challenge and Medley."
             }
-            SavedAsSolo => "File saved. The song is no duet any more.",
+            SavedAsSolo { .. } => "File saved. The song is no duet any more.",
             Reloaded => "Song loaded again",
             Recovered => "These are the unsaved changes from last time.",
             NoteDeleted => "Note deleted",
@@ -229,6 +251,11 @@ impl Notice {
     }
 }
 
+/// What else there is to say about a save, and that the second part is gone.
+fn dissolved(text: &str) -> String {
+    format!("{text} {}", Notice::DuetDissolved.text())
+}
+
 /// A mistake and where it is, counted from 1.
 fn place(problem: &Problem, duet: bool) -> String {
     let what = match problem.kind {
@@ -274,7 +301,7 @@ mod tests {
             count: 4,
             duet: false,
             without_medley: false,
-            new_duet: false,
+            became: None,
         };
         assert_eq!(
             notice.text(),

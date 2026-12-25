@@ -127,7 +127,7 @@ impl Work {
     }
 
     /// Keep all places on notes that exist.
-    fn stay_inside(&mut self) {
+    pub fn stay_inside(&mut self) {
         self.voice = self.voice.min(self.doc.voices.len() - 1);
         for (voice, cursor) in self.doc.voices.iter().zip(&mut self.cursors) {
             cursor.line = cursor.line.min(voice.lines.len() - 1);

@@ -20,7 +20,7 @@ pub use draw::EditorView;
 pub use edit::{Cursor, Place};
 pub use keymap::{Chord, Key, Keymap, Press, Refusal, Shortcut, Unreadable};
 pub use layout::Target;
-pub use notice::{Level, Notice};
+pub use notice::{Became, Level, Notice};
 pub use play::{PlayPlan, Playing, Range, SongState};
 pub use state::{Editor, Effect, Mode};
 

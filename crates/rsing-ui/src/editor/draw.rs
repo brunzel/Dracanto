@@ -1,7 +1,7 @@
 //! The picture of the editor. Where things are is decided in
 //! [`layout`](super::layout).
 
-use rsing_format::{EditLine, EditNote, NoteType};
+use rsing_format::{EditLine, EditNote, NoteType, Part};
 use rsing_pitch::pitch_to_note;
 use rsing_render::*;
 
@@ -380,21 +380,8 @@ fn draw_staff(
     let on = is_on(editor, voice);
     let light = on_dark(ACCENT).with_alpha(if on { 0.16 } else { 0.08 });
     c.list.rrect(band.x, band.y, band.w, band.h, 0.0, light);
-    let title = tint.map(|color| {
-        let name = doc.tag(["P1", "P2"][voice.min(1)]);
-        let name = name.map(str::trim).filter(|name| !name.is_empty());
-        let number = message("Voice {n}", &[("n", (voice + 1).to_string())]);
-        let title = name.map_or(number.clone(), |name| format!("{number}: {name}"));
-        let font = FontSpec::body(13.0 * s);
-        let (title, font) = fit(c.text, &title, font, rect.w * 0.4, 0.8);
-        let width = c.text.measure(&title, font, None).0 + 28.0 * s;
-        let place = Rect::new(rect.right() - width, rect.y, width, 28.0 * s);
-        (title, font, color, place)
-    });
     // The notes come later, so no flag can hide one.
-    let mut taken = bars.clone();
-    taken.extend(title.iter().map(|(.., place)| *place));
-    draw_flags(c, view, voice, &staff, &bars, &taken);
+    draw_flags(c, view, voice, &staff, &bars);
     let normal = tint.unwrap_or(INFO).lerp(BORDER, 0.25);
     for i in Staff::order(line) {
         let (note, bar) = (&line.notes[i], bars[i]);
@@ -417,11 +404,6 @@ fn draw_staff(
     draw_selection(c, line.notes[cursor.note].kind, bar, on, frame);
     if let Some(x) = editor.heard_beat().and_then(|beat| staff.now(beat)) {
         draw_now(c, x, rect);
-    }
-    if let Some((title, font, color, place)) = title {
-        let (x, y, d) = (place.x + 14.0 * s, place.centery(), 8.0 * s);
-        c.list.circle(place.x, y - d / 2.0, d, color);
-        c.line(&title, x, y, font, ON_SCRIM);
     }
     c.list.clip_since(start, rect);
     step_back(c.list, start, active);
@@ -494,14 +476,7 @@ fn draw_selection(c: &mut Canvas, kind: NoteType, bar: Rect, on: bool, color: Co
 }
 
 /// Where the preview and the medley begin and end, as flags.
-fn draw_flags(
-    c: &mut Canvas,
-    view: &EditorView,
-    voice: usize,
-    staff: &Staff,
-    bars: &[Rect],
-    taken: &[Rect],
-) {
+fn draw_flags(c: &mut Canvas, view: &EditorView, voice: usize, staff: &Staff, bars: &[Rect]) {
     let (editor, s) = (view.editor, c.s);
     let (from, to) = editor.medley();
     let flags = [
@@ -521,7 +496,7 @@ fn draw_flags(
     let flags: Vec<_> = flags.collect();
     let wanted: Vec<_> = flags.iter().map(|flag| flag.3).collect();
     let color = on_dark(ACCENT2);
-    for ((name, end, bar, _), flag) in flags.iter().zip(staff.flags(taken, &wanted)) {
+    for ((name, end, bar, _), flag) in flags.iter().zip(staff.flags(bars, &wanted)) {
         let Flag { rect, x } = flag;
         let from = bar.y.min(rect.y);
         let to = bar.bottom().max(rect.bottom());
@@ -640,7 +615,38 @@ fn parts(text: &str) -> (usize, &str, usize) {
     (before, word, text.len() - before - word.len())
 }
 
-/// The syllables of the line, the selected one on a bright field.
+/// What a voice of a duet is called, and its color.
+struct Name {
+    text: String,
+    font: FontSpec,
+    color: Color,
+}
+
+impl Name {
+    fn of(c: &mut Canvas, editor: &Editor, voice: usize, room: f32) -> Option<Self> {
+        let color = voice_color(editor, voice)?;
+        let singer = editor.doc().singer(Part::ALL[voice.min(1)]);
+        let number = message("Voice {n}", &[("n", (voice + 1).to_string())]);
+        let text = singer.map_or(number.clone(), |name| format!("{number}: {name}"));
+        let (text, font) = fit(c.text, &text, FontSpec::body(13.0 * c.s), room, 0.8);
+        Some(Self { text, font, color })
+    }
+
+    /// With the dot in front of it.
+    fn width(&self, c: &mut Canvas) -> f32 {
+        14.0 * c.s + c.text.measure(&self.text, self.font, None).0
+    }
+
+    fn draw(&self, c: &mut Canvas, x: f32, y: f32) {
+        let d = 8.0 * c.s;
+        c.list.circle(x, y - d / 2.0, d, self.color);
+        c.line(&self.text, x + 14.0 * c.s, y, self.font, ON_SCRIM);
+    }
+}
+
+/// The syllables of the line, the selected one on a bright field. In a duet the
+/// name of the voice stands beside them, because in the field of the notes it
+/// would lie on some of them.
 fn draw_syllables(
     c: &mut Canvas,
     view: &EditorView,
@@ -657,12 +663,9 @@ fn draw_syllables(
     let rect = fields.lyrics;
     draw_field_back(c, rect, 12.0 * s, typing.then_some(ACCENT));
 
-    let mut room = Rect::new(
-        rect.x + 18.0 * s,
-        rect.y + 4.0 * s,
-        rect.w - 36.0 * s,
-        rect.h - 8.0 * s,
-    );
+    let name = Name::of(c, editor, voice, 0.3 * rect.w);
+    let width = name.as_ref().map(|name| name.width(c));
+    let (mut room, name_x) = fields.syllables(width, s);
     let mut font = FontSpec::heading((rect.h * 0.46).min(36.0 * s));
     // A word needs its room even without letters, and typed text its caret.
     let mut measured = |font: FontSpec| {
@@ -701,7 +704,7 @@ fn draw_syllables(
         .still
         .filter(|place| (place.voice, place.cursor.line) == (voice, cursor.line));
     let middle = still.map_or(cursor.note, |place| place.cursor.note);
-    let syllables = Syllables::new(&all, room, middle);
+    let syllables = Syllables::new(&all, room, rect.centerx(), middle);
 
     let mut middle = rect.y + rect.h * 0.46;
     if rect.h < 50.0 * s {
@@ -774,9 +777,12 @@ fn draw_syllables(
             c.icon("arrow_left", rect.x + 10.0 * s, middle, 14.0 * s, color);
         }
         if last > room.right() + 0.5 {
-            let x = rect.right() - 24.0 * s;
+            let x = room.right() + 8.0 * s;
             c.icon("arrow_right", x, middle, 14.0 * s, color);
         }
+    }
+    if let Some(name) = name {
+        name.draw(c, name_x, middle);
     }
     step_back(c.list, start, active);
 

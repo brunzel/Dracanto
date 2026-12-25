@@ -25,7 +25,7 @@ mod write;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::model::{NoteType, Song};
+use crate::model::{NoteType, Part, Song};
 use crate::parser::{parse_song_bytes, py_parse_f64};
 
 pub use check::{Problem, ProblemKind};
@@ -223,6 +223,17 @@ impl ChartDoc {
     /// header. `None` removes it.
     pub fn set_tag(&mut self, name: &str, value: Option<String>) {
         self.extras.set_tag(name, value.as_deref());
+    }
+
+    /// The singer of a part, from `#P1` and `#P2` or, as in the parser, from the
+    /// deprecated `#DUETSINGERP1` and `#DUETSINGERP2`.
+    pub fn singer(&self, part: Part) -> Option<&str> {
+        let names = match part {
+            Part::One => ["P1", "DUETSINGERP1"],
+            Part::Two => ["P2", "DUETSINGERP2"],
+        };
+        let mut names = names.into_iter().filter_map(|name| self.tag(name));
+        names.find(|name| !name.is_empty())
     }
 
     /// Beats per minute as the file counts them (a quarter of the real beats),

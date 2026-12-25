@@ -114,6 +114,8 @@ fn walk(chart: &str, seed: u64) {
             );
         }
         editor.hear(Some(random.uniform(-30.0, 30.0)), clock);
+        // The time also goes back a little: a command counts what is heard.
+        editor.tick(clock - random.uniform(0.0, 300.0), false);
         clock += random.uniform(0.0, 900.0);
         let finished = editor.playing().is_some_and(|p| clock > p.take().until_ms);
         editor.tick(clock, finished);

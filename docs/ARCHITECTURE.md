@@ -448,7 +448,9 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
 ## Song selection
 
 - **Groups before folders:** Favorites, New, Never sung, Most sung, Duets and All songs. Empty
-  groups are hidden, and so are New, Never sung and Duets if they hold every song.
+  groups are hidden, and so are New, Never sung and Duets if they hold every song. A song that leaves
+  its group makes room for the next one, except for a duet that the editor has made a solo song: the
+  list opens its folder and stays on it.
 - **The sign of a duet** stands in the lower corner of the card, where neither the heart nor the
   title of a card without a picture is. Only the selected card has room for the word.
 - **Covers** are decoded by two workers, at 512 pixels, 64 at a time, at most two uploads per
@@ -536,9 +538,14 @@ not show the video or record yet.
 - **A duet has two cursors and one active voice.** Commands, clicks, tones and recordings belong to
   the active voice only. Everything of the other voice is one large target below its notes, so
   that no click there is lost, and the wheel turns the lines of the voice below the pointer. If the
-  active voice plays when its duet is dissolved, the sound stops: its notes are gone.
+  active voice plays when its duet is dissolved, the sound stops: its notes are gone. While the song
+  plays to its end, the other cursor goes along, and if the time goes back before the first note
+  that began there, it is where its singer left it.
+- **The name of a voice stands beside its syllables.** The notes of a line use their whole field, so
+  the name would lie on a high one there. Syllables stay in the middle of their row and only give
+  way when they reach the name.
 - **The first save of another kind is announced,** not the command, because undo takes the command
-  back. The worker of the song compares each save with the one before. If the folder already has a
+  back. It is said in addition to mistakes in the notes and to medley tags that got lost. The worker of the song compares each save with the one before. If the folder already has a
   chart of the new kind, it asks the library which one the next scan takes. Until then both stay in
   the list, since no index may move, and the message says which one will be left.
 - **Undo keeps whole charts,** 200 of them, with the cursor. A held key, a drag and the typing of

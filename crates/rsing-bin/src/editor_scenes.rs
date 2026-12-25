@@ -248,6 +248,25 @@ fn scene(name: &str) -> Session {
             }
             session(editor)
         }
+        // Long names, a high note at the end and a row that goes on.
+        "editor-duet-long" => {
+            let pitches = [-5, -2, 0, 4, 7, 9, 12, 15].into_iter().enumerate();
+            let high = pitches.map(|(i, pitch)| format!(": {} 7 {pitch}  la\n", 8 * i));
+            let words = WORDS.concat().into_iter().chain(WORDS.concat());
+            let row = words.enumerate();
+            let row = row.map(|(i, word)| format!(": {} 1 {} {word}\n", i, i % 7));
+            let text = format!(
+                "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:300\n#AUDIO:a.ogg\n\
+                 #P1:Maximiliana Alexandrovna\n#DUETSINGERP2:The Whole Choir of the Old Ferry\n\
+                 P1\n{}P2\n{}E\n",
+                high.collect::<String>(),
+                row.collect::<String>()
+            );
+            let mut editor = self::editor(&text);
+            editor.select(at(1, 0, 40));
+            editor.select(at(0, 0, 7));
+            session(editor)
+        }
         // A song that has just become a duet: both parts are the same.
         "editor-duet-new" | "editor-duet-saved" | "editor-duet-other" => {
             run(&mut editor, &[Edit::ToggleDuet]);
@@ -298,7 +317,7 @@ fn play(editor: &mut Editor, command: Edit, beat: i64) {
     editor.tick(ms, false);
 }
 
-pub(super) const SCENES: [&str; 31] = [
+pub(super) const SCENES: [&str; 32] = [
     "editor",
     "editor-kinds",
     "editor-long",
@@ -322,6 +341,7 @@ pub(super) const SCENES: [&str; 31] = [
     "editor-refused-long",
     "editor-duet",
     "editor-duet-second",
+    "editor-duet-long",
     "editor-duet-new",
     "editor-duet-saved",
     "editor-duet-other",

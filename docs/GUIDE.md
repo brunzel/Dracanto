@@ -520,8 +520,10 @@ ends this. A space before or after a syllable separates words. Dots show the spa
 while you type.
 
 **Duets.** A duet shows the notes and lyrics of both parts, part 1 at the top and part 2
-at the bottom. All keys work in the bright part, and the other one is darker. `Shift+↑` and
-`Shift+↓` change the part, and so does a click into the other one. Each part has its own
+at the bottom. The name of the part stands beside its lyrics, with the singer if the file
+names one. All keys work in the bright part, and the other one is darker. `Shift+↑` and
+`Shift+↓` change the part, and so does a click into the other one. The wheel turns the lines
+of the part below the pointer and makes this part the bright one. Each part has its own
 selected note. Clicks and tones come from the bright part only. If you play to the end of
 the song, the selection moves in both parts.
 

@@ -600,6 +600,66 @@ fn the_other_voice_follows_only_to_the_end_of_the_song() {
     assert_eq!(clicks(editor.playing().unwrap().take()), [20.0, 40.0]);
 }
 
+/// The time goes back when the GAP grows, and before a command, which counts what
+/// is heard and not what the picture shows.
+#[test]
+fn the_other_voice_goes_back_with_the_time() {
+    // Voice 2 is left at the end. After the start of the take it goes on at 30.
+    let start = |chords: &str| {
+        let mut editor = editor(DUET);
+        keys(&mut editor, "Shift+Down Down Down Shift+Up Down Alt+P");
+        editor.tick(ms(31.0), false);
+        assert_eq!(editor.cursor(1), at(1, 1, 0).cursor);
+        keys(&mut editor, chords);
+        editor
+    };
+    let mut early = start("G");
+    early.tick(ms(29.0), false);
+    assert_eq!(early.cursor(1), at(1, 2, 0).cursor);
+    keys(&mut early, "Shift+Down");
+    assert_eq!(early.place(), at(1, 2, 0));
+
+    let mut later = start("Shift+0");
+    later.tick(ms(31.0), false);
+    assert_eq!(later.cursor(1), at(1, 2, 0).cursor);
+    later.tick(ms(31.0) + 1_000.0, false);
+    assert_eq!(later.cursor(1), at(1, 1, 0).cursor);
+
+    // A voice that is made meanwhile does not know the cursor of an older one.
+    let mut made = editor(DUET);
+    keys(
+        &mut made,
+        "Shift+Down Down Down Shift+Up Ctrl+Shift+D Down Alt+P",
+    );
+    keys(&mut made, "Ctrl+Shift+D 9");
+    made.tick(ms(21.0), false);
+    assert_eq!(made.cursor(1), at(1, 0, 0).cursor);
+
+    // A line that is given up during the take leaves its place to the last one.
+    use Command::*;
+    let mut given_up = editor(DUET);
+    given_up.begin_drag();
+    let edits = [
+        GoToVoice2,
+        NextLine,
+        NoteUp,
+        GoToVoice1,
+        NextNote,
+        SplitLine,
+        NextLine,
+        NextLine,
+        GoToVoice2,
+        PlayRestSong,
+    ];
+    for command in edits {
+        given_up.command(command, false);
+    }
+    assert_eq!(given_up.cursor(0).line, 3);
+    given_up.cancel_drag();
+    given_up.tick(ms(31.0), false);
+    assert_eq!(given_up.cursor(0).line, 2);
+}
+
 #[test]
 fn without_a_song_the_tones_still_play() {
     for (state, notice) in [

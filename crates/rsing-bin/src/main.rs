@@ -2252,7 +2252,6 @@ impl App {
                 {
                     self.ui_motion.captions.previous = None;
                 }
-                let edit_hint = self.editor_setup.song_list_hint();
                 let mut card_layers = song_select::draw_song_select(
                     &song_select::SongSelectView {
                         library: &game.library,
@@ -2262,7 +2261,7 @@ impl App {
                         browsing: &self.browsing,
                         root: &self.library_root,
                         reading: self.library_reading.is_some(),
-                        edit_hint: edit_hint.as_deref(),
+                        edit_hint: self.editor_setup.song_list_hint(),
                         eq_levels: &equalizer.levels,
                         motion: Some((&self.ui_motion.captions, &self.ui_motion.carousel)),
                     },

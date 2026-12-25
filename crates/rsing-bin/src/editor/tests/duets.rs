@@ -231,6 +231,31 @@ fn a_song_becomes_a_duet_is_sung_and_becomes_a_solo_song_again() {
     assert_eq!(table(View::History).len(), 4);
 }
 
+/// The next duet would take its place in the group, and the keys would sing or
+/// edit that one.
+#[test]
+fn a_dissolved_duet_stays_selected_among_other_duets() {
+    let [first, third] = ["First", "Third"].map(|title| DUET.replace("Two", title));
+    let mut home = home(&[("a", CHART), ("b", &first), ("c", DUET), ("d", &third)]);
+    home.app.update_song_select(16.0);
+    while home.listed().2 != "/duets" {
+        home.key(KeyCode::ArrowUp);
+    }
+    while home.listed().0 != "Two" {
+        home.key(KeyCode::ArrowRight);
+    }
+    home.open();
+    home.toggle_duet();
+    home.save();
+    // The picture of the other screen, or the list would not open again.
+    home.app.update_song_select(16.0);
+    home.leave();
+    home.app.update_song_select(16.0);
+    assert_eq!(home.listed(), ("Two", false, "Test"));
+    let groups = &mut home.app.song_select.groups();
+    assert!(groups.any(|group| *group == Group::Duets));
+}
+
 #[test]
 fn a_second_song_of_the_same_kind_is_warned_of() {
     let mut home = home(&[("song", SONG)]);
@@ -447,6 +472,47 @@ fn the_fields_of_a_voice_lead_to_it() {
         .iter()
         .filter(|hit| matches!(hit.action, Action::EditorCommand(_)));
     assert_eq!(commands.count(), 1, "only the button that plays");
+}
+
+/// The names of the older tags count as in the rest of the game.
+#[test]
+fn both_voices_are_named_beside_their_text() {
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("no GPU adapter - skipping");
+        return;
+    };
+    let mut text = TextRenderer::new();
+    let mut drawn = |tags: &str| {
+        let mut home = home(&[("one", &format!("{tags}{DUET}"))]);
+        home.open();
+        text.atlas.begin_frame(&gpu.device, &gpu.queue);
+        let (mut list, mut hits) = (DrawList::new(), Vec::new());
+        let session = home.app.editor.as_deref().unwrap();
+        let (setup, focus) = (&home.app.editor_setup, home.app.dialog_focus);
+        let (w, h) = (1280.0, 720.0);
+        draw(
+            session,
+            setup,
+            focus,
+            Duration::ZERO,
+            &gpu,
+            &mut text,
+            &mut list,
+            w,
+            h,
+            &mut hits,
+        );
+        format!("{:?}", list.items)
+    };
+    let names = ["", "#P1:Kim\n", "#P2:Kim\n", "#P1:Kim\n#P2:Lee\n"].map(&mut drawn);
+    for (i, name) in names.iter().enumerate() {
+        assert!(!names[..i].contains(name), "{i}");
+    }
+    assert_eq!(drawn("#DUETSINGERP1:Kim\n"), names[1]);
+    assert_eq!(
+        drawn("#P1:Kim\n#DUETSINGERP2:Lee\n#DUETSINGERP1:Old\n"),
+        names[3]
+    );
 }
 
 /// The long row of a voice stays where it is during a double click, even if the
