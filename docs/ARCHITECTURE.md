@@ -541,7 +541,9 @@ not show the video yet, and duets are refused.
   input on macOS. It opens in the background when the chart is there, and rests when quitting leads
   out of the editor. Without it every command still works; `N` and the recordings say what is wrong.
 - **A sung pitch has no octave.** The recording takes the octave next to the note, as the scoring
-  does. Each beat gets the median of its samples, since single measurements jump.
+  does. Each beat gets the median of its samples, since single measurements jump. In a fast song a
+  beat is shorter than a block of the microphone; then the next sample speaks for it. This holds
+  from the first beat on, or the singer would seem to come in late by chance.
 - **The track has gaps where nothing was sung.** The original goes on with the last pitch, so one
   cannot see where a sung note ends. The last pitch only stays on the bar, because `N` takes it.
 - **What is recorded belongs to the time at which it was sung:** the song time that the output has

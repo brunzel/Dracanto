@@ -312,12 +312,8 @@ impl Editor {
         let pitch = pitch.filter(|pitch| pitch.is_finite());
         self.sings = pitch.is_some();
         self.pitch = pitch.or(self.pitch);
-        if let Some(playing) = self.playing.as_ref().filter(|playing| playing.records()) {
-            let sung_ms = position_ms - self.media.mic_delay_ms;
-            // Until then it was sung before the song began.
-            if sung_ms > playing.take().from_ms {
-                self.track.add(sung_ms, pitch);
-            }
+        if self.records() {
+            self.track.add(position_ms - self.media.mic_delay_ms, pitch);
         }
     }
 
@@ -342,8 +338,11 @@ impl Editor {
 
     // What the player does
 
-    /// A key went down. Presses that mean nothing here do nothing.
+    /// A key went down. Presses that mean nothing here only end a recording.
     pub fn key(&mut self, keymap: &Keymap, press: Press) -> Vec<Effect> {
+        if !press.repeat {
+            self.end_recording();
+        }
         if self.dragging {
             // The mouse holds a note; only giving up is possible.
             if press.chord.key == Key::Escape {
@@ -413,15 +412,22 @@ impl Editor {
         })
     }
 
-    /// Something was typed or composed. Outside the typing modes it means
-    /// nothing.
+    /// What is sung from now on belongs to nothing. The song goes on.
+    pub fn end_recording(&mut self) {
+        if let Some(playing) = &mut self.playing {
+            playing.end_record();
+        }
+    }
+
+    /// Something was typed or composed. Outside the typing modes it is a key
+    /// that means nothing.
     pub fn text(&mut self, typed: char) {
         if typed.is_control() {
             return;
         }
         self.notice = None;
         match &mut self.mode {
-            Mode::Normal => {}
+            Mode::Normal => self.end_recording(),
             Mode::Text => self.change_text(|text| text.push(typed)),
             Mode::Bpm(number) => {
                 if typed.is_ascii_digit() || matches!(typed, ',' | '.') {
@@ -488,9 +494,7 @@ impl Editor {
             self.close_step();
         }
         self.last = Some(command);
-        if let Some(playing) = &mut self.playing {
-            playing.end_record();
-        }
+        self.end_recording();
         let mut effects = Vec::new();
         if let Err(notice) = self.run(command, &mut effects) {
             self.notice = Some(notice);
@@ -609,7 +613,7 @@ impl Editor {
                 let work = &mut self.work;
                 let playing = Playing::start(work, command, before, self.media, self.relative)?;
                 if playing.records() {
-                    self.track = Track::new(self.work.voice);
+                    self.track = Track::new(self.work.voice, playing.take().from_ms);
                     if self.mic != MicState::Works {
                         self.notice = Some(Notice::NoVoice(self.mic));
                     }

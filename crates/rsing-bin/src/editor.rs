@@ -451,6 +451,7 @@ impl App {
         if command == Some(Edit::ToggleDuet) && *editor.mode() == Mode::Normal {
             // DUETS: together with the check in `files::read_chart` this is all
             // that keeps them out until both voices can be edited.
+            editor.end_recording();
             let text = tr("Duets cannot be made here yet.");
             editor.say(text.to_string(), Level::Warning);
             return;

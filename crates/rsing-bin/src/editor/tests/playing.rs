@@ -14,7 +14,7 @@ const CLICK_HZ: f64 = 1_800.0;
 const SONG_MS: usize = 3_000;
 
 pub(super) const SHIFT: ModifiersState = ModifiersState::SHIFT;
-const CTRL: ModifiersState = ModifiersState::CONTROL;
+pub(super) const CTRL: ModifiersState = ModifiersState::CONTROL;
 pub(super) const ALT: ModifiersState = ModifiersState::ALT;
 
 /// A steady sine in both channels, not to be mistaken for a tone.
