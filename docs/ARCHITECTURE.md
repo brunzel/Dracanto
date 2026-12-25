@@ -492,6 +492,11 @@ not show the video or record yet, and duets are refused.
   shifted time stays inside the take: at its beginning the cursor would otherwise jump to the note
   before, and at its end into the next line. When the take is over, the time without the offset
   counts, so the last note is reached. After a stop the clock says nothing any more.
+- **Commands follow the sound, not the picture.** For a late television the cursor runs up to
+  300 ms ahead, which is often another note. So right before every command the cursor goes to the
+  note that is heard, and with the next frame back to the picture. A new command from the live part
+  has to go through `App::run_editor_command`, which does this. What plays also ends as soon as
+  another screen is open, because no key would stop it there.
 - **Editing never waits for the sound.** The song is decoded and the output opened in the
   background. Without a song the tones still play. Without an output device the editor says so and
   stops, since the cursor would wait for a clock that stands.

@@ -1355,10 +1355,14 @@ fn the_program_shows_the_editor() {
     assert_eq!(home.cursor(), (0, 0), "it plays from the first note");
     hit(&mut home.app, play);
     assert!(home.session().plays());
+    // The player only listens now; the display stays on.
+    assert!(home.app.display_awake.wanted());
     let line = Action::Editor(Target::Line { voice: 0, line: 1 });
     click(&mut home.app, line, left);
     assert!(!home.session().plays());
     assert_eq!(home.cursor(), (1, 0));
+    hit(&mut home.app, play);
+    assert!(!home.app.display_awake.wanted());
     home.ctrl(KeyCode::ArrowUp);
     click(&mut home.app, line, right);
     assert_eq!(home.app.game.state, AppState::ConfirmEditor);

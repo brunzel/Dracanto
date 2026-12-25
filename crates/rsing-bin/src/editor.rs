@@ -210,6 +210,13 @@ impl Session {
         }
     }
 
+    /// Stop what plays, whoever asks for it.
+    fn silence(&mut self) {
+        if let Stage::Ready(editor) = &mut self.stage {
+            self.sound.silence(editor);
+        }
+    }
+
     /// Write the content whose turn it is. After the last one the file can be
     /// read again.
     fn write(&mut self, overwrite: bool) {
@@ -395,20 +402,13 @@ impl App {
             session.clicked = None;
         }
         session.held = None;
-        let Some(editor) = session.editor_mut() else {
-            return;
-        };
-        let command = match target {
-            _ if !double => None,
-            Target::Note(_) => Some(Edit::PlayNoteSong),
-            Target::Syllable(_) if *editor.mode() != Mode::Text => Some(Edit::EditText),
-            _ => None,
-        };
-        let effects = match command {
-            Some(command) => editor.command(command, false),
-            None => editor.select(target.place()),
-        };
-        self.run_editor_effects(effects);
+        self.run_editor_command(|editor, _| match target {
+            Target::Note(_) if double => editor.command(Edit::PlayNoteSong, false),
+            Target::Syllable(_) if double && *editor.mode() != Mode::Text => {
+                editor.command(Edit::EditText, false)
+            }
+            _ => editor.select(target.place()),
+        });
     }
 
     /// A button does what its key does, but nothing holds it down.
@@ -427,13 +427,11 @@ impl App {
         } else {
             Edit::PreviousLine
         };
+        if self.editor.as_ref().is_none_or(|session| session.busy()) {
+            return;
+        }
         for _ in 0..steps.unsigned_abs() {
-            let session = self.editor.as_mut().filter(|session| !session.busy());
-            let Some(editor) = session.and_then(|session| session.editor_mut()) else {
-                return;
-            };
-            let effects = editor.command(command, false);
-            self.run_editor_effects(effects);
+            self.run_editor_command(|editor, _| editor.command(command, false));
         }
     }
 
@@ -456,7 +454,8 @@ impl App {
         self.run_editor_command(|editor, keymap| editor.key(keymap, press));
     }
 
-    /// Let the player do something, and do what follows from it.
+    /// Let the player do something, and do what follows from it. All commands
+    /// come through here, from keys, clicks and the wheel.
     fn run_editor_command(&mut self, does: impl FnOnce(&mut Editor, &Keymap) -> Vec<Effect>) {
         let Some(session) = &mut self.editor else {
             return;
@@ -464,6 +463,9 @@ impl App {
         let Stage::Ready(editor) = &mut session.stage else {
             return;
         };
+        session
+            .sound
+            .answer(editor, self.settings.picture_offset_ms);
         let effects = does(editor, &self.editor_setup.keymap);
         if editor.notice() == Some(&Notice::Recovered) {
             session.copies.fetched();
@@ -570,6 +572,9 @@ impl App {
 
     /// The program ends. Unsaved edits wait for the next time.
     pub(super) fn finish_editor(&mut self) {
+        if let Some(session) = &mut self.editor {
+            session.silence();
+        }
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while self.editor.as_ref().is_some_and(|session| {
             !session.saves.is_empty() && session.question.is_none() && !session.worker.idle()
@@ -642,6 +647,10 @@ impl App {
         let Some(session) = &mut self.editor else {
             return;
         };
+        if !state.is_editor() {
+            // Quitting can lead out of an open editor. No key would stop it there.
+            session.silence();
+        }
         if let Stage::Ready(editor) = &mut session.stage {
             // What is on its way into the file needs no copy.
             if session.saves.is_empty() || session.question.is_some() {

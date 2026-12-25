@@ -750,6 +750,14 @@ impl crate::Bench {
     }
 }
 
+#[cfg(any(test, feature = "bench"))]
+impl Audition {
+    /// As if nothing had been played for long enough to rest.
+    pub fn idle(&mut self) {
+        self.used = Instant::now().checked_sub(REST_AFTER * 2).unwrap();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1873,14 +1881,13 @@ mod tests {
     #[test]
     fn the_device_rests_only_when_nothing_was_played_for_a_while() {
         let mut room = Room::new(constant(0.5), 48_000);
-        let long_ago = || Instant::now().checked_sub(REST_AFTER * 2).unwrap();
         room.play(song(0.0, 1_000.0), 100.0);
-        room.audition.used = long_ago();
+        room.audition.idle();
         room.audition.rest(); // A long take is no rest.
         room.audition.stop();
         room.audition.rest();
         assert!(!room.audition.resting);
-        room.audition.used = long_ago();
+        room.audition.idle();
         room.audition.rest();
         room.audition.rest();
         room.bench.await_event("pause 0");

@@ -471,9 +471,9 @@ A white line shows where the song is, and the cursor goes along:
 - After a change of BPM or GAP, clicks and tones move at once.
 
 The song starts at half volume. `Page Up` and `Page Down` change it; clicks and tones stay
-as loud as they are. The **Picture offset** of the [settings](#settings) also applies here.
-While the song is still loading, and if it cannot be played, you can edit and hear the
-tones.
+as loud as they are. The **Picture offset** of the [settings](#settings) also applies here,
+but only to the picture: every key means the note that you hear. While the song is still
+loading, and if it cannot be played, you can edit and hear the tones.
 
 **Type lyrics.** `F4` lets you type the text of the selected note; `F4` or `Enter`
 ends this. A space before or after a syllable separates words. Dots show the spaces

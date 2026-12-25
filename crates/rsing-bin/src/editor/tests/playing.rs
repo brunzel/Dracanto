@@ -4,6 +4,7 @@
 
 use super::*;
 use rsing_audio::{Bench, SongClock};
+use rsing_format::NoteType;
 use rsing_ui::editor::Range;
 
 const RATE: u32 = 48_000;
@@ -349,6 +350,116 @@ fn the_cursor_runs_ahead_of_the_sound_for_a_late_television() {
     }
 }
 
+/// Alt+P in the second note, until the player has heard so much of the song.
+fn heard_with(offset: i64, heard_ms: f64) -> Studio {
+    let mut studio = ready(CHART);
+    studio.app.settings.picture_offset_ms = offset;
+    studio.app.editor_click(Target::Note(at(0, 1)));
+    studio.chord(&[ALT], KeyCode::KeyP);
+    // With a negative offset the sound comes late, not the picture.
+    studio.hear(heard_ms - offset.min(0) as f64);
+    studio
+}
+
+#[test]
+fn whatever_the_picture_shows_the_player_answers_to_the_sound() {
+    // The picture is at another note here, or even in another line.
+    let shown = [
+        (-120, [(0, 0), (0, 2), (1, 0)]),
+        (0, [(0, 0), (0, 2), (1, 0)]),
+        (120, [(0, 1), (1, 0), (1, 1)]),
+        (300, [(0, 2), (1, 0), (1, 1)]),
+    ];
+    for (offset, [first, second, third]) in shown {
+        let mut studio = heard_with(offset, 150.0);
+        assert_eq!(studio.cursor(), first, "{offset}");
+        studio.key(KeyCode::KeyG);
+        assert!(studio.plays());
+        let notes = &studio.editor().doc().voices[0].lines[0].notes;
+        let golden: Vec<_> = notes.iter().map(|note| note.kind.golden()).collect();
+        assert_eq!(golden, [true, false, true], "{offset}");
+        // The picture goes on where it was.
+        studio.app.update_editor();
+        assert_eq!(studio.cursor(), first, "{offset}");
+
+        // Before the break is heard the line is not over.
+        let mut studio = heard_with(offset, 750.0);
+        assert_eq!(studio.cursor(), second, "{offset}");
+        studio.key(KeyCode::ArrowRight);
+        assert_eq!(studio.cursor(), (0, 1), "{offset}");
+        let mut studio = heard_with(offset, 750.0);
+        studio.app.editor_wheel(1);
+        assert_eq!(studio.cursor(), (1, 0), "{offset}");
+
+        let mut studio = heard_with(offset, 1_250.0);
+        assert_eq!(studio.cursor(), third, "{offset}");
+        studio.key(KeyCode::ArrowRight);
+        studio.key(KeyCode::Space);
+        let from_ms = studio.editor().playing().unwrap().take().from_ms;
+        assert_eq!(from_ms, 1_000.0, "{offset}");
+    }
+}
+
+#[test]
+fn a_late_television_does_not_see_the_song_before_it_begins() {
+    let mut studio = ready(CHART);
+    studio.app.settings.picture_offset_ms = 300;
+    studio.key(KeyCode::KeyP);
+    // The device has not asked for a sample yet.
+    studio.app.update_editor();
+    assert_eq!(studio.editor().playing().unwrap().at_ms(), 0.0);
+    assert_eq!(studio.cursor(), (0, 0));
+    studio.hear(10.0);
+    assert_eq!(studio.cursor(), (0, 1));
+}
+
+#[test]
+fn what_the_device_has_taken_is_not_heard_yet() {
+    let mut studio = ready(CHART);
+    studio.key(KeyCode::KeyP);
+    // Two notes at once. The second one is heard in 200 ms; the computer may be
+    // slow, so compare with the clock afterwards.
+    studio.render(240.0);
+    assert_eq!(studio.clock().position_ms(), 240.0);
+    studio.app.update_editor();
+    let shown_ms = studio.editor().playing().unwrap().at_ms();
+    assert!(shown_ms <= studio.clock().display_ms(), "{shown_ms}");
+    studio.key(KeyCode::KeyF);
+    let heard_ms = studio.clock().display_ms();
+    let notes = &studio.editor().doc().voices[0].lines[0].notes;
+    let marked = notes.iter().find(|note| note.kind == NoteType::Freestyle);
+    let begins_ms = marked.unwrap().start as f64 * BEAT;
+    assert!(begins_ms <= heard_ms, "{begins_ms} at {heard_ms}");
+}
+
+#[test]
+fn the_last_note_is_reached_however_late_the_sound_is() {
+    // The last line begins 250 ms before the end of the song.
+    let chart = CHART.replace("E\n", "- 55\n: 56 2 7 Bye\nE\n");
+    let mut studio = ready(&chart);
+    studio.app.settings.picture_offset_ms = -300;
+    studio.chord(&[ALT], KeyCode::KeyP);
+    studio.hear(SONG_MS as f64 - 1.0);
+    assert_eq!(studio.cursor(), (2, 0));
+    studio.hear(1.0);
+    assert!(!studio.plays());
+    assert_eq!(studio.cursor(), (3, 0));
+}
+
+#[test]
+fn the_output_rests_when_nothing_was_heard_for_a_while() {
+    let mut studio = ready(CHART);
+    studio.chord(&[ALT], KeyCode::KeyP);
+    studio.hear(100.0);
+    studio.key(KeyCode::ArrowRight);
+    studio.app.editor.as_mut().unwrap().sound.idle();
+    studio.app.update_editor();
+    studio.bench.await_event("pause 0");
+    studio.key(KeyCode::KeyP);
+    studio.bench.await_event("resume 0");
+    assert!(sounds(&studio.hear(100.0), SONG_HZ));
+}
+
 #[test]
 fn notes_and_lines_can_be_played_with_the_mouse() {
     let mut studio = ready(CHART);
@@ -394,6 +505,33 @@ fn a_question_does_not_interrupt_and_leaving_fades_out() {
     assert_eq!(loudest(&heard[300..]), 0.0);
     assert_eq!(clock.position_ms(), 250.0);
     studio.bench.await_event("close 0");
+}
+
+#[test]
+fn quitting_is_silent_also_when_the_results_cannot_be_saved() {
+    use rsing_library::stats::worker::{Worker as Database, Write};
+    let mut studio = ready(CHART);
+    // A folder is no database: the record waits for ever.
+    let folder = studio.dir.path().to_path_buf();
+    studio.app.statistics.worker = Some(Database::open(Some(folder)));
+    studio.app.statistics.write(Write::Leave("one".into(), 0));
+    studio.chord(&[ALT], KeyCode::KeyP);
+    studio.hear(100.0);
+    studio.app.request_statistics_quit();
+    assert!(!studio.app.quit_requested && !studio.plays());
+    studio.render(5.1);
+    let silent = |studio: &Studio| studio.render(50.0).iter().all(|sample| *sample == 0.0);
+    assert!(silent(&studio));
+    // The editor still takes keys, until the wait is given up.
+    studio.chord(&[ALT], KeyCode::KeyP);
+    assert!(sounds(&studio.hear(100.0), SONG_HZ));
+    studio.app.statistics.closing = Instant::now().checked_sub(Duration::from_secs(4));
+    studio.app.poll_statistics();
+    assert_eq!(studio.app.game.state, AppState::Stats);
+    studio.app.update_editor();
+    assert!(!studio.plays());
+    studio.render(5.1);
+    assert!(silent(&studio));
 }
 
 // When something is missing

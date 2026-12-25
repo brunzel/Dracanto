@@ -285,7 +285,8 @@ impl Editor {
     }
 
     /// Call it every frame while something plays: `clock_ms` is what the picture
-    /// shows now, `finished` that the take was heard to its end.
+    /// shows now, `finished` that the take was heard to its end. Before a command
+    /// call it with what the player hears now, which may be a little earlier.
     pub fn tick(&mut self, clock_ms: f64, finished: bool) {
         if let Some(playing) = &mut self.playing {
             playing.follow(&mut self.work, clock_ms);

@@ -56,6 +56,12 @@ pub fn picture_time_ms(clock_ms: f64, offset_ms: i64) -> f64 {
     clock_ms + offset_ms as f64
 }
 
+/// The time that the player hears. A picture that is late does not change it,
+/// but with a negative offset it is the sound that arrives later.
+pub fn heard_time_ms(clock_ms: f64, offset_ms: i64) -> f64 {
+    clock_ms + offset_ms.min(0) as f64
+}
+
 /// Distance between two clicks of the picture offset test.
 pub const OFFSET_TEST_MS: f64 = 1000.0;
 /// Position of the click within that distance.
@@ -418,6 +424,8 @@ mod tests {
         assert_eq!(offset_flash(click + 50.0, true), 1.0);
         // Before the start of the song the time is negative, like in the count-in.
         assert_eq!(picture_time_ms(40.0, -100), -60.0);
+        assert_eq!(heard_time_ms(40.0, -100), -60.0);
+        assert_eq!(heard_time_ms(40.0, 100), 40.0);
     }
 
     #[test]
