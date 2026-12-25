@@ -106,8 +106,9 @@ Songs/
     └── …
 ```
 
-Your files are only read, never changed. You can also name another folder when
-you start the game, see [Song library](docs/GUIDE.md#song-library).
+The game only reads your files. One thing changes them: the
+[song editor](docs/GUIDE.md#edit-a-song), when you save. You can also name another
+folder when you start the game, see [Song library](docs/GUIDE.md#song-library).
 
 ### Where to get songs
 

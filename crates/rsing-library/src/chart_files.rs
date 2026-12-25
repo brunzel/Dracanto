@@ -130,6 +130,23 @@ pub fn open_chart(path: &Path) -> io::Result<ChartFile> {
     })
 }
 
+/// Whether a save would work, without touching the chart: everything that is
+/// likely to fail is tried. Ask it when a chart is opened, so that nobody edits
+/// for an hour what cannot be saved.
+pub fn try_saving(chart: &ChartFile) -> Result<(), SaveError> {
+    // Dropped at once, which removes the file.
+    prepare(chart, &chart.bytes)?;
+    match sibling(&chart.real_path, BACKUP).symlink_metadata() {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(folder_error(e, &chart.real_path)),
+        _ => Ok(()),
+    }
+}
+
+/// The copy of the original that [`save_chart`] keeps, if there is one.
+pub fn backup_of(chart: &ChartFile) -> Option<PathBuf> {
+    Some(sibling(&chart.real_path, BACKUP)).filter(|backup| backup.exists())
+}
+
 /// Save a chart, unless the file is no longer the one that was opened or saved
 /// last. It is no error if it already has the new content. After an error the
 /// chart can be saved again.

@@ -1,0 +1,910 @@
+//! The live part of the song editor: opening and saving on a worker, the
+//! keyboard with its own repeat, the questions, and the song list afterwards.
+//! What the commands do is decided in `rsing_ui::editor`.
+
+mod files;
+mod keys;
+#[cfg(test)]
+mod tests;
+
+use super::*;
+use files::{Answer, Copies, Job, Worker};
+use keys::{Held, Labels};
+use rsing_audio::DecodedAudio;
+use rsing_library::{SaveError, SongIndexEntry};
+use rsing_ui::editor::{
+    draw, Command as Edit, Editor, EditorView, Effect, Keymap, Level, Mode, Notice, Press,
+    SongState, Target,
+};
+use rsing_ui::ConfirmChoice;
+use std::collections::{HashSet, VecDeque};
+
+use std::time::Duration;
+
+/// Two clicks on the same thing within this time are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// A song that opens faster than this shows no waiting screen.
+const WAITING_AFTER: Duration = Duration::from_millis(250);
+const CARET: Duration = Duration::from_millis(530);
+
+/// What the editor needs before a song is open.
+#[derive(Default)]
+pub(super) struct Setup {
+    keymap: Keymap,
+    pub labels: Labels,
+    /// Folder for copies of unsaved work. Without it there are none, as in most
+    /// tests.
+    recovery: Option<PathBuf>,
+    /// The file with the player's keys was damaged. It is said once.
+    keys_lost: bool,
+    /// The worker of the last song may still write its copy.
+    closing: Option<Worker>,
+}
+
+impl Setup {
+    /// With the files of the player.
+    pub fn load() -> Self {
+        let path = rsing_platform::config::editor_shortcuts_path();
+        let (stored, problem) = rsing_library::load_shortcuts(&path);
+        if let Some(problem) = &problem {
+            eprintln!("[rsing] editor: {problem}");
+        }
+        let stored = stored.iter().map(|(id, chords)| (id.as_str(), chords));
+        Self {
+            keymap: Keymap::from_stored(stored),
+            recovery: Some(rsing_platform::config::recovery_dir()),
+            keys_lost: problem.is_some(),
+            ..Default::default()
+        }
+    }
+
+    /// What is printed on the keys of a command.
+    fn keys_of(&self, command: Edit) -> Option<String> {
+        let shortcut = self.keymap.chords(command).first()?;
+        Some(shortcut.shown(|key| self.labels.of(key), cfg!(target_os = "macos")))
+    }
+
+    /// The keys that help in this mode. Later steps add theirs.
+    fn hint(&self, mode: &Mode) -> String {
+        let commands: &[(Edit, &str)] = match mode {
+            Mode::Normal => &[
+                (Edit::EditText, "text"),
+                (Edit::EditBpm, "BPM"),
+                (Edit::Save, "save"),
+                (Edit::Undo, "undo"),
+                (Edit::Leave, "back"),
+            ],
+            Mode::Text => return tr("Type the text   ←/→ = other note   Enter = done").to_string(),
+            Mode::Bpm(_) => return tr("Type the BPM   Enter = done   Esc = cancel").to_string(),
+        };
+        let parts = commands.iter().filter_map(|(command, does)| {
+            let args = [("key", self.keys_of(*command)?), ("does", tr(does).into())];
+            Some(message("{key} = {does}", &args))
+        });
+        parts.collect::<Vec<_>>().join("   ")
+    }
+}
+
+/// How far the song is open.
+pub(super) enum Stage {
+    Opening,
+    /// It cannot be edited; the reason.
+    Refused(String),
+    Ready(Box<Editor>),
+}
+
+/// What the player has to decide.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Question {
+    Leave,
+    /// The file is not the one that was opened.
+    Overwrite {
+        /// Nobody changed it, it is gone.
+        missing: bool,
+        /// The copy of the original that is there already.
+        backup: Option<String>,
+    },
+}
+
+/// One song in the editor.
+pub(super) struct Session {
+    title: String,
+    opened: Duration,
+    stage: Stage,
+    worker: Worker,
+    /// Edits cannot be saved.
+    locked: bool,
+    question: Option<Question>,
+    /// Leave as soon as everything is saved.
+    leaving: bool,
+    /// The last press, until the keyboard says that it is held.
+    pressed: Option<(KeyCode, Press)>,
+    held: Option<Held>,
+    clicked: Option<(Target, Duration)>,
+    /// The last key, for a caret that does not blink away under it.
+    typed: Duration,
+    /// Contents that are not in the file yet. The first one is on its way.
+    saves: VecDeque<Vec<u8>>,
+    copies: Copies,
+    /// The player knows that there is no copy.
+    unkept: bool,
+    /// The music, decoded in the background.
+    song: Option<PathBuf>,
+    audio: Option<Arc<DecodedAudio>>,
+    video: bool,
+    /// The window composes accents now.
+    composing: bool,
+}
+
+impl Session {
+    /// Without files, only to be drawn.
+    #[cfg(test)]
+    pub fn shown(title: &str, stage: Stage, locked: bool, question: Option<Question>) -> Self {
+        Self {
+            title: title.to_string(),
+            opened: Duration::ZERO,
+            stage,
+            worker: Worker::none(),
+            locked,
+            question,
+            leaving: false,
+            pressed: None,
+            held: None,
+            clicked: None,
+            typed: Duration::ZERO,
+            saves: VecDeque::new(),
+            copies: Copies::default(),
+            unkept: false,
+            song: None,
+            audio: None,
+            video: false,
+            composing: false,
+        }
+    }
+
+    fn editor(&self) -> Option<&Editor> {
+        match &self.stage {
+            Stage::Ready(editor) => Some(editor),
+            _ => None,
+        }
+    }
+
+    fn editor_mut(&mut self) -> Option<&mut Editor> {
+        match &mut self.stage {
+            Stage::Ready(editor) => Some(editor),
+            _ => None,
+        }
+    }
+
+    fn say(&mut self, text: String, level: Level) {
+        if let Some(editor) = self.editor_mut() {
+            editor.say(text, level);
+        }
+    }
+
+    /// Write the content whose turn it is.
+    fn write(&mut self, overwrite: bool) {
+        if let Some(bytes) = self.saves.front().cloned() {
+            self.worker.send(Job::Save { bytes, overwrite });
+        }
+    }
+
+    /// Nothing more comes from the player: keep what is not saved.
+    fn keep_unsaved(&mut self, now: Duration) {
+        if let Stage::Ready(editor) = &self.stage {
+            self.copies.leave(editor, now, &self.worker);
+        }
+    }
+}
+
+impl App {
+    /// A key press that the editor or the way into it takes. `typed` is what
+    /// the press writes.
+    pub(super) fn editor_key(&mut self, code: KeyCode, typed: Option<char>) -> bool {
+        let now = self.pointer_epoch.elapsed();
+        match self.game.state {
+            AppState::SongSelect if !self.medley.enabled => {
+                let press = keys::press(code, self.modifiers, typed, &self.editor_setup.labels);
+                let opens = press.is_some_and(|press| self.editor_setup.keymap.opens(press));
+                if opens {
+                    self.open_editor(now);
+                }
+                opens
+            }
+            AppState::Editor => {
+                let press = keys::press(code, self.modifiers, typed, &self.editor_setup.labels);
+                let Some(session) = &mut self.editor else {
+                    self.game.state = AppState::SongSelect;
+                    return true;
+                };
+                session.typed = now;
+                if !matches!(session.stage, Stage::Ready(_)) {
+                    if matches!(
+                        code,
+                        KeyCode::Escape
+                            | KeyCode::Enter
+                            | KeyCode::NumpadEnter
+                            | KeyCode::Backspace
+                    ) {
+                        self.close_editor(now);
+                    }
+                } else if let Some(press) = press.filter(|_| !session.leaving) {
+                    session.pressed = Some((code, press));
+                    self.editor_press(press);
+                }
+                true
+            }
+            AppState::ConfirmEditor => {
+                if let Some(choice) = self.confirm_choice(code) {
+                    self.answer_editor(choice == ConfirmChoice::Abort, now);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Command stands for Ctrl in the editor, but not where macOS uses it.
+    pub(super) fn editor_takes_command(&self, code: KeyCode) -> bool {
+        let setup = &self.editor_setup;
+        let press = keys::press(code, self.modifiers, None, &setup.labels);
+        let press = press.filter(|_| cfg!(target_os = "macos"));
+        press.is_some_and(|press| match self.game.state {
+            AppState::SongSelect => setup.keymap.opens(press),
+            state => state.is_editor(),
+        })
+    }
+
+    /// Text that belongs to no single key: composed accents and other writing
+    /// systems, or what follows the first letter of a press.
+    pub(super) fn editor_text(&mut self, text: impl Iterator<Item = char>) {
+        let mut text = text.peekable();
+        if self.game.state != AppState::Editor || text.peek().is_none() {
+            return;
+        }
+        let now = self.pointer_epoch.elapsed();
+        let session = self.editor.as_mut();
+        if let Some(session) = session.filter(|session| !session.leaving) {
+            session.held = None;
+            session.typed = now;
+            if let Some(editor) = session.editor_mut() {
+                text.for_each(|typed| editor.text(typed));
+            }
+        }
+    }
+
+    /// A key of the keyboard went down and has done its work; from now on it
+    /// repeats. Clicks that stand for a key do not.
+    pub(super) fn hold_editor_key(&mut self) {
+        let now = self.pointer_epoch.elapsed();
+        let editing = self.game.state == AppState::Editor;
+        if let Some(session) = &mut self.editor {
+            let press = session.pressed.take();
+            let writing = session.editor().is_some_and(|e| *e.mode() != Mode::Normal);
+            session.held = press.filter(|_| editing).map(|(code, press)| {
+                let letter = press.typed.is_some() || code == KeyCode::Backspace;
+                Held::new(code, press, writing && letter, now)
+            });
+        }
+    }
+
+    pub(super) fn editor_key_up(&mut self, code: KeyCode) {
+        if let Some(session) = &mut self.editor {
+            session.held = session.held.take().filter(|held| held.code != code);
+        }
+    }
+
+    /// The window lost the keyboard, and with it the release of a held key.
+    pub(super) fn release_editor_keys(&mut self) {
+        if let Some(session) = &mut self.editor {
+            session.held = None;
+        }
+    }
+
+    /// A click on a note, a syllable or a line.
+    pub(super) fn editor_click(&mut self, target: Target) {
+        let now = self.pointer_epoch.elapsed();
+        let Some(session) = self.editor.as_mut().filter(|session| !session.leaving) else {
+            return;
+        };
+        let last = session.clicked.replace((target, now));
+        let double = last.is_some_and(|(before, at)| before == target && now - at <= DOUBLE_CLICK);
+        if double {
+            // A third click begins anew.
+            session.clicked = None;
+        }
+        session.held = None;
+        let Some(editor) = session.editor_mut() else {
+            return;
+        };
+        let command = match target {
+            _ if !double => None,
+            Target::Note(_) => Some(Edit::PlayNoteSong),
+            Target::Syllable(_) if *editor.mode() != Mode::Text => Some(Edit::EditText),
+            _ => None,
+        };
+        let effects = match command {
+            Some(command) => editor.command(command, false),
+            None => editor.select(target.place()),
+        };
+        self.run_editor_effects(effects);
+    }
+
+    /// The wheel only turns pages; it never changes a value.
+    pub(super) fn editor_wheel(&mut self, steps: i32) {
+        let command = if steps > 0 {
+            Edit::NextLine
+        } else {
+            Edit::PreviousLine
+        };
+        for _ in 0..steps.unsigned_abs() {
+            let session = self.editor.as_mut().filter(|session| !session.leaving);
+            let Some(editor) = session.and_then(|session| session.editor_mut()) else {
+                return;
+            };
+            let effects = editor.command(command, false);
+            self.run_editor_effects(effects);
+        }
+    }
+
+    fn editor_press(&mut self, press: Press) {
+        let Some(session) = &mut self.editor else {
+            return;
+        };
+        let Stage::Ready(editor) = &mut session.stage else {
+            return;
+        };
+        let keymap = &self.editor_setup.keymap;
+        let command = keymap.command(press);
+        if command == Some(Edit::ToggleDuet) && *editor.mode() == Mode::Normal {
+            // DUETS: together with the check in `files::read_chart` this is all
+            // that keeps them out until both voices can be edited.
+            let text = tr("Duets cannot be made here yet.");
+            editor.say(text.to_string(), Level::Warning);
+            return;
+        }
+        let effects = editor.key(keymap, press);
+        if editor.notice() == Some(&Notice::Recovered) {
+            session.copies.fetched();
+        }
+        self.run_editor_effects(effects);
+    }
+
+    fn run_editor_effects(&mut self, effects: Vec<Effect>) {
+        for effect in effects {
+            let Some(session) = &mut self.editor else {
+                return;
+            };
+            match effect {
+                Effect::Save(bytes) => {
+                    session.saves.push_back(bytes);
+                    if session.saves.len() == 1 {
+                        session.write(false);
+                    }
+                }
+                Effect::Reload => session.worker.send(Job::Reload),
+                Effect::AskToLeave { .. } => self.ask_in_editor(Question::Leave),
+                // The sound comes with the next step. Until then nothing plays,
+                // so the cursor must not wait for it.
+                Effect::Play(_) => {
+                    if let Some(editor) = session.editor_mut() {
+                        editor.silent();
+                    }
+                }
+                Effect::Change(_) | Effect::Stop | Effect::SongVolume(_) => {}
+                // The help comes later too.
+                Effect::OpenHelp => {}
+            }
+        }
+    }
+
+    // Opening and leaving
+
+    fn open_editor(&mut self, now: Duration) {
+        // Quitting can lead out of an open editor, if the results cannot be
+        // saved.
+        if self.editor.is_some() {
+            self.close_editor(now);
+        }
+        let songs = &self.game.library;
+        let Some(index) = self.song_select.selected(songs) else {
+            return;
+        };
+        self.remember_song();
+        self.browsing.held.stop();
+        self.editor_setup.labels.read_keyboard();
+        let song = &self.game.library[index];
+        let all = self.game.library.iter();
+        let charts = all.map(|song| (song.txt_path.clone(), song.category.clone()));
+        let worker = Worker::start(
+            song.txt_path.clone(),
+            charts.collect(),
+            self.editor_setup.recovery.clone(),
+            self.editor_setup.closing.take(),
+        );
+        let media = |name: &Option<String>| Some(song.folder.join(name.as_ref()?));
+        let audio = media(&song.audio);
+        if let Some(path) = &audio {
+            self.song_audio.request(path);
+        }
+        self.editor = Some(Box::new(Session {
+            title: format!("{} · {}", song.title, song.artist),
+            opened: now,
+            stage: Stage::Opening,
+            worker,
+            locked: false,
+            question: None,
+            leaving: false,
+            pressed: None,
+            held: None,
+            clicked: None,
+            typed: now,
+            saves: VecDeque::new(),
+            copies: Copies::default(),
+            unkept: false,
+            song: audio,
+            audio: None,
+            video: song.video.is_some(),
+            composing: false,
+        }));
+        self.game.state = AppState::Editor;
+    }
+
+    fn close_editor(&mut self, now: Duration) {
+        if let Some(mut session) = self.editor.take() {
+            session.keep_unsaved(now);
+            session.worker.finish();
+            self.editor_setup.closing = Some(session.worker);
+            if session.composing {
+                self.compose_accents(false);
+            }
+        }
+        self.song_audio.cancel();
+        self.ui_motion.back = true;
+        self.game.state = AppState::SongSelect;
+    }
+
+    /// The program ends. Unsaved edits wait for the next time.
+    pub(super) fn finish_editor(&mut self) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while self.editor.as_ref().is_some_and(|session| {
+            !session.saves.is_empty() && session.question.is_none() && !session.worker.idle()
+        }) {
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+            self.poll_editor(self.pointer_epoch.elapsed());
+        }
+        if let Some(session) = &mut self.editor {
+            session.keep_unsaved(self.pointer_epoch.elapsed());
+        }
+        // The editor may go on: the results may not be saved yet.
+        let closing = self.editor_setup.closing.iter();
+        for worker in closing.chain(self.editor.iter().map(|session| &session.worker)) {
+            worker.wait(deadline);
+        }
+    }
+
+    fn ask_in_editor(&mut self, question: Question) {
+        // As in the original, Esc and Enter leave. A file is not overwritten
+        // that easily.
+        self.dialog_focus = match question {
+            Question::Leave => ConfirmChoice::Abort,
+            Question::Overwrite { .. } => ConfirmChoice::Resume,
+        };
+        if let Some(session) = &mut self.editor {
+            session.held = None;
+            session.question = Some(question);
+            self.game.state = AppState::ConfirmEditor;
+        }
+    }
+
+    fn answer_editor(&mut self, yes: bool, now: Duration) {
+        self.game.state = AppState::Editor;
+        self.dialog_focus = Default::default();
+        let Some(session) = &mut self.editor else {
+            return;
+        };
+        match session.question.take() {
+            Some(Question::Leave) if yes => {
+                session.leaving = true;
+                self.poll_editor(now);
+            }
+            Some(Question::Overwrite { .. }) if yes => session.write(true),
+            Some(Question::Overwrite { .. }) => {
+                // All that wait would ask the same.
+                let refused = session.saves.drain(..).count();
+                if let Some(editor) = session.editor_mut() {
+                    (0..refused).for_each(|_| editor.save_failed());
+                }
+                session.say(tr("The song was not saved.").to_string(), Level::Warning);
+            }
+            _ => {}
+        }
+    }
+
+    // Every frame
+
+    pub(super) fn update_editor(&mut self) {
+        if self.editor.is_none() {
+            return;
+        }
+        let now = self.pointer_epoch.elapsed();
+        self.poll_editor(now);
+        self.repeat_editor_key(now);
+        let state = self.game.state;
+        let Some(session) = &mut self.editor else {
+            return;
+        };
+        if let Stage::Ready(editor) = &mut session.stage {
+            // What is on its way into the file needs no copy.
+            if session.saves.is_empty() || session.question.is_some() {
+                session.copies.follow(editor, now, &session.worker);
+            }
+            if let Some(path) = session.song.take_if(|path| self.song_audio.settled(path)) {
+                let decoded = self.song_audio.take(&path).and_then(Result::ok);
+                session.audio = decoded;
+                editor.set_song(match &session.audio {
+                    Some(audio) => SongState::Ready {
+                        length_ms: audio.duration_ms(),
+                    },
+                    None => SongState::Missing,
+                });
+            }
+        }
+        // Dead keys compose only while text is typed. Everywhere else they are
+        // keys like all others.
+        let typing = session.editor().is_some_and(|e| *e.mode() == Mode::Text);
+        let compose = typing && state == AppState::Editor;
+        if std::mem::replace(&mut session.composing, compose) != compose {
+            self.compose_accents(compose);
+        }
+    }
+
+    fn compose_accents(&self, compose: bool) {
+        let Some(window) = &self.window else { return };
+        window.set_ime_allowed(compose);
+        if compose {
+            let size = window.inner_size();
+            let (w, h) = (size.width as f32, size.height as f32);
+            let layout = rsing_ui::editor::layout::EditorLayout::new(w, h, false);
+            let lyrics = layout.voices().next().map(|voice| voice.lyrics);
+            if let Some(lyrics) = lyrics {
+                window.set_ime_cursor_area(
+                    winit::dpi::PhysicalPosition::new(lyrics.centerx(), lyrics.y),
+                    winit::dpi::PhysicalSize::new(1.0, lyrics.h),
+                );
+            }
+        }
+    }
+
+    /// A held key acts again in the time of the original, whatever the system
+    /// is set to.
+    fn repeat_editor_key(&mut self, now: Duration) {
+        if self.game.state != AppState::Editor {
+            return;
+        }
+        let held = self.editor.as_mut().and_then(|s| s.held.as_mut());
+        if let Some(press) = held.and_then(|held| held.due(now)) {
+            if let Some(session) = &mut self.editor {
+                session.typed = now;
+            }
+            self.editor_press(press);
+        }
+    }
+
+    /// Take what the worker has done.
+    fn poll_editor(&mut self, now: Duration) {
+        while let Some(answer) = self.editor.as_mut().and_then(|s| s.worker.answer()) {
+            self.take_editor_answer(answer);
+        }
+        // A worker that broke down answers nothing any more.
+        let done = |session: &Session| {
+            session.leaving && (session.saves.is_empty() || session.worker.idle())
+        };
+        if self.game.state == AppState::Editor && self.editor.as_deref().is_some_and(done) {
+            self.close_editor(now);
+        }
+    }
+
+    fn take_editor_answer(&mut self, answer: Answer) {
+        let redo = self.editor_setup.keys_of(Edit::Redo);
+        let Some(session) = &mut self.editor else {
+            return;
+        };
+        match answer {
+            Answer::Opened(Err(reason)) => {
+                session.stage = Stage::Refused(reason);
+                self.song_audio.cancel();
+            }
+            Answer::Opened(Ok(opened)) => {
+                let mut editor = Editor::new(opened.doc);
+                editor.set_video(session.video);
+                if session.song.is_none() {
+                    editor.set_song(SongState::Missing);
+                }
+                if std::mem::take(&mut self.editor_setup.keys_lost) {
+                    let text = tr("Your changed keys could not be read. The usual ones work.");
+                    editor.say(text.to_string(), Level::Warning);
+                }
+                if let Some(error) = &opened.locked {
+                    session.locked = true;
+                    let args = [("reason", reason(error))];
+                    let text = message("Changes cannot be saved. {reason}", &args);
+                    editor.say(text, Level::Error);
+                }
+                if let Some(found) = opened.found {
+                    let key = redo.unwrap_or_else(|| tr("Redo").to_string());
+                    session.copies.found(found.bytes);
+                    editor.offer(found.doc, key.clone());
+                    if found.changed_elsewhere {
+                        let text = "There are unsaved changes from last time, but the file has \
+                                    changed since then. {key} brings them back.";
+                        editor.say(message(text, &[("key", key)]), Level::Warning);
+                    }
+                }
+                session.stage = Stage::Ready(Box::new(editor));
+            }
+            Answer::Reloaded(Ok(doc)) => {
+                if let Some(editor) = session.editor_mut() {
+                    editor.reloaded(*doc);
+                }
+            }
+            Answer::Reloaded(Err(reason)) => session.say(reason, Level::Error),
+            Answer::Saved(Ok(songs)) => {
+                session.saves.pop_front();
+                session.locked = false;
+                if let Some(editor) = session.editor_mut() {
+                    editor.saved();
+                }
+                session.copies.saved();
+                session.write(false);
+                if let Some(problem) = self.renew_songs(songs) {
+                    let args = [("reason", problem)];
+                    let text = "Saved, but the song list cannot use the song any more: {reason}";
+                    if let Some(session) = &mut self.editor {
+                        session.say(message(text, &args), Level::Warning);
+                    }
+                }
+            }
+            Answer::Saved(Err((error, backup))) => {
+                session.leaving = false;
+                if error.can_overwrite() {
+                    let missing = matches!(error, SaveError::Missing);
+                    return self.ask_in_editor(Question::Overwrite { missing, backup });
+                }
+                session.saves.pop_front();
+                if let Some(editor) = session.editor_mut() {
+                    editor.save_failed();
+                }
+                let args = [("reason", reason(&error))];
+                session.say(message("Not saved. {reason}", &args), Level::Error);
+                session.write(false);
+            }
+            Answer::NotKept(error) if !std::mem::replace(&mut session.unkept, true) => {
+                let args = [("reason", error)];
+                let text = "Your unsaved changes could not be put aside: {reason}";
+                session.say(message(text, &args), Level::Warning);
+            }
+            Answer::NotKept(_) => {}
+        }
+    }
+
+    // The song list after a save
+
+    /// Put the charts that were read again in the place of the old ones. All
+    /// indices of the library stay as they are. Returns why the list could not
+    /// use a chart any more; its old entry stays then.
+    fn renew_songs(&mut self, songs: Vec<files::Renewed>) -> Option<String> {
+        let mut problem = None;
+        let mut moved = HashSet::new();
+        let written: Vec<PathBuf> = songs.iter().map(|(path, _)| path.clone()).collect();
+        for (path, song) in songs {
+            let mut library = self.game.library.iter();
+            let Some(index) = library.position(|song| song.txt_path == path) else {
+                continue;
+            };
+            let song = match song {
+                Ok(song) => song,
+                Err(reason) => {
+                    problem = Some(reason);
+                    continue;
+                }
+            };
+            self.move_results(index, &song, &written, &mut moved);
+            let old = std::mem::replace(&mut self.game.library[index], song);
+            self.song_select.renew(&self.game.library, index);
+            let song = &self.game.library[index];
+            if old.metadata.preview_start != song.metadata.preview_start || old.video != song.video
+            {
+                self.background_collage.refresh();
+            }
+        }
+        if !moved.is_empty() {
+            self.save_settings();
+        }
+        problem
+    }
+
+    /// Results, mark and the remembered place belong to the content of a chart.
+    /// They follow its edits, unless another file still has the old content.
+    fn move_results(
+        &mut self,
+        index: usize,
+        song: &SongIndexEntry,
+        written: &[PathBuf],
+        moved: &mut HashSet<String>,
+    ) {
+        use rsing_library::stats::{worker::Write, SongMove};
+        let library = &self.game.library;
+        let Some(change) = SongMove::between(&library[index].facts, song) else {
+            return;
+        };
+        if !moved.insert(change.old.clone()) {
+            return;
+        }
+        let mut others = library
+            .iter()
+            .filter(|song| !written.contains(&song.txt_path));
+        if others.any(|song| song.facts.key == change.old) {
+            self.settings.copy_favourite(&change.old, &change.new);
+            return;
+        }
+        self.settings.move_song(&change.old, &change.new);
+        if let Some(history) = &mut self.statistics.songs {
+            history.move_song(&change.old, &change.new);
+        }
+        self.statistics.write(Write::MoveSong(change));
+    }
+}
+
+/// Why a file cannot be written, for the player.
+fn reason(error: &SaveError) -> String {
+    let text = match error {
+        SaveError::ChangedOnDisk => "Another program has changed the file.",
+        SaveError::Missing => "The file is no longer there.",
+        SaveError::FolderMissing => "The folder of the song is no longer there.",
+        SaveError::ReadOnlyFile => "The file is write-protected.",
+        SaveError::ReadOnlyFolder => "The folder of the song is write-protected.",
+        SaveError::DiskFull => "The disk is full.",
+        SaveError::NameTooLong => "The file name is too long for a backup copy.",
+        SaveError::Other(error) => return error.to_string(),
+    };
+    tr(text).to_string()
+}
+
+/// Title, text and the button that says yes. `edits`: there are unsaved ones,
+/// and whether they are kept for the next time.
+fn question_copy(question: &Question, edits: Option<bool>) -> (&'static str, String, &'static str) {
+    match question {
+        Question::Leave => {
+            let text = match edits {
+                None => "",
+                Some(true) => tr(
+                    "There are unsaved changes. They are offered again when you open the song \
+                     the next time.",
+                ),
+                Some(false) => tr("There are unsaved changes. They will be lost."),
+            };
+            (tr("Leave the editor?"), text.to_string(), tr("Leave"))
+        }
+        Question::Overwrite { missing: true, .. } => (
+            tr("Write the file again?"),
+            tr("The file is no longer there.").to_string(),
+            tr("Save"),
+        ),
+        Question::Overwrite { backup, .. } => {
+            let text = match backup {
+                None => {
+                    "Another program has changed the file since you opened it. Its version is \
+                     kept as a backup."
+                }
+                Some(_) => {
+                    "Another program has changed the file since you opened it. Its version will \
+                     be lost, because the backup {name} is there already."
+                }
+            };
+            let args = [("name", short_name(backup.as_deref().unwrap_or_default()))];
+            let title = tr("Overwrite the file?");
+            (title, message(text, &args), tr("Overwrite"))
+        }
+    }
+}
+
+/// A file name that fits into a question: its beginning and its end.
+fn short_name(name: &str) -> String {
+    const ENDS: usize = 30;
+    let letters: Vec<char> = name.chars().collect();
+    if letters.len() <= 2 * ENDS + 1 {
+        return name.to_string();
+    }
+    let (start, end) = (&letters[..ENDS], &letters[letters.len() - ENDS..]);
+    start.iter().chain(&['…']).chain(end).collect()
+}
+
+/// Whether the caret of typed text is visible.
+fn caret(since_typing: Duration) -> bool {
+    let still = rsing_ui::motion::policy().reduced();
+    still || (since_typing.as_millis() / CARET.as_millis()).is_multiple_of(2)
+}
+
+/// The picture of the editor with its question.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw(
+    session: &Session,
+    setup: &Setup,
+    focus: ConfirmChoice,
+    now: Duration,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    let editor = match &session.stage {
+        Stage::Ready(editor) => editor,
+        Stage::Opening if now.saturating_sub(session.opened) < WAITING_AFTER => return,
+        Stage::Opening => {
+            let detail = tr("The song is still loading.");
+            let room = draw::draw_waiting(&session.title, detail, gpu, text, list, w, h);
+            return draw_back(room, gpu, text, list, w, h, hits);
+        }
+        Stage::Refused(reason) => {
+            let title = tr("This song cannot be edited");
+            let text_ = format!("{}\n{reason}", session.title);
+            let room = draw::draw_waiting(title, &text_, gpu, text, list, w, h);
+            return draw_back(room, gpu, text, list, w, h, hits);
+        }
+    };
+    let view = EditorView {
+        editor,
+        locked: session.locked,
+        hint: &setup.hint(editor.mode()),
+        caret: caret(now.saturating_sub(session.typed)),
+    };
+    draw::draw(&view, gpu, text, list, w, h, hits);
+    if let Some(question) = &session.question {
+        let edits = editor.unsaved().then_some(!session.unkept);
+        draw_question(question, edits, focus, gpu, text, list, w, h, hits);
+    }
+}
+
+fn draw_back(
+    room: Rect,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    let buttons = [(tr("Back"), Command::Back, ConfirmChoice::Resume)];
+    let rect = std::iter::once(room);
+    mouse::draw_buttons(rect, &buttons, None, gpu, text, list, w, h, hits);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_question(
+    question: &Question,
+    edits: Option<bool>,
+    focus: ConfirmChoice,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    hits.clear();
+    let (title, body, yes) = question_copy(question, edits);
+    draw_confirm_overlay(title, &body, gpu, text, list, w, h);
+    let buttons = [
+        (tr("Cancel"), Command::Back, ConfirmChoice::Resume),
+        (yes, Command::Confirm, ConfirmChoice::Abort),
+    ];
+    let scale = rsing_ui::viewport_scale(w, h);
+    let rects = confirmation_layout(text, &body, w, h).buttons(buttons.len(), scale);
+    mouse::draw_buttons(rects, &buttons, Some(focus), gpu, text, list, w, h, hits);
+}

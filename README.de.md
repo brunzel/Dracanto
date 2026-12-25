@@ -107,8 +107,9 @@ Songs/
     └── …
 ```
 
-Deine Dateien werden nur gelesen, nie verändert. Beim Start kannst du auch einen
-anderen Ordner angeben, siehe [Song library](docs/GUIDE.md#song-library).
+Das Spiel liest deine Dateien nur. Verändert werden sie allein durch den
+[Song-Editor](docs/GUIDE.md#edit-a-song), wenn du speicherst. Beim Start kannst du
+auch einen anderen Ordner angeben, siehe [Song library](docs/GUIDE.md#song-library).
 
 ### Woher bekomme ich Songs?
 

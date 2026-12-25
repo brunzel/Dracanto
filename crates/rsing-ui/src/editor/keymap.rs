@@ -10,6 +10,7 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 
 use super::Command;
+use crate::i18n::tr;
 
 macro_rules! keys {
     ($($key:ident $name:literal)*) => {
@@ -60,6 +61,58 @@ impl Key {
         let index = letter.to_ascii_uppercase() as usize;
         let from_a = index.checked_sub('A' as usize)?;
         Self::ALL[..=Key::Z as usize].get(from_a).copied()
+    }
+
+    /// The name for the player. `label` is the sign on the key.
+    fn shown(self, label: Option<char>) -> String {
+        use Key::*;
+        let name = match self {
+            Left => "←",
+            Right => "→",
+            Up => "↑",
+            Down => "↓",
+            Home | End | PageUp | PageDown | Insert | Delete | Backspace | Enter | Space | Tab => {
+                return tr(self.name()).to_string();
+            }
+            Escape => return tr("Esc").to_string(),
+            Backquote => "`",
+            Minus => "-",
+            Equal => "=",
+            BracketLeft => "[",
+            BracketRight => "]",
+            Backslash | IntlBackslash => "\\",
+            Semicolon => ";",
+            Quote => "'",
+            Comma => ",",
+            Period => ".",
+            Slash => "/",
+            NumpadAdd => "Num +",
+            NumpadSubtract => "Num -",
+            NumpadMultiply => "Num *",
+            NumpadDivide => "Num /",
+            NumpadDecimal => "Num ,",
+            Numpad0 => "Num 0",
+            Numpad1 => "Num 1",
+            Numpad2 => "Num 2",
+            Numpad3 => "Num 3",
+            Numpad4 => "Num 4",
+            Numpad5 => "Num 5",
+            Numpad6 => "Num 6",
+            Numpad7 => "Num 7",
+            Numpad8 => "Num 8",
+            Numpad9 => "Num 9",
+            _ => self.name(),
+        };
+        let Some(label) = label.filter(|_| self <= Digit9 || self >= Backquote) else {
+            return name.to_string();
+        };
+        if self >= Numpad0 {
+            return name.to_string();
+        }
+        // There is no capital ß on a key.
+        let mut capital = label.to_uppercase();
+        let first = capital.next().filter(|_| capital.next().is_none());
+        first.unwrap_or(label).to_string()
     }
 
     /// Writes something when pressed alone.
@@ -186,6 +239,39 @@ impl Shortcut {
     }
 }
 
+impl Shortcut {
+    /// The keys as this player knows them: the signs that `labels` tells, and
+    /// the names in the language of the game. `mac` names Command, which stands
+    /// for Ctrl there.
+    pub fn shown(&self, labels: impl Fn(Key) -> Option<char>, mac: bool) -> String {
+        let press = self.press(&labels);
+        let key = press.map_or(self.chord.key, |press| press.chord.key);
+        let label = if self.printed {
+            self.chord.key.name().chars().next()
+        } else {
+            labels(key)
+        };
+        let command = mac
+            && !Press {
+                label,
+                ..Press::new(self.chord)
+            }
+            .kept_by_macos();
+        let mut names = Vec::new();
+        for (held, name) in [
+            (self.chord.ctrl, if command { "Cmd" } else { "Ctrl" }),
+            (self.chord.alt, "Alt"),
+            (self.chord.shift, "Shift"),
+        ] {
+            if held {
+                names.push(tr(name).to_string());
+            }
+        }
+        names.push(key.shown(label));
+        names.join("+")
+    }
+}
+
 /// By place, as almost all of them.
 impl From<Chord> for Shortcut {
     fn from(chord: Chord) -> Self {
@@ -242,6 +328,19 @@ impl Press {
             typed: None,
             repeat: false,
         }
+    }
+
+    /// Whether macOS does something else with Command and this key. There only
+    /// the real Ctrl key reaches the editor.
+    pub fn kept_by_macos(self) -> bool {
+        use Key::*;
+        // Quit, hide and full screen go by the letter, and the key for the next
+        // window by its accent.
+        let letter = self.letter().unwrap_or(self.chord.key);
+        matches!(letter, Q | H | F)
+            || self.chord.key == Space
+            || matches!(self.label, Some('`' | '´'))
+            || (self.chord.shift && matches!(self.chord.key, Digit3 | Digit4 | Digit5))
     }
 
     /// The press as this command knows it: inside the editor Backspace is
@@ -443,11 +542,9 @@ impl Keymap {
             };
             let command = self.exact(Press { chord, ..press }, Save)?;
             let forgiven = match command {
-                Lengthen => true,
+                Lengthen | Reload | FixBreaks | Golden | Freestyle | ShiftText | EditText
+                | EditBpm => true,
                 Save | PlayNoteSong | MedleyStart | GoToMedleyStart | Preview => ctrl || alt,
-                Reload | FixBreaks | Golden | Freestyle | ShiftText | EditText | EditBpm => {
-                    ctrl && !alt && kept == shift
-                }
                 _ => false,
             };
             forgiven.then_some(command)
@@ -789,6 +886,7 @@ mod tests {
     #[test]
     fn some_keys_do_not_mind_a_stray_modifier() {
         use Command::*;
+        const ANY: &str = "Shift Ctrl Alt Ctrl+Alt Ctrl+Shift Alt+Shift Ctrl+Alt+Shift";
         for (key, always, tolerant) in [
             // The original looks for the other command of the key and takes
             // everything else for this one.
@@ -797,19 +895,15 @@ mod tests {
             ("A", MedleyStart, "Ctrl Alt Ctrl+Alt Ctrl+Shift"),
             ("J", GoToMedleyStart, "Ctrl Ctrl+Alt Ctrl+Shift Alt+Shift"),
             ("K", Preview, "Ctrl Alt Ctrl+Alt Ctrl+Shift"),
-            (
-                "Backquote",
-                Lengthen,
-                "Shift Ctrl Alt Ctrl+Alt Ctrl+Shift Ctrl+Alt+Shift",
-            ),
-            // The plan names only Ctrl for these.
-            ("R", Reload, "Ctrl"),
-            ("T", FixBreaks, "Ctrl"),
-            ("G", Golden, "Ctrl"),
-            ("F", Freestyle, "Ctrl"),
-            ("Period", ShiftText, "Ctrl"),
-            ("F4", EditText, "Ctrl"),
-            ("F5", EditBpm, "Ctrl"),
+            // These are alone on their key, and it does not look at modifiers.
+            ("Backquote", Lengthen, ANY),
+            ("R", Reload, ANY),
+            ("T", FixBreaks, ANY),
+            ("G", Golden, ANY),
+            ("F", Freestyle, ANY),
+            ("Period", ShiftText, ANY),
+            ("F4", EditText, ANY),
+            ("F5", EditBpm, ANY),
         ] {
             for held in tolerant.split(' ') {
                 let chord = format!("{held}+{key}");
@@ -825,10 +919,6 @@ mod tests {
             ("Shift+J", Some(GoToMedleyEnd)),
             ("Alt+J", Some(PlayMedley)),
             ("Shift+K", Some(GoToPreview)),
-            ("Alt+R", None),
-            ("Shift+G", None),
-            ("Ctrl+Shift+G", None),
-            ("Ctrl+Alt+G", None),
             ("Ctrl+P", None),
             ("Alt+N", Some(SingRest)),
             ("Ctrl+N", None),
@@ -1042,6 +1132,30 @@ mod tests {
             let found = press.map(|press| press.chord);
             assert_eq!(found, place.map(|place| super::tests::press(place).chord));
         }
+    }
+
+    #[test]
+    fn a_shortcut_shows_what_is_on_the_key() {
+        let german = labels(GERMAN);
+        let shown = |text: &str, mac| shortcut(text).shown(german, mac);
+        assert_eq!(shown("Ctrl+'Z'", false), "Ctrl+Z");
+        assert_eq!(shown("Ctrl+'Z'", true), "Cmd+Z");
+        assert_eq!(shown("Z", false), "Y");
+        assert_eq!(shown("Ctrl+Alt+Shift+Left", true), "Cmd+Alt+Shift+←");
+        assert_eq!(shown("Escape", false), "Esc");
+        assert_eq!(shown("Numpad5", false), "Num 5");
+        assert_eq!(shown("F4", false), "F4");
+        // Command does not reach the editor there.
+        for kept in ["Ctrl+Q", "Ctrl+Space", "Ctrl+Shift+4"] {
+            assert!(shown(kept, true).starts_with("Ctrl+"), "{kept}");
+        }
+        assert!(shown("Ctrl+4", true).starts_with("Cmd+"));
+        // Without a label the sign of a US keyboard is better than nothing.
+        assert_eq!(shortcut("Minus").shown(|_| None, false), "-");
+        assert_eq!(shortcut("Minus").shown(|_| Some('ß'), false), "ß");
+        assert_eq!(shortcut("Equal").shown(|_| Some('´'), true), "´");
+        assert_eq!(shortcut("Ctrl+Equal").shown(|_| Some('´'), true), "Ctrl+´");
+        assert_eq!(shortcut("Ctrl+Equal").shown(|_| Some('='), true), "Cmd+=");
     }
 
     #[test]

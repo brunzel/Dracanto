@@ -1,0 +1,836 @@
+//! The picture of the editor. Where things are is decided in
+//! [`layout`](super::layout).
+
+use rsing_format::{EditLine, EditNote, NoteType};
+use rsing_pitch::pitch_to_note;
+use rsing_render::*;
+
+use super::layout::{EditorLayout, Overview, Staff, Syllables, Target, VoiceLayout};
+use super::{Cursor, Editor, Level, Mode, Place};
+use crate::i18n::{message, tr};
+use crate::pointer::{Action, HitRegion};
+use crate::starlight::{fit, label, panel, paragraph};
+use crate::viewport_scale;
+
+/// Everything that the screen shows.
+pub struct EditorView<'a> {
+    pub editor: &'a Editor,
+    /// The file cannot be written. It is said all the time, because the edits
+    /// would be in vain.
+    pub locked: bool,
+    /// The keys that help now; shown while there is no message.
+    pub hint: &'a str,
+    /// The blinking caret of typed text is visible now.
+    pub caret: bool,
+}
+
+/// Where to draw.
+struct Canvas<'a> {
+    gpu: &'a Gpu,
+    text: &'a mut TextRenderer,
+    list: &'a mut DrawList,
+    s: f32,
+}
+
+impl Canvas<'_> {
+    /// One line of text whose box is centered on `y`. Returns its width.
+    fn line(&mut self, content: &str, x: f32, y: f32, font: FontSpec, color: Color) -> f32 {
+        let (_, height) = self.text.measure(content, font, None);
+        let (device, queue) = (&self.gpu.device, &self.gpu.queue);
+        let y = y - height / 2.0;
+        let list = &mut *self.list;
+        let size = (self.text).draw(device, queue, list, x, y, content, font, color, None);
+        size.0
+    }
+
+    fn icon(&mut self, name: &str, x: f32, y: f32, size: f32, color: Color) {
+        let rect = Rect::new(x, y - size / 2.0, size, size);
+        draw_icon(self.list, name, rect, color);
+    }
+
+    /// A small sign with an icon, its right edge at `right`. Returns its left
+    /// edge.
+    fn chip(&mut self, icon: &str, content: &str, right: f32, y: f32, color: Color) -> f32 {
+        let s = self.s;
+        let font = FontSpec::body(13.0 * s);
+        let width = self.text.measure(content, font, None).0 + 38.0 * s;
+        let (x, h) = (right - width, 24.0 * s);
+        let top = y - h / 2.0;
+        self.list
+            .rrect(x, top, width, h, h / 2.0, color.with_alpha(0.16));
+        self.list
+            .rrect_stroke(x, top, width, h, h / 2.0, s, color.with_alpha(0.7));
+        self.icon(icon, x + 10.0 * s, y, 13.0 * s, color);
+        self.line(content, x + 28.0 * s, y, font, TEXT);
+        x
+    }
+}
+
+/// Draw the whole screen and say where a click does something.
+#[allow(clippy::too_many_arguments)]
+pub fn draw(
+    view: &EditorView<'_>,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    let editor = view.editor;
+    let duet = editor.doc().is_duet();
+    let layout = EditorLayout::new(w, h, duet);
+    let mut canvas = Canvas {
+        gpu,
+        text,
+        list,
+        s: layout.scale,
+    };
+    let c = &mut canvas;
+    draw_song(c, view, layout.song);
+    draw_note(c, view, layout.note);
+    for (voice, fields) in layout.voices().enumerate() {
+        draw_staff(c, view, voice, fields, hits);
+        draw_syllables(c, view, voice, fields, hits);
+        draw_overview(c, view, voice, fields, hits);
+    }
+    draw_footer(c, view, layout.footer);
+}
+
+/// The screen before the chart is there, and the reason if it cannot be edited.
+/// Returns the place for a button.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_waiting(
+    title: &str,
+    detail: &str,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+) -> Rect {
+    let s = viewport_scale(w, h);
+    let width = (820.0 * s).min(w * 0.9);
+    let room = width - 80.0 * s;
+    let body = FontSpec::body(19.0 * s);
+    let long = text.measure(detail, body, Some(room)).1.min(h - 240.0 * s);
+    let height = 190.0 * s + long;
+    let rect = Rect::new((w - width) / 2.0, (h - height) / 2.0, width, height);
+    panel(list, rect, s, ACCENT);
+    let (x, y) = (rect.x + 40.0 * s, rect.y + 30.0 * s);
+    let font = FontSpec::heading(30.0 * s);
+    label(text, gpu, list, title, x, y, font, TEXT, room);
+    let below = Rect::new(x, rect.y + 88.0 * s, room, long + 4.0 * s);
+    paragraph(text, gpu, list, detail, below, body, TEXT_DIM);
+    let button = 160.0 * s;
+    let (left, top) = (rect.right() - 40.0 * s - button, rect.bottom() - 68.0 * s);
+    Rect::new(left, top, button, 44.0 * s)
+}
+
+/// Title, artist and the numbers of the song.
+fn draw_song(c: &mut Canvas, view: &EditorView, rect: Rect) {
+    let (editor, s) = (view.editor, c.s);
+    let doc = editor.doc();
+    panel(c.list, rect, s, ACCENT);
+    let x = rect.x + 20.0 * s;
+    let mut right = rect.right() - 16.0 * s;
+    let y = rect.y + 27.0 * s;
+    if view.locked {
+        let text = tr("Cannot be saved");
+        right = c.chip("cross", text, right, y, DANGER) - 8.0 * s;
+    }
+    if editor.unsaved() {
+        right = c.chip("disc", tr("Not saved"), right, y, GOLD) - 8.0 * s;
+    }
+    let title = doc.tag("TITLE").unwrap_or_default();
+    let font = FontSpec::heading(23.0 * s);
+    let room = (right - x - 8.0 * s).max(60.0 * s);
+    let (title, font) = fit(c.text, title, font, room, 0.7);
+    c.line(&title, x, y, font, TEXT);
+    let artist = doc.tag("ARTIST").unwrap_or_default();
+    let room = rect.right() - x - 20.0 * s;
+    let (artist, font) = fit(c.text, artist, FontSpec::body(15.0 * s), room, 0.8);
+    c.line(&artist, x, rect.y + 53.0 * s, font, TEXT_DIM);
+
+    let bpm = match editor.mode() {
+        Mode::Bpm(typed) => typed.clone(),
+        _ => number(doc.bpm(), 2),
+    };
+    let gap = format!("{} ms", number(doc.gap_ms(), 1));
+    let video = format!("{} s", number(doc.video_gap(), 2));
+    let fields = [("BPM", bpm), ("GAP", gap), ("VideoGap", video)];
+    let width = (rect.w - 40.0 * s) / fields.len() as f32;
+    for (i, (name, value)) in fields.iter().enumerate() {
+        let typed = i == 0 && matches!(editor.mode(), Mode::Bpm(_));
+        let cell = Rect::new(x + i as f32 * width, rect.y + 72.0 * s, width, 50.0 * s);
+        let caret = typed.then_some(view.caret);
+        draw_field(c, cell, name, value, caret);
+    }
+}
+
+/// A small name above its value. `caret`: the value is being typed.
+fn draw_field(c: &mut Canvas, cell: Rect, name: &str, value: &str, caret: Option<bool>) {
+    let s = c.s;
+    if caret.is_some() {
+        let (x, y) = (cell.x - 10.0 * s, cell.y - 2.0 * s);
+        let (w, h) = (cell.w - 4.0 * s, cell.h + 4.0 * s);
+        c.list.rrect(x, y, w, h, 9.0 * s, ACCENT.with_alpha(0.12));
+        c.list.rrect_stroke(x, y, w, h, 9.0 * s, 2.0 * s, ACCENT);
+    }
+    let room = cell.w - 24.0 * s;
+    let (name, font) = fit(c.text, name, FontSpec::body(12.5 * s), room, 0.8);
+    c.line(&name, cell.x, cell.y + 11.0 * s, font, TEXT_DIM);
+    let (value, font) = fit(c.text, value, FontSpec::heading(20.0 * s), room, 0.65);
+    let y = cell.y + 33.0 * s;
+    let width = c.line(&value, cell.x, y, font, TEXT);
+    if caret == Some(true) {
+        draw_caret(c.list, cell.x + width + 2.0 * s, y, 24.0 * s, s, ACCENT);
+    }
+}
+
+fn draw_caret(list: &mut DrawList, x: f32, y: f32, height: f32, s: f32, color: Color) {
+    let width = (2.0 * s).max(1.0);
+    list.rrect(x, y - height / 2.0, width, height, 0.0, color);
+}
+
+/// The numbers of the selected note, and what else it is.
+fn draw_note(c: &mut Canvas, view: &EditorView, rect: Rect) {
+    let (editor, s) = (view.editor, c.s);
+    let place = editor.place();
+    let (line, note) = selected(editor, place.voice);
+    panel(c.list, rect, s, ACCENT2);
+    let x = rect.x + 20.0 * s;
+    let pitch = format!("{} ({})", note.pitch, pitch_to_note(f64::from(note.pitch)));
+    let word = note.text.trim();
+    let fields = [
+        (tr("Start"), note.start.to_string()),
+        (tr("Length"), note.length.to_string()),
+        (tr("Pitch"), pitch),
+        (tr("Text"), word.to_string()),
+    ];
+    let width = (rect.w - 40.0 * s) / fields.len() as f32;
+    for (i, (name, value)) in fields.iter().enumerate() {
+        let cell = Rect::new(x + i as f32 * width, rect.y + 18.0 * s, width, 50.0 * s);
+        draw_field(c, cell, name, value, None);
+    }
+
+    let mut badges: Vec<(&str, &str, Color)> = Vec::new();
+    match note.kind {
+        NoteType::Normal => {}
+        NoteType::Golden => badges.push(("star", tr("Golden note"), GOLD)),
+        NoteType::Freestyle => badges.push(("mic", tr("Freestyle"), TEXT_DIM)),
+        NoteType::Rap => badges.push(("music_note", tr("Rap"), INFO)),
+        NoteType::RapGolden => badges.push(("star", tr("Golden rap"), GOLD)),
+    }
+    if editor.preview() == Some(place) {
+        badges.push(("play", tr("Preview starts"), ACCENT2));
+    }
+    let (from, to) = editor.medley();
+    if from == Some(place) {
+        badges.push(("arrow_right", tr("Medley starts"), ACCENT2));
+    }
+    if to == Some(place) {
+        badges.push(("arrow_left", tr("Medley ends"), ACCENT2));
+    }
+    if editor.marked() == Some((place.voice, place.cursor.line)) {
+        badges.push(("check", tr("Line marked"), ACCENT));
+    }
+    let y = rect.y + 101.0 * s;
+    let mut left = x;
+    for (icon, text, color) in badges {
+        let font = FontSpec::body(13.0 * s);
+        let width = c.text.measure(text, font, None).0 + 38.0 * s;
+        if left + width > rect.right() - 16.0 * s {
+            break;
+        }
+        c.chip(icon, text, left + width, y, color);
+        left += width + 8.0 * s;
+    }
+    if left == x {
+        let last = line.end().unwrap_or(line.start);
+        let span = message(
+            "The line goes from beat {from} to {to}",
+            &[("from", line.start.to_string()), ("to", last.to_string())],
+        );
+        let room = rect.w - 40.0 * s;
+        let (span, font) = fit(c.text, &span, FontSpec::body(14.0 * s), room, 0.7);
+        c.line(&span, x, y, font, TEXT_DIM);
+    }
+}
+
+/// The line and the note at the cursor of a voice.
+fn selected(editor: &Editor, voice: usize) -> (&EditLine, &EditNote) {
+    let Cursor { line, note } = editor.cursor(voice);
+    let line = &editor.doc().voices[voice].lines[line];
+    (line, &line.notes[note])
+}
+
+/// A theme color on the dark fields. The light themes have accents for light
+/// surfaces, which are too dull there.
+fn on_dark(color: Color) -> Color {
+    color.lerp(ON_SCRIM, 0.3)
+}
+
+/// The voice that is not edited is there, but it steps back.
+fn step_back(list: &mut DrawList, start: usize, active: bool) {
+    if !active {
+        list.present_since(start, [0.0, 0.0], 0.65);
+    }
+}
+
+/// A dark field, as the notes have it in the game.
+fn draw_field_back(c: &mut Canvas, rect: Rect, radius: f32, border: Option<Color>) {
+    let Rect { x, y, w, h } = rect;
+    let (top, bottom) = (SCRIM.with_alpha(0.93), SCRIM.with_alpha(0.87));
+    c.list.gradient(x, y, w, h, radius, top, bottom, false);
+    if let Some(color) = border {
+        c.list.rrect_stroke(x, y, w, h, radius, 2.0 * c.s, color);
+    }
+}
+
+fn voice_color(editor: &Editor, voice: usize) -> Option<Color> {
+    let duet = editor.doc().is_duet();
+    duet.then(|| PLAYER_COLORS[voice % PLAYER_COLORS.len()])
+}
+
+/// The notes of the line at the cursor.
+fn draw_staff(
+    c: &mut Canvas,
+    view: &EditorView,
+    voice: usize,
+    fields: &VoiceLayout,
+    hits: &mut Vec<HitRegion>,
+) {
+    let (editor, s) = (view.editor, c.s);
+    let doc = editor.doc();
+    let (line, _) = selected(editor, voice);
+    let cursor = editor.cursor(voice);
+    let active = voice == editor.voice();
+    let rect = fields.staff;
+    let staff = Staff::new(line, rect, s);
+    let tint = voice_color(editor, voice);
+    draw_field_back(c, rect, 16.0 * s, tint.filter(|_| active));
+    let start = c.list.items.len();
+
+    let (top, bottom) = (rect.y + 4.0 * s, rect.bottom() - 4.0 * s);
+    let whole = |name| doc.tag(name).and_then(|value| value.trim().parse().ok());
+    let resolution = whole("RESOLUTION").filter(|beats| (1..=64).contains(beats));
+    let beats = staff.beats(resolution.unwrap_or(4), whole("NOTESGAP").unwrap_or(0));
+    for (x, strong) in beats {
+        let color = ON_SCRIM.with_alpha(if strong { 0.20 } else { 0.07 });
+        let width = if strong { 1.5 * s } else { s }.max(1.0);
+        c.list.line(x, top, x, bottom, width, color);
+    }
+    let (left, right) = (rect.x + 4.0 * s, rect.right() - 4.0 * s);
+    for pitch in (staff.low + 1)..staff.high {
+        let octave = pitch.rem_euclid(12) == 0;
+        let y = staff.y(pitch as f32);
+        let color = ON_SCRIM.with_alpha(if octave { 0.16 } else { 0.05 });
+        c.list.line(left, y, right, y, s.max(1.0), color);
+    }
+    for pitch in staff.octaves() {
+        let name = pitch_to_note(pitch as f64);
+        let y = staff.y(pitch as f32) - 8.0 * s;
+        let font = FontSpec::body(11.5 * s);
+        c.line(&name, rect.x + 9.0 * s, y, font, ON_SCRIM.with_alpha(0.75));
+    }
+
+    let bars: Vec<Rect> = line.notes.iter().map(|note| staff.note(note)).collect();
+    let bar = bars[cursor.note];
+    // The place of the cursor in the time, also for very short notes.
+    let band = Rect::new(bar.x, rect.y + 2.0 * s, bar.w, rect.h - 4.0 * s);
+    let light = on_dark(ACCENT).with_alpha(if active { 0.16 } else { 0.08 });
+    c.list.rrect(band.x, band.y, band.w, band.h, 0.0, light);
+    let normal = tint.unwrap_or(INFO).lerp(BORDER, 0.25);
+    for (note, bar) in line.notes.iter().zip(&bars) {
+        draw_bar(c.list, note.kind, *bar, normal, s);
+    }
+    draw_selection(c, line.notes[cursor.note].kind, bar, active);
+    draw_flags(c, view, voice, &bars, rect);
+    if let Some(color) = tint {
+        let name = doc.tag(["P1", "P2"][voice.min(1)]);
+        let name = name.map(str::trim).filter(|name| !name.is_empty());
+        let number = message("Voice {n}", &[("n", (voice + 1).to_string())]);
+        let title = name.map_or(number.clone(), |name| format!("{number}: {name}"));
+        let font = FontSpec::body(13.0 * s);
+        let (title, font) = fit(c.text, &title, font, rect.w * 0.4, 0.8);
+        let y = rect.y + 14.0 * s;
+        let width = c.text.measure(&title, font, None).0;
+        let x = rect.right() - width - 14.0 * s;
+        let d = 8.0 * s;
+        c.list.circle(x - 14.0 * s, y - d / 2.0, d, color);
+        c.line(&title, x, y, font, ON_SCRIM);
+    }
+    c.list.clip_since(start, rect);
+    step_back(c.list, start, active);
+
+    let place = |note| Place {
+        voice,
+        cursor: Cursor { note, ..cursor },
+    };
+    for (i, target) in staff.targets(line).into_iter().enumerate() {
+        let action = Action::Editor(Target::Note(place(i)));
+        hits.push(HitRegion::new(target, action).rounded(8.0 * s));
+    }
+}
+
+/// A note in the look of the game: golden with a star, freestyle as a slim
+/// outline, rap in blocks.
+fn draw_bar(list: &mut DrawList, kind: NoteType, bar: Rect, normal: Color, s: f32) {
+    if !kind.scored() {
+        let (y, h) = (bar.y + bar.h / 4.0, bar.h / 2.0);
+        let color = ON_SCRIM.with_alpha(0.85);
+        list.rrect(bar.x, y, bar.w, h, h / 2.0, ON_SCRIM.with_alpha(0.14));
+        list.rrect_stroke(bar.x, y, bar.w, h, h / 2.0, 1.5 * s, color);
+        return;
+    }
+    let base = if kind.golden() { GOLD } else { normal };
+    let end = base.lerp(SCRIM, 0.18);
+    let radius = if kind.rap() { 2.0 * s } else { 6.0 * s }.min(bar.w / 2.0);
+    let gap = 3.0 * s;
+    let count = if kind.rap() {
+        ((bar.w + gap) / (11.0 * s)).floor().max(1.0)
+    } else {
+        1.0
+    };
+    let block = (bar.w + gap) / count;
+    for i in 0..count as usize {
+        let x = bar.x + i as f32 * block;
+        list.gradient(x, bar.y, block - gap, bar.h, radius, base, end, false);
+    }
+    if kind.golden() && bar.w > 26.0 * s {
+        let d = (bar.h * 0.62).min(14.0 * s);
+        // Rap shows through between its blocks, so the star gets a plate there.
+        let x = bar.x + 6.0 * s;
+        let icon = Rect::new(x, bar.y + (bar.h - d) / 2.0, d, d);
+        if kind.rap() {
+            list.circle(icon.x - 2.0 * s, icon.y - 2.0 * s, d + 4.0 * s, GOLD);
+        }
+        draw_icon(list, "star", icon, SCRIM.with_alpha(0.78));
+    }
+}
+
+/// The frame of the selected note and a pointer above it. The kind of the note
+/// keeps its color.
+fn draw_selection(c: &mut Canvas, kind: NoteType, bar: Rect, active: bool) {
+    let s = c.s;
+    let out = 3.0 * s;
+    let (x, y) = (bar.x - out, bar.y - out);
+    let (w, h) = (bar.w + 2.0 * out, bar.h + 2.0 * out);
+    let radius = if kind.rap() { 4.0 * s } else { 9.0 * s };
+    if active {
+        c.list.glow_rrect(x, y, w, h, radius, ACCENT, 1.0);
+    }
+    let color = if active { on_dark(ACCENT) } else { ON_SCRIM };
+    c.list.rrect_stroke(x, y, w, h, radius, 3.0 * s, color);
+    if active {
+        let (cx, tip) = (bar.x + bar.w / 2.0, y - 4.0 * s);
+        let size = 6.0 * s;
+        let (left, right) = ((cx - size, tip - size), (cx + size, tip - size));
+        c.list.tri(left, right, (cx, tip), color);
+    }
+}
+
+/// Where the preview and the medley begin and end, as flags at the lower edge.
+fn draw_flags(c: &mut Canvas, view: &EditorView, voice: usize, bars: &[Rect], rect: Rect) {
+    let (editor, s) = (view.editor, c.s);
+    let (from, to) = editor.medley();
+    let flags = [
+        (editor.preview(), tr("Preview"), false),
+        (from, tr("Medley"), false),
+        (to, tr("Medley"), true),
+    ];
+    let line = editor.cursor(voice).line;
+    let mut row = 0;
+    for (place, name, end) in flags {
+        let here = place.filter(|place| place.voice == voice && place.cursor.line == line);
+        let Some(bar) = here.and_then(|place| bars.get(place.cursor.note)) else {
+            continue;
+        };
+        let x = if end { bar.right() } else { bar.x };
+        let y = rect.bottom() - (14.0 + 20.0 * row as f32) * s;
+        row += 1;
+        let color = on_dark(ACCENT2);
+        c.list
+            .line(x, bar.y, x, rect.bottom() - 4.0 * s, 2.0 * s, color);
+        let font = FontSpec::body(12.0 * s);
+        let width = c.text.measure(name, font, None).0 + 28.0 * s;
+        let left = end || x + width > rect.right();
+        let at = if left { x - width } else { x };
+        c.list
+            .rrect(at, y - 9.0 * s, width, 18.0 * s, 3.0 * s, color);
+        let icon = if end { "arrow_left" } else { "arrow_right" };
+        c.icon(icon, at + 6.0 * s, y, 11.0 * s, SCRIM);
+        c.line(name, at + 21.0 * s, y, font, SCRIM);
+    }
+}
+
+/// All lines of a voice, with the current one.
+fn draw_overview(
+    c: &mut Canvas,
+    view: &EditorView,
+    voice: usize,
+    fields: &VoiceLayout,
+    hits: &mut Vec<HitRegion>,
+) {
+    let (editor, s) = (view.editor, c.s);
+    let doc = editor.doc();
+    let rect = fields.overview;
+    let overview = Overview::new(doc, rect, s);
+    let current = editor.cursor(voice).line;
+    let active = voice == editor.voice();
+    let radius = 4.0 * s;
+    c.list.rrect(
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        radius,
+        SCRIM.with_alpha(0.87),
+    );
+    let inner = |bar: Rect| Rect {
+        y: bar.y + 3.0 * s,
+        h: bar.h - 6.0 * s,
+        ..bar
+    };
+    if let (Some(from), Some(to)) = editor.medley() {
+        // The part that a medley plays, under all lines.
+        let note = |place: Place| {
+            let line = &doc.voices[place.voice].lines[place.cursor.line];
+            &line.notes[place.cursor.note]
+        };
+        let (from, to) = (overview.x(note(from).start), overview.x(note(to).end()));
+        let color = on_dark(ACCENT2).with_alpha(0.35);
+        c.list
+            .rrect(from, rect.y, (to - from).max(s), rect.h, 0.0, color);
+    }
+    let color = voice_color(editor, voice).unwrap_or(ON_SCRIM);
+    let dim = if active { 0.42 } else { 0.35 };
+    for (i, line) in doc.voices[voice].lines.iter().enumerate() {
+        let Some(bar) = overview.line(line).map(inner) else {
+            continue;
+        };
+        if i != current {
+            let radius = (2.0 * s).min(bar.w / 2.0);
+            let color = color.with_alpha(dim);
+            c.list.rrect(bar.x, bar.y, bar.w, bar.h, radius, color);
+        }
+        if editor.marked() == Some((voice, i)) {
+            let (y, w) = (rect.bottom() - 3.0 * s, bar.w.max(3.0 * s));
+            c.list.rrect(bar.x, y, w, 3.0 * s, 0.0, on_dark(ACCENT));
+        }
+    }
+    if let Some(bar) = overview.line(&doc.voices[voice].lines[current]) {
+        let w = bar.w.max(4.0 * s);
+        let color = if active {
+            on_dark(ACCENT)
+        } else {
+            ON_SCRIM.with_alpha(0.8)
+        };
+        let radius = 2.0 * s;
+        c.list
+            .rrect(bar.x, rect.y - s, w, rect.h + 2.0 * s, radius, color);
+    }
+    if let Some(place) = editor.preview().filter(|place| place.voice == voice) {
+        let line = &doc.voices[voice].lines[place.cursor.line];
+        let x = overview.x(line.notes[place.cursor.note].start);
+        let (y, size) = (rect.y - s, 5.0 * s);
+        let (left, right) = ((x - size, y), (x + size, y));
+        c.list
+            .tri(left, right, (x, y + 1.4 * size), on_dark(ACCENT2));
+    }
+    for (line, target) in overview.targets(&doc.voices[voice]) {
+        let action = Action::Editor(Target::Line { voice, line });
+        let room = 6.0 * s;
+        let target = Rect {
+            y: target.y - room / 2.0,
+            h: target.h + room,
+            ..target
+        };
+        hits.push(HitRegion::new(target, action).rounded(radius));
+    }
+}
+
+/// The spaces of a syllable, which say where words begin, and its text.
+fn parts(text: &str) -> (usize, &str, usize) {
+    let word = text.trim_matches(' ');
+    if word.is_empty() {
+        return (text.len(), "", 0);
+    }
+    let before = text.len() - text.trim_start_matches(' ').len();
+    (before, word, text.len() - before - word.len())
+}
+
+/// The syllables of the line, the selected one on a bright field.
+fn draw_syllables(
+    c: &mut Canvas,
+    view: &EditorView,
+    voice: usize,
+    fields: &VoiceLayout,
+    hits: &mut Vec<HitRegion>,
+) {
+    let (editor, s) = (view.editor, c.s);
+    let (line, _) = selected(editor, voice);
+    let cursor = editor.cursor(voice);
+    let active = voice == editor.voice();
+    let typing = active && *editor.mode() == Mode::Text;
+    let rect = fields.lyrics;
+    draw_field_back(c, rect, 12.0 * s, typing.then_some(ACCENT));
+
+    let mut room = Rect::new(
+        rect.x + 18.0 * s,
+        rect.y + 4.0 * s,
+        rect.w - 36.0 * s,
+        rect.h - 8.0 * s,
+    );
+    let mut font = FontSpec::heading((rect.h * 0.46).min(36.0 * s));
+    // A word needs its room even without letters, and typed text its caret.
+    let mut measured = |font: FontSpec| {
+        let letter = font.size;
+        let space = c.text.measure("a a", font, None).0 - c.text.measure("aa", font, None).0;
+        let space = space.max(0.2 * letter);
+        let widths: Vec<(f32, f32)> = line
+            .notes
+            .iter()
+            .map(|note| {
+                let (before, word, after) = parts(&note.text);
+                let word = if word.is_empty() {
+                    0.35 * letter
+                } else {
+                    c.text.measure(word, font, None).0
+                };
+                let width = word + (before + after) as f32 * space + 0.12 * letter;
+                (width, before as f32 * space + 0.06 * letter)
+            })
+            .collect();
+        (widths, space)
+    };
+    let (mut widths, mut space) = measured(font);
+    let total: f32 = widths.iter().map(|(width, _)| width).sum();
+    if total > room.w {
+        font.size = (font.size * room.w / total).max(font.size * 0.62);
+        (widths, space) = measured(font);
+    }
+    let all: Vec<f32> = widths.iter().map(|(width, _)| *width).collect();
+    let wide = all.iter().sum::<f32>() > room.w;
+    if wide {
+        // Room for the arrows that say where the line goes on.
+        room = Rect::new(room.x + 14.0 * s, room.y, room.w - 28.0 * s, room.h);
+    }
+    let syllables = Syllables::new(&all, room, cursor.note);
+
+    let mut middle = rect.y + rect.h * 0.46;
+    if rect.h < 50.0 * s {
+        middle = rect.y + rect.h * 0.45;
+    }
+    let below = middle + font.size * 0.68;
+    let start = c.list.items.len();
+    for (i, note) in line.notes.iter().enumerate() {
+        let ((x, width), (_, indent)) = (syllables.cells[i], widths[i]);
+        let (before, word, after) = parts(&note.text);
+        let here = i == cursor.note;
+        // The field covers the letters, not the spaces beside them.
+        let from = x + indent - 0.06 * font.size;
+        let to = x + width - after as f32 * space;
+        let color = if here {
+            let (y, h) = (middle - font.size * 0.62, font.size * 1.24);
+            let field = if active {
+                on_dark(ACCENT)
+            } else {
+                ON_SCRIM.with_alpha(0.3)
+            };
+            let (from, wide) = (from - 2.0 * s, to - from + 4.0 * s);
+            c.list.rrect(from, y, wide, h, 6.0 * s, field);
+            if active {
+                SCRIM
+            } else {
+                ON_SCRIM
+            }
+        } else {
+            ON_SCRIM
+        };
+        let tied = word == "~";
+        let color = if tied && !here {
+            color.with_alpha(0.6)
+        } else {
+            color
+        };
+        if !word.is_empty() {
+            c.line(word, x + indent, middle, font, color);
+        }
+        // What kind of note it is, again without relying on the color.
+        let under = Rect::new(from, below, (to - from - 2.0 * s).max(2.0 * s), 3.0 * s);
+        draw_underline(c.list, note.kind, under, s);
+        if typing {
+            let dots =
+                |from: f32, count: usize| (0..count).map(move |k| from + (k as f32 + 0.5) * space);
+            for x in dots(x, before).chain(dots(to, after)) {
+                let d = 4.0 * s;
+                c.list
+                    .circle(x - d / 2.0, middle - d / 2.0, d, on_dark(ACCENT2));
+            }
+        }
+        if typing && here && view.caret {
+            // Behind everything, spaces included: there the typed text goes on.
+            let end = x + width - 0.04 * font.size;
+            let color = if after > 0 || word.is_empty() {
+                ON_SCRIM
+            } else {
+                SCRIM
+            };
+            draw_caret(c.list, end - 2.0 * s, middle, font.size * 1.1, s, color);
+        }
+    }
+    if wide {
+        c.list.clip_since(start, room);
+        let first = syllables.cells.first().map_or(0.0, |cell| cell.0);
+        let last = syllables.cells.last().map_or(0.0, |cell| cell.0 + cell.1);
+        let color = ON_SCRIM.with_alpha(0.8);
+        if first < room.x - 0.5 {
+            c.icon("arrow_left", rect.x + 10.0 * s, middle, 14.0 * s, color);
+        }
+        if last > room.right() + 0.5 {
+            let x = rect.right() - 24.0 * s;
+            c.icon("arrow_right", x, middle, 14.0 * s, color);
+        }
+    }
+    step_back(c.list, start, active);
+
+    for (note, (x, width)) in syllables.cells.iter().enumerate() {
+        let (left, right) = (x.max(room.x), (x + width).min(room.right()));
+        if right - left < 4.0 * s {
+            continue;
+        }
+        let place = Place {
+            voice,
+            cursor: Cursor { note, ..cursor },
+        };
+        let target = Rect::new(left, room.y, right - left, room.h);
+        let action = Action::Editor(Target::Syllable(place));
+        hits.push(HitRegion::new(target, action).rounded(6.0 * s));
+    }
+}
+
+/// Normal notes have a quiet line, golden ones a golden one, freestyle dots and
+/// rap dashes.
+fn draw_underline(list: &mut DrawList, kind: NoteType, rect: Rect, s: f32) {
+    let color = if kind.golden() {
+        GOLD
+    } else {
+        ON_SCRIM.with_alpha(0.35)
+    };
+    let step = match kind {
+        NoteType::Normal | NoteType::Golden => {
+            list.rrect(rect.x, rect.y, rect.w, rect.h, rect.h / 2.0, color);
+            return;
+        }
+        NoteType::Freestyle => 6.0 * s,
+        NoteType::Rap | NoteType::RapGolden => 11.0 * s,
+    };
+    let bright = if kind.golden() {
+        GOLD
+    } else {
+        ON_SCRIM.with_alpha(0.75)
+    };
+    let mark = step - 3.0 * s;
+    let count = ((rect.w + 3.0 * s) / step).floor().max(1.0);
+    for i in 0..count as usize {
+        let x = rect.x + i as f32 * step;
+        list.rrect(x, rect.y, mark, rect.h, rect.h / 2.0, bright);
+    }
+}
+
+/// The message or the keys on the left, the place in the song on the right.
+fn draw_footer(c: &mut Canvas, view: &EditorView, rect: Rect) {
+    let (editor, s) = (view.editor, c.s);
+    let y = rect.centery();
+    let cursor = editor.cursor(editor.voice());
+    let lines = &editor.doc().voices[editor.voice()].lines;
+    let count = |n: usize, total: usize| [("n", (n + 1).to_string()), ("total", total.to_string())];
+    let places = [
+        message(
+            "Note {n}/{total}",
+            &count(cursor.note, lines[cursor.line].notes.len()),
+        ),
+        message("Line {n}/{total}", &count(cursor.line, lines.len())),
+    ];
+    let mut right = rect.right();
+    for place in places {
+        let font = FontSpec::heading(17.0 * s);
+        let width = c.text.measure(&place, font, None).0;
+        c.line(&place, right - width, y, font, TEXT);
+        right -= width + 26.0 * s;
+    }
+
+    let room = right - rect.x;
+    let Some(notice) = editor.notice() else {
+        let font = FontSpec::body(15.0 * s);
+        let (hint, font) = fit(c.text, view.hint, font, room - 12.0 * s, 0.72);
+        c.line(&hint, rect.x + 4.0 * s, y, font, TEXT_DIM);
+        return;
+    };
+    let (icon, color) = match notice.level() {
+        Level::Done => ("check", SUCCESS),
+        Level::Warning => ("sparkle", GOLD),
+        Level::Error => ("cross", DANGER),
+    };
+    let content = notice.text();
+    // Long messages get a second line before they shrink.
+    let font = FontSpec::body(17.0 * s);
+    let inner = room - 64.0 * s;
+    let width = c.text.measure(&content, font, None).0;
+    let wide = width.min(inner) + 60.0 * s;
+    let (top, h, radius) = (rect.y, rect.h, 10.0 * s);
+    let back = PANEL.lerp(color, 0.12);
+    c.list.rrect(rect.x, top, wide, h, radius, back);
+    c.list
+        .rrect_stroke(rect.x, top, wide, h, radius, 1.5 * s, color);
+    c.icon(icon, rect.x + 16.0 * s, y, 20.0 * s, color);
+    let x = rect.x + 46.0 * s;
+    if width <= inner {
+        c.line(&content, x, y, font, TEXT);
+        return;
+    }
+    let font = FontSpec::body(15.0 * s);
+    let (room, high) = ((inner, h - 2.0 * s), h);
+    let font = crate::starlight::paragraph_font(c.text, &content, font, room, 0.6);
+    let (_, height) = c.text.measure(&content, font, Some(inner));
+    let box_ = Rect::new(x, top + ((high - height) / 2.0).max(0.0), inner, high);
+    let start = c.list.items.len();
+    paragraph(c.text, c.gpu, c.list, &content, box_, font, TEXT);
+    c.list.clip_since(start, Rect { y: top, ..box_ });
+}
+
+/// At most `places` digits behind the point, without zeros at the end.
+fn number(value: f64, places: usize) -> String {
+    let text = format!("{value:.places$}");
+    let short = text.trim_end_matches('0').trim_end_matches('.');
+    match short {
+        "-0" => "0".to_string(),
+        short => short.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_have_no_needless_zeros() {
+        assert_eq!(number(300.0, 2), "300");
+        assert_eq!(number(294.756, 2), "294.76");
+        assert_eq!(number(294.70, 2), "294.7");
+        assert_eq!(number(-0.001, 2), "0");
+        assert_eq!(number(12_345.0, 1), "12345");
+        assert_eq!(number(0.0, 2), "0");
+    }
+
+    #[test]
+    fn spaces_are_told_from_the_text() {
+        assert_eq!(parts(" la"), (1, "la", 0));
+        assert_eq!(parts("la  "), (0, "la", 2));
+        assert_eq!(parts("New York"), (0, "New York", 0));
+        assert_eq!(parts("   "), (3, "", 0));
+        assert_eq!(parts(""), (0, "", 0));
+    }
+}

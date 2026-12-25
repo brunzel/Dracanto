@@ -29,6 +29,18 @@ pub enum AppState {
     /// Quit confirmation over the main menu.
     ConfirmQuit,
     Results,
+    /// The song editor, opened from the song selection.
+    Editor,
+    /// A question of the editor over its picture.
+    ConfirmEditor,
+}
+
+impl AppState {
+    /// The song editor. Nothing moves or sounds there that does not belong to
+    /// the song.
+    pub fn is_editor(self) -> bool {
+        matches!(self, Self::Editor | Self::ConfirmEditor)
+    }
 }
 
 /// Player names entered on the player-select screen.

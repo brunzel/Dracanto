@@ -52,6 +52,8 @@ pub enum Action {
     ApplyMicDelay,
     /// Quick setting of the pause screen; 0 only selects it.
     PauseSetting(crate::pause::PauseRow, i32),
+    /// A note, a syllable or a line of the song editor.
+    Editor(crate::editor::Target),
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -1,0 +1,353 @@
+//! Exported pictures of the song editor. Songs and names are invented.
+use super::*;
+use crate::editor::{Question, Session, Setup, Stage};
+use rsing_format::ChartDoc;
+use rsing_ui::editor::{Command as Edit, Cursor, Editor, Level, Mode, Place};
+use rsing_ui::ConfirmChoice;
+use std::time::Duration;
+
+const WORDS: [&[&str]; 6] = [
+    &[
+        "Drag", "on", "light", " fills", " the", " qui", "et", " har", "bour",
+    ],
+    &["Lan", "terns", " swing", " a", "bove", " the", " wa", "ter"],
+    &["We", " are", " sail", "ing", " on"],
+    &[
+        "All", " the", " way", " un", "til", " the", " morn", "ing", " comes",
+    ],
+    &["Hold", " the", " line", "~", " and", " sing"],
+    &["Eve", "ry", " har", "bour", " has", " a", " song"],
+];
+
+/// As many lines as a real song, with a melody that moves.
+fn chart(lines: usize, line: impl Fn(usize) -> Option<String>) -> String {
+    let mut text = String::from(
+        "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:294.75\n#GAP:12340\n\
+         #VIDEOGAP:-0.5\n#AUDIO:a.ogg\n",
+    );
+    let (mut beat, mut step) = (0, 0i64);
+    for i in 0..lines {
+        if i > 0 {
+            text += &format!("- {}\n", beat - 4);
+        }
+        if let Some(own) = line(i) {
+            text += &own.replace("{", "").replace("}", "");
+            beat += 160;
+            continue;
+        }
+        for word in WORDS[i % WORDS.len()] {
+            let length = 4 + (step * 7 + i as i64) % 9;
+            let pitch = [0, 2, 4, 7, 5, 4, 2, 9, 7][(step % 9) as usize] + (i as i64 % 3) * 2;
+            text += &format!(": {beat} {length} {pitch} {word}\n");
+            beat += length + [0, 0, 2, 0, 4][(step % 5) as usize];
+            step += 1;
+        }
+        beat += if i % 6 == 5 { 90 } else { 14 };
+    }
+    text + "E\n"
+}
+
+fn editor(text: &str) -> Editor {
+    let mut editor = Editor::new(ChartDoc::parse(text.as_bytes()).unwrap());
+    editor.set_song(rsing_ui::editor::SongState::Ready { length_ms: 4e5 });
+    editor
+}
+
+fn at(voice: usize, line: usize, note: usize) -> Place {
+    Place {
+        voice,
+        cursor: Cursor { line, note },
+    }
+}
+
+fn run(editor: &mut Editor, commands: &[Edit]) {
+    for command in commands {
+        editor.command(*command, false);
+    }
+}
+
+const DUET: &str = "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:300\n#GAP:1000\n\
+    #P1:Alex\n#P2:Sam\n#AUDIO:a.ogg\nP1\n\
+    : 0 8 4 Drag\n: 8 6 5 on\n* 14 12 7 light\n- 40\n: 44 6 2 Fills\n: 52 6 4  the\n\
+    : 60 8 5  qui\n: 68 4 4 et\n: 74 12 0  har\n: 86 10 2 bour\n- 130\n: 200 8 4 Sing\n\
+    P2\n: 24 8 0 Fly\n- 60\n: 80 6 -3 Rise\n: 88 6 0  a\n: 94 10 2 bove\n: 108 6 4  the\n\
+    F 116 8 0  wa\n: 124 8 -1 ter\n- 160\n: 200 8 0 Sing\nE\n";
+
+/// Every scene: its name, and what the screen shows.
+fn scene(name: &str) -> Session {
+    let (long, song) = (name.contains("-long"), chart(64, |_| None));
+    let title = if long {
+        "Lighthousekeepersgranddaughtersseasidecafé by Moonlight (Extended Version)"
+    } else {
+        "Dragonlight"
+    };
+    let session =
+        |editor: Editor| Session::shown(title, Stage::Ready(Box::new(editor)), false, None);
+    let ask = |unsaved: bool, question| {
+        let mut editor = editor(&song);
+        editor.select(at(0, 9, 3));
+        if unsaved {
+            run(&mut editor, &[Edit::NoteUp]);
+        }
+        Session::shown(title, Stage::Ready(Box::new(editor)), false, Some(question))
+    };
+    let mut editor = editor(&song);
+    editor.select(at(0, 9, 3));
+    match name {
+        "editor" => session(editor),
+        "editor-kinds" => {
+            let line = |i| {
+                (i == 2).then(|| {
+                    ": 560 10 4 Nor\n* 572 14 7 mal\nF 590 12 2  free\nR 606 26 0  rap\n\
+                     G 640 30 0  gold\n: 676 3 5  short\n* 682 3 7  spark\n: 690 14 9  end\n"
+                        .to_string()
+                })
+            };
+            let mut editor = self::editor(&chart(40, line));
+            editor.select(at(0, 2, 3));
+            session(editor)
+        }
+        "editor-long" => {
+            let line = |i| {
+                (i == 1).then(|| {
+                    let mut text = String::new();
+                    for (k, word) in WORDS.iter().take(5).copied().flatten().enumerate() {
+                        let pitch = [0, 12, 14, -7, 5][k % 5];
+                        let beat = 200 + 4 * k;
+                        let word = if k == 0 {
+                            word.to_string()
+                        } else {
+                            format!(" {word}")
+                        };
+                        text += &format!(": {beat} 3 {pitch} {word}\n");
+                    }
+                    text
+                })
+            };
+            let text = chart(3, line).replace("#TITLE:Dragonlight", &format!("#TITLE:{title}"));
+            let mut editor = self::editor(&text);
+            editor.select(at(0, 1, 30));
+            run(&mut editor, &[Edit::NoteUp]);
+            session(editor)
+        }
+        "editor-one-note" => session(self::editor("#BPM:60\n: 4 1 0 La\nE\n")),
+        "editor-marks" => {
+            run(
+                &mut editor,
+                &[
+                    Edit::Preview,
+                    Edit::CopyLine,
+                    Edit::MedleyStart,
+                    Edit::NextNote,
+                    Edit::NextNote,
+                    Edit::MedleyEnd,
+                    Edit::PreviousNote,
+                    Edit::PreviousNote,
+                ],
+            );
+            session(editor)
+        }
+        "editor-text" | "editor-text-space" => {
+            run(&mut editor, &[Edit::EditText]);
+            if name == "editor-text-space" {
+                "s ".chars().for_each(|typed| editor.text(typed));
+            }
+            session(editor)
+        }
+        "editor-bpm" => {
+            run(&mut editor, &[Edit::EditBpm]);
+            assert!(matches!(editor.mode(), Mode::Bpm(_)));
+            "5".chars().for_each(|typed| editor.text(typed));
+            session(editor)
+        }
+        "editor-saved" => {
+            run(&mut editor, &[Edit::Save]);
+            editor.saved();
+            session(editor)
+        }
+        "editor-mistakes" => {
+            let line = |i| {
+                let notes = ": 1070 9 4 One\n: 1076 12 7  and\n: 1090 8 5  one\n";
+                (i == 7).then(|| notes.to_string())
+            };
+            let mut editor = self::editor(&chart(12, line));
+            run(&mut editor, &[Edit::NoteUp, Edit::Save]);
+            editor.saved();
+            session(editor)
+        }
+        "editor-error" => {
+            let text = message(
+                "Changes cannot be saved. {reason}",
+                &[(
+                    "reason",
+                    tr("The folder of the song is write-protected.").into(),
+                )],
+            );
+            editor.say(text, Level::Error);
+            Session::shown(title, Stage::Ready(Box::new(editor)), true, None)
+        }
+        "editor-recovery-long" => {
+            let text = "There are unsaved changes from last time, but the file has changed since \
+                        then. {key} brings them back.";
+            editor.say(message(text, &[("key", "Ctrl+Y".into())]), Level::Warning);
+            session(editor)
+        }
+        "editor-leave" => ask(false, Question::Leave),
+        "editor-leave-unsaved" => ask(true, Question::Leave),
+        "editor-overwrite" => ask(
+            true,
+            Question::Overwrite {
+                missing: false,
+                backup: None,
+            },
+        ),
+        "editor-overwrite-backup" => ask(
+            true,
+            Question::Overwrite {
+                missing: false,
+                backup: Some("Canti & the Embers - Dragonlight.txt.bak".into()),
+            },
+        ),
+        "editor-missing" => ask(
+            true,
+            Question::Overwrite {
+                missing: true,
+                backup: None,
+            },
+        ),
+        "editor-opening" => Session::shown(title, Stage::Opening, false, None),
+        "editor-refused" | "editor-refused-long" => {
+            let text = "Line {line} of the file has a beat with a fraction. Only whole beats can \
+                        be edited.";
+            let reason = message(text, &[("line", "128".into())]);
+            Session::shown(title, Stage::Refused(reason), false, None)
+        }
+        "editor-duet" | "editor-duet-second" => {
+            let mut editor = self::editor(DUET);
+            editor.select(at(1, 1, 3));
+            editor.select(at(0, 1, 2));
+            if name == "editor-duet-second" {
+                editor.select(at(1, 1, 3));
+            }
+            session(editor)
+        }
+        _ => unreachable!("{name}"),
+    }
+}
+
+pub(super) const SCENES: [&str; 23] = [
+    "editor",
+    "editor-kinds",
+    "editor-long",
+    "editor-one-note",
+    "editor-marks",
+    "editor-text",
+    "editor-text-space",
+    "editor-bpm",
+    "editor-saved",
+    "editor-mistakes",
+    "editor-error",
+    "editor-recovery-long",
+    "editor-leave",
+    "editor-leave-unsaved",
+    "editor-overwrite",
+    "editor-overwrite-backup",
+    "editor-missing",
+    "editor-opening",
+    "editor-refused",
+    "editor-refused-long",
+    "editor-duet",
+    "editor-duet-second",
+    "editor-hover",
+];
+
+/// Draw a scene as the game does, with the feedback of the pointer.
+pub(super) fn draw(
+    name: &str,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    (w, h): (f32, f32),
+    hits: &mut Vec<HitRegion>,
+) {
+    let hover = name == "editor-hover";
+    let session = scene(if hover { "editor" } else { name });
+    let focus = if name.starts_with("editor-leave") {
+        ConfirmChoice::Abort
+    } else {
+        ConfirmChoice::Resume
+    };
+    rsing_ui::background::draw_background(list, w, h, 0.0);
+    let setup = Setup::default();
+    // Long after opening, right after a key.
+    let now = Duration::from_millis(1100);
+    editor::draw(&session, &setup, focus, now, gpu, text, list, w, h, hits);
+    let hovered = hover.then_some(4);
+    let state = if name.contains("leave") || name.contains("overwrite") {
+        AppState::ConfirmEditor
+    } else {
+        AppState::Editor
+    };
+    let policy = rsing_ui::motion::MotionPolicy {
+        mode: rsing_library::MotionMode::Reduced,
+    };
+    rsing_ui::motion::set_policy(policy);
+    let mut motion = ui_motion::UiMotion::default();
+    motion.update(state, false, 0, 1000.0, false, policy);
+    let dialog = motion.finish(list, hits, hovered, None, w, h);
+    list.items.extend(dialog.items);
+}
+
+/// Optional: RSING_SCENE_FILTER, RSING_SCENE_THEME, RSING_SCENE_LANGUAGE and
+/// RSING_SCENE_SIZES ("1280x720,640x360").
+#[test]
+#[ignore = "manual GPU scene export; set RSING_EDITOR_OUTPUT"]
+fn export_editor_scenes() {
+    let out = PathBuf::from(std::env::var_os("RSING_EDITOR_OUTPUT").expect("RSING_EDITOR_OUTPUT"));
+    std::fs::create_dir_all(&out).unwrap();
+    let setting = |key: &str, default: &str| std::env::var(key).unwrap_or_else(|_| default.into());
+    let filter = setting("RSING_SCENE_FILTER", "");
+    let theme = setting("RSING_SCENE_THEME", "starlight");
+    let code = setting("RSING_SCENE_LANGUAGE", "en");
+    rsing_ui::i18n::set_language(rsing_library::Language::from_code(&code));
+    rsing_render::set_active_palette(rsing_render::palette_for(&theme, "editor"));
+    let gpu = rsing_render::create_gpu().expect("GPU required for visual acceptance");
+    let mut renderer = Renderer::new(Gpu {
+        instance: gpu.instance.clone(),
+        adapter: gpu.adapter.clone(),
+        device: gpu.device.clone(),
+        queue: gpu.queue.clone(),
+    });
+    let mut text = TextRenderer::new();
+    let sizes = setting("RSING_SCENE_SIZES", "1280x720");
+    for name in SCENES {
+        if !filter.is_empty() && !filter.split(',').any(|part| name == part) {
+            continue;
+        }
+        for size in sizes.split(',') {
+            let (width, height) = size.split_once('x').expect("WIDTHxHEIGHT");
+            let (width, height) = (width.parse().unwrap(), height.parse().unwrap());
+            text.atlas.begin_frame(&gpu.device, &gpu.queue);
+            let mut list = DrawList::new();
+            let mut hits = Vec::new();
+            let size = (width as f32, height as f32);
+            draw(name, &gpu, &mut text, &mut list, size, &mut hits);
+            let (texture, target) = rsing_render::offscreen_target(&gpu.device, width, height);
+            text.atlas.prepare(&gpu.device, &gpu.queue);
+            let target = Target {
+                view: &target,
+                width,
+                height,
+            };
+            renderer.render(&mut text.atlas, &target, Some(BG), &list);
+            let pixels = rsing_render::readback_rgba8(&gpu, &texture, width, height);
+            let suffix = if height == 720 {
+                String::new()
+            } else {
+                format!("-{height}")
+            };
+            let path = out.join(format!("{name}{suffix}.png"));
+            rsing_render::save_rgba8_png(&path, width, height, &pixels).unwrap();
+        }
+    }
+}

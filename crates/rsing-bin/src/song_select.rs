@@ -255,6 +255,7 @@ impl App {
     }
 
     pub(super) fn key_up(&mut self, key: KeyCode) {
+        self.editor_key_up(key);
         match key {
             KeyCode::ArrowLeft => self.browsing.held.release(-1),
             KeyCode::ArrowRight => self.browsing.held.release(1),

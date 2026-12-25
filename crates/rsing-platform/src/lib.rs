@@ -9,6 +9,7 @@ pub mod config;
 pub mod display;
 pub mod display_sleep;
 pub mod hwaccel;
+pub mod keyboard;
 pub mod mic;
 mod mic_devices;
 pub mod mic_filter;

@@ -309,6 +309,14 @@ impl SongSelectState {
         self.enter(songs, group.as_ref(), song);
     }
 
+    /// An edit changed this song. Groups and order follow when the list opens
+    /// again.
+    pub fn renew(&mut self, songs: &[SongIndexEntry], index: usize) {
+        if let (Some(names), Some(song)) = (self.names.get_mut(index), songs.get(index)) {
+            *names = Names::new(song);
+        }
+    }
+
     /// Return to where the settings left the list.
     pub fn restore(&mut self, songs: &[SongIndexEntry], group: &str, key: &str) {
         let tab = self.tabs.iter().find(|t| t.group.code() == group);

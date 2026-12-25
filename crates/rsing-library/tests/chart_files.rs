@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use rsing_library::{
-    drop_recovery, find_recovery, open_chart, overwrite_chart, save_chart, scan_library,
-    write_recovery, ChartFile, Recovery, SaveError, Saved,
+    backup_of, drop_recovery, find_recovery, open_chart, overwrite_chart, save_chart, scan_library,
+    try_saving, write_recovery, ChartFile, Recovery, SaveError, Saved,
 };
 use tempfile::TempDir;
 
@@ -180,6 +180,10 @@ fn a_long_file_name_is_no_problem_until_the_copy_has_no_room() {
         let name = format!("{}.txt", "a".repeat(length - 4));
         std::fs::write(folder.path().join(&name), OLD).unwrap();
         let mut chart = open_chart(&folder.path().join(&name)).unwrap();
+        // Known before anything is edited.
+        let tried = try_saving(&chart);
+        assert_eq!(names(folder.path()), [name.as_str()]);
+        assert_eq!(tried.is_ok(), fits, "{tried:?}");
         let saved = save_chart(&mut chart, NEW.to_vec());
         if fits {
             let backup = format!("{name}.bak");
@@ -188,10 +192,31 @@ fn a_long_file_name_is_no_problem_until_the_copy_has_no_room() {
         } else {
             let refused = saved.unwrap_err();
             assert!(matches!(refused, SaveError::NameTooLong), "{refused:?}");
+            assert!(matches!(tried, Err(SaveError::NameTooLong)), "{tried:?}");
             assert_eq!(names(folder.path()), [name.as_str()]);
             assert_eq!(read(folder.path(), &name), OLD);
         }
     }
+}
+
+#[test]
+fn trying_to_save_changes_nothing() {
+    let (folder, chart) = song();
+    let before = std::fs::metadata(&chart.path).unwrap().modified().unwrap();
+    try_saving(&chart).unwrap();
+    assert_eq!(names(folder.path()), ["song.txt"]);
+    assert_eq!(read(folder.path(), "song.txt"), OLD);
+    assert_eq!(
+        std::fs::metadata(&chart.path).unwrap().modified().unwrap(),
+        before
+    );
+    assert_eq!(backup_of(&chart), None);
+    // The copy of the original does not stand in the way.
+    save_chart(&mut chart.clone(), NEW.to_vec()).unwrap();
+    let chart = open_chart(&chart.path).unwrap();
+    try_saving(&chart).unwrap();
+    let backup = backup_of(&chart).unwrap();
+    assert_eq!(backup.file_name().unwrap(), "song.txt.bak");
 }
 
 #[test]
@@ -213,6 +238,8 @@ fn a_write_protected_chart_is_left_alone() {
         let refused = save(&mut chart.clone(), NEW.to_vec()).unwrap_err();
         assert!(matches!(refused, SaveError::ReadOnlyFile), "{refused:?}");
     }
+    let tried = try_saving(&chart);
+    assert!(matches!(tried, Err(SaveError::ReadOnlyFile)), "{tried:?}");
     assert_eq!(names(folder.path()), ["song.txt"]);
     assert_eq!(read(folder.path(), "song.txt"), OLD);
     protect(false);
@@ -227,11 +254,15 @@ fn a_read_only_folder_is_named_as_the_reason() {
     let folder = folder.path();
     let mode = |bits| std::fs::set_permissions(folder, PermissionsExt::from_mode(bits)).unwrap();
     mode(0o555);
-    let refused = protected(folder).then(|| save_chart(&mut chart, NEW.to_vec()));
+    let refused = protected(folder).then(|| {
+        let tried = try_saving(&chart).unwrap_err();
+        [tried, save_chart(&mut chart, NEW.to_vec()).unwrap_err()]
+    });
     mode(0o755);
     let Some(refused) = refused else { return };
-    let refused = refused.unwrap_err();
-    assert!(matches!(refused, SaveError::ReadOnlyFolder), "{refused:?}");
+    for refused in refused {
+        assert!(matches!(refused, SaveError::ReadOnlyFolder), "{refused:?}");
+    }
     assert_eq!(names(folder), ["song.txt"]);
     assert_eq!(read(folder, "song.txt"), OLD);
     save_chart(&mut chart, NEW.to_vec()).unwrap();

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Song editor**
+
+- `Ctrl+E` in the song selection opens a song in the new editor. It changes notes,
+  lyrics, line breaks, BPM, GAP, preview and medley with the keys of the UltraStar
+  Deluxe Challenge, Medley & Duet Mod. It cannot play the song and does not open duets
+  yet.
+- Saving is safe: the first save keeps the old file as `.txt.bak`, unsaved work
+  survives a crash, and results and favorites move to the changed song.
+
 **Songs**
 
 - A duet chart with notes in only one part is a solo song now and appears in the

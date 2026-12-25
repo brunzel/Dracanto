@@ -111,6 +111,15 @@ impl SongHistory {
     pub fn insert(&mut self, key: String, past: SongPast) {
         self.0.insert(key, past);
     }
+    /// What the statistics do with an edited chart, until they are read again.
+    /// If the new key has a past already, only they can join the two.
+    pub fn move_song(&mut self, old: &str, new: &str) {
+        if !self.0.contains_key(new) {
+            if let Some(past) = self.0.remove(old) {
+                self.0.insert(new.to_string(), past);
+            }
+        }
+    }
 }
 
 /// Best results per part and entry of `DIFFICULTIES`. A solo song uses part 0

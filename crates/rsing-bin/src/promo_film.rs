@@ -111,6 +111,22 @@ fn texture(gpu: &Gpu) -> wgpu::Texture {
     })
 }
 
+/// Let the whole program draw into a texture instead of a window. It stays so
+/// for this thread.
+pub(super) fn offscreen(app: &mut App, gpu: Gpu) -> (Gpu, wgpu::Texture) {
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    app.surface_format = format;
+    app.renderer = Some(Renderer::new_with_format(gpu, format));
+    let handles = || renderer_gpu_of(&app.renderer);
+    let (gpu, for_images) = (handles(), handles());
+    app.image_renderer = Some(ImageRenderer::new_with_format(for_images, format));
+    app.video_renderer = Some(VideoRenderer::new_with_format(&gpu, format));
+    app.text = Some(TextRenderer::new());
+    let canvas = texture(&gpu);
+    CANVAS.set(Some(canvas.clone()));
+    (gpu, canvas)
+}
+
 /// How a shot is shown.
 #[derive(Clone, Copy, PartialEq)]
 enum Look {
@@ -162,17 +178,11 @@ impl Film {
         };
         let mut app = App::from_library(songs, settings, theme_catalog());
         let gpu = create_gpu().expect("the film needs a GPU");
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        app.surface_format = format;
-        app.renderer = Some(Renderer::new_with_format(gpu, format));
+        let (gpu, game) = offscreen(&mut app, gpu);
         let handles = || renderer_gpu_of(&app.renderer);
-        let (gpu, for_paint, for_images) = (handles(), handles(), handles());
-        app.image_renderer = Some(ImageRenderer::new_with_format(handles(), format));
-        app.video_renderer = Some(VideoRenderer::new_with_format(&gpu, format));
-        app.text = Some(TextRenderer::new());
+        let (for_paint, for_images) = (handles(), handles());
         app.game.state = AppState::MainMenu;
-        let (game, before) = (texture(&gpu), texture(&gpu));
-        CANVAS.set(Some(game.clone()));
+        let before = texture(&gpu);
         let (frames, pictures) = std::sync::mpsc::sync_channel::<Vec<u8>>(12);
         let mut encoder = std::process::Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba"])

@@ -12,6 +12,8 @@ pub enum Level {
     Done,
     /// Something could not be done, or needs attention.
     Warning,
+    /// The file could not be written or read.
+    Error,
 }
 
 /// The result of a command, or the reason why it did nothing.

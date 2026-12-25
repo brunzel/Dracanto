@@ -446,8 +446,10 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
 
 The editor follows the one of the UltraStar Deluxe Challenge, Medley & Duet Edition: the same
 commands with the same keys, and the cursor goes to the same place afterwards. Its behavior was
-taken over, not its code, see [Credits](#credits). The logic is in `rsing-ui/src/editor` and knows
-no window, no sound and no files; no screen uses it yet.
+taken over, not its code, see [Credits](#credits). The logic and the picture are in
+`rsing-ui/src/editor` and know no window, no sound and no files. The live part is in
+`rsing-bin/src/editor`: it turns presses into commands and does what the commands ask for. It has
+no sound yet, and duets are refused.
 
 - **Commands go in, effects come out.** `Editor` holds the chart, the cursors, the mode and what
   is playing. A command changes them and returns what is left for the live part: play this take,
@@ -461,7 +463,8 @@ no window, no sound and no files; no screen uses it yet.
   looked for on the real keys of the keyboard. After a change of the keyboard a letter and a place
   can meet on one key; then the command that the player assigned wins.
 - **Some keys forgive a modifier that is still held,** where the original does not look at it: the
-  space bar plays the note right after Ctrl+Up. An exact shortcut always comes first.
+  space bar plays the note right after Ctrl+Up, and G makes a note golden with Shift, Ctrl or Alt
+  held. An exact shortcut always comes first.
 - **The shortcut file holds only what the player changed.** An entry that makes no sense is
   skipped and does not spoil the others, and no two commands get the same shortcut from it. The
   editor always keeps one key that opens it, and that is none that the song list needs.
@@ -478,6 +481,32 @@ no window, no sound and no files; no screen uses it yet.
 - **An edit while playing** changes the clicks and tones that are still to come. The take keeps its
   beginning and its end, because the sound of the song goes on. The note where playing started stays
   the same one when others come or go before it, and the cursor returns to it.
+- **One worker per open song does everything with its files,** in order: open, save, read again,
+  keep unsaved work. A save is confirmed or refused before the next one starts, because each one
+  compares the file with the content of the one before. The next song waits for the worker of the
+  last one, which may still write its copy.
+- **What cannot be saved is said first.** Opening a song tries out whether its folder can be
+  written, with a temporary file and without touching the chart. Nobody edits for an hour in vain.
+- **The copy of unsaved work** is written right after the first edit and then every five seconds,
+  when something has changed, and when the editor or the program is closed. An offer from last time
+  that the player has not looked at survives edits that were saved or undone.
+- **A saved chart changes its place in the library, not its position.** All screens refer to songs
+  by their index, so the new entry replaces the old one, in every folder that links to the file. If
+  the scan would skip the chart now, the old entry stays and the editor says why. Results, favorite
+  mark and the remembered song follow the chart only if no other file has the old content.
+- **The program repeats held keys itself,** 125 ms after the press and then every 125 ms, as the
+  original does. The rate of the system differs from computer to computer, and half of the commands
+  must not repeat at all. The press keeps its modifiers, so letting go of `Ctrl` before the arrow
+  does not leave the line. Only typed letters wait 500 ms, since slow typing would double them.
+- **Printed letters come from the system** on macOS and Windows, for the hints and for undo and
+  redo. On Linux nothing tells them without a dependency, so they are learned from key presses.
+- **Accents are composed only while text is typed.** Everywhere else a dead key is a key like all
+  others, because the original has commands on such places. On macOS the program turns off the menu
+  with accents that a held letter opens, for itself only: it would swallow the repeated letters.
+- **The kind of a note never depends on its color alone.** Golden notes have a star, freestyle
+  notes are slim outlines and rap notes are blocks, on the staff and under the syllables. Accents
+  of the light themes are mixed with the color for dark fields there, or the selection would
+  hardly show.
 - **A sung pitch has no octave.** The recording takes the octave next to the note, as the scoring
   does. Each beat gets the median of its samples, since single measurements jump.
 
