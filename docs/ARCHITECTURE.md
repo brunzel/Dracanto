@@ -172,6 +172,12 @@ readable, but nothing writes them. Other rules need version 3.
     which can swallow a short note.
   - **The output stays open between takes,** so a key press is heard with the next block. A new
     take begins while the old one fades out. The output rests like the one of the effects.
+  - **The picture waits for the queue of the device.** An open output is full of silence or of the
+    old take: ALSA holds 75 ms, as much as a short note. ALSA and WASAPI ask for their whole buffer
+    at first and later for what they have played, so the size of a request tells what is left.
+    `display_ms()` stands at the beginning of a take until it is heard, and a take is finished only
+    when its end was heard. An estimate from the time alone fades within seconds, because it has to
+    follow a device whose clock runs fast.
   - **Clicks and tones have fixed levels.** Song, click and tone may take a half, a quarter and a
     quarter of full scale. The mix therefore cannot clip, no limiter changes the loudness of one
     sound because of another, and the song volume moves the song only. The song is 6 dB quieter

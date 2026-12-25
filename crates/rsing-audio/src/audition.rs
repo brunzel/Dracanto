@@ -277,7 +277,9 @@ impl Running {
         let ring = (CLICK_MS * per_ms) as u64;
         while let Some(start) = self.clicks_ms.get(self.click).map(|ms| frame_of(*ms)) {
             let next = self.clicks_ms.get(self.click + 1).map(|ms| frame_of(*ms));
-            let over = next.map_or(start + ring, |next| next.min(start + ring));
+            // A click may lie further away than frames can be counted.
+            let rung = start.saturating_add(ring);
+            let over = next.map_or(rung, |next| next.min(rung));
             for frame in first.max(start)..last.min(over) {
                 add(frame, click((frame - start) as f64 / per_ms));
             }
@@ -316,10 +318,38 @@ impl Running {
     }
 }
 
+/// How much sound the device holds, silence included.
+///
+/// The output stays open, so a take begins behind what the device has already
+/// taken. That is little on macOS, but 75 ms on ALSA: as much as a short note.
+#[derive(Default)]
+struct Queue {
+    /// Frames of the first request. ALSA and WASAPI fill their whole buffer at
+    /// first and then replace what was played, so a smaller request tells what
+    /// is left. CoreAudio always asks for the same: nothing is left.
+    buffer: Option<usize>,
+    /// When all sound so far will have been played.
+    empty_ms: f64,
+}
+
+impl Queue {
+    /// Give `frames` to the device. Returns how long they wait to be heard.
+    fn push(&mut self, frames: usize, sample_rate: u32, now_ms: f64) -> f64 {
+        let ms = |frames: usize| frames as f64 * 1000.0 / sample_rate as f64;
+        let left = self.buffer.get_or_insert(frames).saturating_sub(frames);
+        // Devices that take several blocks at once are known by the time only.
+        // It has to decay, see `SongClock`, and says nothing after a while.
+        let left_ms = ((self.empty_ms - now_ms) * 0.99).max(ms(left));
+        self.empty_ms = now_ms + left_ms + ms(frames);
+        left_ms
+    }
+}
+
 /// Everything that one stream plays. The callback only reads and counts; lists
 /// are built and freed by the callers of [`Audition`].
 struct Desk {
     song: Arc<DecodedAudio>,
+    queue: Queue,
     volume: Volume,
     take: Option<Running>,
     /// Replaced and stopped takes in their last milliseconds.
@@ -332,6 +362,7 @@ impl Desk {
     fn new(song: Arc<DecodedAudio>, volume: f32) -> Self {
         Self {
             song,
+            queue: Queue::default(),
             volume: Volume {
                 now: volume,
                 target: volume,
@@ -361,8 +392,18 @@ impl Desk {
         self.take = Some(take);
     }
 
-    fn render(&mut self, out: &mut [f32], sample_rate: u32, channels: usize, clock: &SongClock) {
+    /// Fill one block, asked for at `now_ms` of the clock's own time.
+    fn render(
+        &mut self,
+        out: &mut [f32],
+        sample_rate: u32,
+        channels: usize,
+        clock: &SongClock,
+        now_ms: f64,
+    ) {
         out.fill(0.0);
+        let frames = out.len() / channels;
+        let queued_ms = self.queue.push(frames, sample_rate, now_ms);
         for old in &mut self.leaving {
             old.mix(&self.song, self.volume, out, sample_rate, channels);
         }
@@ -371,10 +412,11 @@ impl Desk {
             let played = take.mix(&self.song, self.volume, out, sample_rate, channels);
             if played > 0 {
                 self.heard = true;
-                clock.publish(take.position_ms(sample_rate), ms(played));
+                let lag_ms = queued_ms + ms(played);
+                clock.publish_lagging(take.position_ms(sample_rate), lag_ms, now_ms);
             }
         }
-        self.volume.now = self.volume.after(ms(out.len() / channels));
+        self.volume.now = self.volume.after(ms(frames));
         // Only a take that fades out under a new one can add up to more than
         // full scale, for a few milliseconds.
         for sample in out {
@@ -387,8 +429,10 @@ impl Desk {
 ///
 /// The output stays open between takes, so that a key press is heard with the
 /// next block. A take counts as playing while the device is still being opened.
-/// The clock stands at its beginning until the device takes the first samples,
-/// and nobody else may move that clock.
+/// Nobody else may move the clock. [`SongClock::position_ms`] stands at the
+/// beginning of a take until the device takes its first samples, and
+/// [`SongClock::display_ms`] until they are heard: that is behind everything
+/// the device still holds.
 ///
 /// Without an output device the clock stays there, and nothing plays or
 /// finishes. A later [`Self::play`] looks for a device again.
@@ -458,7 +502,7 @@ impl Audition {
             channels: if known { self.song.channels } else { 2 },
             render: Box::new(move |out, sample_rate, channels| {
                 let mut desk = desk.lock().expect("audition desk");
-                desk.render(out, sample_rate, channels, &clock);
+                desk.render(out, sample_rate, channels, &clock, clock.elapsed_ms());
             }),
         }));
         self.opened = Some(Instant::now());
@@ -480,7 +524,8 @@ impl Audition {
         desk.begin(take);
     }
 
-    /// Fade out at once. The clock stays where it is.
+    /// Fade out at once. The clock moves no further than the device has taken
+    /// the take.
     pub fn stop(&mut self) {
         self.desk().leave();
     }
@@ -495,8 +540,12 @@ impl Audition {
     /// The take ran to its end, and the device has played it. False again after
     /// [`Self::stop`] or the next [`Self::play`].
     pub fn finished(&self) -> bool {
-        // The callback is done one block before the loudspeaker is.
-        self.take_done() == Some(true) && self.clock.display_ms() >= self.clock.position_ms()
+        self.finished_at(self.clock.elapsed_ms())
+    }
+
+    fn finished_at(&self, now_ms: f64) -> bool {
+        // The callback is done long before the loudspeaker is.
+        self.take_done() == Some(true) && self.clock.display_at(now_ms) >= self.clock.position_ms()
     }
 
     /// Whether the callback is done with the current take, if there is one.
@@ -506,7 +555,10 @@ impl Audition {
 
     /// 0 to 1, linear, for the song only. Clicks and tones keep their loudness.
     pub fn set_song_volume(&self, volume: f32) {
-        self.desk().volume.target = volume.clamp(0.0, 1.0);
+        // A volume that is no number would never reach its target.
+        if !volume.is_nan() {
+            self.desk().volume.target = volume.clamp(0.0, 1.0);
+        }
     }
 
     /// Let the device rest when nothing was played for a while; an open output
@@ -536,7 +588,10 @@ impl Audition {
         };
         self.recoveries -= 1;
         self.wake();
-        take.begin_at(self.clock.position_ms());
+        let at = self.clock.position_ms();
+        take.begin_at(at);
+        // Nobody waits for what the lost device did not play any more.
+        self.clock.set_position_ms(at);
         self.desk().begin(take);
         self.is_playing()
     }
@@ -889,6 +944,68 @@ mod tests {
     }
 
     #[test]
+    fn a_tone_that_is_cut_short_fades_out() {
+        for rate in RATES {
+            // A steeper step than the tone's own is a click.
+            let whole = melody(0.0, 100.0, &[(0.0, 100.0, 57.0)]);
+            let mut room = Room::new(no_song(), rate);
+            let own = steepest(&room.play(whole, 100.0));
+            // Cut in every phase: at its zeros nothing would be heard anyway.
+            for i in 0..8 {
+                let cut_ms = 60.0 + i as f64 * 0.6;
+                let tones = [(0.0, 5_000.0, 57.0)];
+                let mut heard = room.play(melody(0.0, cut_ms, &tones), 80.0);
+                assert!(heard[room.frames(cut_ms)..].iter().all(|s| *s == 0.0));
+                heard.extend(room.play(melody(0.0, 5_000.0, &tones), cut_ms));
+                let stopped = heard.len();
+                room.audition.stop();
+                heard.extend(room.hear(20.0));
+                assert!(peak(&heard[stopped..][..room.frames(1.0)]) > 0.05);
+                let silent = stopped + room.frames(RELEASE_MS) + 1;
+                assert!(heard[silent..].iter().all(|s| *s == 0.0));
+                // Replaced by a take without a sound of its own.
+                heard.extend(room.play(melody(0.0, 5_000.0, &tones), cut_ms));
+                let replaced = heard.len();
+                heard.extend(room.play(melody(0.0, 100.0, &[]), 20.0));
+                let silent = replaced + room.frames(RELEASE_MS) + 1;
+                assert!(heard[silent..].iter().all(|s| *s == 0.0));
+                let step = steepest(&heard);
+                assert!(step < 1.1 * own, "{rate} Hz, {cut_ms} ms: {step} of {own}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_take_replaced_before_it_was_heard_leaves_nothing_behind() {
+        let mut room = Room::new(no_song(), 48_000);
+        room.audition.play(clicks(0.0, 100.0, &[0.0]));
+        let heard = room.play(clicks(0.0, 100.0, &[0.0]), 10.0);
+        for (i, sample) in heard.iter().enumerate() {
+            assert_eq!(*sample, click(i as f64 / 48.0) as f32, "frame {i}");
+        }
+    }
+
+    #[test]
+    fn clicks_and_tones_come_from_the_two_front_speakers_only() {
+        for channels in [1, 2, 6] {
+            let mut room = Room::new(no_song(), 48_000);
+            room.channels = channels;
+            for take in [
+                clicks(0.0, 100.0, &[0.0]),
+                melody(0.0, 100.0, &[(0.0, 100.0, 60.0)]),
+            ] {
+                let heard = room.play(take, 50.0);
+                assert!(peak(&heard) > 0.15);
+                for frame in heard.chunks(channels) {
+                    let (front, others) = frame.split_at(channels.min(2));
+                    assert!(front.iter().all(|s| *s == front[0]));
+                    assert!(others.iter().all(|s| *s == 0.0));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_stop_fades_quickly_and_leaves_the_clock_alone() {
         for rate in RATES {
             let mut room = Room::new(constant(0.8), rate);
@@ -923,6 +1040,123 @@ mod tests {
         assert_eq!(room.clock.position_ms(), 200.0);
         room.audition.play(song(0.0, 200.0));
         assert!(room.audition.is_playing() && !room.audition.finished());
+        room.block(48_000);
+        room.await_heard();
+        assert!(room.audition.finished());
+        room.audition.stop();
+        assert!(!room.audition.finished() && !room.audition.is_playing());
+    }
+
+    /// A device in its own time: it takes `buffer_ms` at first, and whenever it
+    /// has played `period_ms` it takes as much again.
+    struct Device {
+        room: Room,
+        buffer_ms: usize,
+        period_ms: usize,
+        now_ms: usize,
+        /// Frames taken so far.
+        taken: usize,
+    }
+
+    impl Device {
+        fn new(rate: u32, buffer_ms: usize, period_ms: usize) -> Self {
+            Self {
+                room: Room::new(constant(0.8), rate),
+                buffer_ms,
+                period_ms,
+                now_ms: 0,
+                taken: 0,
+            }
+        }
+
+        /// One millisecond passes.
+        fn tick(&mut self) {
+            if self.now_ms.is_multiple_of(self.period_ms) {
+                let frames = self.room.frames((self.now_ms + self.buffer_ms) as f64) - self.taken;
+                let (rate, now_ms) = (self.room.rate, self.now_ms as f64);
+                let mut out = vec![0.0; frames];
+                let mut desk = self.room.audition.desk();
+                desk.render(&mut out, rate, 1, &self.room.clock, now_ms);
+                self.taken += frames;
+            }
+            self.now_ms += 1;
+        }
+
+        /// Follow a take from [`Audition::play`] until its end: at every moment
+        /// the clock has to show what the loudspeaker plays.
+        fn follow(&mut self, take: Take, ticks: usize) {
+            let (from, until) = (take.from_ms, take.until_ms);
+            self.room.audition.play(take);
+            // The next request is the first with the new take.
+            let heard_from = (0..)
+                .map(|ms| self.now_ms + ms)
+                .find(|ms| ms.is_multiple_of(self.period_ms))
+                .unwrap();
+            let heard_from = match heard_from {
+                0 => 0,
+                ms => ms + self.buffer_ms - self.period_ms,
+            };
+            for _ in 0..ticks {
+                self.tick();
+                let now_ms = self.now_ms as f64;
+                let heard = (from + now_ms - heard_from as f64).clamp(from, until);
+                let shown = self.room.clock.display_at(now_ms);
+                assert!((shown - heard).abs() < 0.1, "{shown} ms instead of {heard}");
+                let finished = self.room.audition.finished_at(now_ms);
+                if (heard - until).abs() > 0.1 {
+                    assert!(!finished, "at {heard} ms");
+                } else if heard == until && now_ms > heard_from as f64 + until - from {
+                    assert!(finished, "at {now_ms} ms");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_clock_shows_what_is_heard_behind_a_full_device() {
+        for rate in RATES {
+            // As ALSA, WASAPI and CoreAudio ask for their samples.
+            for (buffer_ms, period_ms) in [(100, 25), (20, 10), (10, 10)] {
+                let mut device = Device::new(rate, buffer_ms, period_ms);
+                // On a device that was just opened, up to the end.
+                device.follow(song(1_000.0, 1_300.0), 450);
+                // After a long silence, and longer than any estimate lasts.
+                for _ in 0..60_003 {
+                    device.tick();
+                }
+                device.follow(song(1_000.0, 4_000.0), 3_200);
+                // In the middle of another take.
+                device.follow(song(2_000.0, 4_000.0), 500);
+                device.follow(song(500.0, 800.0), 450);
+            }
+        }
+    }
+
+    #[test]
+    fn a_rest_of_the_device_does_not_empty_it() {
+        let mut device = Device::new(48_000, 100, 25);
+        device.follow(song(0.0, 100.0), 300);
+        // It holds its 75 ms all the while, and nobody asks for samples.
+        device.now_ms += 60_000;
+        device.taken += device.room.frames(60_000.0);
+        device.follow(song(1_000.0, 1_300.0), 450);
+    }
+
+    #[test]
+    fn a_device_that_takes_several_blocks_at_once_holds_them_too() {
+        let mut queue = Queue::default();
+        let mut push = |now_ms| queue.push(480, 48_000, now_ms);
+        assert_eq!(push(5.0), 0.0);
+        assert!((push(5.0) - 10.0).abs() < 0.2);
+        assert!((push(5.0) - 20.0).abs() < 0.5);
+        assert!((push(25.0) - 10.0).abs() < 0.5);
+        assert_eq!(push(100.0), 0.0);
+    }
+
+    #[test]
+    fn a_take_ends_when_its_last_frame_was_heard_not_the_whole_block() {
+        let mut device = Device::new(48_000, 1_000, 1_000);
+        device.follow(song(0.0, 200.0), 300);
     }
 
     #[test]
@@ -1016,6 +1250,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn harmonics_above_the_sample_rate_do_not_come_back_as_wrong_notes() {
+        for (midi, rate) in [(127.0, 44_100), (120.0, 44_100), (127.0, 48_000)] {
+            let mut room = Room::new(no_song(), rate);
+            let heard = room.play(melody(0.0, 500.0, &[(0.0, 500.0, midi)]), 500.0);
+            let hz = 440.0 * 2f64.powf((midi - 69.0) / 12.0);
+            for harmonic in 2..=HARMONICS.len() {
+                let above = harmonic as f64 * hz;
+                if above > rate as f64 / 2.0 {
+                    let mirrored = (above - rate as f64 * (above / rate as f64).round()).abs();
+                    let wrong = strength(&heard, mirrored, rate) / strength(&heard, hz, rate);
+                    assert!(wrong < 0.003, "midi {midi}: {wrong} at {mirrored} Hz");
+                }
+            }
+        }
+    }
+
     /// Loudest sample in every window of 5 ms.
     fn loudness(samples: &[f32], rate: u32) -> Vec<f32> {
         samples.chunks(rate as usize / 200).map(peak).collect()
@@ -1100,11 +1351,20 @@ mod tests {
             (60.0, 100.0, 72.0),
         ];
         let mut take = melody(0.0, 100.0, &tones);
-        take.clicks_ms = vec![nan, f64::NEG_INFINITY, 10.0, f64::INFINITY];
+        take.clicks_ms = vec![nan, f64::NEG_INFINITY, 10.0, 1e18, f64::INFINITY];
         let heard = room.play(take, 100.0);
         assert!(heard.iter().all(|s| s.is_finite()));
         assert!(peak(&heard[65 * 48..]) > 0.1);
         assert!(peak(&heard) <= 0.5);
+        // Even in a take that reaches so far.
+        let heard = room.play(clicks(0.0, 1e300, &[10.0, 1e18, 1e299]), 100.0);
+        assert_eq!(heard[485], click(5.0 / 48.0) as f32);
+        assert!(heard[24 * 48..].iter().all(|s| *s == 0.0));
+        // A volume that is no number changes nothing.
+        room.audition.set_song_volume(0.5);
+        room.play(song(0.0, 1_000.0), 100.0);
+        room.audition.set_song_volume(f32::NAN);
+        assert!(room.hear(100.0).iter().all(|s| *s == 0.25 * SONG_LEVEL));
     }
 
     // --- the device ----------------------------------------------------------------
@@ -1183,6 +1443,7 @@ mod tests {
             room.rate = rate;
             let at = 100.0 * (lost + 1) as f64;
             assert!((room.clock.position_ms() - at).abs() < 1e-6);
+            assert_eq!(room.clock.display_ms(), room.clock.position_ms());
             let heard = room.hear(100.0);
             assert_eq!(heard[0], 0.0);
             assert!(steepest(&heard) < 0.03, "{}", steepest(&heard));
@@ -1201,6 +1462,22 @@ mod tests {
         room.bench.await_event("open 4");
         assert!(room.audition.is_playing());
         assert_eq!(room.audition.recoveries, MAX_RECOVERIES);
+    }
+
+    #[test]
+    fn a_take_that_was_played_does_not_begin_again_on_another_device() {
+        let mut room = Room::new(constant(0.8), 48_000);
+        room.play(song(0.0, 50.0), 100.0);
+        room.bench.lose(0);
+        assert!(!room.audition.recover() && !room.audition.is_playing());
+        assert_eq!(room.audition.recoveries, MAX_RECOVERIES, "nothing to open");
+        room.audition.play(song(0.0, 50.0));
+        room.bench.await_event("open 1");
+        room.stream = 1;
+        room.hear(20.0);
+        room.audition.stop();
+        room.bench.lose(1);
+        assert!(!room.audition.recover());
     }
 
     #[test]
@@ -1280,6 +1557,16 @@ mod tests {
         assert_eq!(room.clock.position_ms(), 50.0);
         room.bench.await_event("close 0");
         assert!(left.elapsed() >= Duration::from_millis(300));
+
+        // So does a tone.
+        let mut room = Room::new(no_song(), 48_000);
+        let tone = melody(0.0, 5_000.0, &[(0.0, 5_000.0, 57.0)]);
+        let mut heard = room.play(tone, 51.0);
+        let own = steepest(&heard);
+        drop(room.audition);
+        heard.extend(room.bench.render(0, 512, 48_000, 1));
+        assert!(steepest(&heard) < 1.1 * own, "{}", steepest(&heard));
+        assert!(heard[heard.len() - 200..].iter().all(|s| *s == 0.0));
 
         // An output that nobody heard closes at once.
         let room = Room::new(constant(0.8), 48_000);
