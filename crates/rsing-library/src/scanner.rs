@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use rsing_format::{read_song, validate, Song, SongMetadata};
 
+use crate::files::real_path;
+
 /// Category label for songs placed directly under the library root.
 pub const UNCATEGORIZED: &str = "Uncategorized";
 
@@ -109,11 +111,6 @@ fn collect_txts(dir: &Path, open: &mut Vec<PathBuf>, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
-}
-
-/// The path without links, or the given one where the system cannot tell.
-fn real_path(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Scan `root` recursively for song folders (folders containing .txt).

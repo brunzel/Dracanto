@@ -659,6 +659,10 @@ Dracanto.exe
 - `statistics.sqlite3` holds profiles, history and records.
 - `statistics.before-….sqlite3` is a copy that a newer version of the game made
   before it changed this file. You can delete it when everything works.
+- `editor-shortcuts.json` holds the keys that you changed in the song editor.
+- `recovery` is a folder with unsaved work from the song editor, one text file
+  for each song. Below its first line, such a file is a complete chart. If you
+  delete it, this work is lost.
 
 Close the game before you copy or move this folder. To back up everything, copy
 the whole folder. All data stays on your computer.
@@ -727,7 +731,8 @@ this. On Linux, turn off the energy saving of the display while you sing.
 the disk has free space and press `F5`.
 
 **The game says that damaged settings were reset.** It keeps the old file as
-`settings.json.bak` in the [data folder](#where-your-data-is-stored).
+`settings.json.bak` in the [data folder](#where-your-data-is-stored). Damaged
+shortcuts of the song editor are kept there as `editor-shortcuts.json.bak`.
 
 **I want to start fresh.** Close the game and rename the data folder. The game
 creates another one.

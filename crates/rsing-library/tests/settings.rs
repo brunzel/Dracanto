@@ -356,8 +356,10 @@ fn damaged_file_is_kept_as_a_backup_and_reported() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn failed_save_keeps_the_previous_settings() {
+    use std::os::unix::fs::PermissionsExt;
     let tmp = TempDir::new().unwrap();
     let path = tmp.path().join("settings.json");
     let settings = Settings {
@@ -365,15 +367,19 @@ fn failed_save_keeps_the_previous_settings() {
         ..Settings::default()
     };
     save_settings(&settings, Some(&path)).unwrap();
-    // A folder in place of the temporary file makes the write fail.
-    let temporary = tmp.path().join("settings.json.tmp");
-    std::fs::create_dir(&temporary).unwrap();
-    assert!(save_settings(&Settings::default(), Some(&path)).is_err());
+    // No new file can be made in a read-only folder.
+    let mode = |bits| std::fs::set_permissions(&tmp, PermissionsExt::from_mode(bits)).unwrap();
+    mode(0o555);
+    let failed = save_settings(&Settings::default(), Some(&path));
+    mode(0o755);
+    if failed.is_ok() {
+        eprintln!("skipped: this user may write into read-only folders");
+        return;
+    }
     assert_eq!(load_settings(Some(&path)), settings);
-    std::fs::remove_dir(&temporary).unwrap();
     save_settings(&Settings::default(), Some(&path)).unwrap();
     assert_eq!(load_settings(Some(&path)), Settings::default());
-    assert!(!temporary.exists());
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 1);
 }
 
 #[test]

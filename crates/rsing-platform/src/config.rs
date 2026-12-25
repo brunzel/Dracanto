@@ -5,7 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// Per-user directory for the data of the game (settings, statistics).
+/// Per-user directory for the data of the game (settings, statistics,
+/// files of the song editor).
 pub fn user_config_dir() -> PathBuf {
     if cfg!(target_os = "windows") {
         base_data_dir().join("rsing")
@@ -22,6 +23,16 @@ pub fn user_config_dir() -> PathBuf {
 /// Path of the settings JSON file.
 pub fn settings_path() -> PathBuf {
     user_config_dir().join("settings.json")
+}
+
+/// Keys that the player changed in the song editor.
+pub fn editor_shortcuts_path() -> PathBuf {
+    user_config_dir().join("editor-shortcuts.json")
+}
+
+/// Folder for the unsaved work of the song editor.
+pub fn recovery_dir() -> PathBuf {
+    user_config_dir().join("recovery")
 }
 
 /// Folders that may hold the player's own themes, best first; the first one
