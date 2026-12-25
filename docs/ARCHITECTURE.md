@@ -32,7 +32,7 @@ graph TD
 | Crate | Owns |
 |---|---|
 | `rsing-format` | UltraStar model, parser, validation, lossless document for editing, beat and time conversion, medley excerpts |
-| `rsing-library` | Song scan, search, song facts, settings, statistics database |
+| `rsing-library` | Song scan, search, song facts, settings, statistics database, files of the song editor |
 | `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, sound of the song editor, visualizer |
 | `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader |
 | `rsing-pitch` | Pitch detection (YIN) in pure Rust |
@@ -135,6 +135,37 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
 - **Document and game cannot disagree.** `ChartDoc::to_song` parses the bytes that would be saved.
   Tests compare the document with the parser for every note, phrase end and tag of generated
   charts, and on request of a real library.
+
+## Files of the song editor
+
+Charts belong to the player. Other programs and synchronized folders change them too, and many
+have no second copy. All functions here block, so they run on a worker.
+
+- **A save replaces the chart in one step.** The new content is written beside it as
+  `<name>.txt.dracanto.tmp`, forced to the disk and renamed. A crash or a full disk leaves the old
+  chart. Any error removes the temporary file, and the next save replaces one that a crash left.
+  Settings, shortcuts and recovery copies are written the same way.
+- **The comparison is by content.** Time and size can stay the same when a file changes. Right
+  before the rename, the file must still have the bytes that were opened or saved last. Otherwise
+  the save is refused, and only a second function, meant for the time after a question, overwrites
+  it. A save that would change nothing touches nothing.
+- **One copy of the original.** The first save keeps the content that it replaces as
+  `<name>.txt.bak`. The copy is never overwritten, so it stays the version from before the editor.
+  If the save fails, it is removed again. The scan reads only `.txt` files and sees neither the
+  copy nor the temporary file.
+- **Links are followed.** Everything happens beside the real file, and the link stays a link.
+- **Protection counts.** A rename would replace a write-protected file, so the save asks first
+  whether it may write into the old one. A write-protected file or folder, a missing folder and a
+  full disk are errors of their own, because the player can do something about them.
+- **The new file starts as a copy of the old one** and then gets the new content. This keeps the
+  permissions, on macOS and Windows also the other attributes. The owner can change if the file
+  belonged to somebody else.
+- **Unsaved work** goes into the folder `recovery` beside the settings, because the folder of a
+  song may be read-only. The file of a chart is named by the SHA-256 of its real path. Its first
+  line is JSON with the path, the time and the hash of the chart that was opened; the rest is the
+  edited chart, byte for byte, so the text can be rescued without the game. If the chart has
+  changed since, the copy is offered with a mark. If the chart already has the same content, there
+  is nothing to offer.
 
 ## Scoring and difficulty
 
@@ -439,6 +470,12 @@ SQLite, bundled with the program, in the folder of the settings.
 Settings are a JSON file next to the database. It is saved with every change through a temporary
 file and a rename. A damaged file is kept as `settings.json.bak`. Both files are in the folder
 `rsing`, for example `~/.config/rsing` on Linux.
+
+The player's own keys of the song editor are in `editor-shortcuts.json` beside them, with the same
+rules. They are not in the settings, because Dracanto 1.0 drops what it does not know there. The
+file lists only the commands that differ from the default, so a better default still reaches
+everybody else. One unreadable entry costs only its own command. A file with a higher `version` is
+moved aside like a damaged one instead of being misread.
 
 ## Localization
 

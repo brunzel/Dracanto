@@ -1,6 +1,6 @@
 [package]
 name = "rsing-library"
-description = "Song folder scanning, song index and lyric search, settings, singing statistics."
+description = "Song folder scanning, song index and lyric search, settings, singing statistics, files of the song editor."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
