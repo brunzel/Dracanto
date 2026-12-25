@@ -127,6 +127,7 @@ pub fn draw(
     if video.is_none() {
         draw_pitch(c, editor, layout.pitch);
     }
+    let before = hits.len();
     for (voice, fields) in layout.voices().enumerate() {
         if voice != editor.voice() {
             hits.push(other_voice(voice, fields, layout.scale));
@@ -134,6 +135,9 @@ pub fn draw(
         draw_staff(c, view, voice, fields, hits);
         draw_syllables(c, view, voice, fields, hits);
         draw_overview(c, view, voice, fields, hits);
+    }
+    if !editor.offers_notes() {
+        hits.truncate(before);
     }
     let rest = draw_buttons(c, view, &layout, hits);
     draw_footer(c, view, rest);
@@ -569,13 +573,13 @@ fn draw_staff(
         c.list.line(x, top, x, bottom, width, color);
     }
     let (left, right) = (rect.x + 4.0 * s, rect.right() - 4.0 * s);
-    for pitch in (staff.low + 1)..staff.high {
-        let octave = pitch.rem_euclid(12) == 0;
+    let pitches = staff.pitches();
+    for (pitch, octave) in pitches.iter().copied() {
         let y = staff.y(pitch as f32);
         let color = ON_SCRIM.with_alpha(if octave { 0.16 } else { 0.05 });
         c.list.line(left, y, right, y, s.max(1.0), color);
     }
-    for pitch in staff.octaves() {
+    for (pitch, _) in pitches.into_iter().filter(|(_, octave)| *octave) {
         let name = pitch_to_note(pitch as f64);
         let y = staff.y(pitch as f32) - 8.0 * s;
         let font = FontSpec::body(11.5 * s);

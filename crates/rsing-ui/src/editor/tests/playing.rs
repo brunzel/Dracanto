@@ -576,6 +576,25 @@ fn the_video_starts_again_where_it_started() {
     assert_eq!(editor.place(), at(1, 2, 0));
 }
 
+/// Until something has begun there, the other voice stays where its singer left
+/// it, however often the video starts again.
+#[test]
+fn the_video_brings_the_other_voice_back_as_well() {
+    let mut editor = editor(DUET);
+    keys(&mut editor, "Down V");
+    assert_eq!((editor.place(), editor.cursor(1).line), (at(0, 1, 0), 0));
+    editor.tick(ms(23.0), false);
+    assert_eq!(editor.cursor(1).line, 0);
+    for again in ["V", "Shift+V", "V"] {
+        editor.tick(ms(61.0), false);
+        assert_eq!((editor.place(), editor.cursor(1).line), (at(0, 2, 0), 2));
+        keys(&mut editor, again);
+        assert_eq!((editor.place(), editor.cursor(1).line), (at(0, 1, 0), 0));
+        editor.tick(ms(23.0), false);
+        assert_eq!(editor.cursor(1).line, 0, "{again}");
+    }
+}
+
 #[test]
 fn everything_but_the_gap_closes_the_video() {
     let watch = || {

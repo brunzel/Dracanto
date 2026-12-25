@@ -1,13 +1,17 @@
 use super::*;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
 use std::{
-    path::Path,
+    collections::HashMap,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
 pub struct Store {
     pub(super) db: Connection,
     pub(super) cache: std::cell::RefCell<std::collections::VecDeque<(Query, Page)>>,
+    /// The attempts that an edit has moved since the start of the program, and
+    /// the chart with which they came. Undo in the editor goes back no further.
+    came: HashMap<String, PathBuf>,
     // An independent SQLite transaction acts as an OS-backed process lock.
     // It releases on crash; history transactions remain short and atomic.
     _owner: Option<Connection>,
@@ -83,6 +87,7 @@ impl Store {
         Ok(Self {
             db,
             cache: Default::default(),
+            came: HashMap::new(),
             _owner: owner,
         })
     }
@@ -337,15 +342,18 @@ impl Store {
             return Err("Invalid song keys".into());
         }
         let tx = sql(self.db.transaction())?;
-        let sung: bool = sql(tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM attempts WHERE song=?1)",
-            [&song.old],
-            |r| r.get(0),
-        ))?;
+        let sung = tx
+            .prepare("SELECT id FROM attempts WHERE song=?1")
+            .and_then(|mut ids| ids.query_map([&song.old], |r| r.get(0))?.collect());
+        let mut moving: Vec<String> = sql(sung)?;
+        if song.shared {
+            moving.retain(|id| self.came.get(id) == Some(&song.chart));
+        }
         // Nothing to move, or moved before: writing twice changes nothing.
-        if !sung || song.old == song.new {
+        if moving.is_empty() || song.old == song.new {
             return Ok(());
         }
+        let ids = serde_json::to_string(&moving).map_err(|e| e.to_string())?;
         sql(tx.execute(
             "INSERT OR IGNORE INTO songs VALUES (?1,?2,?3)",
             params![song.new, song.title, song.artist],
@@ -357,8 +365,8 @@ impl Store {
         };
         if let Some((from, to)) = parts {
             sql(tx.execute(
-                "UPDATE performances SET part=?3 WHERE part=?2 AND attempt IN (SELECT id FROM attempts WHERE song=?1)",
-                params![song.old, from, to],
+                "UPDATE performances SET part=?3 WHERE part=?2 AND attempt IN (SELECT value FROM json_each(?1))",
+                params![ids, from, to],
             ))?;
         }
         // The mark belongs to a solo song for good: its key never names a duet.
@@ -373,10 +381,13 @@ impl Store {
         ))?;
         // One song has one name in all tables, whenever it was sung.
         sql(tx.execute(
-            "UPDATE attempts SET song=?2,title=?3,artist=?4 WHERE song=?1",
-            params![song.old, song.new, song.title, song.artist],
+            "UPDATE attempts SET song=?2,title=?3,artist=?4 WHERE id IN (SELECT value FROM json_each(?1))",
+            params![ids, song.new, song.title, song.artist],
         ))?;
-        sql(tx.commit())
+        sql(tx.commit())?;
+        let chart = |id| (id, song.chart.clone());
+        self.came.extend(moving.into_iter().map(chart));
+        Ok(())
     }
     pub fn tournament(&mut self, t: &Tournament) -> Written {
         self.cache.get_mut().clear();

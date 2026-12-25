@@ -281,7 +281,10 @@ impl Editor {
         self.relative = saving.layout == Layout::Relative;
         self.saved = saving.doc;
         // They may have been fetched while something else was saved.
-        self.work.rescued &= !saving.rescued;
+        if saving.rescued {
+            self.work.rescued = false;
+            self.history.rescued_is_saved();
+        }
     }
 
     /// The oldest save did not work. The caller says why.
@@ -435,11 +438,16 @@ impl Editor {
         }
     }
 
-    /// Whether a button does anything now. A number that is being typed is not
-    /// in the chart yet, so no button may drop it, as no key does. What is typed
-    /// into a syllable is there already, and a button may end that.
+    /// Whether the mouse does more than open the help. A number that is being
+    /// typed is not in the chart yet, so nothing may drop it, as no key does.
+    /// What is typed into a syllable is there already, and the mouse may end that.
+    pub fn offers_notes(&self) -> bool {
+        !matches!(self.mode, Mode::Bpm(_))
+    }
+
+    /// Whether a button or the wheel does anything now.
     pub fn offers(&self, command: Command) -> bool {
-        !matches!(self.mode, Mode::Bpm(_)) || self.works_while_typing(command)
+        self.offers_notes() || self.works_while_typing(command)
     }
 
     /// What is sung from now on belongs to nothing. The song goes on.
@@ -532,14 +540,14 @@ impl Editor {
         effects
     }
 
-    /// Select a note with the mouse.
+    /// Select a note with the mouse, if it [may](Self::offers_notes).
     pub fn select(&mut self, place: Place) -> Vec<Effect> {
+        if !self.offers_notes() {
+            return Vec::new();
+        }
         self.notice = None;
         self.close_step();
         self.last = None;
-        if let Mode::Bpm(_) = self.mode {
-            self.mode = Mode::Normal;
-        }
         let mut effects = Vec::new();
         self.stop(Stop::Here, &mut effects);
         self.work.go_to(place);

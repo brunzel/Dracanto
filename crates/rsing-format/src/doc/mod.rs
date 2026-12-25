@@ -305,12 +305,6 @@ impl ChartDoc {
         self.tag("RELATIVE").is_some_and(extras::says_yes)
     }
 
-    pub fn set_relative(&mut self, relative: bool) {
-        if relative != self.relative() {
-            self.set_tag("RELATIVE", relative.then(|| "yes".to_string()));
-        }
-    }
-
     /// A finite number, with a dot or a comma.
     fn number(&self, name: &str) -> Option<f64> {
         py_parse_f64(self.tag(name)?).filter(|value| value.is_finite())

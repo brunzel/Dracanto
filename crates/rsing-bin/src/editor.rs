@@ -21,7 +21,7 @@ use rsing_audio::DecodedAudio;
 use rsing_library::{SaveError, SongIndexEntry};
 use rsing_ui::editor::{
     draw, Command as Edit, Editor, EditorView, Effect, Grip, Hold, Key, Keymap, Level, Mode,
-    Notice, Place, Press, SongState, Target,
+    Notice, Place, Press, Shortcut, SongState, Target,
 };
 use rsing_ui::pointer::{Clicks, DOUBLE_CLICK};
 use rsing_ui::ConfirmChoice;
@@ -83,8 +83,14 @@ impl Setup {
 
     /// What is printed on the keys of a command.
     fn keys_of(&self, command: Edit) -> Option<String> {
-        let shortcut = self.keymap.chords(command).first()?;
-        Some(shortcut.shown(|key| self.labels.of(key), cfg!(target_os = "macos")))
+        self.keymap
+            .chords(command)
+            .first()
+            .map(|own| self.shown(own))
+    }
+
+    fn shown(&self, shortcut: &Shortcut) -> String {
+        shortcut.shown(|key| self.labels.of(key), cfg!(target_os = "macos"))
     }
 
     /// For the keys of the song list: which one opens the song here.
@@ -92,10 +98,27 @@ impl Setup {
         self.keys_of(Edit::Open).map(song_list_hint)
     }
 
-    /// The keys that help in this mode. Later steps add theirs.
+    /// Name the keys that stop what is playing. The texts have the arrows, which
+    /// may mean something else now.
+    fn stop_hint(&self, text: &str) -> String {
+        const ARROWS: &str = "←/→";
+        let keys = self.keymap.stop_keys();
+        if keys.is_empty() {
+            let parts = text.split("   ").filter(|part| !part.contains(ARROWS));
+            return parts.collect();
+        }
+        let keys: Vec<_> = keys.iter().map(|key| self.shown(key)).collect();
+        text.replace(ARROWS, &keys.join("/"))
+    }
+
+    fn recording_hint(&self) -> String {
+        self.stop_hint(tr("Your voice is being recorded   ←/→ = stop"))
+    }
+
+    /// The keys that help in this mode.
     fn hint(&self, mode: &Mode, playing: bool) -> String {
         let commands: &[(Edit, &str)] = match mode {
-            Mode::Normal if playing => return tr("←/→ = stop").to_string(),
+            Mode::Normal if playing => return self.stop_hint(tr("←/→ = stop")),
             // The buttons beside them have their own keys on them.
             Mode::Normal => &[
                 (Edit::EditText, "text"),
@@ -472,6 +495,9 @@ impl App {
         let Some(session) = self.editor.as_mut().filter(|session| !session.busy()) else {
             return;
         };
+        if !session.editor().is_some_and(Editor::offers_notes) {
+            return;
+        }
         // The row of the other voice stays around its own note.
         let voice = target.place().voice;
         let middle = session.still(now).filter(|place| place.voice == voice);
@@ -565,8 +591,9 @@ impl App {
         let Some(session) = session.filter(|session| !session.busy()) else {
             return;
         };
-        if session.editor().is_some_and(|editor| editor.dragging()) {
-            // A note does not change its line.
+        // A note that is dragged does not change its line.
+        let turns = |editor: &Editor| editor.offers(command) && !editor.dragging();
+        if !session.editor().is_some_and(turns) {
             return;
         }
         session.hold = None;
@@ -1032,7 +1059,8 @@ impl App {
     }
 
     /// Results, mark and the remembered place belong to the content of a chart.
-    /// They follow its edits, unless another file still has the old content.
+    /// They follow its edits. If another file still has the old content, only
+    /// the results go on that came there with this chart.
     fn move_results(
         &mut self,
         index: usize,
@@ -1042,7 +1070,7 @@ impl App {
     ) {
         use rsing_library::stats::{worker::Write, SongMove};
         let library = &self.game.library;
-        let Some(change) = SongMove::between(&library[index].facts, song) else {
+        let Some(mut change) = SongMove::between(&library[index].facts, song) else {
             return;
         };
         if !moved.insert(change.old.clone()) {
@@ -1051,11 +1079,12 @@ impl App {
         let mut others = library
             .iter()
             .filter(|song| !written.contains(&song.txt_path));
-        if others.any(|song| song.facts.key == change.old) {
+        change.shared = others.any(|song| song.facts.key == change.old);
+        if change.shared {
             self.settings.copy_favourite(&change.old, &change.new);
-            return;
+        } else {
+            self.settings.move_song(&change.old, &change.new);
         }
-        self.settings.move_song(&change.old, &change.new);
         if let Some(history) = &mut self.statistics.songs {
             history.move_song(&change);
         }
@@ -1178,7 +1207,7 @@ pub(super) fn draw(
     let hold = session.hold.as_ref();
     let video = session.film.layer();
     let hint = if editor.records() {
-        tr("Your voice is being recorded   ←/→ = stop").to_string()
+        setup.recording_hint()
     } else if video.is_some() {
         setup.video_hint()
     } else {

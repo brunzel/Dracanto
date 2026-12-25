@@ -324,11 +324,27 @@ fn the_mouse_ends_the_modes() {
     assert!(matches!(&effects[..], [Effect::Play(_)]));
     assert_eq!(editor.mode(), &Mode::Normal);
     assert!(file(&editor).contains(" fiveb\n"));
-    keys(&mut editor, "F5");
+}
+
+/// A key ends the typing on purpose. A click or the wheel would drop the number,
+/// and the next digits would change the gap.
+#[test]
+fn the_mouse_does_not_drop_a_number_that_is_typed() {
+    let mut editor = editor(DUET);
+    keys(&mut editor, "F5 Backspace Backspace Backspace");
     write(&mut editor, "5");
-    editor.command(Command::Golden, false);
-    assert_eq!(editor.mode(), &Mode::Normal);
-    assert_eq!(editor.doc().bpm(), 120.0);
+    let typing = Mode::Bpm("5".to_string());
+    for place in [at(0, 1, 1), at(1, 0, 0)] {
+        assert_eq!(editor.select(place), []);
+        assert_eq!((editor.mode(), editor.place()), (&typing, at(0, 0, 0)));
+    }
+    assert!(!editor.offers_notes() && !editor.offers(Command::NextLine));
+    write(&mut editor, "00");
+    keys(&mut editor, "Enter");
+    assert_eq!(editor.doc().bpm(), 500.0);
+    assert!(editor.offers_notes());
+    editor.select(at(1, 0, 0));
+    assert_eq!(editor.place(), at(1, 0, 0));
 }
 
 #[test]

@@ -490,7 +490,8 @@ fn a_video_that_is_over_leaves_the_bar_and_comes_back_with_its_gap() {
     assert_eq!(studio.message(), "");
 }
 
-/// The whole program draws it: in its place, below the edge and below a dialog.
+/// The whole program draws it: in its place, below the edge, below a dialog and
+/// below the help.
 #[test]
 fn the_video_is_on_the_screen() {
     let Some(gpu) = rsing_render::create_gpu() else {
@@ -530,6 +531,10 @@ fn the_video_is_on_the_screen() {
     studio.key(KeyCode::Escape);
     until(&mut studio, middle, 20..=160);
     studio.key(KeyCode::Escape);
+    until(&mut studio, middle, 250..=255);
+    studio.key(KeyCode::Tab);
+    until(&mut studio, middle, 0..=160);
+    studio.key(KeyCode::Tab);
     until(&mut studio, middle, 250..=255);
     studio.key(KeyCode::ArrowLeft);
     until(&mut studio, middle, 0..=120);

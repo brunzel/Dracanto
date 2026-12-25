@@ -8,6 +8,7 @@ pub use query::{
 use rsing_format::Song;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 pub use store::Store;
 
@@ -206,6 +207,12 @@ pub struct SongMove {
     pub title: String,
     pub artist: String,
     pub conversion: Conversion,
+    /// The file of the edited chart.
+    pub chart: PathBuf,
+    /// Another file still has the old content, and the results stay with it.
+    /// Only those go on that came there with this chart: a duet that was
+    /// dissolved into a song of the library has brought its own.
+    pub shared: bool,
 }
 
 impl SongMove {
@@ -226,6 +233,8 @@ impl SongMove {
                 (true, false) => Conversion::DuetToSolo,
                 _ => Conversion::Same,
             },
+            chart: new.txt_path.clone(),
+            shared: false,
         })
     }
 }

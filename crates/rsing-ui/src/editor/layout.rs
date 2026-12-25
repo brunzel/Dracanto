@@ -251,7 +251,7 @@ impl PitchBar {
 
     /// Where a voice sings this pitch, in every octave: that is what counts.
     pub fn octaves(pitch: i32) -> impl Iterator<Item = i32> {
-        let same = move |other: &i32| (other - pitch).rem_euclid(12) == 0;
+        let same = move |other: &i32| other.rem_euclid(12) == pitch.rem_euclid(12);
         Self::PITCHES.filter(same)
     }
 }
@@ -525,10 +525,23 @@ impl Staff {
             .collect()
     }
 
-    /// Octaves in the range, as pitches: C4 is 0.
-    pub fn octaves(&self) -> impl Iterator<Item = i64> {
-        let first = self.low.div_euclid(12) + 1;
-        (first * 12..self.high).step_by(12)
+    /// The lines of the pitches in the range and whether they are octaves with a
+    /// name: C4 is 0. As with the beats, only some of them stay where they would
+    /// be too close. A single wrong number in a file can be two billion
+    /// semitones away.
+    pub fn pitches(&self) -> Vec<(i64, bool)> {
+        let semitone = self.semitone();
+        let mut octaves = 12;
+        while octaves as f32 * semitone < 14.0 * self.scale && octaves < self.high - self.low {
+            octaves *= 2;
+        }
+        let close = semitone < 3.0 * self.scale;
+        let step = if close { octaves } else { 1 };
+        let first = (self.low.div_euclid(step) + 1) * step;
+        (first..self.high)
+            .step_by(step as usize)
+            .map(|pitch| (pitch, pitch.rem_euclid(octaves) == 0))
+            .collect()
     }
 }
 
@@ -890,6 +903,33 @@ mod tests {
     }
 
     #[test]
+    fn pitches_have_their_lines_however_far_apart_they_are() {
+        for (w, h) in SIZES {
+            for duet in [false, true] {
+                let layout = EditorLayout::new(w, h, duet);
+                let (s, rect) = (layout.scale, layout.voices().next().unwrap().staff);
+                let usual = Staff::new(&line(&[(0, 4, -5), (4, 4, 14)]), rect, s);
+                let all: Vec<i64> = (usual.low + 1..usual.high).collect();
+                let lines = usual.pitches();
+                assert!(lines.iter().map(|(pitch, _)| *pitch).eq(all));
+                assert!(lines.iter().all(|(p, octave)| (p % 12 == 0) == *octave));
+                for (low, high) in [(-40, 60), (0, i32::MAX), (i32::MIN, i32::MAX)] {
+                    let staff = Staff::new(&line(&[(0, 4, low), (4, 4, high)]), rect, s);
+                    let lines = staff.pitches();
+                    assert!((2..200).contains(&lines.len()), "{}", lines.len());
+                    let named: Vec<f32> = lines
+                        .iter()
+                        .filter(|(_, octave)| *octave)
+                        .map(|(pitch, _)| staff.y(*pitch as f32))
+                        .collect();
+                    assert!(named.len() >= 2, "{low} to {high}");
+                    assert!(named.windows(2).all(|pair| pair[0] - pair[1] >= 13.9 * s));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn everything_that_is_recognized_has_a_box_on_the_bar() {
         for hz in [rsing_pitch::DEFAULT_FMIN, rsing_pitch::DEFAULT_FMAX] {
             let pitch = rsing_pitch::hz_to_pitch(hz).round() as i32;
@@ -906,6 +946,8 @@ mod tests {
         let octaves = |pitch| PitchBar::octaves(pitch).collect::<Vec<_>>();
         assert_eq!(octaves(2), [-10, 2, 14]);
         assert_eq!(octaves(-33), [-21, -9, 3, 15]);
+        assert_eq!(octaves(i32::MAX), octaves(7));
+        assert_eq!(octaves(i32::MIN), octaves(4));
     }
 
     #[test]

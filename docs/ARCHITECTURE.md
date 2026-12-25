@@ -566,9 +566,10 @@ taken over, not its code, see [Credits](#credits). The logic and the picture are
   picture along. The beats that go by while the pointer waits at the edge of the screen count for
   the note and for the picture alike, so the pointer still holds the same place of the note when it
   comes back.
-- **A button does not drop a number.** What is typed into a syllable is in the chart with every
+- **The mouse does not drop a number.** What is typed into a syllable is in the chart with every
   letter, but a BPM is there only after `Enter`. Until then the buttons whose keys do nothing are
-  dimmed and do nothing either (`Editor::offers`).
+  dimmed and do nothing either (`Editor::offers`), and neither do the wheel and the notes. The wheel
+  turns easily, and the digits after it would change GAP and VideoGap.
 - **The selected note can always be taken.** It offers two ends and a middle, each at least 8 pixels
   wide, and for that it may lie over its neighbors. This is the only way to the ends of a note
   without a length. All other notes share their own bar, and a short one is taken as a whole. A
@@ -624,15 +625,19 @@ taken over, not its code, see [Credits](#credits). The logic and the picture are
   that the player has not looked at is put back as soon as other edits are saved or undone.
 - **Rescued work belongs to the file from which it came.** The copy holds a hash of that file, and
   whatever goes on from it keeps the hash. So the player hears every time that the file has changed
-  since, not only the first time.
+  since, not only the first time. Once it is in the file, no state behind undo and redo counts as
+  rescued any more.
 - **A saved chart changes its place in the library, not its position.** All screens refer to songs
   by their index, so the new entry replaces the old one, in every folder that links to the file. If
   the scan would skip the chart now, the old entry stays and the editor says why. Results, favorite
   mark and the remembered song follow the chart only if no other file has the old content.
+  Results that came there with this chart go on in any case.
 - **The program repeats held keys itself,** 125 ms after the press and then every 125 ms, as the
   original does. The rate of the system differs from computer to computer, and half of the commands
   must not repeat at all. The press keeps its modifiers, so letting go of `Ctrl` before the arrow
   does not leave the line. Only typed letters wait 500 ms, since slow typing would double them.
+- **A key that was down before the window got the focus was meant for another program.** Windows and
+  X11 report it as a press all the same, for example the `Tab` of `Alt+Tab`. No screen reacts to it.
 - **Printed letters come from the system** on macOS and Windows, for the hints and for undo and
   redo. On Linux nothing tells them without a dependency, so they are learned from key presses.
 - **Accents are composed only while text is typed.** Everywhere else a dead key is a key like all
@@ -720,6 +725,10 @@ SQLite, bundled with the program, in the folder of the settings.
   in the personal statistics but hold no record; the table `dissolved_duets` names such songs. What
   is already in memory for the song list changes by the same rule, before the database answers. The
   start record keeps the key of the chart that was really sung.
+- **Two charts can share a key for a while.** If another file still has the old content, its results
+  stay. But a duet that is dissolved beside its solo song becomes the same chart as that song, and
+  undo has to find its results again. So the database worker remembers until the end of the program
+  which attempts came with which file, and those go on with it.
 - **Profiles are chosen, never guessed from a name:** two people may share one. Guests belong to
   their round only. A deleted profile disappears from the choice, but its results stay.
 - **A Challenge round is stored together with its result,** so the table can never disagree with

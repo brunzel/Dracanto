@@ -1112,6 +1112,8 @@ fn version_one_zero_reads_and_writes_the_current_database() {
         title: "Dissolved".into(),
         artist: "Test".into(),
         conversion: Conversion::DuetToSolo,
+        chart: "gone.txt".into(),
+        shared: false,
     })
     .unwrap();
     sing(
@@ -1343,6 +1345,8 @@ fn edit(old: &str, new: &str, conversion: Conversion) -> SongMove {
         title: "Edited".into(),
         artist: "Test".into(),
         conversion,
+        chart: "edited.txt".into(),
+        shared: false,
     }
 }
 
@@ -1457,6 +1461,58 @@ fn a_conversion_moves_part_one_and_leaves_part_two_in_the_history() {
         .unwrap();
     assert_eq!(holders(&db, &duet_key), [None, Some(7000), Some(9000)]);
     assert_eq!(table(&db, View::Highscores, "").len(), 2);
+}
+
+/// A folder may hold a song and its duet. Who dissolves the duet makes the same
+/// chart of it as the song, and the results of both have one key for a while.
+#[test]
+fn results_leave_a_shared_chart_only_with_the_one_that_brought_them() {
+    let mut db = Store::memory().unwrap();
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let solo = start("solo", vec![alex.clone()]);
+    let both = duet("both", &[(&alex, 1), (&sam, 2)]);
+    let (key, duet_key) = (
+        fingerprint(&solo.song).unwrap(),
+        fingerprint(&both.song).unwrap(),
+    );
+    sing(&mut db, &solo, &[3000]);
+    sing(&mut db, &both, &[7000, 8000]);
+    let before = db.song_history(None).unwrap();
+    let shared = |old: &str, new: &str, conversion| SongMove {
+        shared: true,
+        ..edit(old, new, conversion)
+    };
+    let dissolve = edit(&duet_key, &key, Conversion::DuetToSolo);
+    let undo = shared(&key, &duet_key, Conversion::SoloToDuet);
+    // Undone at once, or after another edit. A write may be repeated.
+    for steps in [
+        vec![dissolve.clone(), undo.clone(), undo.clone()],
+        vec![
+            dissolve.clone(),
+            shared(&key, "v1:x", Conversion::Same),
+            edit("v1:x", &key, Conversion::Same),
+            undo.clone(),
+        ],
+    ] {
+        for step in &steps {
+            db.move_song(step).unwrap();
+        }
+        assert_eq!(db.song_history(None).unwrap(), before);
+    }
+    // The other file has brought nothing: the results stay where they are.
+    db.move_song(&dissolve).unwrap();
+    db.move_song(&SongMove {
+        chart: "other.txt".into(),
+        ..undo.clone()
+    })
+    .unwrap();
+    let joined = db.song_history(None).unwrap();
+    assert_eq!(joined.get(&duet_key), None);
+    assert_eq!(joined.get(&key).unwrap().plays, 2);
+    // Only the database can take them apart.
+    let mut memory = joined.clone();
+    memory.move_song(&undo);
+    assert_eq!(memory, joined);
 }
 
 /// The song list shows what is in memory until the database has answered.

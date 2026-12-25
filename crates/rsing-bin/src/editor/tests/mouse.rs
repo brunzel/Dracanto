@@ -572,6 +572,47 @@ fn no_button_drops_a_number_that_is_being_typed() {
     }
 }
 
+/// The mouse rests over the notes while the player types. The slightest turn of
+/// the wheel dropped the number, and the next digits changed GAP and VideoGap.
+#[test]
+fn neither_the_wheel_nor_a_note_drops_a_number_that_is_being_typed() {
+    let mut home = home(&[("one", DUET)]);
+    home.open();
+    home.key(KeyCode::F5);
+    home.press(NONE, KeyCode::Digit9, Some('9'));
+    let note = |voice, note| Place {
+        voice,
+        cursor: Cursor { line: 0, note },
+    };
+    for voice in [0, 1] {
+        home.app.mouse_move([400.0, 300.0]);
+        for lines in [-1, 1] {
+            wheel_over(&mut home, voice, lines);
+        }
+        let place = note(voice, 1);
+        let line = Target::Line { voice, line: voice };
+        for target in [Target::Note(place), Target::Syllable(place), line] {
+            home.app.mouse_action(Action::Editor(target));
+            home.app.mouse_action(Action::Editor(target));
+        }
+        home.drag(place, Grip::Whole, [-3.0, 0.0]);
+        assert!(home.session().hold.is_none() && home.app.note_cursor().is_none());
+        home.app.mouse_button(Left, false);
+    }
+    home.press(NONE, KeyCode::Digit5, Some('5'));
+    assert_eq!(*home.editor().mode(), Mode::Bpm("30095".into()));
+    assert_eq!(
+        (home.song(), home.editor().place()),
+        (DUET.into(), note(0, 0))
+    );
+    home.key(KeyCode::Escape);
+    wheel_over(&mut home, 1, 1);
+    assert_eq!((home.song(), home.editor().voice()), (DUET.into(), 1));
+    home.app
+        .mouse_action(Action::Editor(Target::Note(note(0, 1))));
+    assert_eq!(home.editor().place(), note(0, 1));
+}
+
 /// The syllable is in the chart with every letter, so nothing gets lost.
 #[test]
 fn a_button_works_while_a_syllable_is_typed() {
@@ -657,6 +698,16 @@ fn a_note_of_the_other_voice_is_dragged_as_well() {
     }
 }
 
+/// Turn the wheel down by some lines over the free part of a voice.
+fn wheel_over(home: &mut Home, voice: usize, lines: i32) {
+    home.app.hit_screen = Some(AppState::Editor);
+    let screen = Rect::new(0.0, 0.0, SIZE.0, SIZE.1);
+    let voice = Action::EditorCommand([Edit::GoToVoice1, Edit::GoToVoice2][voice]);
+    home.app.hit_regions = vec![HitRegion::new(screen, voice)];
+    let turn = winit::event::MouseScrollDelta::LineDelta(0.0, -lines as f32);
+    home.app.mouse_wheel(turn);
+}
+
 /// The voice below the pointer gets the wheel, but not through the open help
 /// and not while a note is held.
 #[test]
@@ -664,12 +715,7 @@ fn the_wheel_leaves_the_voice_below_the_help_and_during_a_drag() {
     let mut home = home(&[("one", DUET)]);
     home.open();
     let wheel = |home: &mut Home| {
-        home.app.hit_screen = Some(AppState::Editor);
-        let screen = Rect::new(0.0, 0.0, SIZE.0, SIZE.1);
-        let other = Action::EditorCommand(Edit::GoToVoice2);
-        home.app.hit_regions = vec![HitRegion::new(screen, other)];
-        let down = winit::event::MouseScrollDelta::LineDelta(0.0, -1.0);
-        home.app.mouse_wheel(down);
+        wheel_over(home, 1, 1);
         home.editor().place()
     };
     let start = Place::default();

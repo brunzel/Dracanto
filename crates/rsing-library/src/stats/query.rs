@@ -121,9 +121,10 @@ impl SongHistory {
         self.0.insert(key, past);
     }
     /// What the statistics do with an edited chart, until they are read again.
-    /// If the new key has a past already, only they can join the two.
+    /// If the new key has a past already, only they can join the two, and only
+    /// they can take a past apart.
     pub fn move_song(&mut self, change: &SongMove) {
-        if self.0.contains_key(&change.new) {
+        if change.shared || self.0.contains_key(&change.new) {
             return;
         }
         let Some(mut past) = self.0.remove(&change.old) else {

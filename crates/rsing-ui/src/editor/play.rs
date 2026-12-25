@@ -175,12 +175,15 @@ impl Playing {
         let mut start = work.clone();
         if let Some(before) = before.filter(|before| before.kind.video && kind.video) {
             start.go_to(before.home);
+            start.cursors[1 - start.voice] = before.other;
+            start.stay_inside();
         }
         if kind.range == Range::Medley {
             medley(work, relative)?;
             start.go_to(Edge::Start.place(&work.doc).ok_or(Notice::NoMedleyStart)?);
         }
         let home = start.place();
+        let other = start.cursors[1 - start.voice];
         if matches!(kind.range, Range::Line | Range::Rest) {
             start.go_to(Place {
                 cursor: Cursor {
@@ -206,7 +209,7 @@ impl Playing {
             at_ms: take.from_ms,
             take,
             home,
-            other: work.cursors[1 - work.voice],
+            other,
             waiting: false,
         })
     }

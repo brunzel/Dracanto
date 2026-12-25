@@ -9,6 +9,7 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::OnceLock;
 
+use super::play::{stops, stops_without_command};
 use super::Command;
 use crate::i18n::tr;
 
@@ -571,6 +572,27 @@ impl Keymap {
             .or_else(|| self.with_stray_modifier(press))
     }
 
+    /// The keys to name to somebody who wants to stop what is playing: the two
+    /// horizontal arrows. One that means something else now may let the song go
+    /// on. Then it is the key that has its usual command, and without any such
+    /// key the same for the other two arrows.
+    pub fn stop_keys(&self) -> Vec<Shortcut> {
+        use Command::*;
+        let stops_here = |arrow| match self.command(Press::new(Chord::new(arrow))) {
+            Some(command) => stops(command).is_some(),
+            None => stops_without_command(arrow).is_some(),
+        };
+        let key = |(arrow, usual): (Key, Command)| match stops_here(arrow) {
+            true => Some(Chord::new(arrow).into()),
+            false => self.chords(usual).first().copied(),
+        };
+        let notes = [(Key::Left, PreviousNote), (Key::Right, NextNote)];
+        let lines = [(Key::Up, PreviousLine), (Key::Down, NextLine)];
+        let pairs = [notes, lines].into_iter();
+        let mut keys = pairs.map(|pair| pair.into_iter().filter_map(key).collect::<Vec<_>>());
+        keys.find(|keys| !keys.is_empty()).unwrap_or_default()
+    }
+
     /// Whether this press opens the editor from the song list.
     pub fn opens(&self, press: Press) -> bool {
         self.exact(press, Command::Open).is_some()
@@ -947,6 +969,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_keys_that_stop_are_known_whatever_the_arrows_mean() {
+        let press = |key| Press::new(Chord::new(key));
+        let shown = |keymap: &Keymap| {
+            let keys = keymap.stop_keys();
+            keys.iter().map(Shortcut::to_string).collect::<Vec<_>>()
+        };
+        let mut keymap = Keymap::default();
+        assert_eq!(shown(&keymap), ["Left", "Right"]);
+        // Without a command they stop too, as they do with one that stops.
+        let left = Chord::new(Key::Left).into();
+        keymap.remove(Command::PreviousNote, left).unwrap();
+        assert_eq!(shown(&keymap), ["Left", "Right"]);
+        let right = press(Key::Right);
+        keymap.assign(Command::NoteUp, right, None).unwrap();
+        assert_eq!(shown(&keymap), ["Left", "Right"]);
+        // The song goes on while notes become golden.
+        keymap.assign(Command::Golden, right, None).unwrap();
+        assert_eq!(shown(&keymap), ["Left"]);
+        let j = press(Key::J);
+        keymap.assign(Command::NextNote, j, None).unwrap();
+        assert_eq!(shown(&keymap), ["Left", "J"]);
+        // Neither the arrows nor their commands are left.
+        keymap.remove(Command::NextNote, j.chord.into()).unwrap();
+        let left = press(Key::Left);
+        keymap.assign(Command::Lengthen, left, None).unwrap();
+        assert_eq!(shown(&keymap), ["Up", "Down"]);
+        for key in [Key::Up, Key::Down] {
+            keymap.assign(Command::Golden, press(key), None).unwrap();
+        }
+        assert_eq!(keymap.stop_keys(), []);
     }
 
     #[test]

@@ -75,6 +75,14 @@ impl History {
         Some(after.after_jump_from(now))
     }
 
+    /// The rescued edits are in the file now, so no state has them unsaved.
+    /// The offer stays as it is: it was not fetched, or it would not be here.
+    pub fn rescued_is_saved(&mut self) {
+        let open = self.open.iter_mut().flatten();
+        let states = self.past.iter_mut().chain(&mut self.future).chain(open);
+        states.for_each(|work| work.rescued = false);
+    }
+
     /// Whether redo leads to the offered state now.
     pub fn offers_next(&self) -> bool {
         self.future.is_empty() && self.offered.is_some()

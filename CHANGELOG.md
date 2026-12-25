@@ -48,6 +48,13 @@
 
 - The arrows in the lines of keys look the same on every computer.
 
+**Corrections**
+
+- On Windows and Linux, a key that is still down when the window comes back to the
+  front, such as the `Tab` of `Alt+Tab`, does nothing in the game any more.
+- On a Mac, the settings are also saved when their folder is on a network drive that
+  cannot confirm what it has written.
+
 **Statistics**
 
 - Duets have one record for each part and difficulty. Song selection, records and

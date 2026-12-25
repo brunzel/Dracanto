@@ -571,11 +571,12 @@ while you type.
 
 **Duets.** A duet shows the notes and lyrics of both parts, part 1 at the top and part 2
 at the bottom. The name of the part stands beside its lyrics, with the singer if the file
-names one. All keys work in the bright part, and the other one is darker. `Shift+↑` and
-`Shift+↓` change the part, and so does a click into the other one. The wheel turns the lines
-of the part below the pointer and makes this part the bright one. Each part has its own
-selected note. Clicks and tones come from the bright part only. If you play to the end of
-the song, the selection moves in both parts.
+names one. The keys work in the bright part, and the other one is darker. Only what belongs to
+the whole song, such as BPM and GAP, is changed for both parts, and so are the line breaks and
+texts that `T`, `C` and `Shift+C` tidy up. `Shift+↑` and `Shift+↓` change the part, and so does
+a click into the other one. The wheel turns the lines of the part below the pointer and makes
+this part the bright one. Each part has its own selected note. Clicks and tones come from the
+bright part only. If you play to the end of the song, the selection moves in both parts.
 
 - `Ctrl+Shift+D` makes a duet out of a song. Both parts sing the same at first. Then
   change them, or delete lines in one of them. `Ctrl+Shift+↓` copies the current line to
@@ -609,7 +610,9 @@ other keys, see [Your own keys](#your-own-keys). The usual ones are in
 - If the file or its folder is write-protected, the editor says so when you open the
   song.
 - Records, results and the favorite mark move to the changed song. If another copy of
-  the old song is in your library, the results stay with that copy.
+  the old song is in your library, the results stay with that copy. The one
+  exception: when you save a duet as a normal song, then undo that and save again before you
+  close the game, the duet gets its own results back.
 
 **Leave.** `Esc` or a right-click asks whether you want to leave, and `Enter` says yes.
 Changes that you have not saved are not lost: the editor offers them the next time you
@@ -789,7 +792,7 @@ On a keyboard without `Delete`, use `Backspace`.
 | `Ctrl+↑` `Ctrl+↓` | pitch of the note one higher or lower |
 | `N` | give the note the pitch that you sang last |
 | `Ctrl+Page Up` `Ctrl+Page Down` | pitch of the line, with `Shift` a whole octave |
-| `Ctrl+Alt+Page Up` `Ctrl+Alt+Page Down`, `+` `−` of the number pad | pitch of all notes, with `Shift` a whole octave |
+| `Ctrl+Alt+Page Up` `Ctrl+Alt+Page Down`, `+` `−` of the number pad | pitch of all notes of the part, with `Shift` a whole octave |
 | `Shift+←` `Shift+→` | move the note |
 | `Ctrl+←` `Ctrl+→` | move the start of the note |
 | `Alt+←` `Alt+→` | move the end of the note |
@@ -886,6 +889,9 @@ The wheel scrolls, and the keys at the bottom are buttons.
 | `↑` `↓`, `←` `→` (pause) | choose a row, change it |
 | `R` (pause) | start again; not in a Challenge or Medley |
 | `Y` / `N` (questions) | yes / no |
+| `Tab` ([countdown of a duet](#duets)) | everybody changes to the other part |
+| `1` to `4` (countdown of a duet) | this player changes to the other part |
+| `Space` (countdown of a duet) | stop the countdown, and let it go on |
 
 ### Results
 

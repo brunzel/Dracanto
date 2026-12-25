@@ -22,7 +22,8 @@ impl App {
         if session.busy() || session.help.is_some() {
             return None;
         }
-        Handle::at(session.editor()?, session.size.get()?, point)
+        let editor = session.editor().filter(|editor| editor.offers_notes())?;
+        Handle::at(editor, session.size.get()?, point)
     }
 
     /// The left button went down. If that is on a note, the note may follow the

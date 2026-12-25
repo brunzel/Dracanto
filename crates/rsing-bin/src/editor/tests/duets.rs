@@ -231,6 +231,59 @@ fn a_song_becomes_a_duet_is_sung_and_becomes_a_solo_song_again() {
     assert_eq!(table(View::History).len(), 4);
 }
 
+/// The library has a song and a duet that was made of its copy. Dissolved, the
+/// duet is the same chart as the song, and undo must find its results again.
+#[test]
+fn a_duet_that_is_dissolved_beside_its_song_gets_its_records_back_with_undo() {
+    let mut home = home(&[("solo", SONG), ("song", SONG)]);
+    let database = home.dir.path().join("statistics.sqlite3");
+    home.app.statistics.worker = Some(Statistics::open(Some(database)));
+    home.app.update_song_select(16.0);
+    let select = |home: &mut Home, song| {
+        while home.app.song_select.selected(&home.app.game.library) != Some(song) {
+            home.key(KeyCode::ArrowRight);
+        }
+    };
+    let past = |home: &Home, song: usize| {
+        let key = &home.app.game.library[song].facts.key;
+        let plays = home.app.statistics.songs.as_ref().unwrap().get(key);
+        (
+            plays.map_or(0, |past| past.plays),
+            home.holders(song).map(|best| best.map(|b| b.1)),
+        )
+    };
+    let (solo, song) = (0, 1);
+    select(&mut home, solo);
+    assert_eq!(home.round(&["Ann"], &[0]), [5_000]);
+    home.list_songs();
+    select(&mut home, song);
+    home.open();
+    home.toggle_duet();
+    home.save();
+    home.list_songs();
+    select(&mut home, song);
+    assert_eq!(home.round(&["Ben", "Cleo"], &[1]), [10_000, 5_000]);
+    home.list_songs();
+    let before = [solo, song].map(|song| past(&home, song));
+    let expected = [
+        (1, [Some(5_000), None, None]),
+        (1, [None, Some(10_000), Some(5_000)]),
+    ];
+    assert_eq!(before, expected);
+
+    select(&mut home, song);
+    home.open();
+    home.toggle_duet();
+    home.save();
+    let key = |home: &Home, song: usize| home.app.game.library[song].facts.key.clone();
+    assert_eq!(key(&home, solo), key(&home, song));
+    home.ctrl(KeyCode::KeyZ);
+    home.save();
+    assert!(home.editor().doc().is_duet());
+    home.list_songs();
+    assert_eq!([solo, song].map(|song| past(&home, song)), expected);
+}
+
 /// The next duet would take its place in the group, and the keys would sing or
 /// edit that one.
 #[test]
@@ -542,12 +595,7 @@ fn a_double_click_in_a_long_row_of_the_other_voice_hits_one_syllable() {
             home.app.editor_click(Target::Note(of(voice, 0, 25)));
             // The last click on a syllable was in the other voice.
             home.app.editor_click(Target::Syllable(of(1 - voice, 0, 3)));
-            home.app.mouse_action(hit.action);
-            let now = home.app.pointer_epoch.elapsed();
-            let session = home.app.editor.as_mut().unwrap();
-            session.clicks.forget();
-            session.clicks.click(hit.action, now);
-            session.still.as_mut().unwrap().1 = now + DOUBLE_CLICK;
+            let now = first_click(&mut home, hit.action);
             let point = [hit.rect.centerx(), hit.rect.centery()];
             let hits = targets(&home.app, now, &gpu, &mut text);
             let second = rsing_ui::pointer::hit_test(&hits, point).unwrap();

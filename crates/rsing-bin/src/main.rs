@@ -66,7 +66,7 @@ use rsing_render::{
 use rsing_ui::{AppState, Game};
 use rsing_video::VideoRenderer;
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{Window, WindowId};
@@ -740,6 +740,26 @@ impl App {
             return Some(winit::dpi::PhysicalSize::new(size.width, size.height));
         }
         self.window.as_ref().map(|window| window.inner_size())
+    }
+
+    /// The window reports that a key went down or came up. When it gets the
+    /// focus, Windows and X11 also report every key that is down already, as
+    /// after Alt+Tab. Such a `synthetic` press was meant for another program, but
+    /// a synthetic release is one, because the real one goes elsewhere.
+    fn key_change(
+        &mut self,
+        (state, synthetic): (ElementState, bool),
+        key: PhysicalKey,
+        meaning: &Key,
+        text: &str,
+        repeat: bool,
+    ) {
+        match (state, key) {
+            (ElementState::Pressed, _) if synthetic => {}
+            (ElementState::Pressed, _) => self.key_event(key, meaning, text, repeat),
+            (ElementState::Released, PhysicalKey::Code(code)) => self.key_up(code),
+            (ElementState::Released, _) => {}
+        }
     }
 
     /// The window reports a press and the text that it writes.
@@ -3085,18 +3105,23 @@ impl ApplicationHandler for AppHolder {
                     window.request_redraw();
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     app.editor_setup.labels.learn(code, &event);
                 }
-                if event.state == winit::event::ElementState::Pressed {
-                    let text = event.text.as_deref().unwrap_or_default();
-                    app.key_event(event.physical_key, &event.logical_key, text, event.repeat);
-                    if app.quit_requested {
-                        event_loop.exit();
-                    }
-                } else if let PhysicalKey::Code(code) = event.physical_key {
-                    app.key_up(code);
+                app.key_change(
+                    (event.state, is_synthetic),
+                    event.physical_key,
+                    &event.logical_key,
+                    event.text.as_deref().unwrap_or_default(),
+                    event.repeat,
+                );
+                if app.quit_requested {
+                    event_loop.exit();
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -3124,7 +3149,7 @@ impl ApplicationHandler for AppHolder {
             }
             WindowEvent::CursorLeft { .. } => app.pointer_left(),
             WindowEvent::MouseInput { state, button, .. } => {
-                let pressed = state == winit::event::ElementState::Pressed;
+                let pressed = state == ElementState::Pressed;
                 app.with_sound(sounds::Input::Press, |app| {
                     app.mouse_button(button, pressed)
                 });

@@ -393,6 +393,35 @@ fn a_held_key_repeats_until_it_is_released() {
     assert!(!home.app.repeats(KeyCode::Backspace));
 }
 
+/// Who comes back with Alt+Tab, or closes a program with Enter, still has the
+/// key down. Windows and X11 report it to this window as well.
+#[test]
+fn a_key_that_was_down_before_the_window_had_the_focus_does_nothing() {
+    let mut home = home(&[("one", CHART)]);
+    let report = |home: &mut Home, state, synthetic, code, text: &str| {
+        let meaning = winit::keyboard::Key::Character(text.into());
+        let key = PhysicalKey::Code(code);
+        home.app
+            .key_change((state, synthetic), key, &meaning, text, false);
+    };
+    let (down, up) = (ElementState::Pressed, ElementState::Released);
+    let state = home.app.game.state;
+    report(&mut home, down, true, KeyCode::Escape, "");
+    assert_eq!(home.app.game.state, state);
+    home.open();
+    for (code, text) in [(KeyCode::KeyG, "g"), (KeyCode::Tab, "")] {
+        report(&mut home, down, true, code, text);
+        report(&mut home, up, false, code, text);
+    }
+    assert!(!home.editor().unsaved() && home.session().help.is_none());
+    // The same key counts when it is pressed here. Its release may be one that
+    // only the loss of the focus reports.
+    report(&mut home, down, false, KeyCode::ArrowRight, "");
+    assert!(home.cursor() == (0, 1) && home.session().held.is_some());
+    report(&mut home, up, true, KeyCode::ArrowRight, "");
+    assert!(home.session().held.is_none());
+}
+
 #[test]
 fn text_is_typed_with_accents_and_erased() {
     let mut home = home(&[("one", CHART)]);
@@ -568,6 +597,7 @@ fn clicks_select_and_the_wheel_turns_lines() {
     home.app.editor_wheel(3);
     home.app.modifiers = ModifiersState::empty();
     assert!(!home.editor().unsaved());
+    home.key(KeyCode::Escape);
     home.app
         .mouse_action(Action::Editor(Target::Note(at(0, 0))));
     // Two clicks on one syllable open the text, on two different ones not.
@@ -597,6 +627,52 @@ fn targets(
         session, setup, focus, now, gpu, text, &mut list, w, h, &mut hits,
     );
     hits
+}
+
+/// One wrong number in a file, or one syllable with the pitch of another program.
+#[test]
+fn a_pitch_far_away_does_not_fill_the_memory() {
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("no GPU adapter - skipping");
+        return;
+    };
+    let mut text = TextRenderer::new();
+    let mut items = |pitch: i32| {
+        let mut home = home(&[(
+            "one",
+            &CHART.replace(": 4 4 2 ", &format!(": 4 4 {pitch} ")),
+        )]);
+        home.open();
+        home.key(KeyCode::ArrowRight);
+        assert_eq!(home.editor().place(), at(0, 1));
+        text.atlas.begin_frame(&gpu.device, &gpu.queue);
+        let (mut list, mut hits) = (DrawList::new(), Vec::new());
+        let (session, setup) = (home.session(), &home.app.editor_setup);
+        let (focus, now) = (home.app.dialog_focus, Duration::ZERO);
+        draw(
+            session, setup, focus, now, &gpu, &mut text, &mut list, 1280.0, 720.0, &mut hits,
+        );
+        list.items.len()
+    };
+    let usual = items(2);
+    for pitch in [i32::MAX, i32::MIN] {
+        let far = items(pitch);
+        assert!(far < 2 * usual, "{pitch}: {far} instead of {usual}");
+    }
+}
+
+/// The first click of two on a syllable, and when it was. The second one comes
+/// in time however long the picture between them takes: a busy computer must not
+/// turn them into two single clicks.
+fn first_click(home: &mut Home, syllable: Action) -> Duration {
+    home.app.mouse_action(syllable);
+    let now = home.app.pointer_epoch.elapsed();
+    let later = now + Duration::from_secs(3_600);
+    let session = home.app.editor.as_mut().unwrap();
+    session.clicks.forget();
+    session.clicks.click(syllable, later);
+    session.still.as_mut().unwrap().1 = later;
+    now
 }
 
 /// A row that is too long for its field follows the cursor, but not between
@@ -630,14 +706,8 @@ fn a_double_click_works_in_a_line_that_is_too_long() {
         for hit in row {
             home.app.mouse_action(place);
             let point = [hit.rect.centerx(), hit.rect.centery()];
-            home.app.mouse_action(hit.action);
+            let now = first_click(&mut home, hit.action);
             assert_eq!(*home.editor().mode(), Mode::Normal);
-            // A slow computer must not turn this into two single clicks.
-            let now = home.app.pointer_epoch.elapsed();
-            let session = home.app.editor.as_mut().unwrap();
-            session.clicks.forget();
-            session.clicks.click(hit.action, now);
-            session.still.as_mut().unwrap().1 = now + DOUBLE_CLICK;
             let row = syllables(&home.app, now);
             let second = rsing_ui::pointer::hit_test(&row, point).unwrap();
             assert_eq!(second.action, hit.action);
@@ -1188,6 +1258,33 @@ fn an_old_copy_keeps_the_mark_that_the_file_has_changed() {
     ));
 }
 
+/// Who undoes a part of rescued edits that are in the file by now has changed
+/// that file, and no older one.
+#[test]
+fn undoing_after_a_save_makes_no_copy_of_an_older_file() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.ctrl(KeyCode::ArrowUp);
+    home.leave();
+    home.open();
+    home.fetch();
+    home.key(KeyCode::ArrowRight);
+    home.ctrl(KeyCode::ArrowUp);
+    home.save();
+    let saved = home.read("one");
+    assert!(saved.contains(": 0 4 1 Drag") && saved.contains(": 4 4 3 on"));
+    home.ctrl(KeyCode::KeyZ);
+    home.leave();
+    home.open();
+    assert!(matches!(
+        home.editor().notice(),
+        Some(Notice::Recovery { .. })
+    ));
+    home.fetch();
+    let undone = saved.replace(": 4 4 3 on", ": 4 4 2 on");
+    assert_eq!(home.editor().bytes(), undone.into_bytes());
+}
+
 #[test]
 fn an_old_copy_is_back_right_after_a_save_and_is_older_than_it() {
     let mut home = home(&[("one", CHART)]);
@@ -1430,4 +1527,52 @@ fn the_hints_name_the_printed_keys() {
     // While something plays, only one thing matters.
     assert_eq!(setup.hint(&Mode::Normal, true), "←/→ = stop");
     assert_eq!(setup.video_hint(), "7/8 = VideoGap   ←/→ = stop");
+    let recorded = "Your voice is being recorded   ←/→ = stop";
+    assert_eq!(setup.recording_hint(), recorded);
+}
+
+/// The song goes on when an arrow makes a note golden, so the hint must not
+/// name it.
+#[test]
+fn the_hint_names_only_arrows_that_stop() {
+    let mut setup = Setup::default();
+    let mut assign = |command, chord: &str| {
+        let press = Press::new(chord.parse().unwrap());
+        setup.keymap.assign(command, press, None).unwrap();
+        let hints = [setup.hint(&Mode::Normal, true), setup.recording_hint()];
+        (hints, setup.video_hint())
+    };
+    let ([playing, recording], video) = assign(Edit::Golden, "Right");
+    assert_eq!(playing, "← = stop");
+    assert_eq!(recording, "Your voice is being recorded   ← = stop");
+    assert_eq!(video, "7/8 = VideoGap   ← = stop");
+    let ([playing, recording], _) = assign(Edit::NextNote, "F2");
+    assert_eq!(playing, "←/F2 = stop");
+    assert_eq!(recording, "Your voice is being recorded   ←/F2 = stop");
+    for (command, chord) in [
+        (Edit::Golden, "Left"),
+        (Edit::Freestyle, "F2"),
+        (Edit::Golden, "Up"),
+    ] {
+        assign(command, chord);
+    }
+    assert_eq!(setup.hint(&Mode::Normal, true), "↓ = stop");
+    // Only the mouse is left.
+    setup
+        .keymap
+        .assign(Edit::Golden, Press::new("Down".parse().unwrap()), None)
+        .unwrap();
+    assert_eq!(setup.hint(&Mode::Normal, true), "");
+    assert_eq!(setup.recording_hint(), "Your voice is being recorded");
+}
+
+/// A translation keeps the arrows, or the right keys cannot take their place.
+#[test]
+fn every_language_names_the_arrows_in_the_hints() {
+    for language in rsing_library::Language::ALL {
+        for text in ["←/→ = stop", "Your voice is being recorded   ←/→ = stop"] {
+            let text = rsing_ui::i18n::translate(language, text);
+            assert_eq!(text.matches("←/→").count(), 1, "{language:?}: {text}");
+        }
+    }
 }

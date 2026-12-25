@@ -1358,6 +1358,29 @@ fn rescued_edits_are_known_until_they_are_saved() {
     assert!(!editor.rescued() && editor.unsaved());
 }
 
+/// Once they are in the file, no way through undo and redo makes them new: the
+/// next crash would call the file a changed one.
+#[test]
+fn saved_rescued_edits_are_not_rescued_again_by_undo() {
+    let mut editor = editor(SOLO);
+    let doc = ChartDoc::parse(SOLO.replace("one", "won").as_bytes()).unwrap();
+    editor.offer(doc, "Ctrl+Y".to_string());
+    keys(&mut editor, "Ctrl+Y Right G Right G Ctrl+Z S");
+    // A step that is not closed keeps the future from before it.
+    keys(&mut editor, "Shift+Right");
+    editor.saved();
+    keys(&mut editor, "Shift+Left Ctrl+Z");
+    let mut steps = 0;
+    for chord in ["Ctrl+Y", "Ctrl+Z"] {
+        for _ in 0..5 {
+            assert!(!editor.rescued(), "{chord}");
+            keys(&mut editor, chord);
+            steps += usize::from(editor.unsaved());
+        }
+    }
+    assert!(steps > 0 && editor.doc().voices[0].lines[0].notes[0].text == "one");
+}
+
 #[test]
 fn a_notice_lasts_until_the_next_key() {
     let mut editor = editor(SOLO);

@@ -382,13 +382,12 @@ fn a_relative_chart_is_written_with_the_only_value_that_the_original_knows() {
 }
 
 #[test]
-fn setting_relative_beats_keeps_a_tag_that_says_the_same() {
+fn relative_beats_are_what_the_tag_says_now() {
     for (tag, relative) in [("YES", true), ("On", true), ("no", false), ("0", false)] {
         let mut doc = doc(&format!("#Relative:{tag}\n: 0 2 0 a\nE\n"));
-        doc.set_relative(relative);
-        assert_eq!(doc.tag("RELATIVE"), Some(tag));
-        doc.set_relative(!relative);
-        assert_eq!(doc.relative(), !relative);
+        assert_eq!(doc.relative(), relative, "{tag}");
+        doc.set_tag("RELATIVE", (!relative).then(|| "yes".to_string()));
+        assert_eq!(doc.relative(), !relative, "{tag}");
     }
 }
 
