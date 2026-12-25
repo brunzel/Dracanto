@@ -144,13 +144,41 @@ pub struct SongMetadata {
     pub recorded_as: Option<(String, String)>,
 }
 
-/// Parsed song: metadata + ordered lines (+ P1/P2 split for duets).
+/// One of the two voices of a duet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Part {
+    One,
+    Two,
+}
+
+impl Part {
+    pub const ALL: [Part; 2] = [Part::One, Part::Two];
+
+    /// 0 or 1, for lists that hold something per part.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn other(self) -> Self {
+        match self {
+            Part::One => Part::Two,
+            Part::Two => Part::One,
+        }
+    }
+}
+
+/// Parsed song: metadata and ordered lines. The parser fills either `lines`
+/// (solo) or both `p1_lines` and `p2_lines` (duet), never a mixture. Lines
+/// from player sections are in time order, all others in the order of the file.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Song {
     pub metadata: SongMetadata,
     pub lines: Vec<Line>,
     pub p1_lines: Vec<Line>,
     pub p2_lines: Vec<Line>,
+    /// The chart has more than two voices. The others are left out here, so it
+    /// must not be sung.
+    pub extra_voices: bool,
     pub warnings: Vec<String>,
 }
 
@@ -159,7 +187,35 @@ impl Song {
         !self.p1_lines.is_empty() || !self.p2_lines.is_empty()
     }
 
-    /// Every note in display order, from all sections.
+    /// One voice as a solo song, for everything that follows a single singer:
+    /// scoring, notes and lyrics. A solo song is the same for both parts.
+    /// Whatever concerns the whole song (its end, its fingerprint) needs the
+    /// whole song, because the voices do not end together.
+    pub fn voice(&self, part: Part) -> Song {
+        let lines = match part {
+            _ if !self.is_duet() => &self.lines,
+            Part::One => &self.p1_lines,
+            Part::Two => &self.p2_lines,
+        };
+        Song {
+            metadata: self.metadata.clone(),
+            lines: lines.clone(),
+            p1_lines: Vec::new(),
+            p2_lines: Vec::new(),
+            extra_voices: self.extra_voices,
+            warnings: self.warnings.clone(),
+        }
+    }
+
+    /// All voices as solo songs: one for a solo song, two for a duet, in the
+    /// order of [`Part::index`].
+    pub fn voices(&self) -> Vec<Song> {
+        let parts = if self.is_duet() { 2 } else { 1 };
+        let voices = Part::ALL.into_iter().take(parts);
+        voices.map(|part| self.voice(part)).collect()
+    }
+
+    /// Every note, voice by voice.
     pub fn all_notes(&self) -> Vec<&Note> {
         self.lines
             .iter()

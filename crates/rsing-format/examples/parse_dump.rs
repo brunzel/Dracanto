@@ -6,7 +6,7 @@
 //! ```
 //!
 //! Schema (compact, not the one of the golden fixtures):
-//! `[{meta: {...}, lines, p1_lines, p2_lines, warnings}, ...]`
+//! `[{meta: {...}, lines, p1_lines, p2_lines, extra_voices, warnings}, ...]`
 
 use serde::Serialize;
 
@@ -68,6 +68,7 @@ struct DumpSong<'a> {
     lines: Vec<DumpLine<'a>>,
     p1_lines: Vec<DumpLine<'a>>,
     p2_lines: Vec<DumpLine<'a>>,
+    extra_voices: bool,
     warnings: &'a [String],
 }
 
@@ -127,6 +128,7 @@ fn dump_song(song: &Song) -> DumpSong<'_> {
         lines: song.lines.iter().map(dump_line).collect(),
         p1_lines: song.p1_lines.iter().map(dump_line).collect(),
         p2_lines: song.p2_lines.iter().map(dump_line).collect(),
+        extra_voices: song.extra_voices,
         warnings: &song.warnings,
     }
 }

@@ -92,12 +92,15 @@ pub fn parse_song_bytes(data: &[u8]) -> Song {
 /// produce warnings and are skipped).
 pub fn parse_song(text: &str) -> Song {
     let mut song = Song::default();
+    // Singers from the deprecated tags, for a part without `#P1` or `#P2`.
+    let mut old_names = [None, None];
+    let mut tracks = [Track::default(), Track::default()];
     let mut section = Section::Common;
-    let mut finished = false;
-    // For RELATIVE mode: the beat that a track's current line counts from. Only
-    // a phrase end moves it, as in UltraStar Deluxe.
-    let mut offsets = [0.0f64; 3];
-    let mut open_line: Option<Line> = None;
+    // A note stands behind a player marker.
+    let mut in_parts = false;
+    // The line before the first marker or before the end of the file has
+    // neither a break nor an `E` behind it.
+    let mut common_open = false;
     // Normalize trailing lyric whitespace to the next visible syllable's
     // space_before flag, including across held or textless notes.
     let mut pending_word_boundary = false;
@@ -107,9 +110,6 @@ pub fn parse_song(text: &str) -> Song {
         // Control lines may be trimmed, but note text must retain whitespace.
         let line = raw_line.trim_end();
         if line.trim().is_empty() {
-            continue;
-        }
-        if finished {
             continue;
         }
 
@@ -123,7 +123,7 @@ pub fn parse_song(text: &str) -> Song {
                     ));
                 }
                 Some((name, value)) => {
-                    apply_tag(&mut song, &name, &value);
+                    apply_tag(&mut song, &mut old_names, &name, &value);
                 }
             }
             continue;
@@ -131,34 +131,47 @@ pub fn parse_song(text: &str) -> Song {
 
         // --- End of file ---
         if line == "E" {
-            finished = true;
-            if let Some(mut l) = open_line.take() {
-                if !l.notes.is_empty() {
-                    l.end_beat = l.notes.last().expect("non-empty checked").end_beat();
-                }
-                push_line(&mut song, section, l);
+            close_with_last_note(&mut tracks);
+            break;
+        }
+
+        // --- Player marker ---
+        if let Some(player) = parse_player(line) {
+            let closed = close_with_last_note(&mut tracks);
+            common_open |= closed && section == Section::Common;
+            section = player;
+            if section == Section::Extra {
+                report_extra_voice(&mut song, line);
+            } else if section == Section::Both && song.extra_voices {
+                // With a third singer nobody can tell whom `P3` means.
+                section = Section::Extra;
             }
             continue;
         }
-
-        // --- Player delimiter ---
-        if let Some(player) = parse_player(line) {
-            close_line(&mut song, section, &mut open_line, 0.0);
-            section = player;
+        if section == Section::Extra {
             continue;
         }
 
         // --- Phrase end ---
         if let Some((beat, next)) = parse_phrase_end(line) {
-            let end = if song.metadata.relative {
-                let offset = &mut offsets[section as usize];
-                let end = *offset + beat;
-                *offset += next.unwrap_or(beat);
-                end
-            } else {
-                beat
-            };
-            close_line(&mut song, section, &mut open_line, end);
+            let mut stray = None;
+            for track in &mut tracks[section.tracks()] {
+                let end = if song.metadata.relative {
+                    let end = track.offset + beat;
+                    track.offset += next.unwrap_or(beat);
+                    end
+                } else {
+                    beat
+                };
+                if !track.close(end) {
+                    stray.get_or_insert(end);
+                }
+            }
+            if let Some(end) = stray {
+                song.warnings.push(format!(
+                    "phrase-end marker with no open line (beat {end:?})"
+                ));
+            }
             continue;
         }
 
@@ -190,13 +203,10 @@ pub fn parse_song(text: &str) -> Song {
                     ));
                     continue;
                 }
-                let start = if song.metadata.relative {
-                    offsets[section as usize] + start
-                } else {
-                    start
-                };
 
-                if open_line.is_none() {
+                // Markers close every line, so the tracks of a section always
+                // begin their lines together.
+                if tracks[section.tracks()].iter().all(|t| t.open.is_none()) {
                     pending_word_boundary = false;
                 }
                 let text = visible_text(parts.text);
@@ -211,26 +221,49 @@ pub fn parse_song(text: &str) -> Song {
                     text,
                     space_before: has_lyric && starts_word,
                 };
-                match &mut open_line {
-                    None => {
-                        open_line = Some(Line {
-                            notes: vec![note],
-                            end_beat: 0.0,
-                        });
+                for track in &mut tracks[section.tracks()] {
+                    let mut note = note.clone();
+                    if song.metadata.relative {
+                        note.start_beat += track.offset;
                     }
-                    Some(l) => l.notes.push(note),
+                    track.open.get_or_insert_default().notes.push(note);
                 }
+                in_parts |= section != Section::Common;
                 song.warnings.extend(warnings);
             }
         }
     }
 
-    // The file may end without `E` or a phrase marker. The open line is kept
-    // then, with the default end beat (0.0).
-    if let Some(line) = open_line.take() {
-        push_line(&mut song, section, line);
+    // The file may end without `E` or a phrase marker. The open line is kept.
+    let closed = close_with_last_note(&mut tracks);
+    common_open |= closed && section == Section::Common;
+    if in_parts {
+        // The sections may stand in the order of the singers, for example with
+        // all of `P3` at the end, but the lyrics walk the lines in time order.
+        for track in &mut tracks {
+            track
+                .lines
+                .sort_by(|a, b| a.start_beat().total_cmp(&b.start_beat()));
+        }
+    } else if common_open {
+        // Solo charts have always had the end beat 0.0 in this case. Like the
+        // order of their lines, it is a part of the fingerprint under which
+        // their scores are stored.
+        if let Some(line) = tracks[0].lines.last_mut() {
+            line.end_beat = 0.0;
+        }
     }
 
+    let [one, two] = tracks.map(|track| track.lines);
+    if one.is_empty() || two.is_empty() {
+        // Only one part has notes: a solo song, whatever its markers say.
+        song.lines = if one.is_empty() { two } else { one };
+    } else {
+        (song.p1_lines, song.p2_lines) = (one, two);
+    }
+    let [p1, p2] = old_names;
+    song.metadata.p1 = song.metadata.p1.take().or(p1);
+    song.metadata.p2 = song.metadata.p2.take().or(p2);
     song
 }
 
@@ -247,30 +280,74 @@ fn visible_text(text: String) -> String {
     if rest.is_empty() { "~" } else { rest }.to_string()
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Section {
-    Common,
-    P1,
-    P2,
+/// The lines of one part while the body is read. A solo chart needs only the
+/// first track.
+#[derive(Default)]
+struct Track {
+    lines: Vec<Line>,
+    open: Option<Line>,
+    /// For RELATIVE mode: the beat that the current line counts from. Only a
+    /// phrase end moves it, as in UltraStar Deluxe.
+    offset: f64,
 }
 
-fn push_line(song: &mut Song, section: Section, line: Line) {
-    match section {
-        Section::Common => song.lines.push(line),
-        Section::P1 => song.p1_lines.push(line),
-        Section::P2 => song.p2_lines.push(line),
+impl Track {
+    /// Close the open line. False if there is none.
+    fn close(&mut self, end_beat: f64) -> bool {
+        let Some(mut line) = self.open.take() else {
+            return false;
+        };
+        line.end_beat = end_beat;
+        self.lines.push(line);
+        true
     }
 }
 
-fn close_line(song: &mut Song, section: Section, open_line: &mut Option<Line>, end_beat: f64) {
-    match open_line.take() {
-        Some(mut l) => {
-            l.end_beat = end_beat;
-            push_line(song, section, l);
+/// Close the lines that no phrase end has closed: they end with their last
+/// note. False if there are none.
+fn close_with_last_note(tracks: &mut [Track]) -> bool {
+    let mut closed = false;
+    for track in tracks {
+        let last = track.open.as_ref().and_then(|line| line.notes.last());
+        if let Some(end) = last.map(Note::end_beat) {
+            closed |= track.close(end);
         }
-        None => song.warnings.push(format!(
-            "phrase-end marker with no open line (beat {end_beat:?})"
-        )),
+    }
+    closed
+}
+
+/// The part of the body between two player markers.
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    /// Before the first marker. In a duet these notes belong to the first part.
+    Common,
+    One,
+    Two,
+    Both,
+    /// A voice that Dracanto cannot sing.
+    Extra,
+}
+
+impl Section {
+    /// The tracks that get the notes.
+    fn tracks(self) -> std::ops::Range<usize> {
+        match self {
+            Section::Common | Section::One => 0..1,
+            Section::Two => 1..2,
+            Section::Both => 0..2,
+            Section::Extra => 0..0,
+        }
+    }
+}
+
+/// Remember that there are more than two voices, with one warning per chart.
+fn report_extra_voice(song: &mut Song, line: &str) {
+    if !song.extra_voices {
+        song.extra_voices = true;
+        song.warnings.push(format!(
+            "more than two voices, others ignored: {}",
+            py_repr(&py_trunc(line))
+        ));
     }
 }
 
@@ -332,7 +409,14 @@ pub(crate) fn parse_pitch(raw: &str) -> (i32, bool) {
     }
 }
 
-fn apply_tag(song: &mut Song, name: &str, value: &str) {
+/// The name of a duet singer. An empty tag names nobody.
+fn singer(value: &str) -> Option<String> {
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+/// The names of the deprecated `#DUETSINGERP1` and `#DUETSINGERP2` go to
+/// `old_names`, because `#P1` and `#P2` win wherever they stand.
+fn apply_tag(song: &mut Song, old_names: &mut [Option<String>; 2], name: &str, value: &str) {
     if DEPRECATED_TAGS.contains(&name) {
         song.warnings
             .push(format!("deprecated tag ignored: #{name}"));
@@ -350,12 +434,12 @@ fn apply_tag(song: &mut Song, name: &str, value: &str) {
                 .push("deprecated tag honored: #RELATIVE".to_string());
         }
         "DUETSINGERP1" => {
-            meta.p1 = Some(value.to_string());
+            old_names[0] = singer(value);
             song.warnings
                 .push("deprecated tag honored: #DUETSINGERP1".to_string());
         }
         "DUETSINGERP2" => {
-            meta.p2 = Some(value.to_string());
+            old_names[1] = singer(value);
             song.warnings
                 .push("deprecated tag honored: #DUETSINGERP2".to_string());
         }
@@ -392,22 +476,33 @@ fn apply_tag(song: &mut Song, name: &str, value: &str) {
         "PREVIEWSTART" => meta.preview_start = finite_f64(value),
         "MEDLEYSTARTBEAT" => meta.medley_start_beat = py_parse_int(value),
         "MEDLEYENDBEAT" => meta.medley_end_beat = py_parse_int(value),
-        "P1" => meta.p1 = Some(value.to_string()),
-        "P2" => meta.p2 = Some(value.to_string()),
+        "P1" => meta.p1 = singer(value),
+        "P2" => meta.p2 = singer(value),
         "PROVIDEDBY" => meta.providedby = Some(value.to_string()),
         "COMMENT" => meta.comment = Some(value.to_string()),
         "VERSION" => meta.version = Some(value.to_string()),
+        _ if !value.is_empty() && name.strip_prefix('P').is_some_and(positive_number) => {
+            report_extra_voice(song, &format!("#{name}"));
+        }
         _ => song.warnings.push(format!("unknown tag ignored: #{name}")),
     }
 }
 
-/// `P1`, `P2` or the older `P 1`, `P 2`.
+/// `P1`, `P2`, `P3` for both of them, or the older `P 1`. Higher numbers are
+/// voices of their own.
 fn parse_player(line: &str) -> Option<Section> {
     match line.strip_prefix('P')?.trim() {
-        "1" => Some(Section::P1),
-        "2" => Some(Section::P2),
+        "1" => Some(Section::One),
+        "2" => Some(Section::Two),
+        "3" => Some(Section::Both),
+        number if positive_number(number) => Some(Section::Extra),
         _ => None,
     }
+}
+
+/// Digits only and no leading zero, so that a damaged line is no marker.
+fn positive_number(text: &str) -> bool {
+    !text.is_empty() && !text.starts_with('0') && text.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// `- beat`, or `- beat next` with the start of the next line, which only

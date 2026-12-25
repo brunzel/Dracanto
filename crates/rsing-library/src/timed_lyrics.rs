@@ -20,8 +20,8 @@ impl TimedLyrics {
     pub fn from_song(song: &Song) -> Self {
         let mut result = Self::default();
         let mut chars = 0;
-        // Solo charts are selectable; keep a deterministic primary voice for
-        // indexed duet metadata without mixing simultaneous voices together.
+        // A duet shows its first voice. Both run at the same time and cannot
+        // share one line of text.
         let lines = if song.lines.is_empty() {
             &song.p1_lines
         } else {
@@ -146,6 +146,18 @@ mod tests {
         assert!((position(750.0) - 8.5).abs() < 0.001);
         assert_eq!(position(250.0), position(250.0));
         assert!(lyrics.smooth_window(f64::NAN).is_none());
+    }
+
+    #[test]
+    fn a_duet_shows_its_first_voice_and_a_single_part_its_own() {
+        for (body, text) in [
+            ("P1\n: 0 4 0 One\nP2\n: 0 4 0 Two\nE\n", "One"),
+            ("P1\nP2\n: 0 4 0 Two\nE\n", "Two"),
+        ] {
+            let song = rsing_format::parse_song(&format!("#BPM:120\n{body}"));
+            let lyrics = TimedLyrics::from_song(&song);
+            assert_eq!(lyrics.window(0.0).unwrap().0, text);
+        }
     }
 
     #[test]
