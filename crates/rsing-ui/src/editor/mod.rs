@@ -7,6 +7,7 @@
 mod command;
 pub mod draw;
 mod edit;
+pub mod help;
 mod history;
 mod keymap;
 pub mod layout;
@@ -18,7 +19,8 @@ mod state;
 pub use command::{Command, Group};
 pub use draw::EditorView;
 pub use edit::{Cursor, Place};
-pub use keymap::{Chord, Key, Keymap, Press, Refusal, Shortcut, Unreadable};
+pub use help::Help;
+pub use keymap::{Cap, Chord, Key, Keymap, Press, Reach, Refusal, Shortcut, Unreadable};
 pub use layout::Target;
 pub use notice::{Level, Notice};
 pub use play::{PlayPlan, Playing, Range, SongState};

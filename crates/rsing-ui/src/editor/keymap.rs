@@ -103,16 +103,18 @@ impl Key {
             Numpad9 => "Num 9",
             _ => self.name(),
         };
-        let Some(label) = label.filter(|_| self <= Digit9 || self >= Backquote) else {
+        let Some(label) = label.filter(|_| self.has_sign()) else {
             return name.to_string();
         };
-        if self >= Numpad0 {
-            return name.to_string();
-        }
         // There is no capital ß on a key.
         let mut capital = label.to_uppercase();
         let first = capital.next().filter(|_| capital.next().is_none());
         first.unwrap_or(label).to_string()
+    }
+
+    /// What is printed on it depends on the keyboard.
+    pub(super) fn has_sign(self) -> bool {
+        self <= Key::Digit9 || (Key::Backquote..Key::Numpad0).contains(&self)
     }
 
     /// Writes something when pressed alone.
@@ -239,11 +241,18 @@ impl Shortcut {
     }
 }
 
+/// A key of a shortcut as the help draws it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cap {
+    Name(String),
+    /// An arrow, by the name of its icon.
+    Icon(&'static str),
+}
+
 impl Shortcut {
-    /// The keys as this player knows them: the signs that `labels` tells, and
-    /// the names in the language of the game. `mac` names Command, which stands
-    /// for Ctrl there.
-    pub fn shown(&self, labels: impl Fn(Key) -> Option<char>, mac: bool) -> String {
+    /// The key on this keyboard, what is printed on it, and whether Command
+    /// stands for Ctrl.
+    fn on(&self, labels: impl Fn(Key) -> Option<char>, mac: bool) -> (Key, Option<char>, bool) {
         let press = self.press(&labels);
         let key = press.map_or(self.chord.key, |press| press.chord.key);
         let label = if self.printed {
@@ -257,18 +266,59 @@ impl Shortcut {
                 ..Press::new(self.chord)
             }
             .kept_by_macos();
-        let mut names = Vec::new();
-        for (held, name) in [
-            (self.chord.ctrl, if command { "Cmd" } else { "Ctrl" }),
-            (self.chord.alt, "Alt"),
-            (self.chord.shift, "Shift"),
-        ] {
-            if held {
-                names.push(tr(name).to_string());
-            }
-        }
-        names.push(key.shown(label));
+        (key, label, command)
+    }
+
+    /// The names of the modifiers in the language of the game.
+    fn modifiers<'a>(&self, ctrl: &'a str) -> impl Iterator<Item = &'a str> {
+        let Chord {
+            shift,
+            ctrl: c,
+            alt,
+            ..
+        } = self.chord;
+        let names = [(c, ctrl), (alt, tr("Alt")), (shift, tr("Shift"))];
+        names
+            .into_iter()
+            .filter(|(held, _)| *held)
+            .map(|(_, name)| name)
+    }
+
+    /// The keys as this player knows them: the signs that `labels` tells, and
+    /// the names in the language of the game. `mac` names Command, which stands
+    /// for Ctrl there.
+    pub fn shown(&self, labels: impl Fn(Key) -> Option<char>, mac: bool) -> String {
+        let (key, label, command) = self.on(labels, mac);
+        let ctrl = if command { tr("Cmd") } else { ctrl_name(mac) };
+        let mut names: Vec<&str> = self.modifiers(ctrl).collect();
+        let key = key.shown(label);
+        names.push(&key);
         names.join("+")
+    }
+
+    /// The same, one by one. Where both Command and Ctrl work, both are named.
+    pub fn caps(&self, labels: impl Fn(Key) -> Option<char>, mac: bool) -> Vec<Cap> {
+        let (key, label, command) = self.on(labels, mac);
+        let both = format!("{}/{}", tr("Cmd"), ctrl_name(mac));
+        let ctrl = if command { &both } else { ctrl_name(mac) };
+        let names = self.modifiers(ctrl).map(|name| Cap::Name(name.to_string()));
+        let key = match key {
+            Key::Left => Cap::Icon("arrow_left"),
+            Key::Right => Cap::Icon("arrow_right"),
+            Key::Up => Cap::Icon("arrow_up"),
+            Key::Down => Cap::Icon("arrow_down"),
+            _ => Cap::Name(key.shown(label)),
+        };
+        names.chain([key]).collect()
+    }
+}
+
+/// Apple prints the same name on its keyboards in all countries.
+fn ctrl_name(mac: bool) -> &'static str {
+    if mac {
+        "Ctrl"
+    } else {
+        tr("Ctrl")
     }
 }
 
@@ -382,6 +432,17 @@ impl Press {
     }
 }
 
+/// What a shortcut does on a keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Works,
+    /// A printed letter and a place have met on this key, and the letter or the
+    /// player's own choice comes first.
+    Taken(Command),
+    /// No key has this letter.
+    NoKey,
+}
+
 /// Why a chord cannot be assigned or removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -419,7 +480,7 @@ impl Default for Keymap {
 }
 
 /// The chords of the original.
-fn original() -> &'static Keymap {
+pub(super) fn original() -> &'static Keymap {
     static ORIGINAL: OnceLock<Keymap> = OnceLock::new();
     ORIGINAL.get_or_init(|| {
         let chords = |command: &Command| {
@@ -507,6 +568,27 @@ impl Keymap {
         self.exact(press, Command::Open).is_some()
     }
 
+    /// Whether one of its shortcuts reaches this command on the keyboard that
+    /// `labels` knows.
+    pub fn reach(
+        &self,
+        command: Command,
+        shortcut: Shortcut,
+        labels: impl Fn(Key) -> Option<char>,
+    ) -> Reach {
+        let Some(press) = shortcut.press(labels) else {
+            return Reach::NoKey;
+        };
+        if command == Command::Open && self.opens(press) {
+            return Reach::Works;
+        }
+        match self.command(press) {
+            Some(other) if other != command => Reach::Taken(other),
+            Some(_) => Reach::Works,
+            None => Reach::NoKey,
+        }
+    }
+
     /// The command with exactly this chord, among those that exist in the same
     /// place as `place`. On another keyboard than the one where they were
     /// assigned a letter and a place can meet on one key; then the command that
@@ -549,6 +631,12 @@ impl Keymap {
             };
             forgiven.then_some(command)
         })
+    }
+
+    /// The shortcut of a command that this press is.
+    pub(super) fn meant(&self, command: Command, press: Press) -> Option<&Shortcut> {
+        let press = press.seen_by(command);
+        self.chords(command).iter().find(|own| own.fits(press))
     }
 
     /// The commands that would lose a chord if `command` got this one. Usually
@@ -1156,6 +1244,27 @@ mod tests {
         assert_eq!(shortcut("Equal").shown(|_| Some('´'), true), "´");
         assert_eq!(shortcut("Ctrl+Equal").shown(|_| Some('´'), true), "Ctrl+´");
         assert_eq!(shortcut("Ctrl+Equal").shown(|_| Some('='), true), "Cmd+=");
+    }
+
+    #[test]
+    fn a_shortcut_is_drawn_key_by_key() {
+        let caps = |text: &str, mac| {
+            let caps = shortcut(text).caps(labels(GERMAN), mac);
+            let caps = caps.into_iter().map(|cap| match cap {
+                Cap::Name(name) => name,
+                Cap::Icon(name) => format!("({name})"),
+            });
+            caps.collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(
+            caps("Ctrl+Alt+Shift+Up", false),
+            "Ctrl Alt Shift (arrow_up)"
+        );
+        assert_eq!(caps("Shift+Left", true), "Shift (arrow_left)");
+        assert_eq!(caps("Z", false), "Y");
+        // Where the system keeps Command, only the other key is named.
+        assert_eq!(caps("Ctrl+'Z'", true), "Cmd/Ctrl Z");
+        assert_eq!(caps("Ctrl+Shift+4", true), "Ctrl Shift 4");
     }
 
     #[test]

@@ -74,6 +74,26 @@ fn code_of(key: Key) -> Option<KeyCode> {
     keys().find(|(_, own)| *own == key).map(|(code, _)| *code)
 }
 
+/// Keys that mean something only together with others.
+pub(super) fn is_modifier(code: KeyCode) -> bool {
+    use KeyCode::*;
+    matches!(
+        code,
+        ShiftLeft
+            | ShiftRight
+            | ControlLeft
+            | ControlRight
+            | AltLeft
+            | AltRight
+            | SuperLeft
+            | SuperRight
+            | CapsLock
+            | NumLock
+            | Fn
+            | FnLock
+    )
+}
+
 /// The chord of a press. On macOS Command counts as Ctrl.
 fn chord(key: Key, held: ModifiersState, mac: bool) -> Chord {
     Chord {

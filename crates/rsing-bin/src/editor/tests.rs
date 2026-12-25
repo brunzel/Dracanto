@@ -1,6 +1,8 @@
 //! The editor through the keys and clicks of the whole program, with invented
 //! songs in temporary folders.
 
+mod help;
+
 use super::*;
 use rsing_library::stats::{BestResult, SongHistory, SongPast};
 use rsing_library::{read_song_entry, Settings};

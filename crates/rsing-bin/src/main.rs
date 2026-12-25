@@ -758,7 +758,7 @@ impl App {
         self.pointer.cancel();
         self.hit_screen = None;
         // Global shortcuts come before screen input.
-        if self.is_fullscreen_toggle(key) {
+        if self.is_fullscreen_toggle(key) && !self.help_listens() {
             self.toggle_fullscreen();
             return;
         }

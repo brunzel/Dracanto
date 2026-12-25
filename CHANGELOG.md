@@ -8,6 +8,8 @@
   lyrics, line breaks, BPM, GAP, preview and medley with the keys of the UltraStar
   Deluxe Challenge, Medley & Duet Mod. It cannot play the song and does not open duets
   yet.
+- `Tab` in the editor shows all commands with the keys of your keyboard. You can give
+  every command other keys.
 - Saving is safe: the first save keeps the old file as `.txt.bak`, unsaved work
   survives a crash, and results and favorites move to the changed song.
 
@@ -18,6 +20,10 @@
 - Charts with more than two voices are skipped. Until now, the notes of a third
   voice could end up in the song.
 - A folder whose first chart has no music file shows the next chart that works.
+
+**Look**
+
+- The arrows in the lines of keys look the same on every computer.
 
 **Statistics**
 

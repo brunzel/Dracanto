@@ -460,7 +460,9 @@ while you type.
 
 **Undo.** `Ctrl+Z` takes back the last changes, `Ctrl+Y` brings them back.
 
-All keys are in [Controls](#song-editor).
+**Help.** `Tab` shows all commands with their keys. There you can also give a command
+other keys, see [Your own keys](#your-own-keys). The usual ones are in
+[Controls](#song-editor).
 
 **Save.** `S` saves the song. The editor writes only the lines that you changed.
 
@@ -620,6 +622,9 @@ songs. The pointer hides after three seconds.
 
 ### Song editor
 
+These are the usual keys. `Tab` shows them in the editor as they are printed on your
+keyboard, and lets you [change](#your-own-keys) them.
+
 The keys are places on a US keyboard. On other keyboards, use the key in the same
 place; only undo and redo go by the letters `Z` and `Y`. On macOS, `Cmd` works like
 `Ctrl`, except where the system needs it, such as in `Cmd+Q`. There, press `Ctrl`.
@@ -627,6 +632,7 @@ On a keyboard without `Delete`, use `Backspace`.
 
 | Key | Effect |
 |---|---|
+| `Tab` | show the commands and their keys |
 | `←` `→` / `↑` `↓` | previous, next note / line |
 | `S` / `Shift+S` | save / save with `#RELATIVE` |
 | `R` | load the song from the file again |
@@ -669,6 +675,39 @@ On a keyboard without `Delete`, use `Backspace`.
 | `K` / `Shift+K` | start of the preview: set or remove / go there |
 | `A` / `Shift+A` | start / end of the medley: set or remove |
 | `J` / `Shift+J` | go to the start / the end of the medley |
+
+#### Your own keys
+
+Press `Tab` in the editor and choose a command. Every change is saved at once.
+
+| Key | Effect |
+|---|---|
+| `↑` `↓`, `Page Up` `Page Down`, `Home` `End` | choose a command |
+| `F2` | press new keys for it, instead of the old ones |
+| `Shift+F2` | press more keys for it; the old ones stay |
+| `Delete` | remove its keys; if there are several, choose with `←` `→` |
+| `F9` / `Shift+F9` | give this command / all commands the usual keys again |
+| `Tab`, `Esc`, `Enter` or `Backspace` | close the help |
+
+With the mouse, a click chooses a command and a double click waits for its new keys.
+The wheel scrolls, and the keys at the bottom are buttons.
+
+- **Keys that are taken:** the help names the other command. `Enter` takes the keys
+  away from it, `Esc` leaves everything as it is.
+- **Keys that cannot be changed:** `Tab` always opens the help, `Esc` always leaves,
+  and `F11` is reserved for the full screen. `Tab` and `Esc` can get more keys beside them. The
+  command that opens the editor needs at least one key, and it cannot have one that
+  the song selection uses.
+- **Nothing happens when you press the new keys?** Your system uses them itself. The
+  help says so after a few seconds. Choose others, or change the shortcut in the
+  settings of your system. On Linux with GNOME, for example, `Ctrl+Alt+Shift` with an
+  arrow often moves the window to another workspace. macOS keeps some combinations
+  with `Ctrl` and an arrow; `Cmd` works there.
+- **Signs in the help:** a dot stands before a command whose keys you have changed. Keys
+  that are crossed out do something else on your keyboard. This can happen on
+  layouts such as Dvorak, where the `Z` of undo is in the place of another shortcut.
+- **On Linux** the game learns what is printed on a key when you press it. Until then
+  the help names the key as on a US keyboard.
 
 ### Singing
 

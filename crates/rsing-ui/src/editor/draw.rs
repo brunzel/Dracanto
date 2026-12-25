@@ -30,16 +30,16 @@ pub struct EditorView<'a> {
 }
 
 /// Where to draw.
-struct Canvas<'a> {
-    gpu: &'a Gpu,
-    text: &'a mut TextRenderer,
-    list: &'a mut DrawList,
-    s: f32,
+pub(super) struct Canvas<'a> {
+    pub gpu: &'a Gpu,
+    pub text: &'a mut TextRenderer,
+    pub list: &'a mut DrawList,
+    pub s: f32,
 }
 
 impl Canvas<'_> {
     /// One line of text whose box is centered on `y`. Returns its width.
-    fn line(&mut self, content: &str, x: f32, y: f32, font: FontSpec, color: Color) -> f32 {
+    pub fn line(&mut self, content: &str, x: f32, y: f32, font: FontSpec, color: Color) -> f32 {
         let (_, height) = self.text.measure(content, font, None);
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         let y = y - height / 2.0;
@@ -48,7 +48,7 @@ impl Canvas<'_> {
         size.0
     }
 
-    fn icon(&mut self, name: &str, x: f32, y: f32, size: f32, color: Color) {
+    pub fn icon(&mut self, name: &str, x: f32, y: f32, size: f32, color: Color) {
         let rect = Rect::new(x, y - size / 2.0, size, size);
         draw_icon(self.list, name, rect, color);
     }
@@ -773,6 +773,15 @@ fn draw_underline(list: &mut DrawList, kind: NoteType, rect: Rect, s: f32) {
     }
 }
 
+/// The icon and the color of a message.
+pub(super) fn sign(level: Level) -> (&'static str, Color) {
+    match level {
+        Level::Done => ("check", SUCCESS),
+        Level::Warning => ("sparkle", GOLD),
+        Level::Error => ("cross", DANGER),
+    }
+}
+
 /// The message or the keys on the left, the place in the song on the right.
 fn draw_footer(c: &mut Canvas, view: &EditorView, rect: Rect) {
     let (editor, s) = (view.editor, c.s);
@@ -802,11 +811,7 @@ fn draw_footer(c: &mut Canvas, view: &EditorView, rect: Rect) {
         c.line(&hint, rect.x + 4.0 * s, y, font, TEXT_DIM);
         return;
     };
-    let (icon, color) = match notice.level() {
-        Level::Done => ("check", SUCCESS),
-        Level::Warning => ("sparkle", GOLD),
-        Level::Error => ("cross", DANGER),
-    };
+    let (icon, color) = sign(notice.level());
     let content = notice.text();
     // Long messages get a second line before they shrink.
     let font = FontSpec::body(17.0 * s);

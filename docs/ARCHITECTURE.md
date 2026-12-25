@@ -468,6 +468,17 @@ no sound yet, and duets are refused.
 - **The shortcut file holds only what the player changed.** An entry that makes no sense is
   skipped and does not spoil the others, and no two commands get the same shortcut from it. The
   editor always keeps one key that opens it, and that is none that the song list needs.
+- **The help decides everything about new keys.** `editor/help.rs` in `rsing-ui` holds the marked
+  command and what the player is doing: looking, pressing new keys, or answering whether they may
+  be taken from another command. It changes the keymap itself and reports that it did; the live part
+  only writes the file. While it waits for new keys, no key has another meaning, not even the full
+  screen. It keeps what has happened as data, not as text, and says it when it is drawn.
+- **The help names the keys of this keyboard,** and asks the system for them each time it opens. A
+  sign that the embedded fonts lack, such as a Hebrew letter, gives way to the US name, which such
+  keyboards have too. A shortcut that belongs to another command on this keyboard is crossed out.
+- **The help measures its texts once.** Laying out some hundred lines would take longer than a
+  frame. Each line is measured when it is seen for the first time, and again only after a change of
+  the size, the language or the keys. It scrolls by whole lines, so none is ever cut.
 - **An edit makes a new chart from the old one.** Afterwards the same rules hold for every
   command: line breaks move only beside a changed note, the medley tags stay with their notes, and
   the cursor stands on a note that exists. The original sets all breaks and cleans all texts of the

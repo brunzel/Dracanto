@@ -3,6 +3,7 @@
 //! What the commands do is decided in `rsing_ui::editor`.
 
 mod files;
+pub(super) mod help;
 mod keys;
 #[cfg(test)]
 mod tests;
@@ -35,6 +36,11 @@ pub(super) struct Setup {
     /// Folder for copies of unsaved work. Without it there are none, as in most
     /// tests.
     recovery: Option<PathBuf>,
+    /// File for the player's keys. Without it they are forgotten, as in most
+    /// tests.
+    shortcuts: Option<PathBuf>,
+    /// The command that was marked when the help was closed.
+    helped: Option<Edit>,
     /// The file with the player's keys was damaged. It is said once.
     keys_lost: bool,
     /// The worker of the last song may still write its copy.
@@ -53,6 +59,7 @@ impl Setup {
         Self {
             keymap: Keymap::from_stored(stored),
             recovery: Some(rsing_platform::config::recovery_dir()),
+            shortcuts: Some(path),
             keys_lost: problem.is_some(),
             ..Default::default()
         }
@@ -68,6 +75,7 @@ impl Setup {
     fn hint(&self, mode: &Mode) -> String {
         let commands: &[(Edit, &str)] = match mode {
             Mode::Normal => &[
+                (Edit::Help, "help"),
                 (Edit::EditText, "text"),
                 (Edit::EditBpm, "BPM"),
                 (Edit::Save, "save"),
@@ -114,6 +122,8 @@ pub(super) struct Session {
     worker: Worker,
     /// Edits cannot be saved.
     locked: bool,
+    /// While it is open, it has all keys and clicks.
+    help: Option<Box<help::Open>>,
     question: Option<Question>,
     /// Leave as soon as everything is saved.
     leaving: bool,
@@ -153,6 +163,7 @@ impl Session {
             stage,
             worker: Worker::none(),
             locked,
+            help: None,
             question,
             leaving: false,
             pressed: None,
@@ -255,6 +266,8 @@ impl App {
                     ) {
                         self.close_editor(now);
                     }
+                } else if session.help.is_some() {
+                    self.help_key(code, press);
                 } else if let Some(press) = press {
                     // Leaving does not have to wait for a slow disk.
                     let leaves = press.chord.key == Key::Escape && !session.leaving;
@@ -290,15 +303,18 @@ impl App {
         let setup = &self.editor_setup;
         let press = keys::press(code, self.modifiers, None, &setup.labels);
         let press = press.filter(|_| cfg!(target_os = "macos"));
-        press.is_some_and(|press| match self.game.state {
+        let takes = press.is_some_and(|press| match self.game.state {
             AppState::SongSelect => setup.keymap.opens(press),
             state => state == AppState::Editor,
-        })
+        });
+        // The help says so if it is not possible.
+        takes || (cfg!(target_os = "macos") && self.help_listens())
     }
 
     /// A key without a name. macOS has some with signs on them.
     pub(super) fn unnamed_key(&mut self, text: impl Iterator<Item = char>) {
         let held = self.modifiers;
+        self.help_unusable();
         self.editor_text(text.filter_map(|sign| keys::written(held, Some(sign))));
     }
 
@@ -326,7 +342,7 @@ impl App {
         }
         let now = self.pointer_epoch.elapsed();
         let session = self.editor.as_mut();
-        if let Some(session) = session.filter(|session| !session.busy()) {
+        if let Some(session) = session.filter(|s| !s.busy() && s.help.is_none()) {
             session.held = None;
             session.still = None;
             session.typed = now;
@@ -400,6 +416,9 @@ impl App {
 
     /// The wheel only turns pages; it never changes a value.
     pub(super) fn editor_wheel(&mut self, steps: i32) {
+        if self.help_wheel(steps) {
+            return;
+        }
         let command = if steps > 0 {
             Edit::NextLine
         } else {
@@ -419,6 +438,10 @@ impl App {
         let Some(session) = &mut self.editor else {
             return;
         };
+        if session.help.is_some() {
+            self.help_press(press);
+            return;
+        }
         let Stage::Ready(editor) = &mut session.stage else {
             return;
         };
@@ -466,8 +489,7 @@ impl App {
                     }
                 }
                 Effect::Change(_) | Effect::Stop | Effect::SongVolume(_) => {}
-                // The help comes later too.
-                Effect::OpenHelp => {}
+                Effect::OpenHelp => self.open_help(),
             }
         }
     }
@@ -507,6 +529,7 @@ impl App {
             stage: Stage::Opening,
             worker,
             locked: false,
+            help: None,
             question: None,
             leaving: false,
             pressed: None,
@@ -640,7 +663,7 @@ impl App {
         // Dead keys compose only while text is typed. Everywhere else they are
         // keys like all others.
         let typing = session.editor().is_some_and(|e| *e.mode() == Mode::Text);
-        let compose = typing && state == AppState::Editor;
+        let compose = typing && state == AppState::Editor && session.help.is_none();
         if std::mem::replace(&mut session.ime_allowed, compose) != compose {
             self.compose_accents(compose);
         }
@@ -948,6 +971,9 @@ pub(super) fn draw(
         still: session.still(now),
     };
     draw::draw(&view, gpu, text, list, w, h, hits);
+    if let Some(open) = &session.help {
+        help::draw(open, setup, now, gpu, text, list, w, h, hits);
+    }
     if let Some(question) = &session.question {
         let edits = editor.unsaved().then_some(!session.unkept);
         draw_question(question, edits, focus, gpu, text, list, w, h, hits);

@@ -2,7 +2,10 @@
 use super::*;
 use crate::editor::{Question, Session, Setup, Stage};
 use rsing_format::ChartDoc;
-use rsing_ui::editor::{Command as Edit, Cursor, Editor, Level, Mode, Place};
+use rsing_ui::editor::help::{self, HelpView, Keyboard};
+use rsing_ui::editor::{
+    Command as Edit, Cursor, Editor, Help, Key as EditorKey, Keymap, Level, Mode, Place, Press,
+};
 use rsing_ui::ConfirmChoice;
 use std::time::Duration;
 
@@ -252,7 +255,91 @@ fn scene(name: &str) -> Session {
     }
 }
 
-pub(super) const SCENES: [&str; 24] = [
+/// The signs on the keys, in the order of `EditorKey::ALL`.
+const GERMAN: &str = "abcdefghijklmnopqrstuvwxzy0123456789^ß´ü+#öä,.-<";
+const DVORAK: &str = "axje.uidchtnmbrl'poygk,qf;0123456789`[]/=\\s-wvz<";
+
+/// Draw the help over the editor, after what the player did in it.
+fn draw_help(
+    name: &str,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    (w, h): (f32, f32),
+    hits: &mut Vec<HitRegion>,
+) {
+    let after = |ms| Duration::from_millis(ms);
+    let layout = match name {
+        "editor-help-dvorak" => DVORAK,
+        "editor-help-mac" | "editor-help-changed" | "editor-help-taken" => GERMAN,
+        _ => "",
+    };
+    let signs = EditorKey::ALL.iter().filter(|key| {
+        let key = **key;
+        key <= EditorKey::Digit9 || (EditorKey::Backquote..EditorKey::Numpad0).contains(&key)
+    });
+    let signs: Vec<_> = signs.copied().zip(layout.chars()).collect();
+    let labels = |key| {
+        let sign = signs.iter().find(|(own, _)| *own == key)?;
+        Some(sign.1)
+    };
+    let keyboard = Keyboard {
+        labels: &labels,
+        mac: name == "editor-help-mac",
+    };
+    let (at, keys): (Edit, &[&str]) = match name {
+        "editor-help" | "editor-help-hover" => (Edit::Help, &[]),
+        "editor-help-mac" => (Edit::NoteDown, &[]),
+        "editor-help-dvorak" => (Edit::SplitNote, &[]),
+        "editor-help-end" => (Edit::PasteInsert5, &[]),
+        "editor-help-waiting" | "editor-help-silence" => (Edit::NoteDown, &["F2"]),
+        "editor-help-reserved" => (Edit::Open, &["F2", "Ctrl+Alt+X"]),
+        "editor-help-taken" => (Edit::VoiceUp, &["Shift+F2", "Ctrl+Alt+Shift+Down"]),
+        "editor-help-reset-all" => (Edit::Golden, &["Delete", "Shift+F9"]),
+        "editor-help-many" => (
+            Edit::VoiceOctaveDown,
+            &[
+                "Shift+F2",
+                "Ctrl+Alt+Shift+Backslash",
+                "Shift+F2",
+                "Ctrl+Alt+Shift+Backspace",
+            ],
+        ),
+        "editor-help-changed" => (
+            Edit::Lengthen,
+            &[
+                "Delete",
+                "Down",
+                "F2",
+                "Ctrl+Alt+Shift+Home",
+                "Down",
+                "F2",
+                "Ctrl+Alt+Shift+Left",
+            ],
+        ),
+        _ => unreachable!("{name}"),
+    };
+    let mut keymap = Keymap::default();
+    let mut open = Help::new(at);
+    for chord in keys {
+        let press = Press::new(chord.parse().expect("a chord"));
+        open.key(press, after(0), &mut keymap, keyboard);
+    }
+    let view = HelpView {
+        help: &open,
+        keymap: &keymap,
+        keyboard,
+        now: after(if name == "editor-help-silence" {
+            9000
+        } else {
+            900
+        }),
+        blink: true,
+    };
+    help::draw(&view, gpu, text, list, w, h, hits);
+}
+
+pub(super) const SCENES: [&str; 36] = [
     "editor",
     "editor-kinds",
     "editor-long",
@@ -277,6 +364,18 @@ pub(super) const SCENES: [&str; 24] = [
     "editor-duet",
     "editor-duet-second",
     "editor-hover",
+    "editor-help",
+    "editor-help-mac",
+    "editor-help-dvorak",
+    "editor-help-end",
+    "editor-help-waiting",
+    "editor-help-silence",
+    "editor-help-reserved",
+    "editor-help-taken",
+    "editor-help-reset-all",
+    "editor-help-many",
+    "editor-help-changed",
+    "editor-help-hover",
 ];
 
 /// Draw a scene as the game does, with the feedback of the pointer.
@@ -289,7 +388,8 @@ pub(super) fn draw(
     hits: &mut Vec<HitRegion>,
 ) {
     let hover = name == "editor-hover";
-    let session = scene(if hover { "editor" } else { name });
+    let helps = name.starts_with("editor-help");
+    let session = scene(if hover || helps { "editor" } else { name });
     let focus = if name.starts_with("editor-leave") {
         ConfirmChoice::Abort
     } else {
@@ -300,7 +400,10 @@ pub(super) fn draw(
     // Long after opening, right after a key.
     let now = Duration::from_millis(1100);
     editor::draw(&session, &setup, focus, now, gpu, text, list, w, h, hits);
-    let hovered = hover.then_some(4);
+    if helps {
+        draw_help(name, gpu, text, list, (w, h), hits);
+    }
+    let hovered = name.ends_with("-hover").then_some(4);
     let state = if name.contains("leave") || name.contains("overwrite") {
         AppState::ConfirmEditor
     } else {
