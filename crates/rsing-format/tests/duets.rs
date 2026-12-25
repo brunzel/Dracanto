@@ -159,6 +159,42 @@ fn a_part_may_come_in_several_blocks() {
 }
 
 #[test]
+fn sections_in_any_order_give_phrases_in_time_order() {
+    let in_time = chart(
+        "",
+        "P1\n: 0 2 0 a\n- 3\nP2\n: 4 2 0 b\n- 7\nP3\n: 8 2 0 c\n: 10 2 0 d\n- 13\n\
+         P1\n: 20 2 0 e\n- 23\nE\n",
+    );
+    assert_eq!(
+        read(&in_time.p1_lines),
+        lines(&[("a0", 3.0), ("c8 d10", 13.0), ("e20", 23.0)])
+    );
+    // Grouped by singer with `P3` at the end, and with an early phrase of the
+    // first part in a later section of it.
+    for body in [
+        "P1\n: 0 2 0 a\n- 3\n: 20 2 0 e\n- 23\nP2\n: 4 2 0 b\n- 7\n\
+         P3\n: 8 2 0 c\n: 10 2 0 d\n- 13\nE\n",
+        "P3\n: 8 2 0 c\n: 10 2 0 d\n- 13\nP1\n: 20 2 0 e\n- 23\nP2\n: 4 2 0 b\n- 7\n\
+         P1\n: 0 2 0 a\n- 3\nE\n",
+    ] {
+        assert_eq!(chart("", body), in_time, "{body}");
+    }
+
+    // A single part in several sections too.
+    let song = chart("", ": 8 2 0 b\nP1\n: 4 2 0 a\nE\n");
+    assert_eq!(read(&song.lines), lines(&[("a4", 6.0), ("b8", 10.0)]));
+}
+
+#[test]
+fn a_chart_without_sections_keeps_the_order_of_its_file() {
+    // Stored scores depend on it.
+    for end in ["E\n", "P1\nP2\nE\n"] {
+        let song = chart("", &format!(": 8 2 0 b\n- 11\n: 0 2 0 a\n- 3\n{end}"));
+        assert_eq!(read(&song.lines), lines(&[("b8", 11.0), ("a0", 3.0)]));
+    }
+}
+
+#[test]
 fn notes_before_the_first_marker_belong_to_the_first_part() {
     let song = chart("", ": 0 2 0 a\nP2\n: 4 2 0 b\nP1\n: 8 2 0 c\nE\n");
     assert_solo_or_duet(&song);

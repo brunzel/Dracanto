@@ -156,8 +156,11 @@ The FORMAT project is a collaboration effort within the open-source karaoke scen
 ### How duets are read
 
 - `P1` and `P2` start a section of the first or the second part. `P 1` with a space or a tab
-  is the older spelling. A part may come in several sections; each goes on where the last one
-  of the same part ended.
+  is the older spelling. A part may come in several sections. With `#RELATIVE`, each of them
+  goes on where the last one of the same part ended.
+- The sections may stand in any order, for example all of `P1`, then `P2`, then `P3`. Dracanto
+  sorts the phrases of each part by time. Charts without sections keep the order of the file,
+  because stored scores depend on it.
 - `P3` stands for both parts: its notes and phrase ends belong to each of them. With
   `#RELATIVE`, each part counts them from its own place.
 - Notes before the first marker belong to the first part.

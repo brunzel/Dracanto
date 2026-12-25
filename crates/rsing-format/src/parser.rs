@@ -237,9 +237,18 @@ pub fn parse_song(text: &str) -> Song {
     // The file may end without `E` or a phrase marker. The open line is kept.
     let closed = close_with_last_note(&mut tracks);
     common_open |= closed && section == Section::Common;
-    if common_open && !in_parts {
-        // Solo charts have always had the end beat 0.0 in this case. It is a
-        // part of the fingerprint under which their scores are stored.
+    if in_parts {
+        // The sections may stand in the order of the singers, for example with
+        // all of `P3` at the end, but the lyrics walk the lines in time order.
+        for track in &mut tracks {
+            track
+                .lines
+                .sort_by(|a, b| a.start_beat().total_cmp(&b.start_beat()));
+        }
+    } else if common_open {
+        // Solo charts have always had the end beat 0.0 in this case. Like the
+        // order of their lines, it is a part of the fingerprint under which
+        // their scores are stored.
         if let Some(line) = tracks[0].lines.last_mut() {
             line.end_beat = 0.0;
         }

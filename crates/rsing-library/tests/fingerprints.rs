@@ -52,6 +52,11 @@ fn solo_charts_keep_the_fingerprints_of_their_scores() {
             ": 0 4 0 a\nP0\nX 1 2 3\n: 4 4 x b\n- 9\n- 10\n: 12 4 0 c\nE\n: 16 4 0 d\n",
             "v1:e4599057558535daa7a25a19f34ba74d4196d4057c30db60f8697be66460a26f",
         ),
+        // Phrases stay in the order of the file.
+        (
+            ": 8 4 2 b\n- 14\n: 0 4 0 a\n- 6\nE\n",
+            "v1:1e99d05fdb6e42af29147ff922aa50eb407423cfe09aee0d651f155ad8cade0d",
+        ),
         (": 0 4 0 a\n- 6\n: 8 4 2 b\n", open),
         // Markers without notes behind them do not make a duet.
         (": 0 4 0 a\n- 6\n: 8 4 2 b\nP2\n", open),

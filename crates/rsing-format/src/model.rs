@@ -168,7 +168,8 @@ impl Part {
 }
 
 /// Parsed song: metadata and ordered lines. The parser fills either `lines`
-/// (solo) or both `p1_lines` and `p2_lines` (duet), never a mixture.
+/// (solo) or both `p1_lines` and `p2_lines` (duet), never a mixture. Lines
+/// from player sections are in time order, all others in the order of the file.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Song {
     pub metadata: SongMetadata,
