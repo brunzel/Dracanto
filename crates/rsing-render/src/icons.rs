@@ -317,6 +317,86 @@ fn check(l: &mut DrawList, r: Rect, color: Color) {
     );
 }
 
+/// An arc around a point, from one angle to another. Angles go clockwise from
+/// the right. Returns its end.
+fn arc(
+    l: &mut DrawList,
+    (cx, cy): (f32, f32),
+    radius: f32,
+    (from, to): (f32, f32),
+    width: f32,
+    color: Color,
+) -> (f32, f32) {
+    const PARTS: usize = 16;
+    let point = |i: usize| {
+        let angle = from + (to - from) * i as f32 / PARTS as f32;
+        (cx + radius * angle.cos(), cy + radius * angle.sin())
+    };
+    for i in 0..PARTS {
+        let (a, b) = (point(i), point(i + 1));
+        l.line(a.0, a.1, b.0, b.1, width, color);
+    }
+    point(PARTS)
+}
+
+/// Undo: an arrow that turns back to the left.
+fn undo(l: &mut DrawList, r: Rect, color: Color) {
+    use std::f32::consts::PI;
+    let size = r.w.min(r.h);
+    let lw = (size * 0.12).max(1.5);
+    let (cx, cy) = (r.centerx() + size * 0.02, r.centery() + size * 0.08);
+    let radius = size * 0.34;
+    // Once around from below over the right, up to where the arrow comes out.
+    let (x, y) = arc(l, (cx, cy), radius, (0.75 * PI, -0.8 * PI), lw, color);
+    let head = size * 0.24;
+    l.tri(
+        (x - 0.75 * head, y - 0.95 * head),
+        (x - 0.55 * head, y + 0.9 * head),
+        (x + 1.1 * head, y + 0.25 * head),
+        color,
+    );
+}
+
+/// Save: a disk with a cut corner, its shutter above and its hole below.
+fn save(l: &mut DrawList, r: Rect, color: Color) {
+    let size = r.w.min(r.h) * 0.84;
+    let (x, y) = (r.centerx() - size / 2.0, r.centery() - size / 2.0);
+    let lw = (size * 0.12).max(1.5);
+    let (near, far, cut) = (lw / 2.0, size - lw / 2.0, size * 0.72);
+    let outline = [
+        (near, near),
+        (cut, near),
+        (far, size - cut),
+        (far, far),
+        (near, far),
+    ];
+    for (i, from) in outline.into_iter().enumerate() {
+        let to = outline[(i + 1) % outline.len()];
+        l.line(x + from.0, y + from.1, x + to.0, y + to.1, lw, color);
+    }
+    let (left, high) = (x + size * 0.26, y + size * 0.24);
+    l.rrect(left, high, size * 0.36, size * 0.17, 0.0, color);
+    let hole = size * 0.28;
+    l.circle(x + (size - hole) / 2.0, y + size * 0.53, hole, color);
+}
+
+/// Help: a question mark.
+fn help(l: &mut DrawList, r: Rect, color: Color) {
+    use std::f32::consts::PI;
+    let size = r.w.min(r.h);
+    let lw = (size * 0.13).max(1.5);
+    let cx = r.centerx();
+    let (radius, y) = (size * 0.23, r.y + (r.h - size) / 2.0);
+    let top = y + size * 0.32;
+    // Over the top and back to the middle.
+    let end = arc(l, (cx, top), radius, (-1.05 * PI, 0.35 * PI), lw, color);
+    let bend = (cx, y + size * 0.62);
+    l.line(end.0, end.1, bend.0, bend.1, lw, color);
+    l.line(bend.0, bend.1, cx, y + size * 0.68, lw, color);
+    let dot = lw * 1.25;
+    l.circle(cx - dot / 2.0, y + size * 0.8, dot, color);
+}
+
 /// X mark.
 fn cross(l: &mut DrawList, r: Rect, color: Color) {
     let w = (r.w / 10.0).max(3.0);
@@ -685,6 +765,9 @@ pub fn draw_icon(l: &mut DrawList, name: &str, rect: Rect, color: Color) {
         "dice" => dice(l, rect, color),
         "waveform" => waveform(l, rect, color, 5),
         "gear" => gear(l, rect, color),
+        "undo" => undo(l, rect, color),
+        "save" => save(l, rect, color),
+        "help" => help(l, rect, color),
         name if name.starts_with("flag_") => language_flag(l, rect, &name[5..]),
         _ => {}
     }
@@ -743,6 +826,9 @@ mod tests {
             "disc",
             "waveform",
             "gear",
+            "undo",
+            "save",
+            "help",
             "flag_en",
             "flag_de",
             "flag_es",

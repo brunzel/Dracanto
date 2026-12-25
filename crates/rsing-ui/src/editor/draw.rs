@@ -5,13 +5,23 @@ use rsing_format::{EditLine, EditNote, NoteType};
 use rsing_pitch::pitch_to_note;
 use rsing_render::*;
 
-use super::layout::{EditorLayout, Flag, Overview, Staff, Syllables, Target, VoiceLayout};
+use super::layout::{
+    EditorLayout, Flag, NumberLayout, Overview, Staff, Syllables, Target, VoiceLayout,
+};
 use super::state::number;
-use super::{Command, Cursor, Editor, Level, Mode, Place};
+use super::{Command, Cursor, Editor, Grip, Level, Mode, Place};
 use crate::i18n::{message, tr};
 use crate::pointer::{Action, HitRegion};
 use crate::starlight::{fit, label, panel, paragraph};
 use crate::viewport_scale;
+
+/// The buttons at the bottom, each with its icon.
+pub const BUTTONS: [(Command, &str); 4] = [
+    (Command::PlayLineSong, "play"),
+    (Command::Undo, "undo"),
+    (Command::Save, "save"),
+    (Command::Help, "help"),
+];
 
 /// Everything that the screen shows.
 pub struct EditorView<'a> {
@@ -21,14 +31,18 @@ pub struct EditorView<'a> {
     pub locked: bool,
     /// The keys that help now; shown while there is no message.
     pub hint: &'a str,
-    /// What is printed on the keys that play the line.
-    pub play_key: &'a str,
+    /// What is printed on the keys of the [`BUTTONS`].
+    pub keys: &'a [String; BUTTONS.len()],
     /// The blinking caret of typed text is visible now.
     pub caret: bool,
     /// A line that is too long for its field shows the part around this note
     /// and not around the selected one. So nothing moves under the pointer
     /// between the two clicks of a double click.
     pub still: Option<Place>,
+    /// What the pointer would take, or what it holds.
+    pub grip: Option<(Place, Grip)>,
+    /// While a note is dragged, its place and the picture of its line.
+    pub drag: Option<(Place, Staff)>,
 }
 
 /// Where to draw.
@@ -94,15 +108,19 @@ pub fn draw(
         s: layout.scale,
     };
     let c = &mut canvas;
-    draw_song(c, view, layout.song);
+    draw_song(c, view, &layout, hits);
     draw_note(c, view, layout.note);
     for (voice, fields) in layout.voices().enumerate() {
         draw_staff(c, view, voice, fields, hits);
         draw_syllables(c, view, voice, fields, hits);
         draw_overview(c, view, voice, fields, hits);
     }
-    draw_play(c, view, layout.play, hits);
-    draw_footer(c, view, layout.footer);
+    let rest = draw_buttons(c, view, &layout, hits);
+    draw_footer(c, view, rest);
+    if view.drag.is_some() {
+        // The pointer passes over other things now and means none of them.
+        hits.clear();
+    }
 }
 
 /// The screen before the chart is there, and the reason if it cannot be edited.
@@ -136,8 +154,8 @@ pub fn draw_waiting(
 }
 
 /// Title, artist and the numbers of the song.
-fn draw_song(c: &mut Canvas, view: &EditorView, rect: Rect) {
-    let (editor, s) = (view.editor, c.s);
+fn draw_song(c: &mut Canvas, view: &EditorView, layout: &EditorLayout, hits: &mut Vec<HitRegion>) {
+    let (editor, s, rect) = (view.editor, c.s, layout.song);
     let doc = editor.doc();
     panel(c.list, rect, s, ACCENT);
     let x = rect.x + 20.0 * s;
@@ -166,13 +184,63 @@ fn draw_song(c: &mut Canvas, view: &EditorView, rect: Rect) {
     };
     let gap = format!("{} ms", number(doc.gap_ms()));
     let video = format!("{} s", number(doc.video_gap()));
-    let fields = [("BPM", bpm), ("GAP", gap), ("VideoGap", video)];
-    let width = (rect.w - 40.0 * s) / fields.len() as f32;
-    for (i, (name, value)) in fields.iter().enumerate() {
+    use Command::*;
+    let fields = [
+        ("BPM", bpm, [BpmDown, BpmUp]),
+        ("GAP", gap, [GapDown, GapUp]),
+        ("VideoGap", video, [VideoGapDown, VideoGapUp]),
+    ];
+    for (i, ((name, value, steps), place)) in fields.iter().zip(layout.numbers()).enumerate() {
         let typed = i == 0 && matches!(editor.mode(), Mode::Bpm(_));
-        let cell = Rect::new(x + i as f32 * width, rect.y + 72.0 * s, width, 50.0 * s);
         let caret = typed.then_some(view.caret);
+        if i == 0 {
+            let action = Action::EditorCommand(EditBpm);
+            let Rect { x, y, w, h } = place.value;
+            let target = Rect::new(x - 8.0 * s, y, w + 8.0 * s, h);
+            hits.push(HitRegion::new(target, action).rounded(9.0 * s));
+        }
+        // Fields keep a distance from the next one. The buttons have theirs.
+        let w = place.value.w + 18.0 * s;
+        let cell = Rect { w, ..place.value };
         draw_field(c, cell, name, value, caret);
+        draw_steps(c, &place, *steps, hits);
+    }
+}
+
+/// The − and the + beside a number, as one small bar.
+fn draw_steps(
+    c: &mut Canvas,
+    place: &NumberLayout,
+    steps: [Command; 2],
+    hits: &mut Vec<HitRegion>,
+) {
+    let s = c.s;
+    let bar = |rect: Rect| Rect {
+        y: rect.y + 8.0 * s,
+        h: rect.h - 16.0 * s,
+        ..rect
+    };
+    let (less, more) = (bar(place.less), bar(place.more));
+    let (x, y, w, h) = (less.x, less.y, more.right() - less.x, less.h);
+    let radius = 8.0 * s;
+    c.list.rrect(x, y, w, h, radius, PANEL.lerp(ACCENT, 0.12));
+    let edge = ACCENT.with_alpha(0.5);
+    c.list.rrect_stroke(x, y, w, h, radius, 1.5 * s, edge);
+    let line = s.max(1.0);
+    let (top, high) = (y + 6.0 * s, h - 12.0 * s);
+    c.list
+        .rrect(more.x - line / 2.0, top, line, high, 0.0, edge);
+    let (long, wide) = (12.0 * s, (2.0 * s).max(1.0));
+    for (rect, step, plus) in [(less, steps[0], false), (more, steps[1], true)] {
+        let (cx, cy) = rect.center();
+        c.list
+            .rrect(cx - long / 2.0, cy - wide / 2.0, long, wide, 0.0, TEXT);
+        if plus {
+            c.list
+                .rrect(cx - wide / 2.0, cy - long / 2.0, wide, long, 0.0, TEXT);
+        }
+        let place = if plus { place.more } else { place.less };
+        hits.push(HitRegion::new(place, Action::EditorStep(step)).rounded(radius));
     }
 }
 
@@ -181,7 +249,7 @@ fn draw_field(c: &mut Canvas, cell: Rect, name: &str, value: &str, caret: Option
     let s = c.s;
     if caret.is_some() {
         let (x, y) = (cell.x - 10.0 * s, cell.y - 2.0 * s);
-        let (w, h) = (cell.w - 4.0 * s, cell.h + 4.0 * s);
+        let (w, h) = (cell.w - 8.0 * s, cell.h + 4.0 * s);
         c.list.rrect(x, y, w, h, 9.0 * s, ACCENT.with_alpha(0.12));
         c.list.rrect_stroke(x, y, w, h, 9.0 * s, 2.0 * s, ACCENT);
     }
@@ -331,7 +399,8 @@ fn draw_staff(
     let cursor = editor.cursor(voice);
     let active = voice == editor.voice();
     let rect = fields.staff;
-    let staff = Staff::new(line, rect, s);
+    let held = view.drag.filter(|(place, _)| place.voice == voice);
+    let staff = held.map_or_else(|| Staff::new(line, rect, s), |(_, staff)| staff);
     let tint = voice_color(editor, voice);
     draw_field_back(c, rect, 16.0 * s, tint.filter(|_| active));
     let start = c.list.items.len();
@@ -401,6 +470,13 @@ fn draw_staff(
         ON_SCRIM
     };
     draw_selection(c, line.notes[cursor.note].kind, bar, on, frame);
+    let taken = view.grip.filter(|(place, _)| {
+        let Cursor { line, note } = place.cursor;
+        place.voice == voice && line == cursor.line && note < bars.len()
+    });
+    if let Some((place, grip)) = taken {
+        draw_grip(c, bars[place.cursor.note], grip);
+    }
     if let Some(x) = editor.heard_beat().and_then(|beat| staff.now(beat)) {
         draw_now(c, x, rect);
     }
@@ -477,6 +553,24 @@ fn draw_selection(c: &mut Canvas, kind: NoteType, bar: Rect, on: bool, color: Co
         let (left, right) = ((cx - size, tip - size), (cx + size, tip - size));
         c.list.tri(left, right, (cx, tip), color);
     }
+}
+
+/// The end of a note that the pointer takes. It has to be seen: between two
+/// notes it may belong to either of them.
+fn draw_grip(c: &mut Canvas, bar: Rect, grip: Grip) {
+    let s = c.s;
+    let x = match grip {
+        Grip::Whole => return,
+        Grip::Start => bar.x,
+        Grip::End => bar.right(),
+    };
+    let (w, h) = (5.0 * s, bar.h + 14.0 * s);
+    let (x, y) = (x - w / 2.0, bar.centery() - h / 2.0);
+    let edge = 1.5 * s;
+    let (wide, high) = (w + 2.0 * edge, h + 2.0 * edge);
+    c.list
+        .rrect(x - edge, y - edge, wide, high, wide / 2.0, SCRIM);
+    c.list.rrect(x, y, w, h, w / 2.0, ON_SCRIM);
 }
 
 /// Where the preview and the medley begin and end, as flags.
@@ -819,27 +913,39 @@ pub(super) fn sign(level: Level) -> (&'static str, Color) {
     }
 }
 
-/// The button that plays the line, with its key. It is lit while something
-/// plays.
-fn draw_play(c: &mut Canvas, view: &EditorView, rect: Rect, hits: &mut Vec<HitRegion>) {
+/// The buttons at the bottom left, each with its icon and its keys. The one that
+/// plays is lit while something is heard. Returns the rest of the row.
+fn draw_buttons(
+    c: &mut Canvas,
+    view: &EditorView,
+    layout: &EditorLayout,
+    hits: &mut Vec<HitRegion>,
+) -> Rect {
     let s = c.s;
-    let playing = view.editor.playing().is_some();
-    let Rect { x, y, w, h } = rect;
-    let radius = 10.0 * s;
-    let back = PANEL.lerp(ACCENT2, if playing { 0.4 } else { 0.12 });
-    c.list.rrect(x, y, w, h, radius, back);
-    c.list
-        .rrect_stroke(x, y, w, h, radius, 1.5 * s, ACCENT2.with_alpha(0.8));
-    let room = w - 48.0 * s;
-    let (key, font) = fit(c.text, view.play_key, FontSpec::body(15.0 * s), room, 0.6);
-    let icon = 16.0 * s;
-    let gap = if key.is_empty() { 0.0 } else { 9.0 * s };
-    let width = icon + gap + c.text.measure(&key, font, None).0;
-    let left = rect.centerx() - width / 2.0;
-    c.icon("play", left, rect.centery(), icon, TEXT);
-    c.line(&key, left + icon + gap, rect.centery(), font, TEXT);
-    let action = Action::EditorCommand(Command::PlayLineSong);
-    hits.push(HitRegion::new(rect, action).rounded(radius));
+    let font = FontSpec::body(15.0 * s);
+    let (icon, edge) = (16.0 * s, 14.0 * s);
+    let gap = |key: &str| if key.is_empty() { 0.0 } else { 9.0 * s };
+    let needs = view.keys.each_ref().map(|key| {
+        let width = c.text.measure(key, font, None).0;
+        2.0 * edge + icon + gap(key) + width + 1.0
+    });
+    let (rects, rest) = layout.buttons(needs);
+    for (((command, name), key), rect) in BUTTONS.into_iter().zip(view.keys).zip(rects) {
+        let plays = command == Command::PlayLineSong && view.editor.playing().is_some();
+        let Rect { x, y, w, h } = rect;
+        let radius = 10.0 * s;
+        let back = PANEL.lerp(ACCENT2, if plays { 0.4 } else { 0.12 });
+        c.list.rrect(x, y, w, h, radius, back);
+        let border = ACCENT2.with_alpha(0.8);
+        c.list.rrect_stroke(x, y, w, h, radius, 1.5 * s, border);
+        let room = w - 2.0 * edge - icon - gap(key);
+        let (key, font) = fit(c.text, key, font, room, 0.6);
+        c.icon(name, x + edge, rect.centery(), icon, TEXT);
+        let x = x + edge + icon + gap(&key);
+        c.line(&key, x, rect.centery(), font, TEXT);
+        hits.push(HitRegion::new(rect, Action::EditorCommand(command)).rounded(radius));
+    }
+    rest
 }
 
 /// The message or the keys on the left, the place in the song on the right.

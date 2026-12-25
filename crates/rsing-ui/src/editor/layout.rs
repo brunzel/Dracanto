@@ -4,7 +4,7 @@
 use rsing_format::{ChartDoc, EditLine, EditNote, Voice};
 use rsing_render::Rect;
 
-use super::{Cursor, Place};
+use super::{Cursor, Grip, Place};
 use crate::viewport_scale;
 
 /// Sizes at 1280x720; everything is multiplied by [`viewport_scale`].
@@ -12,7 +12,6 @@ const MARGIN: f32 = 40.0;
 const TOP: f32 = 16.0;
 const INFO: f32 = 132.0;
 const FOOTER: f32 = 44.0;
-const PLAY: f32 = 92.0;
 const BOTTOM: f32 = 18.0;
 const GAP: f32 = 14.0;
 
@@ -23,6 +22,11 @@ const ROOM: i64 = 3;
 /// The range moves in steps, so that a note goes up on the screen when its
 /// pitch does.
 const STEP: i64 = 6;
+
+/// Where the pointer takes an end of a note, and how many pixels that are at
+/// least.
+const HANDLE: f32 = 10.0;
+const LEAST_HANDLE: f32 = 8.0;
 
 /// The fields of one voice.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,10 +47,16 @@ pub struct EditorLayout {
     /// The original puts the overviews of a duet side by side between the
     /// notes, and each text outside.
     second: Option<VoiceLayout>,
-    /// The button that plays the line.
-    pub play: Rect,
-    /// Messages, keys and the place in the song.
+    /// Buttons, messages and the place in the song. See [`buttons`](Self::buttons).
     pub footer: Rect,
+}
+
+/// A number of the song, and the buttons that change it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NumberLayout {
+    pub value: Rect,
+    pub less: Rect,
+    pub more: Rect,
 }
 
 impl EditorLayout {
@@ -55,16 +65,7 @@ impl EditorLayout {
         let (x, width) = (MARGIN * s, w - 2.0 * MARGIN * s);
         let row = |y: f32, height: f32| Rect::new(x, y, width, height);
         let info = row(TOP * s, INFO * s);
-        let below = row(h - (BOTTOM + FOOTER) * s, FOOTER * s);
-        let play = Rect {
-            w: PLAY * s,
-            ..below
-        };
-        let footer = Rect {
-            x: play.right() + GAP * s,
-            w: below.w - play.w - GAP * s,
-            ..below
-        };
+        let footer = row(h - (BOTTOM + FOOTER) * s, FOOTER * s);
         let half = (width - GAP * s) / 2.0;
         let (top, bottom) = (info.bottom() + GAP * s, footer.y - GAP * s);
         // The notes get what the others leave.
@@ -105,13 +106,59 @@ impl EditorLayout {
             },
             first,
             second,
-            play,
             footer,
         }
     }
 
     pub fn voices(&self) -> impl Iterator<Item = &VoiceLayout> {
         std::iter::once(&self.first).chain(&self.second)
+    }
+
+    /// BPM, GAP and VideoGap, below title and artist in `song`. The buttons
+    /// touch each other: they are small, and a click between them would be lost.
+    pub fn numbers(&self) -> [NumberLayout; 3] {
+        let s = self.scale;
+        let (x, y) = (self.song.x + 20.0 * s, self.song.y + 72.0 * s);
+        let width = (self.song.w - 40.0 * s) / 3.0;
+        let (button, height) = (32.0 * s, 50.0 * s);
+        [0.0, 1.0, 2.0].map(|column| {
+            let x = x + column * width;
+            let less = x + width - 2.0 * button - 14.0 * s;
+            NumberLayout {
+                value: Rect::new(x, y, less - 6.0 * s - x, height),
+                less: Rect::new(less, y, button, height),
+                more: Rect::new(less + button, y, button, height),
+            }
+        })
+    }
+
+    /// The buttons at the left end of the footer, as wide as they need, and what
+    /// is left for messages. If the keys of a button are very long, it gets what
+    /// the others leave.
+    pub fn buttons<const N: usize>(&self, needs: [f32; N]) -> ([Rect; N], Rect) {
+        let (s, row) = (self.scale, self.footer);
+        let gap = 8.0 * s;
+        let mut room = 0.45 * row.w - gap * N as f32;
+        let mut widest = f32::MAX;
+        let mut sorted = needs;
+        sorted.sort_by(f32::total_cmp);
+        for (i, need) in sorted.into_iter().enumerate() {
+            let share = room / (N - i) as f32;
+            if need > share {
+                widest = share;
+                break;
+            }
+            room -= need;
+        }
+        let mut x = row.x;
+        let buttons = needs.map(|need| {
+            let button = Rect::new(x, row.y, need.min(widest), row.h);
+            x = button.right() + gap;
+            button
+        });
+        let x = x + 4.0 * s;
+        let w = row.right() - x;
+        (buttons, Rect { x, w, ..row })
     }
 }
 
@@ -179,8 +226,15 @@ impl Staff {
         inner.bottom() - (pitch - self.low as f32) * self.semitone()
     }
 
-    fn semitone(&self) -> f32 {
+    /// Height of a semitone.
+    pub fn semitone(&self) -> f32 {
         self.inner().h / (self.high - self.low) as f32
+    }
+
+    /// How far the pointer goes for one beat. In a line with more beats than
+    /// pixels a note is slower than the pointer, or nobody could place it.
+    pub fn beat(&self) -> f32 {
+        (self.inner().w / self.beats).max(self.scale)
     }
 
     fn note_height(&self) -> f32 {
@@ -226,6 +280,71 @@ impl Staff {
                 Rect::new(left, bar.y - reach, right - left, bar.h + 2.0 * reach)
             })
             .collect()
+    }
+
+    /// What the pointer takes here: a note, and the part of it. The selected note
+    /// comes first. It offers both ends and its middle, each wide enough for a
+    /// hand, even if it is short or has no length; then they lie over its
+    /// neighbours. The other notes share only their own bar, and a short one is
+    /// taken as a whole. A click means the note that is seen here all the same.
+    pub fn grip(&self, line: &EditLine, selected: usize, at: [f32; 2]) -> Option<(usize, Grip)> {
+        let [x, y] = at;
+        let handle = (HANDLE * self.scale).max(LEAST_HANDLE);
+        let bars: Vec<Rect> = line.notes.iter().map(|note| self.note(note)).collect();
+        let targets = self.targets(line);
+        let beside = |i: usize| y >= targets[i].y && y < targets[i].bottom();
+        if let Some(bar) = bars.get(selected).filter(|_| beside(selected)) {
+            let middle = (bar.w - 2.0 * handle).max(handle) / 2.0;
+            let off = x - bar.centerx();
+            if off.abs() <= middle {
+                return Some((selected, Grip::Whole));
+            } else if off.abs() <= middle + handle {
+                let grip = if off < 0.0 { Grip::Start } else { Grip::End };
+                return Some((selected, grip));
+            }
+        }
+        let end = |i: usize| Some(handle.min(bars[i].w / 3.0)).filter(|end| *end > 0.6 * handle);
+        let topmost = Self::order(line)
+            .filter(|i| beside(*i) && x >= targets[*i].x && x < targets[*i].right())
+            .last();
+        if let Some(i) = topmost {
+            let grip = match end(i) {
+                Some(end) if x < bars[i].x + end => Grip::Start,
+                Some(end) if x >= bars[i].right() - end => Grip::End,
+                _ => Grip::Whole,
+            };
+            return Some((i, grip));
+        }
+        // Nobody aims so well that nothing beside a note is meant.
+        let near = (0..bars.len()).filter(|i| beside(*i) && end(*i).is_some());
+        let near = near.flat_map(|i| {
+            let (start, end) = (bars[i].x - x, x - bars[i].right());
+            [(i, Grip::Start, start), (i, Grip::End, end)]
+        });
+        near.filter(|(.., off)| (0.0..=handle / 2.0).contains(off))
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(i, grip, _)| (i, grip))
+    }
+
+    /// Whether the pointer is so far to the left (-1) or to the right (1) of the
+    /// field that a drag goes on by itself. The edge of a full screen is enough.
+    pub fn beyond(&self, x: f32) -> i64 {
+        let edge = 0.5 * MARGIN * self.scale;
+        i64::from(x > self.rect.right() + edge) - i64::from(x < self.rect.x - edge)
+    }
+
+    /// The same picture, moved just so far that this note is in it.
+    pub fn showing(self, note: &EditNote) -> Self {
+        let late = last_beat(note) - (self.start + self.beats as i64);
+        let early = note.start - self.start;
+        let pitch = i64::from(note.pitch);
+        let up = (pitch + 1 - self.high).max(0) + (pitch - 1 - self.low).min(0);
+        Self {
+            start: self.start + if late > 0 { late } else { early.min(0) },
+            low: self.low + up,
+            high: self.high + up,
+            ..self
+        }
     }
 
     /// Places for flags, each with its pole, its width and whether it would
@@ -545,12 +664,7 @@ mod tests {
                 }
                 assert!(layout.song.right() < layout.note.x);
                 assert!((layout.note.right() - layout.footer.right()).abs() < 0.01);
-                let (play, footer) = (layout.play, layout.footer);
-                assert_eq!(
-                    (play.x, play.y, play.h),
-                    (layout.song.x, footer.y, footer.h)
-                );
-                assert!(play.right() + 6.0 * s <= footer.x && play.w >= 80.0 * s);
+                assert_eq!(layout.footer.x, layout.song.x);
                 assert_eq!(layout.voices().count(), 1 + usize::from(duet));
                 let least = if duet { 150.0 } else { 280.0 };
                 assert!(layout.voices().all(|voice| voice.staff.h >= least * s));
@@ -698,6 +812,201 @@ mod tests {
             assert_eq!(hit(mark.centerx()), Some(1));
             assert_eq!(hit(mark.right() + 1.0), Some(2));
             assert_eq!(hit(bars[0].centerx()), Some(0));
+        }
+    }
+
+    /// Lines whose notes are hard to take: short ones, some without a length or
+    /// with a broken one, neighbours at the same pitch, and a very long line.
+    fn crowded() -> Vec<EditLine> {
+        vec![
+            line(&[(0, 1, 4), (1, 0, 4), (1, 6, 4), (8, 9, 2)]),
+            line(&[(0, 1, 0), (1, 1, 0), (2, 1, 0), (3, 400, 0), (403, 0, 0)]),
+            line(&[(0, 900, 0), (400, 1, 0), (401, -3, 1), (2_000, 20, 0)]),
+            line(&[(7, 0, 3)]),
+            line(&[(0, 30, 0), (30, 30, 12)]),
+        ]
+    }
+
+    /// The parts of notes along the middle of one of them, with their widths.
+    fn grips(staff: &Staff, line: &EditLine, selected: usize, along: usize) -> Vec<(Part, f32)> {
+        const STEP: f32 = 0.25;
+        let y = staff.note(&line.notes[along]).centery();
+        let mut found: Vec<(Part, f32)> = Vec::new();
+        let mut x = staff.rect.x - 20.0 * staff.scale;
+        while x < staff.rect.right() + 20.0 * staff.scale {
+            let part = staff.grip(line, selected, [x, y]);
+            match found.last_mut() {
+                Some((before, width)) if *before == part => *width += STEP,
+                _ => found.push((part, STEP)),
+            }
+            x += STEP;
+        }
+        found
+    }
+
+    type Part = Option<(usize, Grip)>;
+
+    #[test]
+    fn every_part_of_the_selected_note_is_wide_enough_for_a_hand() {
+        for (w, h) in SIZES {
+            for (duet, line) in [false, true]
+                .into_iter()
+                .flat_map(|duet| crowded().into_iter().map(move |line| (duet, line)))
+            {
+                let layout = EditorLayout::new(w, h, duet);
+                let rect = layout.voices().next().unwrap().staff;
+                let staff = Staff::new(&line, rect, layout.scale);
+                for selected in 0..line.notes.len() {
+                    let parts = grips(&staff, &line, selected, selected);
+                    let own: Vec<_> = parts
+                        .iter()
+                        .filter_map(|(part, width)| {
+                            let (_, grip) = part.filter(|(note, _)| *note == selected)?;
+                            Some((grip, *width))
+                        })
+                        .collect();
+                    let order: Vec<Grip> = own.iter().map(|(grip, _)| *grip).collect();
+                    assert_eq!(order, [Grip::Start, Grip::Whole, Grip::End]);
+                    for (grip, width) in own {
+                        let least = (10.0 * layout.scale).max(8.0) - 0.5;
+                        assert!(width >= least, "{w}x{h}: {grip:?} {width}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_other_notes_are_taken_inside_their_own_bar() {
+        let line = line(&[
+            (0, 30, 0),
+            (30, 1, 0),
+            (40, 30, 0),
+            (70, 30, 0),
+            (120, 9, 7),
+        ]);
+        for (w, h) in SIZES {
+            let layout = EditorLayout::new(w, h, false);
+            let rect = layout.voices().next().unwrap().staff;
+            let staff = Staff::new(&line, rect, layout.scale);
+            let parts = grips(&staff, &line, 4, 0);
+            let order: Vec<Part> = parts.iter().map(|(part, _)| *part).collect();
+            let whole = |note| {
+                let grips = [Grip::Start, Grip::Whole, Grip::End];
+                grips.map(|grip| Some((note, grip)))
+            };
+            let mut expected = vec![None];
+            expected.extend(whole(0));
+            // The short one is moved as a whole until it is selected.
+            expected.extend([Some((1, Grip::Whole)), None]);
+            expected.extend(whole(2));
+            expected.extend(whole(3));
+            expected.push(None);
+            assert_eq!(order, expected, "{w}x{h}");
+            // A little beside an end still means it, but not far into the room
+            // where nothing is.
+            let start = parts[1].1;
+            let bar = staff.note(&line.notes[0]);
+            let handle = (10.0 * layout.scale).max(8.0);
+            assert!((start - 1.5 * handle).abs() < 0.6 && start < bar.w / 2.0);
+            // Where two notes meet, each of them has its own end.
+            let x = staff.x(70);
+            let y = bar.centery();
+            let near = |x| staff.grip(&line, 4, [x, y]);
+            assert_eq!(near(x - 2.0), Some((2, Grip::End)));
+            assert_eq!(near(x + 2.0), Some((3, Grip::Start)));
+            // Above and below a note there is nothing to take.
+            let above = bar.y - 12.0 * layout.scale;
+            assert_eq!(staff.grip(&line, 4, [bar.centerx(), above]), None);
+            assert_eq!(staff.grip(&line, 0, [bar.centerx(), above]), None);
+        }
+        let staff = Staff::new(&line, Rect::new(0.0, 0.0, 1200.0, 300.0), 1.0);
+        assert_eq!(staff.grip(&EditLine::new(5, vec![]), 0, [9.0, 9.0]), None);
+    }
+
+    #[test]
+    fn a_dragged_note_takes_the_picture_along_only_when_it_leaves() {
+        let line = line(&[(0, 4, 0), (4, 4, 2), (12, 2, 7)]);
+        for (w, h) in SIZES {
+            let layout = EditorLayout::new(w, h, false);
+            let rect = layout.voices().next().unwrap().staff;
+            let staff = Staff::new(&line, rect, layout.scale);
+            for (start, length, pitch) in [
+                (0, 14, 0),
+                (13, 1, 7),
+                (14, 2, 7),
+                (90, 3, 0),
+                (-7, 4, 0),
+                (5, 0, 60),
+                (5, 1, -60),
+                (3, 90, 0),
+                (-60, 90, 1),
+            ] {
+                let note = EditNote::new(NoteType::Normal, start, length, pitch, "la");
+                let moved = staff.showing(&note);
+                assert_eq!(moved.beat(), staff.beat());
+                assert_eq!(moved.semitone(), staff.semitone());
+                let bar = moved.note(&note);
+                assert!(bar.y >= rect.y && bar.bottom() <= rect.bottom(), "{note:?}");
+                let ends = [bar.x, bar.right()];
+                let sees = |x: &f32| (rect.x..=rect.right()).contains(x);
+                // The end that was pulled out of the picture.
+                let pulled = usize::from(start + length > 14);
+                assert!(sees(&ends[pulled]), "{note:?} {bar:?} {rect:?}");
+                if length < 14 {
+                    assert!(ends.iter().all(sees), "{note:?} {bar:?} {rect:?}");
+                    // No further than needed.
+                    assert_eq!(moved.showing(&note), moved);
+                }
+                if inside(staff.inner(), staff.note(&note)) {
+                    assert_eq!(moved, staff, "{note:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_buttons_are_inside_and_no_message_has_too_little_room() {
+        for (w, h) in SIZES {
+            let layout = EditorLayout::new(w, h, false);
+            let (s, song) = (layout.scale, layout.song);
+            let numbers = layout.numbers();
+            let rects: Vec<Rect> = numbers
+                .iter()
+                .flat_map(|number| [number.value, number.less, number.more])
+                .collect();
+            for pair in rects.windows(2) {
+                assert!(pair[0].right() <= pair[1].x + 0.01, "{pair:?}");
+            }
+            for rect in &rects {
+                assert!(inside(song, *rect), "{rect:?} {song:?}");
+                assert!(rect.w >= 32.0 * s - 0.01 && rect.h >= 50.0 * s - 0.01);
+            }
+
+            let row = layout.footer;
+            for needs in [
+                [60.0, 100.0, 60.0, 70.0],
+                [60.0, 900.0, 60.0, 70.0],
+                [900.0, 900.0, 900.0, 900.0],
+                [900.0, 40.0, 700.0, 40.0],
+                [0.0; 4],
+            ] {
+                let needs = needs.map(|need| need * s);
+                let (buttons, rest) = layout.buttons(needs);
+                let mut x = row.x;
+                for (button, need) in buttons.iter().zip(needs) {
+                    assert!(inside(row, *button) && button.h == row.h);
+                    assert!(button.x >= x && button.w <= need + 0.01);
+                    // Only the long ones give way to the others.
+                    assert!(button.w >= need.min(105.0 * s) - 0.01, "{button:?} {need}");
+                    x = button.right() + 6.0 * s;
+                }
+                assert!(rest.x >= x && inside(row, rest));
+                assert!(rest.w >= 0.5 * row.w, "{w}x{h}: {rest:?} {row:?}");
+            }
+            let few = [60.0 * s, 100.0 * s, 60.0 * s, 70.0 * s];
+            let (buttons, _) = layout.buttons(few);
+            assert_eq!(buttons.map(|button| button.w), few);
         }
     }
 

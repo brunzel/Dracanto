@@ -2,6 +2,7 @@
 //! keyboard with its own repeat, the questions, and the song list afterwards.
 //! What the commands do is decided in `rsing_ui::editor`.
 
+mod drag;
 mod files;
 pub(super) mod help;
 mod keys;
@@ -15,17 +16,17 @@ use keys::{Held, Labels};
 use rsing_audio::DecodedAudio;
 use rsing_library::{SaveError, SongIndexEntry};
 use rsing_ui::editor::{
-    draw, Command as Edit, Editor, EditorView, Effect, Key, Keymap, Level, Mode, Notice, Place,
-    Press, SongState, Target,
+    draw, Command as Edit, Editor, EditorView, Effect, Grip, Hold, Key, Keymap, Level, Mode,
+    Notice, Place, Press, SongState, Target,
 };
+use rsing_ui::pointer::{Clicks, DOUBLE_CLICK};
 use rsing_ui::ConfirmChoice;
 use sound::Sound;
+use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 use winit::event::Ime;
 
-/// Two clicks on the same thing within this time are a double click.
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// A song that opens faster than this shows no waiting screen.
 const WAITING_AFTER: Duration = Duration::from_millis(250);
 const CARET: Duration = Duration::from_millis(530);
@@ -33,7 +34,7 @@ const CARET: Duration = Duration::from_millis(530);
 /// What the editor needs before a song is open.
 #[derive(Default)]
 pub(super) struct Setup {
-    keymap: Keymap,
+    pub keymap: Keymap,
     pub labels: Labels,
     /// Folder for copies of unsaved work. Without it there are none, as in most
     /// tests.
@@ -80,12 +81,10 @@ impl Setup {
     fn hint(&self, mode: &Mode, playing: bool) -> String {
         let commands: &[(Edit, &str)] = match mode {
             Mode::Normal if playing => return tr("←/→ = stop").to_string(),
+            // The buttons beside them have their own keys on them.
             Mode::Normal => &[
-                (Edit::Help, "help"),
                 (Edit::EditText, "text"),
                 (Edit::EditBpm, "BPM"),
-                (Edit::Save, "save"),
-                (Edit::Undo, "undo"),
                 (Edit::Leave, "back"),
             ],
             Mode::Text => return tr("Type the text   ←/→ = other note   Enter = done").to_string(),
@@ -136,7 +135,13 @@ pub(super) struct Session {
     /// The last press, until the keyboard says that it is held.
     pressed: Option<(KeyCode, Press)>,
     held: Option<Held>,
-    clicked: Option<(Target, Duration)>,
+    clicks: Clicks<Action>,
+    /// The note under the left button, if it is down on one.
+    hold: Option<Hold>,
+    /// What the pointer would take, or what it holds.
+    grip: Option<(Place, Grip)>,
+    /// Size of the picture that the player sees, once there is one.
+    size: Cell<Option<(f32, f32)>>,
     /// A long row of syllables stays around this note until then, so that a
     /// second click hits the same one as the first.
     still: Option<(Place, Duration)>,
@@ -174,7 +179,10 @@ impl Session {
             leaving: false,
             pressed: None,
             held: None,
-            clicked: None,
+            clicks: Clicks::default(),
+            hold: None,
+            grip: None,
+            size: Cell::default(),
             still: None,
             typed: Duration::ZERO,
             saves: VecDeque::new(),
@@ -396,6 +404,7 @@ impl App {
     /// The window lost the keyboard, and with it the release of a held key.
     pub(super) fn release_editor_keys(&mut self) {
         if let Some(session) = &mut self.editor {
+            session.let_note_go(false);
             session.held = None;
             session.composing = false;
         }
@@ -411,12 +420,7 @@ impl App {
         let middle = middle.or(session.editor().map(|editor| editor.place()));
         let middle = middle.filter(|_| matches!(target, Target::Syllable(_)));
         session.still = middle.map(|place| (place, now + DOUBLE_CLICK));
-        let last = session.clicked.replace((target, now));
-        let double = last.is_some_and(|(before, at)| before == target && now - at <= DOUBLE_CLICK);
-        if double {
-            // A third click begins anew.
-            session.clicked = None;
-        }
+        let double = session.clicks.click(Action::Editor(target), now);
         session.held = None;
         self.run_editor_command(|editor, _| match target {
             Target::Note(_) if double => editor.command(Edit::PlayNoteSong, false),
@@ -429,11 +433,26 @@ impl App {
 
     /// A button does what its key does, but nothing holds it down.
     pub(super) fn editor_button(&mut self, command: Edit) {
+        let now = self.pointer_epoch.elapsed();
         let Some(session) = self.editor.as_mut().filter(|session| !session.busy()) else {
             return;
         };
-        (session.held, session.still, session.clicked) = (None, None, None);
+        (session.held, session.still) = (None, None);
+        let double = session.clicks.click(Action::EditorCommand(command), now);
+        if double && command == Edit::EditBpm {
+            // Who opens a number like a file shall not close it at once.
+            return;
+        }
         self.run_editor_command(|editor, _| editor.command(command, false));
+    }
+
+    /// The − or + beside a number: as on their keys, Shift and Ctrl choose the
+    /// size of the step.
+    pub(super) fn editor_step(&mut self, command: Edit) {
+        let held = keys::chord(Key::Space, self.modifiers);
+        if let Some(command) = command.with_modifiers(held.shift, held.ctrl, held.alt) {
+            self.editor_button(command);
+        }
     }
 
     /// The wheel only turns pages; it never changes a value.
@@ -446,9 +465,15 @@ impl App {
         } else {
             Edit::PreviousLine
         };
-        if self.editor.as_ref().is_none_or(|session| session.busy()) {
+        let session = self.editor.as_mut();
+        let Some(session) = session.filter(|session| !session.busy()) else {
+            return;
+        };
+        if session.editor().is_some_and(|editor| editor.dragging()) {
+            // A note does not change its line.
             return;
         }
+        session.hold = None;
         for _ in 0..steps.unsigned_abs() {
             self.run_editor_command(|editor, _| editor.command(command, false));
         }
@@ -462,6 +487,16 @@ impl App {
             self.help_press(press);
             return;
         }
+        if session.editor().is_some_and(|editor| editor.dragging()) {
+            if press.chord.key == Key::Escape {
+                session.let_note_go(false);
+            }
+            // If the key stays down, it does nothing after the drag either.
+            (session.pressed, session.held) = (None, None);
+            return;
+        }
+        // The line may be another one afterwards.
+        session.hold = None;
         let Stage::Ready(editor) = &mut session.stage else {
             return;
         };
@@ -563,7 +598,10 @@ impl App {
             leaving: false,
             pressed: None,
             held: None,
-            clicked: None,
+            clicks: Clicks::default(),
+            hold: None,
+            grip: None,
+            size: Cell::default(),
             still: None,
             typed: now,
             saves: VecDeque::new(),
@@ -597,6 +635,7 @@ impl App {
     pub(super) fn finish_editor(&mut self) {
         if let Some(session) = &mut self.editor {
             session.silence();
+            session.let_note_go(false);
         }
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while self.editor.as_ref().is_some_and(|session| {
@@ -627,6 +666,7 @@ impl App {
         };
         if let Some(session) = &mut self.editor {
             session.held = None;
+            session.let_note_go(false);
             session.question = Some(question);
             self.game.state = AppState::ConfirmEditor;
         }
@@ -666,17 +706,22 @@ impl App {
         let now = self.pointer_epoch.elapsed();
         self.poll_editor(now);
         self.repeat_editor_key(now);
-        let state = self.game.state;
+        self.move_note(now);
+        let (state, grip) = (self.game.state, self.grip());
         let Some(session) = &mut self.editor else {
             return;
         };
+        session.grip = grip;
         if !state.is_editor() {
             // Quitting can lead out of an open editor. No key would stop it there.
             session.silence();
+            session.let_note_go(false);
         }
         if let Stage::Ready(editor) = &mut session.stage {
-            // What is on its way into the file needs no copy.
-            if session.saves.is_empty() || session.question.is_some() {
+            // What is on its way into the file needs no copy, and what the mouse
+            // still holds may go back.
+            let saving = !session.saves.is_empty() && session.question.is_none();
+            if !saving && !editor.dragging() {
                 session.copies.follow(editor, now, &session.worker);
             }
             if let Some(path) = session.song.take_if(|path| self.song_audio.settled(path)) {
@@ -791,6 +836,7 @@ impl App {
             }
             Answer::Reloaded(read) => {
                 session.reloading = false;
+                session.hold = None;
                 match (read, session.editor_mut()) {
                     (Ok(doc), Some(editor)) => editor.reloaded(*doc),
                     (Err(reason), _) => session.say(reason, Level::Error),
@@ -1003,13 +1049,18 @@ pub(super) fn draw(
             return draw_back(room, gpu, text, list, w, h, hits);
         }
     };
+    session.size.set(Some((w, h)));
+    let keys = |(command, _)| setup.keys_of(command).unwrap_or_default();
+    let hold = session.hold.as_ref();
     let view = EditorView {
         editor,
         locked: session.locked,
         hint: &setup.hint(editor.mode(), session.plays()),
-        play_key: &setup.keys_of(Edit::PlayLineSong).unwrap_or_default(),
+        keys: &draw::BUTTONS.map(keys),
         caret: caret(now.saturating_sub(session.typed)),
         still: session.still(now),
+        grip: session.grip,
+        drag: hold.and_then(|hold| Some((hold.place(), hold.staff(editor)?))),
     };
     draw::draw(&view, gpu, text, list, w, h, hits);
     if let Some(open) = &session.help {

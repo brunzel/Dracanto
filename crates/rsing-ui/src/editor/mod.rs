@@ -5,6 +5,7 @@
 //! out the [`Effect`]s that come back. [`draw`] shows the result.
 
 mod command;
+mod drag;
 pub mod draw;
 mod edit;
 pub mod help;
@@ -17,6 +18,7 @@ mod record;
 mod state;
 
 pub use command::{Command, Group};
+pub use drag::{Grip, Handle, Hold};
 pub use draw::EditorView;
 pub use edit::{Cursor, Place};
 pub use help::Help;

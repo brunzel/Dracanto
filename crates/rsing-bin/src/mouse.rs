@@ -16,11 +16,12 @@ impl App {
     pub(super) fn update_pointer_cursor(&self) {
         if let Some(window) = &self.window {
             window.set_cursor_visible(self.pointer.visible(self.pointer_epoch.elapsed()));
-            window.set_cursor(match self.pointer_hit().map(|hit| hit.action) {
+            let icon = match self.pointer_hit().map(|hit| hit.action) {
                 Some(Action::Search) => CursorIcon::Text,
                 Some(_) => CursorIcon::Pointer,
                 None => CursorIcon::Default,
-            });
+            };
+            window.set_cursor(self.note_cursor().unwrap_or(icon));
         }
     }
 
@@ -34,6 +35,7 @@ impl App {
         if self.pointer.position != Some(position) {
             self.pointer.enter(self.pointer_epoch.elapsed());
             self.pointer.position = Some(position);
+            self.pull_note(position);
             self.mouse_activity();
             self.wake_controls();
             // Hover may select a menu row but never steals text or song focus.
@@ -82,7 +84,12 @@ impl App {
         let action = self.pointer_hit().map(|h| h.action);
         if pressed {
             self.pointer.press(action);
-        } else if let Some(action) = self.pointer.release(action) {
+            self.take_note();
+            return;
+        }
+        // After a drag no click is left.
+        self.drop_note();
+        if let Some(action) = self.pointer.release(action) {
             self.mouse_action(action);
         }
     }
@@ -266,6 +273,7 @@ impl App {
             Action::Editor(target) => self.editor_click(target),
             Action::EditorHelp(target) => self.help_click(target),
             Action::EditorCommand(command) => self.editor_button(command),
+            Action::EditorStep(command) => self.editor_step(command),
             Action::Search => self.medley.browser_focus = None,
             Action::SetupCount(delta) | Action::ChallengeCount(delta) => {
                 self.change_setup_count(delta)

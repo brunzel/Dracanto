@@ -1,6 +1,7 @@
 //! The editor from the outside: keys go in, charts and effects come out.
 
 mod commands;
+mod dragging;
 mod playing;
 mod typing;
 mod walk;

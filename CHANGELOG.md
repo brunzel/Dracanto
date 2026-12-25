@@ -10,6 +10,8 @@
 - It plays a note, a line, the rest of the song or the medley: the song, the notes as
   tones, or both, with a click on every note. The cursor goes along, and what you mark
   or change meanwhile is heard at once.
+- The mouse can drag notes and their ends, and buttons change BPM, GAP and VideoGap. All
+  of it does the same as the keys.
 - `Tab` in the editor shows all commands with the keys of your keyboard. You can give
   every command other keys.
 - Saving is safe: the first save keeps the old file as `.txt.bak`, unsaved work

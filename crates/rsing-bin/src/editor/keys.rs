@@ -95,7 +95,11 @@ pub(super) fn is_modifier(code: KeyCode) -> bool {
 }
 
 /// The chord of a press. On macOS Command counts as Ctrl.
-fn chord(key: Key, held: ModifiersState, mac: bool) -> Chord {
+pub(super) fn chord(key: Key, held: ModifiersState) -> Chord {
+    chord_on(cfg!(target_os = "macos"), key, held)
+}
+
+fn chord_on(mac: bool, key: Key, held: ModifiersState) -> Chord {
     Chord {
         key,
         shift: held.shift_key(),
@@ -126,7 +130,7 @@ fn press_on(
     let press = Press {
         label: labels.of(key),
         typed: written_on(mac, held, typed),
-        ..Press::new(chord(key, held, mac))
+        ..Press::new(chord_on(mac, key, held))
     };
     let system = mac && held.super_key() && !held.control_key() && press.kept_by_macos();
     (!system).then_some(press)

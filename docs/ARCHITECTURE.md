@@ -357,6 +357,8 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
   once, whatever an animation is doing.
 - **Mouse targets are the drawn shapes.** Screens return the rectangles they have drawn, so a
   target cannot miss its control. A click counts when pressed and released on the same control.
+  Whoever wants double clicks or dragging has `Clicks` and `Drag` in `pointer.rs`. A drag begins
+  after 4 pixels, times the scale factor of the display, so a hand may shake during a click.
 - **The 3D mascot** has a small renderer of its own, described in [CANTI.md](CANTI.md).
 
 ## Singing screen
@@ -490,6 +492,18 @@ not show the video or record yet, and duets are refused.
 - **The help measures its texts once.** Laying out some hundred lines would take longer than a
   frame. Each line is measured when it is seen for the first time, and again only after a change of
   the size, the language or the keys. It scrolls by whole lines, so none is ever cut.
+- **A drag is said in commands.** The way of the pointer gives a command and a number, and the note
+  becomes what so many presses of the key make from the note before the drag. So the mouse has the
+  limits of the keys, and only the place of the pointer counts, not its way there: going on step by
+  step would leave line breaks behind that depend on the detours. `editor/drag.rs` decides this
+  without a window.
+- **The picture stands still during a drag.** The line would otherwise get a new scale with every
+  beat, and the note would run away from the pointer. Only a note that leaves the field takes the
+  picture along.
+- **The selected note can always be taken.** It offers two ends and a middle, each at least 8 pixels
+  wide, and for that it may lie over its neighbors. This is the only way to the ends of a note
+  without a length. All other notes share their own bar, and a short one is taken as a whole. A
+  click still means the note that is seen.
 - **An edit makes a new chart from the old one.** Afterwards the same rules hold for every
   command: line breaks move only beside a changed note, the medley tags stay with their notes, and
   the cursor stands on a note that exists. The original sets all breaks and cleans all texts of the

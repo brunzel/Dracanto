@@ -2,6 +2,7 @@
 //! songs in temporary folders.
 
 mod help;
+mod mouse;
 mod playing;
 
 use super::*;
@@ -571,6 +572,14 @@ fn clicks_select_and_the_wheel_turns_lines() {
     assert_eq!(home.cursor().0, 2);
     home.app.editor_wheel(-2);
     assert_eq!(home.cursor().0, 0);
+    // It never changes a value, whatever is held or typed.
+    home.app.modifiers = ModifiersState::SHIFT | ModifiersState::CONTROL;
+    home.key(KeyCode::F5);
+    home.app.editor_wheel(3);
+    home.app.modifiers = ModifiersState::empty();
+    assert!(!home.editor().unsaved());
+    home.app
+        .mouse_action(Action::Editor(Target::Note(at(0, 0))));
     // Two clicks on one syllable open the text, on two different ones not.
     let syllable = |note| Action::Editor(Target::Syllable(at(0, note)));
     home.app.mouse_action(syllable(0));
@@ -626,7 +635,8 @@ fn a_double_click_works_in_a_line_that_is_too_long() {
             // A slow computer must not turn this into two single clicks.
             let now = home.app.pointer_epoch.elapsed();
             let session = home.app.editor.as_mut().unwrap();
-            session.clicked.as_mut().unwrap().1 = now;
+            session.clicks.forget();
+            session.clicks.click(hit.action, now);
             session.still.as_mut().unwrap().1 = now + DOUBLE_CLICK;
             let row = syllables(&home.app, now);
             let second = rsing_ui::pointer::hit_test(&row, point).unwrap();
@@ -1283,7 +1293,9 @@ fn everything_can_be_clicked_in_every_language() {
                 text.atlas.begin_frame(&gpu.device, &gpu.queue);
                 let (mut list, mut hits) = (DrawList::new(), Vec::new());
                 editor_scenes::draw(name, &gpu, &mut text, &mut list, (w, h), &mut hits);
-                assert!(!hits.is_empty(), "{name}");
+                // While a note is dragged, the pointer means nothing else.
+                let drags = name.starts_with("editor-drag");
+                assert_eq!(hits.is_empty(), drags, "{name}");
                 for hit in &hits {
                     let Rect { x, y, .. } = hit.rect;
                     let inside = x >= 0.0 && y >= 0.0;
@@ -1302,11 +1314,20 @@ fn everything_can_be_clicked_in_every_language() {
                 if asks {
                     assert_eq!(hits.len(), 2, "{name}: only the buttons");
                 }
-                let play = Action::EditorCommand(Edit::PlayLineSong);
-                let plays = hits.iter().filter(|hit| hit.action == play).count();
                 // The help lies over the buttons of the editor.
-                let covered = name.starts_with("editor-help");
-                assert_eq!(plays, usize::from(!asks && !waits && !covered), "{name}");
+                let covered = name.starts_with("editor-help") || drags;
+                let mut buttons = vec![Action::EditorCommand(Edit::EditBpm)];
+                buttons.extend(draw::BUTTONS.map(|(command, _)| Action::EditorCommand(command)));
+                buttons.extend(mouse::STEPS.map(|(command, _)| Action::EditorStep(command)));
+                for action in buttons {
+                    let there: Vec<_> = hits.iter().filter(|hit| hit.action == action).collect();
+                    let expected = usize::from(!asks && !waits && !covered);
+                    assert_eq!(there.len(), expected, "{name} {action:?}");
+                    for hit in there {
+                        let Rect { w, h, .. } = hit.rect;
+                        assert!(w >= 16.0 && h >= 22.0, "{language:?} {name} {hit:?}");
+                    }
+                }
             }
         }
     }
@@ -1352,6 +1373,25 @@ fn the_program_shows_the_editor() {
     let note = Action::Editor(Target::Note(at(0, 1)));
     click(&mut home.app, note, left);
     assert_eq!(home.cursor(), (0, 1));
+    // A drag through several pictures, one step for the button that undoes it.
+    let [x, y] = hit(&mut home.app, note);
+    home.app.mouse_move([x, y]);
+    home.app.mouse_button(left, true);
+    for way in 1..=6 {
+        home.app.mouse_move([x + 20.0 * way as f32, y]);
+        home.app.draw();
+        rsing_render::readback_rgba8(&gpu, &canvas, 1, 1);
+        assert!(home.app.hit_regions.is_empty(), "it means nothing else now");
+    }
+    let start = home.editor().doc().voices[0].lines[0].notes[1].start;
+    assert!(start > 4, "{start}");
+    home.app.mouse_button(left, false);
+    assert!(home.editor().unsaved());
+    click(&mut home.app, Action::EditorCommand(Edit::Undo), left);
+    assert!(!home.editor().unsaved());
+    click(&mut home.app, Action::EditorStep(Edit::GapUp), left);
+    assert_eq!(home.editor().doc().gap_ms(), 10.0);
+    click(&mut home.app, Action::EditorCommand(Edit::Undo), left);
     home.wait("audio", |app| app.editor.as_ref().unwrap().song.is_none());
     let play = Action::EditorCommand(Edit::PlayLineSong);
     click(&mut home.app, play, left);
@@ -1382,16 +1422,7 @@ fn the_program_shows_the_editor() {
 fn the_hints_name_the_printed_keys() {
     let setup = Setup::default();
     let hint = setup.hint(&Mode::Normal, false);
-    let undo = if cfg!(target_os = "macos") {
-        "Cmd+Z = undo"
-    } else {
-        "Ctrl+Z = undo"
-    };
-    assert!(hint.contains(undo), "{hint}");
-    assert!(
-        hint.contains("F4 = text") && hint.contains("Esc = back"),
-        "{hint}"
-    );
+    assert_eq!(hint, "F4 = text   F5 = BPM   Esc = back");
     // While something plays, only one thing matters.
     assert_eq!(setup.hint(&Mode::Normal, true), "←/→ = stop");
 }

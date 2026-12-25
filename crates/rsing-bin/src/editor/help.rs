@@ -10,7 +10,7 @@ const MAC: bool = cfg!(target_os = "macos");
 /// The help while it is open.
 pub(crate) struct Open {
     pub(super) help: Help,
-    clicked: Option<(Target, Duration)>,
+    clicks: Clicks<Target>,
 }
 
 impl Setup {
@@ -38,7 +38,7 @@ impl App {
         session.composing = false;
         session.help = Some(Box::new(Open {
             help: Help::new(setup.helped.unwrap_or(Edit::Help)),
-            clicked: None,
+            clicks: Clicks::default(),
         }));
     }
 
@@ -87,13 +87,7 @@ impl App {
 
     pub(crate) fn help_click(&mut self, target: Target) {
         self.in_help_open(|open, now, keymap, keyboard| {
-            let last = open.clicked.replace((target, now));
-            let double =
-                last.is_some_and(|(before, at)| before == target && now - at <= DOUBLE_CLICK);
-            if double {
-                // A third click begins anew.
-                open.clicked = None;
-            }
+            let double = open.clicks.click(target, now);
             open.help.click(target, double, now, keymap, keyboard)
         });
     }
@@ -103,7 +97,7 @@ impl App {
         let open = self.editor.as_mut().and_then(|s| s.help.as_mut());
         let Some(open) = open else { return false };
         open.help.scroll(steps);
-        open.clicked = None;
+        open.clicks.forget();
         true
     }
 

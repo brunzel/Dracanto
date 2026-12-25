@@ -449,16 +449,25 @@ does not record your voice.
   preview begins, and where the medley begins and ends.
 - Below: a bar with all lines of the song, in which the selected note is dark, and the
   syllables of the line. The lines under the syllables show the kind of note again.
-- At the bottom: a button that plays the line, and messages or the keys that you need
-  most.
+- At the bottom: buttons that play the line, undo, save and show the help, each with its
+  key, and then messages or more keys.
 
 **Move around.** `←` and `→` go to the next note, `↑` and `↓` to the next line. Hold
 a key to go on. You can also click a note, a syllable or a line of the bar, and the
 wheel changes the line. A double click on a syllable lets you type.
 
+**Drag notes.** Hold a note with the mouse and move it sideways, or up and down to change
+its pitch. Take it at its left or right end to move only this end. The first direction
+counts, and the note goes by whole beats and semitones.
+
+- `Esc` or a right-click puts the note back as long as you hold it. Later, `Ctrl+Z` takes
+  back the whole drag.
+- The ends of a short note are easier to take when it is selected: click it first. Then
+  you can also take them a little beside the note.
+- At the left or right edge of the screen, the note goes on by itself.
+
 **Listen.** `P` plays the current line from its first note, with a click where each note
-begins. Press it as often as you like: the line starts again at once. The button at the
-bottom does the same. The space bar or a double click plays only the selected note. With
+begins. Press it as often as you like: the line starts again at once. The space bar or a double click plays only the selected note. With
 `Shift` you hear the notes as tones instead of the song, with `Ctrl+Shift` both. `Alt+P`
 plays from this line to the end of the song, and `Alt+J` plays the medley.
 
@@ -706,6 +715,18 @@ On a keyboard without `Delete`, use `Backspace`.
 | `K` / `Shift+K` | start of the preview: set or remove / go there |
 | `A` / `Shift+A` | start / end of the medley: set or remove |
 | `J` / `Shift+J` | go to the start / the end of the medley |
+
+Everything that the mouse does has a key as well:
+
+| Mouse | Effect |
+|---|---|
+| click a note, a syllable or a line | go there |
+| double click a note / a syllable | play the note / type the text |
+| wheel | previous or next line; it never changes a value |
+| drag a note, or one of its ends | like `Shift`, `Ctrl` or `Alt` with `←` `→`, and like `Ctrl+↑` `Ctrl+↓` |
+| − and + beside BPM, GAP and VideoGap | like the keys, also with `Shift` and `Ctrl` |
+| click the BPM | type it |
+| right-click | leave |
 
 #### Your own keys
 

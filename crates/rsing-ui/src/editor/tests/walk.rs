@@ -3,6 +3,7 @@
 
 use super::commands::LINES;
 use super::*;
+use crate::pointer::Axis;
 use crate::rng::Lcg;
 use rsing_format::{EditLine, ProblemKind};
 
@@ -63,6 +64,14 @@ fn walk(chart: &str, seed: u64) {
                 editor.reloaded(ChartDoc::parse(chart.as_bytes()).unwrap());
             }
             6 => editor.silent(),
+            8..=12 if editor.dragging() => {
+                let grip = [Grip::Whole, Grip::Start, Grip::End][random.below(3)];
+                let axis = [Axis::Horizontal, Axis::Vertical][random.below(2)];
+                let command = grip.commands(axis)[random.below(2)];
+                let effects = editor.drag(command, random.below(20) as u64);
+                assert!(effects.iter().all(|effect| *effect == Effect::Stop));
+                check(&editor, "a drag");
+            }
             7 if random.below(20) == 0 => {
                 let doc = ChartDoc::parse(chart.as_bytes()).unwrap();
                 editor.offer(doc, String::new());

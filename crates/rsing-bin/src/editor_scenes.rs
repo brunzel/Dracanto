@@ -4,7 +4,8 @@ use crate::editor::{Question, Session, Setup, Stage};
 use rsing_format::ChartDoc;
 use rsing_ui::editor::help::{self, HelpView, Keyboard};
 use rsing_ui::editor::{
-    Command as Edit, Cursor, Editor, Help, Key as EditorKey, Keymap, Level, Mode, Place, Press,
+    Command as Edit, Cursor, Editor, Grip, Help, Key as EditorKey, Keymap, Level, Mode, Place,
+    Press,
 };
 use rsing_ui::ConfirmChoice;
 use std::time::Duration;
@@ -268,6 +269,21 @@ fn scene(name: &str) -> Session {
             play(&mut editor, Edit::PlayRestSong, 92);
             session(editor)
         }
+        "editor-grip-short" => {
+            // The end of a very short note, over the note behind it.
+            let line = |i| {
+                let notes = ": 560 8 4 One\n: 568 1 5  and\n: 569 1 5 a\n: 570 40 4  two\n\
+                             : 610 60 2  three\n";
+                (i == 2).then(|| notes.to_string())
+            };
+            let mut editor = self::editor(&chart(12, line));
+            editor.select(at(0, 2, 2));
+            session(editor)
+        }
+        "editor-drag-duet" => session(self::editor(DUET)),
+        name if name.starts_with("editor-grip") || name.starts_with("editor-drag") => {
+            session(editor)
+        }
         _ => unreachable!("{name}"),
     }
 }
@@ -364,7 +380,7 @@ fn play(editor: &mut Editor, command: Edit, beat: i64) {
     editor.tick(ms, false);
 }
 
-pub(super) const SCENES: [&str; 39] = [
+pub(super) const SCENES: [&str; 46] = [
     "editor",
     "editor-kinds",
     "editor-long",
@@ -391,7 +407,14 @@ pub(super) const SCENES: [&str; 39] = [
     "editor-playing",
     "editor-playing-waits",
     "editor-playing-duet",
+    "editor-grip",
+    "editor-grip-short",
+    "editor-drag",
+    "editor-drag-end",
+    "editor-drag-pitch",
+    "editor-drag-duet",
     "editor-hover",
+    "editor-keys",
     "editor-help",
     "editor-help-mac",
     "editor-help-dvorak",
@@ -417,21 +440,49 @@ pub(super) fn draw(
 ) {
     let hover = name == "editor-hover";
     let helps = name.starts_with("editor-help");
-    let session = scene(if hover || helps { "editor" } else { name });
+    let long_keys = name == "editor-keys";
+    let plain = hover || helps || long_keys;
+    let mut session = scene(if plain { "editor" } else { name });
     let focus = if name.starts_with("editor-leave") {
         ConfirmChoice::Abort
     } else {
         ConfirmChoice::Resume
     };
     rsing_ui::background::draw_background(list, w, h, 0.0);
-    let setup = Setup::default();
+    let mut setup = Setup::default();
+    if long_keys {
+        // A chord that is too long for its button, and a button without a key.
+        let changed: [(&str, &[&str]); 3] = [
+            ("play-line-song", &["Ctrl+Alt+Shift+PageDown"]),
+            ("undo", &[]),
+            ("save", &["Ctrl+Alt+Shift+PageUp"]),
+        ];
+        setup.keymap = Keymap::from_stored(changed);
+    }
     // Long after opening, right after a key.
     let now = Duration::from_millis(1100);
+    let (place, grip, way) = match name {
+        "editor-grip" => (at(0, 9, 5), Grip::Start, None),
+        "editor-grip-short" => (at(0, 2, 2), Grip::End, None),
+        "editor-drag" => (at(0, 9, 4), Grip::Whole, Some([0.055, 0.02])),
+        // Behind the right edge, where the picture goes along.
+        "editor-drag-end" => (at(0, 9, 8), Grip::End, Some([0.05, 0.0])),
+        "editor-drag-pitch" => (at(0, 9, 3), Grip::Whole, Some([0.01, -0.2])),
+        "editor-drag-duet" => (at(1, 0, 0), Grip::End, Some([-0.1, 0.0])),
+        _ => (Place::default(), Grip::Whole, None),
+    };
+    session.show_grip(place, grip, way, (w, h));
     editor::draw(&session, &setup, focus, now, gpu, text, list, w, h, hits);
     if helps {
         draw_help(name, gpu, text, list, (w, h), hits);
     }
-    let hovered = name.ends_with("-hover").then_some(4);
+    use rsing_ui::editor::Target::Note;
+    let note = |hit: &HitRegion| matches!(hit.action, Action::Editor(Note(_)));
+    let hovered = match name {
+        "editor-hover" => hits.iter().position(note),
+        "editor-help-hover" => Some(4),
+        _ => None,
+    };
     let state = if name.contains("leave") || name.contains("overwrite") {
         AppState::ConfirmEditor
     } else {

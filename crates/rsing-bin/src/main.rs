@@ -3042,6 +3042,7 @@ impl ApplicationHandler for AppHolder {
             WindowEvent::Resized(size) => {
                 app.hit_screen = None;
                 app.pointer.cancel();
+                app.let_note_go(false);
                 if let (Some(window), Some(renderer), Some(surface)) =
                     (&app.window, &app.renderer, &app.surface)
                 {

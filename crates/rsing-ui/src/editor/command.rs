@@ -1,6 +1,7 @@
 //! Everything the editor can do. One table feeds keyboard, mouse, help and
 //! shortcut file, so nothing can work in one of them and be unknown in another.
 
+use super::{Chord, Keymap, Press, Shortcut};
 use crate::i18n::message;
 
 /// Sections of the help, in the order of the original.
@@ -248,6 +249,19 @@ impl Command {
         self.row().keys
     }
 
+    /// The same command with other modifiers on its key in the original, as with
+    /// `Shift` for a larger step. `None` if there is none.
+    pub fn with_modifiers(self, shift: bool, ctrl: bool, alt: bool) -> Option<Self> {
+        let key = self.default_keys().first()?.parse::<Shortcut>().ok()?;
+        let chord = Chord {
+            shift,
+            ctrl,
+            alt,
+            ..key.chord
+        };
+        Keymap::default().command(Press::new(chord))
+    }
+
     /// Whether a held key runs the command again. In the original all of them
     /// do. A take that restarts all the time is never heard, a switch would end
     /// anywhere, and files and questions need one press each.
@@ -331,6 +345,31 @@ mod tests {
         assert_eq!(groups, Group::ALL);
         let titles: HashSet<_> = Group::ALL.iter().map(|group| group.title()).collect();
         assert_eq!(titles.len(), Group::ALL.len());
+    }
+
+    #[test]
+    fn modifiers_choose_the_size_of_a_step_and_nothing_else() {
+        use Command::*;
+        let steps = [
+            (BpmUp, [Some(BpmUpMore), Some(BpmUpLess)]),
+            (BpmDown, [Some(BpmDownMore), Some(BpmDownLess)]),
+            (GapUp, [Some(GapUpMore), None]),
+            (GapDown, [Some(GapDownMore), None]),
+            (VideoGapUp, [Some(VideoGapUpMore), Some(VideoGapUpMost)]),
+            (
+                VideoGapDown,
+                [Some(VideoGapDownMore), Some(VideoGapDownMost)],
+            ),
+        ];
+        for (step, [shift, ctrl]) in steps {
+            assert_eq!(step.with_modifiers(false, false, false), Some(step));
+            assert_eq!(step.with_modifiers(true, false, false), shift);
+            assert_eq!(step.with_modifiers(false, true, false), ctrl);
+            for (shift, ctrl) in [(false, false), (true, false), (false, true), (true, true)] {
+                assert_eq!(step.with_modifiers(shift, ctrl, true), None);
+            }
+            assert_eq!(step.with_modifiers(true, true, false), None);
+        }
     }
 
     #[test]
