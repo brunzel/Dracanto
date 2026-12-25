@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rsing_audio::SongClock;
-use rsing_video::{ColorMatrix, VideoDecoder, VideoPlayer, WindowConfig};
+use rsing_video::{ColorMatrix, Reach, VideoDecoder, VideoPlayer, WindowConfig};
 
 fn tmp_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rsing-video-{}", std::process::id()));
@@ -217,6 +217,90 @@ fn player_schedules_against_clock() {
     clock.set_position_ms(3500.0); // near the end of a 4 s clip
     assert!(player.buffered() >= 1);
     assert!(player.buffered() <= 40);
+}
+
+/// The author of a chart changes the gap while the video runs.
+#[test]
+fn a_new_gap_moves_the_picture_at_once_and_the_decoder_with_it() {
+    let Some(path) = gen_clip(
+        "gap.mp4",
+        "testsrc2=size=32x24:rate=10:duration=12",
+        &["-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "10"],
+    ) else {
+        eprintln!("ffmpeg CLI not available - skipping");
+        return;
+    };
+    let clock = Arc::new(SongClock::new());
+    clock.set_position_ms(3_000.0);
+    let config = WindowConfig {
+        lookahead_ms: 2_000.0,
+        history_ms: 1_000.0,
+        ..Default::default()
+    };
+    let player = VideoPlayer::open_at(&path, clock, 0.0, config, 3_000.0).unwrap();
+    let newest = |ms: f64| player.frame_for(60_000.0).is_some_and(|f| f.ts_ms >= ms);
+    let shown = || player.frame_for(3_000.0).unwrap().ts_ms;
+    wait_for(|| newest(5_000.0), 5_000);
+    assert_eq!((player.video_gap_ms(), shown()), (0.0, 3_000.0));
+    player.set_video_gap_ms(1_500.0);
+    assert_eq!(player.reach(3_000.0), Reach::Here);
+    assert_eq!((player.video_gap_ms(), shown()), (1_500.0, 4_500.0));
+    // The decoder keeps its distance from the new place, and drops what is far
+    // behind it.
+    wait_for(|| newest(6_500.0), 5_000);
+    player.set_video_gap_ms(600.0);
+    assert_eq!((player.reach(3_000.0), shown()), (Reach::Here, 3_600.0));
+    player.set_video_gap_ms(-1_000.0);
+    assert_eq!(player.reach(3_000.0), Reach::Gone);
+    // It reads on over a short distance, but not over a long one.
+    player.set_video_gap_ms(5_000.0);
+    assert_eq!(player.reach(3_000.0), Reach::Soon);
+    wait_for(|| player.reach(3_000.0) == Reach::Here, 5_000);
+    assert_eq!(shown(), 8_000.0);
+
+    // What lies behind the new place is kept, not behind the old one.
+    let clock = Arc::new(SongClock::new());
+    clock.set_position_ms(3_000.0);
+    let player = VideoPlayer::open_at(&path, clock.clone(), 0.0, config, 3_000.0).unwrap();
+    let newest = |ms: f64| player.frame_for(60_000.0).is_some_and(|f| f.ts_ms >= ms);
+    wait_for(|| newest(5_000.0), 5_000);
+    player.set_video_gap_ms(-900.0);
+    clock.set_position_ms(5_000.0);
+    wait_for(|| newest(6_100.0), 5_000);
+    player.set_video_gap_ms(-1_800.0);
+    assert_eq!(player.reach(5_000.0), Reach::Here);
+}
+
+/// With a new gap the song can be anywhere, also where the video is over. That is
+/// no broken file.
+#[test]
+fn a_video_opened_behind_its_end_is_over() {
+    let x264: &[&str] = &["-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "10"];
+    let mpeg4: &[&str] = &["-c:v", "mpeg4"];
+    let mpeg1: &[&str] = &["-c:v", "mpeg1video", "-r", "25"];
+    for (name, codec) in [
+        ("behind.mp4", x264),
+        ("behind.mkv", x264),
+        ("behind.flv", x264),
+        ("behind.ts", x264),
+        ("behind.avi", mpeg4),
+        ("behind.mpg", mpeg1),
+        ("behind.y4m", &[]),
+    ] {
+        let Some(path) = gen_clip(name, "testsrc2=size=64x48:rate=10:duration=3", codec) else {
+            eprintln!("ffmpeg CLI not available - skipping");
+            return;
+        };
+        let clock = Arc::new(SongClock::new());
+        clock.set_position_ms(20_000.0);
+        let player = VideoPlayer::open_at(&path, clock, 0.0, Default::default(), 20_000.0);
+        let player = player.unwrap_or_else(|e| panic!("{name}: {e}"));
+        // Some containers lead to the last pictures and some to none at all.
+        wait_for(
+            || !player.is_playing() || player.overrun_ms(20_000.0) == 17_100.0,
+            5_000,
+        );
+    }
 }
 
 /// The scene behind a song must notice that its video ended, or the last

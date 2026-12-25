@@ -32,6 +32,18 @@ impl Default for WindowConfig {
     }
 }
 
+/// Whether the picture of a position is there after a jump.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// It is in the window. Beyond an end of the video that is its first or its
+    /// last picture.
+    Here,
+    /// The decoder gets there by going on.
+    Soon,
+    /// Only opening the video again leads there.
+    Gone,
+}
+
 /// Frame window guarded by the owner (decode thread + render thread share
 /// it via a mutex; all mutation happens while holding it).
 pub struct FrameWindow {
@@ -131,6 +143,24 @@ impl FrameWindow {
         {
             let dropped = self.frames.pop_front().expect("checked non-empty");
             self.bytes -= dropped.byte_size();
+        }
+    }
+
+    /// Whether [`frame_for`](Self::frame_for) has the picture of `target_ms`, and
+    /// if not, what helps. `done`: the decoder has no more frames.
+    pub fn reach(&self, target_ms: f64, done: bool) -> Reach {
+        let (Some(oldest), Some(newest)) = (self.oldest_ts_ms(), self.newest_ts_ms()) else {
+            return if done { Reach::Gone } else { Reach::Soon };
+        };
+        // Before its beginning a video shows its first picture.
+        if target_ms.max(0.0) < oldest {
+            Reach::Gone
+        } else if target_ms <= newest || done {
+            Reach::Here
+        } else if target_ms - newest <= self.config.lookahead_ms {
+            Reach::Soon
+        } else {
+            Reach::Gone
         }
     }
 

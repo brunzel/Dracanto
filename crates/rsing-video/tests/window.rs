@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rsing_video::{FrameWindow, VideoFrame, WindowConfig};
+use rsing_video::{FrameWindow, Reach, VideoFrame, WindowConfig};
 
 fn frame(ts_ms: f64, plane_bytes: usize) -> Arc<VideoFrame> {
     Arc::new(VideoFrame {
@@ -143,6 +143,34 @@ fn window_behind_a_jumped_playhead_catches_up() {
         next += 1;
     }
     assert_eq!(w.frame_for(4000.0).unwrap().ts_ms, 4000.0);
+}
+
+#[test]
+fn a_jump_knows_whether_the_window_the_decoder_or_only_opening_helps() {
+    let mut w = small_window();
+    assert_eq!(w.reach(0.0, false), Reach::Soon);
+    // Nothing comes any more, for example because it was opened at its end.
+    assert_eq!(w.reach(0.0, true), Reach::Gone);
+    for i in 0..10 {
+        w.push(frame(i as f64 * 100.0, 90), 0.0);
+    }
+    for target in [-7_000.0, 0.0, 450.0, 900.0] {
+        assert_eq!(w.reach(target, false), Reach::Here, "{target}");
+    }
+    // The decoder reads on for as long as it usually runs ahead.
+    assert_eq!(w.reach(900.1, false), Reach::Soon);
+    assert_eq!(w.reach(5_900.0, false), Reach::Soon);
+    assert_eq!(w.reach(5_900.1, false), Reach::Gone);
+    // At the end of the video the last picture stands still.
+    assert_eq!(w.reach(5_900.1, true), Reach::Here);
+    // Pictures that were dropped do not come back, not even the first one.
+    w.evict_old(2_500.0);
+    assert_eq!(w.oldest_ts_ms(), Some(500.0));
+    assert_eq!(w.reach(500.0, false), Reach::Here);
+    for target in [499.0, 0.0, -7_000.0] {
+        assert_eq!(w.reach(target, false), Reach::Gone, "{target}");
+        assert_eq!(w.reach(target, true), Reach::Gone, "{target}");
+    }
 }
 
 #[test]

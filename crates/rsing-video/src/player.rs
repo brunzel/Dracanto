@@ -1,12 +1,13 @@
 //! Video player: background decode thread feeding a sliding frame window,
 //! frame selection driven by the master song clock (+ `VIDEOGAP`).
 //!
-//! Each player has one decode-ahead thread; a seek opens a new player.
+//! Each player has one decode-ahead thread; a seek opens a new player. Only the
+//! gap can change while it runs: that moves the picture within the window.
 //! Without a frame to show, `frame_for` returns `None` (the UI renders a
 //! background image instead).
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -14,7 +15,7 @@ use std::time::Duration;
 use rsing_audio::SongClock;
 
 use crate::frame::VideoFrame;
-use crate::window::{FrameWindow, WindowConfig};
+use crate::window::{FrameWindow, Reach, WindowConfig};
 
 struct PlayerShared {
     window: FrameWindow,
@@ -22,11 +23,24 @@ struct PlayerShared {
     done: bool,
 }
 
+/// How far the video runs ahead of the song, for both threads. An `f64` as bits.
+struct Gap(AtomicU64);
+
+impl Gap {
+    fn new(ms: f64) -> Self {
+        Self(AtomicU64::new(ms.to_bits()))
+    }
+
+    fn ms(&self) -> f64 {
+        f64::from_bits(self.0.load(Ordering::Relaxed))
+    }
+}
+
 pub struct VideoPlayer {
     shared: Arc<Mutex<PlayerShared>>,
     stop: Arc<AtomicBool>,
     decode_thread: Option<JoinHandle<()>>,
-    pub video_gap_ms: f64,
+    gap: Arc<Gap>,
     /// Video dimensions (0x0 when no video loaded).
     pub width: u32,
     pub height: u32,
@@ -77,9 +91,11 @@ impl VideoPlayer {
             done: false,
         }));
         let stop = Arc::new(AtomicBool::new(false));
+        let gap = Arc::new(Gap::new(video_gap_ms));
 
         let decode_shared = Arc::clone(&shared);
         let decode_stop = Arc::clone(&stop);
+        let decode_gap = Arc::clone(&gap);
         let handle = std::thread::Builder::new()
             .name("rsing-video-decode".into())
             .spawn(move || {
@@ -97,7 +113,7 @@ impl VideoPlayer {
                         .lock()
                         .expect("video shared")
                         .window
-                        .has_room(clock.position_ms() + video_gap_ms);
+                        .has_room(clock.position_ms() + decode_gap.ms());
                     if !has_room {
                         std::thread::sleep(Duration::from_millis(4));
                         continue;
@@ -108,7 +124,7 @@ impl VideoPlayer {
                     };
                     let mut sh = decode_shared.lock().expect("video shared");
                     let frame = Arc::new(frame);
-                    sh.window.push(frame, clock.position_ms() + video_gap_ms);
+                    sh.window.push(frame, clock.position_ms() + decode_gap.ms());
                 }
             })
             .map_err(|e| format!("spawn decode thread: {e}"))?;
@@ -117,18 +133,37 @@ impl VideoPlayer {
             shared,
             stop,
             decode_thread: Some(handle),
-            video_gap_ms,
+            gap,
             width,
             height,
             duration_ms,
         })
     }
 
+    pub fn video_gap_ms(&self) -> f64 {
+        self.gap.ms()
+    }
+
+    /// Change the gap while the video runs. The next picture has the new one, and
+    /// the decoder keeps its distance from there. Whether that picture is in the
+    /// window tells [`reach`](Self::reach).
+    pub fn set_video_gap_ms(&self, ms: f64) {
+        self.gap.0.store(ms.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Whether the picture of `clock_ms` is there. Ask it after a jump of the
+    /// clock or of the gap: [`frame_for`](Self::frame_for) has some picture in any
+    /// case.
+    pub fn reach(&self, clock_ms: f64) -> Reach {
+        let sh = self.shared.lock().expect("video shared");
+        sh.window.reach(clock_ms + self.video_gap_ms(), sh.done)
+    }
+
     /// The frame closest to `clock_ms + video_gap_ms` within the window,
     /// or `None` while the window is empty.
     pub fn frame_for(&self, clock_ms: f64) -> Option<Arc<VideoFrame>> {
         let sh = self.shared.lock().expect("video shared");
-        sh.window.frame_for(clock_ms + self.video_gap_ms)
+        sh.window.frame_for(clock_ms + self.video_gap_ms())
     }
 
     /// How long the last picture has been standing still because the video is
@@ -138,7 +173,7 @@ impl VideoPlayer {
         let sh = self.shared.lock().expect("video shared");
         match sh.window.frames.back() {
             Some(last) if sh.done && sh.window.len() > 1 => {
-                (clock_ms + self.video_gap_ms - last.ts_ms).max(0.0)
+                (clock_ms + self.video_gap_ms() - last.ts_ms).max(0.0)
             }
             _ => 0.0,
         }
