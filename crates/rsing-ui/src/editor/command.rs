@@ -1,6 +1,7 @@
 //! Everything the editor can do. One table feeds keyboard, mouse, help and
 //! shortcut file, so nothing can work in one of them and be unknown in another.
 
+use super::{Chord, Keymap, Press, Shortcut};
 use crate::i18n::message;
 
 /// Sections of the help, in the order of the original.
@@ -135,10 +136,10 @@ commands! {
     LineDown "line-down" Pitch "Pitch of the line {n}" "−1" ["Ctrl+PageDown"];
     LineOctaveUp "line-octave-up" Pitch "Pitch of the line {n}" "+12" ["Ctrl+Shift+PageUp"];
     LineOctaveDown "line-octave-down" Pitch "Pitch of the line {n}" "−12" ["Ctrl+Shift+PageDown"];
-    VoiceUp "voice-up" Pitch "Pitch of the whole voice {n}" "+1" ["Ctrl+Alt+PageUp" "NumpadAdd"];
-    VoiceDown "voice-down" Pitch "Pitch of the whole voice {n}" "−1" ["Ctrl+Alt+PageDown" "NumpadSubtract"];
-    VoiceOctaveUp "voice-octave-up" Pitch "Pitch of the whole voice {n}" "+12" ["Ctrl+Alt+Shift+PageUp" "Shift+NumpadAdd"];
-    VoiceOctaveDown "voice-octave-down" Pitch "Pitch of the whole voice {n}" "−12" ["Ctrl+Alt+Shift+PageDown" "Shift+NumpadSubtract"];
+    VoiceUp "voice-up" Pitch "Pitch of the whole part {n}" "+1" ["Ctrl+Alt+PageUp" "NumpadAdd"];
+    VoiceDown "voice-down" Pitch "Pitch of the whole part {n}" "−1" ["Ctrl+Alt+PageDown" "NumpadSubtract"];
+    VoiceOctaveUp "voice-octave-up" Pitch "Pitch of the whole part {n}" "+12" ["Ctrl+Alt+Shift+PageUp" "Shift+NumpadAdd"];
+    VoiceOctaveDown "voice-octave-down" Pitch "Pitch of the whole part {n}" "−12" ["Ctrl+Alt+Shift+PageDown" "Shift+NumpadSubtract"];
 
     SingNote "sing-note" Singing "Give the note the pitch you sang last" "" ["N"];
     SingLine "sing-line" Singing "Record your voice for this line" "" ["Shift+N"];
@@ -174,13 +175,13 @@ commands! {
     GoToMedleyEnd "go-to-medley-end" Medley "Go to the end of the medley" "" ["Shift+J"];
     PlayMedley "play-medley" Medley "Play the medley" "" ["Alt+J"];
 
-    ToggleDuet "toggle-duet" Duet "Add or remove the second voice" "" ["Ctrl+Shift+D"];
-    GoToVoice1 "go-to-voice-1" Duet "Go to voice {n}" "1" ["Shift+Up"];
-    GoToVoice2 "go-to-voice-2" Duet "Go to voice {n}" "2" ["Shift+Down"];
-    CopyToVoice2 "copy-to-voice-2" Duet "Copy the line to voice {n}" "2" ["Ctrl+Shift+Down"];
-    CopyToVoice1 "copy-to-voice-1" Duet "Copy the line to voice {n}" "1" ["Ctrl+Shift+Up"];
-    MoveToVoice2 "move-to-voice-2" Duet "Move the line to voice {n}" "2" ["Ctrl+Alt+Shift+Down"];
-    MoveToVoice1 "move-to-voice-1" Duet "Move the line to voice {n}" "1" ["Ctrl+Alt+Shift+Up"];
+    ToggleDuet "toggle-duet" Duet "Add or remove the second part" "" ["Ctrl+Shift+D"];
+    GoToVoice1 "go-to-voice-1" Duet "Go to part {n}" "1" ["Shift+Up"];
+    GoToVoice2 "go-to-voice-2" Duet "Go to part {n}" "2" ["Shift+Down"];
+    CopyToVoice2 "copy-to-voice-2" Duet "Copy the line to part {n}" "2" ["Ctrl+Shift+Down"];
+    CopyToVoice1 "copy-to-voice-1" Duet "Copy the line to part {n}" "1" ["Ctrl+Shift+Up"];
+    MoveToVoice2 "move-to-voice-2" Duet "Move the line to part {n}" "2" ["Ctrl+Alt+Shift+Down"];
+    MoveToVoice1 "move-to-voice-1" Duet "Move the line to part {n}" "1" ["Ctrl+Alt+Shift+Up"];
 
     GapUp "gap-up" Gap "GAP {n}" "+10 ms" ["0"];
     GapDown "gap-down" Gap "GAP {n}" "−10 ms" ["9"];
@@ -246,6 +247,19 @@ impl Command {
     /// The keys of the original, as in the shortcut file.
     pub(super) fn default_keys(self) -> &'static [&'static str] {
         self.row().keys
+    }
+
+    /// The same command with other modifiers on its key in the original, as with
+    /// `Shift` for a larger step. `None` if there is none.
+    pub fn with_modifiers(self, shift: bool, ctrl: bool, alt: bool) -> Option<Self> {
+        let key = self.default_keys().first()?.parse::<Shortcut>().ok()?;
+        let chord = Chord {
+            shift,
+            ctrl,
+            alt,
+            ..key.chord
+        };
+        Keymap::default().command(Press::new(chord))
     }
 
     /// Whether a held key runs the command again. In the original all of them
@@ -331,6 +345,31 @@ mod tests {
         assert_eq!(groups, Group::ALL);
         let titles: HashSet<_> = Group::ALL.iter().map(|group| group.title()).collect();
         assert_eq!(titles.len(), Group::ALL.len());
+    }
+
+    #[test]
+    fn modifiers_choose_the_size_of_a_step_and_nothing_else() {
+        use Command::*;
+        let steps = [
+            (BpmUp, [Some(BpmUpMore), Some(BpmUpLess)]),
+            (BpmDown, [Some(BpmDownMore), Some(BpmDownLess)]),
+            (GapUp, [Some(GapUpMore), None]),
+            (GapDown, [Some(GapDownMore), None]),
+            (VideoGapUp, [Some(VideoGapUpMore), Some(VideoGapUpMost)]),
+            (
+                VideoGapDown,
+                [Some(VideoGapDownMore), Some(VideoGapDownMost)],
+            ),
+        ];
+        for (step, [shift, ctrl]) in steps {
+            assert_eq!(step.with_modifiers(false, false, false), Some(step));
+            assert_eq!(step.with_modifiers(true, false, false), shift);
+            assert_eq!(step.with_modifiers(false, true, false), ctrl);
+            for (shift, ctrl) in [(false, false), (true, false), (false, true), (true, true)] {
+                assert_eq!(step.with_modifiers(shift, ctrl, true), None);
+            }
+            assert_eq!(step.with_modifiers(true, true, false), None);
+        }
     }
 
     #[test]

@@ -787,7 +787,7 @@ impl App {
         self.pointer.cancel();
         self.hit_screen = None;
         // Global shortcuts come before screen input.
-        if self.is_fullscreen_toggle(key) {
+        if self.is_fullscreen_toggle(key) && !self.help_listens() {
             self.toggle_fullscreen();
             return;
         }
@@ -3068,6 +3068,7 @@ impl ApplicationHandler for AppHolder {
             WindowEvent::Resized(size) => {
                 app.hit_screen = None;
                 app.pointer.cancel();
+                app.let_note_go(false);
                 if let (Some(window), Some(renderer), Some(surface)) =
                     (&app.window, &app.renderer, &app.surface)
                 {

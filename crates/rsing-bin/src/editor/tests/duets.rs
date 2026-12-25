@@ -468,10 +468,8 @@ fn the_fields_of_a_voice_lead_to_it() {
     // A solo song has no other voice.
     home.toggle_duet();
     let hits = targets(&home.app, Duration::ZERO, &gpu, &mut text);
-    let commands = hits
-        .iter()
-        .filter(|hit| matches!(hit.action, Action::EditorCommand(_)));
-    assert_eq!(commands.count(), 1, "only the button that plays");
+    let change = [Edit::GoToVoice1, Edit::GoToVoice2].map(Action::EditorCommand);
+    assert!(hits.iter().all(|hit| !change.contains(&hit.action)));
 }
 
 /// The names of the older tags count as in the rest of the game.
@@ -547,7 +545,8 @@ fn a_double_click_in_a_long_row_of_the_other_voice_hits_one_syllable() {
             home.app.mouse_action(hit.action);
             let now = home.app.pointer_epoch.elapsed();
             let session = home.app.editor.as_mut().unwrap();
-            session.clicked.as_mut().unwrap().1 = now;
+            session.clicks.forget();
+            session.clicks.click(hit.action, now);
             session.still.as_mut().unwrap().1 = now + DOUBLE_CLICK;
             let point = [hit.rect.centerx(), hit.rect.centery()];
             let hits = targets(&home.app, now, &gpu, &mut text);

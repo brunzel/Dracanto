@@ -20,6 +20,13 @@
 - It plays a note, a line, the rest of the song or the medley: the song, the notes as
   tones, or both, with a click on every note. The cursor goes along, and what you mark
   or change meanwhile is heard at once.
+- The mouse can drag notes and their ends, and buttons change BPM, GAP and VideoGap. All
+  of it does the same as the keys.
+- `Tab` in the editor shows all commands with the keys of your keyboard. You can give
+  every command other keys.
+- You can sing notes in: a bar shows your pitch, `N` gives it to the note, and
+  `Shift+N` and `Alt+N` record your voice as a track behind the notes. Headphones are
+  recommended.
 - Saving is safe: the first save keeps the old file as `.txt.bak`, unsaved work
   survives a crash, and results and favorites move to the changed song.
 
@@ -34,6 +41,10 @@
 - Charts with more than two voices are skipped, with a message in the terminal.
   Until now, the notes of a third voice could end up in the song.
 - A folder whose first chart has no music file shows the next chart that works.
+
+**Look**
+
+- The arrows in the lines of keys look the same on every computer.
 
 **Statistics**
 

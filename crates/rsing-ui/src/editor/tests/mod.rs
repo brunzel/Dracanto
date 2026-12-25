@@ -1,12 +1,15 @@
 //! The editor from the outside: keys go in, charts and effects come out.
 
 mod commands;
+mod dragging;
 mod playing;
+mod singing;
 mod typing;
 mod walk;
 
 use super::*;
 use rsing_format::{ChartDoc, Layout};
+use rsing_platform::mic::MicState;
 
 /// 125 ms per beat, beat 0 at 1000 ms. The breaks at 16 and 27 are not where
 /// the editor would put them, so it shows when one of them moves.

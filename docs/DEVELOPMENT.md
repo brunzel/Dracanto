@@ -195,7 +195,7 @@ RSING_SCENE_OUTPUT="$PWD/target/scenes" RSING_SCENE_LANGUAGE=de RSING_SCENE_FILT
 |---|---|---|
 | `export_starlight_scenes` | `RSING_SCENE_OUTPUT` | menus, settings, microphones, players, song selection, Challenge, Medley, singing, results, dialogs |
 | `export_singing_scenes` | `RSING_SING_OUTPUT` | the singing screen at chosen moments of a round with simulated voices |
-| `export_editor_scenes` | `RSING_EDITOR_OUTPUT` | the song editor with all kinds of notes, messages and questions |
+| `export_editor_scenes` | `RSING_EDITOR_OUTPUT` | the song editor with all kinds of notes, dragging, messages, questions and its help |
 | `export_motion_scenes` | `RSING_MOTION_OUTPUT` | several moments of one animation |
 | `export_stats_scenes` | `RSING_STATS_SCENES` | statistics and player profiles |
 | `export_model_test_scenes` | `RSING_MODEL_OUTPUT` | Canti: every clip, the views around him and the page "Meet Canti" |

@@ -2,8 +2,11 @@
 //! keyboard with its own repeat, the questions, and the song list afterwards.
 //! What the commands do is decided in `rsing_ui::editor`.
 
+mod drag;
 mod files;
+pub(super) mod help;
 mod keys;
+mod singer;
 mod sound;
 #[cfg(test)]
 mod tests;
@@ -14,17 +17,18 @@ use keys::{Held, Labels};
 use rsing_audio::DecodedAudio;
 use rsing_library::{SaveError, SongIndexEntry};
 use rsing_ui::editor::{
-    draw, Command as Edit, Editor, EditorView, Effect, Key, Keymap, Level, Mode, Notice, Place,
-    Press, SongState, Target,
+    draw, Command as Edit, Editor, EditorView, Effect, Grip, Hold, Key, Keymap, Level, Mode,
+    Notice, Place, Press, SongState, Target,
 };
+use rsing_ui::pointer::{Clicks, DOUBLE_CLICK};
 use rsing_ui::ConfirmChoice;
+use singer::Singer;
 use sound::Sound;
+use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 use winit::event::Ime;
 
-/// Two clicks on the same thing within this time are a double click.
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// A song that opens faster than this shows no waiting screen.
 const WAITING_AFTER: Duration = Duration::from_millis(250);
 const CARET: Duration = Duration::from_millis(530);
@@ -32,11 +36,16 @@ const CARET: Duration = Duration::from_millis(530);
 /// What the editor needs before a song is open.
 #[derive(Default)]
 pub(super) struct Setup {
-    keymap: Keymap,
+    pub keymap: Keymap,
     pub labels: Labels,
     /// Folder for copies of unsaved work. Without it there are none, as in most
     /// tests.
     recovery: Option<PathBuf>,
+    /// File for the player's keys. Without it they are forgotten, as in most
+    /// tests.
+    shortcuts: Option<PathBuf>,
+    /// The command that was marked when the help was closed.
+    helped: Option<Edit>,
     /// The file with the player's keys was damaged. It is said once.
     keys_lost: bool,
     /// The worker of the last song may still write its copy.
@@ -63,6 +72,7 @@ impl Setup {
         Self {
             keymap: Keymap::from_stored(stored),
             recovery: Some(rsing_platform::config::recovery_dir()),
+            shortcuts: Some(path),
             keys_lost: problem.is_some(),
             ..Default::default()
         }
@@ -83,11 +93,10 @@ impl Setup {
     fn hint(&self, mode: &Mode, playing: bool) -> String {
         let commands: &[(Edit, &str)] = match mode {
             Mode::Normal if playing => return tr("←/→ = stop").to_string(),
+            // The buttons beside them have their own keys on them.
             Mode::Normal => &[
                 (Edit::EditText, "text"),
                 (Edit::EditBpm, "BPM"),
-                (Edit::Save, "save"),
-                (Edit::Undo, "undo"),
                 (Edit::Leave, "back"),
             ],
             Mode::Text => return tr("Type the text   ←/→ = other note   Enter = done").to_string(),
@@ -130,13 +139,21 @@ pub(super) struct Session {
     worker: Worker,
     /// Edits cannot be saved.
     locked: bool,
+    /// While it is open, it has all keys and clicks.
+    help: Option<Box<help::Open>>,
     question: Option<Question>,
     /// Leave as soon as everything is saved.
     leaving: bool,
     /// The last press, until the keyboard says that it is held.
     pressed: Option<(KeyCode, Press)>,
     held: Option<Held>,
-    clicked: Option<(Target, Duration)>,
+    clicks: Clicks<Action>,
+    /// The note under the left button, if it is down on one.
+    hold: Option<Hold>,
+    /// What the pointer would take, or what it holds.
+    grip: Option<(Place, Grip)>,
+    /// Size of the picture that the player sees, once there is one.
+    size: Cell<Option<(f32, f32)>>,
     /// A long row of syllables stays around this note until then, so that a
     /// second click hits the same one as the first.
     still: Option<(Place, Duration)>,
@@ -152,6 +169,7 @@ pub(super) struct Session {
     /// The music, decoded in the background.
     song: Option<PathBuf>,
     sound: Sound,
+    singer: Singer,
     video: bool,
     /// The window lets an input method compose accents now.
     ime_allowed: bool,
@@ -171,11 +189,15 @@ impl Session {
             stage,
             worker: Worker::none(),
             locked,
+            help: None,
             question,
             leaving: false,
             pressed: None,
             held: None,
-            clicked: None,
+            clicks: Clicks::default(),
+            hold: None,
+            grip: None,
+            size: Cell::default(),
             still: None,
             typed: Duration::ZERO,
             saves: VecDeque::new(),
@@ -184,6 +206,7 @@ impl Session {
             unkept: false,
             song: None,
             sound: Sound::new(&Setup::default()),
+            singer: Singer::new(),
             video: false,
             ime_allowed: false,
             ime_area: None,
@@ -240,6 +263,13 @@ impl Session {
         // What the save changed is still news.
         let saved = editor.notice().map(Notice::text).unwrap_or_default();
         editor.say(format!("{saved} {others}"), Level::Warning);
+    }
+
+    /// Stop what plays, whoever asks for it.
+    fn silence(&mut self) {
+        if let Stage::Ready(editor) = &mut self.stage {
+            self.sound.silence(editor);
+        }
     }
 
     /// Write the content whose turn it is. After the last one the file can be
@@ -300,6 +330,8 @@ impl App {
                     ) {
                         self.close_editor(now);
                     }
+                } else if session.help.is_some() {
+                    self.help_key(code, press);
                 } else if let Some(press) = press {
                     // Leaving does not have to wait for a slow disk.
                     let leaves = press.chord.key == Key::Escape && !session.leaving;
@@ -335,15 +367,18 @@ impl App {
         let setup = &self.editor_setup;
         let press = keys::press(code, self.modifiers, None, &setup.labels);
         let press = press.filter(|_| cfg!(target_os = "macos"));
-        press.is_some_and(|press| match self.game.state {
+        let takes = press.is_some_and(|press| match self.game.state {
             AppState::SongSelect => setup.keymap.opens(press),
             state => state == AppState::Editor,
-        })
+        });
+        // The help says so if it is not possible.
+        takes || (cfg!(target_os = "macos") && self.help_listens())
     }
 
     /// A key without a name. macOS has some with signs on them.
     pub(super) fn unnamed_key(&mut self, text: impl Iterator<Item = char>) {
         let held = self.modifiers;
+        self.help_unusable();
         self.editor_text(text.filter_map(|sign| keys::written(held, Some(sign))));
     }
 
@@ -371,7 +406,7 @@ impl App {
         }
         let now = self.pointer_epoch.elapsed();
         let session = self.editor.as_mut();
-        if let Some(session) = session.filter(|session| !session.busy()) {
+        if let Some(session) = session.filter(|s| !s.busy() && s.help.is_none()) {
             session.held = None;
             session.still = None;
             session.typed = now;
@@ -405,6 +440,7 @@ impl App {
     /// The window lost the keyboard, and with it the release of a held key.
     pub(super) fn release_editor_keys(&mut self) {
         if let Some(session) = &mut self.editor {
+            session.let_note_go(false);
             session.held = None;
             session.composing = false;
         }
@@ -426,27 +462,15 @@ impl App {
         let middle = middle.or(session.editor().map(selected));
         let middle = middle.filter(|_| matches!(target, Target::Syllable(_)));
         session.still = middle.map(|place| (place, now + DOUBLE_CLICK));
-        let last = session.clicked.replace((target, now));
-        let double = last.is_some_and(|(before, at)| before == target && now - at <= DOUBLE_CLICK);
-        if double {
-            // A third click begins anew.
-            session.clicked = None;
-        }
+        let double = session.clicks.click(Action::Editor(target), now);
         session.held = None;
-        let Some(editor) = session.editor_mut() else {
-            return;
-        };
-        let command = match target {
-            _ if !double => None,
-            Target::Note(_) => Some(Edit::PlayNoteSong),
-            Target::Syllable(_) if *editor.mode() != Mode::Text => Some(Edit::EditText),
-            _ => None,
-        };
-        let effects = match command {
-            Some(command) => editor.command(command, false),
-            None => editor.select(target.place()),
-        };
-        self.run_editor_effects(effects);
+        self.run_editor_command(|editor, _| match target {
+            Target::Note(_) if double => editor.command(Edit::PlayNoteSong, false),
+            Target::Syllable(_) if double && *editor.mode() != Mode::Text => {
+                editor.command(Edit::EditText, false)
+            }
+            _ => editor.select(target.place()),
+        });
     }
 
     /// A button does what its key does, but nothing holds it down.
@@ -457,10 +481,16 @@ impl App {
             }
             return;
         }
+        let now = self.pointer_epoch.elapsed();
         let Some(session) = self.editor.as_mut().filter(|session| !session.busy()) else {
             return;
         };
-        (session.held, session.still, session.clicked) = (None, None, None);
+        (session.held, session.still) = (None, None);
+        let double = session.clicks.click(Action::EditorCommand(command), now);
+        if double && command == Edit::EditBpm {
+            // Who opens a number like a file shall not close it at once.
+            return;
+        }
         self.run_editor_command(|editor, _| editor.command(command, false));
     }
 
@@ -476,33 +506,72 @@ impl App {
             Some(Action::EditorCommand(Edit::GoToVoice2)) => 1,
             _ => return,
         };
-        if session.editor().is_some_and(|e| e.voice() != voice) {
+        // The help covers the voices, and a dragged note stays where it is.
+        if session.help.is_none()
+            && session
+                .editor()
+                .is_some_and(|e| e.voice() != voice && !e.dragging())
+        {
             self.editor_button([Edit::GoToVoice1, Edit::GoToVoice2][voice]);
+        }
+    }
+
+    /// The − or + beside a number: as on their keys, Shift and Ctrl choose the
+    /// size of the step.
+    pub(super) fn editor_step(&mut self, command: Edit) {
+        let held = keys::chord(Key::Space, self.modifiers);
+        if let Some(command) = command.with_modifiers(held.shift, held.ctrl, held.alt) {
+            self.editor_button(command);
         }
     }
 
     /// The wheel only turns pages; it never changes a value.
     pub(super) fn editor_wheel(&mut self, steps: i32) {
+        if self.help_wheel(steps) {
+            return;
+        }
         let command = if steps > 0 {
             Edit::NextLine
         } else {
             Edit::PreviousLine
         };
+        let session = self.editor.as_mut();
+        let Some(session) = session.filter(|session| !session.busy()) else {
+            return;
+        };
+        if session.editor().is_some_and(|editor| editor.dragging()) {
+            // A note does not change its line.
+            return;
+        }
+        session.hold = None;
         for _ in 0..steps.unsigned_abs() {
-            let session = self.editor.as_mut().filter(|session| !session.busy());
-            let Some(editor) = session.and_then(|session| session.editor_mut()) else {
-                return;
-            };
-            let effects = editor.command(command, false);
-            self.run_editor_effects(effects);
+            self.run_editor_command(|editor, _| editor.command(command, false));
         }
     }
 
     fn editor_press(&mut self, press: Press) {
+        let Some(session) = &mut self.editor else {
+            return;
+        };
+        if session.help.is_some() {
+            self.help_press(press);
+            return;
+        }
+        if session.editor().is_some_and(|editor| editor.dragging()) {
+            if press.chord.key == Key::Escape {
+                session.let_note_go(false);
+            }
+            // If the key stays down, it does nothing after the drag either.
+            (session.pressed, session.held) = (None, None);
+            return;
+        }
+        // The line may be another one afterwards.
+        session.hold = None;
         self.run_editor_command(|editor, keymap| editor.key(keymap, press));
     }
 
-    /// Let the player do something, and do what follows from it.
+    /// Let the player do something, and do what follows from it. All commands
+    /// come through here, from keys, clicks and the wheel.
     fn run_editor_command(&mut self, does: impl FnOnce(&mut Editor, &Keymap) -> Vec<Effect>) {
         let Some(session) = &mut self.editor else {
             return;
@@ -510,6 +579,9 @@ impl App {
         let Stage::Ready(editor) = &mut session.stage else {
             return;
         };
+        session
+            .sound
+            .answer(editor, self.settings.picture_offset_ms);
         let effects = does(editor, &self.editor_setup.keymap);
         if editor.notice() == Some(&Notice::Recovered) {
             session.copies.fetched();
@@ -537,8 +609,7 @@ impl App {
                     }
                 }
                 Effect::AskToLeave { .. } => self.ask_in_editor(Question::Leave),
-                // The help comes later.
-                Effect::OpenHelp => {}
+                Effect::OpenHelp => self.open_help(),
                 sound => session.sound.run(sound),
             }
         }
@@ -580,11 +651,15 @@ impl App {
             stage: Stage::Opening,
             worker,
             locked: false,
+            help: None,
             question: None,
             leaving: false,
             pressed: None,
             held: None,
-            clicked: None,
+            clicks: Clicks::default(),
+            hold: None,
+            grip: None,
+            size: Cell::default(),
             still: None,
             typed: now,
             saves: VecDeque::new(),
@@ -593,6 +668,7 @@ impl App {
             unkept: false,
             song: audio,
             sound: Sound::new(&self.editor_setup),
+            singer: Singer::new(),
             video: song.video.is_some(),
             ime_allowed: false,
             ime_area: None,
@@ -617,6 +693,10 @@ impl App {
 
     /// The program ends. Unsaved edits wait for the next time.
     pub(super) fn finish_editor(&mut self) {
+        if let Some(session) = &mut self.editor {
+            session.silence();
+            session.let_note_go(false);
+        }
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while self.editor.as_ref().is_some_and(|session| {
             !session.saves.is_empty() && session.question.is_none() && !session.worker.idle()
@@ -646,6 +726,7 @@ impl App {
         };
         if let Some(session) = &mut self.editor {
             session.held = None;
+            session.let_note_go(false);
             session.question = Some(question);
             self.game.state = AppState::ConfirmEditor;
         }
@@ -685,18 +766,34 @@ impl App {
         let now = self.pointer_epoch.elapsed();
         self.poll_editor(now);
         self.repeat_editor_key(now);
-        let state = self.game.state;
+        self.move_note(now);
+        let (state, grip) = (self.game.state, self.grip());
         let Some(session) = &mut self.editor else {
             return;
         };
+        session.grip = grip;
+        if !state.is_editor() {
+            // Quitting can lead out of an open editor. No key would stop it there.
+            session.silence();
+            session.let_note_go(false);
+            session.singer.rest();
+        }
         if let Stage::Ready(editor) = &mut session.stage {
-            // What is on its way into the file needs no copy.
-            if session.saves.is_empty() || session.question.is_some() {
+            // What is on its way into the file needs no copy, and what the mouse
+            // still holds may go back.
+            let saving = !session.saves.is_empty() && session.question.is_none();
+            if !saving && !editor.dragging() {
                 session.copies.follow(editor, now, &session.worker);
             }
             if let Some(path) = session.song.take_if(|path| self.song_audio.settled(path)) {
                 let decoded = self.song_audio.take(&path).and_then(Result::ok);
                 editor.set_song(session.sound.set_song(decoded));
+            }
+            if state.is_editor() {
+                // Before the end of a take is noticed: it may be its last sound.
+                let position_ms = session.sound.position_ms();
+                let singer = &mut session.singer;
+                singer.follow(editor, &self.settings, position_ms, now);
             }
             session
                 .sound
@@ -711,7 +808,7 @@ impl App {
         // Dead keys compose only while text is typed. Everywhere else they are
         // keys like all others.
         let typing = session.editor().is_some_and(|e| *e.mode() == Mode::Text);
-        let compose = typing && state == AppState::Editor;
+        let compose = typing && state == AppState::Editor && session.help.is_none();
         if std::mem::replace(&mut session.ime_allowed, compose) != compose {
             session.ime_area = None;
             self.compose_accents(compose);
@@ -817,6 +914,7 @@ impl App {
             }
             Answer::Reloaded(read) => {
                 session.reloading = false;
+                session.hold = None;
                 match (read, session.editor_mut()) {
                     (Ok(doc), Some(editor)) => editor.reloaded(*doc),
                     (Err(reason), _) => session.say(reason, Level::Error),
@@ -1045,15 +1143,28 @@ pub(super) fn draw(
             return draw_back(room, gpu, text, list, w, h, hits);
         }
     };
+    session.size.set(Some((w, h)));
+    let keys = |(command, _)| setup.keys_of(command).unwrap_or_default();
+    let hold = session.hold.as_ref();
+    let hint = if editor.records() {
+        tr("Your voice is being recorded   ←/→ = stop").to_string()
+    } else {
+        setup.hint(editor.mode(), session.plays())
+    };
     let view = EditorView {
         editor,
         locked: session.locked,
-        hint: &setup.hint(editor.mode(), session.plays()),
-        play_key: &setup.keys_of(Edit::PlayLineSong).unwrap_or_default(),
+        hint: &hint,
+        keys: &draw::BUTTONS.map(keys),
         caret: caret(now.saturating_sub(session.typed)),
         still: session.still(now),
+        grip: session.grip,
+        drag: hold.and_then(|hold| Some((hold.place(), hold.staff(editor)?))),
     };
     draw::draw(&view, gpu, text, list, w, h, hits);
+    if let Some(open) = &session.help {
+        help::draw(open, setup, now, gpu, text, list, w, h, hits);
+    }
     if let Some(question) = &session.question {
         let edits = editor.unsaved().then_some(!session.unkept);
         draw_question(question, edits, focus, gpu, text, list, w, h, hits);

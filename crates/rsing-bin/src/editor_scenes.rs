@@ -2,7 +2,12 @@
 use super::*;
 use crate::editor::{Question, Session, Setup, Stage};
 use rsing_format::ChartDoc;
-use rsing_ui::editor::{Command as Edit, Cursor, Editor, Level, Mode, Place};
+use rsing_platform::mic::MicState;
+use rsing_ui::editor::help::{self, HelpView, Keyboard};
+use rsing_ui::editor::{
+    Command as Edit, Cursor, Editor, Grip, Help, Key as EditorKey, Keymap, Level, Mode, Place,
+    Press,
+};
 use rsing_ui::ConfirmChoice;
 use std::time::Duration;
 
@@ -305,8 +310,133 @@ fn scene(name: &str) -> Session {
             play(&mut editor, Edit::PlayRestSong, 92);
             session(editor)
         }
+        "editor-recording" => {
+            sing(&mut editor, 836);
+            session(editor)
+        }
+        "editor-recorded" => {
+            sing(&mut editor, 1_000);
+            editor.silent();
+            editor.hear(None, 0.0);
+            session(editor)
+        }
+        "editor-recorded-duet" => {
+            let mut editor = self::editor(DUET);
+            editor.select(at(1, 1, 3));
+            sing(&mut editor, 140);
+            editor.silent();
+            session(editor)
+        }
+        "editor-muted" | "editor-no-microphone" => {
+            let muted = name == "editor-muted";
+            editor.hear(Some(-4.9), 0.0);
+            editor.set_mic([MicState::Failed, MicState::Muted][usize::from(muted)]);
+            if muted {
+                run(&mut editor, &[Edit::SingLine]);
+            }
+            session(editor)
+        }
+        "editor-grip-short" => {
+            // The end of a very short note, over the note behind it.
+            let line = |i| {
+                let notes = ": 560 8 4 One\n: 568 1 5  and\n: 569 1 5 a\n: 570 40 4  two\n\
+                             : 610 60 2  three\n";
+                (i == 2).then(|| notes.to_string())
+            };
+            let mut editor = self::editor(&chart(12, line));
+            editor.select(at(0, 2, 2));
+            session(editor)
+        }
+        "editor-drag-duet" => session(self::editor(DUET)),
+        name if name.starts_with("editor-grip") || name.starts_with("editor-drag") => {
+            session(editor)
+        }
         _ => unreachable!("{name}"),
     }
+}
+
+/// The signs on the keys, in the order of `EditorKey::ALL`.
+const GERMAN: &str = "abcdefghijklmnopqrstuvwxzy0123456789^ß´ü+#öä,.-<";
+const DVORAK: &str = "axje.uidchtnmbrl'poygk,qf;0123456789`[]/=\\s-wvz<";
+
+/// Draw the help over the editor, after what the player did in it.
+fn draw_help(
+    name: &str,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    (w, h): (f32, f32),
+    hits: &mut Vec<HitRegion>,
+) {
+    let after = |ms| Duration::from_millis(ms);
+    let layout = match name {
+        "editor-help-dvorak" => DVORAK,
+        "editor-help-mac" | "editor-help-changed" | "editor-help-taken" => GERMAN,
+        _ => "",
+    };
+    let signs = EditorKey::ALL.iter().filter(|key| {
+        let key = **key;
+        key <= EditorKey::Digit9 || (EditorKey::Backquote..EditorKey::Numpad0).contains(&key)
+    });
+    let signs: Vec<_> = signs.copied().zip(layout.chars()).collect();
+    let labels = |key| {
+        let sign = signs.iter().find(|(own, _)| *own == key)?;
+        Some(sign.1)
+    };
+    let keyboard = Keyboard {
+        labels: &labels,
+        mac: name == "editor-help-mac",
+    };
+    let (at, keys): (Edit, &[&str]) = match name {
+        "editor-help" | "editor-help-hover" => (Edit::Help, &[]),
+        "editor-help-mac" => (Edit::NoteDown, &[]),
+        "editor-help-dvorak" => (Edit::SplitNote, &[]),
+        "editor-help-end" => (Edit::PasteInsert5, &[]),
+        "editor-help-waiting" | "editor-help-silence" => (Edit::NoteDown, &["F2"]),
+        "editor-help-reserved" => (Edit::Open, &["F2", "Ctrl+Alt+X"]),
+        "editor-help-taken" => (Edit::VoiceUp, &["Shift+F2", "Ctrl+Alt+Shift+Down"]),
+        "editor-help-reset-all" => (Edit::Golden, &["Delete", "Shift+F9"]),
+        "editor-help-many" => (
+            Edit::VoiceOctaveDown,
+            &[
+                "Shift+F2",
+                "Ctrl+Alt+Shift+Backslash",
+                "Shift+F2",
+                "Ctrl+Alt+Shift+Backspace",
+            ],
+        ),
+        "editor-help-changed" => (
+            Edit::Lengthen,
+            &[
+                "Delete",
+                "Down",
+                "F2",
+                "Ctrl+Alt+Shift+Home",
+                "Down",
+                "F2",
+                "Ctrl+Alt+Shift+Left",
+            ],
+        ),
+        _ => unreachable!("{name}"),
+    };
+    let mut keymap = Keymap::default();
+    let mut open = Help::new(at);
+    for chord in keys {
+        let press = Press::new(chord.parse().expect("a chord"));
+        open.key(press, after(0), &mut keymap, keyboard);
+    }
+    let view = HelpView {
+        help: &open,
+        keymap: &keymap,
+        keyboard,
+        now: after(if name == "editor-help-silence" {
+            9000
+        } else {
+            900
+        }),
+        blink: true,
+    };
+    help::draw(&view, gpu, text, list, w, h, hits);
 }
 
 /// Play until `beat` is heard.
@@ -317,7 +447,35 @@ fn play(editor: &mut Editor, command: Edit, beat: i64) {
     editor.tick(ms, false);
 }
 
-pub(super) const SCENES: [&str; 32] = [
+/// Sing the current line until `beat`: an octave too low and not quite clean,
+/// with a breath in the middle.
+fn sing(editor: &mut Editor, beat: i64) {
+    let line = editor.place();
+    let notes = editor.doc().voices[line.voice].lines[line.cursor.line]
+        .notes
+        .clone();
+    let (bpm, gap) = (editor.doc().bpm(), editor.doc().gap_ms());
+    run(editor, &[Edit::SingLine]);
+    let ms = |beat: f64| rsing_format::beat_to_ms(beat, bpm, gap);
+    let mut at_ms = ms(notes[0].start as f64);
+    let middle = notes[notes.len() / 2].start as f64;
+    while at_ms < ms(beat as f64) {
+        at_ms += 23.0;
+        let now = rsing_format::ms_to_beat(at_ms, bpm, gap);
+        let note = notes.iter().rev().find(|note| note.start as f64 <= now);
+        let begun = note.map(|note| (now - note.start as f64, note.pitch));
+        let silent = (middle - 3.0..middle).contains(&now);
+        let pitch = begun.filter(|_| !silent).map(|(since, pitch)| {
+            // It slides into every note and swings a little on it.
+            let slide = 2.5 * (-since / 1.2).exp();
+            f64::from(pitch) - 12.0 - slide + 0.35 * (now * 1.1).sin()
+        });
+        editor.hear(pitch, at_ms);
+    }
+    editor.tick(at_ms, false);
+}
+
+pub(super) const SCENES: [&str; 56] = [
     "editor",
     "editor-kinds",
     "editor-long",
@@ -349,7 +507,31 @@ pub(super) const SCENES: [&str; 32] = [
     "editor-playing",
     "editor-playing-waits",
     "editor-playing-duet",
+    "editor-grip",
+    "editor-grip-short",
+    "editor-drag",
+    "editor-drag-end",
+    "editor-drag-pitch",
+    "editor-drag-duet",
+    "editor-recording",
+    "editor-recorded",
+    "editor-recorded-duet",
+    "editor-muted",
+    "editor-no-microphone",
     "editor-hover",
+    "editor-keys",
+    "editor-help",
+    "editor-help-mac",
+    "editor-help-dvorak",
+    "editor-help-end",
+    "editor-help-waiting",
+    "editor-help-silence",
+    "editor-help-reserved",
+    "editor-help-taken",
+    "editor-help-reset-all",
+    "editor-help-many",
+    "editor-help-changed",
+    "editor-help-hover",
 ];
 
 /// Draw a scene as the game does, with the feedback of the pointer.
@@ -362,18 +544,50 @@ pub(super) fn draw(
     hits: &mut Vec<HitRegion>,
 ) {
     let hover = name == "editor-hover";
-    let session = scene(if hover { "editor" } else { name });
+    let helps = name.starts_with("editor-help");
+    let long_keys = name == "editor-keys";
+    let plain = hover || helps || long_keys;
+    let mut session = scene(if plain { "editor" } else { name });
     let focus = if name.starts_with("editor-leave") {
         ConfirmChoice::Abort
     } else {
         ConfirmChoice::Resume
     };
     rsing_ui::background::draw_background(list, w, h, 0.0);
-    let setup = Setup::default();
+    let mut setup = Setup::default();
+    if long_keys {
+        // A chord that is too long for its button, and a button without a key.
+        let changed: [(&str, &[&str]); 3] = [
+            ("play-line-song", &["Ctrl+Alt+Shift+PageDown"]),
+            ("undo", &[]),
+            ("save", &["Ctrl+Alt+Shift+PageUp"]),
+        ];
+        setup.keymap = Keymap::from_stored(changed);
+    }
     // Long after opening, right after a key.
     let now = Duration::from_millis(1100);
+    let (place, grip, way) = match name {
+        "editor-grip" => (at(0, 9, 5), Grip::Start, None),
+        "editor-grip-short" => (at(0, 2, 2), Grip::End, None),
+        "editor-drag" => (at(0, 9, 4), Grip::Whole, Some([0.055, 0.02])),
+        // Behind the right edge, where the picture goes along.
+        "editor-drag-end" => (at(0, 9, 8), Grip::End, Some([0.05, 0.0])),
+        "editor-drag-pitch" => (at(0, 9, 3), Grip::Whole, Some([0.01, -0.2])),
+        "editor-drag-duet" => (at(1, 0, 0), Grip::End, Some([-0.1, 0.0])),
+        _ => (Place::default(), Grip::Whole, None),
+    };
+    session.show_grip(place, grip, way, (w, h));
     editor::draw(&session, &setup, focus, now, gpu, text, list, w, h, hits);
-    let hovered = hover.then_some(4);
+    if helps {
+        draw_help(name, gpu, text, list, (w, h), hits);
+    }
+    use rsing_ui::editor::Target::Note;
+    let note = |hit: &HitRegion| matches!(hit.action, Action::Editor(Note(_)));
+    let hovered = match name {
+        "editor-hover" => hits.iter().position(note),
+        "editor-help-hover" => Some(4),
+        _ => None,
+    };
     let state = if name.contains("leave") || name.contains("overwrite") {
         AppState::ConfirmEditor
     } else {

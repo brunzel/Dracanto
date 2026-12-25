@@ -10,22 +10,31 @@ use rsing_render::DANGER;
 use rsing_ui::mic_test::{self, mic_notice, MUTED_HELP, OFFSET_CLICK_MS, OFFSET_TEST_MS};
 use rsing_ui::MicField;
 
-const SAMPLE_RATE: u32 = 44_100;
-const BLOCK_SIZE: usize = 2048;
+pub(super) const SAMPLE_RATE: u32 = 44_100;
+pub(super) const BLOCK_SIZE: usize = 2048;
 
-/// Pause between two searches while the page waits for a new microphone.
-const SEARCH_INTERVAL_MS: f64 = 3000.0;
+/// Pause between two searches while a new microphone is awaited.
+pub(super) const SEARCH_INTERVAL_MS: f64 = 3000.0;
 
 /// Everything that records goes through here: tests never open a microphone.
-fn listen(mic: &mut MicCapture, players: usize, saved: &mic::Assignments) {
+pub(super) fn listen(mic: &mut MicCapture, players: usize, saved: &mic::Assignments) {
     if !cfg!(test) {
         mic.start(players, saved);
     }
 }
 
-fn search_devices() {
+pub(super) fn search_devices() {
     if !cfg!(test) {
         mic::refresh_input_devices();
+    }
+}
+
+/// Finds the pitch in the blocks of a microphone above the noise gate.
+pub(super) fn detector(settings: &rsing_library::Settings) -> rsing_pitch::PitchDetector {
+    rsing_pitch::PitchDetector {
+        sample_rate: SAMPLE_RATE,
+        silence_threshold: rsing_pitch::db_to_rms(settings.mic_gate_db as f64),
+        ..Default::default()
     }
 }
 
@@ -88,15 +97,10 @@ pub(super) struct PitchTestSession {
 
 impl PitchTestSession {
     fn new(settings: &rsing_library::Settings) -> Self {
-        let detector = rsing_pitch::PitchDetector {
-            sample_rate: SAMPLE_RATE,
-            silence_threshold: rsing_pitch::db_to_rms(settings.mic_gate_db as f64),
-            ..Default::default()
-        };
         PitchTestSession {
             state: rsing_ui::PitchTestState::new(&settings.channel_map, Vec::new(), None),
             mic: MicCapture::new(SAMPLE_RATE, BLOCK_SIZE, MAX_PLAYERS),
-            detectors: vec![detector; MAX_PLAYERS],
+            detectors: vec![detector(settings); MAX_PLAYERS],
             devices: None,
             next_search_ms: 0.0,
             clicks: None,

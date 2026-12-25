@@ -295,7 +295,7 @@ fn refusal(error: &DocError) -> String {
             "Line {line} of the file has a beat with a fraction. Only whole beats can be edited.",
             *line,
         ),
-        DocError::ThirdVoice { line } => ("Line {line} of the file is for a third voice.", *line),
+        DocError::ThirdVoice { line } => ("Line {line} of the file is for a third part.", *line),
         DocError::BadNumber { line } => (
             "Line {line} of the file has a number that cannot be read.",
             *line,

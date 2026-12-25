@@ -3,7 +3,7 @@
 
 use super::*;
 use rsing_audio::{Audition, SongClock};
-use rsing_ui::mic_test::picture_time_ms;
+use rsing_ui::mic_test::{heard_time_ms, picture_time_ms};
 
 pub(super) struct Sound {
     clock: Arc<SongClock>,
@@ -25,6 +25,11 @@ impl Sound {
     #[cfg(test)]
     pub fn clock(&self) -> Arc<SongClock> {
         self.clock.clone()
+    }
+
+    #[cfg(test)]
+    pub fn idle(&mut self) {
+        self.audition.idle();
     }
 
     /// Get the output ready. Devices need up to two seconds to start, and the
@@ -59,21 +64,45 @@ impl Sound {
         }
     }
 
+    /// The song time that the output has reached. The microphone delay of the
+    /// settings is measured from here, as in the game.
+    pub fn position_ms(&self) -> f64 {
+        self.clock.position_ms()
+    }
+
+    /// Before the player does something: it is meant for the note that is heard,
+    /// not for the one that a late television is about to show.
+    pub fn answer(&self, editor: &mut Editor, picture_offset_ms: i64) {
+        let heard_ms = heard_time_ms(self.clock.display_ms(), picture_offset_ms);
+        editor.tick(heard_ms, false);
+    }
+
+    /// Nobody listens any more.
+    pub fn silence(&mut self, editor: &mut Editor) {
+        editor.silent();
+        self.audition.stop();
+    }
+
     /// Once per frame: the cursor goes along with what is heard. After a stop
     /// the clock means nothing any more.
     pub fn follow(&mut self, editor: &mut Editor, picture_offset_ms: i64) {
         self.audition.rest();
-        if editor.playing().is_none() {
+        let Some(playing) = editor.playing() else {
             // What the editor does not know of can neither be seen nor stopped.
             if self.audition.is_playing() {
                 self.audition.stop();
             }
             return;
-        }
+        };
+        let from_ms = playing.take().from_ms;
         // In this order: the end may be reached between two of the questions.
         if self.audition.is_playing() || (!self.audition.finished() && self.audition.recover()) {
-            let heard_ms = self.clock.display_ms();
-            editor.tick(picture_time_ms(heard_ms, picture_offset_ms), false);
+            let clock_ms = self.clock.display_ms();
+            // A picture cannot run ahead of a sound that has not begun: the
+            // device may still be opening.
+            let begun = clock_ms > from_ms;
+            let offset_ms = if begun { picture_offset_ms } else { 0 };
+            editor.tick(picture_time_ms(clock_ms, offset_ms), false);
         } else if self.audition.finished() {
             // At the end everything was heard, however late the picture is.
             editor.tick(self.clock.display_ms(), true);

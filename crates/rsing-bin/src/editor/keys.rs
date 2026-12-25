@@ -62,7 +62,7 @@ const OTHERS: &[(KeyCode, Key)] = &[
     (KeyCode::NumpadEnter, Key::Enter),
 ];
 
-fn keys() -> impl Iterator<Item = &'static (KeyCode, Key)> {
+pub(super) fn keys() -> impl Iterator<Item = &'static (KeyCode, Key)> {
     KEYS.iter().chain(OTHERS)
 }
 
@@ -74,8 +74,32 @@ fn code_of(key: Key) -> Option<KeyCode> {
     keys().find(|(_, own)| *own == key).map(|(code, _)| *code)
 }
 
+/// Keys that mean something only together with others.
+pub(super) fn is_modifier(code: KeyCode) -> bool {
+    use KeyCode::*;
+    matches!(
+        code,
+        ShiftLeft
+            | ShiftRight
+            | ControlLeft
+            | ControlRight
+            | AltLeft
+            | AltRight
+            | SuperLeft
+            | SuperRight
+            | CapsLock
+            | NumLock
+            | Fn
+            | FnLock
+    )
+}
+
 /// The chord of a press. On macOS Command counts as Ctrl.
-fn chord(key: Key, held: ModifiersState, mac: bool) -> Chord {
+pub(super) fn chord(key: Key, held: ModifiersState) -> Chord {
+    chord_on(cfg!(target_os = "macos"), key, held)
+}
+
+fn chord_on(mac: bool, key: Key, held: ModifiersState) -> Chord {
     Chord {
         key,
         shift: held.shift_key(),
@@ -106,7 +130,7 @@ fn press_on(
     let press = Press {
         label: labels.of(key),
         typed: written_on(mac, held, typed),
-        ..Press::new(chord(key, held, mac))
+        ..Press::new(chord_on(mac, key, held))
     };
     let system = mac && held.super_key() && !held.control_key() && press.kept_by_macos();
     (!system).then_some(press)
@@ -128,20 +152,32 @@ fn written_on(mac: bool, held: ModifiersState, typed: Option<char>) -> Option<ch
 }
 
 /// What is printed on the keys.
-#[derive(Default)]
-pub(crate) struct Labels(HashMap<Key, char>);
+pub(crate) struct Labels {
+    signs: HashMap<Key, char>,
+    /// The sign of a scancode, if the system tells it.
+    pub system: fn(u32) -> Option<char>,
+}
+
+impl Default for Labels {
+    fn default() -> Self {
+        Self {
+            signs: HashMap::new(),
+            system: rsing_platform::keyboard::printed,
+        }
+    }
+}
 
 impl Labels {
     pub fn of(&self, key: Key) -> Option<char> {
-        self.0.get(&key).copied()
+        self.signs.get(&key).copied()
     }
 
     /// Ask the system for all keys, if it can tell.
     pub fn read_keyboard(&mut self) {
         for key in Key::ALL {
             let code = code_of(*key).and_then(|code| PhysicalKey::Code(code).to_scancode());
-            if let Some(sign) = code.and_then(rsing_platform::keyboard::printed) {
-                self.0.insert(*key, sign);
+            if let Some(sign) = code.and_then(self.system) {
+                self.signs.insert(*key, sign);
             }
         }
     }
@@ -161,7 +197,7 @@ impl Labels {
     fn note(&mut self, code: KeyCode, sign: Option<char>) {
         let sign = sign.filter(|sign| !sign.is_control() && !sign.is_whitespace());
         if let Some((key, sign)) = key_of(code).zip(sign) {
-            self.0.insert(key, sign);
+            self.signs.insert(key, sign);
         }
     }
 }

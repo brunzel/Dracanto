@@ -2,8 +2,10 @@
 //! the language of the player.
 
 use rsing_format::{Problem, ProblemKind};
+use rsing_platform::mic::MicState;
 
 use crate::i18n::{message, numbered, tr};
+use crate::mic_test::{mic_notice, MUTED_HELP};
 
 /// How the status line shows a notice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +118,8 @@ pub enum Notice {
     /// The song plays without it.
     NoVideo,
     NothingSung,
+    /// The microphone delivers nothing, and this is how it does.
+    NoVoice(MicState),
 }
 
 impl Notice {
@@ -182,8 +186,8 @@ impl Notice {
             } => return dissolved(&SavedWithoutMedley.text()),
             Volume(percent) => return numbered("Song volume: {n} %", usize::from(*percent)),
             LinesPasted(n) => return numbered("Lines pasted: {n}", *n),
-            LineCopied { voice } => return numbered("Line copied to voice {n}", voice + 1),
-            LineMoved { voice } => return numbered("Line moved to voice {n}", voice + 1),
+            LineCopied { voice } => return numbered("Line copied to part {n}", voice + 1),
+            LineMoved { voice } => return numbered("Line moved to part {n}", voice + 1),
             MedleyLength(seconds) => {
                 let seconds = format!("{seconds:.2}");
                 return message("Length of the medley: {seconds} s", &[("seconds", seconds)]);
@@ -194,7 +198,7 @@ impl Notice {
             }
             Other { text, .. } => return text.clone(),
             WrongVoice(voice) => {
-                return numbered("This works only from voice {n}.", voice + 1);
+                return numbered("This works only from part {n}.", voice + 1);
             }
             Saved => "File saved",
             SavedWithoutMedley => {
@@ -217,8 +221,8 @@ impl Notice {
             NotesPasted => "Notes pasted",
             BpmDoubled => "BPM and note lengths doubled",
             BpmHalved => "BPM and note lengths halved",
-            DuetMade => "The song is a duet now. Both voices sing the same.",
-            DuetDissolved => "The song is no duet any more. Voice 1 is left.",
+            DuetMade => "The song is a duet now. Both parts sing the same.",
+            DuetDissolved => "The song is no duet any more. Part 1 is left.",
             NothingToUndo => "There is nothing to undo.",
             NothingToRedo => "There is nothing to redo.",
             AlreadyFirst => "The line already starts at this note.",
@@ -238,7 +242,7 @@ impl Notice {
             NoPreview => "The song has no start of the preview.",
             OnlyInDuet => "This works only in a duet.",
             NotInDuet => "This does not work in a duet.",
-            PartlyCovered => "The line overlaps a line of the other voice only in part.",
+            PartlyCovered => "The line overlaps a line of the other part, but not all of it.",
             TooFar => "The notes cannot be moved that far.",
             BadBpm => "This BPM value does not work.",
             SongLoading => "The song is still loading.",
@@ -246,6 +250,9 @@ impl Notice {
             BehindSong => "The song is over before this note.",
             NoVideo => "The song has no video.",
             NothingSung => "Nothing was sung yet.",
+            // The bar names the microphone; here is room for what helps.
+            NoVoice(MicState::Muted) => MUTED_HELP,
+            NoVoice(mic) => mic_notice(*mic).unwrap_or("Nothing was sung yet."),
         };
         tr(plain).to_string()
     }
@@ -272,11 +279,11 @@ fn place(problem: &Problem, duet: bool) -> String {
     let source = match (duet, problem.note) {
         (false, None) => "Line {line}: {problem}",
         (false, Some(_)) => "Line {line}, note {note}: {problem}",
-        (true, None) => "Voice {voice}, line {line}: {problem}",
-        (true, Some(_)) => "Voice {voice}, line {line}, note {note}: {problem}",
+        (true, None) => "Part {part}, line {line}: {problem}",
+        (true, Some(_)) => "Part {part}, line {line}, note {note}: {problem}",
     };
     let args = [
-        ("voice", (problem.voice + 1).to_string()),
+        ("part", (problem.voice + 1).to_string()),
         ("line", (problem.line + 1).to_string()),
         ("note", problem.note.map_or(0, |note| note + 1).to_string()),
         ("problem", tr(what).to_string()),
@@ -310,7 +317,7 @@ mod tests {
         if let Notice::SavedWithMistakes { duet, .. } = &mut notice {
             *duet = true;
         }
-        assert!(notice.text().contains("Voice 2, line 3, note 1: "));
+        assert!(notice.text().contains("Part 2, line 3, note 1: "));
         assert_eq!(notice.level(), Level::Warning);
     }
 
@@ -321,10 +328,7 @@ mod tests {
             Notice::MedleyLength(12.345).text(),
             "Length of the medley: 12.35 s"
         );
-        assert_eq!(
-            Notice::WrongVoice(0).text(),
-            "This works only from voice 1."
-        );
+        assert_eq!(Notice::WrongVoice(0).text(), "This works only from part 1.");
         assert_eq!(Notice::LineDeleted.level(), Level::Done);
     }
 }

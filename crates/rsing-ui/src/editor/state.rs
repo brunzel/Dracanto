@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 
 use rsing_audio::Take;
 use rsing_format::{ms_to_beat, ChartDoc, Layout};
+use rsing_platform::mic::MicState;
 
 use super::edit::{self, Edge, Work};
 use super::history::History;
@@ -58,6 +59,9 @@ struct Saving {
     rescued: bool,
 }
 
+/// What the mouse did with the note that it holds: a command, so many times.
+type Dragged = (Option<Command>, u64);
+
 /// The song editor without window, sound and files.
 #[derive(Clone, Debug)]
 pub struct Editor {
@@ -75,12 +79,13 @@ pub struct Editor {
     saving: VecDeque<Saving>,
     /// The command before this one, whose key may still be held.
     last: Option<Command>,
-    dragging: bool,
+    dragging: Option<Dragged>,
+    mic: MicState,
     /// The last pitch that was sung.
     pitch: Option<f64>,
+    /// It is sung right now.
+    sings: bool,
     track: Track,
-    /// The voice for which the track was sung.
-    track_voice: usize,
 }
 
 impl Editor {
@@ -97,10 +102,11 @@ impl Editor {
             volume: SONG_VOLUME,
             saving: VecDeque::new(),
             last: None,
-            dragging: false,
+            dragging: None,
+            mic: MicState::default(),
             pitch: None,
+            sings: false,
             track: Track::default(),
-            track_voice: 0,
         }
     }
 
@@ -166,15 +172,31 @@ impl Editor {
         (Edge::Start.place(self.doc()), Edge::End.place(self.doc()))
     }
 
-    /// The last pitch that was sung, in semitones from C4.
+    /// The last pitch that was sung, in semitones from C4. It stays in silence,
+    /// because [`Command::SingNote`] takes it.
     pub fn pitch(&self) -> Option<f64> {
         self.pitch
     }
 
+    /// Whether that pitch is sung right now.
+    pub fn sings(&self) -> bool {
+        self.sings
+    }
+
+    /// How the microphone does.
+    pub fn mic(&self) -> MicState {
+        self.mic
+    }
+
+    /// Whether what is sung now goes into the track.
+    pub fn records(&self) -> bool {
+        self.playing().is_some_and(Playing::records)
+    }
+
     /// What the last recording has at the beats of a line, in the octave of the
-    /// notes there. It belongs to the voice for which it was sung.
+    /// notes there. The other voice of a duet has none: it sings something else.
     pub fn recorded(&self, voice: usize, line: usize) -> Vec<(i64, f64)> {
-        if voice != self.track_voice {
+        if voice != self.track.voice {
             return Vec::new();
         }
         let doc = self.doc();
@@ -274,8 +296,8 @@ impl Editor {
         self.history.close(&self.work);
         self.mode = Mode::Normal;
         self.playing = None;
-        self.dragging = false;
-        self.track.clear();
+        self.dragging = None;
+        self.track = Track::default();
         self.notice = Some(Notice::Reloaded);
     }
 
@@ -288,20 +310,33 @@ impl Editor {
         self.notice = Some(Notice::Recovery { key });
     }
 
+    /// How the microphone does now. Without it everything else still works.
+    pub fn set_mic(&mut self, mic: MicState) {
+        let broke = std::mem::replace(&mut self.mic, mic) != mic && mic != MicState::Works;
+        self.sings &= mic == MicState::Works;
+        if broke && self.records() {
+            self.notice = Some(Notice::NoVoice(mic));
+        }
+    }
+
     /// A measurement of the microphone, with the song time that the device has
     /// reached. No pitch means silence.
     pub fn hear(&mut self, pitch: Option<f64>, position_ms: f64) {
-        self.pitch = pitch.filter(|pitch| pitch.is_finite()).or(self.pitch);
+        let pitch = pitch.filter(|pitch| pitch.is_finite());
+        self.sings = pitch.is_some();
+        self.pitch = pitch.or(self.pitch);
         if let Some(playing) = self.playing.as_ref().filter(|playing| playing.records()) {
             let sung_ms = position_ms - self.media.mic_delay_ms;
-            if sung_ms >= playing.take().from_ms {
+            // Until then it was sung before the song began.
+            if sung_ms > playing.take().from_ms {
                 self.track.add(sung_ms, pitch);
             }
         }
     }
 
     /// Call it every frame while something plays: `clock_ms` is what the picture
-    /// shows now, `finished` that the take was heard to its end.
+    /// shows now, `finished` that the take was heard to its end. Before a command
+    /// call it with what the player hears now, which may be a little earlier.
     pub fn tick(&mut self, clock_ms: f64, finished: bool) {
         if let Some(playing) = &mut self.playing {
             playing.follow(&mut self.work, clock_ms);
@@ -322,7 +357,7 @@ impl Editor {
 
     /// A key went down. Presses that mean nothing here do nothing.
     pub fn key(&mut self, keymap: &Keymap, press: Press) -> Vec<Effect> {
-        if self.dragging {
+        if self.dragging() {
             // The mouse holds a note; only giving up is possible.
             if press.chord.key == Key::Escape {
                 self.cancel_drag();
@@ -394,7 +429,7 @@ impl Editor {
     /// Something was typed or composed. Outside the typing modes it means
     /// nothing.
     pub fn text(&mut self, typed: char) {
-        if typed.is_control() {
+        if typed.is_control() || self.dragging() {
             return;
         }
         self.notice = None;
@@ -461,7 +496,7 @@ impl Editor {
             return Vec::new();
         }
         self.notice = None;
-        let goes_on = self.dragging || (repeat && self.last == Some(command));
+        let goes_on = self.dragging() || (repeat && self.last == Some(command));
         if !goes_on && !self.keeps_syllable(command) {
             self.close_step();
         }
@@ -490,24 +525,61 @@ impl Editor {
         effects
     }
 
-    /// The mouse takes a note. All commands until [`end_drag`](Self::end_drag)
-    /// are one step.
+    /// The mouse takes the selected note. All commands until
+    /// [`end_drag`](Self::end_drag) are one step.
     pub fn begin_drag(&mut self) {
         self.close_step();
-        self.dragging = true;
+        self.dragging = Some((None, 0));
     }
 
+    pub fn dragging(&self) -> bool {
+        self.dragging.is_some()
+    }
+
+    /// Where the pointer is now, the note is as if the key of this command had
+    /// been pressed so often. Only that counts and not the detours before: a way
+    /// back starts anew from the beginning, or the line breaks beside the note
+    /// would remember how far it was away.
+    pub fn drag(&mut self, command: Command, times: u64) -> Vec<Effect> {
+        let Some((before, done)) = self.dragging else {
+            return Vec::new();
+        };
+        let onward = before == Some(command) && done <= times;
+        if !onward {
+            self.put_back();
+        }
+        let mut effects = Vec::new();
+        for _ in if onward { done } else { 0 }..times {
+            let note = self.work.note().clone();
+            effects.extend(self.command(command, false));
+            // At a limit a key does nothing, however often it is pressed.
+            if *self.work.note() == note {
+                break;
+            }
+        }
+        self.dragging = Some((Some(command), times));
+        effects
+    }
+
+    /// The mouse lets the note go where it is.
     pub fn end_drag(&mut self) {
         self.history.close(&self.work);
-        self.dragging = false;
+        self.last = None;
+        self.dragging = None;
     }
 
     /// Put the note back.
     pub fn cancel_drag(&mut self) {
-        if std::mem::take(&mut self.dragging) {
-            if let Some(before) = self.history.cancel() {
-                self.work = before;
-            }
+        if self.dragging.take().is_some() {
+            self.put_back();
+            self.last = None;
+        }
+    }
+
+    fn put_back(&mut self) {
+        self.notice = None;
+        if let Some(before) = self.history.cancel() {
+            self.work = before;
         }
     }
 
@@ -566,7 +638,11 @@ impl Editor {
             EditText => self.mode = Mode::Text,
             EditBpm => self.mode = Mode::Bpm(bpm_text(self.doc())),
             SingNote => {
-                let sung = self.pitch.ok_or(Notice::NothingSung)?;
+                let silent = match self.mic {
+                    MicState::Works => Notice::NothingSung,
+                    broken => Notice::NoVoice(broken),
+                };
+                let sung = self.pitch.ok_or(silent)?;
                 let mut after = self.work.clone();
                 let note = after.note_mut();
                 note.pitch = note_pitch(sung, note.pitch);
@@ -583,8 +659,10 @@ impl Editor {
                 let work = &mut self.work;
                 let playing = Playing::start(work, command, before, self.media, self.relative)?;
                 if playing.records() {
-                    self.track.clear();
-                    self.track_voice = self.work.voice;
+                    self.track = Track::new(self.work.voice);
+                    if self.mic != MicState::Works {
+                        self.notice = Some(Notice::NoVoice(self.mic));
+                    }
                 }
                 if playing.lacks_video() {
                     self.notice = Some(Notice::NoVideo);
