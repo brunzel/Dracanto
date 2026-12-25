@@ -121,13 +121,6 @@ fn real_path(path: &Path) -> PathBuf {
 /// Reading and parsing charts is independent work, so the folders are divided
 /// among the processor cores. The result keeps the order of the folders.
 pub fn scan_library(root: &Path) -> Library {
-    // Duets are read but not offered: nothing can sing them yet. This is the
-    // only place that holds them back, together with all messages about them.
-    scan(root, |kind| !kind.duet)
-}
-
-/// Scan for the kinds of charts that `offered` accepts.
-fn scan(root: &Path, offered: fn(&Kind) -> bool) -> Library {
     let mut lib = Library::default();
     if !root.is_dir() {
         lib.errors
@@ -157,7 +150,7 @@ fn scan(root: &Path, offered: fn(&Kind) -> bool) -> Library {
                 scope.spawn(move || {
                     let mut found = Library::default();
                     for (folder, txts) in part {
-                        for kind in scan_folder(root, folder, txts).into_iter().filter(offered) {
+                        for kind in scan_folder(root, folder, txts) {
                             found.errors.extend(kind.message(folder));
                             found.songs.extend(kind.used);
                         }
@@ -185,12 +178,7 @@ const MAX_SCAN_THREADS: usize = 8;
 /// The solo charts and the duets of one folder, in this order.
 fn scan_folder(root: &Path, folder: &Path, txts: &[PathBuf]) -> [Kind; 2] {
     let category = category(root, folder);
-    let mut kinds = [false, true].map(|duet| Kind {
-        duet,
-        used: None,
-        repeated: false,
-        problem: None,
-    });
+    let mut kinds = [Kind::default(), Kind::default()];
     for txt_path in candidates(folder, txts.to_vec()) {
         let (duet, chart) = read_chart(&txt_path, &category);
         kinds[usize::from(duet)].add(chart);
@@ -199,8 +187,8 @@ fn scan_folder(root: &Path, folder: &Path, txts: &[PathBuf]) -> [Kind; 2] {
 }
 
 /// The solo charts or the duets of one folder. The first usable one is used.
+#[derive(Default)]
 struct Kind {
-    duet: bool,
     used: Option<SongIndexEntry>,
     repeated: bool,
     problem: Option<String>,
@@ -273,7 +261,7 @@ fn song_entry(song: Song, txt_path: &Path, category: &str) -> Result<SongIndexEn
     if !problems.is_empty() {
         return Err(format!(
             "skipped {} ({})",
-            folder.display(),
+            txt_path.display(),
             problems.join(", ")
         ));
     }
@@ -281,7 +269,7 @@ fn song_entry(song: Song, txt_path: &Path, category: &str) -> Result<SongIndexEn
     if let (Some(name), None) = (&song.metadata.audio, &audio) {
         return Err(format!(
             "skipped {} (audio file missing: {name})",
-            folder.display()
+            txt_path.display()
         ));
     }
     let lyrics = crate::search::SearchText::from_song(&song);
@@ -343,17 +331,7 @@ mod tests {
         (titles.collect(), library.errors)
     }
 
-    /// Solo songs and duets, before duets are held back.
-    fn scan_all(root: &Path) -> Library {
-        scan(root, |_| true)
-    }
-
     fn found(charts: &[(&str, &str, &str)]) -> Found {
-        told(scan_all(folder(charts).path()))
-    }
-
-    /// What the player gets as long as duets are held back.
-    fn offered(charts: &[(&str, &str, &str)]) -> Found {
         told(scan_library(folder(charts).path()))
     }
 
@@ -396,11 +374,10 @@ mod tests {
         let broken = [("a.txt", "", SOLO), ("b.txt", "Lost", lost.as_str())];
         let duet = ("c.txt", "Duet", DUET);
         for charts in [&broken[..], &[broken[0], broken[1], duet]] {
-            for (titles, errors) in [found(charts), offered(charts)] {
-                assert!(titles.iter().all(|title| title == "Duet"));
-                assert_eq!(errors.len(), 1, "{errors:?}");
-                assert!(errors[0].ends_with("(missing #TITLE)"), "{errors:?}");
-            }
+            let (titles, errors) = found(charts);
+            assert_eq!(titles, &["Duet"][..charts.len() - 2]);
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].ends_with("(missing #TITLE)"), "{errors:?}");
         }
         // The same for a duet beside a solo chart.
         let (titles, errors) = found(&[("a.txt", "", DUET), ("b.txt", "Solo", SOLO)]);
@@ -409,17 +386,28 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_said_about_duets_that_are_held_back() {
-        let two = [("a.txt", "Duet a", DUET), ("b.txt", "Duet b", DUET)];
+    fn a_broken_duet_is_reported_like_a_solo_chart() {
         let lost = DUET.replace("P1", "#AUDIO:gone.mp3\nP1");
-        let nothing = (Vec::new(), Vec::new());
-        assert_eq!(offered(&two), nothing);
-        assert_eq!(offered(&[("a.txt", "", DUET)]), nothing);
-        assert_eq!(offered(&[("a.txt", "Lost", &lost)]), nothing);
-        assert_eq!(found(&[("a.txt", "Lost", &lost)]).1.len(), 1);
-        let (titles, errors) = offered(&[two[0], two[1], ("c.txt", "Solo", SOLO)]);
-        assert_eq!(titles, ["Solo"]);
-        assert_eq!(errors, Vec::<String>::new());
+        let trio = DUET.replace("E\n", "P4\n: 16 4 0 third\nE\n");
+        let solo = ("c.txt", "Solo", SOLO);
+        for (title, notes, problem) in [
+            ("", DUET, "(missing #TITLE)"),
+            ("Lost", &*lost, "(audio file missing: gone.mp3)"),
+            ("Trio", &*trio, "(more than two voices)"),
+        ] {
+            let broken = ("a.txt", title, notes);
+            for charts in [&[broken][..], &[broken, solo]] {
+                let (titles, errors) = found(charts);
+                assert_eq!(titles, &["Solo"][..charts.len() - 1]);
+                assert_eq!(errors.len(), 1, "{errors:?}");
+                // The solo song beside it is not the one that is missing.
+                assert!(errors[0].contains("a.txt"), "{errors:?}");
+                assert!(errors[0].ends_with(problem), "{errors:?}");
+            }
+            // A duet that works takes its place.
+            let (titles, errors) = found(&[broken, ("b.txt", "Duet", DUET)]);
+            assert_eq!((titles.len(), errors.len()), (1, 0), "{errors:?}");
+        }
     }
 
     #[test]
@@ -428,7 +416,7 @@ mod tests {
         let lost = root.path().join("Pop/A - Song/a.txt");
         let text = std::fs::read_to_string(&lost).unwrap();
         std::fs::write(&lost, text.replace("a.mp3", "gone.mp3")).unwrap();
-        let library = scan_all(root.path());
+        let library = scan_library(root.path());
         assert_eq!(library.songs.len(), 1);
         assert_eq!(library.songs[0].title, "Found");
         assert_eq!(library.errors, Vec::<String>::new());
@@ -437,22 +425,23 @@ mod tests {
     }
 
     #[test]
-    fn duets_are_read_but_not_offered_yet() {
+    fn a_solo_song_and_a_duet_of_one_folder_are_two_songs() {
         let root = folder(&[("a.txt", "Solo", SOLO), ("b.txt", "Duet", DUET)]);
-        let all = scan_all(root.path()).songs;
+        let all = scan_library(root.path()).songs;
         let kinds: Vec<_> = all.iter().map(|song| song.facts.duet).collect();
         assert_eq!(kinds, [false, true]);
         assert_ne!(all[0].facts.key, all[1].facts.key);
         // Both voices can be searched, and a duet has no excerpt for a medley.
         assert!(all[1].lyrics.contains_folded("high") && all[1].lyrics.contains_folded("low"));
         assert_eq!(all[1].medley, None);
-        assert_eq!(scan_library(root.path()).songs, all[..1]);
+        // A hit in one voice shows nothing of the other one.
+        assert_eq!(all[1].lyrics.excerpt("low", 32).unwrap(), "... low ...");
     }
 
     #[test]
     fn a_chart_read_alone_is_the_entry_of_the_scan() {
         let root = folder(&[("a.txt", "Solo", SOLO), ("b.txt", "Duet", DUET)]);
-        for song in scan_all(root.path()).songs {
+        for song in scan_library(root.path()).songs {
             assert_eq!(song.category, "Pop");
             let again = read_song_entry(&song.txt_path, &song.category);
             assert_eq!(again, Ok(song));

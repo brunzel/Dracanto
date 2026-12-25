@@ -155,14 +155,8 @@ impl App {
         let selected_category = category
             .checked_sub(1)
             .and_then(|i| self.song_select.categories.get(i));
-        let pool: Vec<_> = self
-            .game
-            .library
-            .iter()
-            .enumerate()
-            .filter(|(_, song)| selected_category.is_none_or(|cat| *cat == song.category))
-            .map(|(i, _)| i)
-            .collect();
+        let folder = selected_category.map(String::as_str);
+        let pool = rsing_ui::song_list::challenge_pool(&self.game.library, folder);
         let random = self.next_random();
         if let Some(c) = &mut self.challenge {
             c.draw_song(&pool, random);

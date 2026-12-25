@@ -30,12 +30,14 @@ wurden [mit KI erstellt](#mit-ki-erstellt).</sub>
 - **Zusammen singen.** 1 bis 4 Leute mit Tonhöhenerkennung in Echtzeit, goldenen
   Noten, Serien und bis zu 10.000 Punkten für jeden. Alle wählen ihre eigene
   Schwierigkeit.
+- **Duette.** Zwei Stimmen, jede mit eigenen Noten und eigenem Text. Ihr wählt, wer
+  welche singt.
 - **Eine Bühne, die reagiert.** Die Noten folgen der Melodie, jede Zeile bekommt
   eine Antwort, Sterne und Rekorde warten auf dich, und im Refrain geht das Licht
   auf.
 - **Ergebnisse, die etwas erzählen.** Punkte, Sterne, eine Übersicht aller Zeilen
   und das Rennen von der ersten bis zur letzten Note.
-- **Den passenden Song finden.** Favoriten, nie gesungen, meistgesungen,
+- **Den passenden Song finden.** Favoriten, nie gesungen, meistgesungen, Duette,
   Sortierung und eine Suche in Titeln, Interpreten und Songtexten.
 - **Challenge.** Ein Turnier für 2 bis 9 Leute an zwei Mikrofonen, mit ausgelosten
   Songs, Jokern und Tabelle.
@@ -234,7 +236,7 @@ das Spiel zu finden, das zu deinem Abend passt.
 | **Systeme** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; Nightly-Versionen auch Linux und macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
 | **Neueste Version** | 1.0 | 2026.12.1 (Dez. 2026) | 0.4.1 (März 2020), Nightly-Versionen (Dez. 2026) | 1.7.1 Beta (Sept. 2026) | 1.3.1 (Feb. 2024) | 21.02 (Feb. 2021) |
 | **Gleichzeitig singen** | 4 | 6 | 6 | keine feste Grenze | 11 | 6 |
-| **Duette** | – | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Duette** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Partymodi** | Challenge: ein Turnier für 2 bis 9 | Teams und K.-o., 22 Arten von Runden | 6, zum Beispiel Tic-Tac-Toe und Rule Roulette ¹ | Teams und K.-o., 7 Sonderregeln für Runden | – | Teams und K.-o., 18 Arten von Runden |
 | **Medley** | ✓ | ✓ | ✓ | ✓ | – | ✓ |
 | **Eigene Schwierigkeit für jeden** | ✓ | ✓ | ✓ | eine für alle | eine für alle | ✓ |

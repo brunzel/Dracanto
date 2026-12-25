@@ -25,6 +25,7 @@ pub enum Group {
     New,
     NeverSung,
     MostSung,
+    Duets,
     All,
     Folder(String),
 }
@@ -36,6 +37,7 @@ impl Group {
             Self::New => tr("New"),
             Self::NeverSung => tr("Never sung"),
             Self::MostSung => tr("Most sung"),
+            Self::Duets => tr("Duets"),
             Self::All => tr("All songs"),
             Self::Folder(name) if name == UNCATEGORIZED => tr("Uncategorized"),
             Self::Folder(name) => name,
@@ -49,6 +51,7 @@ impl Group {
             Self::New => "/new",
             Self::NeverSung => "/never-sung",
             Self::MostSung => "/most-sung",
+            Self::Duets => "/duets",
             Self::All => "/all",
             Self::Folder(name) => name,
         }
@@ -160,8 +163,11 @@ fn is_han(heading: &str) -> bool {
 #[derive(Default)]
 pub struct SongSelectState {
     pub medley_only: bool,
+    /// Only what a Challenge can draw, see [`suits_challenge`].
+    pub challenge_only: bool,
     excluded_indices: Vec<usize>,
-    /// Folder names in first-appearance order. Challenge draws from them.
+    /// Folder names in first-appearance order, each with a song that is offered.
+    /// Challenge draws from them.
     pub categories: Vec<String>,
     tabs: Vec<Tab>,
     pub group_index: usize,
@@ -195,7 +201,7 @@ pub struct SongSelectState {
 impl SongSelectState {
     pub fn new(songs: &[SongIndexEntry]) -> Self {
         let mut state = SongSelectState {
-            categories: folders(songs),
+            categories: folders(songs.iter()),
             names: songs.iter().map(Names::new).collect(),
             best: vec![None; songs.len()],
             plays: vec![0; songs.len()],
@@ -213,16 +219,34 @@ impl SongSelectState {
         let mut state = Self::new(songs);
         state.medley_only = true;
         state.placed = true;
-        state.categories.retain(|category| {
-            songs
-                .iter()
-                .any(|song| song.medley.is_some() && category_of(song) == category)
-        });
-        state.seen.clear();
-        state.tabs = state.folder_tabs(songs);
-        state.rebuild(songs);
-        state.mark_current_seen();
+        state.limit(songs);
         state
+    }
+
+    /// Only the songs and folders that a Challenge can draw.
+    pub fn for_challenge(songs: &[SongIndexEntry]) -> Self {
+        let mut state = Self::new(songs);
+        state.challenge_only = true;
+        state.limit(songs);
+        state
+    }
+
+    /// The same kind of list for a library that has just been read.
+    pub fn for_library(&self, songs: &[SongIndexEntry]) -> Self {
+        match (self.medley_only, self.challenge_only) {
+            (true, _) => Self::for_medley(songs),
+            (_, true) => Self::for_challenge(songs),
+            _ => Self::new(songs),
+        }
+    }
+
+    /// Drop the folders in which nothing is offered, and start the list again.
+    fn limit(&mut self, songs: &[SongIndexEntry]) {
+        self.categories = folders(songs.iter().filter(|song| self.offers(song)));
+        self.seen.clear();
+        self.tabs = self.folder_tabs(songs);
+        self.rebuild(songs);
+        self.mark_current_seen();
     }
 
     fn folder_tabs(&self, songs: &[SongIndexEntry]) -> Vec<Tab> {
@@ -288,12 +312,13 @@ impl SongSelectState {
                 pick(&|i| context.history.is_some() && self.plays[i] == 0),
             ),
             (Group::MostSung, most),
+            (Group::Duets, pick(&|i| songs[i].facts.duet)),
         ]
         .into_iter()
-        // Where every song is new or unsung, the group says nothing.
+        // Where every song is new, unsung or a duet, the group says nothing.
         .filter(|(group, list)| {
-            !list.is_empty()
-                && (list.len() < offered.len() || !matches!(group, Group::New | Group::NeverSung))
+            let of_some = matches!(group, Group::New | Group::NeverSung | Group::Duets);
+            !list.is_empty() && (!of_some || list.len() < offered.len())
         })
         .map(|(group, songs)| Tab { group, songs })
         .collect();
@@ -342,6 +367,8 @@ impl SongSelectState {
             .flatten()
             .find_map(|wanted| self.tabs.iter().position(|t| t.group == *wanted))
             .or_else(|| self.tabs.iter().position(|t| t.group == Group::All))
+            // A single folder is the whole library, and no smart group is.
+            .or_else(|| self.tabs.iter().position(|t| !t.group.smart()))
             .unwrap_or(0);
         self.rebuild(songs);
         self.cursor = song
@@ -658,7 +685,8 @@ impl SongSelectState {
 
     /// Whether the song can be chosen here at all.
     fn offers(&self, song: &SongIndexEntry) -> bool {
-        !self.medley_only || song.medley.is_some()
+        (!self.medley_only || song.medley.is_some())
+            && (!self.challenge_only || suits_challenge(song))
     }
 
     /// Collect and order the visible songs again.
@@ -730,10 +758,28 @@ fn category_of(entry: &SongIndexEntry) -> &str {
     }
 }
 
+/// Whether two singers can compete in this song. The parts of a duet have
+/// different notes, so they are no duel.
+pub fn suits_challenge(song: &SongIndexEntry) -> bool {
+    !song.facts.duet
+}
+
+/// What a Challenge can draw: from the whole library or from one folder.
+pub fn challenge_pool(songs: &[SongIndexEntry], folder: Option<&str>) -> Vec<usize> {
+    let listed = |song: &SongIndexEntry| folder.is_none_or(|name| name == category_of(song));
+    let drawn = |(_, song): &(usize, &SongIndexEntry)| suits_challenge(song) && listed(song);
+    songs
+        .iter()
+        .enumerate()
+        .filter(drawn)
+        .map(|(i, _)| i)
+        .collect()
+}
+
 /// Folder names in first-appearance order over the library list.
-fn folders(songs: &[SongIndexEntry]) -> Vec<String> {
+fn folders<'a>(songs: impl Iterator<Item = &'a SongIndexEntry>) -> Vec<String> {
     let mut order: Vec<String> = Vec::new();
-    for name in songs.iter().map(category_of) {
+    for name in songs.map(category_of) {
         // Songs of one folder follow each other.
         if order.last().is_none_or(|last| last != name) && !order.iter().any(|known| known == name)
         {
@@ -1162,6 +1208,127 @@ mod tests {
         assert!(ss
             .groups()
             .all(|g| !matches!(g, Group::New | Group::NeverSung)));
+    }
+
+    /// The songs with these titles become duets, which have no medley part.
+    fn with_duets(mut lib: Vec<SongIndexEntry>, titles: &[&str]) -> Vec<SongIndexEntry> {
+        for song in &mut lib {
+            song.facts.duet = titles.contains(&&*song.title);
+            song.medley = (!song.facts.duet).then_some(rsing_format::medley::Medley {
+                start_beat: 0.0,
+                end_beat: 100.0,
+                automatic: true,
+            });
+        }
+        lib
+    }
+
+    fn codes(state: &SongSelectState) -> Vec<&str> {
+        state.groups().map(Group::code).collect()
+    }
+
+    fn refreshed(mut state: SongSelectState, lib: &[SongIndexEntry]) -> SongSelectState {
+        let context = ListContext {
+            favourites: &BTreeSet::new(),
+            history: None,
+            level: 0,
+            now: NOW,
+        };
+        state.refresh(lib, &context);
+        state
+    }
+
+    #[test]
+    fn duets_have_a_group_unless_they_are_none_or_all() {
+        let lib = with_duets(library(), &["Beta", "Delta"]);
+        let mut ss = refreshed(SongSelectState::new(&lib), &lib);
+        let expected = ["/duets", "/all", "Pop", "Rock", UNCATEGORIZED];
+        assert_eq!(codes(&ss), expected);
+        assert_eq!(folder(&ss), "/all");
+        ss.move_category(-1, &lib);
+        // Sorted by artist like every group but the ranking.
+        assert_eq!((folder(&ss), ss.visible_indices()), ("/duets", &[3, 1][..]));
+        assert!(ss.sortable());
+        // The place in the list is kept under its code.
+        let mut later = refreshed(SongSelectState::new(&lib), &lib);
+        later.restore(&lib, "/duets", "");
+        assert_eq!(folder(&later), "/duets");
+
+        for titles in [&[][..], &["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]] {
+            let lib = with_duets(library(), titles);
+            let ss = refreshed(SongSelectState::new(&lib), &lib);
+            assert_eq!(codes(&ss)[0], "/all", "{titles:?}");
+        }
+    }
+
+    #[test]
+    fn the_first_start_opens_the_only_folder_and_not_its_duets() {
+        let songs = vec![entry("Alpha", "Vic", "Pop"), entry("Beta", "Yan", "Pop")];
+        let lib = with_duets(songs, &["Beta"]);
+        let ss = refreshed(SongSelectState::new(&lib), &lib);
+        assert_eq!(codes(&ss), ["/duets", "Pop"]);
+        assert_eq!((folder(&ss), ss.selected(&lib)), ("Pop", Some(0)));
+    }
+
+    #[test]
+    fn a_challenge_draws_no_duets_and_offers_no_folder_of_duets() {
+        let lib = with_duets(library(), &["Beta", "Gamma"]);
+        let songs = SongSelectState::new(&lib);
+        assert_eq!(songs.categories, ["Pop", "Rock", UNCATEGORIZED]);
+        let challenge = refreshed(SongSelectState::for_challenge(&lib), &lib);
+        assert_eq!(challenge.categories, ["Pop", UNCATEGORIZED]);
+        assert_eq!(codes(&challenge), ["/all", "Pop", UNCATEGORIZED]);
+        assert_eq!(challenge.visible_indices().len(), 3);
+        assert_eq!(challenge_pool(&lib, None), [0, 3, 4]);
+        assert_eq!(challenge_pool(&lib, Some("Pop")), [0, 4]);
+        assert_eq!(challenge_pool(&lib, Some("Rock")), [0; 0]);
+        assert_eq!(challenge_pool(&lib, Some(UNCATEGORIZED)), [3]);
+        // Nothing but duets leaves nothing to draw.
+        let lib = with_duets(vec![entry("Alpha", "Vic", "Pop")], &["Alpha"]);
+        let challenge = SongSelectState::for_challenge(&lib);
+        assert!(challenge.categories.is_empty() && challenge.selected(&lib).is_none());
+        assert!(challenge_pool(&lib, None).is_empty());
+    }
+
+    #[test]
+    fn a_library_that_arrives_later_keeps_the_kind_of_the_list() {
+        let lib = with_duets(library(), &["Beta", "Gamma"]);
+        let kinds = [
+            (SongSelectState::new(&[]), 5, 3),
+            (SongSelectState::for_medley(&[]), 3, 2),
+            (SongSelectState::for_challenge(&[]), 3, 2),
+        ];
+        for (before, songs, categories) in kinds {
+            let mut after = refreshed(before.for_library(&lib), &lib);
+            assert_eq!(after.medley_only, before.medley_only);
+            assert_eq!(after.challenge_only, before.challenge_only);
+            assert_eq!(after.categories.len(), categories);
+            after.restore(&lib, "/all", "");
+            assert_eq!(after.visible_indices().len(), songs);
+        }
+    }
+
+    #[test]
+    fn a_medley_never_shows_a_duet() {
+        let lib = with_duets(library(), &["Beta", "Gamma"]);
+        let mut ss = refreshed(SongSelectState::for_medley(&lib), &lib);
+        assert!(!codes(&ss).contains(&"/duets"));
+        ss.set_filter("a".into(), &lib);
+        assert!(!ss.visible_indices().is_empty());
+        assert!(ss.visible_indices().iter().all(|&i| !lib[i].facts.duet));
+    }
+
+    #[test]
+    fn a_random_song_may_be_a_duet() {
+        let lib = with_duets(library(), &["Beta", "Delta"]);
+        let mut ss = refreshed(SongSelectState::new(&lib), &lib);
+        // The song at the start and four draws are the whole library.
+        let mut drawn = BTreeSet::from([ss.selected(&lib).unwrap()]);
+        for _ in 0..4 {
+            ss.random_select(&lib, &mut || 0.5);
+            drawn.insert(ss.selected(&lib).unwrap());
+        }
+        assert!(drawn.contains(&1) && drawn.contains(&3) && drawn.len() == 5);
     }
 
     #[test]

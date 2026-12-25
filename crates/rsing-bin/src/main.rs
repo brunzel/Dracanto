@@ -848,7 +848,8 @@ impl App {
                         Some("Challenge") => {
                             self.medley.enabled = false;
                             // Medley leaves only its own songs and categories.
-                            self.song_select = rsing_ui::SongSelectState::new(&self.game.library);
+                            self.song_select =
+                                rsing_ui::SongSelectState::for_challenge(&self.game.library);
                             if self.settings.challenge_player_names.is_empty() {
                                 self.challenge_setup = Self::saved_challenge_setup(&self.settings);
                             }
@@ -3247,6 +3248,23 @@ mod tests {
         app
     }
 
+    /// A WAV file of this many milliseconds.
+    pub(crate) fn silent_wav(ms: u32) -> Vec<u8> {
+        const RATE: u32 = 1_000;
+        let size = 2 * ms;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + size).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        // 16 bytes of format: PCM with one channel, 16 bits per sample.
+        for word in [16, 0x0001_0001, RATE, 2 * RATE, 0x0010_0002] {
+            wav.extend(u32::to_le_bytes(word));
+        }
+        wav.extend(b"data");
+        wav.extend(size.to_le_bytes());
+        wav.resize(44 + size as usize, 0);
+        wav
+    }
+
     /// Notes at 20-21 s and 40-41 s of a minute of silence.
     pub(crate) fn long_session() -> GameplaySession {
         let mut session = gameplay_session();
@@ -3706,6 +3724,7 @@ mod starlight_visual_tests {
                                 | "songs-loading"
                                 | "songs-no-match"
                                 | "songs-folder-last"
+                                | "songs-duet-group"
                                 | "confirm-exit"
                                 | "play1"
                                 | "play4"

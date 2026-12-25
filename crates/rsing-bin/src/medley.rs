@@ -1229,22 +1229,7 @@ mod tests {
         std::fs::write(&path, b"corrupt audio").unwrap();
         assert!(prepare(&e, TAIL, 0.0).is_err());
         let write_audio = |frames: u32| {
-            let data_size = frames * 2;
-            let mut bytes = Vec::new();
-            bytes.extend_from_slice(b"RIFF");
-            bytes.extend_from_slice(&(36 + data_size).to_le_bytes());
-            bytes.extend_from_slice(b"WAVEfmt ");
-            bytes.extend_from_slice(&16u32.to_le_bytes());
-            bytes.extend_from_slice(&1u16.to_le_bytes());
-            bytes.extend_from_slice(&1u16.to_le_bytes());
-            bytes.extend_from_slice(&1000u32.to_le_bytes());
-            bytes.extend_from_slice(&2000u32.to_le_bytes());
-            bytes.extend_from_slice(&2u16.to_le_bytes());
-            bytes.extend_from_slice(&16u16.to_le_bytes());
-            bytes.extend_from_slice(b"data");
-            bytes.extend_from_slice(&data_size.to_le_bytes());
-            bytes.resize(44 + data_size as usize, 0);
-            std::fs::write(&path, bytes).unwrap();
+            std::fs::write(&path, crate::tests::silent_wav(frames)).unwrap();
         };
         write_audio(5000);
         assert!(

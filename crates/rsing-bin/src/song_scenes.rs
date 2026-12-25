@@ -32,6 +32,7 @@ pub(super) const SCENES: &[&str] = &[
     "songs-duet",
     "songs-duet-one-record",
     "songs-duet-long-names",
+    "songs-duet-group",
 ];
 
 const DAY: i64 = 86_400;
@@ -280,6 +281,12 @@ pub(super) fn draw<'a>(
         }
         fixture.history.insert(song.facts.key.clone(), long);
     }
+    if scene.starts_with("songs-duet") {
+        // Beside the selected song, too, but not everywhere.
+        for song in fixture.library.iter_mut().step_by(3) {
+            (song.facts.duet, song.medley) = (true, None);
+        }
+    }
     match scene {
         "songs-duet" => {
             let records = [Some(("Kim", 8_450)), Some(("Alexandra", 6_120))];
@@ -292,6 +299,9 @@ pub(super) fn draw<'a>(
             let singers = ["Ember", "The Northern Lighthouse Choir"].map(Some);
             let records = [Some(("Maximiliane-Alexandra", 10_000)), Some(("", 3_480))];
             make_duet(fixture, singers, records);
+            let song = &mut fixture.library[0].metadata;
+            song.language = vec!["Portuguese (Brazil)".into(), "English".into()];
+            song.genre = vec!["Progressive Symphonic Folk Metal Musical".into()];
         }
         _ => {}
     }
@@ -311,6 +321,7 @@ pub(super) fn draw<'a>(
         "songs-folder-first" => ("70s", 0),
         "songs-folder-middle" => ("Film Music", 4),
         "songs-folder-last" => ("Rock", 8),
+        "songs-duet-group" => ("/duets", 12),
         _ => ("/all", 0),
     };
     if !medley && !fixture.library.is_empty() {

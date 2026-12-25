@@ -148,7 +148,8 @@ The FORMAT project is a collaboration effort within the open-source karaoke scen
 ## 8. What Dracanto Does Differently
 
 - A byte order mark at the start of the file is accepted.
-- Duet charts (`P1` / `P2`) are left out of the library.
+- A folder can hold a solo chart and a duet chart (`P1` / `P2`) of the same song. The library
+  shows both.
 - `#MP3`, `#RELATIVE` and `#DUETSINGERP1` / `#DUETSINGERP2` still work. The other
   deprecated tags are skipped with a warning; `#ENCODING` only selects CP1250.
 - `#VOCALS` and `#INSTRUMENTAL` are read, but the game plays only the full mix.

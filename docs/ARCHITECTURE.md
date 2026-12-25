@@ -107,10 +107,8 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   solo chart first. The one that is named like the folder is preferred, then the alphabet
   decides. A chart without its music leaves the place to the next one. The two kinds are reported
   apart: a second usable chart, because one of the two cannot be reached, and the first problem if
-  no chart of this kind is usable.
-- **Duets are left out** of the library. The scan reads them completely, and one filter holds them
-  and all messages about them back. They can be sung, and results, records and statistics know the
-  parts, but the list has no sign and no group for them yet.
+  no chart of this kind is usable. The message names the chart, since the folder may still have a
+  song. The video collage takes one entry of each folder, because both show the same video.
 - **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
   point to a wrong song that way. New folders need a restart.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
@@ -398,8 +396,10 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
 
 ## Song selection
 
-- **Groups before folders:** Favorites, New, Never sung, Most sung and All songs. Empty groups are
-  hidden.
+- **Groups before folders:** Favorites, New, Never sung, Most sung, Duets and All songs. Empty
+  groups are hidden, and so are New, Never sung and Duets if they hold every song.
+- **The sign of a duet** stands in the lower corner of the card, where neither the heart nor the
+  title of a card without a picture is. Only the selected card has room for the word.
 - **Covers** are decoded by two workers, at 512 pixels, 64 at a time, at most two uploads per
   frame. Neighbors in the direction of travel come first.
 - **Previews** run on two workers. A fast change of the selection discards everything that belongs
@@ -424,6 +424,10 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
   everybody equally often, which random pairing cannot promise.
 - **Songs do not repeat** until the category is used up. A song that cannot be played is replaced
   without a joker, and the category may change, since nobody is to blame.
+- **No duets.** Their parts have different notes, so points would not decide a duel. One rule
+  (`suits_challenge`) keeps them out of the draw and out of the categories, so nobody can choose a
+  folder that holds nothing else. The countdown looks at the chart again, which may have become a
+  duet since the scan.
 - **One level for all.** Personal levels would decide a contest before it starts.
 - **An aborted duel** gives no points and keeps its pairing. A tournament does not survive the end
   of the program.
@@ -435,6 +439,8 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
 - **The excerpt** is taken from the medley tags of the chart if they are valid. Otherwise it is
   chosen from the lyrics: 20 to 75 seconds of whole phrases, with repeated words, much singing and
   a length near one minute. Song files are never changed.
+- **No duets,** as in the mod: one part may rest where the other has its chorus. The medley tags of
+  a duet are ignored.
 - **Every excerpt has its own 0 to 10,000 points,** and the round shows the average. Notes are cut
   at the borders of the excerpt.
 - **Excerpts follow each other without a count-in,** except for the first. While one is sung, a
@@ -518,7 +524,6 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 |---|---|
 | Practicing a passage | Needs its own scoring for every repetition |
 | Party games | Need rules, layouts and scoring of their own |
-| Duets in the song list | Everything behind the list is ready; a sign and a group for them are not |
 | Applause | Synthesized applause needs a listening test |
 | Automatic microphone delay | A late singer looks like a late microphone |
 | Preventing display sleep on Linux | Needs another dependency, and every desktop has its own way |

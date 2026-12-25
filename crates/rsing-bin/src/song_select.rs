@@ -12,7 +12,7 @@ use rsing_render::{BORDER, GOLD, SURFACE, SURFACE_SOFT, TEXT, TEXT_DIM, TEXT_MUT
 use rsing_ui::motion::{ease, policy};
 use rsing_ui::song_list::{clock, search_text};
 use rsing_ui::starlight::{label, part_name_floor, score_label};
-use rsing_ui::{Group, HeldBrowse, ListContext, SongSelectState};
+use rsing_ui::{duet_sign, Group, HeldBrowse, ListContext, SongSelectState};
 
 /// The facts of a song wait until the selection rests, then fade in.
 const FACTS_REST_MS: f64 = 150.0;
@@ -110,11 +110,7 @@ impl App {
         }
         self.library_reading = None;
         let typed = std::mem::take(&mut self.song_select.filter);
-        self.song_select = if self.song_select.medley_only {
-            SongSelectState::for_medley(&self.game.library)
-        } else {
-            SongSelectState::new(&self.game.library)
-        };
+        self.song_select = self.song_select.for_library(&self.game.library);
         self.browsing.open = false;
         if self.game.state == AppState::SongSelect && !typed.is_empty() {
             // Somebody was faster than the disk.
@@ -725,6 +721,7 @@ fn draw_caption(pen: &mut Pen, caption: &ui_motion::SongCaption) {
 }
 
 /// Fit a centered label and color matching characters in the same shaped line.
+/// Returns its width and height.
 #[allow(clippy::too_many_arguments)]
 fn draw_search_label(
     pen: &mut Pen,
@@ -735,7 +732,7 @@ fn draw_search_label(
     font: FontSpec,
     color: Color,
     max_w: f32,
-) {
+) -> (f32, f32) {
     let (fitted, font) = pen.fit(content, font, max_w, 0.65);
     let ranges = rsing_library::search::match_ranges(content, query)
         .into_iter()
@@ -748,7 +745,7 @@ fn draw_search_label(
             (r.start < end).then_some(r.start..end)
         })
         .collect::<Vec<_>>();
-    let width = pen.width(&fitted, font);
+    let (width, height) = pen.text.measure(&fitted, font, None);
     pen.text.draw_highlighted(
         &pen.gpu.device,
         &pen.gpu.queue,
@@ -762,12 +759,15 @@ fn draw_search_label(
         ACCENT2,
         None,
     );
+    (width, height)
 }
 
-/// Year, language, genre and length, as far as the chart tells them.
+/// Year, language, genre and length, as far as the chart tells them. A duet says
+/// first that it is one.
 fn facts_line(song: &SongIndexEntry) -> String {
     let meta = &song.metadata;
     let mut facts = Vec::new();
+    facts.extend(song.facts.duet.then(|| duet_sign().to_string()));
     facts.extend(meta.year.filter(|&y| y > 0).map(|year| year.to_string()));
     if !meta.language.is_empty() {
         let shown = meta.language.len().min(2);
@@ -805,16 +805,17 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
     let (w, h, s) = (pen.w, pen.h, pen.scale);
     let start = pen.list.items.len();
     let font = FontSpec::body(20.0 * s);
-    draw_search_label(
-        pen,
-        &facts_line(song),
-        "",
-        w / 2.0,
-        h * 0.825,
-        font,
-        TEXT_DIM,
-        w * 0.56,
-    );
+    let (line, y) = (facts_line(song), h * 0.825);
+    // The icon of a duet belongs to the line and moves its middle.
+    let sign_w = if song.facts.duet { 28.0 * s } else { 0.0 };
+    let middle = (w + sign_w) / 2.0;
+    let max_w = w * 0.56 - sign_w;
+    let (width, height) = draw_search_label(pen, &line, "", middle, y, font, TEXT_DIM, max_w);
+    if song.facts.duet {
+        let left = middle - width / 2.0 - sign_w;
+        let (x, y, size) = (left + 10.0 * s, y + height / 2.0, 20.0 * s);
+        pen.icon("users", x, y, size, TEXT_DIM);
+    }
 
     // The same column as the equalizer below.
     let (x, right) = (w * 0.80, w * 0.95);
@@ -1114,6 +1115,16 @@ fn draw_cards<'a>(
             );
             heart_button = item.is_cursor.then_some(button);
         }
+        if song.facts.duet {
+            let mut pen = Pen {
+                gpu: pen.gpu,
+                text: &mut *pen.text,
+                list: &mut chrome,
+                hits: &mut *pen.hits,
+                ..*pen
+            };
+            draw_duet_badge(&mut pen, card, item);
+        }
         if !item.is_cursor {
             let shade = 1.0 - (1.0 - distance * 0.25).clamp(0.12, 1.0);
             let shade = SCRIM.with_alpha(150.0 / 255.0 * shade);
@@ -1163,6 +1174,44 @@ fn draw_selection(list: &mut DrawList, card: Rect, radius: f32, view: &SongSelec
     list.rrect_stroke(x, y, w, h, r, 2.0 * s, ACCENT.with_alpha(0.18));
 }
 
+/// Where a sign of this width stands on a card. The next card covers the inner
+/// side of the cards to the left.
+fn sign_x(card: Rect, item: rsing_ui::CarouselItem, width: f32, inset: f32) -> f32 {
+    if item.is_cursor || item.d >= 0.0 {
+        card.right() - width - inset
+    } else {
+        card.x + inset
+    }
+}
+
+/// The sign of a duet in the lower corner, below the title that a card without a
+/// picture shows. The selected card has room for the word, too.
+fn draw_duet_badge(pen: &mut Pen, card: Rect, item: rsing_ui::CarouselItem) {
+    let s = pen.scale;
+    let height = (30.0 * s).min(card.h * 0.13);
+    let inset = (10.0 * s).min(card.h * 0.035);
+    let (icon, pad) = (height * 0.6, height * 0.2);
+    let word = item.is_cursor.then(|| {
+        let room = card.w - 2.0 * inset - icon - 4.0 * pad;
+        let (word, font) = pen.fit(duet_sign(), FontSpec::body(16.0 * s), room, 0.65);
+        let width = pen.width(&word, font);
+        (word, font, width)
+    });
+    let word_w = word.as_ref().map_or(0.0, |(.., width)| width + 2.0 * pad);
+    let width = icon + 2.0 * pad + word_w;
+    let x = sign_x(card, item, width, inset);
+    let y = card.bottom() - height - inset;
+    // Darker than below the heart: a word needs more contrast.
+    let fill = SCRIM.with_alpha(0.8);
+    pen.list.rrect(x, y, width, height, height / 2.0, fill);
+    let cy = y + height / 2.0;
+    let color = rsing_render::ON_SCRIM;
+    pen.icon("users", x + pad + icon / 2.0, cy, icon, color);
+    if let Some((word, font, width)) = word {
+        pen.line(&word, x + icon + 2.0 * pad, cy, font, color, width + 0.5);
+    }
+}
+
 /// A heart on a dark disc, which keeps it readable on every picture.
 fn draw_heart(
     list: &mut DrawList,
@@ -1178,13 +1227,12 @@ fn draw_heart(
         (30.0, 18.0)
     };
     let (disc, icon) = (disc * s, icon * s * scale);
-    // The next card covers the inner side of the cards to the left.
-    let x = if item.is_cursor || item.d >= 0.0 {
-        card.right() - disc - 10.0 * s
-    } else {
-        card.x + 10.0 * s
-    };
-    let rect = Rect::new(x, card.y + 10.0 * s, disc, disc);
+    let rect = Rect::new(
+        sign_x(card, item, disc, 10.0 * s),
+        card.y + 10.0 * s,
+        disc,
+        disc,
+    );
     list.circle(rect.x, rect.y, disc, SCRIM.with_alpha(0.62));
     let place = Rect::new(
         rect.centerx() - icon / 2.0,
@@ -1562,6 +1610,93 @@ mod tests {
         song.metadata.year = None;
         song.metadata.genre.clear();
         assert_eq!(facts_line(&song), "English / French  ·  3:42");
+        song.facts.duet = true;
+        let expected = format!("{}  ·  English / French  ·  3:42", duet_sign());
+        assert_eq!(facts_line(&song), expected);
+    }
+
+    /// Side cards show the icon alone, and the sign keeps clear of the heart, of
+    /// the title on a card without a picture and of the edges.
+    #[test]
+    fn the_sign_of_a_duet_stands_in_the_free_corner_of_its_card() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        for (w, h) in [(1280.0, 720.0), (640.0, 360.0), (800.0, 1000.0)] {
+            let scale = rsing_ui::viewport_scale(w, h);
+            let (big, ..) = rsing_ui::carousel_metrics(w, h);
+            for (d, size) in [(0.0, big), (1.0, big * 0.84), (-3.0, big * 0.52)] {
+                let card = Rect::new(100.0, 100.0, size, size);
+                let item = rsing_ui::CarouselItem {
+                    index: 0,
+                    d,
+                    is_cursor: d == 0.0,
+                };
+                let (mut list, mut hits) = (DrawList::new(), Vec::new());
+                let mut pen = Pen {
+                    gpu: &gpu,
+                    text: &mut text,
+                    list: &mut list,
+                    hits: &mut hits,
+                    w,
+                    h,
+                    scale,
+                };
+                draw_duet_badge(&mut pen, card, item);
+                assert!(hits.is_empty(), "a click still means the song");
+                let letters = duet_sign().chars().count();
+                // The icon has five shapes.
+                let expected = 6 + if d == 0.0 { letters } else { 0 };
+                assert_eq!(list.items.len(), expected);
+                let [x, y, sign_w, sign_h] = list.items[0].pos_size;
+                let sign = Rect::new(x, y, sign_w, sign_h);
+                assert!(sign.x >= card.x && sign.right() <= card.right());
+                assert!(sign.bottom() <= card.bottom());
+                // The title of a card without a picture ends above it.
+                assert!(sign.y >= card.y + size * 0.825, "{w}x{h} at {d}");
+                assert_eq!(sign.centerx() < card.centerx(), d < 0.0);
+                for item in &list.items[1..] {
+                    let [x, y, w, h] = item.pos_size;
+                    assert!(x >= sign.x && x + w <= sign.right());
+                    assert!(y >= sign.y && y + h <= sign.bottom());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_duets_have_the_sign() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let mut fixture = song_scenes::Fixture::new(&gpu, 7);
+        let mut state = SongSelectState::new(&fixture.library);
+        fixture.refresh(&mut state);
+        let selected = state.selected(&fixture.library).unwrap();
+        let mut signs = |fixture: &song_scenes::Fixture| {
+            let (mut list, mut hits) = (DrawList::new(), Vec::new());
+            let mut pen = Pen {
+                gpu: &gpu,
+                text: &mut text,
+                list: &mut list,
+                hits: &mut hits,
+                w: 1280.0,
+                h: 720.0,
+                scale: 1.0,
+            };
+            let browsing = Browsing::default();
+            let view = fixture.view(&state, &browsing);
+            let layers = draw_cards(&mut pen, &view, &fixture.covers);
+            let cards = layers.iter().map(|layer| layer.chrome.items.len());
+            cards.sum::<usize>()
+        };
+        let solo = signs(&fixture);
+        fixture.library[selected].facts.duet = true;
+        assert_eq!(signs(&fixture), solo + 6 + duet_sign().chars().count());
     }
 
     #[test]

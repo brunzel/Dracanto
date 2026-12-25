@@ -406,6 +406,7 @@ fn load_video(job: VideoJob) -> Result<(VideoPlayer, f64, f64), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn prepared_preview_audio_starts_at_exact_silence() {
@@ -426,5 +427,33 @@ mod tests {
             .expect("preview core")
             .consume(&mut output, 8_000, 1, &clock);
         assert_eq!(output, [0.0; 64]);
+    }
+
+    #[test]
+    fn a_duet_without_a_tag_is_heard_from_its_first_third_on() {
+        let root = std::env::temp_dir().join(format!("rsing-preview-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Both")).unwrap();
+        let chart = "#ARTIST:B\n#BPM:240\n#AUDIO:a.wav\nP1\n: 0 4 0 la\nP2\n: 8 4 0 lu\nE\n";
+        for (file, tags) in [
+            ("a", "#TITLE:Plain\n"),
+            ("b", "#TITLE:Tag\n#PREVIEWSTART:12.5\n"),
+        ] {
+            let folder = root.join("Both").join(file);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("a.wav"), crate::tests::silent_wav(60_000)).unwrap();
+            std::fs::write(folder.join("a.txt"), format!("{tags}{chart}")).unwrap();
+        }
+        let songs = rsing_library::scan_library(&root).songs;
+        assert_eq!(songs.len(), 2);
+        for (song, expected) in songs.into_iter().zip([20_000.0, 12_500.0]) {
+            assert!(song.facts.duet && song.medley.is_none());
+            let mut preview = SongPreview::new();
+            preview.begin(Some(song));
+            preview.request_audio();
+            let ready = preview.audio_rx.recv_timeout(Duration::from_secs(10));
+            let (_, start_ms, end_ms) = ready.unwrap().result.unwrap();
+            assert_eq!((start_ms, end_ms), (expected, 60_000.0));
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

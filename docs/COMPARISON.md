@@ -15,7 +15,7 @@ does not have it or that we found no sign of it. If something is wrong or out of
 
 | You want | Look at |
 |---|---|
-| duets with two different parts | UltraStar Deluxe, Vocaluxe, UltraStar Play, Performous, UltraStar WorldParty |
+| duets with two different parts | Dracanto, UltraStar Deluxe, Vocaluxe, UltraStar Play, Performous, UltraStar WorldParty |
 | more than four singers at once | UltraStar Deluxe, Vocaluxe, UltraStar Play, Performous, UltraStar WorldParty |
 | a big party with many kinds of games | UltraStar Deluxe, Vocaluxe, UltraStar WorldParty |
 | no microphones, only phones | UltraStar Play, Melody Mania, AllKaraoke, Tune Perfect |
@@ -33,7 +33,7 @@ does not have it or that we found no sign of it. If something is wrong or out of
 | **Systems** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; nightly builds also Linux and macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
 | **Latest release** | 1.0 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
 | **Singers at the same time** | 4 | 6 | 6 | no fixed limit | 11 | 6 |
-| **Duet songs** | – | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Duet songs** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Party modes** | Challenge: a tournament for 2 to 9 | teams and knockout, 22 kinds of rounds | 6, for example Tic-Tac-Toe and Rule Roulette ¹ | teams and knockout, 7 round modifiers | – | teams and knockout, 18 kinds of rounds |
 | **Medley** | ✓ | ✓ | ✓ | ✓ | – | ✓ |
 | **Own level for every singer** | ✓ | ✓ | ✓ | one for all | one for all | ✓ |

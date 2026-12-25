@@ -29,13 +29,15 @@ video were [made with AI](#made-with-ai).</sub>
 
 - **Sing together.** 1 to 4 players with live pitch detection, golden notes,
   streaks and up to 10,000 points each. Everyone picks their own difficulty.
+- **Duets.** Two parts, each with its own notes and lyrics. You choose who sings
+  which one.
 - **A stage that reacts.** The notes follow the melody, every line gets an
   answer, stars and records are there to chase, and the light rises with the
   chorus.
 - **Results with a story.** Points, stars, a map of every line and the race
   from the first note to the last.
-- **Find your song.** Favorites, never sung, most sung, sorting, and search in
-  titles, artists and lyrics.
+- **Find your song.** Favorites, never sung, most sung, duets, sorting, and
+  search in titles, artists and lyrics.
 - **Challenge.** A tournament for 2 to 9 people on two microphones, with drawn
   songs, jokers and a table.
 - **Medley.** A row of short excerpts, drawn at random or chosen by you.
@@ -229,7 +231,7 @@ the game that suits your evening.
 | **Systems** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; nightly builds also Linux and macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
 | **Latest release** | 1.0 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
 | **Singers at the same time** | 4 | 6 | 6 | no fixed limit | 11 | 6 |
-| **Duet songs** | – | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **Duet songs** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Party modes** | Challenge: a tournament for 2 to 9 | teams and knockout, 22 kinds of rounds | 6, for example Tic-Tac-Toe and Rule Roulette ¹ | teams and knockout, 7 round modifiers | – | teams and knockout, 18 kinds of rounds |
 | **Medley** | ✓ | ✓ | ✓ | ✓ | – | ✓ |
 | **Own level for every singer** | ✓ | ✓ | ✓ | one for all | one for all | ✓ |

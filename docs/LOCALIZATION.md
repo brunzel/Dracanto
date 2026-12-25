@@ -187,7 +187,7 @@ python3 tools/motion-scenes.py --languages sw --modes normal --sizes 1280x720 \
 ```
 
 `python3 tools/localization-scenes.py` does the first three for all languages. It writes
-61 screens per language in 1280×720, 1920×1080 and 2560×1440. More about the exporters is
+62 screens per language in 1280×720, 1920×1080 and 2560×1440. More about the exporters is
 in [DEVELOPMENT.md](DEVELOPMENT.md#pictures-of-the-screens).
 
 Look for:

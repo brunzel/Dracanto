@@ -3,7 +3,7 @@
 //! for duets. What concerns everybody (where the song starts and ends, its
 //! fingerprint) takes the whole chart, because the voices do not end together.
 
-use crate::i18n::numbered;
+use crate::i18n::{numbered, tr};
 use crate::song_model::SongModel;
 use rsing_format::{Part, Song, SongMetadata};
 
@@ -51,6 +51,11 @@ pub fn listed_part_name(meta: &SongMetadata, part: Part) -> String {
         (Some(one), Some(two)) => [one, two][part.index()].clone(),
         _ => numbered("Part {n}", part.index() + 1),
     }
+}
+
+/// What marks a duet in the song list, beside the icon `users`.
+pub fn duet_sign() -> &'static str {
+    tr("Duet")
 }
 
 #[cfg(test)]

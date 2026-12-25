@@ -165,9 +165,9 @@ Songs/
 - The chart names its audio, video, cover and background files. Upper and
   lower case do not matter.
 - Music can be MP3, OGG Vorbis, FLAC, WAV or M4A (AAC).
-- One song per folder: if a folder has several charts, the game prefers the one
+- One song per folder, and beside it the same song as a duet if you have a chart
+  for it. If a folder has several charts of one kind, the game prefers the one
   that is named like the folder and otherwise takes the first that works.
-- Duet charts are skipped.
 - The game never changes your song files.
 
 The chart format is described in [SONG-FORMAT.md](SONG-FORMAT.md).
@@ -262,12 +262,13 @@ A preview plays when you stay on a song.
 | **New** | songs whose chart changed within the last 30 days |
 | **Never sung** | songs that nobody has finished |
 | **Most sung** | your 50 most sung songs |
+| **Duets** | songs with two parts |
 | **All songs** | the whole library |
 
 **About the song.** Below the cover you see year, language, genre and length,
-the record with its holder, and the best result of the first singer. A duet
-shows the record of each part instead. One to five marks show how hard the song
-is to sing. The game estimates this from the range, the leaps, the speed, long
+the record with its holder, and the best result of the first singer. A duet has
+a sign with two people on its cover and shows the record of each part instead.
+One to five marks show how hard the song is to sing. The game estimates this from the range, the leaps, the speed, long
 notes and rap parts.
 
 ## Sing
@@ -313,7 +314,8 @@ system's current output.
 
 ### Duets
 
-A duet has two parts. Players 1 and 3 begin with the first part, players 2 and
+A duet has two parts. You find all of them in the group **Duets**; a sign with
+two people marks them everywhere else. Players 1 and 3 begin with the first part, players 2 and
 4 with the second one. You can change that while the countdown runs:
 
 | Key | Effect |
@@ -402,6 +404,8 @@ two people sing the same song against each other.
    player 2.
 5. The standings show the next pair.
 
+Duets are never drawn: their two parts would not be a fair contest.
+
 A win gives 2 points and a draw gives 1. With equal points, the difference of
 the song scores decides. If that is equal too, the players share the rank.
 
@@ -425,7 +429,7 @@ A medley strings together the best parts of several songs, for 1–4 players.
 
 An excerpt is about a minute long. The game uses the medley marks of the chart.
 If it has none, the game looks for a part with repeated lyrics and without long
-breaks. Songs without a suitable part do not appear.
+breaks. Songs without a suitable part do not appear, and neither do duets.
 
 Each excerpt gives up to 10,000 points, and the result is their average. There
 is a countdown only before the first excerpt. Medleys do not count for records
@@ -704,9 +708,9 @@ the whole folder. All data stays on your computer.
 **The game shows no songs.** The song selection names the folder in which it
 looked. Check that your songs are there and restart the game.
 
-**One song is missing.** Its chart or music file has a problem, or it is a
-duet. Duets are left out without a message. For everything else, start the game
-from a terminal to see the reason. On macOS:
+**One song is missing.** Its chart or music file has a problem, or the chart has
+more than two voices. Start the game from a terminal to see the reason. On
+macOS:
 
 ```sh
 /Applications/Dracanto.app/Contents/MacOS/Dracanto

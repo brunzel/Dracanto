@@ -499,26 +499,26 @@ impl Drop for BackgroundCollage {
     }
 }
 
+/// The videos of the library, one per folder: a duet beside its solo song would
+/// show the same one twice.
 fn collect_entries(library: &[SongIndexEntry]) -> Vec<Entry> {
+    // The songs of one folder follow each other.
     library
-        .iter()
-        .filter_map(|song| {
-            let video = song.video.as_ref().map(|name| song.folder.join(name))?;
-            if !video.is_file() {
-                return None;
-            }
-            let audio = song
-                .audio
-                .as_ref()
-                .map(|name| song.folder.join(name))
-                .filter(|path| path.is_file());
-            Some(Entry {
-                video,
-                audio,
-                preview_start: song.metadata.preview_start,
-            })
-        })
+        .chunk_by(|a, b| a.folder == b.folder)
+        .filter_map(|songs| songs.iter().find_map(entry))
         .collect()
+}
+
+fn entry(song: &SongIndexEntry) -> Option<Entry> {
+    let file = |name: &Option<String>| {
+        let path = song.folder.join(name.as_ref()?);
+        path.is_file().then_some(path)
+    };
+    Some(Entry {
+        video: file(&song.video)?,
+        audio: file(&song.audio),
+        preview_start: song.metadata.preview_start,
+    })
 }
 
 fn worker_loop(
@@ -655,14 +655,44 @@ mod tests {
     }
 
     #[test]
+    fn the_songs_of_one_folder_show_one_video() {
+        let root = std::env::temp_dir().join(format!("rsing-collage-{}", std::process::id()));
+        for file in ["Both/clip.mp4", "Other/clip.mp4", "Duet/duet.mp4"] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"").unwrap();
+        }
+        let entry = |folder: &str, video: &str| video_only_entry(root.join(folder), video);
+        let library = [
+            // A solo song and a duet.
+            entry("Both", "clip.mp4"),
+            entry("Both", "clip.mp4"),
+            entry("Other", "clip.mp4"),
+            entry("None", "gone.mp4"),
+            // The video of the solo song is missing, the one of the duet is not.
+            entry("Duet", "gone.mp4"),
+            entry("Duet", "duet.mp4"),
+        ];
+        let videos: Vec<_> = collect_entries(&library)
+            .into_iter()
+            .map(|entry| entry.video.strip_prefix(&root).unwrap().to_owned())
+            .collect();
+        std::fs::remove_dir_all(&root).unwrap();
+        let expected = ["Both/clip.mp4", "Other/clip.mp4", "Duet/duet.mp4"];
+        assert_eq!(videos, expected.map(PathBuf::from));
+    }
+
+    #[test]
     fn six_real_video_slots_load_with_bounded_windows() {
         let root = std::env::temp_dir().join(format!(
             "rsing-collage-media-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
-        std::fs::create_dir_all(&root).expect("create collage fixture");
-        let source = root.join("slot-0.mp4");
+        // Songs of one folder would share a video.
+        let folder = |index| root.join(format!("song-{index}"));
+        std::fs::create_dir_all(folder(0)).expect("create collage fixture");
+        let source = folder(0).join("slot.mp4");
         let status = std::process::Command::new("ffmpeg")
             .args([
                 "-y",
@@ -684,11 +714,11 @@ mod tests {
             let _ = std::fs::remove_dir_all(root);
             return;
         }
-        let mut library = vec![video_only_entry(root.clone(), "slot-0.mp4")];
+        let mut library = vec![video_only_entry(folder(0), "slot.mp4")];
         for index in 1..6 {
-            let name = format!("slot-{index}.mp4");
-            std::fs::copy(&source, root.join(&name)).expect("copy collage fixture");
-            library.push(video_only_entry(root.clone(), &name));
+            std::fs::create_dir_all(folder(index)).expect("create collage fixture");
+            std::fs::copy(&source, folder(index).join("slot.mp4")).expect("copy collage fixture");
+            library.push(video_only_entry(folder(index), "slot.mp4"));
         }
 
         let mut collage = BackgroundCollage::new();

@@ -69,50 +69,32 @@ fn scan_recursive() {
 }
 
 #[test]
-fn duets_are_excluded_however_their_parts_are_written() {
+fn duets_are_found_however_their_parts_are_written() {
     let tmp = TempDir::new().unwrap();
-    for (index, notes) in [
+    let charts = [
         "P1\n: 0 1 0 first\nP2\n: 0 1 0 second\n",
         ": 0 1 0 common\nP1\n: 2 1 0 first\nP2\n: 2 1 0 second\n",
         ": 0 1 0 first\nP2\n: 2 1 0 second\n",
-        "P3\n: 0 1 0 both\n",
-    ]
-    .iter()
-    .enumerate()
-    {
+        "P3\n: 0 1 0 first and second\n",
+    ];
+    for (index, notes) in charts.iter().enumerate() {
         let txt =
             format!("#TITLE:Duet {index}\n#ARTIST:Synthetic\n#BPM:120\n#AUDIO:a.mp3\n{notes}E\n");
-        write_song(
-            &tmp.path().join("Duets").join(index.to_string()),
-            None,
-            Some(&txt),
-            true,
-            false,
-            false,
-        );
+        let folder = tmp.path().join("Duets").join(index.to_string());
+        write_song(&folder, None, Some(&txt), true, false, false);
     }
+    let solo = tmp.path().join("Solo").join("Playable");
+    write_song(&solo, Some("Playable"), None, true, false, false);
     let lib = scan_library(tmp.path());
-    assert!(
-        lib.songs.is_empty(),
-        "duets must not reach selection, search or background media"
-    );
-    assert!(
-        lib.errors.is_empty(),
-        "intentional filtering is not a scan error"
-    );
-
-    write_song(
-        &tmp.path().join("Solo").join("Playable"),
-        Some("Playable"),
-        None,
-        true,
-        false,
-        false,
-    );
-    let lib = scan_library(tmp.path());
-    assert_eq!(lib.songs.len(), 1);
-    assert_eq!(lib.songs[0].title, "Playable");
-    assert_eq!(lib.songs[0].category, "Solo");
+    assert_eq!(lib.errors, Vec::<String>::new());
+    let duets: Vec<_> = lib.songs.iter().filter(|song| song.facts.duet).collect();
+    assert_eq!((duets.len(), lib.songs.len()), (4, 5));
+    for duet in duets {
+        assert_eq!(duet.category, "Duets");
+        assert!(duet.facts.marks > 0 && duet.facts.length_ms > 0.0);
+        assert!(duet.lyrics.contains_folded("first") && duet.lyrics.contains_folded("second"));
+        assert_eq!(duet.medley, None);
+    }
 }
 
 #[test]
@@ -152,7 +134,9 @@ fn a_chart_with_a_third_voice_is_not_used() {
     }
     let duet = "P1\n: 0 1 0 hi\nP2\n: 4 1 0 ho\nP4\n: 8 1 0 hey\n";
     fs::write(&named, solo.replace(": 0 1 0 hi\n- 2\n", duet)).unwrap();
-    assert!(scan_library(tmp.path()).songs.is_empty());
+    let lib = scan_library(tmp.path());
+    assert!(lib.songs.is_empty());
+    assert!(lib.errors[0].ends_with("(more than two voices)"));
 
     // Another chart of the folder takes its place.
     fs::write(folder.join("Z.txt"), &solo).unwrap();
@@ -401,27 +385,32 @@ fn medleys_are_indexed_without_rewriting_charts_and_respect_opt_out() {
 }
 
 #[test]
-fn a_solo_chart_beside_a_duet_or_broken_chart_is_used() {
+fn a_solo_song_and_a_duet_share_their_folder() {
     let tmp = TempDir::new().unwrap();
     let folder = tmp.path().join("A - Song");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("a.mp3"), b"fake").unwrap();
     let solo = song_txt("Solo", "A", "300", "a.mp3");
     let duet = solo.replace(": 0 1 0 hi\n- 2\n", "P1\n: 0 1 0 hi\nP2\n: 4 1 0 ho\n");
-    // The preferred name and the first name both belong to unusable charts.
-    fs::write(folder.join("A - Song.txt"), &duet).unwrap();
+    // The preferred name belongs to the duet and the first one to a chart that
+    // cannot be used, but the solo song comes first.
+    fs::write(folder.join("A - Song.txt"), duet).unwrap();
     fs::write(folder.join("A - Broken.txt"), "no song").unwrap();
     fs::write(folder.join("Z.TXT"), &solo).unwrap();
     let lib = scan_library(tmp.path());
-    assert_eq!(lib.songs.len(), 1, "{:?}", lib.errors);
-    assert_eq!(lib.songs[0].title, "Solo");
-    assert_eq!(lib.songs[0].txt_path, folder.join("Z.TXT"));
+    let files: Vec<_> = lib.songs.iter().map(|song| song.txt_path.clone()).collect();
+    assert_eq!(
+        files,
+        ["Z.TXT", "A - Song.txt"].map(|name| folder.join(name))
+    );
+    assert_eq!(lib.errors, Vec::<String>::new());
 
-    // Only duets: hidden without an error.
+    // A folder with nothing but a duet has one song.
     fs::remove_file(folder.join("Z.TXT")).unwrap();
     fs::remove_file(folder.join("A - Broken.txt")).unwrap();
     let lib = scan_library(tmp.path());
-    assert!(lib.songs.is_empty() && lib.errors.is_empty());
+    assert!(lib.songs.len() == 1 && lib.songs[0].facts.duet);
+    assert_eq!(lib.errors, Vec::<String>::new());
 }
 
 #[test]

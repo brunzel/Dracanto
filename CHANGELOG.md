@@ -12,10 +12,14 @@
 
 **Songs**
 
+- Duets are in the song list, with a sign on their cover and in a group of their
+  own. The search finds the words of both parts. Challenge and Medley leave
+  duets out.
+- A folder can hold a song and its duet. Both appear in the list.
 - A duet chart with notes in only one part is a solo song now and appears in the
   library.
-- Charts with more than two voices are skipped. Until now, the notes of a third
-  voice could end up in the song.
+- Charts with more than two voices are skipped, with a message in the terminal.
+  Until now, the notes of a third voice could end up in the song.
 - A folder whose first chart has no music file shows the next chart that works.
 
 **Statistics**

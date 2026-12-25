@@ -1,5 +1,5 @@
-//! Rounds in which the singers have different voices, from the count-in to the
-//! results. The list offers no duets yet, so only tests get here.
+//! Rounds in which the singers have different voices, from the song list to the
+//! results.
 use super::*;
 use crate::tests::app_with;
 use rsing_format::{parse_song, Part};
@@ -117,6 +117,64 @@ fn parts(app: &mut App) -> Vec<Option<Part>> {
     let session = singing(app);
     let part = |player| session.engine.part(player);
     (0..session.num_players).map(part).collect()
+}
+
+const SOLO: &str = "#TITLE:Alone\n#ARTIST:Synthetic\n#BPM:240\n#GAP:20000\n#AUDIO:a.wav\n\
+: 0 16 0 one\n- 16\n: 320 16 0 two\nE\n";
+
+/// A song folder that goes away with its test.
+struct SongFolder(PathBuf);
+
+impl Drop for SongFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An application in the main menu that has read its songs from a folder: a solo
+/// song and a duet side by side, a category with nothing but a duet, and one
+/// with another solo song. All of them have the tags of a medley.
+fn app_of_a_folder(name: &str, singers: &[&str]) -> (SongFolder, App) {
+    let root = std::env::temp_dir().join(format!("rsing-folder-{name}-{}", std::process::id()));
+    for (folder, file, chart) in [
+        ("Musicals/Stage", "duet.txt", DUET.replace("Both", "Stage")),
+        ("Pop/Both", "duet.txt", DUET.into()),
+        ("Pop/Both", "solo.txt", SOLO.into()),
+        ("Rock/Loud", "solo.txt", SOLO.replace("Alone", "Loud")),
+    ] {
+        let folder = root.join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let tags = "#MEDLEYSTARTBEAT:0\n#MEDLEYENDBEAT:336\n#AUDIO";
+        std::fs::write(folder.join(file), chart.replace("#AUDIO", tags)).unwrap();
+        std::fs::write(folder.join("a.wav"), b"").unwrap();
+    }
+    let folder = SongFolder(root);
+    let library = rsing_library::scan_library(&folder.0);
+    assert_eq!(library.errors, Vec::<String>::new());
+    let titles: Vec<_> = library.songs.iter().map(|song| &*song.title).collect();
+    assert_eq!(titles, ["Stage", "Alone", "Both", "Loud"]);
+
+    let themes = rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/no-themes"));
+    let mut app = App::from_library(library.songs, Default::default(), themes);
+    app.statistics.worker = Some(rsing_library::stats::worker::Worker::open(None));
+    app.statistics.roster = singers.iter().map(|n| Person::guest((*n).into())).collect();
+    (folder, app)
+}
+
+fn press_menu(app: &mut App, entry: &str) {
+    app.game.state = AppState::MainMenu;
+    while app.main_menu.selected().unwrap().0 != entry {
+        app.key_down(KeyCode::ArrowDown, None);
+    }
+    app.key_down(KeyCode::Enter, None);
+}
+
+/// The group and the title that are selected in the song list.
+fn selected(app: &App) -> (&str, &str) {
+    let songs = &app.game.library;
+    let song = app.song_select.selected(songs).unwrap();
+    let group = app.song_select.group().unwrap().code();
+    (group, &songs[song].title)
 }
 
 #[test]
@@ -549,4 +607,128 @@ fn the_count_in_of_a_solo_song_knows_none_of_these_keys() {
     assert!(app.game.session.chosen_parts.is_empty());
     app.tick_start(100.0);
     assert_eq!(app.game.countdown_ms, left - 100.0);
+}
+
+#[test]
+fn a_duet_is_chosen_sung_and_sung_again() {
+    let (_folder, mut app) = app_of_a_folder("sing", &["Ann", "Ben"]);
+    press_menu(&mut app, "Sing");
+    assert_eq!(app.game.state, AppState::PlayerSelect);
+    app.game.confirm_players(vec!["Ann".into(), "Ben".into()]);
+    app.update_song_select(16.0);
+    assert_eq!(selected(&app), ("/all", "Alone"));
+    app.key_down(KeyCode::ArrowUp, None);
+    assert_eq!(selected(&app), ("/duets", "Both"));
+    assert_eq!(app.song_select.visible_indices(), [2, 0]);
+    // The words of the second part are found, too.
+    app.key_down(KeyCode::ArrowDown, None);
+    for letter in "lu".chars() {
+        app.key_down(KeyCode::KeyA, Some(letter));
+    }
+    assert_eq!(app.song_select.visible_indices(), [2, 0]);
+    app.key_down(KeyCode::Enter, None);
+    assert_eq!(app.game.state, AppState::Countdown);
+
+    let key = app.game.library[2].facts.key.clone();
+    let parts_sung = [Some(One), Some(Two)];
+    let path = app.selected_audio_path().unwrap();
+    app.song_audio.provide(path, silence(60_000));
+    start(&mut app);
+    assert_eq!(parts(&mut app), parts_sung);
+    // Ben stops after the first of three lines.
+    sing(&mut app, 25_000.0, &[]);
+    sing(&mut app, 53_000.0, &[1]);
+    let scores = |app: &mut App| {
+        app.key_down(KeyCode::Escape, None);
+        app.finish_song();
+        assert_eq!(app.game.state, AppState::Results);
+        app.results.iter().map(|row| row.score).collect::<Vec<_>>()
+    };
+    let first = scores(&mut app);
+    assert!(first[0] == 10_000 && first[1] < 5_000, "{first:?}");
+
+    app.leave_results(NextStep::Restart);
+    start(&mut app);
+    assert_eq!(parts(&mut app), parts_sung);
+    sing(&mut app, 53_000.0, &[]);
+    assert_eq!(scores(&mut app), [10_000; 2]);
+    app.leave_results(NextStep::Songs);
+    save(&mut app);
+
+    // The list is where it was and knows the record of each part.
+    app.statistics.songs = None;
+    app.update_song_select(16.0);
+    until(&mut app, |app| app.statistics.songs.is_some());
+    assert_eq!(selected(&app).1, "Both");
+    let past = app.statistics.songs.as_ref().unwrap().get(&key).unwrap();
+    let best = |part: usize| past.best[part].iter().flatten().next();
+    let best = [0, 1, 2].map(|part| best(part).map(|best| (&*best.name, best.score)));
+    let expected = [None, Some(("Ann", 10_000)), Some(("Ben", 10_000))];
+    assert_eq!((past.plays, best), (2, expected));
+}
+
+#[test]
+fn a_challenge_never_draws_a_duet() {
+    let (_folder, mut app) = app_of_a_folder("draw", &["Ann", "Ben"]);
+    // The songs arrive while the names of the singers are typed.
+    let songs = std::mem::take(&mut app.game.library);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.library_reading = Some(receiver);
+    press_menu(&mut app, "Challenge");
+    let library = rsing_library::Library {
+        songs,
+        errors: Vec::new(),
+    };
+    sender.send(library).unwrap();
+    app.poll_library();
+    assert_eq!(app.song_select.categories, ["Pop", "Rock"]);
+
+    let names = vec!["Ann".into(), "Ben".into()];
+    app.challenge = rsing_ui::challenge::Challenge::new(names, 1, 0);
+    app.game.state = AppState::ChallengeRound;
+    let round = |app: &App| app.challenge.as_ref().unwrap().current().cloned().unwrap();
+    // All songs, then one category after the other.
+    for (category, expected) in [[1, 3], [1, 1], [3, 3]].into_iter().enumerate() {
+        while round(&app).category != category {
+            app.challenge.as_mut().unwrap().focus = rsing_ui::challenge::RoundFocus::Category;
+            app.key_down(KeyCode::ArrowRight, None);
+        }
+        for _ in 0..12 {
+            app.key_down(KeyCode::KeyR, None);
+            let song = round(&app).song.expect("there is a song to draw");
+            assert!(expected.contains(&song), "category {category}: {song}");
+            app.discard_challenge_song();
+        }
+    }
+}
+
+#[test]
+fn a_medley_never_plays_a_duet() {
+    let (_folder, mut app) = app_of_a_folder("medley", &["Ann"]);
+    let playable = |app: &App| {
+        let songs = app.game.library.iter();
+        songs.map(|song| song.medley.is_some()).collect::<Vec<_>>()
+    };
+    assert_eq!(playable(&app), [false, true, false, true]);
+    press_menu(&mut app, "Medley");
+    app.game.confirm_players(vec!["Ann".into()]);
+    for cursor in [1, 2, 3] {
+        app.game.state = AppState::Medley;
+        app.medley.cursor = cursor;
+        app.medley_key(KeyCode::Enter);
+        let first = app.game.session.song_index.unwrap();
+        let mut songs = std::iter::once(first).chain(app.medley.remaining.iter().copied());
+        assert!(songs.all(|song| [1, 3].contains(&song)));
+    }
+    // The queue is filled from a list without duets, also by a search.
+    app.game.state = AppState::Medley;
+    app.medley.cursor = 0;
+    app.medley_key(KeyCode::Enter);
+    assert_eq!(app.game.state, AppState::SongSelect);
+    app.update_song_select(16.0);
+    assert_eq!(app.song_select.categories, ["Pop", "Rock"]);
+    for (search, shown) in [("", 2), ("synthetic", 2), ("both", 0)] {
+        app.song_select.set_filter(search.into(), &app.game.library);
+        assert_eq!(app.song_select.visible_indices().len(), shown, "{search}");
+    }
 }

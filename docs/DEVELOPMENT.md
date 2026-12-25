@@ -258,8 +258,8 @@ Without the script, the exporter reads `RSING_MOTION_CASE`, `RSING_MOTION_MODE`,
 
 ### All languages
 
-`python3 tools/localization-scenes.py` exports 61 screens in 21 languages and three sizes
-to `target/localization`: 3,843 pictures. [LOCALIZATION.md](LOCALIZATION.md) says what to
+`python3 tools/localization-scenes.py` exports 62 screens in 21 languages and three sizes
+to `target/localization`: 3,906 pictures. [LOCALIZATION.md](LOCALIZATION.md) says what to
 look for and how to export a single language.
 
 ### App icon
