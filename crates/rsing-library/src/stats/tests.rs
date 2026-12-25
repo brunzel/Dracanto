@@ -1052,6 +1052,43 @@ fn a_file_of_version_one_zero_gets_parts_after_one_copy() {
 }
 
 #[test]
+fn a_failed_migration_changes_nothing_and_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("statistics.sqlite3");
+    let alex = Person::named("Alex".into());
+    let key = fingerprint(&start("x", vec![]).song).unwrap();
+    Released::create(&path).round("old", &key, "sing", &[(&alex, 7000)]);
+    let other = rusqlite::Connection::open(&path).unwrap();
+    let old = columns(&other);
+    // Once before the copy, because another program writes, and once after it:
+    // the last step finds a table that must not be there.
+    for (trouble, end) in [
+        ("BEGIN IMMEDIATE", "ROLLBACK"),
+        (
+            "CREATE TABLE dissolved_duets(id)",
+            "DROP TABLE dissolved_duets",
+        ),
+    ] {
+        other.execute_batch(trouble).unwrap();
+        for _ in 0..2 {
+            assert!(Store::open(&path).is_err(), "{trouble}");
+            assert!(copies(dir.path(), "before-").is_empty(), "{trouble}");
+        }
+        other.execute_batch(end).unwrap();
+        assert_eq!(columns(&other), old, "{trouble}");
+        let released = Released::open(&path);
+        released.assert_all_statements_fit();
+        assert_eq!(released.record_holder(&key), (7000, "Alex".into()));
+    }
+    let db = Store::open(&path).unwrap();
+    assert_eq!(
+        db.record_holder(&key, 0, "easy"),
+        Ok(Some((7000, "Alex".into())))
+    );
+    assert_eq!(copies(dir.path(), "before-parts-").len(), 1);
+}
+
+#[test]
 fn version_one_zero_reads_and_writes_the_current_database() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("statistics.sqlite3");
@@ -1339,6 +1376,9 @@ fn a_conversion_moves_part_one_and_leaves_part_two_in_the_history() {
     assert_eq!(holders(&db, &duet_key), [None, Some(7000), None]);
     sing(&mut db, &both, &[6000, 9000]);
     assert_eq!(holders(&db, &duet_key), [None, Some(7000), Some(9000)]);
+    // The tile leads to the table of records, so it must show one of them.
+    let highest = |db: &Store| db.query(&Query::default()).unwrap().highlights[2].value;
+    assert_eq!(highest(&db), 9000);
 
     // And a solo song again, which is edited once more.
     db.move_song(&edit(&duet_key, &key, Conversion::DuetToSolo))
@@ -1356,6 +1396,7 @@ fn a_conversion_moves_part_one_and_leaves_part_two_in_the_history() {
         assert!(records[0].contains(&"7000".into()));
         assert!(!records[0].contains(&"Sam".into()));
     }
+    assert_eq!(highest(&db), 7000);
     assert_eq!(table(&db, View::History, "v1:later").len(), 3);
     // Personal statistics keep the round, too.
     assert_eq!(table(&db, View::Players, "").len(), 2);

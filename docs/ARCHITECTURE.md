@@ -361,8 +361,9 @@ SQLite, bundled with the program, in the folder of the settings.
 - **Safety before speed:** write-ahead log, full synchronization, foreign keys. A song that was
   running when the program stopped is marked as interrupted at the next start.
 - **One program at a time** uses the file. A second instance offers to go on without recording.
-- **Schema version 2.** An older file is copied before it is changed. A newer or unknown file is
-  left alone, and the program offers to go on without recording.
+- **Schema version 2.** An older file is copied before it is changed. If the change fails, the
+  file stays as it was and the copy is removed, so that new attempts do not pile up copies. A newer
+  or unknown file is left alone, and the program offers to go on without recording.
 - **Every result knows its part:** 0 in a solo song, 1 or 2 in a duet. Records are kept per song,
   part and difficulty, because the parts have different notes. The key of the song always comes
   from the whole chart. The part cannot be in it, because a round has one song but singers in both

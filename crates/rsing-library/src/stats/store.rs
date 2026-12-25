@@ -1,5 +1,5 @@
 use super::*;
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -425,19 +425,42 @@ impl Store {
     }
 }
 /// Change an older file in one step, after a copy beside it.
+///
+/// Every start and every retry comes here again until it succeeds, so a failure
+/// must not leave a copy: the lock comes first, because a file that is read-only
+/// or in use needs none, and the copy of a file that stayed unchanged is removed.
 fn migrate(db: &Connection, path: Option<&Path>, copy: &str, steps: &[&str]) -> Written {
-    if let Some(path) = path {
-        let backup = path.with_extension(format!("{copy}-{}.sqlite3", new_id()));
-        sql(db.backup(rusqlite::DatabaseName::Main, &backup, None))?;
-    }
     sql(db.execute_batch("BEGIN IMMEDIATE"))?;
-    for step in steps {
-        if let Err(error) = db.execute_batch(step) {
-            let _ = db.execute_batch("ROLLBACK");
-            return Err(error.into());
+    let backup = path.map(|path| path.with_extension(format!("{copy}-{}.sqlite3", new_id())));
+    let change = || {
+        if let (Some(path), Some(backup)) = (path, &backup) {
+            copy_file(path, backup)?;
+        }
+        steps.iter().try_for_each(|step| db.execute_batch(step))?;
+        db.execute_batch("COMMIT")
+    };
+    let changed = change();
+    if changed.is_err() {
+        let _ = db.execute_batch("ROLLBACK");
+        if let Some(backup) = backup {
+            // SQLite leaves the journal of a copy that found the disk full.
+            let _ = std::fs::remove_file(backup.with_extension("sqlite3-journal"));
+            let _ = std::fs::remove_file(backup);
         }
     }
-    sql(db.execute_batch("COMMIT"))
+    sql(changed)
+}
+/// SQLite makes no copy through a connection that holds the write lock. Another
+/// one still reads the unchanged file.
+fn copy_file(path: &Path, copy: &Path) -> rusqlite::Result<()> {
+    use rusqlite::{DatabaseName, Error::SqliteFailure};
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?
+        .backup(DatabaseName::Main, copy, None)
+        // The text of a failed step is "not an error". The code knows better.
+        .map_err(|error| match error {
+            SqliteFailure(code, _) => SqliteFailure(code, None),
+            other => other,
+        })
 }
 fn ensure_person(tx: &Transaction<'_>, person: &Person) -> Written {
     if let Some(id) = &person.id {

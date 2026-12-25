@@ -484,7 +484,7 @@ impl Store {
             for (index,body) in [
                 "SELECT max(title),max(artist),count(DISTINCT id) AS plays,NULL FROM eligible GROUP BY song ORDER BY plays DESC,max(title),song LIMIT 1",
                 "SELECT max(name),'',count(*) AS plays,player FROM eligible WHERE player IS NOT NULL GROUP BY player ORDER BY plays DESC,max(name),player LIMIT 1",
-                "SELECT title,name,score,player FROM eligible WHERE difficulty!='mixed' OR ?4='mixed' ORDER BY score DESC,ended,id,slot LIMIT 1",
+                "SELECT title,name,score,player FROM records WHERE difficulty!='mixed' OR ?4='mixed' ORDER BY score DESC,ended,id,slot LIMIT 1",
             ].iter().enumerate() {
                 let sql = format!("{prefix} {body}");
                 let mut statement = self.db.prepare(&sql).map_err(|e| e.to_string())?;
