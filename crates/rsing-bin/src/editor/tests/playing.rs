@@ -8,14 +8,14 @@ use rsing_format::NoteType;
 use rsing_ui::editor::Range;
 
 const RATE: u32 = 48_000;
-const BEAT: f64 = 50.0;
+pub(super) const BEAT: f64 = 50.0;
 const SONG_HZ: f64 = 3_300.0;
 const CLICK_HZ: f64 = 1_800.0;
 const SONG_MS: usize = 3_000;
 
-const SHIFT: ModifiersState = ModifiersState::SHIFT;
+pub(super) const SHIFT: ModifiersState = ModifiersState::SHIFT;
 const CTRL: ModifiersState = ModifiersState::CONTROL;
-const ALT: ModifiersState = ModifiersState::ALT;
+pub(super) const ALT: ModifiersState = ModifiersState::ALT;
 
 /// A steady sine in both channels, not to be mistaken for a tone.
 fn song(rate: u32) -> Vec<u8> {
@@ -58,14 +58,14 @@ fn sounds(samples: &[f32], hz: f64) -> bool {
 }
 
 /// The frequency of a note; 0 is C4.
-fn hz(pitch: i32) -> f64 {
+pub(super) fn hz(pitch: i32) -> f64 {
     440.0 * 2f64.powf(f64::from(pitch - 9) / 12.0)
 }
 
 /// An open song and its loudspeaker.
-struct Studio {
-    home: Home,
-    bench: Bench,
+pub(super) struct Studio {
+    pub(super) home: Home,
+    pub(super) bench: Bench,
     stream: usize,
 }
 
@@ -82,7 +82,7 @@ impl std::ops::DerefMut for Studio {
     }
 }
 
-fn studio(chart: &str) -> Studio {
+pub(super) fn studio(chart: &str) -> Studio {
     let home = home(&[("one", chart)]);
     fs::write(home.chart("one").with_file_name("a.wav"), song(32_000)).unwrap();
     let bench = home.app.editor_setup.bench.clone();
@@ -94,7 +94,7 @@ fn studio(chart: &str) -> Studio {
 }
 
 /// Open and decoded.
-fn ready(chart: &str) -> Studio {
+pub(super) fn ready(chart: &str) -> Studio {
     let mut studio = studio(chart);
     studio.open();
     studio.await_song();
@@ -113,19 +113,19 @@ impl Studio {
         self.stream = stream;
     }
 
-    fn await_silence(&mut self) {
+    pub(super) fn await_silence(&mut self) {
         self.wait("the end", |app| !app.editor.as_ref().unwrap().plays());
     }
 
     /// What the loudspeaker plays in the next `ms`, from its left side.
-    fn render(&self, ms: f64) -> Vec<f32> {
+    pub(super) fn render(&self, ms: f64) -> Vec<f32> {
         let frames = (ms * f64::from(RATE) / 1000.0).round() as usize;
         let both = self.bench.render(self.stream, frames, RATE, 2);
         both.chunks(2).map(|frame| frame[0]).collect()
     }
 
     /// The same, and the pictures until it was heard.
-    fn hear(&mut self, ms: f64) -> Vec<f32> {
+    pub(super) fn hear(&mut self, ms: f64) -> Vec<f32> {
         let heard = self.render(ms);
         let clock = self.clock();
         self.wait("the loudspeaker", |_| {
@@ -135,16 +135,16 @@ impl Studio {
         heard
     }
 
-    fn clock(&self) -> Arc<SongClock> {
+    pub(super) fn clock(&self) -> Arc<SongClock> {
         self.session().sound.clock()
     }
 
-    fn chord(&mut self, held: &[ModifiersState], code: KeyCode) {
+    pub(super) fn chord(&mut self, held: &[ModifiersState], code: KeyCode) {
         let held = held.iter().fold(ModifiersState::empty(), |a, b| a | *b);
         self.press(held, code, None);
     }
 
-    fn plays(&self) -> bool {
+    pub(super) fn plays(&self) -> bool {
         self.session().plays()
     }
 }
@@ -207,7 +207,7 @@ fn every_way_to_play_reaches_the_loudspeaker() {
         (&[ALT, SHIFT], KeyP, 20, Range::Rest, false, true, true),
         (&[CTRL, ALT, SHIFT], KeyP, 20, Range::Rest, true, true, true),
         (&[ALT], KeyJ, 26, Range::Medley, true, false, false),
-        // The video and the recording come later, but the song is heard.
+        // The video comes later, but the song is heard.
         (&[], KeyV, 20, Range::Rest, true, false, false),
         (&[SHIFT], KeyV, 20, Range::Rest, true, false, true),
         (&[SHIFT], KeyN, 20, Range::Line, true, false, false),

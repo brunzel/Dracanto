@@ -64,7 +64,9 @@ fn walk(chart: &str, seed: u64) {
                 editor.reloaded(ChartDoc::parse(chart.as_bytes()).unwrap());
             }
             6 => editor.silent(),
-            8..=12 if editor.dragging() => {
+            8 => editor
+                .set_mic([MicState::Works, MicState::Muted, MicState::Failed][random.below(3)]),
+            9..=13 if editor.dragging() => {
                 let grip = [Grip::Whole, Grip::Start, Grip::End][random.below(3)];
                 let axis = [Axis::Horizontal, Axis::Vertical][random.below(2)];
                 let command = grip.commands(axis)[random.below(2)];

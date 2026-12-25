@@ -64,6 +64,12 @@ impl Sound {
         }
     }
 
+    /// The song time that the output has reached. The microphone delay of the
+    /// settings is measured from here, as in the game.
+    pub fn position_ms(&self) -> f64 {
+        self.clock.position_ms()
+    }
+
     /// Before the player does something: it is meant for the note that is heard,
     /// not for the one that a late television is about to show.
     pub fn answer(&self, editor: &mut Editor, picture_offset_ms: i64) {

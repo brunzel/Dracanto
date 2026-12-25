@@ -215,16 +215,18 @@ fn giving_up_a_drag_leaves_no_trace() {
 /// not fight over the cursor.
 #[test]
 fn a_drag_stops_what_is_heard() {
-    let mut editor = editor(SOLO);
-    keys(&mut editor, "P");
-    assert!(editor.playing().is_some());
-    let effects = editor.select(at(0, 0, 1));
-    assert_eq!(effects, [Effect::Stop]);
-    editor.begin_drag();
-    assert!(editor.drag(Command::NoteUp, 2).is_empty());
-    editor.end_drag();
-    assert!(editor.playing().is_none());
-    assert!(file(&editor).contains("\n: 4 2 4  two\n"));
+    for command in [Command::PlayLineSong, Command::SingLine] {
+        let mut editor = editor(SOLO);
+        editor.command(command, false);
+        assert!(editor.playing().is_some());
+        let effects = editor.select(at(0, 0, 1));
+        assert_eq!(effects, [Effect::Stop]);
+        editor.begin_drag();
+        assert!(editor.drag(Command::NoteUp, 2).is_empty());
+        editor.end_drag();
+        assert!(editor.playing().is_none() && !editor.records());
+        assert!(file(&editor).contains("\n: 4 2 4  two\n"));
+    }
 }
 
 #[test]

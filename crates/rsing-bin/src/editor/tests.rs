@@ -4,6 +4,7 @@
 mod help;
 mod mouse;
 mod playing;
+mod singing;
 
 use super::*;
 use rsing_library::stats::{BestResult, SongHistory, SongPast};

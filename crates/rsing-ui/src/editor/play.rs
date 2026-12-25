@@ -12,8 +12,8 @@ const C4: i32 = 60;
 const ROUNDING: f64 = 1e-6;
 /// The end of a take is not part of it: what begins there is not heard.
 const END_MS: f64 = 1e-3;
-/// A recorded line plays on for this long after the last sound has arrived, so
-/// that no half beat is missing at its end.
+/// A recording plays on for this long after the last sound has arrived, so that
+/// no half beat is missing at its end.
 const RECORD_TAIL_MS: f64 = 50.0;
 
 /// The song of the chart, as far as it is known.
@@ -351,15 +351,20 @@ fn span(work: &Work, kind: Kind, media: Media) -> Result<(f64, f64), Notice> {
     };
     let ms = |beat| ms_of(&work.doc, beat);
     let end_of = |line: &EditLine| ms(line.end().expect("a line has notes"));
+    // The last sound arrives when the notes are over.
+    let arrived = |end_ms: f64| end_ms + media.mic_delay_ms + RECORD_TAIL_MS;
     let from = ms(work.note().start);
     let until = match kind.range {
         Range::Note => ms(work.note().end()),
-        Range::Line if kind.record => end_of(work.line()) + media.mic_delay_ms + RECORD_TAIL_MS,
+        Range::Line if kind.record => arrived(end_of(work.line())),
         Range::Line => end_of(work.line()),
         Range::Rest => {
+            let notes = end_of(work.lines().last().expect("a voice has lines"));
             // Without the song the tones still have an end.
-            let last = || end_of(work.lines().last().expect("a voice has lines"));
-            length.unwrap_or_else(last)
+            let end = length.unwrap_or(notes);
+            // The song may stop with its last note.
+            let sung = kind.record.then(|| arrived(notes.min(end)));
+            sung.map_or(end, |sung| sung.max(end))
         }
         Range::Medley => {
             let end = work.doc.medley_end_beat().ok_or(Notice::NoMedleyEnd)?;
