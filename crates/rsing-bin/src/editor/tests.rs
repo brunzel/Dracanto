@@ -59,6 +59,10 @@ fn home(charts: &[(&str, &str)]) -> Home {
     home.app.game.state = AppState::SongSelect;
     home.app.settings_file = Some(home.dir.path().join("settings.toml"));
     home.app.editor_setup.recovery = Some(home.copies());
+    // The keys of a US keyboard, whatever is connected to this computer.
+    let mut labels = keys::Labels::default();
+    labels.system = |_| None;
+    home.app.editor_setup.labels = labels;
     home
 }
 

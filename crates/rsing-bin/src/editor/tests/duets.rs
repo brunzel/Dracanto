@@ -276,7 +276,7 @@ fn a_second_song_of_the_same_kind_is_warned_of() {
     home.save();
     let first = "File saved. As a duet the song no longer appears in Challenge and Medley. ";
     let others = "The folder has more than one duet now. From the next start on, the song \
-                  list shows only a.txt.";
+                  list shows only a.txt of them.";
     assert_eq!(home.message(), format!("{first}{others}"));
     assert_eq!(home.editor().notice().unwrap().level(), Level::Warning);
     // It is true, and until then nothing is missing.
@@ -300,7 +300,7 @@ fn a_second_song_of_the_same_kind_is_warned_of() {
     home.toggle_duet();
     home.save();
     let others = "The folder has more than one solo song now. From the next start on, the \
-                  song list shows only 0.txt.";
+                  song list shows only 0.txt of them.";
     let message = home.message();
     assert!(message.ends_with(others), "{message}");
     assert_eq!(titles(&root), ["First", "Two"]);

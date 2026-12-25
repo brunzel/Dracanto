@@ -47,6 +47,8 @@
 **Look**
 
 - The arrows in the lines of keys look the same on every computer.
+- On Windows, bold Russian and Greek texts and some Vietnamese letters use the fonts of
+  Dracanto now, no longer one of the system.
 
 **Statistics**
 

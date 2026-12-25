@@ -478,7 +478,7 @@ mod tests {
             ("Trio", &*trio, "more than two voices"),
         ] {
             let root = folder(&[("a.txt", title, notes)]);
-            let chart = root.path().join("Pop/A - Song/a.txt");
+            let chart = root.path().join("Pop").join("A - Song").join("a.txt");
             assert_eq!(read_song_entry(&chart, "Pop"), Err(reason.to_string()));
             let told = format!("skipped {} ({reason})", chart.display());
             assert_eq!(scan_library(root.path()).errors, [told]);
