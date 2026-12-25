@@ -29,6 +29,8 @@ pub struct ChartFile {
     /// The content that a save expects to find on the disk.
     pub bytes: Vec<u8>,
     pub stamp: Stamp,
+    /// The disk said that it has them, or they were there before.
+    kept: bool,
 }
 
 /// Time and size of a file. Both can stay the same when the content changes, so
@@ -127,6 +129,7 @@ pub fn open_chart(path: &Path) -> io::Result<ChartFile> {
         path: path.to_path_buf(),
         real_path: real_path(path),
         stamp,
+        kept: true,
     })
 }
 
@@ -170,9 +173,10 @@ fn save(chart: &mut ChartFile, bytes: Vec<u8>, on_purpose: bool) -> Result<Saved
             unchanged(old, Some(&chart.bytes))?;
         }
         let next = prepare(chart, &bytes)?;
+        let kept = next.confirmed;
         saved.backup = back_up(chart, old)?;
         finish(chart, next, old)?;
-        saved.written = true;
+        (saved.written, chart.kept) = (true, kept);
     }
     // Also if nothing was written: the save before may not be confirmed yet.
     saved.unconfirmed = !confirmed(chart, &bytes)?;
@@ -185,9 +189,9 @@ fn save(chart: &mut ChartFile, bytes: Vec<u8>, on_purpose: bool) -> Result<Saved
 /// already: another window of the game may have had its last look in the same
 /// moment, and then it replaced the new content without knowing it.
 fn confirmed(chart: &ChartFile, bytes: &[u8]) -> Result<bool, SaveError> {
-    let synced = sync_folder(&chart.real_path).is_ok();
+    let synced = sync_folder(&chart.real_path).unwrap_or(false);
     unchanged(content_now(chart)?.as_deref(), Some(bytes))?;
-    Ok(synced)
+    Ok(synced && chart.kept)
 }
 
 /// What is in the place of the chart; `None` if there is no file.
@@ -377,6 +381,7 @@ fn hash(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::system::{refuse, Refused};
 
     fn chart(folder: &Path) -> ChartFile {
         let path = folder.join("song.txt");
@@ -467,6 +472,69 @@ mod tests {
         assert_eq!(names(folder.path()), ["song.txt", "song.txt.bak"]);
         let backup = folder.path().join("song.txt.bak");
         assert_eq!(std::fs::read(backup).unwrap(), b"old");
+    }
+
+    /// A save, and one more that has nothing to write.
+    fn save_twice(refused: Refused) -> (tempfile::TempDir, [Result<Saved, SaveError>; 2]) {
+        let folder = tempfile::tempdir().unwrap();
+        let mut chart = chart(folder.path());
+        refuse(refused);
+        let tried = try_saving(&chart);
+        let saves = [(); 2].map(|()| save_chart(&mut chart, b"new".to_vec()));
+        refuse(Refused::default());
+        assert_eq!(tried.is_ok(), saves[0].is_ok());
+        (folder, saves)
+    }
+
+    /// As with a network folder of a computer that knows no request for it.
+    #[test]
+    fn a_disk_that_confirms_nothing_still_saves() {
+        let sync = Some(Ok(false));
+        let (folder, saves) = save_twice(Refused {
+            sync,
+            ..Default::default()
+        });
+        let [first, second] = saves.map(Result::unwrap);
+        assert!(first.written && first.unconfirmed);
+        assert!(!second.written && second.unconfirmed, "nothing has changed");
+        let read = |name| std::fs::read(folder.path().join(name)).unwrap();
+        assert_eq!(read("song.txt"), b"new");
+        assert_eq!(read("song.txt.bak"), b"old");
+        assert_eq!(names(folder.path()), ["song.txt", "song.txt.bak"]);
+        // An error of the disk is something else: the content may be lost.
+        let sync = Some(Err(5));
+        let (folder, saves) = save_twice(Refused {
+            sync,
+            ..Default::default()
+        });
+        assert!(saves
+            .iter()
+            .all(|saved| matches!(saved, Err(SaveError::Other(_)))));
+        assert_eq!(names(folder.path()), ["song.txt"]);
+        assert_eq!(
+            std::fs::read(folder.path().join("song.txt")).unwrap(),
+            b"old"
+        );
+    }
+
+    /// As with a Windows disk or a network folder that Linux has mounted for
+    /// another user: everybody may write there, and nobody may change a mode.
+    #[test]
+    fn a_disk_that_takes_no_permissions_is_not_write_protected() {
+        for permissions in [false, true] {
+            let (folder, saves) = save_twice(Refused {
+                copy: true,
+                permissions,
+                sync: None,
+            });
+            let [first, second] = saves.map(Result::unwrap);
+            assert!(first.written && !first.unconfirmed && !second.unconfirmed);
+            assert_eq!(names(folder.path()), ["song.txt", "song.txt.bak"]);
+            assert_eq!(
+                std::fs::read(folder.path().join("song.txt")).unwrap(),
+                b"new"
+            );
+        }
     }
 
     #[test]

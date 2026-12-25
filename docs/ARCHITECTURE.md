@@ -39,7 +39,7 @@ graph TD
 | `rsing-scoring` | Matching of voice and notes, points, estimate of the microphone delay |
 | `rsing-render` | 2D renderer on wgpu, text, icons, images, themes, 3D scene of the mascot |
 | `rsing-ui` | State and layout of all screens, logic of the song editor, texts, motion; writes draw lists only |
-| `rsing-platform` | System differences: paths, microphones, hardware choice, display |
+| `rsing-platform` | System differences: paths, disks, microphones, hardware choice, display |
 | `rsing-bin` | The program `rsing`: window, input, and ownership of all live media and devices |
 
 A frame runs like this: `rsing-bin` polls its workers, reads the song clock, advances the
@@ -149,6 +149,10 @@ have no second copy. All functions here block, so they run on a worker.
   back, when the recovery copy is already deleted. If the disk does not confirm this, the save
   says so (`unconfirmed`), and the saved text has to stay as a recovery copy. **Windows has no such
   call** in the standard library, so there this gap of some seconds remains.
+- **Not every disk can confirm.** On macOS the standard library asks the drive to empty its own
+  cache, which many network folders refuse. `disk::sync` in `rsing-platform` then asks for less. If
+  the file system does not know that either, the save goes on and is `unconfirmed`. Any other error
+  ends it, because a second request could be answered as if nothing had been lost.
 - **Every temporary file has its own name,** `.dracanto-<time>-<process>-<count>.tmp`. With a
   shared name, two windows of the game that save the same chart at the same time would put each
   other's half-written files in place. The name does not contain the one of the chart, which may be
@@ -170,9 +174,11 @@ have no second copy. All functions here block, so they run on a worker.
   whether it may write into the old one. A write-protected file or folder, a missing folder, a full
   disk and a name that is too long are errors of their own, because the player can do something
   about them.
-- **The new file starts as a copy of the old one** and then gets the new content. This keeps the
-  permissions, on macOS and Windows also the other attributes. The owner can change if the file
-  belonged to somebody else.
+- **The new file is like the old one.** On macOS and Windows it starts as a copy, which keeps the
+  attributes, and elsewhere it gets the permissions. The owner can change if the file belonged to
+  somebody else. All this is a wish: on a Windows disk or network folder that Linux has mounted for
+  another user, everybody may write and nobody may change a mode. Such a file is not
+  write-protected.
 - **Unsaved work** goes into the folder `recovery` beside the settings, because the folder of a
   song may be read-only. The file of a chart is named by the SHA-256 of its real path. Its first
   line is JSON with the path, the time and the hash of the chart that was opened; the rest is the
