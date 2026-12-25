@@ -134,7 +134,8 @@ cargo build --release --workspace
 
 Songs in tests are synthetic: either written in the test or stored in `fixtures/songs`.
 `fixtures/golden` holds expected results for the parser, for beat times and for pitch
-detection.
+detection. `crates/rsing-library/tests/fingerprints.rs` holds the fingerprints that Dracanto 1.0
+gives to solo charts. Do not adjust them to a new parser: players would lose their scores.
 
 Tests that find no GPU, no hardware decoder or no `ffmpeg` command return early and count
 as passed. This shows them:

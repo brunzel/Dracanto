@@ -98,6 +98,13 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   file matches. Libraries move between systems with different rules for names.
 - **Duets are left out** of the library. The parser reads both parts, but there is no mode that
   could score them correctly.
+- **A song is either solo or a duet.** The parser fills the common lines or both parts, never a
+  mixture, so nobody has to ask what notes outside the parts mean. `Song::voice` shows one part
+  as a solo song: scoring, notes and lyrics then need no rules for duets. Fingerprint, end and
+  playback always take the whole song.
+- **More than two voices** make a chart invalid, because no other reading of the extra notes
+  would be right. The rules for all markers are in
+  [SONG-FORMAT.md](SONG-FORMAT.md#how-duets-are-read).
 - **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
   point to a wrong song that way. New folders need a restart.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of

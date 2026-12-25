@@ -23,6 +23,9 @@ pub fn validate(song: &Song) -> Vec<String> {
         Some(a) if a.is_empty() => warnings.push("missing audio (#AUDIO/#MP3)".to_string()),
         Some(_) => {}
     }
+    if song.extra_voices {
+        warnings.push("more than two voices".to_string());
+    }
 
     warnings
 }

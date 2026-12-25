@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Songs**
+
+- A duet chart with notes in only one part is a solo song now and appears in the
+  library.
+- Charts with more than two voices are skipped. Until now, the notes of a third
+  voice could end up in the song.
+
 ## 1.0.0
 
 The first release.

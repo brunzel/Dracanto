@@ -550,10 +550,12 @@ mod tests {
     #[test]
     fn a_chart_that_cannot_be_sung_ends_the_countdown_at_once() {
         let duet = CHART.replace(": 0 4 0 la", "P1\n: 0 4 0 la\nP2\n: 0 4 0 la");
+        let trio = CHART.replace(": 0 4 0 la", ": 0 4 0 la\nP4\n: 0 4 0 la");
         for (name, text) in [
             ("missing", None),
             ("empty", Some("")),
             ("duet", Some(&*duet)),
+            ("third voice", Some(&*trio)),
         ] {
             let mut app = counting(name, text);
             app.tick_start(10.0);

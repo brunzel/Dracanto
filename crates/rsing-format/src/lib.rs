@@ -8,7 +8,7 @@ pub mod parser;
 pub mod timing;
 pub mod validator;
 
-pub use model::{Line, Note, NoteType, Song, SongMetadata, NO_PITCH};
+pub use model::{Line, Note, NoteType, Part, Song, SongMetadata, NO_PITCH};
 pub use parser::{decode_song_bytes, parse_song, parse_song_bytes, read_song, read_song_file};
 pub use timing::{beat_to_ms, ms_per_beat, ms_to_beat};
 pub use validator::validate;

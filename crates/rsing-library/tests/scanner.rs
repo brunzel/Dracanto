@@ -69,13 +69,13 @@ fn scan_recursive() {
 }
 
 #[test]
-fn duet_sections_are_excluded_even_with_common_lines() {
+fn duets_are_excluded_however_their_parts_are_written() {
     let tmp = TempDir::new().unwrap();
     for (index, notes) in [
-        "P1\n: 0 1 0 first\n",
-        "P2\n: 0 1 0 second\n",
         "P1\n: 0 1 0 first\nP2\n: 0 1 0 second\n",
         ": 0 1 0 common\nP1\n: 2 1 0 first\nP2\n: 2 1 0 second\n",
+        ": 0 1 0 first\nP2\n: 2 1 0 second\n",
+        "P3\n: 0 1 0 both\n",
     ]
     .iter()
     .enumerate()
@@ -113,6 +113,52 @@ fn duet_sections_are_excluded_even_with_common_lines() {
     assert_eq!(lib.songs.len(), 1);
     assert_eq!(lib.songs[0].title, "Playable");
     assert_eq!(lib.songs[0].category, "Solo");
+}
+
+#[test]
+fn a_chart_with_notes_in_one_part_only_is_a_solo_song() {
+    let tmp = TempDir::new().unwrap();
+    for (name, notes) in [
+        ("First", "P1\n: 0 1 0 word\n- 2\nP2\n"),
+        ("Second", "P1\nP2\n: 0 1 0 word\n- 2\n"),
+    ] {
+        let txt = song_txt(name, "Synthetic", "120", "a.mp3").replace(": 0 1 0 hi\n- 2\n", notes);
+        write_song(&tmp.path().join(name), None, Some(&txt), true, false, false);
+    }
+    let lib = scan_library(tmp.path());
+    let titles: Vec<_> = lib.songs.iter().map(|song| song.title.as_str()).collect();
+    assert_eq!(titles, ["First", "Second"], "{:?}", lib.errors);
+    assert!(lib.songs.iter().all(|s| s.lyrics.contains_folded("word")));
+    assert!(lib.songs.iter().all(|s| s.facts.marks > 0));
+}
+
+#[test]
+fn a_chart_with_a_third_voice_is_not_used() {
+    let tmp = TempDir::new().unwrap();
+    let folder = tmp.path().join("A - Song");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("a.mp3"), b"fake").unwrap();
+    let solo = song_txt("Solo", "A", "300", "a.mp3");
+    let named = folder.join("A - Song.txt");
+    for trio in [
+        solo.replace("E\n", "P4\n: 4 1 0 ho\nE\n"),
+        solo.replace("#BPM", "#P3:Third\n#BPM"),
+    ] {
+        fs::write(&named, trio).unwrap();
+        let lib = scan_library(tmp.path());
+        assert!(lib.songs.is_empty());
+        assert_eq!(lib.errors.len(), 1, "{:?}", lib.errors);
+        assert!(lib.errors[0].ends_with("(more than two voices)"));
+    }
+    let duet = "P1\n: 0 1 0 hi\nP2\n: 4 1 0 ho\nP4\n: 8 1 0 hey\n";
+    fs::write(&named, solo.replace(": 0 1 0 hi\n- 2\n", duet)).unwrap();
+    assert!(scan_library(tmp.path()).songs.is_empty());
+
+    // Another chart of the folder takes its place.
+    fs::write(folder.join("Z.txt"), &solo).unwrap();
+    let lib = scan_library(tmp.path());
+    assert_eq!(lib.songs.len(), 1, "{:?}", lib.errors);
+    assert_eq!(lib.songs[0].txt_path, folder.join("Z.txt"));
 }
 
 #[test]

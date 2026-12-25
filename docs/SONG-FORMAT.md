@@ -50,6 +50,8 @@ Example: `: 10 10 10 Text`
 - **End of phrase:** `- StartBeat` – marks the end of a line/phrase.
 - **End of file:** `E` – marks the end of the file.
 - **Player delimiter:** `P1` / `P2` – separates note sections for player 1 or player 2 (duet).
+  `P3` is a common extension for notes that both sing. [Section 8](#8-what-dracanto-does-differently)
+  says how Dracanto reads duets.
 
 ### NoteTypes
 
@@ -150,6 +152,23 @@ The FORMAT project is a collaboration effort within the open-source karaoke scen
 - `#MP3`, `#RELATIVE` and `#DUETSINGERP1` / `#DUETSINGERP2` still work. The other
   deprecated tags are skipped with a warning; `#ENCODING` only selects CP1250.
 - `#VOCALS` and `#INSTRUMENTAL` are read, but the game plays only the full mix.
+
+### How duets are read
+
+- `P1` and `P2` start a section of the first or the second part. `P 1` with a space or a tab
+  is the older spelling. A part may come in several sections; each goes on where the last one
+  of the same part ended.
+- `P3` stands for both parts: its notes and phrase ends belong to each of them. With
+  `#RELATIVE`, each part counts them from its own place.
+- Notes before the first marker belong to the first part.
+- A marker also ends the phrase before it. A phrase of a duet without a phrase end of its own
+  ends with its last note.
+- **Notes in one part only:** the chart is a solo song, whatever its markers say.
+- **More than two voices:** `P4` and higher, or a tag `#P3` or higher with a name, announce a
+  third voice. Dracanto cannot sing such a chart and leaves it out of the library. The notes
+  of the third voice never end up in another part. With a third singer, `P3` means that singer.
+- `#P1` and `#P2` win over `#DUETSINGERP1` and `#DUETSINGERP2`, whatever their order. An empty
+  tag names nobody, so the older one counts then.
 
 ---
 

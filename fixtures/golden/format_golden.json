@@ -265,9 +265,7 @@
       ],
       "warnings": [
         "deprecated tag honored: #DUETSINGERP1",
-        "deprecated tag honored: #DUETSINGERP2",
-        "phrase-end marker with no open line (beat 0.0)",
-        "phrase-end marker with no open line (beat 0.0)"
+        "deprecated tag honored: #DUETSINGERP2"
       ],
       "validator": []
     },

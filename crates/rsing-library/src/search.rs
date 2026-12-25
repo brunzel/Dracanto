@@ -20,7 +20,7 @@ impl SearchText {
     }
 
     pub fn from_song(song: &rsing_format::Song) -> Self {
-        // A phrase break is a word boundary. Keep duet sections separate so a
+        // A phrase break is a word boundary. Keep the voices of a duet apart so a
         // query cannot accidentally join the end of one singer to another.
         let sections = [&song.lines, &song.p1_lines, &song.p2_lines];
         let mut result = Self::new(
@@ -215,10 +215,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reconstructs_syllables_spaces_melismas_and_all_sections() {
+    fn reconstructs_syllables_spaces_melismas_and_both_voices() {
         let song = rsing_format::parse_song("#TITLE:X\n#ARTIST:Y\n#BPM:120\n: 0 1 0 Hel\n: 1 1 0 lo\n: 2 1 0 ~\n: 3 1 0  world\n- 4\n: 4 1 0 again\nP1\n: 5 1 0 First\nP2\n: 6 1 0 Second\nE\n");
         let lyrics = SearchText::from_song(&song);
-        assert_eq!(lyrics.text, "Hello world again\nFirst\nSecond");
+        assert_eq!(lyrics.text, "Hello world again First\nSecond");
         assert!(lyrics.contains_folded("world again"));
         assert!(lyrics.contains_folded("second"));
         assert!(!lyrics.contains_folded("first second"));

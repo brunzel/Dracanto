@@ -1,6 +1,7 @@
 //! Golden tests: parser, model, timing and validator have to reproduce the
 //! values in `fixtures/golden` exactly, including the texts of the warnings.
-//! The values come from a separate reference implementation.
+//! The values come from a separate reference implementation; only the warning
+//! about a player marker behind a closed phrase was wrong there and is gone.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
