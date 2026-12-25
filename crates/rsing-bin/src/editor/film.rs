@@ -6,7 +6,7 @@ use super::*;
 use crate::song_video::{Layer, Picture, Slot, Worker as Videos};
 use rsing_audio::SongClock;
 use rsing_ui::editor::VideoPlace;
-use rsing_video::{Reach, VideoRenderer};
+use rsing_video::{Reach, VideoRenderer, WindowConfig};
 
 /// A held key changes the gap every 125 ms. Only after the last change it is worth
 /// opening the video again.
@@ -30,13 +30,16 @@ struct Aim {
     last: Option<(f64, f64)>,
     /// There was a jump. From then on the video may be opened for it.
     due: Option<Duration>,
+    /// How far ahead the jumps lead from the place that the decoder is on the way
+    /// to since it was opened.
+    ahead_ms: f64,
 }
 
 impl Aim {
     /// Whether the song or the gap has jumped since the last frame.
     fn jumps(&mut self, at_ms: f64, gap_ms: f64, now: Duration) -> bool {
         /// More than this between two frames is another take, or a pause of the
-        /// screen. Every shorter way lies within the window.
+        /// screen. A shorter way is over before a video could be opened for it.
         const FRAME_MS: f64 = 250.0;
         let Some((last_ms, last_gap_ms)) = self.last.replace((at_ms, gap_ms)) else {
             self.due = Some(now);
@@ -44,10 +47,13 @@ impl Aim {
         };
         let elsewhere = (at_ms - last_ms).abs() > FRAME_MS;
         let shifted = gap_ms != last_gap_ms;
+        if elsewhere {
+            self.due = Some(now);
+            self.ahead_ms += at_ms - last_ms;
+        }
         if shifted {
             self.due = Some(now + SETTLED);
-        } else if elsewhere {
-            self.due = Some(now);
+            self.ahead_ms += gap_ms - last_gap_ms;
         }
         elsewhere || shifted
     }
@@ -57,25 +63,34 @@ impl Aim {
         let Some(due) = self.due else {
             return Step::Show;
         };
+        // Behind the keyframe where it began the decoder can have a long way to go.
+        // Opened again it would begin there once more, and with one press after the
+        // other it would never arrive.
+        let on_the_way = self.ahead_ms <= WindowConfig::default().lookahead_ms;
         match reach {
-            Some(Reach::Gone) if now >= due => {
-                self.due = None;
-                Step::Open
-            }
-            Some(Reach::Gone) => Step::Hold,
-            Some(Reach::Here) => {
-                self.due = None;
-                Step::Show
-            }
             // Not over yet: an empty window can still begin behind the place.
             Some(Reach::Soon) | None => Step::Show,
+            Some(Reach::Far) if on_the_way => Step::Show,
+            Some(Reach::Far | Reach::Gone) if now < due => Step::Hold,
+            Some(Reach::Far | Reach::Gone) => {
+                (self.due, self.ahead_ms) = (None, 0.0);
+                Step::Open
+            }
+            Some(Reach::Here) => {
+                (self.due, self.ahead_ms) = (None, 0.0);
+                Step::Show
+            }
         }
     }
 }
 
 #[derive(Default)]
 pub(super) struct Film {
-    path: Option<PathBuf>,
+    /// Where the song is.
+    folder: PathBuf,
+    /// What the chart calls the video that is shown. Reading the chart again can
+    /// change that, and so can undo.
+    name: String,
     pub slot: Option<Slot>,
     aim: Aim,
     pub picture: Picture,
@@ -88,9 +103,9 @@ pub(super) struct Film {
 }
 
 impl Film {
-    pub fn new(path: Option<PathBuf>) -> Self {
+    pub fn new(folder: PathBuf) -> Self {
         Self {
-            path,
+            folder,
             ..Self::default()
         }
     }
@@ -100,11 +115,6 @@ impl Film {
     pub fn show(&mut self, frame: rsing_video::VideoFrame) {
         let frame = Arc::new(frame);
         self.layer = Some(Layer { frame, alpha: 1.0 });
-    }
-
-    /// Whether the chart names a video.
-    pub fn exists(&self) -> bool {
-        self.path.is_some()
     }
 
     /// The picture of this frame.
@@ -129,14 +139,20 @@ impl Film {
         now: Duration,
     ) {
         let playing = editor.playing().filter(|playing| playing.video());
-        let (Some(playing), Some(path)) = (playing, &self.path) else {
+        let (Some(playing), Some(name)) = (playing, editor.doc().video()) else {
             return self.close();
         };
+        if self.name != name {
+            self.close();
+            self.name = name.to_string();
+        }
         // The decoder follows the clock alone, so its gap needs the offset that the
         // cursor has already.
         let offset_ms = picture_offset_ms as f64;
         let gap_ms = 1000.0 * editor.doc().video_gap() + offset_ms;
-        let at_ms = playing.at_ms() - offset_ms;
+        // The cursor gets the offset with the first sound. The picture waits for it
+        // where it will be then, or it would jump.
+        let at_ms = (playing.at_ms() - offset_ms).max(playing.take().from_ms);
         if self.aim.jumps(at_ms, gap_ms, now) {
             self.picture.skip(at_ms);
         }
@@ -145,6 +161,10 @@ impl Film {
             None => Some(Reach::Gone),
             Some(None) if opening => None,
             Some(None) => {
+                editor.video_failed();
+                return self.close();
+            }
+            Some(Some(video)) if video.is_broken() => {
                 editor.video_failed();
                 return self.close();
             }
@@ -157,7 +177,8 @@ impl Film {
         if step == Step::Open {
             // The old one goes first, or both would fill their windows.
             self.slot = None;
-            self.slot = Some(videos.open(path.clone(), clock.clone(), gap_ms, at_ms));
+            let (folder, name) = (self.folder.clone(), self.name.clone());
+            self.slot = Some(videos.open_named(folder, name, clock.clone(), gap_ms, at_ms));
             self.picture.skip(at_ms);
             #[cfg(test)]
             {
@@ -212,7 +233,7 @@ impl Window {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Reach::{Gone, Here, Soon};
+    use Reach::{Far, Gone, Here, Soon};
 
     fn ms(ms: u64) -> Duration {
         Duration::from_millis(ms)
@@ -260,5 +281,37 @@ mod tests {
         }
         assert_eq!(aim.step(Some(Gone), last + SETTLED), Step::Open);
         assert_eq!(aim.step(Some(Gone), last + 2 * SETTLED), Step::Show);
+    }
+
+    /// Opened again it would begin at the same keyframe as before.
+    #[test]
+    fn a_decoder_on_its_way_is_not_sent_back_to_its_start() {
+        let mut aim = Aim::default();
+        aim.jumps(0.0, 0.0, ms(0));
+        assert_eq!(aim.step(Some(Gone), ms(0)), Step::Open);
+        // A slow computer: the song goes on for longer than the decoder looks
+        // ahead, and the player presses a key now and then.
+        let frames = (16..20_000).step_by(16);
+        for now in frames {
+            let gap_ms = (now / 500 * 10) as f64;
+            aim.jumps(now as f64, gap_ms, ms(now));
+            assert_eq!(aim.step(Some(Far), ms(now)), Step::Show, "{now}");
+        }
+        // One second after the other leads to a place that it had not in mind.
+        let begin = ms(20_000);
+        let gap_ms = 390.0;
+        for press in 1..=5 {
+            let now = begin + SETTLED * press;
+            aim.jumps(20_000.0, gap_ms + 1_000.0 * f64::from(press), now);
+            let last = if press < 5 { Step::Show } else { Step::Hold };
+            assert_eq!(aim.step(Some(Far), now), last, "{press}");
+        }
+        assert_eq!(aim.step(Some(Far), begin + 6 * SETTLED), Step::Open);
+        // From there on it is on the way again, and also from where it arrived.
+        for reach in [Some(Far), Some(Here), Some(Far)] {
+            aim.jumps(20_000.0, gap_ms + 9_000.0, begin + 7 * SETTLED);
+            aim.jumps(20_000.0, gap_ms + 5_000.0, begin + 7 * SETTLED);
+            assert_eq!(aim.step(reach, begin + 9 * SETTLED), Step::Show);
+        }
     }
 }

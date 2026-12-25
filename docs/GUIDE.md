@@ -699,8 +699,8 @@ On a keyboard without `Delete`, use `Backspace`.
 | Space bar | play the note |
 | `P` | play the line, with a click on every note |
 | `Alt+P` | play from this line to the end of the song |
-| `V` / `Shift+V` | the same with the video / with the video and clicks; again: back to where it started |
 | the same with `Shift` / `Ctrl+Shift` | tones instead of the song / the song and tones |
+| `V` / `Shift+V` | play from this line on with the video / with the video and clicks; again: back to where it started |
 | `Alt+J` | play the medley |
 | `Shift+N` / `Alt+N` | play the line / the rest of the song and record your voice |
 | `Page Up` `Page Down` | volume of the song |

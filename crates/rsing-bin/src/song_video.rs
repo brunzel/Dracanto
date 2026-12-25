@@ -139,10 +139,40 @@ impl Worker {
         gap_ms: f64,
         start_ms: f64,
     ) -> Slot {
+        self.open_found(
+            move || path.is_file().then_some(path),
+            clock,
+            gap_ms,
+            start_ms,
+        )
+    }
+
+    /// The same for the `name` that a chart in `folder` has for its video.
+    pub(crate) fn open_named(
+        &self,
+        folder: PathBuf,
+        name: String,
+        clock: Arc<SongClock>,
+        gap_ms: f64,
+        start_ms: f64,
+    ) -> Slot {
+        let find = move || {
+            let name = rsing_library::resolve_name(&folder, Some(&name))?;
+            Some(folder.join(name))
+        };
+        self.open_found(find, clock, gap_ms, start_ms)
+    }
+
+    /// The worker looks for the file as well, since a disk can be slow.
+    fn open_found(
+        &self,
+        find: impl FnOnce() -> Option<PathBuf> + Send + 'static,
+        clock: Arc<SongClock>,
+        gap_ms: f64,
+        start_ms: f64,
+    ) -> Slot {
         self.open_with(Box::new(move || {
-            if !path.is_file() {
-                return None;
-            }
+            let path = find()?;
             let offset = (start_ms + gap_ms).max(0.0);
             VideoPlayer::open_at(path, clock, gap_ms, Default::default(), offset)
                 .map_err(|e| eprintln!("[rsing] video open failed: {e}"))

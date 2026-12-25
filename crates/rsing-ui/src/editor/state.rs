@@ -231,11 +231,6 @@ impl Editor {
         self.media.song = song;
     }
 
-    /// Whether the song has a video.
-    pub fn set_video(&mut self, video: bool) {
-        self.media.video = video;
-    }
-
     /// The video that is shown cannot be played. The song goes on.
     pub fn video_failed(&mut self) {
         if let Some(playing) = self.playing.as_mut().filter(|playing| playing.video()) {

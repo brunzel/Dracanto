@@ -105,7 +105,6 @@ impl Kind {
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Media {
     pub song: SongState,
-    pub video: bool,
     /// How late the microphone is.
     pub mic_delay_ms: f64,
 }
@@ -196,10 +195,11 @@ impl Playing {
             ..Take::default()
         };
         add_notes(&mut take, &start, kind, home);
+        let video = kind.video && start.doc.video().is_some();
         *work = start;
         Ok(Self {
             kind,
-            video: kind.video && media.video,
+            video,
             at_ms: take.from_ms,
             take,
             home,

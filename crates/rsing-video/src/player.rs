@@ -21,6 +21,8 @@ struct PlayerShared {
     window: FrameWindow,
     /// Set when the decoder has no more frames.
     done: bool,
+    /// There was none at all, and the file is to blame.
+    broken: bool,
 }
 
 /// How far the video runs ahead of the song, for both threads. An `f64` as bits.
@@ -89,6 +91,7 @@ impl VideoPlayer {
         let shared = Arc::new(Mutex::new(PlayerShared {
             window: FrameWindow::new(window_config),
             done: false,
+            broken: false,
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let gap = Arc::new(Gap::new(video_gap_ms));
@@ -119,7 +122,12 @@ impl VideoPlayer {
                         continue;
                     }
                     let Some(frame) = decoder.next_frame() else {
-                        decode_shared.lock().expect("video shared").done = true;
+                        let lock = || decode_shared.lock().expect("video shared");
+                        // Asking the decoder takes time, so not under the lock.
+                        let empty = lock().window.is_empty();
+                        let broken = empty && decoder.is_broken();
+                        let mut sh = lock();
+                        (sh.done, sh.broken) = (true, broken);
                         return;
                     };
                     let mut sh = decode_shared.lock().expect("video shared");
@@ -177,6 +185,12 @@ impl VideoPlayer {
             }
             _ => 0.0,
         }
+    }
+
+    /// The file could be opened, but it has no picture where one belongs. A video
+    /// that was opened behind its end is not broken.
+    pub fn is_broken(&self) -> bool {
+        self.shared.lock().expect("video shared").broken
     }
 
     pub fn is_playing(&self) -> bool {

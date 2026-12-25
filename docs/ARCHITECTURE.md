@@ -324,7 +324,7 @@ is small enough to ship. There are three ways from the file to the screen.
 - **`#VIDEOGAP`** counts from the first picture of the video, not from the zero of its container. It
   is the only thing that can change while a video runs, and only the editor does that. The decoder
   keeps its distance from the new place, and `reach` tells whether the picture is in the window,
-  comes soon, or needs the video to be opened again.
+  comes soon, is a long way ahead of the decoder, or needs the video to be opened again.
 - **A video is never a condition.** Opening happens on a worker during the count-in, and the song
   starts without it if necessary.
 
@@ -556,11 +556,22 @@ are refused so far.
   notes: it stays where it is when notes move, and undo does not touch it. It also belongs to one
   part of a duet, as the other one sings something else at the same time.
 - **The video follows the sound and the VideoGap of the chart,** each frame anew. So the command
-  that changes the gap needs no effect, and undo moves the picture as well. Within the frame window
-  this happens at once. Outside of it the worker opens the video again, 200 ms after the last
-  change, which is longer than the pause between two repeats of a held key. Until then the last
-  picture stays. Each jump of the song or the gap opens it at most once: a file that has no picture
-  for the place would otherwise be opened for ever.
+  that changes the gap needs no effect. Within the frame window the picture moves at once. Outside
+  of it the worker opens the video again, 200 ms after the last change, which is longer than the
+  pause between two repeats of a held key. Until then the last picture stays. Each jump of the song
+  or the gap opens it at most once: a file that has no picture for the place would otherwise be
+  opened for ever. Undo and redo stop the song, as they can lead anywhere, and with it the video.
+- **A video is opened again only if that is faster than going on.** The decoder begins at the
+  keyframe before the place, often ten seconds earlier, and for large pictures that takes a while.
+  Opened again for a small change it would begin there once more, so jumps of less than the
+  lookahead leave it on its way. Backwards, 4K pictures fill the memory budget and none are kept
+  behind the playhead. Then the picture stands still for up to half a second until the song is
+  there.
+- **Which video it is, the chart says as well.** Reading the file again can name another one, and
+  undo turns that back. The worker looks for the file as the scan does.
+- **A file can be fine and its pictures not.** If the decoder ends without any, the video is
+  broken when the place lies before the end that the container states, or when there is no picture
+  at the beginning either. Everything else is a video that is over, and no reason for a message.
 - **The video lies between two parts of the draw list,** because the list has no pictures.
   `editor::draw` says where: above its dark ground, below its edge, dialogs and everything else that
   is drawn later. The bar stays until the first picture is there, so a video that cannot be opened

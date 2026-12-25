@@ -591,6 +591,12 @@ fn everything_but_the_gap_closes_the_video() {
         keys(&mut editor, chord);
         assert!(!shows(&editor), "{chord}");
     }
+    // Undo turns the song off, and the video with it.
+    let mut editor = watch();
+    keys(&mut editor, "Shift+8");
+    assert_eq!(keys(&mut editor, "Ctrl+Z"), [Effect::Stop]);
+    assert_eq!(editor.doc().video_gap(), 0.0);
+    assert!(editor.playing().is_none());
     let mut editor = watch();
     editor.tick(60_000.0, true);
     assert!(!shows(&editor));
@@ -676,8 +682,7 @@ fn without_a_song_the_tones_still_play() {
 
 #[test]
 fn without_a_video_the_song_plays_all_the_same() {
-    let mut editor = editor(SOLO);
-    editor.set_video(false);
+    let mut editor = editor(&with(SOLO, &[("#VIDEO:a.mp4", "#VIDEO:")]));
     editor.select(at(0, 1, 1));
     for (chord, clicked) in [("V", &[][..]), ("Shift+V", REST_CLICKS)] {
         let plan = plan(keys(&mut editor, chord));
@@ -693,6 +698,21 @@ fn without_a_video_the_song_plays_all_the_same() {
         editor.tick(ms(45.0), false);
         assert_eq!(editor.place(), at(0, 3, 0));
     }
+}
+
+/// The file can name another video when it is read again, or one at last.
+#[test]
+fn whether_there_is_a_video_is_what_the_chart_says_now() {
+    let without = with(SOLO, &[("#VIDEO:a.mp4", "#COMMENT:none")]);
+    let mut editor = editor(&without);
+    let shows = |editor: &mut Editor| plan(keys(editor, "V")).video;
+    assert!(!shows(&mut editor));
+    editor.reloaded(ChartDoc::parse(SOLO.as_bytes()).unwrap());
+    assert!(shows(&mut editor));
+    keys(&mut editor, "Ctrl+Z");
+    assert!(!shows(&mut editor));
+    keys(&mut editor, "Ctrl+Y");
+    assert!(shows(&mut editor));
 }
 
 #[test]

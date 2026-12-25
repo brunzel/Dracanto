@@ -300,6 +300,68 @@ fn a_video_opened_behind_its_end_is_over() {
             || !player.is_playing() || player.overrun_ms(20_000.0) == 17_100.0,
             5_000,
         );
+        assert!(!player.is_broken(), "{name}");
+    }
+}
+
+/// The beginning of a file says what is in it, but the pictures are not there.
+#[test]
+fn a_video_without_the_pictures_it_promises_is_broken() {
+    let source = "testsrc2=size=64x48:rate=10:duration=6";
+    let mpeg4: &[&str] = &["-c:v", "mpeg4", "-g", "10"];
+    let fast: &[&str] = &["-c:v", "mpeg4", "-g", "10", "-movflags", "+faststart"];
+    // Matroska does not say how long its pictures last, so what is missing at the
+    // end of a file could as well never have been there.
+    for (name, codec, pictures, knows_its_end) in [
+        ("whole.mp4", fast, &b"mdat"[..], true),
+        ("whole.mkv", mpeg4, b"\x1f\x43\xb6\x75", false),
+    ] {
+        let Some(path) = gen_clip(name, source, codec) else {
+            eprintln!("ffmpeg CLI not available - skipping");
+            return;
+        };
+        let whole = std::fs::read(&path).unwrap();
+        let broken_at = |file: &[u8], ms: f64| {
+            let path = path.with_file_name(format!("broken-{name}"));
+            std::fs::write(&path, file).unwrap();
+            let clock = Arc::new(SongClock::new());
+            clock.set_position_ms(ms);
+            let player = VideoPlayer::open_at(&path, clock, 0.0, Default::default(), ms);
+            // Without an index there is no way to the place.
+            let Ok(player) = player else { return true };
+            wait_for(|| !player.is_playing() || player.buffered() > 0, 5_000);
+            player.is_broken()
+        };
+        for ms in [0.0, 4_000.0, 60_000.0] {
+            assert!(!broken_at(&whole, ms), "{name} at {ms}");
+        }
+        let head = whole.windows(4).position(|tag| tag == pictures).unwrap() + 4;
+        let mut noise = whole.clone();
+        for (i, byte) in noise[head..].iter_mut().enumerate() {
+            *byte = (i * 7 % 251) as u8;
+        }
+        for ms in [0.0, 4_000.0] {
+            assert!(broken_at(&noise, ms), "{name} at {ms}");
+        }
+        // The copy of the file was not finished.
+        let half = &whole[..whole.len() / 2];
+        assert!(!broken_at(half, 0.0), "{name}");
+        assert_eq!(broken_at(half, 4_000.0), knows_its_end, "{name}");
+    }
+    // Here the way to every place is there, but no picture can be read.
+    let spoilt: &[&str] = &["-c:v", "mjpeg", "-bsf:v", "noise=amount=1"];
+    let path = gen_clip("spoilt.mkv", source, spoilt).unwrap();
+    for ms in [0.0, 4_000.0, 60_000.0] {
+        let player = VideoPlayer::open_at(
+            &path,
+            Arc::new(SongClock::new()),
+            0.0,
+            Default::default(),
+            ms,
+        )
+        .unwrap();
+        wait_for(|| !player.is_playing(), 5_000);
+        assert!(player.is_broken(), "{ms}");
     }
 }
 

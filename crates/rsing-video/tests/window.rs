@@ -160,17 +160,47 @@ fn a_jump_knows_whether_the_window_the_decoder_or_only_opening_helps() {
     // The decoder reads on for as long as it usually runs ahead.
     assert_eq!(w.reach(900.1, false), Reach::Soon);
     assert_eq!(w.reach(5_900.0, false), Reach::Soon);
-    assert_eq!(w.reach(5_900.1, false), Reach::Gone);
+    assert_eq!(w.reach(5_900.1, false), Reach::Far);
     // At the end of the video the last picture stands still.
     assert_eq!(w.reach(5_900.1, true), Reach::Here);
     // Pictures that were dropped do not come back, not even the first one.
     w.evict_old(2_500.0);
     assert_eq!(w.oldest_ts_ms(), Some(500.0));
     assert_eq!(w.reach(500.0, false), Reach::Here);
-    for target in [499.0, 0.0, -7_000.0] {
-        assert_eq!(w.reach(target, false), Reach::Gone, "{target}");
-        assert_eq!(w.reach(target, true), Reach::Gone, "{target}");
+    w.evict_old(2_600.0);
+    assert_eq!(w.oldest_ts_ms(), Some(600.0));
+    for done in [false, true] {
+        for target in [99.0, 0.0, -7_000.0] {
+            assert_eq!(w.reach(target, done), Reach::Gone, "{target}");
+        }
+        // The song gets there sooner than a video that is opened again.
+        for target in [100.0, 599.0] {
+            assert_eq!(w.reach(target, done), Reach::Soon, "{target}");
+        }
     }
+}
+
+/// The pictures of a 4K video fill the budget, so none are kept for a step back.
+#[test]
+fn a_small_step_back_is_near_even_without_history() {
+    let mut w = FrameWindow::new(WindowConfig {
+        max_buffer_bytes: 1_000,
+        min_buffer_frames: 3,
+        ..Default::default()
+    });
+    for i in 0..40 {
+        let ts_ms = i as f64 * 40.0;
+        w.push(frame(ts_ms, 100), ts_ms - 200.0);
+    }
+    let playhead_ms = 1_240.0;
+    assert!(w.has_room(playhead_ms));
+    assert_eq!(w.oldest_ts_ms(), Some(playhead_ms));
+    assert_eq!(w.reach(playhead_ms, false), Reach::Here);
+    for step in [10.0, 100.0] {
+        assert_eq!(w.reach(playhead_ms - step, false), Reach::Soon, "{step}");
+        assert_eq!(w.frame_for(playhead_ms - step).unwrap().ts_ms, playhead_ms);
+    }
+    assert_eq!(w.reach(playhead_ms - 1_000.0, false), Reach::Gone);
 }
 
 #[test]

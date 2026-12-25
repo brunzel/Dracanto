@@ -543,8 +543,7 @@ impl App {
         let song = &self.game.library[index];
         let all = self.game.library.iter();
         let charts = all.map(|song| (song.txt_path.clone(), song.category.clone()));
-        let media = |name: &Option<String>| Some(song.folder.join(name.as_ref()?));
-        let (audio, video) = (media(&song.audio), media(&song.video));
+        let audio = song.audio.as_ref().map(|name| song.folder.join(name));
         let worker = Worker::start(
             song.txt_path.clone(),
             audio.clone(),
@@ -575,7 +574,7 @@ impl App {
             song: audio,
             sound: Sound::new(&self.editor_setup),
             singer: Singer::new(),
-            film: Film::new(video),
+            film: Film::new(song.folder.clone()),
             ime_allowed: false,
             composing: false,
         }));
@@ -773,7 +772,6 @@ impl App {
             }
             Answer::Opened(Ok(opened)) => {
                 let mut editor = Editor::new(opened.doc);
-                editor.set_video(session.film.exists());
                 let volume = f32::from(editor.volume()) / 100.0;
                 session.sound.run(Effect::SongVolume(volume));
                 if session.song.is_none() {

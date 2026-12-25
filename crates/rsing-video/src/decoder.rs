@@ -60,6 +60,11 @@ pub struct VideoDecoder {
     pub height: u32,
     /// Container duration in ms (0 when unknown).
     pub duration_ms: f64,
+    /// Where the pictures end, if the container says it (else 0). Its sound can be
+    /// longer.
+    end_ms: f64,
+    /// The place of the last seek.
+    begin_ms: f64,
     /// Device type actually in use (`None` = software).
     pub hwaccel_type: Option<String>,
     /// Demuxer exhausted; send a null packet once pending input is accepted.
@@ -289,6 +294,11 @@ impl VideoDecoder {
             }
         };
 
+        let end_ms = unsafe {
+            let ticks = (**(*fmt_ctx).streams.add(stream_index)).duration;
+            ticks.max(0) as f64 * time_base.0 as f64 / time_base.1 as f64 * 1000.0
+        };
+
         Ok(VideoDecoder {
             fmt_ctx,
             codec_ctx,
@@ -305,6 +315,8 @@ impl VideoDecoder {
             width: unsafe { (*codec_ctx).width as u32 },
             height: unsafe { (*codec_ctx).height as u32 },
             duration_ms,
+            end_ms,
+            begin_ms: 0.0,
             hwaccel_type: hw_device.as_ref().map(|d| d.type_name.clone()),
             eof: false,
             packet_pending: false,
@@ -354,7 +366,16 @@ impl VideoDecoder {
         self.eof = false;
         self.packet_pending = false;
         self.pending.clear();
+        self.begin_ms = target_ms;
         Ok(())
+    }
+
+    /// Ask this if there was no picture since the last seek: whether the file is
+    /// damaged. Behind the end of the pictures some containers lead to none, and
+    /// not every container knows where that is. Then a picture at the beginning
+    /// tells that the file is fine. The decoder is somewhere else afterwards.
+    pub(crate) fn is_broken(&mut self) -> bool {
+        self.begin_ms < self.end_ms || self.seek_to_ms(0.0).is_err() || self.next_frame().is_none()
     }
 
     /// Next decoded frame, or `None` at end of stream.

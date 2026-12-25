@@ -38,11 +38,19 @@ pub enum Reach {
     /// It is in the window. Beyond an end of the video that is its first or its
     /// last picture.
     Here,
-    /// The decoder gets there by going on.
+    /// It comes there by going on.
     Soon,
+    /// The decoder has a long way ahead. It gets there by going on, but if it was
+    /// not on the way there already, opening the video again is faster.
+    Far,
     /// Only opening the video again leads there.
     Gone,
 }
+
+/// If the oldest picture is no further ahead than this, the song reaches it before
+/// the video could be opened again. Large pictures fill the budget, so none are
+/// kept behind the playhead.
+const SHORT_WAY_MS: f64 = 500.0;
 
 /// Frame window guarded by the owner (decode thread + render thread share
 /// it via a mutex; all mutation happens while holding it).
@@ -153,14 +161,17 @@ impl FrameWindow {
             return if done { Reach::Gone } else { Reach::Soon };
         };
         // Before its beginning a video shows its first picture.
-        if target_ms.max(0.0) < oldest {
+        let target_ms = target_ms.max(0.0);
+        if target_ms < oldest - SHORT_WAY_MS {
             Reach::Gone
+        } else if target_ms < oldest {
+            Reach::Soon
         } else if target_ms <= newest || done {
             Reach::Here
         } else if target_ms - newest <= self.config.lookahead_ms {
             Reach::Soon
         } else {
-            Reach::Gone
+            Reach::Far
         }
     }
 

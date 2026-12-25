@@ -24,7 +24,7 @@ const WORDS: [&[&str]; 6] = [
 fn chart(lines: usize, line: impl Fn(usize) -> Option<String>) -> String {
     let mut text = String::from(
         "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:294.75\n#GAP:12340\n\
-         #VIDEOGAP:-0.5\n#AUDIO:a.ogg\n",
+         #VIDEOGAP:-0.5\n#AUDIO:a.ogg\n#VIDEO:a.mp4\n",
     );
     let (mut beat, mut step) = (0, 0i64);
     for i in 0..lines {
@@ -68,7 +68,7 @@ fn run(editor: &mut Editor, commands: &[Edit]) {
 }
 
 const DUET: &str = "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:300\n#GAP:1000\n\
-    #P1:Alex\n#P2:Sam\n#AUDIO:a.ogg\nP1\n\
+    #P1:Alex\n#P2:Sam\n#AUDIO:a.ogg\n#VIDEO:a.mp4\nP1\n\
     : 0 8 4 Drag\n: 8 6 5 on\n* 14 12 7 light\n- 40\n: 44 6 2 Fills\n: 52 6 4  the\n\
     : 60 8 5  qui\n: 68 4 4 et\n: 74 12 0  har\n: 86 10 2 bour\n- 130\n: 200 8 4 Sing\n\
     P2\n: 24 8 0 Fly\n- 60\n: 80 6 -3 Rise\n: 88 6 0  a\n: 94 10 2 bove\n: 108 6 4  the\n\
@@ -293,7 +293,6 @@ fn scene(name: &str) -> Session {
             session(editor)
         }
         "editor-video" => {
-            editor.set_video(true);
             play(&mut editor, Edit::PlayVideo, 854);
             session(editor).with_video(sunset())
         }
@@ -301,10 +300,9 @@ fn scene(name: &str) -> Session {
         "editor-video-full" => {
             let mut editor = self::editor(
                 "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:300\n#GAP:1000\n\
-                 #VIDEOGAP:2.75\n: 0 8 4 Drag\n: 8 6 5 on\n* 14 12 7 light\n- 1040\n\
+                 #VIDEO:a.mp4\n#VIDEOGAP:2.75\n: 0 8 4 Drag\n: 8 6 5 on\n* 14 12 7 light\n- 1040\n\
                  : 1044 6 -9 The\n* 1060 24 -10  lighthousekeepers\n: 1080 8 -5  sing\nE\n",
             );
-            editor.set_video(true);
             editor.select(at(0, 1, 1));
             run(&mut editor, &[Edit::Preview, Edit::MedleyStart]);
             play(&mut editor, Edit::PlayVideoClicks, 1_066);
@@ -313,20 +311,17 @@ fn scene(name: &str) -> Session {
         }
         "editor-video-duet" => {
             let mut editor = self::editor(DUET);
-            editor.set_video(true);
             editor.select(at(0, 1, 2));
             play(&mut editor, Edit::PlayVideo, 92);
             session(editor).with_video(sunset())
         }
         // The question is in front of the video, which goes on.
         "editor-leave-video" => {
-            editor.set_video(true);
             play(&mut editor, Edit::PlayVideo, 854);
             let stage = Stage::Ready(Box::new(editor));
             Session::shown(title, stage, false, Some(Question::Leave)).with_video(sunset())
         }
         "editor-video-failed" => {
-            editor.set_video(true);
             play(&mut editor, Edit::PlayVideo, 830);
             editor.video_failed();
             session(editor)

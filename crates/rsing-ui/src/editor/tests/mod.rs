@@ -15,6 +15,7 @@ use rsing_platform::mic::MicState;
 const SOLO: &str = "\
 #TITLE:Synthetic
 #ARTIST:Nobody
+#VIDEO:a.mp4
 #BPM:120
 #GAP:1000
 : 0 4 0 one
@@ -36,6 +37,7 @@ E
 const DUET: &str = "\
 #TITLE:Synthetic
 #ARTIST:Nobody
+#VIDEO:a.mp4
 #BPM:120
 #GAP:1000
 P1
@@ -61,7 +63,6 @@ fn editor(chart: &str) -> Editor {
     editor.set_song(SongState::Ready {
         length_ms: 60_000.0,
     });
-    editor.set_video(true);
     editor
 }
 
