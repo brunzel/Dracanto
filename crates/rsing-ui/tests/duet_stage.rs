@@ -104,6 +104,51 @@ fn the_words_of_each_voice_stay_in_their_own_room() {
     set_policy(MotionPolicy::default());
 }
 
+/// A sung line leaves in the rest of its voice, and a shorter one waits below
+/// it. Over a bright video nobody can read words beside the panel.
+#[test]
+fn a_line_that_leaves_never_stands_beside_its_panel() {
+    let Some((gpu, mut text)) = tools() else {
+        return;
+    };
+    let long: String = (0..8)
+        .map(|i| format!(": {} 2 0 morning \n", 2 * i))
+        .collect();
+    let song = parse_song(&format!(
+        "#TITLE:Pair\n#ARTIST:Test\n#BPM:120\n#GAP:0\nP1\n{long}- 17\n: 160 8 0 now\n\
+         P2\n: 0 200 0 la\nE\n"
+    ));
+    let voices = SongVoice::all(&song);
+    let layout = StageLayout::with_voices(2, 2, false, 1280.0, 720.0);
+    let mut cache = Default::default();
+    let mut widths = Vec::new();
+    // The line is sung after two seconds.
+    for step in 0..100 {
+        let mut list = DrawList::new();
+        let scene = LyricsScene {
+            lines: &voices[0].song.lines,
+            bpm: 120.0,
+            gap_ms: 0.0,
+            now_ms: 2_000.0 + f64::from(step) * 25.0,
+            layout: &layout,
+            storey: 0,
+            large: false,
+            alone: false,
+            over_video: true,
+            alpha: 1.0,
+        };
+        draw_lyrics(&mut text, &gpu, &mut list, &mut cache, &scene);
+        let [x, _, width, _] = list.items[0].pos_size;
+        widths.push(width);
+        let seen = |item: &&Instance| item.color[3] > 0.0;
+        for item in list.items[1..].iter().filter(seen) {
+            let [left, _, wide, _] = item.pos_size;
+            assert!(left >= x && left + wide <= x + width, "{step}: {item:?}");
+        }
+    }
+    assert!(widths[0] > 700.0 && widths[99] < 200.0, "{widths:?}");
+}
+
 /// Whoever sings, both fields stay where they are. The stage empties only when
 /// nobody sings for a long time.
 #[test]

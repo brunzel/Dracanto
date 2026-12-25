@@ -139,7 +139,7 @@ pub fn takeover_progress(
 /// How far a sung line has faded away in the rest that follows it, 0 to 1.
 /// Beside a singing partner a finished line would look like text still to sing.
 fn sung_away(lines: &[Line], index: usize, bpm: f64, gap_ms: f64, elapsed_ms: f64) -> f32 {
-    const FADE_MS: f64 = 500.0;
+    const FADE_MS: f64 = 700.0;
     let Some(end) = lines.get(index).and_then(|l| sung_until(l, bpm, gap_ms)) else {
         return 0.0;
     };
@@ -530,12 +530,15 @@ impl LyricsScene<'_> {
         takeover_progress(self.lines, index, self.bpm, self.gap_ms, self.now_ms)
     }
 
-    /// Opacity of a line that is sung or was sung just now.
-    fn left_of(&self, index: usize) -> f32 {
+    /// What is left of a line that is sung or was sung just now: the opacity
+    /// of its words and the room that the panel keeps for them, both 0 to 1.
+    /// The words go first, so none of them ever stands beside the panel.
+    fn left_of(&self, index: usize) -> (f32, f32) {
         if !self.shared() {
-            return 1.0;
+            return (1.0, 1.0);
         }
-        1.0 - sung_away(self.lines, index, self.bpm, self.gap_ms, self.now_ms)
+        let away = sung_away(self.lines, index, self.bpm, self.gap_ms, self.now_ms);
+        ((1.0 - 2.0 * away).max(0.0), (2.0 - 2.0 * away).min(1.0))
     }
 
     /// Left edge of the dots before the entry, and the time until it comes.
@@ -587,8 +590,18 @@ pub fn draw_lyrics(
     let e = (t * t * (3.0 - 2.0 * t)) as f32;
     let next = next.filter(|_| !m.alone_with(&current));
     // After its last line a voice needs no panel any more.
-    let shown = if waits { 1.0 } else { scene.left_of(index) };
-    let left = if next.is_some() { 1.0 } else { shown };
+    let (words, room) = if waits {
+        (1.0, 1.0)
+    } else {
+        scene.left_of(index)
+    };
+    let gone = |line: &Laid| m.alone_with(line) && scene.left_of(index - 1).0 <= 0.0;
+    let left = match (&previous, &next) {
+        // The panel went with a line of two rows and comes back with this one.
+        (Some(previous), _) if gone(previous) => e,
+        (_, Some(_)) => 1.0,
+        _ => words,
+    };
     if left <= 0.0 {
         return;
     }
@@ -602,17 +615,17 @@ pub fn draw_lyrics(
     };
     let preview_width = |line: Option<&Laid>| line.map_or(0.0, |l| l.preview.width);
     // Once a sung line has faded away, the panel is as wide as the next one.
-    let across = |line: &Laid, next: f32, shown: f32| {
+    let across = |line: &Laid, next: f32, room: f32| {
         let wide = rows_width(line).max(next);
-        wide - (wide - next) * (1.0 - shown)
+        wide - (wide - next) * (1.0 - room)
     };
-    let mut content = across(&current, preview_width(next.as_deref()), shown);
+    let mut content = across(&current, preview_width(next.as_deref()), room);
     let mut above = block(&current);
     let place = m.center_y(&current);
     let mut middle = place;
     if let Some(previous) = previous.as_deref() {
         middle = m.center_y(previous) + (middle - m.center_y(previous)) * e;
-        let before = across(previous, current.preview.width, scene.left_of(index - 1));
+        let before = across(previous, current.preview.width, scene.left_of(index - 1).1);
         content = before + (content - before) * e;
         above = block(previous) + (above - block(previous)) * e;
     }
@@ -648,7 +661,7 @@ pub fn draw_lyrics(
 
     if let Some(previous) = previous.as_deref() {
         let y = m.center_y(previous) - 20.0 * s * e;
-        let alpha = (1.0 - e) * scene.left_of(index - 1);
+        let alpha = (1.0 - e) * scene.left_of(index - 1).0;
         draw_rows(text, gpu, list, previous, now_ms, &m, y, alpha);
     }
     if let Some(next) = next.as_deref() {
@@ -682,7 +695,8 @@ pub fn draw_lyrics(
         draw_row(text, gpu, list, &current.preview, &[], now_ms, s, &style);
         draw_rows(text, gpu, list, &current, now_ms, &m, arrived, e);
     } else {
-        let alpha = scene.left_of(index);
+        // A panel that goes away as a whole takes the words along.
+        let alpha = if next.is_some() { words } else { 1.0 };
         draw_rows(text, gpu, list, &current, now_ms, &m, arrived, alpha);
     }
     if t < 1.0 && same_text && announced {
@@ -1029,7 +1043,7 @@ mod tests {
         // Two seconds are a breath.
         assert_eq!(away(0, 2_900.0), 0.0);
         assert_eq!((away(1, 3_500.0), away(1, 4_700.0)), (0.0, 0.0));
-        assert_eq!((away(1, 4_950.0), away(1, 5_200.0)), (0.5, 1.0));
+        assert_eq!((away(1, 5_050.0), away(1, 5_400.0)), (0.5, 1.0));
         // Nothing follows the last line.
         assert_eq!(away(2, 60_000.0), 1.0);
         assert_eq!(away(3, 60_000.0), 0.0);
@@ -1057,8 +1071,8 @@ mod tests {
         assert_eq!(scene(alone, 5_000.0).arrived(0), 1.0);
         assert_eq!(scene(shared, 5_000.0).arrived(0), 0.0);
         assert_eq!(scene(shared, 17_000.0).arrived(0), 1.0);
-        assert_eq!(scene(alone, 30_000.0).left_of(0), 1.0);
-        assert_eq!(scene(shared, 30_000.0).left_of(0), 0.0);
+        assert_eq!(scene(alone, 30_000.0).left_of(0), (1.0, 1.0));
+        assert_eq!(scene(shared, 30_000.0).left_of(0), (0.0, 0.0));
     }
 
     #[test]
