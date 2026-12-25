@@ -218,14 +218,18 @@ impl Editor {
         self.work.rescued
     }
 
-    /// The chart as a file, for the copy that survives a crash.
+    /// The chart as a file, for the copy that survives a crash. It counts beats as
+    /// the file does, so that its lines stay the same. Only a medley, for which a
+    /// file with relative beats has no place, must not get lost here.
     pub fn bytes(&self) -> Vec<u8> {
-        let layout = if self.relative {
+        let doc = self.doc();
+        let medley = ["MEDLEYSTARTBEAT", "MEDLEYENDBEAT"].map(|name| doc.tag(name));
+        let layout = if self.relative && medley == [None, None] {
             Layout::Relative
         } else {
             Layout::Absolute
         };
-        self.doc().to_bytes(layout)
+        doc.to_bytes(layout)
     }
 
     // What the live part tells

@@ -502,6 +502,8 @@ struct App {
     dialog_focus: rsing_ui::ConfirmChoice,
     pause: pause_screen::PauseScreen,
     modifiers: ModifiersState,
+    /// Keys that were down already when the window got the focus.
+    foreign_keys: Vec<PhysicalKey>,
     pointer: rsing_ui::pointer::PointerState,
     pointer_epoch: std::time::Instant,
     hit_regions: Vec<HitRegion>,
@@ -637,6 +639,7 @@ impl App {
             dialog_focus: Default::default(),
             pause: Default::default(),
             modifiers: ModifiersState::empty(),
+            foreign_keys: Vec::new(),
             pointer: Default::default(),
             pointer_epoch: std::time::Instant::now(),
             hit_regions: Vec::new(),
@@ -744,8 +747,9 @@ impl App {
 
     /// The window reports that a key went down or came up. When it gets the
     /// focus, Windows and X11 also report every key that is down already, as
-    /// after Alt+Tab. Such a `synthetic` press was meant for another program, but
-    /// a synthetic release is one, because the real one goes elsewhere.
+    /// after Alt+Tab. Such a `synthetic` press was meant for another program, and
+    /// so is what follows until the key comes up: X11 reports its first repeat as
+    /// a new press. A synthetic release is one, because the real one goes elsewhere.
     fn key_change(
         &mut self,
         (state, synthetic): (ElementState, bool),
@@ -754,12 +758,23 @@ impl App {
         text: &str,
         repeat: bool,
     ) {
-        match (state, key) {
-            (ElementState::Pressed, _) if synthetic => {}
-            (ElementState::Pressed, _) => self.key_event(key, meaning, text, repeat),
-            (ElementState::Released, PhysicalKey::Code(code)) => self.key_up(code),
-            (ElementState::Released, _) => {}
+        if state == ElementState::Released {
+            self.foreign_keys.retain(|foreign| *foreign != key);
+            if let PhysicalKey::Code(code) = key {
+                self.key_up(code);
+            }
+        } else if synthetic {
+            self.foreign_keys.push(key);
+        } else if !self.foreign_keys.contains(&key) {
+            self.key_event(key, meaning, text, repeat);
         }
+    }
+
+    /// The window lost the focus. The release of a held key goes to another one.
+    fn keys_leave(&mut self) {
+        self.foreign_keys.clear();
+        self.browsing.held.stop();
+        self.release_editor_keys();
     }
 
     /// The window reports a press and the text that it writes.
@@ -3140,9 +3155,7 @@ impl ApplicationHandler for AppHolder {
                 app.model_test.suspended = !focused;
                 app.last_draw = None;
                 if !focused {
-                    // The release of a held key goes to another window.
-                    app.browsing.held.stop();
-                    app.release_editor_keys();
+                    app.keys_leave();
                     app.pointer.leave();
                 }
                 app.update_pointer_cursor();

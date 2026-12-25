@@ -418,12 +418,23 @@ fn a_key_that_was_down_before_the_window_had_the_focus_does_nothing() {
         report(&mut home, up, false, code, text);
     }
     assert!(!home.editor().unsaved() && home.session().help.is_none());
+    // One that stays down: X11 reports its first repeat as a new press.
+    let right = KeyCode::ArrowRight;
+    report(&mut home, down, true, right, "");
+    report(&mut home, down, false, right, "");
+    assert!(home.cursor() == (0, 0) && home.session().held.is_none());
     // The same key counts when it is pressed here. Its release may be one that
     // only the loss of the focus reports.
-    report(&mut home, down, false, KeyCode::ArrowRight, "");
+    report(&mut home, up, false, right, "");
+    report(&mut home, down, false, right, "");
     assert!(home.cursor() == (0, 1) && home.session().held.is_some());
-    report(&mut home, up, true, KeyCode::ArrowRight, "");
+    report(&mut home, up, true, right, "");
     assert!(home.session().held.is_none());
+    // Without the focus nobody tells when the key comes up.
+    report(&mut home, down, true, right, "");
+    home.app.keys_leave();
+    report(&mut home, down, false, right, "");
+    assert_eq!(home.cursor(), (0, 2));
 }
 
 #[test]
@@ -1141,6 +1152,42 @@ fn unsaved_edits_are_offered_the_next_time() {
     assert!(home.read("one").contains(": 0 4 1 Drag"));
     home.leave();
     assert_eq!(home.copy_count(), 0);
+}
+
+/// A file with relative beats has no place for a medley, but the chart in the
+/// editor can have one.
+#[test]
+fn unsaved_edits_keep_the_medley_that_the_file_cannot_have() {
+    let tags = "#MEDLEYSTARTBEAT:0\n#MEDLEYENDBEAT:8\n";
+    let medley = format!("{tags}{CHART}");
+    let mut home = home(&[("one", &medley)]);
+    let has_tags = |text: &str| tags.lines().all(|tag| text.contains(tag));
+    home.open();
+    home.press(ModifiersState::SHIFT, KeyCode::KeyS, Some('S'));
+    home.wait("save", |app| app.editor.as_ref().unwrap().saves.is_empty());
+    let relative = home.read("one");
+    assert!(relative.contains("#RELATIVE:yes") && !relative.contains("MEDLEY"));
+    // Undo brings the medley back, and nothing else has to be unsaved.
+    home.ctrl(KeyCode::KeyZ);
+    assert!(home.editor().unsaved());
+    home.leave();
+    home.open();
+    home.fetch();
+    home.save();
+    let saved = home.read("one");
+    assert!(has_tags(&saved) && !saved.contains("RELATIVE"), "{saved}");
+    home.leave();
+
+    // Another program wrote both into the file.
+    fs::write(home.chart("one"), format!("{tags}{relative}")).unwrap();
+    home.open();
+    home.ctrl(KeyCode::ArrowUp);
+    home.leave();
+    home.open();
+    home.fetch();
+    assert_eq!(home.pitch(), 1);
+    home.save();
+    assert!(has_tags(&home.read("one")));
 }
 
 #[test]

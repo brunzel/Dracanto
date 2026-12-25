@@ -637,7 +637,8 @@ taken over, not its code, see [Credits](#credits). The logic and the picture are
   must not repeat at all. The press keeps its modifiers, so letting go of `Ctrl` before the arrow
   does not leave the line. Only typed letters wait 500 ms, since slow typing would double them.
 - **A key that was down before the window got the focus was meant for another program.** Windows and
-  X11 report it as a press all the same, for example the `Tab` of `Alt+Tab`. No screen reacts to it.
+  X11 report it as a press all the same, for example the `Tab` of `Alt+Tab`. No screen reacts to it
+  until it was let go and pressed again.
 - **Printed letters come from the system** on macOS and Windows, for the hints and for undo and
   redo. On Linux nothing tells them without a dependency, so they are learned from key presses.
 - **Accents are composed only while text is typed.** Everywhere else a dead key is a key like all

@@ -4,6 +4,13 @@
 use std::fs::File;
 use std::io::{self, ErrorKind};
 
+/// Whether a copy of a whole file brings attributes along that the standard library
+/// cannot set, such as labels of the Finder and access rights on Windows.
+pub const COPY_KEEPS_ATTRIBUTES: bool = cfg!(any(target_os = "macos", windows));
+
+/// Whether [`sync`] takes a folder. The standard library cannot open one on Windows.
+pub const SYNCS_FOLDERS: bool = cfg!(unix);
+
 /// Wait until the disk has the content of a file or a folder. Returns whether it
 /// says so: some file systems, mostly of other computers, know no such request.
 /// That is no failure, because the content itself was accepted.

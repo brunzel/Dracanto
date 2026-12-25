@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
+use rsing_platform::disk;
 use serde_json::{Map, Value};
 
 /// `settings.json` -> `settings.json<suffix>` in the same folder.
@@ -72,7 +73,7 @@ impl Drop for Replacement {
 /// network folder. The other attributes that macOS and Windows know come along
 /// only with a copy of the whole file, and some disks refuse a part of that.
 fn create_like(like: &Path, path: &Path) -> io::Result<File> {
-    if cfg!(any(target_os = "macos", windows)) {
+    if disk::COPY_KEEPS_ATTRIBUTES {
         let mut old = File::options();
         old.write(true).truncate(true);
         let copied = system::copy(like, path).and_then(|_| old.open(path));
@@ -140,7 +141,7 @@ fn time_in_name(name: &str) -> Option<u128> {
 /// so that gap stays there.
 pub(crate) fn sync_folder(path: &Path) -> io::Result<bool> {
     match path.parent() {
-        Some(folder) if cfg!(unix) => system::sync(&File::open(folder)?),
+        Some(folder) if disk::SYNCS_FOLDERS => system::sync(&File::open(folder)?),
         _ => Ok(true),
     }
 }
@@ -327,6 +328,6 @@ pub(crate) mod tests {
         let folder = tempfile::tempdir().unwrap();
         assert!(sync_folder(&folder.path().join("a.txt")).unwrap());
         let gone = folder.path().join("gone").join("a.txt");
-        assert_eq!(sync_folder(&gone).is_err(), cfg!(unix));
+        assert_eq!(sync_folder(&gone).is_err(), disk::SYNCS_FOLDERS);
     }
 }
