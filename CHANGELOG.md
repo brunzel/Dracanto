@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Singing**
+
+- Duets: two parts above each other, each with its own notes, lyrics and singers.
+  The countdown shows who sings which part and lets you change it with `Tab`, `1`
+  to `4` or the mouse. `Space` stops it.
+
 **Songs**
 
 - A duet chart with notes in only one part is a solo song now and appears in the

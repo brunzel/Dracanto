@@ -310,6 +310,34 @@ count twice.
 If headphones or loudspeakers are unplugged, the song continues on the
 system's current output.
 
+### Duets
+
+A duet has two parts. Players 1 and 3 begin with the first part, players 2 and
+4 with the second one. You can change that while the countdown runs:
+
+| Key | Effect |
+|---|---|
+| `Tab` | everybody changes to the other part |
+| `1` to `4` | this player changes; a click on the name does the same |
+| `Space` | stop the countdown, and let it go on |
+
+Every change starts the three seconds again. All players may sing the same
+part. **Sing again** keeps your choice, a new start from the song selection
+does not.
+
+- **Two parts** stand above each other, each with its own notes and lyrics. The
+  marks at the left edge show who sings which one. In the view with lyrics only,
+  the names of the players stand above their words.
+- **While your part rests,** its field becomes darker and counts the seconds
+  until you go on. Everything stays in its place.
+- **If you all sing the same part,** the screen looks like in any other song. In
+  a long rest, a small line shows what the other part sings.
+- **The parts have the names** of the singers if the chart names both, otherwise
+  they are *Part 1* and *Part 2*.
+- **Each part has its own record.** The countdown shows the one that you can
+  beat. There is a crown only if everybody sings the same part, because
+  different notes are no contest.
+
 ## Scoring
 
 Every song gives up to **10,000 points**, no matter how long it is: 9,000 for

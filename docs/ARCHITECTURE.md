@@ -109,8 +109,8 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   apart: a second usable chart, because one of the two cannot be reached, and the first problem if
   no chart of this kind is usable.
 - **Duets are left out** of the library. The scan reads them completely, and one filter holds them
-  and all messages about them back. They can be scored, but the stage has room for one voice only
-  and the screens have no words for parts.
+  and all messages about them back. They can be sung, but song selection, results and statistics
+  have no words for parts yet.
 - **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
   point to a wrong song that way. New folders need a restart.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
@@ -342,15 +342,33 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
   shows the notes in any case, because a contest needs them.
 - **Count-in.** It is drawn over the real stage at a negative display time; the song clock does not
   start early. It waits for the chart and the sound, never for microphones or pictures.
+- **Parts are chosen in the count-in,** where the stage already shows the result. A page before it
+  would delay every start for a choice that is mostly right. So a change starts the count again,
+  and `Space` stops it for groups that have to talk. A solo song has none of these keys. Every
+  singer sees the record of the own part and level; only one that everybody can beat stands beside
+  the title, with the name of its holder.
 - **Pause** goes back to 3 seconds before the last decided position. The engine ignores input until
   that position, so no beat counts twice and none is lost.
 - **Skipping** needs 7 free seconds and leaves 4 as a run-up. It moves the audio player, so the
   clock stays the only source of time. In a duet all voices must rest that somebody sings. A
   part without a singer is a break: whoever sings alone skips the solos of the partner and has the
   results after their own last note.
-- **Duets are not finished here.** The stage draws one voice, that of the first singer. Singers of
-  the other one keep their card, points and messages, but their notes, streaks and sparks would
-  point to bars that are not there, so the sheet leaves them out.
+- **Two voices are two storeys.** `StageLayout` has one storey per voice that is sung: a sheet with
+  its lyrics below it. With one voice it is the stage of a solo song, down to the pixel. Cards,
+  messages and the upper edge of the first sheet have the same place in both cases, so only what
+  belongs to a voice had to learn about storeys. A `Sheet` holds a voice, its storey and its
+  singers.
+- **A player has two numbers.** The number in the round decides color, shape, card and points. The
+  place among the singers of the same voice decides where bars, markers and meters stand on their
+  sheet. Mixing them up would show a voice in the wrong storey or color.
+- **Nothing moves while somebody sings.** Long rests are those that all sung voices have in common
+  (`common_rest`). A voice that rests alone keeps its place: its content dims, and the seconds
+  until its entry stand in the free sheet. Its finished line fades away and the next one waits in
+  the lower row, because a bright line beside a singing partner looks like something to sing.
+- **What the partner sings** is a small line in the long rests of a stage with one voice. It has no
+  fill and no notes, so nobody takes it for their own.
+- **Each voice has its own `LyricsCache`.** The cache tells songs apart by their number of lines
+  only, and the two voices often have the same.
 - **`#START` and `#END`** are honored unless they cut off a note or the count-in.
 - **Leaving after the last note** keeps the result, since everything has been sung.
 
@@ -486,7 +504,7 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 |---|---|
 | Practicing a passage | Needs its own scoring for every repetition |
 | Party games | Need rules, layouts and scoring of their own |
-| Duets in the song list | Points and statistics are ready; stage, choice of parts and results are not |
+| Duets in the song list | Points, stage and choice of parts are ready; results, statistics and song selection are not |
 | Applause | Synthesized applause needs a listening test |
 | Automatic microphone delay | A late singer looks like a late microphone |
 | Preventing display sleep on Linux | Needs another dependency, and every desktop has its own way |

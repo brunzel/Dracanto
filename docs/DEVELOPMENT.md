@@ -203,7 +203,7 @@ Options, all optional:
 | | stats | language code, default all languages |
 | `RSING_SCENE_FILTER` | starlight, stats | beginning of the scene name, `loading-and-errors`, or `acceptance` for the set of `tools/localization-scenes.py` |
 | | starlight | also `branding`, `dialogs` or `medley-session` |
-| | singing | parts of scene names, separated by commas, such as `golden,duel` |
+| | singing | parts of scene names, separated by commas, such as `golden,duel`; `duet` selects everything with two parts |
 | `RSING_SCENE_THEME` | starlight, singing | theme, default `starlight` |
 | `RSING_SCENE_SIZES` | singing | `WIDTHxHEIGHT`, separated by commas, default `1280x720` |
 | | starlight | a selection of `1280x720,1920x1080,2560x1440`, default all three |
@@ -242,6 +242,9 @@ Cases:
 - Singing: `countdown`, `countdown-long`, `countdown-bare`, `medley-countdown`,
   `medley-loading`, `medley-next`, `run-up`, `pause`, `pause-long`, `pause-medley`,
   `pause-muted`, `gameplay`
+- Duets: `duet-countdown`, `duet-named` (the chart names both singers), `duet-paused`,
+  `duet-run-up`. `RSING_SCENE_PARTS` says who sings which part, one digit per singer: with
+  `--players 4`, `1112` puts three singers on part 1. Without it they take turns.
 - Results: `results1` to `results4`, `results-long`, `results-zero`, `results-perfect`,
   `results-delay`, `results-video`, `medley`, `canti`
 
