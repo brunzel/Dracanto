@@ -3,6 +3,7 @@
 //! What the commands do is decided in `rsing_ui::editor`.
 
 mod files;
+mod film;
 mod keys;
 mod singer;
 mod sound;
@@ -11,6 +12,8 @@ mod tests;
 
 use super::*;
 use files::{Answer, Copies, Job, Worker};
+use film::Film;
+pub(super) use film::Window as VideoWindow;
 use keys::{Held, Labels};
 use rsing_audio::DecodedAudio;
 use rsing_library::{SaveError, SongIndexEntry};
@@ -91,6 +94,17 @@ impl Setup {
         });
         parts.collect::<Vec<_>>().join("   ")
     }
+
+    /// What the video is shown for.
+    fn video_hint(&self) -> String {
+        let keys = [Edit::VideoGapDown, Edit::VideoGapUp].map(|command| self.keys_of(command));
+        let stop = self.hint(&Mode::Normal, true);
+        let [Some(down), Some(up)] = keys else {
+            return stop;
+        };
+        let args = [("key", format!("{down}/{up}")), ("does", "VideoGap".into())];
+        format!("{}   {stop}", message("{key} = {does}", &args))
+    }
 }
 
 /// How far the song is open.
@@ -145,7 +159,7 @@ pub(super) struct Session {
     song: Option<PathBuf>,
     sound: Sound,
     singer: Singer,
-    video: bool,
+    film: Film,
     /// The window lets an input method compose accents now.
     ime_allowed: bool,
     /// It has a text that is not finished, and with it the keyboard.
@@ -176,10 +190,16 @@ impl Session {
             song: None,
             sound: Sound::new(&Setup::default()),
             singer: Singer::new(),
-            video: false,
+            film: Film::default(),
             ime_allowed: false,
             composing: false,
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_video(mut self, frame: rsing_video::VideoFrame) -> Self {
+        self.film.show(frame);
+        self
     }
 
     /// The chart is about to be closed or replaced, so nothing changes it now.
@@ -524,7 +544,7 @@ impl App {
         let all = self.game.library.iter();
         let charts = all.map(|song| (song.txt_path.clone(), song.category.clone()));
         let media = |name: &Option<String>| Some(song.folder.join(name.as_ref()?));
-        let audio = media(&song.audio);
+        let (audio, video) = (media(&song.audio), media(&song.video));
         let worker = Worker::start(
             song.txt_path.clone(),
             audio.clone(),
@@ -555,7 +575,7 @@ impl App {
             song: audio,
             sound: Sound::new(&self.editor_setup),
             singer: Singer::new(),
-            video: song.video.is_some(),
+            film: Film::new(video),
             ime_allowed: false,
             composing: false,
         }));
@@ -673,9 +693,12 @@ impl App {
                 let singer = &mut session.singer;
                 singer.follow(editor, &self.settings, position_ms, now);
             }
+            let offset_ms = self.settings.picture_offset_ms;
+            session.sound.follow(editor, offset_ms);
+            let clock = session.sound.clock();
             session
-                .sound
-                .follow(editor, self.settings.picture_offset_ms);
+                .film
+                .follow(editor, clock, &self.song_videos, offset_ms, now);
             // It gives way to news of the song itself, but it does not get lost.
             let quiet = editor.notice().is_none() && *editor.mode() == Mode::Normal;
             if quiet && std::mem::take(&mut self.editor_setup.keys_lost) {
@@ -750,7 +773,7 @@ impl App {
             }
             Answer::Opened(Ok(opened)) => {
                 let mut editor = Editor::new(opened.doc);
-                editor.set_video(session.video);
+                editor.set_video(session.film.exists());
                 let volume = f32::from(editor.volume()) / 100.0;
                 session.sound.run(Effect::SongVolume(volume));
                 if session.song.is_none() {
@@ -964,7 +987,8 @@ fn caret(since_typing: Duration) -> bool {
     still || (since_typing.as_millis() / CARET.as_millis()).is_multiple_of(2)
 }
 
-/// The picture of the editor with its question.
+/// The picture of the editor with its question. Returns the video if it is shown;
+/// it lies between two parts of the list.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     session: &Session,
@@ -977,24 +1001,29 @@ pub(super) fn draw(
     w: f32,
     h: f32,
     hits: &mut Vec<HitRegion>,
-) {
+) -> Option<VideoWindow> {
     let editor = match &session.stage {
         Stage::Ready(editor) => editor,
-        Stage::Opening if now.saturating_sub(session.opened) < WAITING_AFTER => return,
+        Stage::Opening if now.saturating_sub(session.opened) < WAITING_AFTER => return None,
         Stage::Opening => {
             let detail = tr("The song is still loading.");
             let room = draw::draw_waiting(&session.title, detail, gpu, text, list, w, h);
-            return draw_back(room, gpu, text, list, w, h, hits);
+            draw_back(room, gpu, text, list, w, h, hits);
+            return None;
         }
         Stage::Refused(reason) => {
             let title = tr("This song cannot be edited");
             let text_ = format!("{}\n{reason}", session.title);
             let room = draw::draw_waiting(title, &text_, gpu, text, list, w, h);
-            return draw_back(room, gpu, text, list, w, h, hits);
+            draw_back(room, gpu, text, list, w, h, hits);
+            return None;
         }
     };
+    let video = session.film.layer();
     let hint = if editor.records() {
         tr("Your voice is being recorded   ←/→ = stop").to_string()
+    } else if video.is_some() {
+        setup.video_hint()
     } else {
         setup.hint(editor.mode(), session.plays())
     };
@@ -1005,12 +1034,15 @@ pub(super) fn draw(
         play_key: &setup.keys_of(Edit::PlayLineSong).unwrap_or_default(),
         caret: caret(now.saturating_sub(session.typed)),
         still: session.still(now),
+        video: video.is_some(),
     };
-    draw::draw(&view, gpu, text, list, w, h, hits);
+    let place = draw::draw(&view, gpu, text, list, w, h, hits);
     if let Some(question) = &session.question {
         let edits = editor.unsaved().then_some(!session.unkept);
         draw_question(question, edits, focus, gpu, text, list, w, h, hits);
     }
+    let (layer, place) = (video.cloned()?, place?);
+    Some(VideoWindow { layer, place })
 }
 
 fn draw_back(

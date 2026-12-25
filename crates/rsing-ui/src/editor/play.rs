@@ -239,6 +239,19 @@ impl Playing {
         self.kind.record = false;
     }
 
+    /// The song goes on without the picture, and the next video starts from the
+    /// line where the cursor is then.
+    pub(super) fn close_video(&mut self) {
+        self.kind.video = false;
+        self.video = false;
+    }
+
+    /// Its video cannot be played. As with a song that has none, `V` still goes
+    /// back to where it started.
+    pub(super) fn lose_video(&mut self) {
+        self.video = false;
+    }
+
     pub(super) fn plan(&self) -> PlayPlan {
         PlayPlan {
             take: self.take.clone(),

@@ -22,9 +22,9 @@ impl Sound {
         Self { clock, audition }
     }
 
-    #[cfg(test)]
-    pub fn clock(&self) -> Arc<SongClock> {
-        self.clock.clone()
+    /// The one clock of the song, for its video.
+    pub fn clock(&self) -> &Arc<SongClock> {
+        &self.clock
     }
 
     #[cfg(test)]
@@ -55,7 +55,7 @@ impl Sound {
 
     pub fn run(&mut self, effect: Effect) {
         match effect {
-            // The video of a plan is not shown yet; its song is heard.
+            // The video of a plan follows what plays, see `Film`.
             Effect::Play(plan) => self.audition.play(plan.take),
             Effect::Change(take) => self.audition.change(take.clicks_ms, take.tones),
             Effect::Stop => self.audition.stop(),

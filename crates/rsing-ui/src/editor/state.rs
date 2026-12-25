@@ -236,6 +236,14 @@ impl Editor {
         self.media.video = video;
     }
 
+    /// The video that is shown cannot be played. The song goes on.
+    pub fn video_failed(&mut self) {
+        if let Some(playing) = self.playing.as_mut().filter(|playing| playing.video()) {
+            playing.lose_video();
+            self.notice = Some(Notice::VideoFailed);
+        }
+    }
+
     /// How late a sung note arrives.
     pub fn set_mic_delay(&mut self, ms: f64) {
         self.media.mic_delay_ms = ms;
@@ -592,6 +600,10 @@ impl Editor {
             EditText => self.mode = Mode::Text,
             EditBpm => self.mode = Mode::Bpm(bpm_text(self.doc())),
             SingNote => {
+                // Who sings needs the bar, which is behind the video.
+                if let Some(playing) = &mut self.playing {
+                    playing.close_video();
+                }
                 let silent = match self.mic {
                     MicState::Works => Notice::NothingSung,
                     broken => Notice::NoVoice(broken),

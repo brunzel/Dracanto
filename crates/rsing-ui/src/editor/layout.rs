@@ -41,7 +41,8 @@ pub struct EditorLayout {
     pub note: Rect,
     /// What is sung, a row in `note` below the numbers.
     pub pitch: Rect,
-    /// The video of the song at the right end of `note`. It covers the pitch.
+    /// The video of the song at the right end of `note`. It covers the pitch,
+    /// and the numbers make room for it.
     pub video: Rect,
     first: VoiceLayout,
     /// The original puts the overviews of a duet side by side between the
@@ -114,7 +115,8 @@ impl EditorLayout {
         let video = Rect::new(0.0, note.y + edge, 0.0, note.h - 2.0 * edge);
         let wide = video.h * 16.0 / 9.0;
         let video = Rect {
-            x: note.right() - edge - wide,
+            // Far enough from the round corners of the panel.
+            x: note.right() - 14.0 * s - wide,
             w: wide,
             ..video
         };
@@ -133,6 +135,28 @@ impl EditorLayout {
 
     pub fn voices(&self) -> impl Iterator<Item = &VoiceLayout> {
         std::iter::once(&self.first).chain(&self.second)
+    }
+
+    /// The numbers of the selected note with its text as the last one: side by
+    /// side, or in two rows beside the video.
+    pub fn note_fields(&self, video: bool) -> [Rect; 5] {
+        let (s, note) = (self.scale, self.note);
+        let (x, height) = (note.x + 20.0 * s, 50.0 * s);
+        if !video {
+            let width = (note.w - 40.0 * s) / 5.0;
+            let field = |i: usize| x + i as f32 * width;
+            return [0, 1, 2, 3, 4].map(|i| Rect::new(field(i), note.y + 11.0 * s, width, height));
+        }
+        let width = (self.video.x - 6.0 * s - x) / 3.0;
+        let (first, second) = (note.y + 5.0 * s, note.y + 48.0 * s);
+        [
+            Rect::new(x, first, width, height),
+            Rect::new(x + width, first, width, height),
+            Rect::new(x + 2.0 * width, first, width, height),
+            Rect::new(x, second, width, height),
+            // A syllable may be longer than a number.
+            Rect::new(x + width, second, 2.0 * width, height),
+        ]
     }
 }
 
@@ -616,6 +640,11 @@ mod tests {
                     assert!(inside(layout.note, part), "{part:?}");
                 }
                 assert!((layout.video.w / layout.video.h - 16.0 / 9.0).abs() < 0.01);
+                // The corner of the picture stays inside of the round one.
+                let (note, video, round) = (layout.note, layout.video, 20.0 * layout.scale);
+                let dx = round - (note.right() - video.right());
+                let dy = round - (video.y - note.y);
+                assert!(dx.hypot(dy) < round - 2.0 * layout.scale, "{w}x{h}");
                 assert!((layout.note.right() - layout.footer.right()).abs() < 0.01);
                 let (play, footer) = (layout.play, layout.footer);
                 assert_eq!(
@@ -626,6 +655,36 @@ mod tests {
                 assert_eq!(layout.voices().count(), 1 + usize::from(duet));
                 let least = if duet { 150.0 } else { 280.0 };
                 assert!(layout.voices().all(|voice| voice.staff.h >= least * s));
+            }
+        }
+    }
+
+    #[test]
+    fn the_numbers_of_the_note_make_room_for_the_video() {
+        for (w, h) in SIZES {
+            for duet in [false, true] {
+                let layout = EditorLayout::new(w, h, duet);
+                let s = layout.scale;
+                for video in [false, true] {
+                    let fields = layout.note_fields(video);
+                    for (i, field) in fields.iter().enumerate() {
+                        assert!(inside(layout.note, *field), "{w}x{h}: {field:?}");
+                        assert!(field.w >= 100.0 * s, "{w}x{h}: {field:?}");
+                        let shown = if video { layout.video } else { layout.pitch };
+                        assert!(!touch(*field, shown), "{w}x{h}: {field:?} {shown:?}");
+                        // The name of a field begins 4 pixels below its top, its
+                        // value ends 5 above its bottom.
+                        let letters = |field: &Rect| Rect {
+                            y: field.y + 4.0 * s,
+                            h: field.h - 9.0 * s,
+                            w: field.w - 1.0,
+                            ..*field
+                        };
+                        let others = fields[..i].iter();
+                        let free = |other: &Rect| !touch(letters(field), letters(other));
+                        assert!(others.clone().all(free), "{w}x{h}: {fields:?}");
+                    }
+                }
             }
         }
     }

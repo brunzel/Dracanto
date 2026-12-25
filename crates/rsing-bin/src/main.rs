@@ -2056,6 +2056,7 @@ impl App {
         // Place and visibility of the song's cover; it lies over the list.
         let mut song_cover: Option<(Rect, f32)> = None;
         let mut pause_cover: Option<(Rect, f32)> = None;
+        let mut editor_video = None;
         if video_drawn && game.state == AppState::Results {
             if let Some(stage) = rsing_ui::stage::current() {
                 rsing_ui::stage::draw_stage(&mut list, stage, wf, hf);
@@ -2523,7 +2524,7 @@ impl App {
             }
             AppState::Editor | AppState::ConfirmEditor => {
                 if let Some(session) = &self.editor {
-                    editor::draw(
+                    editor_video = editor::draw(
                         session,
                         &self.editor_setup,
                         self.dialog_focus,
@@ -2591,7 +2592,11 @@ impl App {
                 if video_drawn { None } else { Some(BG) },
                 &background,
             );
-            renderer.render(&mut text.atlas, &target, None, &list);
+            if let (Some(video), Some(videos)) = (editor_video, video_renderer.as_mut()) {
+                video.render(list, renderer, text, videos, &target);
+            } else {
+                renderer.render(&mut text.atlas, &target, None, &list);
+            }
         }
         if game.state == AppState::ChallengeRound {
             if let (Some(challenge), Some(images)) =

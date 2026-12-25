@@ -564,6 +564,74 @@ fn the_video_starts_again_where_it_started() {
 }
 
 #[test]
+fn everything_but_the_gap_closes_the_video() {
+    let watch = || {
+        let mut editor = editor(SOLO);
+        keys(&mut editor, "Down V");
+        editor.tick(ms(30.0), false);
+        assert!(editor.playing().unwrap().video());
+        editor
+    };
+    for (chord, ms) in [("7", -10), ("Shift+7", -100), ("Ctrl+7", -1000)] {
+        for (chord, ms) in [(chord.to_string(), ms), (chord.replace('7', "8"), -ms)] {
+            let mut editor = watch();
+            let place = editor.place();
+            // The gap says where the video is, and the sound knows nothing of it.
+            assert!(hold(&mut editor, &chord, 3).is_empty(), "{chord}");
+            assert_eq!(editor.doc().video_gap(), f64::from(3 * ms) / 1000.0);
+            assert!(editor.playing().unwrap().video(), "{chord}");
+            assert_eq!(editor.place(), place);
+        }
+    }
+    let shows = |editor: &Editor| editor.playing().is_some_and(Playing::video);
+    for chord in [
+        "P", "Shift+P", "Alt+P", "Space", "Right", "Down", "Up", "Shift+N",
+    ] {
+        let mut editor = watch();
+        keys(&mut editor, chord);
+        assert!(!shows(&editor), "{chord}");
+    }
+    let mut editor = watch();
+    editor.tick(60_000.0, true);
+    assert!(!shows(&editor));
+}
+
+#[test]
+fn n_closes_the_video_and_the_song_goes_on() {
+    let mut editor = editor(SOLO);
+    keys(&mut editor, "Down V");
+    editor.tick(ms(45.0), false);
+    assert!(keys(&mut editor, "N").is_empty());
+    let playing = editor.playing().unwrap();
+    assert!(!playing.video());
+    assert_eq!(playing.at_ms(), ms(45.0));
+    // The next one starts from here and not from where the first one started.
+    let line = editor.place().cursor.line;
+    assert!(line > 1);
+    let plan = plan(keys(&mut editor, "V"));
+    assert!(plan.video && plan.take.from_ms > ms(20.0));
+    assert_eq!(editor.place(), at(0, line, 0));
+}
+
+#[test]
+fn a_video_that_cannot_be_played_is_said_and_the_song_goes_on() {
+    let mut editor = editor(SOLO);
+    editor.video_failed();
+    keys(&mut editor, "P");
+    editor.video_failed();
+    assert_eq!(editor.notice(), None, "nobody wants to see it");
+    keys(&mut editor, "Down V");
+    editor.tick(ms(45.0), false);
+    editor.video_failed();
+    assert_eq!(editor.notice(), Some(&Notice::VideoFailed));
+    assert!(!editor.playing().unwrap().video());
+    // The file may be there now. It is tried again from the same line.
+    let plan = plan(keys(&mut editor, "V"));
+    assert!(plan.video && editor.playing().unwrap().video());
+    assert_eq!((plan.take.from_ms, editor.notice()), (ms(20.0), None));
+}
+
+#[test]
 fn the_other_voice_follows_only_to_the_end_of_the_song() {
     let mut editor = editor(DUET);
     keys(&mut editor, "Down Shift+Down Down Down Shift+Up P");

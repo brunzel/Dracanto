@@ -18,8 +18,8 @@ pub(super) const CTRL: ModifiersState = ModifiersState::CONTROL;
 pub(super) const ALT: ModifiersState = ModifiersState::ALT;
 
 /// A steady sine in both channels, not to be mistaken for a tone.
-fn song(rate: u32) -> Vec<u8> {
-    let frames = rate as usize / 1000 * SONG_MS;
+fn song(rate: u32, ms: usize) -> Vec<u8> {
+    let frames = rate as usize / 1000 * ms;
     let mut samples = Vec::with_capacity(4 * frames);
     for frame in 0..frames {
         let phase = std::f64::consts::TAU * SONG_HZ * frame as f64 / f64::from(rate);
@@ -83,8 +83,13 @@ impl std::ops::DerefMut for Studio {
 }
 
 pub(super) fn studio(chart: &str) -> Studio {
+    studio_with(chart, SONG_MS)
+}
+
+pub(super) fn studio_with(chart: &str, song_ms: usize) -> Studio {
     let home = home(&[("one", chart)]);
-    fs::write(home.chart("one").with_file_name("a.wav"), song(32_000)).unwrap();
+    let song = song(32_000, song_ms);
+    fs::write(home.chart("one").with_file_name("a.wav"), song).unwrap();
     let bench = home.app.editor_setup.bench.clone();
     Studio {
         home,
@@ -96,13 +101,17 @@ pub(super) fn studio(chart: &str) -> Studio {
 /// Open and decoded.
 pub(super) fn ready(chart: &str) -> Studio {
     let mut studio = studio(chart);
-    studio.open();
-    studio.await_song();
-    studio.await_output(0);
+    studio.get_ready();
     studio
 }
 
 impl Studio {
+    pub(super) fn get_ready(&mut self) {
+        self.open();
+        self.await_song();
+        self.await_output(0);
+    }
+
     fn await_song(&mut self) {
         self.wait("audio", |app| app.editor.as_ref().unwrap().song.is_none());
     }
@@ -136,7 +145,7 @@ impl Studio {
     }
 
     pub(super) fn clock(&self) -> Arc<SongClock> {
-        self.session().sound.clock()
+        self.session().sound.clock().clone()
     }
 
     pub(super) fn chord(&mut self, held: &[ModifiersState], code: KeyCode) {
@@ -207,7 +216,7 @@ fn every_way_to_play_reaches_the_loudspeaker() {
         (&[ALT, SHIFT], KeyP, 20, Range::Rest, false, true, true),
         (&[CTRL, ALT, SHIFT], KeyP, 20, Range::Rest, true, true, true),
         (&[ALT], KeyJ, 26, Range::Medley, true, false, false),
-        // The video comes later, but the song is heard.
+        // Without a video the song is heard all the same.
         (&[], KeyV, 20, Range::Rest, true, false, false),
         (&[SHIFT], KeyV, 20, Range::Rest, true, false, true),
         (&[SHIFT], KeyN, 20, Range::Line, true, false, false),

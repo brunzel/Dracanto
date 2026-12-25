@@ -292,7 +292,81 @@ fn scene(name: &str) -> Session {
             }
             session(editor)
         }
+        "editor-video" => {
+            editor.set_video(true);
+            play(&mut editor, Edit::PlayVideo, 854);
+            session(editor).with_video(sunset())
+        }
+        // A low note, a long syllable and more signs than there is room for.
+        "editor-video-full" => {
+            let mut editor = self::editor(
+                "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:300\n#GAP:1000\n\
+                 #VIDEOGAP:2.75\n: 0 8 4 Drag\n: 8 6 5 on\n* 14 12 7 light\n- 1040\n\
+                 : 1044 6 -9 The\n* 1060 24 -10  lighthousekeepers\n: 1080 8 -5  sing\nE\n",
+            );
+            editor.set_video(true);
+            editor.select(at(0, 1, 1));
+            run(&mut editor, &[Edit::Preview, Edit::MedleyStart]);
+            play(&mut editor, Edit::PlayVideoClicks, 1_066);
+            run(&mut editor, &[Edit::VideoGapUpMost]);
+            session(editor).with_video(sunset())
+        }
+        "editor-video-duet" => {
+            let mut editor = self::editor(DUET);
+            editor.set_video(true);
+            editor.select(at(0, 1, 2));
+            play(&mut editor, Edit::PlayVideo, 92);
+            session(editor).with_video(sunset())
+        }
+        // The question is in front of the video, which goes on.
+        "editor-leave-video" => {
+            editor.set_video(true);
+            play(&mut editor, Edit::PlayVideo, 854);
+            let stage = Stage::Ready(Box::new(editor));
+            Session::shown(title, stage, false, Some(Question::Leave)).with_video(sunset())
+        }
+        "editor-video-failed" => {
+            editor.set_video(true);
+            play(&mut editor, Edit::PlayVideo, 830);
+            editor.video_failed();
+            session(editor)
+        }
         _ => unreachable!("{name}"),
+    }
+}
+
+/// A painted picture in the place of a video: a sun over the sea.
+fn sunset() -> rsing_video::VideoFrame {
+    const W: usize = 640;
+    const H: usize = 360;
+    let sun = |x: usize, y: usize| {
+        let (dx, dy) = (x as f32 - 250.0, y as f32 - 190.0);
+        dx * dx + dy * dy < 70.0 * 70.0 && y < 230
+    };
+    let light = |i: usize| {
+        let (x, y) = (i % W, i / W);
+        match y {
+            _ if sun(x, y) => 225,
+            0..230 => 60 + (y / 3) as u8,
+            _ if (x + 3 * y) % 61 < 9 => 130,
+            _ => 70 - ((y - 230) / 4) as u8,
+        }
+    };
+    let color = |i: usize| {
+        let (x, y) = (2 * (i % (W / 2)), 2 * (i / (W / 2)));
+        match y {
+            _ if sun(x, y) => [60, 160],
+            0..230 => [110, 128 + (y / 5) as u8],
+            _ => [150, 110],
+        }
+    };
+    let chroma = (0..W * H / 4).flat_map(color);
+    rsing_video::VideoFrame {
+        width: W as u32,
+        height: H as u32,
+        nv12: true,
+        planes: vec![(0..W * H).map(light).collect(), chroma.collect()],
+        ..Default::default()
     }
 }
 
@@ -332,7 +406,7 @@ fn sing(editor: &mut Editor, beat: i64) {
     editor.tick(at_ms, false);
 }
 
-pub(super) const SCENES: [&str; 32] = [
+pub(super) const SCENES: [&str; 37] = [
     "editor",
     "editor-kinds",
     "editor-long",
@@ -364,6 +438,11 @@ pub(super) const SCENES: [&str; 32] = [
     "editor-recorded-duet",
     "editor-muted",
     "editor-no-microphone",
+    "editor-video",
+    "editor-video-full",
+    "editor-video-duet",
+    "editor-video-failed",
+    "editor-leave-video",
     "editor-hover",
 ];
 
@@ -375,7 +454,7 @@ pub(super) fn draw(
     list: &mut DrawList,
     (w, h): (f32, f32),
     hits: &mut Vec<HitRegion>,
-) {
+) -> Option<editor::VideoWindow> {
     let hover = name == "editor-hover";
     let session = scene(if hover { "editor" } else { name });
     let focus = if name.starts_with("editor-leave") {
@@ -387,7 +466,7 @@ pub(super) fn draw(
     let setup = Setup::default();
     // Long after opening, right after a key.
     let now = Duration::from_millis(1100);
-    editor::draw(&session, &setup, focus, now, gpu, text, list, w, h, hits);
+    let video = editor::draw(&session, &setup, focus, now, gpu, text, list, w, h, hits);
     let hovered = hover.then_some(4);
     let state = if name.contains("leave") || name.contains("overwrite") {
         AppState::ConfirmEditor
@@ -402,6 +481,7 @@ pub(super) fn draw(
     motion.update(state, false, 0, 1000.0, false, policy);
     let dialog = motion.finish(list, hits, hovered, None, w, h);
     list.items.extend(dialog.items);
+    video
 }
 
 /// Optional: RSING_SCENE_FILTER, RSING_SCENE_THEME, RSING_SCENE_LANGUAGE and
@@ -424,6 +504,7 @@ fn export_editor_scenes() {
         device: gpu.device.clone(),
         queue: gpu.queue.clone(),
     });
+    let mut videos = VideoRenderer::new(&gpu);
     let mut text = TextRenderer::new();
     let sizes = setting("RSING_SCENE_SIZES", "1280x720");
     for name in SCENES {
@@ -437,7 +518,7 @@ fn export_editor_scenes() {
             let mut list = DrawList::new();
             let mut hits = Vec::new();
             let size = (width as f32, height as f32);
-            draw(name, &gpu, &mut text, &mut list, size, &mut hits);
+            let video = draw(name, &gpu, &mut text, &mut list, size, &mut hits);
             let (texture, target) = rsing_render::offscreen_target(&gpu.device, width, height);
             text.atlas.prepare(&gpu.device, &gpu.queue);
             let target = Target {
@@ -445,7 +526,12 @@ fn export_editor_scenes() {
                 width,
                 height,
             };
-            renderer.render(&mut text.atlas, &target, Some(BG), &list);
+            if let Some(video) = video {
+                renderer.render(&mut text.atlas, &target, Some(BG), &DrawList::new());
+                video.render(list, &mut renderer, &mut text, &mut videos, &target);
+            } else {
+                renderer.render(&mut text.atlas, &target, Some(BG), &list);
+            }
             let pixels = rsing_render::readback_rgba8(&gpu, &texture, width, height);
             let suffix = if height == 720 {
                 String::new()

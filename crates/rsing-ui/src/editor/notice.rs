@@ -99,6 +99,8 @@ pub enum Notice {
     BehindSong,
     /// The song plays without it.
     NoVideo,
+    /// Its file is missing or damaged.
+    VideoFailed,
     NothingSung,
     /// The microphone delivers nothing, and this is how it does.
     NoVoice(MicState),
@@ -213,6 +215,7 @@ impl Notice {
             SongMissing => "The song cannot be played.",
             BehindSong => "The song is over before this note.",
             NoVideo => "The song has no video.",
+            VideoFailed => "The video cannot be played.",
             NothingSung => "Nothing was sung yet.",
             // The bar names the microphone; here is room for what helps.
             NoVoice(MicState::Muted) => MUTED_HELP,

@@ -1,6 +1,7 @@
 //! The editor through the keys and clicks of the whole program, with invented
 //! songs in temporary folders.
 
+mod film;
 mod playing;
 mod singing;
 
@@ -1392,4 +1393,5 @@ fn the_hints_name_the_printed_keys() {
     );
     // While something plays, only one thing matters.
     assert_eq!(setup.hint(&Mode::Normal, true), "←/→ = stop");
+    assert_eq!(setup.video_hint(), "7/8 = VideoGap   ←/→ = stop");
 }

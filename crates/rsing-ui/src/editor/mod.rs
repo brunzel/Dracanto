@@ -16,7 +16,7 @@ mod record;
 mod state;
 
 pub use command::{Command, Group};
-pub use draw::EditorView;
+pub use draw::{EditorView, VideoPlace};
 pub use edit::{Cursor, Place};
 pub use keymap::{Chord, Key, Keymap, Press, Refusal, Shortcut, Unreadable};
 pub use layout::Target;
