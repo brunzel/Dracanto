@@ -3,16 +3,18 @@
 
 use crate::feedback::{effect_style, HitKind, LineGrade, Message, PerformanceFeedback};
 use crate::i18n::{numbered, tr};
-use crate::lyrics::{draw_lyrics, LyricsScene};
+use crate::lyrics::{draw_aside, draw_lyrics, LyricsScene};
 use crate::mic_test::mic_notice;
 use crate::performance::grade_color;
 use crate::shapes::player_mark;
 use crate::sheet::{self, NoteTiming, NoteVisual, SheetLayout};
-use crate::show::{Show, Singer, LONG_NOTE_MS, STREAK_SHOWN};
-use crate::song_model::SongModel;
+use crate::show::{Show, Singer, SongRecord, LONG_NOTE_MS, STREAK_SHOWN};
+use crate::song_model::{common_presence, common_rest, Rest, SongModel};
 use crate::stage_layout::StageLayout;
 use crate::starlight::{label, panel, score_label};
+use crate::voices::SongVoice;
 use crate::STAR_POINTS;
+use rsing_format::Part;
 use rsing_library::StageView;
 use rsing_platform::mic::MicState;
 use rsing_render::*;
@@ -26,11 +28,9 @@ const CLEAR_LEAD: f32 = 1_500.0;
 /// Borrowed per-frame view data for the gameplay scene renderer.
 #[derive(Clone, Copy)]
 pub struct GameplayView<'a> {
-    /// The voice on the sheet. There is one sheet so far: singers of the other
-    /// voice of a duet have their cards, but no notes.
-    pub model: &'a SongModel,
-    pub voice: usize,
-    /// Voice of every player; empty if all of them are on the sheet.
+    /// All voices of the song: one, or both of a duet.
+    pub voices: &'a [SongVoice],
+    /// Which of them every player sings; empty if everybody sings the first.
     pub voice_of: &'a [usize],
     pub feedback: Option<&'a PerformanceFeedback>,
     pub names: &'a [String],
@@ -67,10 +67,9 @@ impl<'a> GameplayView<'a> {
     }
 
     /// A stage without singers.
-    pub fn new(model: &'a SongModel) -> Self {
+    pub fn new(voices: &'a [SongVoice]) -> Self {
         Self {
-            model,
-            voice: 0,
+            voices,
             voice_of: &[],
             feedback: None,
             names: &[],
@@ -92,9 +91,30 @@ impl<'a> GameplayView<'a> {
         }
     }
 
-    /// Whether this player sings the voice on the sheet.
-    fn on_sheet(&self, player: usize) -> bool {
-        self.voice_of.get(player).is_none_or(|v| *v == self.voice)
+    /// The voices that somebody sings, in the order of the chart. Each of them
+    /// has its own storey on the stage.
+    fn sung(&self) -> Vec<usize> {
+        let sung = |voice: &usize| self.voice_of.contains(voice);
+        let sung: Vec<_> = (0..self.voices.len()).filter(sung).collect();
+        if sung.is_empty() {
+            vec![0]
+        } else {
+            sung
+        }
+    }
+
+    /// Everybody who sings this voice. Their place in this list decides where
+    /// they stand among each other; the number of the player keeps its color.
+    fn singers(&self, voice: usize) -> Vec<usize> {
+        (0..self.samples.len().min(4))
+            .filter(|&player| self.voice_of.get(player).copied().unwrap_or(0) == voice)
+            .collect()
+    }
+
+    /// What the part of a player is called in a duet.
+    fn part_name(&self, voice: usize) -> Option<String> {
+        let song = &self.voices.get(voice)?.song;
+        (self.voices.len() > 1).then(|| crate::voices::part_name(song, Part::ALL[voice.min(1)]))
     }
 
     fn tolerance(&self, player: usize) -> f64 {
@@ -102,10 +122,10 @@ impl<'a> GameplayView<'a> {
         own.map_or(2.0, |difficulty| difficulty.pitch_tolerance())
     }
 
-    fn widest_tolerance(&self) -> f64 {
-        (0..self.difficulties.len().max(1))
-            .map(|player| self.tolerance(player))
-            .fold(0.0, f64::max)
+    /// The most forgiving level decides how tall the notes of a voice are.
+    fn widest_tolerance(&self, singers: &[usize]) -> f64 {
+        let widest = singers.iter().map(|&player| self.tolerance(player));
+        widest.reduce(f64::max).unwrap_or_else(|| self.tolerance(0))
     }
 
     fn score(&self, player: usize) -> i64 {
@@ -119,16 +139,64 @@ impl<'a> GameplayView<'a> {
     }
 }
 
-/// Where the notes are drawn in this frame.
-struct Sheet {
+/// The note sheet of one voice in this frame: where its notes are drawn, and
+/// who sings them.
+struct Sheet<'a> {
+    voice: usize,
+    storey: usize,
+    model: &'a SongModel,
+    /// Numbers of the players. Bands, lanes and meters follow the place in this
+    /// list, colors and shapes the number.
+    singers: Vec<usize>,
     layout: SheetLayout,
     lo: f64,
     hi: f64,
     now_ms: f64,
     note_height: f32,
+    /// The notes are smaller, so everything around them is, too.
+    small: bool,
+    /// 0 while this voice rests for long and another one sings, else 1.
+    lit: f32,
 }
 
-impl Sheet {
+impl<'a> Sheet<'a> {
+    fn new(
+        view: &GameplayView<'a>,
+        voice: usize,
+        storey: usize,
+        stage: &StageLayout,
+        now_ms: f64,
+    ) -> Self {
+        let model = &view.voices[voice].model;
+        let layout = stage.storey(storey).sheet;
+        let singers = view.singers(voice);
+        let (lo, hi) = model.pitch_range(now_ms, crate::motion::policy().reduced());
+        let widest = view.widest_tolerance(&singers);
+        let note_height = sheet::note_height(widest, singers.len(), &layout) * stage.note_scale();
+        Self {
+            voice,
+            storey,
+            model,
+            singers,
+            layout,
+            lo,
+            hi,
+            now_ms,
+            note_height,
+            small: stage.note_scale() < 1.0,
+            lit: 1.0,
+        }
+    }
+
+    /// Which players sing here, with their place among each other.
+    fn places(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.singers.iter().copied().enumerate()
+    }
+
+    fn sings(&self, player: usize) -> bool {
+        self.singers.contains(&player)
+    }
+
     fn x(&self, ms: f64) -> f32 {
         sheet::x_for(ms, self.now_ms, &self.layout)
     }
@@ -144,39 +212,60 @@ impl Sheet {
     }
 }
 
-/// What the stage light needs from the song and the singers.
-pub fn stage_show(model: &SongModel, show: &Show, players: usize, ms: f64) -> crate::stage::Song {
-    crate::stage::Song {
-        light: model.beat_light(ms),
-        chorus: model.chorus_level(ms),
+/// What the stage light needs from the voices that are sung and the singers.
+pub fn stage_show<'a>(
+    sung: impl IntoIterator<Item = &'a SongVoice>,
+    show: &Show,
+    players: usize,
+    ms: f64,
+) -> crate::stage::Song {
+    let mut song = crate::stage::Song {
+        light: 0.0,
+        chorus: 0.0,
         heat: show.stage_heat(players),
+    };
+    for voice in sung {
+        // Both voices of a duet have the same beat.
+        song.light = voice.model.beat_light(ms);
+        song.chorus = song.chorus.max(voice.model.chorus_level(ms));
     }
+    song
 }
 
-/// Draw the gameplay scene: background light, lyrics, the shared note sheet
-/// with all voices, score cards, time bar and messages. `song` is the voice on
-/// the sheet, like the model of the view. The caller draws the video beneath
-/// this and passes `width`/`height` as the render target size.
+/// Draw the gameplay scene: background light, lyrics and notes of every voice
+/// that is sung, score cards, time bar and messages. The caller draws the video
+/// beneath this and passes `width`/`height` as the render target size.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_gameplay(
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
-    song: &rsing_format::Song,
     clock_ms: f64,
     view: &GameplayView<'_>,
     show: &mut Show,
     width: f32,
     height: f32,
 ) {
-    let layout = StageLayout::new(view.names.len(), view.large_lyrics, width, height);
-    let presence = {
-        // The first line is shown while the song is counted in, even if a long
-        // intro follows.
-        let own = view.model.presence(clock_ms, view.mic_delay_ms);
-        let waiting = view.count_in_ms.unwrap_or(0.0);
-        own.max(1.0 - crate::count_in::handover(waiting))
-    };
+    let sung = view.sung();
+    let players = view.names.len();
+    let layout = StageLayout::with_voices(players, sung.len(), view.large_lyrics, width, height);
+    // The first line is shown while the song is counted in, even if a long
+    // intro follows.
+    let counted = 1.0 - crate::count_in::handover(view.count_in_ms.unwrap_or(0.0));
+    let models = || sung.iter().map(|&voice| &view.voices[voice].model);
+    let presence = common_presence(models(), clock_ms, view.mic_delay_ms).max(counted);
+    let sheets: Vec<Sheet> = sung
+        .iter()
+        .enumerate()
+        .map(|(storey, &voice)| {
+            let mut sheet = Sheet::new(view, voice, storey, &layout, clock_ms);
+            if sung.len() > 1 {
+                let own = sheet.model.presence(clock_ms, view.mic_delay_ms);
+                sheet.lit = own.max(counted);
+            }
+            sheet
+        })
+        .collect();
     let entered = view.count_in_ms.map_or(1.0, crate::count_in::display_alpha);
     let alone = show.view(StageView::Lyrics);
     let full = show.view(StageView::Full);
@@ -188,52 +277,91 @@ pub fn draw_gameplay(
         .min(MAX_PARTICLES);
     let start = list.items.len();
     let burst = if full > 0.0 {
-        draw_chorus_burst(list, view.model, clock_ms, sparks, width, height)
+        draw_chorus_burst(list, models(), clock_ms, sparks, width, height)
     } else {
         0
     };
     list.present_since(start, [0.0, 0.0], full);
 
     // The lyrics change their place while they are invisible.
-    let scene = LyricsScene {
-        lines: &song.lines,
-        bpm: song.metadata.bpm,
-        gap_ms: song.metadata.gap_ms as f64,
+    let words = |sheet: &Sheet, alpha: f32| LyricsScene {
+        lines: &view.voices[sheet.voice].song.lines,
+        bpm: view.voices[sheet.voice].song.metadata.bpm,
+        gap_ms: view.voices[sheet.voice].song.metadata.gap_ms as f64,
         now_ms: clock_ms,
         layout: &layout,
+        storey: sheet.storey,
         large: view.large_lyrics,
         alone: alone > 0.5,
         over_video: view.has_video,
-        alpha: presence * (1.0 - 2.0 * alone).abs(),
+        alpha,
     };
-    draw_lyrics(text, gpu, list, &mut show.lyrics[view.voice], &scene);
+    let moved = (1.0 - 2.0 * alone).abs();
+    for sheet in &sheets {
+        let dimmed = 0.75 + 0.25 * sheet.lit;
+        let scene = words(sheet, presence * moved * dimmed);
+        let cache = &mut show.lyrics[sheet.voice];
+        draw_lyrics(text, gpu, list, cache, &scene);
+    }
 
-    let still = crate::motion::policy().reduced();
-    let (lo, hi) = view.model.pitch_range(clock_ms, still);
-    let sheet = Sheet {
-        layout: layout.sheet,
-        lo,
-        hi,
-        now_ms: clock_ms,
-        note_height: sheet::note_height(view.widest_tolerance(), view.samples.len(), &layout.sheet),
-    };
-    if sheet_alpha > 0.0 {
+    let sparks = (sparks - burst) / sheets.len();
+    for sheet in sheets.iter().filter(|_| sheet_alpha > 0.0) {
         let start = list.items.len();
-        draw_sheet(list, &layout, &sheet, view, show, sparks - burst, full);
+        draw_sheet(list, &layout, sheet, view, show, sparks, full);
         list.present_since(start, [0.0, 0.0], sheet_alpha);
         // Text is not clipped with the notes.
         let start = list.items.len();
         if view.continues_at_ms.is_none() {
-            draw_streaks(text, gpu, list, &sheet, view, show);
+            draw_streaks(text, gpu, list, sheet, show);
         }
         list.present_since(start, [0.0, 0.0], sheet_alpha * full);
     }
+    if sheets.len() > 1 {
+        for sheet in &sheets {
+            let start = list.items.len();
+            draw_margin(list, &layout, sheet);
+            list.present_since(start, [0.0, 0.0], sheet_alpha);
+            let start = list.items.len();
+            draw_singers(text, gpu, list, &layout, sheet, view);
+            let alone = (2.0 * alone - 1.0).max(0.0);
+            list.present_since(start, [0.0, 0.0], presence * alone);
+            let start = list.items.len();
+            draw_waiting(text, gpu, list, &layout, sheet, view, alone > 0.5);
+            list.present_since(start, [0.0, 0.0], presence * moved);
+        }
+    }
     // In a long rest nothing is sung at the goal, so there is no hurry to show.
     if let Some(goal) = view.continues_at_ms.filter(|_| presence > 0.5) {
-        crate::run_up::draw(text, gpu, list, clock_ms, goal, &layout, alone < 0.5);
+        // Who rests for long sees the number of the partner.
+        let awake = sheets.iter().any(|sheet| sheet.lit > 0.5);
+        let counts = |sheet: &&Sheet| sheet.lit > 0.5 || !awake;
+        let storeys: Vec<_> = sheets.iter().filter(counts).map(|s| s.storey).collect();
+        let notes = (alone < 0.5).then_some(&storeys[..]);
+        crate::run_up::draw(text, gpu, list, clock_ms, goal, &layout, notes);
     }
 
-    draw_break(text, gpu, list, &layout, view, clock_ms, 1.0 - presence);
+    let rest = common_rest(models(), clock_ms);
+    draw_break(
+        text,
+        gpu,
+        list,
+        &layout,
+        view,
+        rest,
+        clock_ms,
+        1.0 - presence,
+    );
+    if let (1, 2) = (sung.len(), view.voices.len()) {
+        // Nobody sings the other voice, but it goes on in the rests of this one.
+        let other = 1 - sung[0];
+        let song = &view.voices[other].song;
+        let scene = LyricsScene {
+            lines: &song.lines,
+            ..words(&sheets[0], 1.0 - presence)
+        };
+        let name = view.part_name(other).unwrap_or_default();
+        draw_aside(text, gpu, list, &mut show.lyrics[other], &scene, &name);
+    }
     // Cards step back while nobody sings.
     let resting = 0.6 + 0.4 * presence;
     if full > 0.0 {
@@ -241,7 +369,9 @@ pub fn draw_gameplay(
         for player in 0..layout.players {
             draw_card(text, gpu, list, &layout, view, show, player);
         }
-        draw_duel(text, gpu, list, &layout, view, show);
+        if sung.len() == 1 {
+            draw_duel(text, gpu, list, &layout, view, show);
+        }
         draw_crown(list, &layout, show);
         list.present_since(start, [0.0, 0.0], full * resting * entered);
     }
@@ -254,8 +384,9 @@ pub fn draw_gameplay(
         list.present_since(start, [0.0, 0.0], focus * resting * entered);
     }
     let start = list.items.len();
+    let song = &view.voices[sung[0]].song;
     draw_header(text, gpu, list, song, view, show, width, height);
-    draw_time_bar(text, gpu, list, &layout, view, show, clock_ms);
+    draw_time_bar(text, gpu, list, &layout, &sheets, view, show);
     if entered < 1.0 {
         list.present_since(start, [0.0, 0.0], entered);
     }
@@ -308,9 +439,9 @@ fn draw_backdrop(
 }
 
 /// Sparks from both sides when a chorus begins. Returns their number.
-fn draw_chorus_burst(
+fn draw_chorus_burst<'a>(
     list: &mut DrawList,
-    model: &SongModel,
+    voices: impl Iterator<Item = &'a SongModel>,
     now_ms: f64,
     limit: usize,
     w: f32,
@@ -319,7 +450,9 @@ fn draw_chorus_burst(
     const DURATION_MS: f64 = 900.0;
     const PER_SIDE: usize = 24;
     let policy = crate::motion::policy();
-    let age = model.chorus_age_ms(now_ms).filter(|age| *age < DURATION_MS);
+    // The second voice does not begin the chorus again.
+    let age = voices.filter_map(|voice| voice.chorus_age_ms(now_ms));
+    let age = age.reduce(f64::max).filter(|age| *age < DURATION_MS);
     let Some(age) = age.filter(|_| !policy.reduced()) else {
         return 0;
     };
@@ -359,7 +492,7 @@ fn draw_sheet(
     full: f32,
 ) {
     let (r, s) = (&sheet.layout, layout.scale);
-    let panel = layout.sheet_panel();
+    let panel = layout.storey(sheet.storey).panel;
     let start = list.items.len();
     list.gradient(
         panel.x,
@@ -371,6 +504,7 @@ fn draw_sheet(
         SCRIM.with_alpha(0.74),
         false,
     );
+    let lit = list.items.len();
     // One quiet line per semitone, a stronger one per octave.
     for v in (sheet.lo.ceil() as i32)..=(sheet.hi.floor() as i32) {
         let alpha = if v.rem_euclid(12) == 0 { 0.13 } else { 0.055 };
@@ -378,7 +512,7 @@ fn draw_sheet(
         let color = ON_SCRIM.with_alpha(alpha);
         list.line(x, y, r.left + r.width - 2.0 * s, y, s.max(1.0), color);
     }
-    draw_target_notes(list, sheet, view);
+    draw_target_notes(list, sheet, view.note_hits);
     list.line(
         r.playhead_x,
         r.top + 2.0 * s,
@@ -391,11 +525,15 @@ fn draw_sheet(
     if full > 0.0 {
         let effects = list.items.len();
         draw_events(list, sheet, view);
-        draw_sparks(list, sheet, view, show, sparks);
+        draw_sparks(list, sheet, show, sparks);
         list.present_since(effects, [0.0, 0.0], full);
     }
-    for player in (0..layout.players).filter(|&p| view.on_sheet(p)) {
-        draw_meter(list, layout, &show.singers[player], player);
+    for (place, player) in sheet.places() {
+        draw_meter(list, layout, sheet, &show.singers[player], player, place);
+    }
+    if sheet.lit < 1.0 {
+        // The field of a resting voice stays where it is, but goes dark.
+        list.present_since(lit, [0.0, 0.0], 0.3 + 0.7 * sheet.lit);
     }
     list.clip_since(start, panel);
 }
@@ -418,20 +556,20 @@ fn note_blocks(rap: bool, x: f32, w: f32, scale: f32) -> impl Iterator<Item = (f
     (0..count as usize).map(move |i| (x + i as f32 * block, block - gap))
 }
 
-fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
+/// `note_hits`: per player, per note of the own voice.
+fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, note_hits: &[Vec<Option<bool>>]) {
     let still = crate::motion::policy().reduced();
     let scale = sheet.layout.scale;
     let height = sheet.note_height;
     let upcoming = BORDER.lerp(INFO, 0.4);
     let now_ms = sheet.now_ms;
-    for (i, n) in view.model.notes.iter().enumerate() {
+    for (i, n) in sheet.model.notes.iter().enumerate() {
         if !sheet::visible(n.start_ms, n.end_ms, now_ms) {
             continue;
         }
-        // Hit by any player (merged shared sheet).
-        let hits = view.note_hits.iter().enumerate();
-        let hits = hits.filter(|(player, _)| view.on_sheet(*player));
-        let results = hits.filter_map(|(_, p)| p.get(i).copied());
+        // Hit by any of the singers who share the sheet.
+        let hits = sheet.singers.iter().filter_map(|&p| note_hits.get(p));
+        let results = hits.filter_map(|own| own.get(i).copied());
         let result = results.fold(None, |best: Option<bool>, hit| match (best, hit) {
             (Some(true), _) | (_, Some(true)) => Some(true),
             (one, other) => one.or(other),
@@ -509,7 +647,7 @@ fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>
             }
         }
         if n.golden && matches!(visual, NoteVisual::Upcoming | NoteVisual::Active) {
-            draw_gold(list, sheet, view.model, n, (x0, y, bw, height), radius);
+            draw_gold(list, sheet, n, (x0, y, bw, height), radius);
         }
         list.present_since(start, [0.0, 0.0], edge);
     }
@@ -520,7 +658,6 @@ fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>
 fn draw_gold(
     list: &mut DrawList,
     sheet: &Sheet,
-    model: &SongModel,
     note: &NoteTiming,
     (x, y, w, h): (f32, f32, f32, f32),
     radius: f32,
@@ -531,7 +668,7 @@ fn draw_gold(
         list.rrect_stroke(x, y, w, h, radius, 2.0 * s, Color::WHITE.with_alpha(0.8));
     } else {
         let close = note.start_ms - sheet.now_ms;
-        let near = close > 0.0 && close < model.visible_beat_ms();
+        let near = close > 0.0 && close < sheet.model.visible_beat_ms();
         let light = Color::WHITE.with_alpha(if near { 0.57 } else { 0.38 });
         let band = 46.0 * s;
         let t = (sheet.now_ms.rem_euclid(PERIOD_MS) / PERIOD_MS) as f32;
@@ -557,21 +694,19 @@ fn player_color(player: usize) -> Color {
 /// an own band; wrong notes are thin lines at the sung pitch. The orb at the
 /// playhead follows the voice at once.
 fn draw_voices(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>, show: &Show) {
-    let players = view.samples.len().min(4);
-    for player in (0..players).filter(|&p| view.on_sheet(p)) {
-        draw_voice(list, sheet, view, &show.singers[player], player, players);
+    for (place, player) in sheet.places() {
+        draw_voice(list, sheet, view, &show.singers[player], player, place);
     }
     // Orbs lie above all fills.
-    let places = orb_places(sheet, view, show, players);
-    for (player, place) in places.into_iter().enumerate().take(players) {
-        let singer = &show.singers[player];
-        draw_orb(list, sheet, singer, place, player, players);
+    let orbs = orb_places(sheet, show);
+    for (place, player) in sheet.places() {
+        draw_orb(list, sheet, &show.singers[player], orbs[place], player);
     }
 }
 
-/// Offset that keeps simultaneous wrong notes of several players apart.
-fn lane(player: usize, players: usize, s: f32) -> f32 {
-    (player as f32 - (players.max(1) - 1) as f32 / 2.0) * 3.0 * s
+/// Offset that keeps simultaneous wrong notes of several singers apart.
+fn lane(place: usize, singers: usize, s: f32) -> f32 {
+    (place as f32 - (singers.max(1) - 1) as f32 / 2.0) * 3.0 * s
 }
 
 fn draw_voice(
@@ -580,10 +715,10 @@ fn draw_voice(
     view: &GameplayView<'_>,
     singer: &Singer,
     player: usize,
-    players: usize,
+    place: usize,
 ) {
     let (r, s) = (&sheet.layout, sheet.layout.scale);
-    let notes = &view.model.notes;
+    let (notes, singers) = (&sheet.model.notes, sheet.singers.len());
     let color = player_color(player);
     let off = color.lerp(Color::WHITE, 0.5);
     let trace = sheet::build_trace(
@@ -595,9 +730,10 @@ fn draw_voice(
         r,
     );
     let height = sheet.note_height;
-    let (room_top, room) = sheet::player_band(player, players, height, 2.0 * s);
-    let (own, widest) = (view.tolerance(player), view.widest_tolerance());
-    let band = room * sheet::strictness(own, widest, players, r);
+    let (room_top, room) = sheet::player_band(place, singers, height, 2.0 * s);
+    let own = view.tolerance(player);
+    let widest = view.widest_tolerance(&sheet.singers);
+    let band = room * sheet::strictness(own, widest, singers, r);
     let band_top = room_top + (room - band) / 2.0;
     let voice = &singer.voice;
     let still = crate::motion::policy().reduced();
@@ -652,14 +788,14 @@ fn draw_voice(
             draw_vibrato(list, sheet, &view.samples[player], note, off);
         }
     }
-    let lane = lane(player, players, s);
+    let lane = lane(place, singers, s);
     for [x0, y0, x1, y1] in trace.misses {
         let edge = sheet::edge_alpha(x1, x1, r).min(1.0);
         let shade = off.with_alpha(edge);
         list.line(x0, y0 + lane, x1, y1 + lane, 3.0 * s, shade);
     }
     if let (None, Some(pitch), Some(head)) = (voice.note, voice.pitch, trace.head) {
-        if !head.on_pitch && singing_now(view.model, sheet.now_ms) {
+        if !head.on_pitch && singing_now(sheet.model, sheet.now_ms) {
             let y = sheet.y(pitch) + lane;
             let shade = off.with_alpha(0.4);
             list.line(head.x, head.y + lane, r.playhead_x, y, 3.0 * s, shade);
@@ -710,55 +846,45 @@ fn singing_now(model: &SongModel, now_ms: f64) -> bool {
 }
 
 /// Height of a player's voice marker, if it is shown.
-fn orb_y(
-    sheet: &Sheet,
-    view: &GameplayView<'_>,
-    singer: &Singer,
-    player: usize,
-    players: usize,
-) -> Option<f32> {
+fn orb_y(sheet: &Sheet, singer: &Singer, place: usize) -> Option<f32> {
     let pitch = singer.voice.pitch?;
-    if !view.on_sheet(player) || !singing_now(view.model, sheet.now_ms) {
+    if !singing_now(sheet.model, sheet.now_ms) {
         return None;
     }
-    let s = sheet.layout.scale;
+    let (s, singers) = (sheet.layout.scale, sheet.singers.len());
     let offset = if singer.voice.note.is_some() {
-        let (top, band) = sheet::player_band(player, players, sheet.note_height, 2.0 * s);
+        let (top, band) = sheet::player_band(place, singers, sheet.note_height, 2.0 * s);
         top + band / 2.0 - sheet.note_height / 2.0
     } else {
-        lane(player, players, s)
+        lane(place, singers, s)
     };
     Some(sheet.y(pitch) + offset)
 }
 
 /// Diameter of a voice marker.
-fn orb_size(players: usize, s: f32) -> f32 {
-    if players > 2 {
-        12.0 * s
+fn orb_size(sheet: &Sheet) -> f32 {
+    if sheet.small || sheet.singers.len() > 2 {
+        12.0 * sheet.layout.scale
     } else {
-        15.0 * s
+        15.0 * sheet.layout.scale
     }
 }
 
 /// Voices on the same pitch step aside, so nobody disappears behind another.
-fn orb_places(
-    sheet: &Sheet,
-    view: &GameplayView<'_>,
-    show: &Show,
-    players: usize,
-) -> [Option<(f32, f32)>; 4] {
-    let d = orb_size(players, sheet.layout.scale) + 3.0 * sheet.layout.scale;
+/// The result follows the places of the singers.
+fn orb_places(sheet: &Sheet, show: &Show) -> [Option<(f32, f32)>; 4] {
+    let d = orb_size(sheet) + 3.0 * sheet.layout.scale;
     let mut heights = [None; 4];
-    for (player, height) in heights.iter_mut().enumerate().take(players) {
-        *height = orb_y(sheet, view, &show.singers[player], player, players);
+    for (place, player) in sheet.places() {
+        heights[place] = orb_y(sheet, &show.singers[player], place);
     }
-    std::array::from_fn(|player| {
-        let y: f32 = heights[player]?;
+    std::array::from_fn(|place| {
+        let y: f32 = heights[place]?;
         let mut x = sheet.layout.playhead_x;
-        for (other, place) in heights.iter().enumerate() {
-            if let Some(place) = place.filter(|_| other != player) {
-                let near = (1.25 - (place - y).abs() / d).clamp(0.0, 1.0);
-                x += if player > other { near } else { -near } * d * 0.5;
+        for (other, height) in heights.iter().enumerate() {
+            if let Some(height) = height.filter(|_| other != place) {
+                let near = (1.25 - (height - y).abs() / d).clamp(0.0, 1.0);
+                x += if place > other { near } else { -near } * d * 0.5;
             }
         }
         Some((x, y))
@@ -769,18 +895,17 @@ fn draw_orb(
     list: &mut DrawList,
     sheet: &Sheet,
     singer: &Singer,
-    place: Option<(f32, f32)>,
+    center: Option<(f32, f32)>,
     player: usize,
-    players: usize,
 ) {
-    let Some((x, y)) = place else {
+    let Some((x, y)) = center else {
         return;
     };
     let s = sheet.layout.scale;
     let voice = &singer.voice;
     let color = player_color(player);
     let still = crate::motion::policy().reduced();
-    let d = orb_size(players, s);
+    let d = orb_size(sheet);
     if !still {
         // Longer streaks shine brighter.
         let streak = match singer.streak.count {
@@ -822,24 +947,32 @@ fn draw_streaks(
     gpu: &Gpu,
     list: &mut DrawList,
     sheet: &Sheet,
-    view: &GameplayView<'_>,
     show: &Show,
 ) {
-    let players = view.samples.len().min(4);
     let s = sheet.layout.scale;
-    let size = if players > 2 { 18.0 } else { 24.0 } * s;
+    let few = !sheet.small && sheet.singers.len() <= 2;
+    let size = if few { 24.0 } else { 18.0 } * s;
     let font = FontSpec {
         family: FontFamily::Body,
         weight: Weight::Bold,
         size,
     };
-    let places = orb_places(sheet, view, show, players).map(|place| place.map(|(_, y)| y));
+    let heights = orb_places(sheet, show).map(|orb| orb.map(|(_, y)| y));
     let still = crate::motion::policy().reduced();
-    for player in (0..players).filter(|&p| view.on_sheet(p)) {
+    for (place, player) in sheet.places() {
         let streak = &show.singers[player].streak;
         // Beside what has been sung: the notes ahead stay free.
         let right = sheet.layout.playhead_x - 30.0 * s;
-        let center = |y: f32| y - 26.0 * s;
+        let center = |y: f32| {
+            let above = y - 26.0 * s;
+            // A low sheet has no room above its highest notes, but below them.
+            let covered = sheet.small && above < sheet.layout.top + size / 2.0;
+            if covered {
+                y + 26.0 * s
+            } else {
+                above
+            }
+        };
         let mut number = |list: &mut DrawList, n: usize, y: f32, color: Color, scale: f32| {
             let value = n.to_string();
             let w = text.measure(&value, font, None).0;
@@ -869,18 +1002,18 @@ fn draw_streaks(
             let gone = (age / 600.0).clamp(0.0, 1.0) as f32;
             let (drop, time) = if count > 20 { (20.0, 1.0) } else { (0.0, 3.0) };
             let fall = if still { 0.0 } else { drop * s * gone };
-            let y = places[player].unwrap_or(sheet.layout.top + sheet.layout.height / 2.0) + fall;
+            let y = heights[place].unwrap_or(sheet.layout.top + sheet.layout.height / 2.0) + fall;
             let color = ON_SCRIM.with_alpha(0.8 * (1.0 - gone * time).max(0.0));
             number(list, count, y, color, 1.0);
         }
-        let Some(y) = places[player].filter(|_| streak.count >= STREAK_SHOWN) else {
+        let Some(y) = heights[place].filter(|_| streak.count >= STREAK_SHOWN) else {
             continue;
         };
         // Of several numbers in one place only the longest streak is shown.
-        let covered = (0..players).any(|other| {
+        let covered = sheet.places().any(|(there, other)| {
             let count = show.singers[other].streak.count;
             other != player
-                && places[other].is_some_and(|place| (place - y).abs() < 20.0 * s)
+                && heights[there].is_some_and(|height| (height - y).abs() < 20.0 * s)
                 && (count, player) > (streak.count, other)
         });
         if !covered {
@@ -892,12 +1025,20 @@ fn draw_streaks(
 }
 
 /// How much of the running line is earned, against the marks of the bonus.
-fn draw_meter(list: &mut DrawList, layout: &StageLayout, singer: &Singer, player: usize) {
+fn draw_meter(
+    list: &mut DrawList,
+    layout: &StageLayout,
+    sheet: &Sheet,
+    singer: &Singer,
+    player: usize,
+    place: usize,
+) {
     let meter = &singer.meter;
     if meter.line.is_none() || meter.earned + meter.open <= 0.001 {
         return;
     }
-    let (s, r) = (layout.scale, layout.meter(player));
+    let s = layout.scale;
+    let r = layout.meter(sheet.storey, place, sheet.singers.len());
     let radius = r.h / 2.0;
     list.rrect(r.x, r.y, r.w, r.h, radius, ON_SCRIM.with_alpha(0.16));
     let full = meter.full_ms.is_some();
@@ -944,7 +1085,7 @@ fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
     let policy = crate::motion::policy();
     for (event, count) in feedback.events().iter().zip(event_particles(feedback)) {
         let style = effect_style(event, policy);
-        let shown = view.on_sheet(event.player);
+        let shown = sheet.sings(event.player);
         if !shown || count == 0 || event.age_ms >= style.duration_ms {
             continue;
         }
@@ -976,19 +1117,13 @@ fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
 }
 
 /// Sparks that stream from a voice on a golden note.
-fn draw_sparks(
-    list: &mut DrawList,
-    sheet: &Sheet,
-    view: &GameplayView<'_>,
-    show: &Show,
-    limit: usize,
-) {
+fn draw_sparks(list: &mut DrawList, sheet: &Sheet, show: &Show, limit: usize) {
     let s = sheet.layout.scale;
     if crate::motion::policy().reduced() {
         return;
     }
     let sparks = show.sparks.sparks().iter();
-    for spark in sparks.filter(|s| view.on_sheet(s.player)).take(limit) {
+    for spark in sparks.filter(|s| sheet.sings(s.player)).take(limit) {
         let d = spark.size * (0.4 + 0.6 * spark.fade()) * s;
         let x = sheet.layout.playhead_x + spark.x * s;
         let y = sheet.y(spark.pitch) + spark.y * s;
@@ -1171,27 +1306,37 @@ fn draw_card(
     player_mark(list, player, (x + 27.0 * s, y + 21.0 * s), 15.0 * s, color);
     let mut name_w = w - 62.0 * s;
     let mixed = view.difficulties.windows(2).any(|pair| pair[0] != pair[1]);
-    if let Some(own) = view.difficulties.get(player).filter(|_| mixed) {
-        // Points of different difficulties are not worth the same.
-        let badge = tr(own.as_str());
-        let font = FontSpec::body(18.0 * s);
-        let badge_w = text.measure(badge, font, None).0.min(name_w * 0.5);
-        let left = x + w - 18.0 * s - badge_w;
-        label(
-            text,
-            gpu,
-            list,
-            badge,
-            left,
-            y + 9.0 * s,
-            font,
-            TEXT_MUTED,
-            badge_w + s,
-        );
-        name_w -= badge_w + 10.0 * s;
-    }
+    let voice = view.voice_of.get(player).copied().unwrap_or(0);
+    // Points of different difficulties are not worth the same.
+    let level = view.difficulties.get(player).filter(|_| mixed);
+    let badges = [
+        level.map(|own| tr(own.as_str()).into()),
+        view.part_name(voice),
+    ];
     let name = view.names.get(player).map_or("", String::as_str);
-    let font = FontSpec::body(19.0 * s);
+    let name_font = FontSpec::body(19.0 * s);
+    let needed = text.measure(name, name_font, None).0 + 10.0 * s;
+    let mut row = 9.0 * s;
+    for badge in badges.into_iter().flatten() {
+        let font = FontSpec::body(18.0 * s);
+        // Beside the name first, then above the record beside the score.
+        let room = if row > 10.0 * s {
+            104.0 * s
+        } else {
+            (name_w - needed).max(name_w * 0.5)
+        };
+        // A long name of a part loses its end rather than its size.
+        let (badge, font) = crate::starlight::fit(text, &badge, font, room, 0.85);
+        let badge_w = text.measure(&badge, font, None).0;
+        let left = x + w - 18.0 * s - badge_w;
+        let top = y + row;
+        let color = TEXT_MUTED;
+        label(text, gpu, list, &badge, left, top, font, color, badge_w + s);
+        if row < 10.0 * s {
+            name_w -= badge_w + 10.0 * s;
+        }
+        row += 20.0 * s;
+    }
     label(
         text,
         gpu,
@@ -1199,7 +1344,7 @@ fn draw_card(
         name,
         x + 44.0 * s,
         y + 8.0 * s,
-        font,
+        name_font,
         TEXT_DIM,
         name_w,
     );
@@ -1225,7 +1370,13 @@ fn draw_card(
         let center = [x + 19.0 * s + score_w / 2.0, y + 53.0 * s];
         list.scale_since(start, center, punch);
     }
-    draw_record_name(text, gpu, list, card, show, score_w, s);
+    if let Some(record) = show.record(player) {
+        // Two badges leave less room above it.
+        let down = if row > 40.0 * s { 49.0 } else { 44.0 };
+        let left = x + score_w + 70.0 * s;
+        let place = Rect::new(left, y + down * s, card.right() - left, 0.0);
+        draw_record_name(text, gpu, list, place, record, show.record_name_alpha(), s);
+    }
 
     let track = Rect::new(x + 20.0 * s, y + h - 17.0 * s, w - 40.0 * s, 6.0 * s);
     if let Some(notice) = view.mic_notice(player) {
@@ -1247,34 +1398,29 @@ fn draw_card(
         return;
     }
     let attainable = view.attainable.get(player).copied().unwrap_or(score);
-    draw_star_track(list, track, singer, show, color, (score, attainable), s);
+    let record = show.record(player).map(|record| record.score);
+    let points = (score, attainable);
+    draw_star_track(list, track, singer, record, color, points, s);
 }
 
-/// The name of the record holder, for the first seconds of the song.
+/// The name of the record holder, for the first seconds of the song, at the
+/// right end of its place.
 fn draw_record_name(
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
-    card: Rect,
-    show: &Show,
-    score_w: f32,
+    place: Rect,
+    record: &SongRecord,
+    alpha: f32,
     s: f32,
 ) {
-    let alpha = show.record_name_alpha();
-    let Some(record) = show
-        .record()
-        .filter(|r| alpha > 0.0 && !r.holder.is_empty())
-    else {
-        return;
-    };
-    let room = card.w - score_w - 70.0 * s;
-    if room < 40.0 * s {
+    if alpha <= 0.0 || record.holder.is_empty() || place.w < 40.0 * s {
         return;
     }
     let font = FontSpec::body(18.0 * s);
-    let w = text.measure(&record.holder, font, None).0.min(room);
-    let x = card.right() - 20.0 * s - w;
-    let y = card.y + 44.0 * s;
+    let w = text.measure(&record.holder, font, None).0.min(place.w);
+    let x = place.right() - 20.0 * s - w;
+    let y = place.y;
     let icon = Rect::new(x - 20.0 * s, y + 4.0 * s, 15.0 * s, 15.0 * s);
     draw_icon(list, "trophy", icon, GOLD.with_alpha(alpha));
     let color = TEXT_DIM.with_alpha(alpha);
@@ -1287,7 +1433,7 @@ fn draw_star_track(
     list: &mut DrawList,
     track: Rect,
     singer: &Singer,
-    show: &Show,
+    record: Option<i64>,
     color: Color,
     (score, attainable): (i64, i64),
     s: f32,
@@ -1344,8 +1490,8 @@ fn draw_star_track(
             }
         }
     }
-    if let Some(record) = show.record() {
-        let x = track.x + at(record.score);
+    if let Some(record) = record {
+        let x = track.x + at(record);
         let beaten = singer.record_ms.is_some();
         let gold = GOLD.with_alpha(if beaten { 0.45 } else { 1.0 });
         let (w, h) = (2.5 * s, 16.0 * s);
@@ -1402,7 +1548,7 @@ fn draw_slim_card(
     );
 }
 
-/// Lead of one of exactly two singers, between their cards.
+/// Lead of one of exactly two singers of the same voice, between their cards.
 fn draw_duel(
     text: &mut TextRenderer,
     gpu: &Gpu,
@@ -1411,8 +1557,7 @@ fn draw_duel(
     view: &GameplayView<'_>,
     show: &Show,
 ) {
-    let rivals = view.on_sheet(0) == view.on_sheet(1) && show.compared(2);
-    let Some(r) = layout.duel().filter(|_| rivals) else {
+    let Some(r) = layout.duel().filter(|_| show.compared(2)) else {
         return;
     };
     let s = layout.scale;
@@ -1478,47 +1623,61 @@ fn draw_crown(list: &mut DrawList, layout: &StageLayout, show: &Show) {
     draw_icon(list, "crown", rect, GOLD);
 }
 
-/// Song position, sung stretches and how well each line went.
+/// Song position, sung stretches and how well each line went: one lane per
+/// voice on the stage.
 fn draw_time_bar(
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
     layout: &StageLayout,
+    sheets: &[Sheet],
     view: &GameplayView<'_>,
     show: &Show,
-    clock_ms: f64,
 ) {
     let s = layout.scale;
-    let model = view.model;
+    let clock_ms = sheets[0].now_ms;
     let origin = view.playback_start_ms.unwrap_or(0.0);
-    let end = view.audio_duration_ms.unwrap_or_else(|| model.end_ms());
+    let last = sheets.iter().map(|sheet| sheet.model.end_ms());
+    let last = || last.fold(0.0, f64::max);
+    let end = view.audio_duration_ms.unwrap_or_else(last);
     let total = (end - origin).max(1.0);
     let r = layout.time_bar();
-    let radius = r.h / 2.0;
     let at = |ms: f64| r.x + r.w * ((ms - origin) / total).clamp(0.0, 1.0) as f32;
-    underlay(list, r, s);
-    let mut stretch = |from: f64, to: f64, color: Color| {
-        let (x0, x1) = (at(from), at(to));
-        if x1 > x0 {
-            list.rrect(x0, r.y, (x1 - x0).max(1.0), r.h, radius.min(1.5 * s), color);
+    let first = layout.lane(0);
+    let lanes = layout.lane(sheets.len() - 1).bottom() - first.y;
+    underlay(list, Rect::new(first.x, first.y, first.w, lanes), s);
+    for Sheet {
+        model,
+        voice,
+        storey,
+        ..
+    } in sheets
+    {
+        let lane = layout.lane(*storey);
+        let radius = (lane.h / 2.0).min(1.5 * s);
+        let mut stretch = |from: f64, to: f64, color: Color| {
+            let (x0, x1) = (at(from), at(to));
+            if x1 > x0 {
+                list.rrect(x0, lane.y, (x1 - x0).max(1.0), lane.h, radius, color);
+            }
+        };
+        stretch(origin, end, ON_SCRIM.with_alpha(0.14));
+        // Where there is something to sing, so breaks can be seen coming. The
+        // chorus stands out.
+        for &(from, to) in &model.sections {
+            stretch(from, to, ON_SCRIM.with_alpha(0.32));
         }
-    };
-    stretch(origin, end, ON_SCRIM.with_alpha(0.14));
-    // Where there is something to sing, so breaks can be seen coming. The
-    // chorus stands out.
-    for &(from, to) in &model.sections {
-        stretch(from, to, ON_SCRIM.with_alpha(0.32));
-    }
-    for &(from, to) in &model.choruses {
-        stretch(from, to, ON_SCRIM.with_alpha(0.30));
-    }
-    for (index, line) in model.lines.iter().enumerate() {
-        if let Some(result) = show.line_result(view.voice, index) {
-            stretch(line.start_ms, line.end_ms, line_color(f64::from(result)));
+        for &(from, to) in &model.choruses {
+            stretch(from, to, ON_SCRIM.with_alpha(0.30));
+        }
+        for (index, line) in model.lines.iter().enumerate() {
+            if let Some(result) = show.line_result(*voice, index) {
+                stretch(line.start_ms, line.end_ms, line_color(f64::from(result)));
+            }
         }
     }
     let now = at(clock_ms);
-    let (w, h) = (4.0 * s, 16.0 * s);
+    let (w, h) = (4.0 * s, lanes + 10.0 * s);
     list.rrect(
         now - w / 2.0,
         r.centery() - h / 2.0,
@@ -1573,18 +1732,19 @@ pub(crate) fn mmss(ms: f64) -> String {
     format!("{}:{:02}", total_seconds / 60, total_seconds % 60)
 }
 
-/// Time to the next entry in a long rest.
+/// Time to the next entry in a long rest of all voices that are sung.
+#[allow(clippy::too_many_arguments)]
 fn draw_break(
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
     layout: &StageLayout,
     view: &GameplayView<'_>,
+    rest: Option<Rest>,
     now_ms: f64,
     alpha: f32,
 ) {
-    let rest = view.model.long_rest(now_ms).filter(|r| r.to_ms.is_finite());
-    let Some(rest) = rest.filter(|_| alpha > 0.0) else {
+    let Some(rest) = rest.filter(|r| r.to_ms.is_finite() && alpha > 0.0) else {
         return;
     };
     let s = layout.scale;
@@ -1612,6 +1772,166 @@ fn draw_break(
     let y = r.y - 39.0 * s;
     crate::starlight::centered(text, gpu, list, &seconds, r.centerx(), y, font, ON_SCRIM);
     list.present_since(start, [0.0, 0.0], alpha);
+}
+
+// --------------------------------------------------- two voices at a time
+
+/// Beside a storey: the marks of its singers, in a bracket around their notes
+/// and their lyrics.
+fn draw_margin(list: &mut DrawList, layout: &StageLayout, sheet: &Sheet) {
+    let s = layout.scale;
+    let margin = layout.margin(sheet.storey);
+    let start = list.items.len();
+    let (x, right) = (margin.right() - 20.0 * s, margin.right() - 6.0 * s);
+    let (top, bottom) = (margin.y + 8.0 * s, margin.bottom() - 8.0 * s);
+    let (thick, line) = (2.0 * s, ON_SCRIM.with_alpha(0.55));
+    let corners = [
+        [x, top, x, bottom],
+        [x, top, right, top],
+        [x, bottom, right, bottom],
+    ];
+    for [x0, y0, x1, y1] in corners {
+        let bed = SCRIM.with_alpha(0.45);
+        list.line(x0, y0, x1, y1, 3.0 * thick, bed);
+    }
+    for [x0, y0, x1, y1] in corners {
+        list.line(x0, y0, x1, y1, thick, line);
+    }
+    // The marks stand beside the notes.
+    const STEP: f32 = 28.0;
+    let singers = sheet.singers.len() as f32;
+    let panel = layout.storey(sheet.storey).panel;
+    let (w, h) = (28.0 * s, (singers * STEP + 2.0) * s);
+    let y = panel.centery() - h / 2.0;
+    list.rrect(x - w / 2.0, y, w, h, w / 2.0, SCRIM.with_alpha(0.94));
+    for (place, player) in sheet.places() {
+        let y = y + (1.0 + (place as f32 + 0.5) * STEP) * s;
+        player_mark(list, player, (x, y), 15.0 * s, player_color(player));
+    }
+    list.present_since(start, [0.0, 0.0], 0.5 + 0.5 * sheet.lit);
+}
+
+/// Above the words of a voice, where the score cards are missing: who sings
+/// them.
+fn draw_singers(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    layout: &StageLayout,
+    sheet: &Sheet,
+    view: &GameplayView<'_>,
+) {
+    let s = layout.scale;
+    let area = layout.words(sheet.storey);
+    let (font, mark) = (FontSpec::body(21.0 * s), 15.0 * s);
+    let (gap, pad) = (24.0 * s, 18.0 * s);
+    let part = view.part_name(sheet.voice).unwrap_or_default();
+    let names = sheet.singers.iter().map(|&player| {
+        let name = view.names.get(player).map_or("", String::as_str);
+        (Some(player), name)
+    });
+    // Long names share the width of the lyrics.
+    let entries = 1.0 + sheet.singers.len() as f32;
+    let room = area.w / entries - gap - mark - 10.0 * s;
+    let row: Vec<_> = std::iter::once((None, &*part))
+        .chain(names)
+        .map(|(player, name)| {
+            let (name, font) = crate::starlight::fit(text, name, font, room, 0.65);
+            let w = text.measure(&name, font, None).0;
+            (player, name, font, w)
+        })
+        .collect();
+    let width = |player: Option<usize>, w: f32| w + player.map_or(0.0, |_| mark + 10.0 * s);
+    let total: f32 = row.iter().map(|(player, .., w)| width(*player, *w)).sum();
+    let total = total + (row.len() - 1) as f32 * gap;
+    let mut x = area.centerx() - total / 2.0;
+    let h = 32.0 * s;
+    let shade = SCRIM.with_alpha(crate::lyrics::panel_alpha(view.has_video));
+    list.rrect(x - pad, area.y, total + 2.0 * pad, h, h / 2.0, shade);
+    let center = area.y + h / 2.0;
+    for (player, name, font, w) in &row {
+        let mut left = x;
+        if let Some(player) = *player {
+            let at = (x + mark / 2.0, center);
+            player_mark(list, player, at, mark, player_color(player));
+            left += mark + 10.0 * s;
+        }
+        let color = ON_SCRIM.with_alpha(if player.is_some() { 1.0 } else { 0.75 });
+        let y = center - font.size * 0.64;
+        label(text, gpu, list, name, left, y, *font, color, w + s);
+        x += width(*player, *w) + gap;
+    }
+}
+
+/// The field of a voice that rests for long while the other one sings: whose
+/// it is, and the seconds until it goes on. `words`: the view without notes.
+#[allow(clippy::too_many_arguments)]
+fn draw_waiting(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    layout: &StageLayout,
+    sheet: &Sheet,
+    view: &GameplayView<'_>,
+    words: bool,
+) {
+    let rest = sheet.model.long_rest(sheet.now_ms);
+    let rest = rest.filter(|rest| rest.to_ms.is_finite() && sheet.lit < 1.0);
+    let Some(rest) = rest else {
+        return;
+    };
+    let s = layout.scale;
+    let remaining = (rest.to_ms - sheet.now_ms).max(0.0);
+    let from = rest.from_ms.max(view.playback_start_ms.unwrap_or(0.0));
+    let share = (remaining / (rest.to_ms - from).max(1.0)).clamp(0.0, 1.0) as f32;
+    let (name, y) = if words {
+        // The names stand above already.
+        (String::new(), layout.words(sheet.storey).y + 96.0 * s)
+    } else {
+        let name = view.part_name(sheet.voice).unwrap_or_default();
+        (name, layout.storey(sheet.storey).panel.centery() - 6.0 * s)
+    };
+    let start = list.items.len();
+    let seconds = ((remaining / 1000.0).ceil() as i64).to_string();
+    let (font, small) = (score_font(34.0 * s), FontSpec::body(21.0 * s));
+    let (name, small) = crate::starlight::fit(text, &name, small, 300.0 * s, 0.65);
+    let number_w = text.measure(&seconds, font, None).0;
+    let name_w = text.measure(&name, small, None).0;
+    let gap = if name.is_empty() { 0.0 } else { 14.0 * s };
+    let left = layout.width / 2.0 - (name_w + gap + number_w) / 2.0;
+    let color = ON_SCRIM.with_alpha(0.8);
+    let top = |font: FontSpec| y - font.size * 0.64;
+    label(
+        text,
+        gpu,
+        list,
+        &name,
+        left,
+        top(small),
+        small,
+        color,
+        name_w + s,
+    );
+    let x = left + name_w + gap;
+    label(
+        text,
+        gpu,
+        list,
+        &seconds,
+        x,
+        top(font),
+        font,
+        ON_SCRIM,
+        number_w + s,
+    );
+    // It shrinks towards the middle, like in a rest of everybody.
+    let (full, y, h) = (220.0 * s, y + 27.0 * s, 4.0 * s);
+    let bar = |w: f32| Rect::new(layout.width / 2.0 - w / 2.0, y, w, h);
+    let r = bar(full);
+    list.rrect(r.x, r.y, r.w, r.h, h / 2.0, ON_SCRIM.with_alpha(0.2));
+    let r = bar(full * share);
+    list.gradient(r.x, r.y, r.w, r.h, h / 2.0, ACCENT, ACCENT2, true);
+    list.present_since(start, [0.0, 0.0], 1.0 - sheet.lit);
 }
 
 // ------------------------------------------------------------- messages
@@ -1818,28 +2138,29 @@ mod tests {
         let song = rsing_format::parse_song(
             "#BPM:120\n#GAP:500\n: 0 1.5 0 Sing\n: 1.5 8 12 ~\n* 9.5 4 0 ~\nE",
         );
-        let model = SongModel::new(&song);
+        let voices = SongVoice::all(&song);
+        let model = &voices[0].model;
         // At 120 BPM a chart beat lasts 125 ms, including fractional beats.
         let intervals = [(500.0, 687.5), (687.5, 1687.5), (1687.5, 2187.5)];
         let hits = [vec![Some(false), Some(true), None]];
         let view = GameplayView {
             note_hits: &hits,
-            ..GameplayView::new(&model)
+            samples: &[Vec::new()],
+            ..GameplayView::new(&voices)
         };
         for (w, h) in [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
-            let layout = StageLayout::new(1, false, w, h).sheet;
+            let stage = StageLayout::new(1, false, w, h);
+            let layout = stage.sheet;
             let (lo, hi) = model.pitch_range(0.0, false);
             let height = sheet::note_height(2.0, 1, &layout);
             for now in [-500.0, 900.0, 1800.0] {
                 let sheet = Sheet {
-                    layout,
                     lo,
                     hi,
-                    now_ms: now,
-                    note_height: height,
+                    ..Sheet::new(&view, 0, 0, &stage, now)
                 };
                 let mut list = DrawList::new();
-                draw_target_notes(&mut list, &sheet, &view);
+                draw_target_notes(&mut list, &sheet, view.note_hits);
                 for (i, (start, end)) in intervals.into_iter().enumerate() {
                     let note = &model.notes[i];
                     assert_eq!((note.start_ms, note.end_ms), (start, end));
@@ -1897,7 +2218,6 @@ mod tests {
             "#BPM:120\n#GAP:0\nP1\n* 0 16 0 a\n- 16\n: 40 8 0 b\nP2\n* 0 16 0 c\n- 16\n: 40 8 0 d\nE",
         );
         let voices = crate::SongVoice::all(&song);
-        let layout = StageLayout::new(2, false, 1280.0, 720.0);
         let sheet = |sings: &[bool; 2], parts: [Part; 2], until_ms: f64| {
             let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
             let hard = Difficulty::Hard;
@@ -1923,23 +2243,17 @@ mod tests {
                 let policy = crate::motion::MotionPolicy::default();
                 show.advance(40.0, now_ms, &mut engine, &voices, &lines, policy);
             }
-            let model = &voices[0].model;
             let view = GameplayView {
                 voice_of: engine.voice_of(),
                 feedback: Some(&engine.feedback),
                 samples: &engine.samples,
                 note_hits: engine.note_hits(),
                 difficulties: engine.difficulties(),
-                ..GameplayView::new(model)
+                ..GameplayView::new(&voices)
             };
-            let (lo, hi) = model.pitch_range(now_ms, false);
-            let sheet = Sheet {
-                layout: layout.sheet,
-                lo,
-                hi,
-                now_ms,
-                note_height: sheet::note_height(1.0, 2, &layout.sheet),
-            };
+            let sung = view.sung().len();
+            let layout = StageLayout::with_voices(2, sung, false, 1280.0, 720.0);
+            let sheet = Sheet::new(&view, 0, 0, &layout, now_ms);
             let mut list = DrawList::new();
             draw_sheet(&mut list, &layout, &sheet, &view, &show, 48, 1.0);
             format!("{:?}", list.items)
@@ -1951,6 +2265,87 @@ mod tests {
             let silent = sheet(&[false, false], [One, One], ms);
             assert_ne!(sheet(&[false, true], [One, One], ms), silent, "{ms}");
         }
+    }
+
+    /// Notes, voices and streaks of a voice stay in its own panel, also the
+    /// highest note, the long streak that ends, and a voice far off the melody.
+    #[test]
+    fn everything_on_a_sheet_stays_in_its_storey() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let song = rsing_format::parse_song(
+            "#BPM:120\n#GAP:0\nP1\n: 0 8 -9 a\n* 8 8 14 b\n- 16\n: 24 8 0 c\nP2\n* 0 8 14 d\n: 8 8 -9 e\n- 16\n: 24 8 0 f\nE",
+        );
+        let voices = SongVoice::all(&song);
+        let samples = [30.0, -30.0, 14.0, -9.0].map(|pitch| {
+            let sample = |i| PitchSample {
+                time_ms: f64::from(i) * 40.0,
+                pitch: Some(pitch),
+            };
+            (0..60).map(sample).collect::<Vec<_>>()
+        });
+        for (w, h) in [(1280.0, 720.0), (640.0, 360.0), (3840.0, 2160.0)] {
+            for (large, now_ms) in [(false, 700.0), (false, 1_500.0), (true, 1_700.0)] {
+                let view = GameplayView {
+                    voice_of: &[0, 1, 0, 1],
+                    samples: &samples,
+                    ..GameplayView::new(&voices)
+                };
+                let mut show = Show::default();
+                for (player, singer) in show.singers.iter_mut().enumerate() {
+                    singer.voice.pitch = samples[player][0].pitch;
+                    singer.voice.level = 1.0;
+                    singer.streak.count = 123;
+                    singer.streak.lost = Some((99, 300.0));
+                }
+                let stage = StageLayout::with_voices(4, 2, large, w, h);
+                for storey in 0..2 {
+                    let panel = stage.storey(storey).panel;
+                    let sheet = Sheet::new(&view, storey, storey, &stage, now_ms);
+                    let mut list = DrawList::new();
+                    draw_target_notes(&mut list, &sheet, view.note_hits);
+                    draw_voices(&mut list, &sheet, &view, &show);
+                    draw_streaks(&mut text, &gpu, &mut list, &sheet, &show);
+                    assert!(list.items.len() > 10);
+                    for item in &list.items {
+                        let [x, y, w, h] = item.pos_size;
+                        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+                        assert!(panel.y <= cy && cy <= panel.bottom(), "{item:?}");
+                        assert!(cx >= 0.0 && cx <= stage.width, "{item:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The number of a partner who loses a streak belongs to the other sheet.
+    #[test]
+    fn a_streak_is_counted_on_the_sheet_of_its_singer() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\nP1\n: 0 16 0 a\nP2\n: 0 16 0 b\nE");
+        let voices = SongVoice::all(&song);
+        let view = GameplayView {
+            voice_of: &[0, 1],
+            samples: &[Vec::new(), Vec::new()],
+            ..GameplayView::new(&voices)
+        };
+        let stage = StageLayout::with_voices(2, 2, false, 1280.0, 720.0);
+        let mut show = Show::default();
+        show.singers[1].streak.lost = Some((12, 50.0));
+        let mut drawn = |storey| {
+            let sheet = Sheet::new(&view, storey, storey, &stage, 1_000.0);
+            let mut list = DrawList::new();
+            draw_streaks(&mut text, &gpu, &mut list, &sheet, &show);
+            list.items.len()
+        };
+        assert_eq!((drawn(0), drawn(1)), (0, 3), "a pill and two digits");
     }
 
     #[test]

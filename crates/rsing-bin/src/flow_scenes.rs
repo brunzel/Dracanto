@@ -6,7 +6,7 @@ use rsing_render::image::ImageData;
 use rsing_ui::count_in::Singer;
 use rsing_ui::{motion::*, stage::*};
 
-pub(super) const CASES: [&str; 11] = [
+pub(super) const CASES: [&str; 15] = [
     "countdown",
     "countdown-long",
     "countdown-bare",
@@ -18,6 +18,10 @@ pub(super) const CASES: [&str; 11] = [
     "pause-medley",
     "pause-muted",
     "run-up",
+    "duet-countdown",
+    "duet-named",
+    "duet-paused",
+    "duet-run-up",
 ];
 
 /// Notes and words from 0.8 to 11.3 s; nothing real is quoted.
@@ -27,6 +31,29 @@ pub(super) fn song() -> rsing_format::Song {
          : 0 4 0 We\n: 4 4 2  light\n: 8 6 2  up\n* 14 6 5  the\n: 20 4 4  mid\n: 24 4 2 night\n- 30\n\
          : 32 4 2 Let\n: 36 4 3  it\n: 40 8 4  shine\n- 50\n: 54 6 0 A\n: 60 8 4 gain\n: 70 14 2  tonight\nE\n",
     )
+}
+
+/// The same song with a second part. RSING_SCENE_PARTS ("1112") tells who sings
+/// which one, otherwise the singers take turns.
+fn duet(named: bool) -> rsing_format::Song {
+    let names = if named {
+        "#P1:Ember\n#P2:The Northern Lighthouse Choir\n"
+    } else {
+        ""
+    };
+    rsing_format::parse_song(&format!(
+        "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#YEAR:2024\n{names}#BPM:120\n#GAP:800\n#AUDIO:test.wav\n\
+         P1\n: 0 4 0 We\n: 4 4 2  light\n: 8 6 2  up\n* 14 6 5  the\n: 20 4 4  mid\n: 24 4 2 night\n- 30\n\
+         : 32 4 2 Let\n: 36 4 3  it\n: 40 8 4  shine\n- 50\n: 54 6 0 A\n: 60 8 4 gain\n: 70 14 2  tonight\n\
+         P2\n: 2 4 -3 You\n: 6 8 -1  hold\n* 14 6 2  the\n: 20 8 0  dark\n- 30\n\
+         : 34 6 -1 Let\n: 40 8 0  go\n- 50\n: 60 8 2 And\n: 70 14 -1  fly\nE\n",
+    ))
+}
+
+fn parts(players: usize) -> Vec<rsing_format::Part> {
+    let usual = (0..players).map(rsing_ui::usual_part).collect();
+    let chosen = std::env::var("RSING_SCENE_PARTS").ok();
+    chosen.map_or(usual, |digits| sing_scenes::parts(&digits))
 }
 
 /// A bright coast at noon: the hardest case for light text and notes.
@@ -106,6 +133,9 @@ impl Scene<'_> {
     /// Milliseconds after the beginning of the case.
     fn times(&self) -> &'static [f64] {
         match self.case {
+            "duet-countdown" => &[60.0, 700.0, 2_600.0, 2_800.0, 2_920.0],
+            "duet-named" | "duet-paused" => &[700.0],
+            "duet-run-up" => &[700.0],
             "countdown" => &[60.0, 700.0, 1_700.0, 2_600.0, 2_800.0, 2_920.0, 3_010.0],
             // Its files take longer than the countdown.
             "countdown-long" => &[1_200.0, 3_400.0],
@@ -120,7 +150,11 @@ impl Scene<'_> {
     }
 
     fn counted(&self, time: f64) -> bool {
-        (self.case.starts_with("countdown") && time < 3_000.0) || self.case.starts_with("medley-c")
+        let counted = match self.case {
+            "duet-run-up" => false,
+            case => case.starts_with("countdown") || case.starts_with("duet"),
+        };
+        (counted && time < 3_000.0) || self.case.starts_with("medley-c")
     }
 
     fn state(&self, time: f64) -> AppState {
@@ -168,6 +202,11 @@ impl Scene<'_> {
         (w, h): (f32, f32),
     ) -> Option<(Rect, f32)> {
         if self.state(time) == AppState::Countdown {
+            let view = rsing_library::StageView::Full;
+            let mut stage = song_start::Stage::new(&self.song, view);
+            let parts = parts(self.names.len());
+            let part_names = stage.part_names(&parts);
+            let voice_of = stage.voice_of(&parts);
             let mut singers = Vec::new();
             for (i, name) in self.names.iter().enumerate() {
                 singers.push(Singer {
@@ -179,6 +218,8 @@ impl Scene<'_> {
                         MicState::Works,
                         MicState::Failed,
                     ][i],
+                    part: part_names.get(i).map(String::as_str),
+                    record: self.counting.own_record(i),
                 });
             }
             let medley = self.case.starts_with("medley");
@@ -188,11 +229,11 @@ impl Scene<'_> {
             let scene = self
                 .counting
                 .scene(&song, &singers, false, cover, left, &self.cue);
-            let view = rsing_library::StageView::Full;
-            let mut stage = song_start::Stage::new(&self.song, view);
+            let duet = self.counting.duet(&stage, &voice_of);
+            let scene = rsing_ui::count_in::CountIn { duet, ..scene };
             let levels = [rsing_scoring::Difficulty::Medium; 4];
             let look = song_start::StageLook {
-                voice_of: &[0; 4][..singers.len()],
+                voice_of: &voice_of,
                 range: song_start::Range {
                     start_ms: 0.0,
                     end_ms: Some(180_000.0),
@@ -211,7 +252,7 @@ impl Scene<'_> {
             return Some(rsing_ui::count_in::cover(n, remaining, age, w, h));
         }
         match self.case {
-            "run-up" => {
+            "run-up" | "duet-run-up" => {
                 // Paused in the second line; the notes before it are sung.
                 const GOAL_MS: f64 = 5_400.0;
                 let clock = GOAL_MS - 3_000.0 + time;
@@ -288,7 +329,8 @@ impl Scene<'_> {
         h: f32,
     ) {
         let players = self.names.len();
-        let mut round = sing_scenes::Simulation::new(self.song.clone(), players);
+        let song = self.song.clone();
+        let mut round = sing_scenes::Simulation::with_parts(song, &parts(players));
         round.run_to(sung_ms, sing_scenes::voice);
         round.now_ms = clock;
         round.draw(text, &self.gpu, list, &self.names, (w, h), |view| {
@@ -334,7 +376,11 @@ pub(super) fn export(settings: Export<'_>) {
         };
         let mut scene = Scene {
             case,
-            song: song(),
+            song: if case.starts_with("duet") {
+                duet(case == "duet-named")
+            } else {
+                song()
+            },
             entry: entry(case),
             names: names[..settings.players]
                 .iter()
@@ -345,10 +391,19 @@ pub(super) fn export(settings: Export<'_>) {
             gpu: gpu_handles(&gpu),
         };
         if !case.starts_with("medley") && case != "countdown-bare" {
-            scene.counting.record = Some(rsing_ui::show::SongRecord {
-                score: 9_120,
+            let record = |score| rsing_ui::show::SongRecord {
+                score,
                 holder: "Alexandra".into(),
+            };
+            let parts = parts(settings.players);
+            scene.counting.common_record =
+                !scene.song.is_duet() || parts.windows(2).all(|pair| pair[0] == pair[1]);
+            let own = parts.iter().map(|part| match part {
+                rsing_format::Part::Two if scene.song.is_duet() => 10_000,
+                _ => 9_120,
             });
+            scene.counting.records = own.map(record).map(Some).collect();
+            scene.counting.paused = case == "duet-paused";
         }
         let mut pictures = song_pictures::SongPictures::default();
         pictures.expect(&scene.entry);
@@ -361,7 +416,7 @@ pub(super) fn export(settings: Export<'_>) {
         let mut motion = ui_motion::UiMotion::default();
         let mut text = TextRenderer::new();
         // The song has been running for a while when it is paused.
-        let mut stage_ms = if case.starts_with("countdown") {
+        let mut stage_ms = if scene.counted(0.0) && !case.starts_with("medley") {
             0.0
         } else {
             20_000.0
@@ -413,7 +468,7 @@ pub(super) fn export(settings: Export<'_>) {
                     text: &mut text,
                     target: &target,
                 };
-                let fade = if case.starts_with("countdown") {
+                let fade = if scene.counted(0.0) && !case.starts_with("medley") {
                     dt
                 } else {
                     100.0

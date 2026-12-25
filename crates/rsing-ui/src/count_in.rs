@@ -2,7 +2,7 @@
 //! The caller draws the note sheet and the first line below it, as they will
 //! stand at the start.
 
-use crate::i18n::tr;
+use crate::i18n::{numbered, tr};
 use crate::mic_test::mic_notice;
 use crate::motion;
 use crate::pointer::{Action, Command, HitRegion};
@@ -26,6 +26,8 @@ const ARTIST: f32 = 24.0;
 const CHIP_HEIGHT: f32 = 54.0;
 const CHIP_GAP: f32 = 8.0;
 const DIAL: f32 = 168.0;
+/// The number in each of two sheets above each other.
+const SMALL_DIAL: f32 = 100.0;
 /// Title and artist on the singing screen: position and size.
 const SUNG_TITLE: [f32; 3] = [40.0, 20.0, 23.0];
 const SUNG_ARTIST: [f32; 3] = [40.0, 48.0, 18.0];
@@ -37,6 +39,20 @@ pub struct Singer<'a> {
     /// 0 at the noise gate, 1 for a loud voice.
     pub level: f32,
     pub mic: MicState,
+    /// In a duet: what the part of this singer is called.
+    pub part: Option<&'a str>,
+    /// Best score so far of this part at this level, where the singers have no
+    /// record in common.
+    pub record: Option<i64>,
+}
+
+/// What the count-in of a duet can do beyond that of a solo song.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Duet {
+    /// How many voices somebody sings.
+    pub sung: usize,
+    /// The singers have stopped the count.
+    pub paused: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -48,6 +64,7 @@ pub struct CountIn<'a> {
     /// Best score so far and who sang it.
     pub record: Option<(i64, &'a str)>,
     pub singers: &'a [Singer<'a>],
+    pub duet: Option<Duet>,
     pub large_lyrics: bool,
     pub has_cover: bool,
     pub remaining_ms: f64,
@@ -165,7 +182,7 @@ pub fn cover(singers: usize, remaining_ms: f64, age_ms: f64, w: f32, h: f32) -> 
     )
 }
 
-/// Draw the scene over the note sheet, and return its only control.
+/// Draw the scene over the note sheet, and return its controls.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     scene: &CountIn<'_>,
@@ -174,8 +191,9 @@ pub fn draw(
     list: &mut DrawList,
     w: f32,
     h: f32,
-) -> HitRegion {
+) -> Vec<HitRegion> {
     let layout = Layout::new(scene.singers.len(), w, h);
+    let mut controls = Vec::new();
     let amplitude = motion::policy().amplitude();
     let leaving = handover(scene.remaining_ms);
     let entry = |group: usize| motion::ease((scene.age_ms - group as f64 * 45.0) / 220.0);
@@ -190,12 +208,22 @@ pub fn draw(
         let shown = entry(i + 1);
         let alpha = shown * leaving_alpha(scene.remaining_ms);
         list.present_since(start, [slide(shown), 0.0], alpha);
+        if scene.duet.is_some() {
+            let chip = HitRegion::new(layout.chip(i), Action::Part(i));
+            controls.push(chip.rounded(20.0 * layout.scale));
+        }
+    }
+    if let Some(duet) = scene.duet {
+        let start = list.items.len();
+        draw_keys(&key_hints(duet, scene.singers.len()), text, gpu, list, w, h);
+        let alpha = entry(5) * leaving_alpha(scene.remaining_ms);
+        list.present_since(start, [0.0; 2], alpha);
     }
     draw_count(scene, text, gpu, list, w, h);
 
     // The same button in the same place as during the song.
-    let controls = crate::gameplay::hud_controls(text, "medium", false, w, h);
-    let (rect, caption, _) = controls
+    let buttons = crate::gameplay::hud_controls(text, "medium", false, w, h);
+    let (rect, caption, _) = buttons
         .into_iter()
         .find(|(_, _, command)| *command == Command::Back)
         .expect("a song can be left");
@@ -213,7 +241,41 @@ pub fn draw(
         TEXT_DIM,
         rect.w - 24.0 * s,
     );
-    HitRegion::new(rect, Action::Command(Command::Back)).rounded(12.0 * s)
+    controls.push(HitRegion::new(rect, Action::Command(Command::Back)).rounded(12.0 * s));
+    controls
+}
+
+/// The keys that a duet adds to its count-in.
+fn key_hints(duet: Duet, singers: usize) -> String {
+    let count = if duet.paused {
+        tr("Space = continue")
+    } else {
+        tr("Space = pause")
+    };
+    if singers < 2 {
+        return format!("{}   {count}", tr("Tab = change part"));
+    }
+    let one = numbered("1-{n} = change one part", singers.min(4));
+    format!("{}   {one}   {count}", tr("Tab = swap parts"))
+}
+
+/// Where the time bar stands during the song.
+fn key_line(w: f32, h: f32) -> Rect {
+    let s = crate::viewport_scale(w, h);
+    Rect::new(40.0 * s, h - 51.0 * s, w - 80.0 * s, 32.0 * s)
+}
+
+fn draw_keys(hints: &str, text: &mut TextRenderer, gpu: &Gpu, list: &mut DrawList, w: f32, h: f32) {
+    let (s, r) = (crate::viewport_scale(w, h), key_line(w, h));
+    let pad = 18.0 * s;
+    let line = fit(text, hints, FontSpec::body(18.0 * s), r.w - 2.0 * pad);
+    let x = r.centerx() - line.width / 2.0;
+    let shade = SCRIM.with_alpha(0.72);
+    let width = line.width + 2.0 * pad;
+    list.rrect(x - pad, r.y, width, r.h, r.h / 2.0, shade);
+    let y = r.centery() - line.font.size * 0.64;
+    let color = ON_SCRIM.with_alpha(0.85);
+    label(text, gpu, list, &line.content, x, y, line.font, color, r.w);
 }
 
 /// Cover, title, artist and what else is known about the song.
@@ -379,7 +441,22 @@ fn draw_chip(
     let (x, room) = (r.x + 50.0 * s, r.w - 88.0 * s);
     let name_y = r.y + if notice.is_some() { 6.0 } else { 14.0 } * s;
     let font = FontSpec::body(20.0 * s);
-    label(text, gpu, list, singer.name, x, name_y, font, TEXT, room);
+    if let Some(part) = singer.part {
+        let room = draw_part(singer, part, r, s, text, gpu, list);
+        label(
+            text,
+            gpu,
+            list,
+            singer.name,
+            x,
+            r.y + 5.0 * s,
+            font,
+            TEXT,
+            room,
+        );
+    } else {
+        label(text, gpu, list, singer.name, x, name_y, font, TEXT, room);
+    }
     if let Some(notice) = notice {
         let font = FontSpec::body(14.0 * s);
         let y = r.y + 30.0 * s;
@@ -387,7 +464,52 @@ fn draw_chip(
     }
 }
 
-/// The number at the playhead, where singing will begin.
+/// The part of a singer and the score to beat in it, below the name. A notice
+/// about the microphone takes that place, then the part stands beside the
+/// name. Returns the width that is left for the name.
+fn draw_part(
+    singer: &Singer<'_>,
+    part: &str,
+    r: Rect,
+    s: f32,
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+) -> f32 {
+    let font = FontSpec::body(16.0 * s);
+    let (x, room, gap) = (r.x + 50.0 * s, r.w - 88.0 * s, 10.0 * s);
+    // A long name of a part loses its end rather than its size.
+    let fit = |text: &mut TextRenderer, room: f32| {
+        let (part, font) = crate::starlight::fit(text, part, font, room, 0.85);
+        let width = text.measure(&part, font, None).0;
+        (part, font, width)
+    };
+    if mic_notice(singer.mic).is_some() {
+        let name = text.measure(singer.name, FontSpec::body(20.0 * s), None).0;
+        let (part, font, width) = fit(text, (room - name - gap).max(room * 0.45));
+        let (left, y) = (x + room - width, r.y + 8.0 * s);
+        label(text, gpu, list, &part, left, y, font, TEXT_DIM, width + s);
+        return room - width - gap;
+    }
+    let (y, icon) = (r.y + 28.0 * s, 15.0 * s);
+    let score = singer.record.map(score_label);
+    let score_w = score.as_ref().map_or(0.0, |score| {
+        icon + 5.0 * s + text.measure(score, font, None).0
+    });
+    let taken = if score.is_some() { score_w + gap } else { 0.0 };
+    let (part, part_font, width) = fit(text, room - taken);
+    label(text, gpu, list, &part, x, y, part_font, TEXT_DIM, room);
+    if let Some(score) = score {
+        let left = x + width + gap;
+        let place = Rect::new(left, y + 3.0 * s, icon, icon);
+        draw_icon(list, "trophy", place, GOLD);
+        let left = left + icon + 5.0 * s;
+        label(text, gpu, list, &score, left, y, font, GOLD, room);
+    }
+    room
+}
+
+/// The number at the playhead of every sheet, where singing will begin.
 fn draw_count(
     scene: &CountIn<'_>,
     text: &mut TextRenderer,
@@ -396,11 +518,33 @@ fn draw_count(
     w: f32,
     h: f32,
 ) {
-    let sheet = StageLayout::new(scene.singers.len(), scene.large_lyrics, w, h).sheet;
+    let sung = scene.duet.map_or(1, |duet| duet.sung);
+    let stage = StageLayout::with_voices(scene.singers.len(), sung, scene.large_lyrics, w, h);
+    for storey in 0..stage.voices {
+        let start = list.items.len();
+        draw_count_in(scene, &stage, storey, text, gpu, list);
+        let left = if scene.status.is_none() {
+            1.0 - handover(scene.remaining_ms)
+        } else {
+            1.0
+        };
+        list.present_since(start, [0.0; 2], left * motion::ease(scene.age_ms / 160.0));
+    }
+}
+
+fn draw_count_in(
+    scene: &CountIn<'_>,
+    stage: &StageLayout,
+    storey: usize,
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+) {
+    let sheet = stage.storey(storey).sheet;
     let s = sheet.scale;
     let center = [sheet.playhead_x, sheet.top + sheet.height / 2.0];
-    let d = DIAL * s;
-    let start = list.items.len();
+    let size = if stage.voices > 1 { SMALL_DIAL } else { DIAL };
+    let d = size * s;
     if let Some(status) = scene.status {
         // Nothing is known about the song yet, so there is no sheet.
         let font = FontSpec::body(22.0 * s);
@@ -423,7 +567,7 @@ fn draw_count(
     }
     if let Some((age, strength)) = scene.wave.filter(|_| !motion::policy().reduced()) {
         let t = (age / 420.0) as f32;
-        let wide = d + 90.0 * t * s;
+        let wide = d + 90.0 * t * s * (size / DIAL);
         list.circle_stroke(
             center[0] - wide / 2.0,
             center[1] - wide / 2.0,
@@ -436,19 +580,14 @@ fn draw_count(
     let dial = Dial {
         center,
         size: d,
-        font: 104.0 * s,
+        font: 104.0 * s * (size / DIAL),
         remaining_ms: scene.remaining_ms.max(1.0),
         counted,
         // The ring goes on turning when the last second takes longer.
         waiting_ms: scene.waiting_ms,
+        paused: scene.duet.is_some_and(|duet| duet.paused),
     };
     draw_dial(&dial, text, gpu, list);
-    let left = if counted {
-        1.0 - handover(scene.remaining_ms)
-    } else {
-        1.0
-    };
-    list.present_since(start, [0.0; 2], left * motion::ease(scene.age_ms / 160.0));
 }
 
 /// A Medley goes from song to song without a count-in. The title of the new
@@ -568,6 +707,69 @@ mod tests {
             assert!(crate::sheet::x_for(0.0, ms, &sheet) > sheet.playhead_x);
         }
         assert!(crate::sheet::visible(0.0, 500.0, -1_000.0));
+    }
+
+    #[test]
+    fn a_duet_has_its_chips_and_keys_and_a_solo_song_has_neither() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let mut actions = |duet: Option<Duet>, names: &[&str]| -> Vec<Action> {
+            let part = duet.is_some().then_some("Part 1");
+            let singer = |name| Singer {
+                name,
+                part,
+                ..Default::default()
+            };
+            let singers: Vec<_> = names.iter().copied().map(singer).collect();
+            let scene = CountIn {
+                singers: &singers,
+                duet,
+                remaining_ms: 2_000.0,
+                age_ms: 1_000.0,
+                ..Default::default()
+            };
+            let mut list = DrawList::new();
+            let controls = draw(&scene, &mut text, &gpu, &mut list, 1280.0, 720.0);
+            controls.into_iter().map(|region| region.action).collect()
+        };
+        let duet = Some(Duet {
+            sung: 2,
+            paused: false,
+        });
+        let back = Action::Command(Command::Back);
+        assert_eq!(actions(None, &["A", "B"]), [back]);
+        let chips = [Action::Part(0), Action::Part(1), Action::Part(2), back];
+        assert_eq!(actions(duet, &["A", "B", "C"]), chips);
+        let hints = |paused, singers| key_hints(Duet { sung: 1, paused }, singers);
+        assert_eq!(hints(false, 1), "Tab = change part   Space = pause");
+        assert!(hints(true, 3).contains("1-3 = change one part   Space = continue"));
+    }
+
+    #[test]
+    fn the_keys_fit_below_the_words_in_every_language() {
+        use crate::i18n::set_language;
+        let mut text = TextRenderer::embedded_only();
+        for language in rsing_library::Language::ALL {
+            set_language(language);
+            for (w, h) in [(1280.0, 720.0), (1024.0, 768.0), (640.0, 360.0)] {
+                let (s, line) = (crate::viewport_scale(w, h), key_line(w, h));
+                for paused in [false, true] {
+                    let hints = key_hints(Duet { sung: 2, paused }, 4);
+                    let width = text.measure(&hints, FontSpec::body(18.0 * s), None).0;
+                    assert!(width <= line.w - 36.0 * s, "{language:?} {w}x{h}: {hints}");
+                }
+                assert!(line.bottom() <= h);
+                for (voices, large) in [(1, false), (1, true), (2, false), (2, true)] {
+                    let stage = StageLayout::with_voices(2, voices, large, w, h);
+                    let words = stage.storey(voices - 1).lyrics;
+                    assert!(words.bottom() < line.y, "{voices} {large} {w}x{h}");
+                }
+            }
+        }
+        set_language(rsing_library::Language::default());
     }
 
     #[test]

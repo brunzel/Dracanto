@@ -104,7 +104,8 @@ pub struct Show {
     pub crown: Option<Crown>,
     /// Per voice and line: sum and number of the coverages of its singers.
     lines: [Vec<(f32, u8)>; 2],
-    record: Option<SongRecord>,
+    /// The best score that each player can beat.
+    records: [Option<SongRecord>; 4],
     record_age_ms: f64,
     view: StageView,
     views: [f32; 3],
@@ -125,7 +126,7 @@ impl Default for Show {
             lyrics: Default::default(),
             crown: None,
             lines: Default::default(),
-            record: None,
+            records: Default::default(),
             record_age_ms: 0.0,
             view: StageView::Full,
             views: [1.0, 0.0, 0.0],
@@ -150,14 +151,16 @@ impl Show {
         show
     }
 
-    /// The best score to beat, once the statistics have answered.
-    pub fn set_record(&mut self, record: Option<SongRecord>) {
-        self.record = record.filter(|r| r.score > 0);
+    /// The best scores to beat, one per player, once the statistics have
+    /// answered. Every part of a duet and every level has a record of its own.
+    pub fn set_records(&mut self, records: impl IntoIterator<Item = Option<SongRecord>>) {
+        let mut records = records.into_iter();
+        self.records = std::array::from_fn(|_| records.next()?.filter(|r| r.score > 0));
         self.record_age_ms = 0.0;
     }
 
-    pub fn record(&self) -> Option<&SongRecord> {
-        self.record.as_ref()
+    pub fn record(&self, player: usize) -> Option<&SongRecord> {
+        self.records.get(player)?.as_ref()
     }
 
     /// The holder's name is news only for a moment.
@@ -263,8 +266,7 @@ impl Show {
                 engine.feedback.observe_vibrato(player);
             }
             // A failed microphone sings no records.
-            let beaten = self
-                .record
+            let beaten = self.records[player]
                 .as_ref()
                 .is_some_and(|r| scores[player] > r.score && !engine.uncounted[player]);
             if let Some(age) = &mut singer.record_ms {
@@ -697,6 +699,22 @@ mod tests {
         // The run-up after a pause starts three seconds earlier.
         assert!(!heard(last - 500.0));
         assert!(heard(last + 20.0));
+    }
+
+    #[test]
+    fn every_player_has_the_record_of_the_own_part_to_beat() {
+        let record = |score| {
+            let holder = "Kim".to_string();
+            Some(SongRecord { score, holder })
+        };
+        let mut show = Show::default();
+        show.set_records([record(9_000), None, record(0), record(5_000)]);
+        let scores = [0, 1, 2, 3, 4].map(|player| show.record(player).map(|r| r.score));
+        assert_eq!(scores, [Some(9_000), None, None, Some(5_000), None]);
+        show.set_records([record(1_000)]);
+        assert!(show.record(0).is_some() && show.record(3).is_none());
+        show.set_records(None);
+        assert!(show.record(0).is_none());
     }
 
     #[test]

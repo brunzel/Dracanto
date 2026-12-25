@@ -75,21 +75,16 @@ impl Statistics {
             );
         }
     }
-    /// Look up who holds the record of a song that is about to start. `common`
-    /// is the part (0 in a solo song) and the level that all singers share.
-    pub fn request_holder(&mut self, song: &rsing_format::Song, common: Option<(u8, &str)>) {
-        // An older answer never belongs to this song.
+    /// Look up who holds the records of a song that is about to start: one per
+    /// singer, by the own part (0 in a solo song) and level. An older answer
+    /// never belongs to this song, so call this even without a question.
+    pub fn request_holders(&mut self, song: &rsing_format::Song, singers: Vec<(u8, String)>) {
         self.holder_request += 1;
-        let Some((part, difficulty)) = common else {
+        if singers.is_empty() {
             return;
-        };
-        let difficulty = difficulty.to_string();
+        }
         if let (Some(worker), Ok(song)) = (&mut self.worker, data::fingerprint(song)) {
-            let read = Read::Holder {
-                song,
-                part,
-                difficulty,
-            };
+            let read = Read::Holders { song, of: singers };
             worker.read(self.holder_request, read);
         }
     }
@@ -165,18 +160,18 @@ impl App {
                 Reply::Records(id, result) if id == self.statistics.song_records_request => {
                     self.statistics.song_records = result.unwrap_or_default();
                 }
-                Reply::Holder(id, result) if id == self.statistics.holder_request => {
-                    let record = result.unwrap_or_default();
-                    let record =
-                        record.map(|(score, holder)| rsing_ui::show::SongRecord { score, holder });
+                Reply::Holders(id, result) if id == self.statistics.holder_request => {
+                    let record = |(score, holder)| rsing_ui::show::SongRecord { score, holder };
+                    let records = result.unwrap_or_default().into_iter();
+                    let records: Vec<_> = records.map(|holder| holder.map(record)).collect();
                     match &mut self.screen {
                         // Known late; it stands for the level of the start.
                         Screen::Gameplay(session) => {
                             if !session.recording.as_ref().is_some_and(|r| r.changed) {
-                                session.show.set_record(record);
+                                session.show.set_records(records);
                             }
                         }
-                        Screen::None => self.counting.record = record,
+                        Screen::None => self.counting.records = records,
                     }
                 }
                 // After a failed read the last answer is still the best one.
@@ -1536,13 +1531,14 @@ mod tests {
         drain(&mut app);
         let mut ask = |difficulty: &str| {
             app.counting = Default::default();
-            app.statistics.request_holder(&song, Some((0, difficulty)));
+            let singers = vec![(0, difficulty.to_string())];
+            app.statistics.request_holders(&song, singers);
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
-            while app.counting.record.is_none() && std::time::Instant::now() < deadline {
+            while app.counting.records.is_empty() && std::time::Instant::now() < deadline {
                 app.poll_statistics();
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
-            let record = app.counting.record.clone();
+            let record = app.counting.records.pop().flatten();
             record.map(|record| (record.score, record.holder))
         };
         assert_eq!(ask("easy"), Some((0, "Alex".into())));

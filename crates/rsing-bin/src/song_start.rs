@@ -3,7 +3,7 @@ use super::*;
 use rsing_format::{Part, Song};
 use rsing_library::{SongIndexEntry, StageView};
 use rsing_platform::mic::MicState;
-use rsing_ui::count_in::{CountIn, Singer, HANDOVER_MS};
+use rsing_ui::count_in::{CountIn, Duet, Singer, HANDOVER_MS};
 use rsing_ui::show::{Show, SongRecord};
 use rsing_ui::SongVoice;
 use std::path::Path;
@@ -177,6 +177,17 @@ impl Stage {
         parts.iter().map(voice).collect()
     }
 
+    /// What the parts of a duet are called, one name per singer of these parts;
+    /// empty for a solo song.
+    pub(super) fn part_names(&self, parts: &[Part]) -> Vec<String> {
+        if self.voices.len() < 2 {
+            return Vec::new();
+        }
+        let song = &self.voices[0].song;
+        let name = |part: &Part| rsing_ui::part_name(song, *part);
+        parts.iter().map(name).collect()
+    }
+
     /// The stage to count in. Without notes there would be nothing to see, so
     /// that view comes with the start.
     fn counted(song: &Song, view: StageView) -> Self {
@@ -192,8 +203,7 @@ impl Stage {
 
 /// Everything besides the count-in that its stage needs.
 pub(super) struct StageLook<'a> {
-    /// Which voice every player sings. The stage has room for one, that of the
-    /// first singer.
+    /// Which voice every player sings.
     pub voice_of: &'a [usize],
     pub range: Range,
     pub age_ms: f64,
@@ -209,9 +219,14 @@ pub(crate) struct Counting {
     /// Time since the chart is known.
     stage_ms: f64,
     waiting_ms: Option<f64>,
-    /// Best score of the song at the chosen difficulty and who sang it.
-    pub(crate) record: Option<SongRecord>,
-    asked_record: bool,
+    /// Best score of the song at the chosen difficulty and who sang it: one per
+    /// singer, in a duet for their own part.
+    pub(crate) records: Vec<Option<SongRecord>>,
+    asked_records: bool,
+    /// Everybody can beat the same record.
+    pub(super) common_record: bool,
+    /// The singers of a duet need more time to choose.
+    pub(super) paused: bool,
     pub(super) stage: Option<Stage>,
 }
 
@@ -257,8 +272,31 @@ impl Counting {
     /// The stage for the song that begins now.
     pub(super) fn take_stage(&mut self, song: &Song, view: StageView) -> Stage {
         let mut stage = self.stage.take().unwrap_or_else(|| Stage::new(song, view));
-        stage.show.set_record(self.record.take());
+        stage.show.set_records(std::mem::take(&mut self.records));
         stage
+    }
+
+    /// What the count-in of a duet can do in addition. `voice_of`: the voice of
+    /// every singer.
+    pub(super) fn duet(&self, stage: &Stage, voice_of: &[usize]) -> Option<Duet> {
+        let one = voice_of.windows(2).all(|pair| pair[0] == pair[1]);
+        (stage.voices.len() > 1).then_some(Duet {
+            sung: if one { 1 } else { 2 },
+            paused: self.paused,
+        })
+    }
+
+    /// The record of one singer, if they have none in common.
+    pub(super) fn own_record(&self, player: usize) -> Option<i64> {
+        let own = self.records.get(player).filter(|_| !self.common_record);
+        own?.as_ref().map(|record| record.score)
+    }
+
+    /// The records of the parts and levels of all singers have to be known
+    /// again.
+    fn forget_records(&mut self) {
+        self.records.clear();
+        self.asked_records = false;
     }
 
     pub(super) fn scene<'a>(
@@ -276,8 +314,14 @@ impl Counting {
             title: song.title,
             artist: song.artist,
             note: &song.note,
-            record: self.record.as_ref().map(|r| (r.score, &*r.holder)),
+            record: self
+                .records
+                .first()
+                .filter(|_| self.common_record)
+                .and_then(|record| record.as_ref())
+                .map(|r| (r.score, &*r.holder)),
             singers,
+            duet: None,
             large_lyrics,
             has_cover,
             remaining_ms: if nothing_counted {
@@ -327,7 +371,10 @@ impl App {
             stage.get_or_insert_with(|| Stage::counted(song, view));
         }
         let left = self.game.countdown_ms;
-        if ready {
+        if self.counting.paused {
+            // Files are read on, only the time stands still.
+            self.counting.waiting_ms = None;
+        } else if ready {
             self.counting.waiting_ms = None;
             self.game.tick_countdown(dt_ms);
         } else if left - dt_ms > HANDOVER_MS {
@@ -378,14 +425,18 @@ impl App {
                 self.refuse_song("This song can't be played. Choose another song.");
                 return false;
             }
-            if !std::mem::replace(&mut self.counting.asked_record, true) {
+            if !std::mem::replace(&mut self.counting.asked_records, true) {
                 let part = |part: &Part| stats::part_number(song.is_duet().then_some(*part));
-                let mut singers = parts.iter().map(part).zip(&levels);
-                // Singers of different voices or levels have no record in common.
-                let first = singers.next().expect("at least one singer");
-                let common = singers.all(|other| other == first);
-                let common = common.then(|| (first.0, first.1.as_str()));
-                self.statistics.request_holder(song, common);
+                let singers = parts.iter().map(part).zip(&levels);
+                let singers = singers.map(|(part, level)| (part, level.as_str().to_string()));
+                let mut singers: Vec<_> = singers.collect();
+                let common = singers.windows(2).all(|pair| pair[0] == pair[1]);
+                self.counting.common_record = common;
+                if !common && !song.is_duet() {
+                    // The card shows one record, and theirs are not the same.
+                    singers.clear();
+                }
+                self.statistics.request_holders(song, singers);
             }
         }
         let audio_read = self.selected_audio_path().is_none_or(|path| {
@@ -397,6 +448,37 @@ impl App {
             self.game.countdown_ms = 0.0;
         }
         chart_read && audio_read
+    }
+
+    /// Whether a duet is counted in, so its singers can choose their parts.
+    fn counts_duet(&self) -> bool {
+        let stage = self.counting.stage.as_ref();
+        self.game.state == AppState::Countdown && stage.is_some_and(|s| s.voices.len() > 1)
+    }
+
+    /// Give one singer the other part, or without a player all of them.
+    pub(super) fn change_parts(&mut self, player: Option<usize>) {
+        if self.counts_duet() && player.is_none_or(|p| p < self.game.session.num_players) {
+            self.game.change_parts(player);
+            self.counting.forget_records();
+        }
+    }
+
+    /// The keys that a duet adds to its count-in.
+    pub(super) fn duet_key(&mut self, key: KeyCode) {
+        match key {
+            KeyCode::Tab => self.change_parts(None),
+            KeyCode::Digit1 | KeyCode::Numpad1 => self.change_parts(Some(0)),
+            KeyCode::Digit2 | KeyCode::Numpad2 => self.change_parts(Some(1)),
+            KeyCode::Digit3 | KeyCode::Numpad3 => self.change_parts(Some(2)),
+            KeyCode::Digit4 | KeyCode::Numpad4 => self.change_parts(Some(3)),
+            KeyCode::Space if self.counts_duet() => {
+                self.counting.paused = !self.counting.paused;
+                // Who stops the count at the last moment wants to see the names.
+                self.game.countdown_ms = self.game.countdown_ms.max(HANDOVER_MS);
+            }
+            _ => {}
+        }
     }
 
     fn collect_song_files(&mut self) {
@@ -445,10 +527,7 @@ pub(super) fn draw(
         let names: Vec<String> = scene.singers.iter().map(|s| s.name.to_string()).collect();
         let mics: Vec<MicState> = scene.singers.iter().map(|s| s.mic).collect();
         let players = names.len();
-        let voice = look.voice_of[0];
-        let SongVoice { song, model } = &stage.voices[voice];
         let view = rsing_ui::gameplay::GameplayView {
-            voice,
             voice_of: look.voice_of,
             names: &names,
             mics: &mics,
@@ -464,33 +543,26 @@ pub(super) fn draw(
             has_video: over_picture,
             large_lyrics: look.settings.lyrics_large,
             count_in_ms: Some(scene.remaining_ms),
-            ..rsing_ui::gameplay::GameplayView::new(model)
+            ..rsing_ui::gameplay::GameplayView::new(&stage.voices)
         };
         let clock_ms = rsing_ui::mic_test::picture_time_ms(
             look.range.start_ms - scene.remaining_ms.min(3_000.0),
             look.settings.picture_offset_ms,
         );
         let start = list.items.len();
-        rsing_ui::gameplay::draw_gameplay(
-            text,
-            gpu,
-            list,
-            song,
-            clock_ms,
-            &view,
-            &mut stage.show,
-            w,
-            h,
-        );
+        rsing_ui::gameplay::draw_gameplay(text, gpu, list, clock_ms, &view, &mut stage.show, w, h);
         list.present_since(start, [0.0; 2], shown);
     }
-    hits.push(rsing_ui::count_in::draw(scene, text, gpu, list, w, h));
+    hits.extend(rsing_ui::count_in::draw(scene, text, gpu, list, w, h));
 }
 
-/// The singers of the count-in and what their microphones hear.
+/// The singers of the count-in and what their microphones hear. `parts`: the
+/// names of their parts in a duet.
 pub(super) fn singers<'a>(
     names: &'a [String],
     mic: Option<&microphones::SetupMic>,
+    parts: &'a [String],
+    counting: &Counting,
 ) -> Vec<Singer<'a>> {
     let heard = |player: usize| {
         let mic = mic?;
@@ -501,7 +573,13 @@ pub(super) fn singers<'a>(
         .enumerate()
         .map(|(player, name)| {
             let (level, mic) = heard(player).unwrap_or_default();
-            Singer { name, level, mic }
+            Singer {
+                name,
+                level,
+                mic,
+                part: parts.get(player).map(String::as_str),
+                record: counting.own_record(player),
+            }
         })
         .collect()
 }
@@ -560,10 +638,10 @@ mod tests {
         assert_eq!(app.counting.waiting_ms, None);
         let stage = app.counting.stage.as_ref().unwrap();
         assert_eq!(stage.show.view(StageView::Full), 1.0, "with notes at first");
-        app.counting.record = Some(SongRecord {
+        app.counting.records = vec![Some(SongRecord {
             score: 8_000,
             holder: "Kim".into(),
-        });
+        })];
         assert_eq!(app.game.countdown_ms, HANDOVER_MS - 100.0);
         app.tick_start(100.0);
         app.tick_start(100.0);
@@ -574,7 +652,7 @@ mod tests {
         assert_eq!(session.song.lines.len(), 1);
         // The stage of the count-in goes on, and knows the score to beat.
         assert_eq!(session.show.view(StageView::Full), 1.0);
-        assert_eq!(session.show.record().map(|r| r.score), Some(8_000));
+        assert_eq!(session.show.record(0).map(|r| r.score), Some(8_000));
     }
 
     #[test]

@@ -315,7 +315,7 @@ mod tests {
                 }
                 let (_, rgba) = stage.draw(&mut pictures, None, 0.0, |text, gpu, covered| {
                     assert!(covered);
-                    let model = rsing_ui::song_model::SongModel::new(&chart);
+                    let voices = rsing_ui::SongVoice::all(&chart);
                     let view = rsing_ui::gameplay::GameplayView {
                         names: &["Sam".into()],
                         scores: &[0],
@@ -323,14 +323,12 @@ mod tests {
                         samples: &[Vec::new()],
                         note_hits: &[Vec::new()],
                         has_video: covered,
-                        ..rsing_ui::gameplay::GameplayView::new(&model)
+                        ..rsing_ui::gameplay::GameplayView::new(&voices)
                     };
                     let mut list = DrawList::new();
                     let show = &mut rsing_ui::show::Show::default();
                     let (w, h) = (SIZE.0 as f32, SIZE.1 as f32);
-                    rsing_ui::gameplay::draw_gameplay(
-                        text, gpu, &mut list, &chart, 0.0, &view, show, w, h,
-                    );
+                    rsing_ui::gameplay::draw_gameplay(text, gpu, &mut list, 0.0, &view, show, w, h);
                     list
                 });
                 // Beside the title, the artist, the words and the time.

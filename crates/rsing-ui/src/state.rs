@@ -103,6 +103,20 @@ impl Game {
         }
     }
 
+    /// Give one singer the other part of the duet that is counted in, or
+    /// without a player all of them. The count begins again, so that nobody has
+    /// to choose in a hurry.
+    pub fn change_parts(&mut self, player: Option<usize>) {
+        let mut parts = self.session.parts();
+        for (index, part) in parts.iter_mut().enumerate() {
+            if player.is_none_or(|player| player == index) {
+                *part = part.other();
+            }
+        }
+        self.session.chosen_parts = parts;
+        self.count_in();
+    }
+
     fn count_in(&mut self) {
         self.state = AppState::Countdown;
         self.countdown_ms = 3000.0;
@@ -195,6 +209,25 @@ mod tests {
         assert_eq!(g.session.parts(), [Two, Two, One]);
         g.select_song(0);
         assert_eq!(g.session.parts(), [One, Two, One]);
+    }
+
+    #[test]
+    fn a_change_of_parts_starts_the_count_again() {
+        use Part::{One, Two};
+        let mut g = Game::new(Vec::new());
+        g.confirm_players(["A", "B", "C"].map(String::from).to_vec());
+        g.state = AppState::Countdown;
+        for (player, parts) in [
+            (None, [Two, One, Two]),
+            (Some(1), [Two, Two, Two]),
+            (Some(0), [One, Two, Two]),
+            (None, [Two, One, One]),
+        ] {
+            g.countdown_ms = 700.0;
+            g.change_parts(player);
+            assert_eq!(g.session.parts(), parts);
+            assert_eq!((g.state, g.countdown_ms), (AppState::Countdown, 3000.0));
+        }
     }
 
     #[test]

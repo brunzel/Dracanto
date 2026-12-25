@@ -1,0 +1,191 @@
+//! The stage of a duet: two voices above each other. Everything is synthetic;
+//! what is drawn needs a GPU for its glyphs.
+
+use rsing_format::{parse_song, Song};
+use rsing_render::{create_gpu, DrawList, Gpu, Instance, Rect, TextRenderer};
+use rsing_ui::gameplay::{draw_gameplay, GameplayView};
+use rsing_ui::lyrics::{draw_lyrics, LyricsScene};
+use rsing_ui::show::Show;
+use rsing_ui::stage_layout::StageLayout;
+use rsing_ui::SongVoice;
+
+const SIZES: [(f32, f32); 6] = [
+    (640.0, 360.0),
+    (1024.0, 768.0),
+    (1280.0, 720.0),
+    (1920.0, 1080.0),
+    (3440.0, 1440.0),
+    (3840.0, 2160.0),
+];
+
+/// 125 ms per beat. Part 1 sings at 1-6 and 40-42 s, part 2 at 1-3 and 20-26 s.
+/// The first line of part 1 and the second of part 2 need two rows.
+fn duet() -> Song {
+    let words = |from: usize, word: &str| -> String {
+        let note = |i: usize| format!(": {} 2 {} {word} \n", from + 2 * i, i % 7);
+        (0..20).map(note).collect()
+    };
+    parse_song(&format!(
+        "#TITLE:Pair\n#ARTIST:Test\n#BPM:120\n#GAP:1000\nP1\n{}- 41\n: 312 16 4 Together\n\
+         P2\n: 0 16 -3 Wait\n- 17\n{}- 200\n: 201 8 0 end\nE\n",
+        words(0, "wonderful"),
+        words(152, "gracefully"),
+    ))
+}
+
+fn tools() -> Option<(Gpu, TextRenderer)> {
+    let gpu = create_gpu();
+    if gpu.is_none() {
+        eprintln!("no GPU adapter - skipping");
+    }
+    Some((gpu?, TextRenderer::new()))
+}
+
+#[test]
+fn the_words_of_each_voice_stay_in_their_own_room() {
+    use rsing_library::MotionMode::{Normal, Reduced};
+    use rsing_ui::motion::{set_policy, MotionPolicy};
+    let Some((gpu, mut text)) = tools() else {
+        return;
+    };
+    let song = duet();
+    let voices = SongVoice::all(&song);
+    for (w, h) in SIZES {
+        for (large, alone) in [(false, false), (true, false), (false, true), (true, true)] {
+            let layout = StageLayout::with_voices(2, 2, large, w, h);
+            let s = layout.scale;
+            for (storey, mode) in [(0, Normal), (1, Normal), (0, Reduced), (1, Reduced)] {
+                set_policy(MotionPolicy { mode });
+                let (top, bottom) = if alone {
+                    // Below the names of the singers.
+                    let words = layout.words(storey);
+                    (words.y + 32.0 * s, words.bottom() + 2.0 * s)
+                } else {
+                    let room = layout.storey(storey);
+                    (room.panel.bottom(), room.lyrics.bottom() + 6.0 * s)
+                };
+                let edge = match mode {
+                    // Beside a storey stand its singers.
+                    Reduced if !alone => layout.margin(storey).right(),
+                    // The light that leads to a word begins at the edge.
+                    _ => -8.0 * s,
+                };
+                let (mut cache, mut drawn) = (Default::default(), 0);
+                for step in 0..180 {
+                    let mut list = DrawList::new();
+                    let scene = LyricsScene {
+                        lines: &voices[storey].song.lines,
+                        bpm: 120.0,
+                        gap_ms: 1_000.0,
+                        now_ms: f64::from(step) * 250.0,
+                        layout: &layout,
+                        storey,
+                        large,
+                        alone,
+                        over_video: false,
+                        alpha: 1.0,
+                    };
+                    draw_lyrics(&mut text, &gpu, &mut list, &mut cache, &scene);
+                    drawn += list.items.len();
+                    for item in &list.items {
+                        let [x, y, width, height] = item.pos_size;
+                        let inside = x >= edge - 0.01
+                            && x + width <= w - edge + 0.01
+                            && y >= top
+                            && y + height <= bottom;
+                        let at = format!("{w}x{h} {large} {alone} {mode:?} {storey} {step}");
+                        assert!(inside, "{at}: {item:?}");
+                    }
+                }
+                assert!(drawn > 1_000);
+            }
+        }
+    }
+    set_policy(MotionPolicy::default());
+}
+
+/// Whoever sings, both fields stay where they are. The stage empties only when
+/// nobody sings for a long time.
+#[test]
+fn the_fields_stay_in_their_places_until_everybody_rests() {
+    let Some((gpu, mut text)) = tools() else {
+        return;
+    };
+    let song = duet();
+    let voices = SongVoice::all(&song);
+    let names = ["A", "B"].map(String::from);
+    let layout = StageLayout::with_voices(2, 2, false, 1280.0, 720.0);
+    let mut fields = |now_ms: f64| {
+        let view = GameplayView {
+            names: &names,
+            voice_of: &[0, 1],
+            samples: &[Vec::new(), Vec::new()],
+            ..GameplayView::new(&voices)
+        };
+        let mut list = DrawList::new();
+        let show = &mut Show::default();
+        draw_gameplay(
+            &mut text, &gpu, &mut list, now_ms, &view, show, 1280.0, 720.0,
+        );
+        [0, 1].map(|storey| {
+            let Rect { x, y, w, h } = layout.storey(storey).panel;
+            list.items.iter().any(|item| item.pos_size == [x, y, w, h])
+        })
+    };
+    // Both sing, each of them rests, and the short rest of everybody at 26 s.
+    for now_ms in [2_000.0, 5_500.0, 18_000.0, 22_000.0, 26_050.0, 41_000.0] {
+        assert_eq!(fields(now_ms), [true, true], "{now_ms}");
+    }
+    // Nobody sings from 6 to 20 s and from 27 to 40 s.
+    for now_ms in [9_000.0, 14_000.0, 30_000.0, 35_000.0] {
+        assert_eq!(fields(now_ms), [false, false], "{now_ms}");
+    }
+}
+
+/// A single voice has the whole stage, whether it comes from a duet or not.
+#[test]
+fn the_stage_has_as_many_fields_as_voices_are_sung() {
+    let Some((gpu, mut text)) = tools() else {
+        return;
+    };
+    let song = duet();
+    let voices = SongVoice::all(&song);
+    let names = ["A", "B", "C", "D"].map(String::from);
+    for (w, h) in SIZES {
+        for voice_of in [
+            &[0][..],
+            &[1],
+            &[0, 0],
+            &[0, 1],
+            &[1, 0, 1],
+            &[1, 1, 1],
+            &[0, 0, 0, 1],
+            &[1, 0, 1, 0],
+        ] {
+            let sung = if voice_of.iter().all(|voice| *voice == voice_of[0]) {
+                1
+            } else {
+                2
+            };
+            let players = voice_of.len();
+            let samples = vec![Vec::new(); players];
+            let view = GameplayView {
+                names: &names[..players],
+                samples: &samples,
+                voice_of,
+                ..GameplayView::new(&voices)
+            };
+            let mut list = DrawList::new();
+            let show = &mut Show::default();
+            draw_gameplay(&mut text, &gpu, &mut list, 2_000.0, &view, show, w, h);
+            let layout = StageLayout::with_voices(players, sung, false, w, h);
+            let count = |storey: usize| {
+                let Rect { x, y, w, h } = layout.storey(storey).panel;
+                let panel = |item: &&Instance| item.pos_size == [x, y, w, h];
+                list.items.iter().filter(panel).count()
+            };
+            assert!(count(0) > 0, "{voice_of:?} {w}x{h}");
+            assert!(count(sung - 1) > 0, "{voice_of:?} {w}x{h}");
+        }
+    }
+}

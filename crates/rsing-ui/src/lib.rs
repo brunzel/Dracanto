@@ -57,7 +57,7 @@ pub use screens::{
 pub use sheet::viewport_scale;
 pub use song_list::{Group, HeldBrowse, ListContext, SongSelectState};
 pub use state::{AppState, Game, PlayerSetup, Session};
-pub use voices::{usual_part, voice_index, SongVoice};
+pub use voices::{part_name, usual_part, voice_index, SongVoice};
 
 pub mod i18n;
 

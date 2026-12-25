@@ -13,7 +13,7 @@ pub const RETURN_MS: f64 = 4_000.0;
 const HIDE_MS: f64 = 500.0;
 const SHOW_MS: f64 = 400.0;
 /// Results of the last note arrive this long after the microphone delay.
-const SETTLE_MS: f64 = 700.0;
+pub(crate) const SETTLE_MS: f64 = 700.0;
 
 /// Semitones around the outermost notes of the visible lines.
 const CAMERA_PADDING: f64 = 2.0;
@@ -45,6 +45,47 @@ pub struct Rest {
     pub from_ms: f64,
     /// Start of the next note; infinity after the last one.
     pub to_ms: f64,
+}
+
+impl Rest {
+    /// How much of the sheet and the lyrics is shown in this rest: they leave
+    /// after the results of the last note, and come back in time.
+    fn presence(&self, now_ms: f64, mic_delay_ms: f64) -> f32 {
+        let ramp = |since: f64, duration: f64| {
+            let t = (since / duration).clamp(0.0, 1.0);
+            (t * t * (3.0 - 2.0 * t)) as f32
+        };
+        let hidden = ramp(
+            now_ms - self.from_ms - mic_delay_ms.max(0.0) - SETTLE_MS,
+            HIDE_MS,
+        );
+        let shown = ramp(now_ms - (self.to_ms - RETURN_MS), SHOW_MS);
+        (1.0 - hidden).max(shown)
+    }
+}
+
+/// The long rest that all these voices have together at this moment.
+pub fn common_rest<'a>(
+    voices: impl IntoIterator<Item = &'a SongModel>,
+    now_ms: f64,
+) -> Option<Rest> {
+    let rests: Option<Vec<Rest>> = voices.into_iter().map(|v| v.long_rest(now_ms)).collect();
+    let common = rests?.into_iter().reduce(|a, b| Rest {
+        from_ms: a.from_ms.max(b.from_ms),
+        to_ms: a.to_ms.min(b.to_ms),
+    });
+    // Two long rests can meet for a moment only.
+    common.filter(|rest| rest.to_ms - rest.from_ms.max(0.0) >= BREAK_MS)
+}
+
+/// How much of a stage with these voices is shown: 1 while one of them has
+/// something to sing, 0 in a long rest of all.
+pub fn common_presence<'a>(
+    voices: impl IntoIterator<Item = &'a SongModel>,
+    now_ms: f64,
+    mic_delay_ms: f64,
+) -> f32 {
+    common_rest(voices, now_ms).map_or(1.0, |rest| rest.presence(now_ms, mic_delay_ms))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,19 +180,8 @@ impl SongModel {
     /// How much of the sheet and the lyrics is shown: 1 while there is
     /// something to sing, 0 in a long rest.
     pub fn presence(&self, now_ms: f64, mic_delay_ms: f64) -> f32 {
-        let Some(rest) = self.long_rest(now_ms) else {
-            return 1.0;
-        };
-        let ramp = |since: f64, duration: f64| {
-            let t = (since / duration).clamp(0.0, 1.0);
-            (t * t * (3.0 - 2.0 * t)) as f32
-        };
-        let hidden = ramp(
-            now_ms - rest.from_ms - mic_delay_ms.max(0.0) - SETTLE_MS,
-            HIDE_MS,
-        );
-        let shown = ramp(now_ms - (rest.to_ms - RETURN_MS), SHOW_MS);
-        (1.0 - hidden).max(shown)
+        let rest = self.long_rest(now_ms);
+        rest.map_or(1.0, |rest| rest.presence(now_ms, mic_delay_ms))
     }
 
     /// Time since the running chorus began.
@@ -452,6 +482,26 @@ mod tests {
         assert_eq!(intro.presence(0.0, 200.0), 0.0);
         assert_eq!(intro.presence(6_500.0, 200.0), 1.0);
         assert_eq!(song(": 100 16 0 a\n").presence(0.0, 200.0), 1.0);
+    }
+
+    #[test]
+    fn a_stage_with_two_voices_rests_only_where_both_do() {
+        // Notes at 0-2 and 32-34 s, and at 0-2, 12-14 and 32-34 s.
+        let one = song(": 0 32 0 a\n- 32\n: 512 32 0 b\n");
+        let two = song(": 0 32 0 a\n- 32\n: 192 32 0 b\n- 224\n: 512 32 0 c\n");
+        let rest = |ms| common_rest([&one, &two], ms).map(|rest| (rest.from_ms, rest.to_ms));
+        assert_eq!(rest(1_000.0), None);
+        assert_eq!(rest(6_000.0), Some((2_000.0, 12_000.0)));
+        assert_eq!(rest(13_000.0), None, "one of them sings");
+        assert_eq!(rest(20_000.0), Some((14_000.0, 32_000.0)));
+        assert_eq!(common_rest([&one], 13_000.0), one.long_rest(13_000.0));
+        assert_eq!(common_presence([&one, &two], 13_000.0, 200.0), 1.0);
+        assert_eq!(common_presence([&one, &two], 20_000.0, 200.0), 0.0);
+        // Two rests that meet for six seconds do not empty the stage.
+        let late = song(": 0 256 0 a\n- 256\n: 512 32 0 b\n");
+        let early = song(": 0 32 0 a\n- 32\n: 352 192 0 b\n");
+        assert!(late.long_rest(18_000.0).is_some() && early.long_rest(18_000.0).is_some());
+        assert_eq!(common_rest([&late, &early], 18_000.0), None);
     }
 
     #[test]

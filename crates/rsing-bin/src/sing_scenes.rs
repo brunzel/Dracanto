@@ -23,6 +23,37 @@ R 224 4 0 Tick \nR 228 4 0 tock \nR 232 4 0 clock \nR 236 6 0 stops \nF 244 8 0 
 : 712 8 4 Shine \n: 720 8 5 on \n* 730 30 12 home\n- 762\n\
 : 770 6 0 Good\n: 776 6 2  night \n: 784 24 4 all\nE\n";
 
+/// Two parts to the same beat. Together at 9 to 22 s, then part 2 rests until
+/// 35 s, part 1 rests from 32 to 50 s, and from 38 to 50 s nobody sings. Part 1
+/// ends at 57 s, part 2 already at 53 s.
+pub(super) const DUET: &str = "#TITLE:Two Candles\n#ARTIST:Canti & the Embers\n#BPM:240\n#GAP:9000\n\
+P1\n: 0 6 0 Light\n: 6 6 2  the \n: 12 10 4 can\n: 24 6 5 dle\n: 30 14 4  now\n- 46\n\
+: 52 6 2 Hold\n: 58 6 0  it \n: 64 10 -3 up \n: 76 6 0 and\n: 82 16 2  high\n- 100\n\
+* 108 8 7 Shine \n* 116 8 9 on \n: 126 20 7 with\n: 146 12 5  me\n- 160\n\
+: 166 8 4 Shine \n: 174 8 5 on \n* 184 30 12 home\n- 216\n\
+R 224 4 0 Tick \nR 228 4 0 tock \nR 232 4 0 clock \nR 236 6 0 stops \nF 244 8 0 hey\n- 254\n\
+: 262 5 0 Eve\n: 267 5 2 ry \n: 272 5 4 sin\n: 277 5 5 gle \n: 282 5 7 win\n: 287 5 5 dow \n\
+: 292 5 4 in \n: 297 5 2 the \n: 302 5 0 sleep\n: 307 5 2 ing \n: 312 5 4 har\n: 317 5 5 bour \n\
+: 322 5 7 waits \n: 327 5 9 for \n: 332 5 7 some\n: 337 5 5 bo\n: 342 5 4 dy \n: 347 5 2 to \n: 352 12 0 sing\n- 366\n\
+* 654 8 7 Shine \n* 662 8 9 on \n: 672 20 7 with\n: 692 12 5  me\n- 706\n\
+: 712 8 4 Shine \n: 720 8 5 on \n* 730 30 12 home\n- 762\n\
+P2\n: 4 6 -3 Watch\n: 10 8 -1  the \n: 20 8 0 flame\n: 30 14 0  grow\n- 46\n\
+: 58 6 -5 Far \n: 66 8 -3 a\n: 76 8 -5 bove \n: 86 12 -1 us\n- 100\n\
+* 108 8 4 Shine \n* 116 8 5 on \n: 126 20 4 for\n: 146 12 2  you\n- 160\n\
+: 166 8 0 Burn \n: 174 8 2 on \n: 184 30 7 bright\n- 216\n\
+: 420 8 0 Now \n: 430 8 2 the \n: 440 10 4 night \n: 452 18 5 answers\n- 472\n\
+* 654 8 4 Shine \n* 662 8 5 on \n: 672 20 4 for\n: 692 12 2  you\n- 706\nE\n";
+
+/// Parts as digits, one per singer: "1112" for three on part 1.
+pub(super) fn parts(digits: &str) -> Vec<rsing_format::Part> {
+    let part = |digit| match digit {
+        '1' => rsing_format::Part::One,
+        '2' => rsing_format::Part::Two,
+        other => panic!("part {other}"),
+    };
+    digits.chars().map(part).collect()
+}
+
 /// How well each of four singers follows the melody.
 pub(super) fn voice(player: usize, ms: f64, note: Option<&NoteTiming>) -> Option<f64> {
     let note = note?;
@@ -80,11 +111,6 @@ impl Simulation {
         }
     }
 
-    /// The voice on the stage: that of the first singer.
-    pub fn shown(&self) -> &SongVoice {
-        &self.voices[self.engine.voice_of()[0]]
-    }
-
     /// Sing until this moment, one microphone block and three frames at a time.
     pub fn run_to(
         &mut self,
@@ -128,30 +154,14 @@ impl Simulation {
         gpu: &Gpu,
         list: &mut DrawList,
         names: &[String],
-        size: (f32, f32),
-        adjust: impl Fn(&mut GameplayView<'_>),
-    ) {
-        let voice = self.engine.voice_of()[0];
-        self.draw_voice(voice, text, gpu, list, names, size, adjust);
-    }
-
-    /// Draw the stage with this voice on its sheet.
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw_voice(
-        &mut self,
-        voice: usize,
-        text: &mut TextRenderer,
-        gpu: &Gpu,
-        list: &mut DrawList,
-        names: &[String],
         (w, h): (f32, f32),
         adjust: impl Fn(&mut GameplayView<'_>),
     ) {
         let scores = self.engine.live_scores();
         let attainable = self.engine.attainable_scores();
-        let SongVoice { song, model } = &self.voices[voice];
+        let sung = self.engine.sung(&self.voices);
+        let end = sung.map(|voice| voice.model.end_ms()).fold(0.0, f64::max);
         let mut view = GameplayView {
-            voice,
             voice_of: self.engine.voice_of(),
             feedback: Some(&self.engine.feedback),
             names: &names[..self.engine.num_players],
@@ -163,15 +173,14 @@ impl Simulation {
             difficulty: "medium",
             difficulties: self.engine.difficulties(),
             mic_delay_ms: self.engine.mic_delay_ms,
-            audio_duration_ms: Some(model.end_ms() + 6_000.0),
-            ..GameplayView::new(model)
+            audio_duration_ms: Some(end + 6_000.0),
+            ..GameplayView::new(&self.voices)
         };
         adjust(&mut view);
         rsing_ui::gameplay::draw_gameplay(
             text,
             gpu,
             list,
-            song,
             self.now_ms,
             &view,
             &mut self.show,
@@ -186,7 +195,7 @@ impl Simulation {
             role: rsing_ui::stage::StageRole::Singing,
             policy: rsing_ui::motion::policy(),
             song: Some(rsing_ui::singing::stage_show(
-                &self.shown().model,
+                self.engine.sung(&self.voices),
                 &self.show,
                 self.engine.num_players,
                 self.now_ms,
@@ -317,6 +326,65 @@ fn export_singing_scenes() {
         queue: gpu.queue.clone(),
     });
     let mut text = TextRenderer::new();
+    // Name, parts of a duet, moment, view, bright video.
+    let duets = [
+        ("duet-intro", "12", 6_400.0, StageView::Full, true),
+        ("duet-verse", "12", 13_400.0, StageView::Full, false),
+        ("duet-verse-three", "121", 13_400.0, StageView::Full, true),
+        ("duet-verse-four", "1212", 15_300.0, StageView::Full, false),
+        (
+            "duet-golden-uneven",
+            "1112",
+            21_600.0,
+            StageView::Full,
+            false,
+        ),
+        ("duet-golden-two", "12", 16_300.0, StageView::Full, true),
+        ("duet-line", "12", 18_900.0, StageView::Full, false),
+        ("duet-rest", "12", 28_500.0, StageView::Full, false),
+        ("duet-rest-bright", "1212", 28_500.0, StageView::Full, true),
+        ("duet-return", "12", 32_600.0, StageView::Full, true),
+        ("duet-solo", "12", 36_500.0, StageView::Full, false),
+        ("duet-break", "12", 43_000.0, StageView::Full, true),
+        ("duet-over", "12", 55_000.0, StageView::Full, false),
+        ("duet-focus", "12", 21_600.0, StageView::Focus, true),
+        ("duet-focus-four", "1212", 21_600.0, StageView::Focus, false),
+        ("duet-lyrics", "12", 18_900.0, StageView::Lyrics, true),
+        (
+            "duet-lyrics-uneven",
+            "1112",
+            28_500.0,
+            StageView::Lyrics,
+            false,
+        ),
+        (
+            "duet-lyrics-four",
+            "1212",
+            13_400.0,
+            StageView::Lyrics,
+            true,
+        ),
+        ("duet-large", "12", 28_500.0, StageView::Full, true),
+        ("duet-large-verse", "121", 13_400.0, StageView::Full, false),
+        ("duet-named", "12", 28_500.0, StageView::Full, false),
+        (
+            "duet-named-lyrics",
+            "12",
+            13_400.0,
+            StageView::Lyrics,
+            false,
+        ),
+        ("duet-mixed", "1212", 13_400.0, StageView::Full, false),
+        ("duet-failed", "12", 13_400.0, StageView::Full, false),
+        ("duet-run-up", "12", 13_400.0, StageView::Full, true),
+        ("duet-long-lines", "12", 14_000.0, StageView::Full, false),
+        ("duet-aside", "1", 36_500.0, StageView::Full, true),
+        ("duet-aside-both", "22", 28_500.0, StageView::Full, false),
+        ("duet-aside-lyrics", "2", 28_500.0, StageView::Lyrics, false),
+        ("duet-aside-large", "1", 36_500.0, StageView::Full, false),
+        ("duet-alone", "1", 13_400.0, StageView::Full, false),
+        ("duet-together", "11", 21_600.0, StageView::Full, false),
+    ];
     // Name, players, moment, view, bright video.
     let scenes = [
         ("intro-solo", 1, 2_000.0, StageView::Full, true),
@@ -344,21 +412,52 @@ fn export_singing_scenes() {
         ("failed-duel", 2, 15_300.0, StageView::Full, false),
         ("mixed-duel", 2, 15_300.0, StageView::Full, false),
     ];
-    for (name, players, now, stage_view, bright) in scenes {
+    let solos = scenes.map(|(name, players, ..)| (name, ["", "1", "11", "111", "1111"][players]));
+    let solos = solos.into_iter().zip(scenes);
+    let solos = solos.map(|((name, parts), (.., now, view, bright))| {
+        (name, CHART.to_string(), parts, now, view, bright)
+    });
+    let duets = duets.map(|(name, parts, now, view, bright)| {
+        let chart = match name {
+            _ if name.starts_with("duet-named") => {
+                format!("#P1:The Northern Lighthouse Choir\n#P2:Ember\n{DUET}")
+            }
+            // Every line of the first chorus is as long as three.
+            "duet-long-lines" => DUET
+                .replace(": 82 16 2  high", &": 82 1 2  higher".repeat(15))
+                .replace(": 86 12 -1 us", &": 86 1 -1  forever".repeat(11))
+                .replace("higher:", "higher\n:")
+                .replace("forever:", "forever\n:"),
+            _ => DUET.to_string(),
+        };
+        (name, chart, parts, now, view, bright)
+    });
+    for (name, chart, digits, now, stage_view, bright) in solos.chain(duets) {
         if !filter.is_empty() && !filter.split(',').any(|part| name.contains(part)) {
             continue;
         }
-        let mut sim = Simulation::new(rsing_format::parse_song(CHART), players);
+        let song = rsing_format::parse_song(&chart);
+        let mut sim = Simulation::with_parts(song, &parts(digits));
         sim.show = Show::new(stage_view);
-        sim.show.set_record(Some(SongRecord {
-            score: 7_450,
-            holder: "Robin".into(),
-        }));
-        if name.starts_with("mixed") {
+        let record = |score, holder: &str| {
+            let holder = holder.to_string();
+            Some(SongRecord { score, holder })
+        };
+        // The parts of a duet have records of their own.
+        let own = |part| match part {
+            Some(rsing_format::Part::Two) => record(5_200, "Samantha"),
+            _ => record(7_450, "Robin"),
+        };
+        let players = 0..sim.engine.num_players;
+        let records: Vec<_> = players.map(|p| own(sim.engine.part(p))).collect();
+        sim.show.set_records(records);
+        if name.contains("mixed") {
             use rsing_scoring::Difficulty::{Easy, Hard};
-            sim.engine.set_player_difficulties(&[Easy, Hard]);
+            let levels = [Easy, Hard, Hard, Easy];
+            let players = sim.engine.num_players;
+            sim.engine.set_player_difficulties(&levels[..players]);
         }
-        if name.starts_with("failed") {
+        if name.contains("failed") {
             sim.engine
                 .observe_mics(&[MicState::Muted, MicState::Failed]);
         }
@@ -375,7 +474,8 @@ fn export_singing_scenes() {
             sim.draw(&mut text, &gpu, &mut list, &names(), (w, h), |view| {
                 view.has_video = bright;
                 view.can_skip = can_skip;
-                view.large_lyrics = name.starts_with("large");
+                view.large_lyrics = name.contains("large");
+                view.continues_at_ms = name.contains("run-up").then_some(now + 1_700.0);
             });
             let (texture, target) = rsing_render::offscreen_target(&gpu.device, width, height);
             text.atlas.prepare(&gpu.device, &gpu.queue);
@@ -413,41 +513,45 @@ fn export_singing_scenes() {
 fn measure_gameplay_draw_time() {
     let gpu = rsing_render::create_gpu().expect("GPU");
     let mut text = TextRenderer::new();
-    // The chart again and again: six minutes.
-    let mut chart = String::from("#TITLE:Long\n#ARTIST:Synthetic\n#BPM:240\n#GAP:3000\n");
+    // The chart again and again: six minutes, for one voice and for two.
+    let mut notes = String::new();
     for round in 0..80 {
         for i in 0..9 {
             let kind = if i % 4 == 3 { '*' } else { ':' };
             let start = round * 72 + i * 7;
-            chart += &format!("{kind} {start} 6 {} la{} \n", (i * 5 + round) % 13, i);
+            notes += &format!("{kind} {start} 6 {} la{} \n", (i * 5 + round) % 13, i);
         }
-        chart += &format!("- {}\n", round * 72 + 66);
+        notes += &format!("- {}\n", round * 72 + 66);
     }
-    let mut sim = Simulation::new(rsing_format::parse_song(&chart), 4);
-    for until in [10_000.0, 180_000.0, 350_000.0] {
-        sim.run_to(until, voice);
-        sim.publish();
-        let mut times: Vec<f64> = (0..200)
-            .map(|_| {
-                text.atlas.begin_frame(&gpu.device, &gpu.queue);
-                let mut list = DrawList::new();
-                let start = std::time::Instant::now();
-                sim.draw(
-                    &mut text,
-                    &gpu,
-                    &mut list,
-                    &names(),
-                    (2560.0, 1440.0),
-                    |_| {},
-                );
-                start.elapsed().as_secs_f64() * 1000.0
-            })
-            .collect();
-        times.sort_by(f64::total_cmp);
-        println!(
-            "at {until} ms: median {:.2} ms, 95 % {:.2} ms",
-            times[100], times[190]
-        );
-        assert!(times[100] < 2.0, "median {} ms", times[100]);
+    let header = "#TITLE:Long\n#ARTIST:Synthetic\n#BPM:240\n#GAP:3000\n";
+    for (name, chart, parts) in [
+        ("one voice", format!("{header}{notes}"), parts("1111")),
+        (
+            "two voices",
+            format!("{header}P1\n{notes}P2\n{notes}"),
+            parts("1212"),
+        ),
+    ] {
+        let mut sim = Simulation::with_parts(rsing_format::parse_song(&chart), &parts);
+        for until in [10_000.0, 180_000.0, 350_000.0] {
+            sim.run_to(until, voice);
+            sim.publish();
+            let mut times: Vec<f64> = (0..200)
+                .map(|_| {
+                    text.atlas.begin_frame(&gpu.device, &gpu.queue);
+                    let mut list = DrawList::new();
+                    let start = std::time::Instant::now();
+                    let size = (2560.0, 1440.0);
+                    sim.draw(&mut text, &gpu, &mut list, &names(), size, |_| {});
+                    start.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            println!(
+                "{name} at {until} ms: median {:.2} ms, 95 % {:.2} ms",
+                times[100], times[190]
+            );
+            assert!(times[100] < 2.0, "{name}: median {} ms", times[100]);
+        }
     }
 }

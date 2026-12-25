@@ -343,9 +343,7 @@ impl GameplaySession {
     fn mood(&self) -> rsing_ui::mascot::SongMood {
         let now_ms = self.audio.display_ms();
         let sung = || self.engine.sung(&self.voices).map(|voice| &voice.model);
-        let rests: Option<Vec<_>> = sung().map(|voice| voice.long_rest(now_ms)).collect();
-        let rests = rests.into_iter().flatten();
-        let rest = rests.min_by(|a, b| a.to_ms.total_cmp(&b.to_ms));
+        let rest = rsing_ui::song_model::common_rest(sung(), now_ms);
         let lively = rest.is_some() || sung().any(|voice| voice.chorus_level(now_ms) > 0.5);
         rsing_ui::mascot::SongMood {
             beat: lively
@@ -903,6 +901,8 @@ impl App {
                     self.medley.cancel();
                     self.song_audio.cancel();
                     self.game.state = self.song_selection_state();
+                } else {
+                    self.duet_key(key);
                 }
             }
             AppState::Gameplay => match key {
@@ -1785,7 +1785,7 @@ impl App {
             song: match (phase, clock_ms, &self.screen) {
                 (Some(_), Some(ms), Screen::Gameplay(session)) => {
                     Some(rsing_ui::singing::stage_show(
-                        &session.voice(0).model,
+                        session.engine.sung(&session.voices),
                         &session.show,
                         session.num_players,
                         ms,
@@ -2317,13 +2317,18 @@ impl App {
                     song_files.range(delay_ms, self.song_audio.duration_ms())
                 };
                 let mut stage = counting.stage.take();
-                let voice_of = stage.as_ref().map(|s| s.voice_of(&game.session.parts()));
+                let parts = game.session.parts();
+                let voice_of = stage.as_ref().map(|s| s.voice_of(&parts));
                 let voice_of = voice_of.unwrap_or_default();
+                let part_names = stage.as_ref().map(|s| s.part_names(&parts));
+                let part_names = part_names.unwrap_or_default();
+                let duet = stage.as_ref().and_then(|s| counting.duet(s, &voice_of));
                 let song = song_start::CountedSong::new(
                     game.selected_song(),
                     medley.then_some((self.medley.played, self.medley.total)),
                 );
-                let singers = song_start::singers(&game.players.names, setup_mic.as_ref());
+                let names = &game.players.names;
+                let singers = song_start::singers(names, setup_mic.as_ref(), &part_names, counting);
                 let scene = counting.scene(
                     &song,
                     &singers,
@@ -2332,6 +2337,7 @@ impl App {
                     game.countdown_ms,
                     &self.ui_motion.countdown,
                 );
+                let scene = rsing_ui::count_in::CountIn { duet, ..scene };
                 song_cover = Some(rsing_ui::count_in::cover(
                     singers.len(),
                     scene.remaining_ms,
@@ -2375,11 +2381,7 @@ impl App {
                         playback,
                         ..
                     } = &mut **session;
-                    // One sheet has room for one voice: that of the first singer.
-                    let voice = engine.voice_of()[0];
-                    let rsing_ui::SongVoice { song, model } = &voices[voice];
                     let view = rsing_ui::gameplay::GameplayView {
-                        voice,
                         voice_of: engine.voice_of(),
                         feedback: Some(&engine.feedback),
                         mics: &engine.mics,
@@ -2399,13 +2401,12 @@ impl App {
                         can_skip: gameplay_controls.skip,
                         large_lyrics: self.settings.lyrics_large,
                         continues_at_ms: run_up,
-                        ..rsing_ui::gameplay::GameplayView::new(model)
+                        ..rsing_ui::gameplay::GameplayView::new(voices)
                     };
                     rsing_ui::gameplay::draw_gameplay(
                         text,
                         gpu,
                         &mut list,
-                        song,
                         clock_ms.unwrap_or(0.0),
                         &view,
                         show,
@@ -2415,6 +2416,7 @@ impl App {
                     let running = singing && run_up.is_none();
                     if self.medley.played > 0 && self.medley.enabled && running {
                         // Only the first excerpt has a count-in with a title.
+                        let song = &voices[0].song;
                         song_cover = rsing_ui::count_in::draw_next_title(
                             &song.metadata.title,
                             &song.metadata.artist,

@@ -152,6 +152,7 @@ fn unsung_current_lyrics_are_bright_on_midnight_scrim() {
             gap_ms: song.metadata.gap_ms as f64,
             now_ms: 100.0,
             layout: &layout,
+            storey: 0,
             large: false,
             alone: false,
             over_video: false,

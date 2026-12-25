@@ -37,7 +37,8 @@ pub enum Reply {
     Profiles(u64, Result<Vec<Person>>),
     /// One per player of the attempt.
     Records(u64, Result<Vec<Option<i64>>>),
-    Holder(u64, Result<Option<(i64, String)>>),
+    /// One per question of [`Read::Holders`], in the same order.
+    Holders(u64, Result<Vec<Option<(i64, String)>>>),
     Songs(u64, Result<SongHistory>),
 }
 #[derive(Clone)]
@@ -46,12 +47,11 @@ pub enum Read {
     Profiles(String, usize, bool),
     /// Best earlier scores of the song of this attempt.
     Records(String),
-    /// Best score of a song and who sang it, in one part (0 in a solo song) at
-    /// one difficulty.
-    Holder {
+    /// Best scores of a song and who sang them, each in one part (0 in a solo
+    /// song) at one difficulty.
+    Holders {
         song: String,
-        part: u8,
-        difficulty: String,
+        of: Vec<(u8, String)>,
     },
     /// Plays and best results of all songs, and the best ones of one profile.
     Songs(Option<String>),
@@ -188,18 +188,19 @@ impl Worker {
                                     })
                                     .and_then(|db| db.records_before(&attempt)),
                             ),
-                            Read::Holder {
-                                song,
-                                part,
-                                difficulty,
-                            } => Reply::Holder(
+                            Read::Holders { song, of } => Reply::Holders(
                                 id,
                                 store
                                     .as_ref()
                                     .ok_or_else(|| {
                                         "Statistics unavailable. Retry saving.".to_string()
                                     })
-                                    .and_then(|db| db.record_holder(&song, part, &difficulty)),
+                                    .and_then(|db| {
+                                        let holder = |(part, level): &(u8, String)| {
+                                            db.record_holder(&song, *part, level)
+                                        };
+                                        of.iter().map(holder).collect()
+                                    }),
                             ),
                             Read::Songs(profile) => Reply::Songs(
                                 id,

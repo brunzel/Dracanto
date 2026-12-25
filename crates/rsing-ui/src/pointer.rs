@@ -31,6 +31,8 @@ pub enum Action {
     Setting(usize, i32),
     Player(usize),
     PlayerDifficulty(usize),
+    /// Give this singer the other part of a duet, while it is counted in.
+    Part(usize),
     Category(usize),
     Song(usize),
     MicPlayer(usize),

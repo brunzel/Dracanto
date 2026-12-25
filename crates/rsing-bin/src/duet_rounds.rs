@@ -211,8 +211,23 @@ fn starting_again_keeps_the_parts_and_the_list_does_not() {
     assert_eq!(parts(&mut app), [Some(One), Some(Two)]);
 }
 
+/// Wait for the answer of the statistics about the records of the singers. The
+/// worker answers in the order of the questions: once it has answered the next
+/// one, a missing record is an answer too.
+fn records(app: &mut App) -> Vec<Option<i64>> {
+    app.statistics.songs = None;
+    app.statistics.request_songs(None);
+    until(app, |app| app.statistics.songs.is_some());
+    let score = |record: &Option<_>| {
+        record
+            .as_ref()
+            .map(|r: &rsing_ui::show::SongRecord| r.score)
+    };
+    app.counting.records.iter().map(score).collect()
+}
+
 #[test]
-fn the_record_of_the_count_in_belongs_to_the_common_part() {
+fn every_singer_sees_the_record_of_the_own_part() {
     let mut app = counting("holder", &["Ann", "Ben"]);
     app.game.session.chosen_parts = vec![Two, Two];
     start(&mut app);
@@ -222,25 +237,36 @@ fn the_record_of_the_count_in_belongs_to_the_common_part() {
     app.leave_results(NextStep::Songs);
     // A question that overtakes the round would find no record.
     save(&mut app);
-    for (chosen, expected) in [
-        ([Two, Two], Some(10_000)),
-        ([One, One], None),
-        ([Two, One], None),
+
+    app.tick_start(1.0);
+    app.game.select_song(0);
+    choosing(&mut app);
+    // The key, the records of both, and whether they are one and the same.
+    for (key, expected, common) in [
+        (None, [None, Some(10_000)], false),
+        (Some(KeyCode::Tab), [Some(10_000), None], false),
+        (Some(KeyCode::Digit2), [Some(10_000); 2], true),
+        (Some(KeyCode::Tab), [None; 2], true),
     ] {
-        app.game.select_song(0);
-        app.game.session.chosen_parts = chosen.to_vec();
-        app.counting = Default::default();
-        read_chart(&mut app);
-        // The worker answers in the order of the questions: once it has
-        // answered the next one, a missing record is an answer too.
-        app.statistics.songs = None;
-        app.statistics.request_songs(None);
-        until(&mut app, |app| app.statistics.songs.is_some());
-        let record = app.counting.record.as_ref().map(|record| record.score);
-        assert_eq!(record, expected, "{chosen:?}");
-        app.key_down(KeyCode::Escape, None);
-        assert_eq!(app.game.state, AppState::SongSelect);
+        if let Some(key) = key {
+            app.key_down(key, None);
+            assert!(app.counting.records.is_empty(), "no old record remains");
+            app.tick_start(1.0);
+        }
+        assert_eq!(records(&mut app), expected, "{key:?}");
+        assert_eq!(app.counting.common_record, common, "{key:?}");
+        let shown = [0, 1].map(|player| app.counting.own_record(player));
+        assert_eq!(shown, if common { [None; 2] } else { expected });
     }
+
+    // They go on with the song, to the card of each singer.
+    app.key_down(KeyCode::Digit1, None);
+    app.tick_start(1.0);
+    assert_eq!(records(&mut app), [Some(10_000), None]);
+    begin(&mut app);
+    let show = &singing(&mut app).show;
+    let shown = [0, 1].map(|player| show.record(player).map(|record| record.score));
+    assert_eq!(shown, [Some(10_000), None]);
 }
 
 #[test]
@@ -315,75 +341,166 @@ fn canti_has_a_solo_only_while_all_sung_voices_rest() {
     assert_eq!(left(&mut app, 30_600.0), Some(9.0));
 }
 
-/// What the stage shows at one moment of a round. The last one of `drawn` is
-/// returned; without any it is the voice of the first singer.
+type Items = Vec<rsing_render::draw::Instance>;
+
+/// What the stage shows at one moment of a round.
 fn picture(
     (gpu, text): (&Gpu, &mut TextRenderer),
     song: &rsing_format::Song,
     parts: &[Part],
     now_ms: f64,
-    drawn: &[usize],
-) -> String {
+) -> Items {
     let names = ["Ann", "Ben", "Cem", "Dan"].map(String::from);
     let mut round = sing_scenes::Simulation::with_parts(song.clone(), parts);
     round.run_to(now_ms, |_, _, note| note.map(|note| note.pitch));
-    let first = [round.engine.voice_of()[0]];
-    let drawn = if drawn.is_empty() { &first } else { drawn };
     let mut list = DrawList::new();
-    for &voice in drawn {
-        list.clear();
-        let size = (1280.0, 720.0);
-        round.draw_voice(voice, text, gpu, &mut list, &names, size, |_| {});
-    }
-    format!("{:?}", list.items)
+    round.draw(text, gpu, &mut list, &names, (1280.0, 720.0), |_| {});
+    list.items
 }
 
-/// Until the stage has room for two voices, it shows that of the first singer:
-/// notes, lyrics and time bar as in a solo song with these notes.
+/// Everybody on one part have the stage of a solo song. The names of the parts
+/// come on top of it, and what the partner sings in the long rests.
 #[test]
-fn the_stage_shows_the_voice_of_the_first_singer() {
+fn one_part_for_everybody_is_drawn_like_a_solo_song() {
     let Some(gpu) = rsing_render::create_gpu() else {
         eprintln!("skipped: no GPU");
         return;
     };
     let mut text = TextRenderer::new();
     let song = parse_song(DUET);
-    let mut picture =
-        |song: &_, parts: &[Part], now| picture((&gpu, &mut text), song, parts, now, &[]);
     for now in [0.0, 20_600.0, 30_700.0, 40_800.0, 52_000.0] {
         for (part, players) in [(One, 1), (Two, 1), (One, 2), (Two, 2), (Two, 4)] {
             let parts = vec![part; players];
-            let solo = picture(&song.voice(part), &parts, now);
-            assert!(picture(&song, &parts, now) == solo, "{parts:?} at {now}");
-        }
-    }
-    // Bars and notes of partners with the other voice are missing, but not
-    // their cards.
-    for (first, now) in [(One, 40_800.0), (Two, 30_700.0)] {
-        let alone = picture(&song, &[first], now).len();
-        for players in 2..=4 {
-            let mixed: Vec<_> = [first, first.other()].repeat(2)[..players].to_vec();
-            let mixed = picture(&song, &mixed, now).len();
-            let together = picture(&song, &vec![first; players], now).len();
-            assert!(together > mixed && mixed > alone, "{first:?} {players}");
+            let drawn = picture((&gpu, &mut text), &song, &parts, now);
+            let solo = picture((&gpu, &mut text), &song.voice(part), &parts, now);
+            let mut rest = drawn.iter().map(|item| format!("{item:?}"));
+            for item in &solo {
+                let item = format!("{item:?}");
+                assert!(rest.any(|own| own == item), "{parts:?} at {now}: {item}");
+            }
+            // "Part 1" has five letters, and so has every card.
+            let more = drawn.len() - solo.len();
+            let aside = matches!((part, now), (One, 30_700.0) | (Two, 40_800.0));
+            assert_eq!(more > 5 * players, aside, "{parts:?} at {now}: {more}");
         }
     }
 }
 
-/// The stage can change its voice, also between parts with as many lines.
+/// Each voice has its own cache for the lyrics, also if both have as many
+/// lines, and its own notes. What the upper one sings changes nothing below.
 #[test]
-fn the_lyrics_of_two_voices_do_not_mix() {
+fn two_voices_do_not_mix() {
     let Some(gpu) = rsing_render::create_gpu() else {
         eprintln!("skipped: no GPU");
         return;
     };
     let mut text = TextRenderer::new();
-    let song = parse_song(&DUET.replace(": 480 16 5 le\n- 496\n", ""));
-    assert_eq!(song.p1_lines.len(), song.p2_lines.len());
-    let mut picture = |drawn: &[usize]| {
-        let parts = [One, Two];
-        picture((&gpu, &mut text), &song, &parts, 20_600.0, drawn)
+    let chart = DUET.replace(": 480 16 5 le\n- 496\n", "");
+    let other = chart.replace(": 0 16 0 la", ": 0 12 7 something else");
+    let lower = |text: &mut TextRenderer, chart: &str| {
+        let song = parse_song(chart);
+        assert_eq!(song.p1_lines.len(), song.p2_lines.len());
+        let layout = rsing_ui::stage_layout::StageLayout::with_voices(2, 2, false, 1280.0, 720.0);
+        let storey = layout.storey(1);
+        let items = picture((&gpu, text), &song, &[One, Two], 20_600.0);
+        let below = |item: &&rsing_render::draw::Instance| {
+            let [_, y, _, h] = item.pos_size;
+            y >= storey.panel.y && y + h <= storey.lyrics.bottom()
+        };
+        let items: Vec<_> = items.iter().filter(below).collect();
+        format!("{items:?}")
     };
-    assert!(picture(&[0, 1]) == picture(&[1]));
-    assert!(picture(&[1, 0]) == picture(&[0]));
+    let first = lower(&mut text, &chart);
+    assert!(first.len() > 1_000);
+    assert!(first == lower(&mut text, &other));
+    assert!(first != lower(&mut text, &chart.replace(" li", " else")));
+}
+
+/// Keep the countdown busy until its chart is known and its stage stands.
+fn choosing(app: &mut App) {
+    read_chart(app);
+    app.tick_start(1.0);
+    assert_eq!(app.game.state, AppState::Countdown);
+}
+
+#[test]
+fn the_parts_change_in_the_count_in_and_the_count_begins_again() {
+    let mut app = counting("choice", &["Ann", "Ben", "Cem"]);
+    choosing(&mut app);
+    assert_eq!(app.game.session.parts(), [One, Two, One]);
+    type Press = fn(&mut App);
+    let presses: [(Press, [Part; 3]); 6] = [
+        (|app| app.key_down(KeyCode::Tab, None), [Two, One, Two]),
+        (|app| app.key_down(KeyCode::Digit2, None), [Two, Two, Two]),
+        (|app| app.key_down(KeyCode::Numpad3, None), [Two, Two, One]),
+        (|app| app.mouse_action(Action::Part(0)), [One, Two, One]),
+        (|app| app.mouse_action(Action::Part(0)), [Two, Two, One]),
+        (|app| app.key_down(KeyCode::Tab, None), [One, One, Two]),
+    ];
+    for (press, expected) in presses {
+        app.tick_start(1_200.0);
+        assert!(app.game.countdown_ms < 2_000.0);
+        press(&mut app);
+        assert_eq!(app.game.session.parts(), expected);
+        assert_eq!(app.game.countdown_ms, 3_000.0, "{expected:?}");
+    }
+    // There is no fourth singer.
+    app.tick_start(500.0);
+    app.key_down(KeyCode::Digit4, None);
+    assert_eq!(app.game.session.parts(), [One, One, Two]);
+    assert_eq!(app.game.countdown_ms, 2_500.0);
+    start(&mut app);
+    assert_eq!(parts(&mut app), [Some(One), Some(One), Some(Two)]);
+}
+
+#[test]
+fn space_stops_the_count_until_it_is_pressed_again() {
+    let mut app = counting("space", &["Ann", "Ben"]);
+    choosing(&mut app);
+    app.tick_start(1_000.0);
+    let left = app.game.countdown_ms;
+    app.key_down(KeyCode::Space, None);
+    for _ in 0..50 {
+        app.tick_start(100.0);
+    }
+    assert_eq!(app.game.state, AppState::Countdown);
+    assert_eq!(app.game.countdown_ms, left);
+    // A choice does not end the pause, but the whole count follows it.
+    app.key_down(KeyCode::Digit1, None);
+    app.tick_start(100.0);
+    assert_eq!(app.game.countdown_ms, 3_000.0);
+    app.key_down(KeyCode::Space, None);
+    app.tick_start(100.0);
+    assert_eq!(app.game.countdown_ms, 2_900.0);
+    // At the last moment the names of the singers have faded already.
+    app.game.countdown_ms = 40.0;
+    app.key_down(KeyCode::Space, None);
+    assert_eq!(app.game.countdown_ms, rsing_ui::count_in::HANDOVER_MS);
+    app.key_down(KeyCode::Space, None);
+    // The next song is counted without a stop.
+    app.key_down(KeyCode::Space, None);
+    app.key_down(KeyCode::Escape, None);
+    app.tick_start(1.0);
+    app.game.select_song(0);
+    choosing(&mut app);
+    let left = app.game.countdown_ms;
+    app.tick_start(100.0);
+    assert!(app.game.countdown_ms < left);
+}
+
+#[test]
+fn the_count_in_of_a_solo_song_knows_none_of_these_keys() {
+    let solo = "#TITLE:One\n#ARTIST:Synthetic\n#BPM:240\n#AUDIO:a.wav\n: 0 16 0 la\n- 16\nE\n";
+    let mut app = counting_in(solo, "solo-keys", &["Ann", "Ben"]);
+    choosing(&mut app);
+    app.tick_start(1_000.0);
+    let left = app.game.countdown_ms;
+    for key in [KeyCode::Tab, KeyCode::Digit1, KeyCode::Space] {
+        app.key_down(key, None);
+    }
+    app.mouse_action(Action::Part(0));
+    assert_eq!(app.game.countdown_ms, left);
+    assert!(app.game.session.chosen_parts.is_empty());
+    app.tick_start(100.0);
+    assert_eq!(app.game.countdown_ms, left - 100.0);
 }

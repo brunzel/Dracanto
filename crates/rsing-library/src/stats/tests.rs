@@ -1485,28 +1485,25 @@ fn the_worker_moves_results_in_the_order_of_the_writes() {
         worker.enqueue(write).unwrap();
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let mut holder = None;
-    while holder.is_none() {
+    let mut holders = Vec::new();
+    while holders.is_empty() {
         for reply in worker.poll() {
             match reply {
-                worker::Reply::Holder(1, result) => holder = result.unwrap(),
+                worker::Reply::Holders(1, result) => holders = result.unwrap(),
                 worker::Reply::Error(e) | worker::Reply::Rejected(e) => panic!("{e}"),
                 _ => {}
             }
         }
         if worker.saved() {
-            let (song, difficulty) = ("v1:duet".into(), "easy".into());
-            let read = worker::Read::Holder {
-                song,
-                part: 1,
-                difficulty,
-            };
-            worker.read(1, read);
+            let song = "v1:duet".into();
+            let of = [2, 1].map(|part| (part, "easy".into())).into();
+            worker.read(1, worker::Read::Holders { song, of });
         }
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    assert_eq!(holder, Some((7000, "Alex".into())));
+    // The answers follow the questions: nobody has sung part 2.
+    assert_eq!(holders, [None, Some((7000, "Alex".into()))]);
 }
 
 #[test]

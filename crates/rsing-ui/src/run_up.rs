@@ -3,21 +3,25 @@
 
 use crate::motion;
 use crate::sheet::x_for;
-use crate::stage_layout::StageLayout;
-use rsing_render::{DrawList, FontSpec, Gpu, Rect, TextRenderer, ACCENT2, ON_SCRIM, SCRIM};
+use crate::stage_layout::{StageLayout, Storey};
+use rsing_render::{
+    draw_icon, DrawList, FontSpec, Gpu, Rect, TextRenderer, ACCENT2, ON_SCRIM, SCRIM,
+};
 
 /// How much of the notes that are sung already stays visible.
 const SHOWN: f32 = 0.6;
 const DISC: f32 = 116.0;
+/// The number in a sheet that has only half of the stage.
+const SMALL: f32 = 0.78;
 
 /// The number at the playhead: one per second that is left.
 pub fn number(remaining_ms: f64) -> u32 {
     (remaining_ms / 1_000.0).ceil().max(1.0) as u32
 }
 
-/// Draw over the note sheet: what lies before `goal_ms` is dimmed, and a number
-/// at the playhead counts down to it. Without a sheet only the number is
-/// there, above the words.
+/// Draw over the note sheets of the voices `storeys`: what lies before
+/// `goal_ms` is dimmed, and a number at the playhead counts down to it. Without
+/// sheets only the number is there, above the words.
 pub(crate) fn draw(
     text: &mut TextRenderer,
     gpu: &Gpu,
@@ -25,14 +29,13 @@ pub(crate) fn draw(
     clock_ms: f64,
     goal_ms: f64,
     layout: &StageLayout,
-    with_sheet: bool,
+    storeys: Option<&[usize]>,
 ) {
     let remaining = goal_ms - clock_ms;
     if remaining <= 0.0 {
         return;
     }
-    let sheet = &layout.sheet;
-    let s = sheet.scale;
+    let s = layout.scale;
     let mut dial = Dial {
         center: [layout.width / 2.0, 150.0 * s],
         size: DISC * s,
@@ -40,15 +43,37 @@ pub(crate) fn draw(
         remaining_ms: remaining,
         counted: true,
         waiting_ms: None,
+        paused: false,
     };
-    if !with_sheet {
+    let Some(storeys) = storeys else {
         draw_dial(&dial, text, gpu, list);
         return;
+    };
+    if layout.voices > 1 {
+        dial.size *= SMALL;
+        dial.font *= SMALL;
     }
-    let goal = x_for(goal_ms, clock_ms, sheet).min(sheet.left + sheet.width);
+    for &storey in storeys {
+        draw_veil(list, clock_ms, goal_ms, layout, storey);
+        let sheet = layout.storey(storey).sheet;
+        dial.center = [sheet.playhead_x, sheet.top + sheet.height / 2.0];
+        draw_dial(&dial, text, gpu, list);
+    }
+}
+
+/// Dim the notes that are sung already, up to the goal.
+fn draw_veil(
+    list: &mut DrawList,
+    clock_ms: f64,
+    goal_ms: f64,
+    layout: &StageLayout,
+    storey: usize,
+) {
+    let Storey { sheet, panel, .. } = layout.storey(storey);
+    let s = sheet.scale;
+    let goal = x_for(goal_ms, clock_ms, &sheet).min(sheet.left + sheet.width);
     let start = list.items.len();
     // The round corners of the sheet stay round; the veil ends at the goal.
-    let panel = layout.sheet_panel();
     let veil = SCRIM.with_alpha(1.0 - SHOWN);
     list.rrect(panel.x, panel.y, panel.w, panel.h, 16.0 * s, veil);
     list.clip_since(start, Rect::new(panel.x, panel.y, goal - panel.x, panel.h));
@@ -60,9 +85,6 @@ pub(crate) fn draw(
         2.0 * s,
         ACCENT2.with_alpha(0.8),
     );
-
-    dial.center = [sheet.playhead_x, sheet.top + sheet.height / 2.0];
-    draw_dial(&dial, text, gpu, list);
 }
 
 /// A number and a ring that empties once per second.
@@ -75,6 +97,8 @@ pub struct Dial {
     pub counted: bool,
     /// The count stands still for this long, but the ring goes on.
     pub waiting_ms: Option<f64>,
+    /// The singers have stopped the count.
+    pub paused: bool,
 }
 
 pub fn draw_dial(dial: &Dial, text: &mut TextRenderer, gpu: &Gpu, list: &mut DrawList) {
@@ -92,6 +116,12 @@ pub fn draw_dial(dial: &Dial, text: &mut TextRenderer, gpu: &Gpu, list: &mut Dra
     list.circle_stroke(x, y, d, 2.0 * s, ON_SCRIM.with_alpha(0.25));
     list.ring_arc(x, y, d, d, 4.0 * s, 1.0 - turned as f32, ACCENT2);
     if !dial.counted {
+        return;
+    }
+    if dial.paused {
+        let side = dial.font * 0.6;
+        let icon = Rect::new(cx - side / 2.0, cy - side / 2.0, side, side);
+        draw_icon(list, "pause", icon, ON_SCRIM);
         return;
     }
     let label = shown.to_string();

@@ -1,6 +1,7 @@
 //! Two-line karaoke lyrics: the pure timing/highlight model and the function
 //! that draws it.
 
+use crate::song_model::{BREAK_MS, SETTLE_MS};
 use crate::stage_layout::StageLayout;
 use rsing_format::{beat_to_ms, Line};
 use rsing_render::{
@@ -135,6 +136,21 @@ pub fn takeover_progress(
     ((elapsed_ms - start) / duration).clamp(0.0, 1.0)
 }
 
+/// How far a sung line has faded away in the rest that follows it, 0 to 1.
+/// Beside a singing partner a finished line would look like text still to sing.
+fn sung_away(lines: &[Line], index: usize, bpm: f64, gap_ms: f64, elapsed_ms: f64) -> f32 {
+    const FADE_MS: f64 = 500.0;
+    let Some(end) = lines.get(index).and_then(|l| sung_until(l, bpm, gap_ms)) else {
+        return 0.0;
+    };
+    let next = lines.get(index + 1);
+    let next = next.map_or(f64::INFINITY, |l| beat_to_ms(l.start_beat(), bpm, gap_ms));
+    if next - end < CUE_REST_MS {
+        return 0.0;
+    }
+    ((elapsed_ms - end - SETTLE_MS) / FADE_MS).clamp(0.0, 1.0) as f32
+}
+
 /// Milliseconds until the singers come in, during the last three seconds of
 /// the intro or of a long rest.
 pub fn entry_cue(lines: &[Line], bpm: f64, gap_ms: f64, elapsed_ms: f64) -> Option<f64> {
@@ -162,6 +178,11 @@ struct Metrics {
     next_floor: f32,
     current_y: f32,
     next_y: f32,
+    /// Two rows have no room for the next line below them. They stand here.
+    middle_y: Option<f32>,
+    /// Room above the current line, below the next one, and below a line that
+    /// none follows.
+    pads: [f32; 3],
     max_width: f32,
     center_x: f32,
     scale: f32,
@@ -171,24 +192,32 @@ struct Metrics {
 const ROW_PITCH: f32 = 1.12;
 
 impl Metrics {
-    fn new(layout: &StageLayout, large: bool, alone: bool) -> Self {
+    fn new(layout: &StageLayout, storey: usize, large: bool, alone: bool) -> Self {
         let s = layout.scale;
-        let sizes = match (alone, large) {
-            (true, _) => (64.0, 46.0, 52.0, 40.0, 50.0, 32.0),
-            (_, true) => (60.0, 46.0, 48.0, 38.0, 42.0, 30.0),
+        let shared = layout.voices > 1;
+        let sizes = match (shared, alone, large) {
+            (_, true, _) => (64.0, 46.0, 52.0, 40.0, 50.0, 32.0),
+            (true, _, true) => (46.0, 34.0, 38.0, 30.0, 34.0, 26.0),
+            (true, ..) => (40.0, 30.0, 33.0, 28.0, 27.0, 21.0),
+            (_, _, true) => (60.0, 46.0, 48.0, 38.0, 42.0, 30.0),
             _ => (48.0, 36.0, 40.0, 30.0, 38.0, 24.0),
         };
-        let area = layout.lyrics();
-        let (current_y, next_y) = if alone {
-            (
+        let area = layout.storey(storey).lyrics;
+        let (current_y, next_y) = match (shared, alone) {
+            (true, true) => {
+                let area = layout.words(storey);
+                (area.y + 108.0 * s, area.y + 210.0 * s)
+            }
+            (false, true) => (
                 layout.height * 0.5 - 30.0 * s,
                 layout.height * 0.5 + 74.0 * s,
-            )
-        } else if large {
-            (area.y + 62.0 * s, area.y + 150.0 * s)
-        } else {
-            (area.y + 54.0 * s, area.y + 126.0 * s)
+            ),
+            (true, _) if large => (area.y + 34.0 * s, area.y + 84.0 * s),
+            (true, _) => (area.y + 30.0 * s, area.y + 73.0 * s),
+            _ if large => (area.y + 62.0 * s, area.y + 150.0 * s),
+            _ => (area.y + 54.0 * s, area.y + 126.0 * s),
         };
+        let tight = shared && !alone;
         Self {
             cap: sizes.0 * s,
             one_row: sizes.1 * s,
@@ -198,11 +227,46 @@ impl Metrics {
             next_floor: sizes.5 * s,
             current_y,
             next_y,
+            middle_y: tight.then_some(area.y + area.h / 2.0),
+            pads: if tight {
+                [4.0, 4.0, 8.0]
+            } else {
+                [8.0, 6.0, 12.0]
+            },
             // Windows are never this narrow, but a size must stay a size.
             max_width: (area.w - 56.0 * s).max(40.0 * s),
             center_x: layout.width / 2.0,
             scale: s,
         }
+    }
+
+    /// The line of a voice that nobody sings here: small, above the countdown
+    /// of the rest in which it is read.
+    fn aside(layout: &StageLayout, large: bool) -> Self {
+        let whole = Self::new(layout, 0, large, false);
+        let (s, cap) = (whole.scale, if large { 36.0 } else { 30.0 });
+        Self {
+            cap: cap * s,
+            one_row: 24.0 * s,
+            two_rows: 24.0 * s,
+            floor: 20.0 * s,
+            next_cap: cap * s,
+            next_floor: 22.0 * s,
+            current_y: layout.lyrics().y + 24.0 * s,
+            max_width: whole.max_width * 0.8,
+            ..whole
+        }
+    }
+
+    /// Whether a line leaves no room for the next one.
+    fn alone_with(&self, line: &Laid) -> bool {
+        self.middle_y.is_some() && line.rows.len() > 1
+    }
+
+    /// Center of a line while it is sung.
+    fn center_y(&self, line: &Laid) -> f32 {
+        let middle = self.middle_y.filter(|_| self.alone_with(line));
+        middle.unwrap_or(self.current_y)
     }
 }
 
@@ -419,6 +483,8 @@ pub struct LyricsScene<'a> {
     pub gap_ms: f64,
     pub now_ms: f64,
     pub layout: &'a StageLayout,
+    /// Which of the two voices on the stage this is.
+    pub storey: usize,
     pub large: bool,
     /// Nothing but the lyrics is shown: they take the middle of the screen.
     pub alone: bool,
@@ -446,6 +512,45 @@ struct Style {
     sung: bool,
 }
 
+impl LyricsScene<'_> {
+    /// Two voices are on the stage, so one of them may rest while the other
+    /// sings. In a solo song the whole stage empties in a long rest.
+    fn shared(&self) -> bool {
+        self.layout.voices > 1
+    }
+
+    /// How far line `index` has come into its place, 0 to 1. The first line of
+    /// a voice that comes in late waits as the next one until then.
+    fn arrived(&self, index: usize) -> f64 {
+        let onset = beat_to_ms(self.lines[index].start_beat(), self.bpm, self.gap_ms);
+        if index == 0 && self.shared() && onset >= BREAK_MS {
+            let before = onset - MAX_LEAD_MS - self.now_ms;
+            return (1.0 - before / TAKEOVER_MS).clamp(0.0, 1.0);
+        }
+        takeover_progress(self.lines, index, self.bpm, self.gap_ms, self.now_ms)
+    }
+
+    /// Opacity of a line that is sung or was sung just now.
+    fn left_of(&self, index: usize) -> f32 {
+        if !self.shared() {
+            return 1.0;
+        }
+        1.0 - sung_away(self.lines, index, self.bpm, self.gap_ms, self.now_ms)
+    }
+
+    /// Left edge of the dots before the entry, and the time until it comes.
+    /// Beside a storey stand its singers, so a line that fills the whole width
+    /// has to do without dots there.
+    fn cue(&self, line: &Laid, m: &Metrics) -> Option<(f32, f64)> {
+        let remaining = entry_cue(self.lines, self.bpm, self.gap_ms, self.now_ms)?;
+        let width = line.rows.first().map_or(0.0, |row| row.width);
+        let left = cue_left(m.center_x - width / 2.0, line.size);
+        let taken = self.shared() && !self.alone;
+        let room = self.layout.sheet.left + 16.0 * m.scale;
+        (!taken || left >= room).then_some((left, remaining))
+    }
+}
+
 /// Two-line karaoke window: the current line in bold with a continuous fill,
 /// the next one smaller below it. The next line grows into its new place, the
 /// old one leaves upwards.
@@ -464,21 +569,29 @@ pub fn draw_lyrics(
         return;
     }
     let still = crate::motion::policy().reduced();
-    let m = Metrics::new(scene.layout, scene.large, scene.alone);
+    let m = Metrics::new(scene.layout, scene.storey, scene.large, scene.alone);
     let s = m.scale;
     let Some(current) = cache.line(text, scene, &m, index) else {
         return;
     };
     let next = cache.line(text, scene, &m, index + 1);
-    let t = if still {
-        1.0
-    } else {
-        takeover_progress(scene.lines, index, bpm, gap_ms, now_ms)
+    let t = match scene.arrived(index) {
+        // Without motion a line is in its place at once.
+        t if still => f64::from(index > 0 || t >= 1.0),
+        t => t,
     };
-    let previous = (t < 1.0)
-        .then(|| cache.line(text, scene, &m, index.wrapping_sub(1)))
+    let waits = index == 0 && t < 1.0;
+    let previous = (t < 1.0 && index > 0)
+        .then(|| cache.line(text, scene, &m, index - 1))
         .flatten();
     let e = (t * t * (3.0 - 2.0 * t)) as f32;
+    let next = next.filter(|_| !m.alone_with(&current));
+    // After its last line a voice needs no panel any more.
+    let shown = if waits { 1.0 } else { scene.left_of(index) };
+    let left = if next.is_some() { 1.0 } else { shown };
+    if left <= 0.0 {
+        return;
+    }
     let start = list.items.len();
 
     // The panel follows the lines instead of jumping with them.
@@ -488,35 +601,44 @@ pub fn draw_lyrics(
         (line.size * (1.25 + (rows - 1.0) * ROW_PITCH)).max(m.one_row * 1.25)
     };
     let preview_width = |line: Option<&Laid>| line.map_or(0.0, |l| l.preview.width);
-    let mut content = rows_width(&current).max(preview_width(next.as_deref()));
+    // Once a sung line has faded away, the panel is as wide as the next one.
+    let across = |line: &Laid, next: f32, shown: f32| {
+        let wide = rows_width(line).max(next);
+        wide - (wide - next) * (1.0 - shown)
+    };
+    let mut content = across(&current, preview_width(next.as_deref()), shown);
     let mut above = block(&current);
+    let place = m.center_y(&current);
+    let mut middle = place;
     if let Some(previous) = previous.as_deref() {
-        let before = rows_width(previous).max(current.preview.width);
+        middle = m.center_y(previous) + (middle - m.center_y(previous)) * e;
+        let before = across(previous, current.preview.width, scene.left_of(index - 1));
         content = before + (content - before) * e;
         above = block(previous) + (above - block(previous)) * e;
     }
     if content <= 0.0 {
         return;
     }
-    let top = m.current_y - above / 2.0 - 8.0 * s;
-    let mut bottom = m.next_y + m.next_cap * 0.62 + 6.0 * s;
-    if next.is_none() {
+    let [pad_top, pad_next, pad_last] = m.pads;
+    let top = middle - above / 2.0 - pad_top * s;
+    let mut bottom = m.next_y + m.next_cap * 0.62 + pad_next * s;
+    if next.is_none() && !waits {
         // Below the last line nothing follows.
-        bottom += (m.current_y + block(&current) / 2.0 + 12.0 * s - bottom) * e;
+        bottom += (place + block(&current) / 2.0 + pad_last * s - bottom) * e;
     }
-    let mut panel_w = (content + 72.0 * s).min(scene.layout.width - 48.0 * s);
-    let mut left = m.center_x - panel_w / 2.0;
-    let cue = entry_cue(scene.lines, bpm, gap_ms, now_ms).filter(|_| t >= 1.0);
-    if let Some(remaining) = cue {
+    let margin = if scene.shared() { 80.0 } else { 48.0 };
+    let mut panel_w = (content + 72.0 * s).min(scene.layout.width - margin * s);
+    let mut panel_x = m.center_x - panel_w / 2.0;
+    let cue = scene.cue(&current, &m).filter(|_| t >= 1.0);
+    if let Some((left, remaining)) = cue {
         // Make room for the dots, and give it back before the first syllable.
-        let width = current.rows.first().map_or(0.0, |row| row.width);
-        let dots = cue_left(m.center_x - width / 2.0, current.size) - 16.0 * s;
+        let dots = left - 16.0 * s;
         let room = ((3_000.0 - remaining).min(remaining) / 250.0).clamp(0.0, 1.0) as f32;
-        let more = (left - dots).max(0.0) * if still { 1.0 } else { room };
-        (left, panel_w) = (left - more, panel_w + more);
+        let more = (panel_x - dots).max(0.0) * if still { 1.0 } else { room };
+        (panel_x, panel_w) = (panel_x - more, panel_w + more);
     }
     list.rrect(
-        left,
+        panel_x,
         top,
         panel_w,
         bottom - top,
@@ -525,8 +647,9 @@ pub fn draw_lyrics(
     );
 
     if let Some(previous) = previous.as_deref() {
-        let y = m.current_y - 20.0 * s * e;
-        draw_rows(text, gpu, list, previous, now_ms, &m, y, 1.0 - e);
+        let y = m.center_y(previous) - 20.0 * s * e;
+        let alpha = (1.0 - e) * scene.left_of(index - 1);
+        draw_rows(text, gpu, list, previous, now_ms, &m, y, alpha);
     }
     if let Some(next) = next.as_deref() {
         let style = Style {
@@ -538,11 +661,16 @@ pub fn draw_lyrics(
         };
         draw_row(text, gpu, list, &next.preview, &[], now_ms, s, &style);
     }
-    let arrived = m.next_y + (m.current_y - m.next_y) * e;
-    let same_text = current.rows.len() == 1 && current.rows[0].text == current.preview.text;
+    let arrived = m.next_y + (place - m.next_y) * e;
+    let same_text =
+        !waits && current.rows.len() == 1 && current.rows[0].text == current.preview.text;
+    // The line before may have taken the place of the preview.
+    let announced = previous.as_deref().is_none_or(|line| !m.alone_with(line));
     let small = current.preview_size / current.size.max(1.0);
     let scaled = list.items.len();
-    if t < 1.0 && !same_text {
+    if t < 1.0 && !announced {
+        draw_rows(text, gpu, list, &current, now_ms, &m, place, e);
+    } else if t < 1.0 && !same_text {
         // The preview showed other rows: exchange them on the way.
         let style = Style {
             center: (m.center_x, arrived),
@@ -554,16 +682,85 @@ pub fn draw_lyrics(
         draw_row(text, gpu, list, &current.preview, &[], now_ms, s, &style);
         draw_rows(text, gpu, list, &current, now_ms, &m, arrived, e);
     } else {
-        draw_rows(text, gpu, list, &current, now_ms, &m, arrived, 1.0);
+        let alpha = scene.left_of(index);
+        draw_rows(text, gpu, list, &current, now_ms, &m, arrived, alpha);
     }
-    if t < 1.0 && same_text {
+    if t < 1.0 && same_text && announced {
         // The finished glyphs grow; a new font size per frame would flicker.
         list.scale_since(scaled, [m.center_x, arrived], small + (1.0 - small) * e);
     }
     if t >= 1.0 {
         draw_entry(list, scene, &current, index, &m, still);
     }
-    list.present_since(start, [0.0, 0.0], scene.alpha);
+    list.present_since(start, [0.0, 0.0], scene.alpha * left);
+}
+
+/// What the other voice sings while everybody here rests: one small line with
+/// the name of that voice. `scene` is the other voice; nobody sings it, so
+/// nothing in it moves with the song.
+pub fn draw_aside(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    cache: &mut LyricsCache,
+    scene: &LyricsScene<'_>,
+    name: &str,
+) {
+    const FADE_MS: f64 = 300.0;
+    let (bpm, gap_ms, now_ms) = (scene.bpm, scene.gap_ms, scene.now_ms);
+    let index = current_line_index(scene.lines, bpm, gap_ms, now_ms);
+    let Ok(index) = usize::try_from(index) else {
+        return;
+    };
+    let line = &scene.lines[index];
+    let onset = beat_to_ms(line.start_beat(), bpm, gap_ms);
+    let end = sung_until(line, bpm, gap_ms).unwrap_or(onset);
+    let came = takeover_progress(scene.lines, index, bpm, gap_ms, now_ms);
+    let came = came.min((now_ms - onset + MAX_LEAD_MS) / FADE_MS);
+    // Lines that follow each other closely change without a gap.
+    let gone = (now_ms - end - SETTLE_MS) / FADE_MS;
+    let shown = came.min(1.0 - gone).clamp(0.0, 1.0) as f32;
+    let m = Metrics::aside(scene.layout, scene.large);
+    let Some(laid) = cache.line(text, scene, &m, index) else {
+        return;
+    };
+    let alpha = shown * scene.alpha;
+    if alpha <= 0.0 || laid.preview.text.is_empty() {
+        return;
+    }
+    let s = m.scale;
+    let font = FontSpec::body(18.0 * s);
+    let (name, font) = crate::starlight::fit(text, name, font, 180.0 * s, 0.65);
+    let name_w = text.measure(&name, font, None).0;
+    let (gap, pad) = (14.0 * s, 20.0 * s);
+    let width = name_w + gap + laid.preview.width;
+    let left = m.center_x - width / 2.0;
+    let start = list.items.len();
+    let h = m.cap * 1.35;
+    let shade = SCRIM.with_alpha(panel_alpha(scene.over_video));
+    let (y, w) = (m.current_y - h / 2.0, width + 2.0 * pad);
+    list.rrect(left - pad, y, w, h, 14.0 * s, shade);
+    let color = ON_SCRIM.with_alpha(0.75);
+    crate::starlight::label(
+        text,
+        gpu,
+        list,
+        &name,
+        left,
+        m.current_y - font.size * 0.62,
+        font,
+        color,
+        name_w + s,
+    );
+    let style = Style {
+        center: (left + width - laid.preview.width / 2.0, m.current_y),
+        size: laid.preview_size,
+        color: LYRICS_NEXT,
+        alpha: 1.0,
+        sung: false,
+    };
+    draw_row(text, gpu, list, &laid.preview, &[], now_ms, s, &style);
+    list.present_since(start, [0.0, 0.0], alpha);
 }
 
 /// Centers of the rows of a line around `y`.
@@ -730,8 +927,8 @@ fn draw_entry(
     let Some(row) = line.rows.first() else { return };
     let y = row_centers(line, m.current_y).next().unwrap_or(m.current_y);
     let x = m.center_x - row.width / 2.0;
-    if let Some(remaining) = entry_cue(scene.lines, bpm, gap_ms, now_ms) {
-        draw_entry_cue(list, remaining, x, y, line.size);
+    if let Some((left, remaining)) = scene.cue(line, m) {
+        draw_entry_cue(list, remaining, left, y, line.size);
     }
     let onset = beat_to_ms(scene.lines[index].start_beat(), bpm, gap_ms);
     let rest = match index {
@@ -768,10 +965,9 @@ fn cue_left(text_x: f32, size: f32) -> f32 {
 
 /// Three dots before the first syllable, one per second. They go out from left
 /// to right, so the last one leads the eye to the text.
-fn draw_entry_cue(list: &mut DrawList, remaining_ms: f64, text_x: f32, center_y: f32, size: f32) {
+fn draw_entry_cue(list: &mut DrawList, remaining_ms: f64, left: f32, center_y: f32, size: f32) {
     let d = size * 0.22;
     let step = size * 0.33;
-    let left = cue_left(text_x, size);
     for i in 0..3 {
         // The rightmost dot covers the last second.
         let share = (remaining_ms / 1000.0 - (2 - i) as f64).clamp(0.0, 1.0) as f32;
@@ -798,7 +994,7 @@ mod tests {
     }
 
     fn metrics() -> Metrics {
-        Metrics::new(&StageLayout::new(1, false, 1280.0, 720.0), false, false)
+        Metrics::new(&StageLayout::new(1, false, 1280.0, 720.0), 0, false, false)
     }
 
     #[test]
@@ -823,6 +1019,46 @@ mod tests {
             let onset = beat_to_ms(lines[index].start_beat(), BPM, 0.0);
             assert!(ms < onset || at(index, ms) == 1.0, "{ms}");
         }
+    }
+
+    #[test]
+    fn a_sung_line_fades_away_only_before_a_long_rest() {
+        // Lines at 0-1, 3-4 and 9-10 s, 125 ms per beat.
+        let lines = lines(": 0 8 0 a\n- 8\n: 24 8 0 b\n- 32\n: 72 8 0 c\n");
+        let away = |index, ms| sung_away(&lines, index, 120.0, 0.0, ms);
+        // Two seconds are a breath.
+        assert_eq!(away(0, 2_900.0), 0.0);
+        assert_eq!((away(1, 3_500.0), away(1, 4_700.0)), (0.0, 0.0));
+        assert_eq!((away(1, 4_950.0), away(1, 5_200.0)), (0.5, 1.0));
+        // Nothing follows the last line.
+        assert_eq!(away(2, 60_000.0), 1.0);
+        assert_eq!(away(3, 60_000.0), 0.0);
+    }
+
+    #[test]
+    fn only_a_partner_changes_what_stands_there_in_a_rest() {
+        let lines = lines(": 160 8 0 a\n- 168\n: 320 8 0 b\n");
+        let layouts =
+            [1, 2].map(|voices| StageLayout::with_voices(2, voices, false, 1280.0, 720.0));
+        let scene = |layout, now_ms| LyricsScene {
+            lines: &lines,
+            bpm: 120.0,
+            gap_ms: 0.0,
+            now_ms,
+            layout,
+            storey: 0,
+            large: false,
+            alone: false,
+            over_video: false,
+            alpha: 1.0,
+        };
+        // Line 0 begins at 20 s. Beside a partner it waits as the next one.
+        let [alone, shared] = [0, 1].map(|i| &layouts[i]);
+        assert_eq!(scene(alone, 5_000.0).arrived(0), 1.0);
+        assert_eq!(scene(shared, 5_000.0).arrived(0), 0.0);
+        assert_eq!(scene(shared, 17_000.0).arrived(0), 1.0);
+        assert_eq!(scene(alone, 30_000.0).left_of(0), 1.0);
+        assert_eq!(scene(shared, 30_000.0).left_of(0), 0.0);
     }
 
     #[test]

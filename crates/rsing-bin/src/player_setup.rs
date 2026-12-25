@@ -39,8 +39,8 @@ impl App {
         };
         let next = rsing_ui::difficulty::next_for_all(session.engine.difficulties());
         session.engine.set_difficulty(next);
-        // The record belongs to the level of the start.
-        session.show.set_record(None);
+        // The records belong to the levels of the start.
+        session.show.set_records(None);
         if let Some(recording) = &mut session.recording {
             recording.changed = true;
         }

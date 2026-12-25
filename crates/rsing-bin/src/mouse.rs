@@ -224,6 +224,7 @@ impl App {
                 self.player_select.editing = i;
                 self.change_setup_difficulty();
             }
+            Action::Part(i) => self.change_parts(Some(i)),
             Action::Category(i) => {
                 self.medley.browser_focus = None;
                 // A direct category choice leaves cross-category search.

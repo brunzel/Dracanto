@@ -22,22 +22,55 @@ const SHEET_BOTTOM: f32 = 235.0;
 /// Large lyrics need the room of a second row.
 const LARGE_LYRICS: f32 = 30.0;
 const TIME_BAR: f32 = 43.0;
+/// Distance between a sheet and the lyrics below it.
+const LYRICS_GAP: f32 = 6.0;
+
+/// Two voices above each other: the padding of their panels, the height of
+/// their lyrics, normal and large, and the distance between the two.
+const STOREY_PADDING: f32 = 10.0;
+const STOREY_LYRICS: [f32; 2] = [95.0, 108.0];
+const STOREY_GAP: f32 = 10.0;
+/// Distance of the lower lyrics from the lower screen edge.
+const STOREY_BOTTOM: f32 = 56.0;
+/// Notes of a storey, compared with those of a sheet that has the whole height.
+const STOREY_NOTES: f32 = 0.72;
+
+/// Room for one voice: its notes, and below them its lyrics.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Storey {
+    pub sheet: SheetLayout,
+    /// The dark panel behind the notes.
+    pub panel: Rect,
+    pub lyrics: Rect,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StageLayout {
     pub scale: f32,
     pub width: f32,
     pub height: f32,
+    /// The note sheet, with two voices the one of the first.
     pub sheet: SheetLayout,
     pub players: usize,
+    /// How many voices are sung: one with the whole stage, or two above each
+    /// other. Cards, messages and the upper edge of the first panel have the
+    /// same place in both cases.
+    pub voices: usize,
+    large_lyrics: bool,
     cards_left: f32,
     card_width: f32,
     card_gap: f32,
 }
 
 impl StageLayout {
+    /// The stage for one voice.
     pub fn new(players: usize, large_lyrics: bool, w: f32, h: f32) -> Self {
+        Self::with_voices(players, 1, large_lyrics, w, h)
+    }
+
+    pub fn with_voices(players: usize, voices: usize, large_lyrics: bool, w: f32, h: f32) -> Self {
         let s = viewport_scale(w, h);
+        let voices = voices.clamp(1, 2);
         let players = players.min(MAX_CARDS);
         let shown = players.max(1) as f32;
         let widest = if players <= 2 { 264.0 } else { 280.0 };
@@ -46,9 +79,18 @@ impl StageLayout {
         let card_width = ((w - 2.0 * MARGIN * s - gaps) / shown).min(widest * s);
         let left = MARGIN * s;
         let width = (w - 2.0 * left).max(0.0);
-        let top = (SHEET_TOP * s).round();
-        let lifted = if large_lyrics { LARGE_LYRICS } else { 0.0 };
-        let bottom = (h - (SHEET_BOTTOM + lifted) * s).max(top);
+        let (top, bottom) = if voices == 1 {
+            let lifted = if large_lyrics { LARGE_LYRICS } else { 0.0 };
+            (SHEET_TOP, h - (SHEET_BOTTOM + lifted) * s)
+        } else {
+            let edge = SHEET_TOP - SHEET_PADDING;
+            let storey = (h - (edge + STOREY_BOTTOM + STOREY_GAP) * s) / 2.0;
+            let lyrics = LYRICS_GAP + STOREY_LYRICS[usize::from(large_lyrics)];
+            let panel_bottom = edge * s + storey - lyrics * s;
+            (edge + STOREY_PADDING, panel_bottom - STOREY_PADDING * s)
+        };
+        let top = (top * s).round();
+        let bottom = bottom.max(top);
         Self {
             scale: s,
             width: w,
@@ -62,6 +104,8 @@ impl StageLayout {
                 scale: s,
             },
             players,
+            voices,
+            large_lyrics,
             cards_left: w - left - shown * card_width - gaps,
             card_width,
             card_gap,
@@ -87,15 +131,75 @@ impl StageLayout {
         (self.players == 2).then(|| Rect::new(left.right(), left.y, self.card_gap, left.h))
     }
 
+    /// The room of a voice: of the only one, or of the upper or lower of two.
+    pub fn storey(&self, index: usize) -> Storey {
+        let s = self.scale;
+        if self.voices == 1 {
+            return Storey {
+                sheet: self.sheet,
+                panel: self.sheet_panel(),
+                lyrics: self.lyrics(),
+            };
+        }
+        let lyrics = STOREY_LYRICS[usize::from(self.large_lyrics)] * s;
+        let (first, pad) = (self.sheet, STOREY_PADDING * s);
+        let panel_h = first.height + 2.0 * pad;
+        let whole = panel_h + LYRICS_GAP * s + lyrics + STOREY_GAP * s;
+        let down = index.min(1) as f32 * whole.round();
+        let sheet = SheetLayout {
+            top: first.top + down,
+            ..first
+        };
+        let panel = Rect::new(sheet.left, sheet.top - pad, sheet.width, panel_h);
+        let top = panel.bottom() + LYRICS_GAP * s;
+        Storey {
+            sheet,
+            panel,
+            lyrics: Rect::new(sheet.left, top, sheet.width, lyrics),
+        }
+    }
+
+    /// Size of notes and voice markers: two storeys have less height for the
+    /// same melody.
+    pub fn note_scale(&self) -> f32 {
+        if self.voices == 1 {
+            1.0
+        } else {
+            STOREY_NOTES
+        }
+    }
+
+    /// Beside a storey, in the margin: who sings it.
+    pub fn margin(&self, storey: usize) -> Rect {
+        let r = self.storey(storey);
+        Rect::new(0.0, r.panel.y, r.panel.x, r.lyrics.bottom() - r.panel.y)
+    }
+
+    /// The view without notes gives half of its height to each of two voices.
+    pub fn words(&self, storey: usize) -> Rect {
+        let s = self.scale;
+        let top = 78.0 * s;
+        let h = (self.height - STOREY_BOTTOM * s - top) / 2.0;
+        let y = top + storey.min(1) as f32 * h;
+        Rect::new(MARGIN * s, y, self.sheet.width, h)
+    }
+
     /// Line meters lie in the upper padding of the sheet, around the playhead.
-    pub fn meter(&self, player: usize) -> Rect {
+    /// `place` counts the `singers` of this voice.
+    pub fn meter(&self, storey: usize, place: usize, singers: usize) -> Rect {
         const WIDTH: f32 = 84.0;
         const GAP: f32 = 10.0;
         let s = self.scale;
-        let shown = self.players.max(1) as f32;
+        let sheet = self.storey(storey).sheet;
+        let shown = singers.max(1) as f32;
         let total = shown * WIDTH + (shown - 1.0) * GAP;
-        let x = self.sheet.playhead_x + (player as f32 * (WIDTH + GAP) - total / 2.0) * s;
-        Rect::new(x, self.sheet.top - 11.0 * s, WIDTH * s, 6.0 * s)
+        let x = sheet.playhead_x + (place as f32 * (WIDTH + GAP) - total / 2.0) * s;
+        let (up, h) = if self.voices == 1 {
+            (11.0, 6.0)
+        } else {
+            (8.0, 5.0)
+        };
+        Rect::new(x, sheet.top - up * s, WIDTH * s, h * s)
     }
 
     /// The only place for messages: below the card of a player, or in front of
@@ -129,7 +233,7 @@ impl StageLayout {
     pub fn lyrics(&self) -> Rect {
         let s = self.scale;
         let panel = self.sheet_panel();
-        let top = panel.bottom() + 6.0 * s;
+        let top = panel.bottom() + LYRICS_GAP * s;
         let bottom = self.time_bar().y - 12.0 * s;
         Rect::new(MARGIN * s, top, self.sheet.width, (bottom - top).max(0.0))
     }
@@ -140,6 +244,20 @@ impl StageLayout {
         // The times stand at both ends.
         let side = (MARGIN + 58.0) * s;
         Rect::new(side, y, self.width - 2.0 * side, 6.0 * s)
+    }
+
+    /// The part of the time bar that belongs to one voice.
+    pub fn lane(&self, storey: usize) -> Rect {
+        const HEIGHT: f32 = 5.0;
+        const GAP: f32 = 2.0;
+        let bar = self.time_bar();
+        if self.voices == 1 {
+            return bar;
+        }
+        let s = self.scale;
+        let first = bar.centery() - (HEIGHT + GAP / 2.0) * s;
+        let down = storey.min(1) as f32 * (HEIGHT + GAP) * s;
+        Rect::new(bar.x, first + down, bar.w, HEIGHT * s)
     }
 
     /// Left edge of the score cards; the song title and Canti end before it.
@@ -189,7 +307,7 @@ mod tests {
                         let message = layout.message(player);
                         assert!(message.y >= card.bottom());
                         assert!(message.bottom() <= panel.y);
-                        let meter = layout.meter(player);
+                        let meter = layout.meter(0, player, players);
                         assert!(meter.y >= panel.y && meter.bottom() < layout.sheet.top);
                         assert!(meter.x >= panel.x && meter.right() < panel.right());
                         if players > 1 {
@@ -201,6 +319,60 @@ mod tests {
                     assert!(lyrics.h >= 140.0 * layout.scale, "{w}x{h}: {}", lyrics.h);
                     assert!(lyrics.bottom() < layout.time_bar().y);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn two_voices_at_720p() {
+        let layout = StageLayout::with_voices(2, 2, false, 1280.0, 720.0);
+        let [first, second] = [0, 1].map(|index| layout.storey(index));
+        assert_eq!((first.panel.y, first.panel.bottom()), (200.0, 326.0));
+        assert_eq!((first.lyrics.y, first.lyrics.bottom()), (332.0, 427.0));
+        assert_eq!((second.panel.y, second.panel.bottom()), (437.0, 563.0));
+        assert_eq!((second.lyrics.y, second.lyrics.bottom()), (569.0, 664.0));
+        assert_eq!(layout.sheet, first.sheet);
+        // Everything above the notes is where it is with one voice.
+        let one = StageLayout::new(2, false, 1280.0, 720.0);
+        assert_eq!(first.panel.y, one.sheet_panel().y);
+        assert_eq!(layout.duel(), one.duel());
+        for player in 0..2 {
+            assert_eq!(layout.card(player), one.card(player));
+            assert_eq!(layout.message(player), one.message(player));
+        }
+    }
+
+    #[test]
+    fn two_voices_never_overlap_at_any_size() {
+        let small = [(640.0, 360.0), (3840.0, 2160.0), (1280.0, 1024.0)];
+        for (w, h) in SIZES.into_iter().chain(small) {
+            for large in [false, true] {
+                let layout = StageLayout::with_voices(4, 2, large, w, h);
+                let s = layout.scale;
+                let mut above = layout.message(0).bottom();
+                for index in 0..2 {
+                    let storey = layout.storey(index);
+                    assert_eq!(storey.sheet.playhead_x, layout.sheet.playhead_x);
+                    assert!(storey.panel.y >= above, "{w}x{h} {large}");
+                    assert!(storey.sheet.height >= 90.0 * s, "{}", storey.sheet.height);
+                    assert!(storey.lyrics.y >= storey.panel.bottom() + 5.9 * s);
+                    above = storey.lyrics.bottom() + 9.0 * s;
+                    for singers in 1..=4 {
+                        for place in 0..singers {
+                            let meter = layout.meter(index, place, singers);
+                            assert!(meter.y >= storey.panel.y);
+                            assert!(meter.bottom() < storey.sheet.top);
+                            assert!(meter.x >= storey.panel.x);
+                        }
+                    }
+                    assert!(layout.margin(index).right() <= storey.panel.x);
+                }
+                let [first, second] = [0, 1].map(|index| layout.lane(index));
+                assert!(layout.storey(1).lyrics.bottom() < first.y);
+                assert!(first.bottom() < second.y && second.bottom() < h);
+                let [first, second] = [0, 1].map(|index| layout.words(index));
+                assert!(first.y > 58.0 * s && first.bottom() <= second.y);
+                assert!(second.bottom() < layout.lane(0).y);
             }
         }
     }

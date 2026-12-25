@@ -8,7 +8,6 @@ use rsing_format::parse_song;
 use rsing_platform::mic::FakeMic;
 use rsing_ui::gameplay::GameplayView;
 use rsing_ui::show::Show;
-use rsing_ui::song_model::SongModel;
 use rsing_ui::{AppState, Game, GameplayEngine, SongVoice};
 
 const SONG: &str = "\
@@ -163,11 +162,11 @@ fn gameplay_draw_produces_pixels() {
     let song = parse_song(SONG);
     let mut text = rsing_render::TextRenderer::new();
     let mut list = rsing_render::DrawList::new();
-    let model = SongModel::new(&song);
+    let voices = SongVoice::all(&song);
     let mut show = Show::default();
-    let view = GameplayView::new(&model);
+    let view = GameplayView::new(&voices);
     rsing_ui::gameplay::draw_gameplay(
-        &mut text, &gpu, &mut list, &song, 300.0, &view, &mut show, 1280.0, 720.0,
+        &mut text, &gpu, &mut list, 300.0, &view, &mut show, 1280.0, 720.0,
     );
     assert!(
         list.items.len() > 10,
@@ -224,7 +223,7 @@ fn sparks_are_drawn_beside_the_voice() {
         return;
     };
     let song = parse_song(SONG);
-    let model = SongModel::new(&song);
+    let voices = SongVoice::all(&song);
     let mut text = rsing_render::TextRenderer::new();
     let (width, height) = (1280u32, 720u32);
     let mut renderer = rsing_render::Renderer::new(rsing_render::Gpu {
@@ -239,9 +238,12 @@ fn sparks_are_drawn_beside_the_voice() {
             &mut text,
             &gpu,
             &mut list,
-            &song,
             600.0,
-            &GameplayView::new(&model),
+            &GameplayView {
+                // One singer, who is silent.
+                samples: &[Vec::new()],
+                ..GameplayView::new(&voices)
+            },
             show,
             1280.0,
             720.0,
@@ -303,19 +305,19 @@ fn gameplay_draws_trace_hud_and_hit_colors() {
 
     let names = vec!["Anna".to_string()];
     let scores = vec![4207i64];
-    let model = SongModel::new(&song);
+    let voices = SongVoice::all(&song);
     let view = GameplayView {
         names: &names,
         scores: &scores,
         samples: std::slice::from_ref(&samples),
         note_hits: &note_hits,
         audio_duration_ms: Some(30_000.0),
-        ..GameplayView::new(&model)
+        ..GameplayView::new(&voices)
     };
     let mut show = Show::default();
     let mut list = rsing_render::DrawList::new();
     rsing_ui::gameplay::draw_gameplay(
-        &mut text, &gpu, &mut list, &song, 600.0, &view, &mut show, 1280.0, 720.0,
+        &mut text, &gpu, &mut list, 600.0, &view, &mut show, 1280.0, 720.0,
     );
 
     let (width, height) = (1280u32, 720u32);
