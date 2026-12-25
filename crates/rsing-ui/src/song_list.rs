@@ -257,7 +257,7 @@ impl SongSelectState {
             .collect();
         self.best = songs
             .iter()
-            .map(|s| Some(past(s)?.best.get(context.level)?.as_ref()?.score))
+            .map(|s| Some(past(s)?.top(context.level)?.score))
             .collect();
         self.unmarked.clear();
 
@@ -1040,9 +1040,10 @@ mod tests {
                 plays: *plays,
                 ..Default::default()
             };
-            past.best[1] = best.map(|score| rsing_library::stats::BestResult {
+            past.best[0][1] = best.map(|score| rsing_library::stats::BestResult {
                 name: "Alex".into(),
                 score,
+                part: 0,
             });
             history.insert(format!("v1:{title}"), past);
         }

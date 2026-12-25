@@ -75,15 +75,22 @@ impl Statistics {
             );
         }
     }
-    /// Look up who holds the record of a song that is about to start.
-    pub fn request_holder(&mut self, song: &rsing_format::Song, difficulty: Option<&str>) {
+    /// Look up who holds the record of a song that is about to start. `common`
+    /// is the part (0 in a solo song) and the level that all singers share.
+    pub fn request_holder(&mut self, song: &rsing_format::Song, common: Option<(u8, &str)>) {
         // An older answer never belongs to this song.
         self.holder_request += 1;
-        let Some(difficulty) = difficulty.map(String::from) else {
+        let Some((part, difficulty)) = common else {
             return;
         };
+        let difficulty = difficulty.to_string();
         if let (Some(worker), Ok(song)) = (&mut self.worker, data::fingerprint(song)) {
-            worker.read(self.holder_request, Read::Holder { song, difficulty });
+            let read = Read::Holder {
+                song,
+                part,
+                difficulty,
+            };
+            worker.read(self.holder_request, read);
         }
     }
 
@@ -1029,6 +1036,8 @@ impl App {
             category: category.into(),
             players,
             difficulties: level_names(difficulties),
+            // Only solo songs are offered.
+            parts: vec![0; difficulties.len()],
             mode: if self.challenge.is_some() {
                 "challenge"
             } else {
@@ -1523,7 +1532,7 @@ mod tests {
         drain(&mut app);
         let mut ask = |difficulty: &str| {
             app.counting = Default::default();
-            app.statistics.request_holder(&song, Some(difficulty));
+            app.statistics.request_holder(&song, Some((0, difficulty)));
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
             while app.counting.record.is_none() && std::time::Instant::now() < deadline {
                 app.poll_statistics();
@@ -1555,8 +1564,8 @@ mod tests {
             }
             let past = past(&app).unwrap();
             assert_eq!(past.plays, plays);
-            assert_eq!(past.best.iter().flatten().count(), 1);
-            assert!(past.own.iter().all(Option::is_none), "nobody was chosen");
+            assert_eq!(past.best.iter().flatten().flatten().count(), 1);
+            assert_eq!(past.own, data::PartRecords::default(), "nobody was chosen");
         }
     }
     #[test]
@@ -2194,6 +2203,7 @@ mod tests {
                 category: "Electronic Pop".into(),
                 players: people.clone(),
                 difficulties: vec!["easy".into(); 4],
+                parts: vec![0; 4],
                 mode: "sing".into(),
                 started: data::now() - 300 + i,
             })
@@ -2232,6 +2242,7 @@ mod tests {
             category: "Pop".into(),
             players: people[..2].to_vec(),
             difficulties: vec!["hard".into(); 2],
+            parts: vec![0; 2],
             mode: "challenge".into(),
             started: data::now() - 80,
         })

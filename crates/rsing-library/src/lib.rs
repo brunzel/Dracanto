@@ -8,7 +8,9 @@ pub mod settings;
 pub mod timed_lyrics;
 
 pub use facts::SongFacts;
-pub use scanner::{resolve_name, scan_library, Library, SongIndexEntry, UNCATEGORIZED};
+pub use scanner::{
+    read_song_entry, resolve_name, scan_library, Library, SongIndexEntry, UNCATEGORIZED,
+};
 pub use settings::{
     load_settings, load_settings_reported, save_settings, Settings, BACKGROUND_MODES,
     COLLAGE_COUNT_MAX, COLLAGE_TENURE_MAX, COLLAGE_TENURE_MIN, COLLAGE_TENURE_STEP,

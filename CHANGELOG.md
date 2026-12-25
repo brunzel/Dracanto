@@ -8,6 +8,12 @@
   library.
 - Charts with more than two voices are skipped. Until now, the notes of a third
   voice could end up in the song.
+- A folder whose first chart has no music file shows the next chart that works.
+
+**Statistics**
+
+- The statistics can store the parts of a duet. The first start makes a copy of
+  the file `statistics.sqlite3` beside it. Dracanto 1.0 can still use the file.
 
 ## 1.0.0
 

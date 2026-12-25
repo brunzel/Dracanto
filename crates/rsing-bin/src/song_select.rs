@@ -5,7 +5,7 @@ use std::sync::mpsc;
 
 use super::*;
 use crate::covers::Covers;
-use rsing_library::stats::{BestResult, SongHistory, SongPast};
+use rsing_library::stats::{BestResult, PartRecords, SongHistory, SongPast};
 use rsing_library::{SongIndexEntry, SongSort};
 use rsing_render::{BORDER, GOLD, SURFACE, SURFACE_SOFT, TEXT, TEXT_DIM, TEXT_MUTED};
 use rsing_ui::motion::{ease, policy};
@@ -772,11 +772,11 @@ fn facts_line(song: &SongIndexEntry) -> String {
     facts.join("  ·  ")
 }
 
-/// The record at the current difficulty, and the best result of the first
-/// singer unless that is the record.
+/// The record of a solo song at the current difficulty, and the best result of
+/// the first singer unless that is the record.
 fn scores_to_beat(past: Option<&SongPast>, level: usize) -> [Option<&BestResult>; 2] {
-    let find = |list: fn(&SongPast) -> &[Option<BestResult>; 3]| {
-        past.and_then(|past| list(past).get(level)?.as_ref())
+    let find = |list: fn(&SongPast) -> &PartRecords| {
+        past.and_then(|past| list(past)[0].get(level)?.as_ref())
     };
     let (best, own) = (find(|p| &p.best), find(|p| &p.own));
     [best, own.filter(|own| Some(*own) != best)]
@@ -1511,18 +1511,19 @@ mod tests {
             Some(BestResult {
                 name: name.into(),
                 score,
+                part: 0,
             })
         };
         let mut past = SongPast::default();
         assert_eq!(scores_to_beat(None, 0), [None, None]);
         assert_eq!(scores_to_beat(Some(&past), 0), [None, None]);
-        past.best[1] = result("Kim", 8000);
-        past.own[1] = result("Alex", 7000);
+        past.best[0][1] = result("Kim", 8000);
+        past.own[0][1] = result("Alex", 7000);
         let shown = scores_to_beat(Some(&past), 1).map(|r| r.unwrap().score);
         assert_eq!(shown, [8000, 7000]);
         // Other difficulties have their own records.
         assert_eq!(scores_to_beat(Some(&past), 0), [None, None]);
-        past.best[1] = past.own[1].clone();
+        past.best[0][1] = past.own[0][1].clone();
         assert_eq!(scores_to_beat(Some(&past), 1)[1], None);
     }
 

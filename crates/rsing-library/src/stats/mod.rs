@@ -2,7 +2,9 @@
 mod query;
 mod store;
 pub mod worker;
-pub use query::{BestResult, Cell, Page, Query, Row, SongHistory, SongPast, Spotlight, View};
+pub use query::{
+    BestResult, Cell, Page, PartRecords, Query, Row, SongHistory, SongPast, Spotlight, View,
+};
 use rsing_format::Song;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -118,6 +120,9 @@ pub struct Start {
     pub players: Vec<Person>,
     /// One per player.
     pub difficulties: Vec<String>,
+    /// The voice of every player: 0 in a solo song, 1 or 2 in a duet. `song` is
+    /// the whole chart in both cases, because its key belongs to all parts.
+    pub parts: Vec<u8>,
     pub mode: String,
     pub started: i64,
 }
@@ -162,6 +167,51 @@ pub struct RoundResult {
     pub jokers: usize,
     /// Final ranks from the authoritative pure Challenge state.
     pub ranks: Option<Vec<usize>>,
+}
+
+/// What an edit made of a chart, as far as its stored results are concerned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Conversion {
+    /// Solo song stays solo song, duet stays duet.
+    Same,
+    /// The results of the solo song become those of part 1.
+    SoloToDuet,
+    /// The results of part 1 become those of the solo song. Those of part 2
+    /// keep their part: they stay in the history but hold no record.
+    DuetToSolo,
+}
+
+/// Results that follow their chart after an edit gave it another key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SongMove {
+    pub old: String,
+    pub new: String,
+    /// The names of the edited chart.
+    pub title: String,
+    pub artist: String,
+    pub conversion: Conversion,
+}
+
+impl SongMove {
+    /// From a chart as the library knew it to the same chart after an edit.
+    /// None if the results already belong to it, or if one has no key.
+    pub fn between(old: &crate::SongFacts, new: &crate::SongIndexEntry) -> Option<Self> {
+        let keys = (&old.key, &new.facts.key);
+        if keys.0 == keys.1 || keys.0.is_empty() || keys.1.is_empty() {
+            return None;
+        }
+        Some(Self {
+            old: keys.0.clone(),
+            new: keys.1.clone(),
+            title: new.title.clone(),
+            artist: new.artist.clone(),
+            conversion: match (old.duet, new.facts.duet) {
+                (false, true) => Conversion::SoloToDuet,
+                (true, false) => Conversion::DuetToSolo,
+                _ => Conversion::Same,
+            },
+        })
+    }
 }
 
 /// v1 canonical chart: length-prefixed UTF-8 identity labels, big-endian finite

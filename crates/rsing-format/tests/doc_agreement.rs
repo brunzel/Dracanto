@@ -136,6 +136,7 @@ fn check_unedited(data: &[u8], expanded: &Song, chart: &dyn Display) -> ChartDoc
     let doc = ChartDoc::parse(data).unwrap_or_else(|error| panic!("{error}: {chart}"));
     let song = parse_song_bytes(data);
     assert_same_notes(&doc, expanded, chart);
+    assert_same_notes(&doc, &song, chart);
     assert_same_tags(&doc, &song, chart);
 
     let absolute = doc.to_bytes(Layout::Absolute);

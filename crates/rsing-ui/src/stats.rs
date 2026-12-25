@@ -929,6 +929,7 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
         .iter()
         .map(|h| match *h {
             "Rank" => 0.45,
+            "Part" => 0.7,
             "Player" | "Song" => 1.8,
             "Artist" => 1.4,
             "Date" | "Last played" => 1.6,

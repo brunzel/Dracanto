@@ -1,4 +1,6 @@
 use super::*;
+mod released;
+use released::Released;
 fn start(id: &str, players: Vec<Person>) -> Start {
     Start {
         id: id.into(),
@@ -7,10 +9,36 @@ fn start(id: &str, players: Vec<Person>) -> Start {
         ),
         category: "Pop".into(),
         difficulties: vec!["easy".into(); players.len()],
+        parts: vec![0; players.len()],
         players,
         mode: "sing".into(),
         started: 100,
     }
+}
+/// The same names, sung in two voices.
+fn duet(id: &str, singers: &[(&Person, u8)]) -> Start {
+    Start {
+        song: rsing_format::parse_song(
+            "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\nP1\n: 0 4 0 One\n- 4\nP2\n: 8 4 2 Two\n- 12\nE\n",
+        ),
+        parts: singers.iter().map(|(_, part)| *part).collect(),
+        ..start(id, singers.iter().map(|(person, _)| (*person).clone()).collect())
+    }
+}
+/// Write a complete round.
+fn sing(db: &mut Store, start: &Start, scores: &[i64]) {
+    db.start(start).unwrap();
+    db.finish(&finish(&start.id, scores)).unwrap();
+}
+fn table(db: &Store, view: View, song: &str) -> Vec<Vec<String>> {
+    let page = db.query(&Query {
+        view,
+        song: song.into(),
+        ..Default::default()
+    });
+    let rows = page.unwrap().rows.into_iter();
+    rows.map(|row| row.cells.iter().map(Cell::text).collect())
+        .collect()
 }
 fn finish(id: &str, scores: &[i64]) -> Finish {
     Finish {
@@ -340,11 +368,11 @@ fn filters_pagination_guests_and_same_name_profiles_are_independent() {
     db.finish(&done).unwrap();
     assert_eq!(db.records_before("now").unwrap(), [Some(9999), None]);
     assert!(db.records_before("unknown").unwrap().is_empty());
-    let holder = |difficulty: &str| db.record_holder(&q.song, difficulty).unwrap();
+    let holder = |difficulty: &str| db.record_holder(&q.song, 0, difficulty).unwrap();
     assert_eq!(holder("easy").map(|r| r.0), Some(10_000));
     assert_eq!(holder("hard"), Some((10_000, "Child".into())));
     assert_eq!(holder("other"), None);
-    assert_eq!(db.record_holder("unknown", "easy").unwrap(), None);
+    assert_eq!(db.record_holder("unknown", 0, "easy").unwrap(), None);
     db.db
         .execute("DELETE FROM performances WHERE attempt='now'", [])
         .unwrap();
@@ -352,7 +380,7 @@ fn filters_pagination_guests_and_same_name_profiles_are_independent() {
         .execute("DELETE FROM attempts WHERE id='now'", [])
         .unwrap();
     assert_eq!(
-        db.record_holder(&q.song, "easy").unwrap(),
+        db.record_holder(&q.song, 0, "easy").unwrap(),
         Some((9999, "Same".into()))
     );
     let q = Query {
@@ -929,41 +957,51 @@ fn deleting_profile_preserves_history_and_never_reuses_identity() {
     assert_eq!(db.profiles("", 0).unwrap().len(), 1);
 }
 
+/// The copies that a migration left in the folder of a database.
+fn copies(folder: &std::path::Path, kind: &str) -> Vec<std::path::PathBuf> {
+    let entries = std::fs::read_dir(folder).unwrap().flatten();
+    entries
+        .map(|e| e.path())
+        .filter(|path| path.to_string_lossy().contains(kind))
+        .filter(|path| path.extension().is_some_and(|e| e == "sqlite3"))
+        .collect()
+}
+/// Names and definitions of all columns, table by table.
+fn columns(db: &rusqlite::Connection) -> Vec<String> {
+    let mut statement = db
+        .prepare(
+            "SELECT m.name||' '||c.name||' '||c.type||' '||c.\"notnull\"||' '||coalesce(c.dflt_value,'')
+             FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type='table' ORDER BY m.name,c.cid",
+        )
+        .unwrap();
+    let rows = statement.query_map([], |r| r.get(0)).unwrap();
+    rows.collect::<rusqlite::Result<_>>().unwrap()
+}
+
 #[test]
-fn schema_two_migration_backs_up_existing_history_before_changing_it() {
+fn a_file_of_schema_one_is_copied_once_and_gets_everything_new() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("statistics.sqlite3");
     let person = Person::named("Saved".into());
-    {
-        let mut db = Store::open(&path).unwrap();
-        db.start(&start("saved", vec![person.clone()])).unwrap();
-        db.finish(&finish("saved", &[8000])).unwrap();
-        db.db
-            .execute_batch("DROP TABLE deleted_profiles; PRAGMA user_version=1;")
-            .unwrap();
-        db.checkpoint();
-    }
+    let key = fingerprint(&start("x", vec![]).song).unwrap();
+    Released::create(&path).round("saved", &key, "sing", &[(&person, 8000)]);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE deleted_profiles; PRAGMA user_version=1;")
+        .unwrap();
     let mut db = Store::open(&path).unwrap();
     assert_eq!(db.query(&Query::default()).unwrap().summary[0].1, 1);
-    assert_eq!(
-        db.db
-            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
-            .unwrap(),
-        2
-    );
-    let backups: Vec<_> = std::fs::read_dir(dir.path())
-        .unwrap()
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains("before-v2-"))
-        .collect();
+    let version = |db: &rusqlite::Connection| {
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert_eq!(version(&db.db), 2);
+    assert_eq!(columns(&db.db), columns(&Store::memory().unwrap().db));
+    assert!(copies(dir.path(), "before-parts-").is_empty());
+    let backups = copies(dir.path(), "before-v2-");
     assert_eq!(backups.len(), 1);
-    let backup = rusqlite::Connection::open(backups[0].path()).unwrap();
-    assert_eq!(
-        backup
-            .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
-            .unwrap(),
-        1
-    );
+    let backup = rusqlite::Connection::open(&backups[0]).unwrap();
+    assert_eq!(version(&backup), 1);
     assert_eq!(
         backup
             .query_row("SELECT score FROM performances", [], |r| r.get::<_, i64>(0))
@@ -975,6 +1013,500 @@ fn schema_two_migration_backs_up_existing_history_before_changing_it() {
     let db = Store::open(&path).unwrap();
     assert!(db.profiles("", 0).unwrap().is_empty());
     assert_eq!(db.query(&Query::default()).unwrap().summary[0].1, 1);
+}
+
+#[test]
+fn a_file_of_version_one_zero_gets_parts_after_one_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("statistics.sqlite3");
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let solo = start("solo", vec![alex.clone()]);
+    let key = fingerprint(&solo.song).unwrap();
+    Released::create(&path).round("old", &key, "sing", &[(&alex, 7000)]);
+    let old = columns(&rusqlite::Connection::open(&path).unwrap());
+
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(columns(&db.db), columns(&Store::memory().unwrap().db));
+    assert_eq!(
+        db.record_holder(&key, 0, "easy"),
+        Ok(Some((7000, "Alex".into())))
+    );
+    let backups = copies(dir.path(), "before-parts-");
+    assert_eq!(backups.len(), 1);
+    let backup = rusqlite::Connection::open(&backups[0]).unwrap();
+    assert_eq!(columns(&backup), old);
+    let score = backup.query_row("SELECT score FROM performances", [], |r| r.get(0));
+    assert_eq!(score, Ok(7000));
+
+    // The two programs take turns. Neither copies nor converts again.
+    sing(&mut db, &solo, &[7100]);
+    sing(&mut db, &duet("duet", &[(&alex, 1), (&sam, 2)]), &[1, 2]);
+    drop(db);
+    Released::open(&path).round("later", &key, "sing", &[(&sam, 7200)]);
+    let db = Store::open(&path).unwrap();
+    assert_eq!(
+        db.record_holder(&key, 0, "easy"),
+        Ok(Some((7200, "Sam".into())))
+    );
+    assert_eq!(copies(dir.path(), "before-").len(), 1);
+}
+
+#[test]
+fn a_failed_migration_changes_nothing_and_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("statistics.sqlite3");
+    let alex = Person::named("Alex".into());
+    let key = fingerprint(&start("x", vec![]).song).unwrap();
+    Released::create(&path).round("old", &key, "sing", &[(&alex, 7000)]);
+    let other = rusqlite::Connection::open(&path).unwrap();
+    let old = columns(&other);
+    // Once before the copy, because another program writes, and once after it:
+    // the last step finds a table that must not be there.
+    for (trouble, end) in [
+        ("BEGIN IMMEDIATE", "ROLLBACK"),
+        (
+            "CREATE TABLE dissolved_duets(id)",
+            "DROP TABLE dissolved_duets",
+        ),
+    ] {
+        other.execute_batch(trouble).unwrap();
+        for _ in 0..2 {
+            assert!(Store::open(&path).is_err(), "{trouble}");
+            assert!(copies(dir.path(), "before-").is_empty(), "{trouble}");
+        }
+        other.execute_batch(end).unwrap();
+        assert_eq!(columns(&other), old, "{trouble}");
+        let released = Released::open(&path);
+        released.assert_all_statements_fit();
+        assert_eq!(released.record_holder(&key), (7000, "Alex".into()));
+    }
+    let db = Store::open(&path).unwrap();
+    assert_eq!(
+        db.record_holder(&key, 0, "easy"),
+        Ok(Some((7000, "Alex".into())))
+    );
+    assert_eq!(copies(dir.path(), "before-parts-").len(), 1);
+}
+
+#[test]
+fn version_one_zero_reads_and_writes_the_current_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("statistics.sqlite3");
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let solo = start("solo", vec![alex.clone()]);
+    let both = duet("duet", &[(&alex, 1), (&sam, 2)]);
+    let (solo_key, duet_key) = (
+        fingerprint(&solo.song).unwrap(),
+        fingerprint(&both.song).unwrap(),
+    );
+    let mut db = Store::open(&path).unwrap();
+    sing(&mut db, &solo, &[7000]);
+    sing(&mut db, &both, &[6000, 9000]);
+    let gone = duet("gone", &[(&sam, 2)]);
+    sing(&mut db, &gone, &[100]);
+    // Also a file in which a duet became a solo song.
+    db.move_song(&SongMove {
+        old: duet_key.clone(),
+        new: "v1:dissolved".into(),
+        title: "Dissolved".into(),
+        artist: "Test".into(),
+        conversion: Conversion::DuetToSolo,
+    })
+    .unwrap();
+    sing(
+        &mut db,
+        &duet("again", &[(&alex, 1), (&sam, 2)]),
+        &[6100, 9100],
+    );
+    drop(db);
+
+    let released = Released::open(&path);
+    released.assert_all_statements_fit();
+    assert_eq!(released.profiles(), 2);
+    assert_eq!(released.record_holder(&solo_key), (7000, "Alex".into()));
+    // It knows no parts: the better one is the record of the song.
+    assert_eq!(released.record_holder(&duet_key), (9100, "Sam".into()));
+    released.round(
+        "one-zero",
+        &solo_key,
+        "sing",
+        &[(&sam, 8000), (&alex, 7500)],
+    );
+    assert_eq!(released.records_before("one-zero"), [Some(7000); 2]);
+    let party = Tournament {
+        id: "party".into(),
+        started: 100,
+        rounds: 1,
+        players: vec![alex.clone(), sam.clone(), Person::named("Kim".into())],
+    };
+    released.tournament(&party, &solo_key);
+    assert_eq!(released.profiles(), 3);
+    released.delete_profile(party.players[2].id.as_ref().unwrap());
+    assert_eq!(released.profiles(), 2);
+    // Three songs: solo, duet and dissolved duet. Ten results in six rounds.
+    let (best, [songs, records, _, players, .., history, _, _, _, _, _]) = released.rows();
+    assert_eq!((best, songs, records, players, history), (3, 3, 3, 2, 10));
+    drop(released);
+
+    // Everything is there afterwards, and results of 1.0 belong to solo songs.
+    let db = Store::open(&path).unwrap();
+    assert!(copies(dir.path(), "before-").is_empty());
+    let parts = |attempt: &str| -> Vec<u8> {
+        let mut parts = db
+            .db
+            .prepare("SELECT part FROM performances WHERE attempt=?1 ORDER BY slot")
+            .unwrap();
+        let rows = parts.query_map([attempt], |r| r.get(0)).unwrap();
+        rows.collect::<rusqlite::Result<_>>().unwrap()
+    };
+    assert_eq!((parts("one-zero"), parts("duel")), (vec![0, 0], vec![0, 0]));
+    assert_eq!((parts("again"), parts("duet")), (vec![1, 2], vec![0, 2]));
+    assert_eq!(
+        db.record_holder(&solo_key, 0, "easy"),
+        Ok(Some((8000, "Sam".into())))
+    );
+    assert_eq!(table(&db, View::Party, "").len(), 2);
+}
+
+#[test]
+fn records_belong_to_a_part() {
+    let mut db = Store::memory().unwrap();
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let kim = Person::guest("Kim".into());
+    let key = fingerprint(&duet("x", &[]).song).unwrap();
+    sing(&mut db, &duet("a", &[(&alex, 1), (&sam, 2)]), &[6000, 9000]);
+    sing(&mut db, &duet("b", &[(&alex, 2), (&kim, 1)]), &[5000, 8000]);
+    // Everybody meets the record of the own part.
+    db.start(&duet("c", &[(&sam, 1), (&alex, 2), (&kim, 1)]))
+        .unwrap();
+    assert_eq!(
+        db.records_before("c"),
+        Ok(vec![Some(8000), Some(9000), Some(8000)])
+    );
+    assert_eq!(
+        db.record_holder(&key, 1, "easy"),
+        Ok(Some((8000, "Kim".into())))
+    );
+    assert_eq!(
+        db.record_holder(&key, 2, "easy"),
+        Ok(Some((9000, "Sam".into())))
+    );
+    assert_eq!(db.record_holder(&key, 0, "easy"), Ok(None));
+    assert_eq!(db.record_holder(&key, 1, "hard"), Ok(None));
+
+    let history = db.song_history(alex.id.as_deref()).unwrap();
+    let past = history.get(&key).unwrap();
+    let result = |name: &str, score, part| {
+        Some(BestResult {
+            name: name.into(),
+            score,
+            part,
+        })
+    };
+    assert_eq!(past.plays, 2);
+    assert_eq!(past.best[0], [None, None, None]);
+    assert_eq!(past.best[1][0], result("Kim", 8000, 1));
+    assert_eq!(past.best[2][0], result("Sam", 9000, 2));
+    assert_eq!(past.own[1][0], result("Alex", 6000, 1));
+    assert_eq!(past.own[2][0], result("Alex", 5000, 2));
+    assert_eq!(past.top(0), past.best[2][0].as_ref());
+    assert_eq!((past.top(1), past.top(9)), (None, None));
+}
+
+#[test]
+fn both_record_tables_name_the_part_only_where_a_duet_is_listed() {
+    let mut db = Store::memory().unwrap();
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let solo = start("solo", vec![alex.clone(), sam.clone()]);
+    let both = duet("a", &[(&alex, 1), (&sam, 2)]);
+    let key = |start: &Start| fingerprint(&start.song).unwrap();
+    sing(&mut db, &solo, &[7000, 6000]);
+    let headers = |db: &Store, song: String| {
+        let view = View::Highscores;
+        let q = Query {
+            view,
+            song,
+            ..Default::default()
+        };
+        db.query(&q).unwrap().headers
+    };
+    assert!(!headers(&db, String::new()).contains(&"Part"));
+    assert!(!headers(&db, key(&solo)).contains(&"Part"));
+
+    sing(&mut db, &both, &[6000, 9000]);
+    sing(&mut db, &duet("b", &[(&alex, 1), (&sam, 1)]), &[5000, 6500]);
+    assert_eq!(headers(&db, String::new())[6..], ["Part"]);
+    assert_eq!(headers(&db, key(&both))[7..], ["Part"]);
+    assert!(!headers(&db, key(&solo)).contains(&"Part"));
+    // One record per song and part, a solo song with an empty cell.
+    let records = table(&db, View::Highscores, "");
+    let columns = |rows: &[Vec<String>], [a, b, c]: [usize; 3]| -> Vec<String> {
+        rows.iter()
+            .map(|r| format!("{} {} {}", r[a], r[b], r[c]))
+            .collect()
+    };
+    assert_eq!(
+        columns(&records, [2, 3, 6]),
+        ["Alex 7000 —", "Sam 6500 1", "Sam 9000 2"]
+    );
+    // Every singer once per part, with a ranking for each part.
+    let song = table(&db, View::Highscores, &key(&both));
+    assert_eq!(
+        columns(&song, [1, 2, 7]),
+        ["Sam 6500 1", "Alex 6000 1", "Sam 9000 2"]
+    );
+    let ranks: Vec<_> = song.iter().map(|row| row[0].as_str()).collect();
+    assert_eq!(ranks, ["1", "2", "1"]);
+    // A guest is marked in the same column as before.
+    let kim = Person::guest("Kim".into());
+    sing(&mut db, &duet("c", &[(&kim, 2)]), &[9500]);
+    let page = db
+        .query(&Query {
+            view: View::Highscores,
+            sort_column: Some(6),
+            reverse: true,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(matches!(&page.rows[0].cells[2], Cell::Guest(name) if name == "Kim"));
+}
+
+#[test]
+fn a_round_with_impossible_parts_is_rejected() {
+    let mut db = Store::memory().unwrap();
+    let alex = Person::named("Alex".into());
+    let mut round = duet("a", &[(&alex, 1)]);
+    for parts in [vec![], vec![0], vec![3], vec![1, 2]] {
+        round.parts = parts;
+        assert!(matches!(db.start(&round), Err(WriteError::Rejected(_))));
+    }
+    // One voice, cut out as a solo song, has a key that no chart has.
+    round.parts = vec![2];
+    let voice = std::mem::take(&mut round.song.p2_lines);
+    round.song.p1_lines.clear();
+    round.song.lines = voice;
+    assert!(matches!(db.start(&round), Err(WriteError::Rejected(_))));
+    assert_eq!(db.query(&Query::default()).unwrap().summary[1].1, 0);
+}
+
+fn edit(old: &str, new: &str, conversion: Conversion) -> SongMove {
+    SongMove {
+        old: old.into(),
+        new: new.into(),
+        title: "Edited".into(),
+        artist: "Test".into(),
+        conversion,
+    }
+}
+
+#[test]
+fn results_follow_an_edited_chart() {
+    let mut db = Store::memory().unwrap();
+    let alex = Person::named("Alex".into());
+    let solo = start("solo", vec![alex.clone()]);
+    let old = fingerprint(&solo.song).unwrap();
+    sing(&mut db, &solo, &[7000]);
+    let mut other = start("other", vec![alex.clone()]);
+    other.song.metadata.title = "Untouched".into();
+    sing(&mut db, &other, &[4000]);
+    // Fill the cache, which must not outlive the move.
+    assert_eq!(table(&db, View::Highscores, "")[0][0], "Synthetic");
+
+    let step = edit(&old, "v1:new", Conversion::Same);
+    db.move_song(&step).unwrap();
+    db.move_song(&step).unwrap();
+    let records = table(&db, View::Highscores, "");
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0][..4], ["Edited", "Test", "Alex", "7000"]);
+    let history = db.song_history(None).unwrap();
+    assert_eq!(history.get(&old), None);
+    assert_eq!(history.get("v1:new").unwrap().plays, 1);
+    assert_eq!(history.get("v1:new").unwrap().top(0).unwrap().score, 7000);
+    // The chart that was really sung is still known.
+    let payload: String = db
+        .db
+        .query_row(
+            "SELECT start_payload FROM attempts WHERE id='solo'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(payload.contains(&old));
+
+    // Results of an equal chart that was there before are joined.
+    sing(&mut db, &start("late", vec![alex]), &[7500]);
+    db.move_song(&step).unwrap();
+    assert_eq!(
+        db.song_history(None).unwrap().get("v1:new").unwrap().plays,
+        2
+    );
+    // Nothing to do, and nothing that could be right.
+    db.move_song(&edit("v1:never-sung", "v1:x", Conversion::DuetToSolo))
+        .unwrap();
+    db.move_song(&edit("v1:new", "v1:new", Conversion::Same))
+        .unwrap();
+    for (old, new, conversion) in [
+        ("", "v1:x", Conversion::Same),
+        ("v1:new", "", Conversion::Same),
+        ("v1:new", "v1:new", Conversion::SoloToDuet),
+    ] {
+        let refused = db.move_song(&edit(old, new, conversion));
+        assert!(matches!(refused, Err(WriteError::Rejected(_))));
+    }
+}
+
+#[test]
+fn a_conversion_moves_part_one_and_leaves_part_two_in_the_history() {
+    let mut db = Store::memory().unwrap();
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let solo = start("solo", vec![alex.clone()]);
+    let key = fingerprint(&solo.song).unwrap();
+    sing(&mut db, &solo, &[7000]);
+    let holders = |db: &Store, song: &str| {
+        [0, 1, 2].map(|part| {
+            let holder = db.record_holder(song, part, "easy").unwrap();
+            holder.map(|(score, _)| score)
+        })
+    };
+    // A solo song becomes a duet: its results are those of part 1.
+    let both = duet("both", &[(&alex, 1), (&sam, 2)]);
+    let duet_key = fingerprint(&both.song).unwrap();
+    db.move_song(&edit(&key, &duet_key, Conversion::SoloToDuet))
+        .unwrap();
+    assert_eq!(holders(&db, &duet_key), [None, Some(7000), None]);
+    sing(&mut db, &both, &[6000, 9000]);
+    assert_eq!(holders(&db, &duet_key), [None, Some(7000), Some(9000)]);
+    // The tile leads to the table of records, so it must show one of them.
+    let highest = |db: &Store| db.query(&Query::default()).unwrap().highlights[2].value;
+    assert_eq!(highest(&db), 9000);
+
+    // And a solo song again, which is edited once more.
+    db.move_song(&edit(&duet_key, &key, Conversion::DuetToSolo))
+        .unwrap();
+    db.move_song(&edit(&key, "v1:later", Conversion::Same))
+        .unwrap();
+    let past = db.song_history(sam.id.as_deref()).unwrap();
+    let past = past.get("v1:later").unwrap();
+    assert_eq!(past.plays, 2, "the rounds stay, whoever sang what");
+    assert_eq!(past.top(0).unwrap().score, 7000);
+    assert!(past.best[2].iter().chain(&past.own[2]).all(Option::is_none));
+    for song in ["", "v1:later"] {
+        let records = table(&db, View::Highscores, song);
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert!(records[0].contains(&"7000".into()));
+        assert!(!records[0].contains(&"Sam".into()));
+    }
+    assert_eq!(highest(&db), 7000);
+    assert_eq!(table(&db, View::History, "v1:later").len(), 3);
+    // Personal statistics keep the round, too.
+    assert_eq!(table(&db, View::Players, "").len(), 2);
+
+    // Undone in the editor, part 2 has its record back.
+    db.move_song(&edit("v1:later", &duet_key, Conversion::SoloToDuet))
+        .unwrap();
+    assert_eq!(holders(&db, &duet_key), [None, Some(7000), Some(9000)]);
+    assert_eq!(table(&db, View::Highscores, "").len(), 2);
+}
+
+#[test]
+fn a_dissolved_duet_without_results_of_part_one_has_no_record() {
+    let mut db = Store::memory().unwrap();
+    let sam = Person::named("Sam".into());
+    let second = duet("second", &[(&sam, 2)]);
+    sing(&mut db, &second, &[9000]);
+    let key = fingerprint(&second.song).unwrap();
+    db.move_song(&edit(&key, "v1:solo", Conversion::DuetToSolo))
+        .unwrap();
+    assert!(table(&db, View::Highscores, "").is_empty());
+    let history = db.song_history(None).unwrap();
+    assert_eq!(history.get("v1:solo").unwrap().top(0), None);
+    assert_eq!(table(&db, View::History, "").len(), 1);
+}
+
+#[test]
+fn a_failed_move_changes_nothing() {
+    let mut db = Store::memory().unwrap();
+    let alex = Person::named("Alex".into());
+    let solo = start("solo", vec![alex]);
+    let key = fingerprint(&solo.song).unwrap();
+    sing(&mut db, &solo, &[7000]);
+    db.db
+        .execute_batch(
+            "CREATE TEMP TRIGGER full BEFORE UPDATE ON attempts BEGIN SELECT RAISE(ABORT,'full'); END",
+        )
+        .unwrap();
+    let step = edit(&key, "v1:new", Conversion::SoloToDuet);
+    assert!(db.move_song(&step).is_err());
+    // The parts were changed before the failure and are back.
+    assert!(db.record_holder(&key, 0, "easy").unwrap().is_some());
+    db.db.execute_batch("DROP TRIGGER full").unwrap();
+    db.move_song(&step).unwrap();
+    assert!(db.record_holder("v1:new", 1, "easy").unwrap().is_some());
+}
+
+#[test]
+fn the_move_is_made_from_the_entries_before_and_after_an_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.mp3"), b"fake").unwrap();
+    let path = dir.path().join("song.txt");
+    let entry = |notes: &str| {
+        let head = "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n#AUDIO:a.mp3\n";
+        std::fs::write(&path, format!("{head}{notes}E\n")).unwrap();
+        crate::read_song_entry(&path, "Pop").unwrap()
+    };
+    let solo = entry(": 0 4 0 One\n");
+    let words = entry(": 0 4 0 Two\n");
+    let moved = entry(": 0 5 0 One\n");
+    let duet = entry("P1\n: 0 4 0 One\nP2\n: 8 4 0 Two\n");
+    let conversion = |old: &crate::SongIndexEntry, new| {
+        SongMove::between(&old.facts, new).map(|step| step.conversion)
+    };
+    assert_eq!(conversion(&solo, &words), None, "the key is the same");
+    assert_eq!(conversion(&solo, &moved), Some(Conversion::Same));
+    assert_eq!(conversion(&solo, &duet), Some(Conversion::SoloToDuet));
+    assert_eq!(conversion(&duet, &moved), Some(Conversion::DuetToSolo));
+    let step = SongMove::between(&solo.facts, &moved).unwrap();
+    assert_eq!((&step.old, &step.new), (&solo.facts.key, &moved.facts.key));
+    assert_eq!((&*step.title, &*step.artist), ("Synthetic", "Test"));
+    assert_eq!(SongMove::between(&Default::default(), &solo), None);
+}
+
+#[test]
+fn the_worker_moves_results_in_the_order_of_the_writes() {
+    let alex = Person::named("Alex".into());
+    let solo = start("solo", vec![alex.clone()]);
+    let key = fingerprint(&solo.song).unwrap();
+    let mut worker = worker::Worker::open(None);
+    for write in [
+        worker::Write::Start(Box::new(solo)),
+        worker::Write::Finish(finish("solo", &[7000])),
+        worker::Write::MoveSong(edit(&key, "v1:duet", Conversion::SoloToDuet)),
+    ] {
+        worker.enqueue(write).unwrap();
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut holder = None;
+    while holder.is_none() {
+        for reply in worker.poll() {
+            match reply {
+                worker::Reply::Holder(1, result) => holder = result.unwrap(),
+                worker::Reply::Error(e) | worker::Reply::Rejected(e) => panic!("{e}"),
+                _ => {}
+            }
+        }
+        if worker.saved() {
+            let (song, difficulty) = ("v1:duet".into(), "easy".into());
+            let read = worker::Read::Holder {
+                song,
+                part: 1,
+                difficulty,
+            };
+            worker.read(1, read);
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(holder, Some((7000, "Alex".into())));
 }
 
 #[test]
@@ -1066,13 +1598,16 @@ fn song_history_counts_rounds_and_keeps_the_best_per_difficulty() {
     let history = db.song_history(sam.id.as_deref()).unwrap();
     let past = history.get(&key).unwrap();
     assert_eq!(past.plays, 4);
-    let best = past.best[0].as_ref().unwrap();
-    assert_eq!((best.name.as_str(), best.score), ("Kim", 8000));
-    assert_eq!(past.own[0].as_ref().unwrap().score, 6500);
-    assert_eq!((&past.best[1], &past.own[2]), (&None, &None));
+    let best = past.best[0][0].as_ref().unwrap();
+    assert_eq!(
+        (best.name.as_str(), best.score, best.part),
+        ("Kim", 8000, 0)
+    );
+    assert_eq!(past.own[0][0].as_ref().unwrap().score, 6500);
+    assert_eq!((&past.best[0][1], &past.own[0][2]), (&None, &None));
     // A guest has no history of their own.
     let guest = db.song_history(None).unwrap();
-    assert_eq!(guest.get(&key).unwrap().own, [None, None, None]);
+    assert_eq!(guest.get(&key).unwrap().own, PartRecords::default());
     assert_eq!(guest.get(&key).unwrap().best, past.best);
 }
 

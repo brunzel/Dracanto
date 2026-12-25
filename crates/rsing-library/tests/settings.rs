@@ -375,3 +375,28 @@ fn failed_save_keeps_the_previous_settings() {
     assert_eq!(load_settings(Some(&path)), Settings::default());
     assert!(!temporary.exists());
 }
+
+#[test]
+fn favourite_and_last_song_follow_an_edited_chart() {
+    let settings = |favourites: &[&str], last: &str| Settings {
+        favourites: favourites.iter().map(|key| key.to_string()).collect(),
+        last_song: last.into(),
+        ..Settings::default()
+    };
+    let mut moved = settings(&["a", "old"], "old");
+    moved.move_song("old", "new");
+    assert_eq!(moved, settings(&["a", "new"], "new"));
+    // Another chart with the old key keeps its mark.
+    let mut copied = settings(&["a", "old"], "old");
+    copied.copy_favourite("old", "new");
+    assert_eq!(copied, settings(&["a", "new", "old"], "new"));
+    // Other songs, the same key and charts without one change nothing.
+    for (old, new) in [("b", "new"), ("old", "old"), ("old", ""), ("", "new")] {
+        for last in ["a", ""] {
+            let mut same = settings(&["a", "old"], last);
+            same.move_song(old, new);
+            same.copy_favourite(old, new);
+            assert_eq!(same, settings(&["a", "old"], last), "{old:?} -> {new:?}");
+        }
+    }
+}
