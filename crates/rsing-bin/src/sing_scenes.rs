@@ -128,12 +128,27 @@ impl Simulation {
         gpu: &Gpu,
         list: &mut DrawList,
         names: &[String],
+        size: (f32, f32),
+        adjust: impl Fn(&mut GameplayView<'_>),
+    ) {
+        let voice = self.engine.voice_of()[0];
+        self.draw_voice(voice, text, gpu, list, names, size, adjust);
+    }
+
+    /// Draw the stage with this voice on its sheet.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_voice(
+        &mut self,
+        voice: usize,
+        text: &mut TextRenderer,
+        gpu: &Gpu,
+        list: &mut DrawList,
+        names: &[String],
         (w, h): (f32, f32),
         adjust: impl Fn(&mut GameplayView<'_>),
     ) {
         let scores = self.engine.live_scores();
         let attainable = self.engine.attainable_scores();
-        let voice = self.engine.voice_of()[0];
         let SongVoice { song, model } = &self.voices[voice];
         let mut view = GameplayView {
             voice,

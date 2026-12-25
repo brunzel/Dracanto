@@ -44,6 +44,14 @@ impl Round {
     /// Everybody sings the beats of their own voice, as far as `sings(player, ms)`
     /// allows. Returns the finished lines as player and line.
     fn sing(&mut self, sings: impl Fn(usize, f64) -> bool) -> Vec<(usize, usize)> {
+        self.sing_until(f64::INFINITY, sings)
+    }
+
+    fn sing_until(
+        &mut self,
+        until_ms: f64,
+        sings: impl Fn(usize, f64) -> bool,
+    ) -> Vec<(usize, usize)> {
         let meta = &self.song.metadata;
         let ms = |beat| beat_to_ms(beat, meta.bpm, meta.gap_ms as f64);
         let mut beats = Vec::new();
@@ -55,6 +63,7 @@ impl Round {
                 }));
             }
         }
+        beats.retain(|(middle, ..)| *middle < until_ms);
         beats.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut lines = Vec::new();
         for (middle, player, pitch) in beats {
@@ -149,6 +158,33 @@ fn four_singers_share_the_parts_and_miss_only_their_own_notes() {
     assert_eq!(round.show.line_result(1, 1), Some(1.0));
     assert_eq!(round.show.line_result(1, 2), Some(0.5));
     assert_eq!(round.show.line_result(0, 2), None);
+}
+
+#[test]
+fn everybody_is_shown_on_the_notes_of_their_own_voice() {
+    // Per singer the note that is hit, the line of the meter and the sparks.
+    let at = |ms: f64| {
+        let mut round = duet(&[One, Two]);
+        round.sing_until(ms, |_, _| true);
+        let sparks = |player| {
+            let mut sparks = round.show.sparks.sparks().iter();
+            sparks.any(|spark| spark.player == player)
+        };
+        [0, 1].map(|player| {
+            let singer = &round.show.singers[player];
+            (singer.voice.note, singer.meter.line, sparks(player))
+        })
+    };
+    // Together, with a golden note in part 1 only.
+    let together = [(Some(1), Some(0), true), (Some(0), Some(0), false)];
+    assert_eq!(at(21_000.0), together);
+    // Then each part alone. The partner has no note there.
+    let second = at(31_000.0);
+    assert_eq!(second.map(|(note, ..)| note), [None, Some(2)]);
+    assert_eq!(second.map(|(_, line, _)| line), [Some(0), Some(1)]);
+    let first = at(45_000.0);
+    assert_eq!(first.map(|(note, ..)| note), [Some(2), None]);
+    assert_eq!(first.map(|(_, line, _)| line), [Some(1), Some(1)]);
 }
 
 #[test]

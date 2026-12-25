@@ -124,6 +124,14 @@ impl SongFiles {
         self.chart.as_ref()?.as_deref()
     }
 
+    /// What is played of that chart: the same for both parts of a duet.
+    /// `audio_ms` is the length of the song's audio, once it is known.
+    pub(crate) fn range(&self, mic_delay_ms: f64, audio_ms: Option<f64>) -> Option<Range> {
+        let (start_ms, end_ms) = rsing_ui::playback_range(self.chart()?, mic_delay_ms);
+        let end_ms = end_ms.or(audio_ms);
+        Some(Range { start_ms, end_ms })
+    }
+
     /// The chart of `path`, read here if nobody asked for it before. Its
     /// pictures may still follow.
     pub(crate) fn take_chart(&mut self, path: &Path) -> Option<Song> {

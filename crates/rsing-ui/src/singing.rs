@@ -1887,6 +1887,72 @@ mod tests {
         assert!(shown(2500.0) && !shown(5000.0) && shown(7000.0));
     }
 
+    /// Bars, voices, sparks, events and line meters are those of the singers on
+    /// the sheet. A partner with another voice changes nothing there.
+    #[test]
+    fn only_the_singers_of_its_voice_change_the_sheet() {
+        use rsing_format::Part::{self, One, Two};
+        // Both parts have a golden note from 0 to 2,000 ms.
+        let song = rsing_format::parse_song(
+            "#BPM:120\n#GAP:0\nP1\n* 0 16 0 a\n- 16\n: 40 8 0 b\nP2\n* 0 16 0 c\n- 16\n: 40 8 0 d\nE",
+        );
+        let voices = crate::SongVoice::all(&song);
+        let layout = StageLayout::new(2, false, 1280.0, 720.0);
+        let sheet = |sings: &[bool; 2], parts: [Part; 2], until_ms: f64| {
+            let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
+            let hard = Difficulty::Hard;
+            let mut engine = crate::GameplayEngine::with_voices(
+                &song,
+                &voices,
+                &parts,
+                44_100,
+                2_048,
+                clock.clone(),
+                hard,
+            );
+            engine.mic_delay_ms = 0.0;
+            let (mut show, mut now_ms) = (Show::default(), 0.0);
+            while now_ms < until_ms {
+                now_ms += 40.0;
+                clock.set_position_ms(now_ms);
+                for (player, sings) in sings.iter().enumerate() {
+                    engine.record_pitch(player, sings.then_some(0.0));
+                }
+                let lines = engine.update(&voices);
+                engine.feedback.advance(40.0, &engine.live_scores());
+                let policy = crate::motion::MotionPolicy::default();
+                show.advance(40.0, now_ms, &mut engine, &voices, &lines, policy);
+            }
+            let model = &voices[0].model;
+            let view = GameplayView {
+                voice_of: engine.voice_of(),
+                feedback: Some(&engine.feedback),
+                samples: &engine.samples,
+                note_hits: engine.note_hits(),
+                difficulties: engine.difficulties(),
+                ..GameplayView::new(model)
+            };
+            let (lo, hi) = model.pitch_range(now_ms, false);
+            let sheet = Sheet {
+                layout: layout.sheet,
+                lo,
+                hi,
+                now_ms,
+                note_height: sheet::note_height(1.0, 2, &layout.sheet),
+            };
+            let mut list = DrawList::new();
+            draw_sheet(&mut list, &layout, &sheet, &view, &show, 48, 1.0);
+            format!("{:?}", list.items)
+        };
+        // While the golden note is held, and just after its line.
+        for ms in [1_000.0, 2_200.0] {
+            let silent = sheet(&[false, false], [One, Two], ms);
+            assert_eq!(sheet(&[false, true], [One, Two], ms), silent, "{ms}");
+            let silent = sheet(&[false, false], [One, One], ms);
+            assert_ne!(sheet(&[false, true], [One, One], ms), silent, "{ms}");
+        }
+    }
+
     #[test]
     fn every_message_says_something_and_quiet_lines_do_not() {
         let message = |kind| Message {

@@ -2313,12 +2313,8 @@ impl App {
                 let range = if medley {
                     self.medley.ready.as_ref().map(medley::Prepared::range)
                 } else {
-                    song_files.chart().map(|song| {
-                        let delay_ms = self.settings.mic_delay_ms as f64;
-                        let (start_ms, end_ms) = rsing_ui::playback_range(song, delay_ms);
-                        let end_ms = end_ms.or(self.song_audio.duration_ms());
-                        song_start::Range { start_ms, end_ms }
-                    })
+                    let delay_ms = self.settings.mic_delay_ms as f64;
+                    song_files.range(delay_ms, self.song_audio.duration_ms())
                 };
                 let mut stage = counting.stage.take();
                 let voice_of = stage.as_ref().map(|s| s.voice_of(&game.session.parts()));
