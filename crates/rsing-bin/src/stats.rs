@@ -295,6 +295,7 @@ impl App {
     }
 
     pub(super) fn request_statistics_quit(&mut self) {
+        self.finish_editor();
         if self.statistics.closing.is_some() {
             return;
         }

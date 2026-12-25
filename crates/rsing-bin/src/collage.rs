@@ -198,6 +198,16 @@ impl BackgroundCollage {
         self.poll_ready(now_ms);
     }
 
+    /// A song changed inside the library.
+    pub fn refresh(&mut self) {
+        self.library = None;
+    }
+
+    #[cfg(test)]
+    pub fn preview_starts(&self) -> Vec<Option<f64>> {
+        self.entries.iter().map(|song| song.preview_start).collect()
+    }
+
     fn rebuild(&mut self, entries: Vec<Entry>, count: usize, now_ms: f64) {
         self.stop_all();
         self.entries = entries;

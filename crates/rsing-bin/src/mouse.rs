@@ -264,6 +264,8 @@ impl App {
             }
             Action::MicSetting(field, delta) => self.change_mic_setting(field, delta),
             Action::PauseSetting(row, delta) => self.change_pause_setting(row, delta),
+            Action::Editor(target) => self.editor_click(target),
+            Action::EditorCommand(command) => self.editor_button(command),
             Action::Search => self.medley.browser_focus = None,
             Action::SetupCount(delta) | Action::ChallengeCount(delta) => {
                 self.change_setup_count(delta)
@@ -340,6 +342,7 @@ impl App {
                     }
                 }
             }
+            AppState::Editor => self.editor_wheel(steps),
             _ => {}
         }
         self.hit_screen = None;
@@ -503,8 +506,8 @@ pub(super) fn draw_controls(
             );
             return;
         }
-        // The pause screen has its own controls.
-        AppState::Gameplay => return,
+        // The pause screen and the editor have their own controls.
+        AppState::Gameplay | AppState::Editor | AppState::ConfirmEditor => return,
         AppState::ConfirmExit | AppState::ConfirmQuit | AppState::ConfirmChallengeExit => {
             hits.clear();
             let confirm = tr(if state == AppState::ConfirmQuit {

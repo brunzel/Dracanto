@@ -277,7 +277,7 @@ pub const BUILTIN_THEME_NAMES: [&str; 6] = [
     "midnight",
 ];
 
-const THEME_SCREENS: [&str; 9] = [
+const THEME_SCREENS: [&str; 10] = [
     "splash",
     "main_menu",
     "settings",
@@ -287,6 +287,7 @@ const THEME_SCREENS: [&str; 9] = [
     "results",
     "pitch_test",
     "stats",
+    "editor",
 ];
 
 /// Discovered runtime themes. Invalid files/tokens are skipped and recorded

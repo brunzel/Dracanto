@@ -1,13 +1,22 @@
 //! Recursive song folder scanning, in-memory song index and lyric search,
-//! settings persistence, and the local singing statistics.
+//! settings persistence, the local singing statistics, and the files of the song
+//! editor.
 
+pub mod chart_files;
 pub mod facts;
+mod files;
 pub mod scanner;
 pub mod search;
 pub mod settings;
+pub mod shortcuts;
 pub mod timed_lyrics;
 
+pub use chart_files::{
+    backup_of, continue_recovery, drop_recovery, find_recovery, open_chart, overwrite_chart,
+    save_chart, try_saving, write_recovery, ChartFile, Recovery, SaveError, Saved, Stamp,
+};
 pub use facts::SongFacts;
+pub use files::real_path;
 pub use scanner::{
     read_song_entry, resolve_name, scan_library, Library, SongIndexEntry, UNCATEGORIZED,
 };
@@ -18,6 +27,7 @@ pub use settings::{
     MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB, PICTURE_OFFSET_MAX_MS,
     PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_STEP_MS,
 };
+pub use shortcuts::{load_shortcuts, save_shortcuts, Shortcuts};
 
 pub mod language;
 pub use language::{Language, PERSISTED_LANGUAGE_CODES};

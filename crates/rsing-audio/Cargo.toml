@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# An output without a device, for the tests of other crates.
+bench = []
+
 [dependencies]
 cpal = "0.15"
 symphonia = { version = "0.5", features = ["mp3", "ogg", "vorbis", "wav", "flac", "isomp4", "aac", "pcm"] }

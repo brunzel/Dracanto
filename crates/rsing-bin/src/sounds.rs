@@ -31,6 +31,11 @@ impl Sounds {
         self.played.push(sound);
         self.effects.play(sound);
     }
+
+    #[cfg(test)]
+    pub(super) fn count(&self) -> usize {
+        self.played.len()
+    }
 }
 
 /// How an input asks for something.
@@ -142,6 +147,9 @@ impl App {
         if self.settings.sound_volume == 0
             || matches!(self.screen, Screen::Gameplay(_))
             || self.pitch_test.is_some()
+            // The editor sounds like the song and nothing else.
+            || after.state.is_editor()
+            || before.state.is_editor()
             // The first number of the countdown answers the start of a song.
             || after.state == AppState::Countdown
             // Typing is its own answer.

@@ -6,10 +6,11 @@
 //! error.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use rsing_platform::config::settings_path as default_path;
+
+use crate::files::{read_json, replace};
 
 /// Difficulty labels (semantics live in `rsing-scoring`).
 pub const DIFFICULTIES: [&str; 3] = ["easy", "medium", "hard"];
@@ -184,29 +185,10 @@ pub fn load_settings(path: Option<&Path>) -> Settings {
 /// the normal first start and is not reported.
 pub fn load_settings_reported(path: Option<&Path>) -> (Settings, Option<String>) {
     let path: PathBuf = path.map_or_else(default_path, Path::to_path_buf);
-    let problem = match std::fs::read(&path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Settings::default(), None),
-        Err(e) => e.to_string(),
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
-            Ok(serde_json::Value::Object(data)) => return (from_json(&data), None),
-            Ok(_) => "not a settings object".to_string(),
-            Err(e) => e.to_string(),
-        },
-    };
-    let backup = sibling(&path, ".bak");
-    let outcome = match std::fs::rename(&path, &backup) {
-        Ok(()) => format!("kept as {}", backup.display()),
-        Err(e) => format!("backup failed: {e}"),
-    };
-    let report = format!("{} is unusable ({problem}), {outcome}", path.display());
-    (Settings::default(), Some(report))
-}
-
-/// `settings.json` -> `settings.json<suffix>` in the same folder.
-fn sibling(path: &Path, suffix: &str) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(suffix);
-    path.with_file_name(name)
+    match read_json(&path, |data| Ok(from_json(data))) {
+        Ok(settings) => (settings.unwrap_or_default(), None),
+        Err(report) => (Settings::default(), Some(report)),
+    }
 }
 
 fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
@@ -394,25 +376,7 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
         "last_song": settings.last_song,
         "appearance_version": 1,
     });
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
     // serde_json's Map is a BTreeMap, so the keys are sorted.
     let text = serde_json::to_string_pretty(&data).expect("serializable");
-    // Follow a symlinked settings file instead of replacing the link.
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
-    let temporary = sibling(&path, ".tmp");
-    let result = write_synced(&temporary, text.as_bytes())
-        // Replaces an existing file on every supported system.
-        .and_then(|()| std::fs::rename(&temporary, &path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    result
-}
-
-fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut file = std::fs::File::create(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
+    replace(&path, text.as_bytes())
 }

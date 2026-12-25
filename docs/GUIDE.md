@@ -12,8 +12,8 @@ from source, see [DEVELOPMENT.md](DEVELOPMENT.md).
 [Results](#results) · [Challenge](#challenge) · [Medley](#medley) ·
 [Statistics](#statistics)
 
-**Make it yours:** [Settings](#settings) · [Themes](#themes) ·
-[Languages](#languages) · [Canti](#canti)
+**Make it yours:** [Edit a song](#edit-a-song) · [Settings](#settings) ·
+[Themes](#themes) · [Languages](#languages) · [Canti](#canti)
 
 **Look it up:** [Controls](#controls) ·
 [Environment variables](#environment-variables) ·
@@ -168,7 +168,8 @@ Songs/
 - One song per folder, and beside it the same song as a duet if you have a chart
   for it. If a folder has several charts of one kind, the game prefers the one
   that is named like the folder and otherwise takes the first that works.
-- The game never changes your song files.
+- The game changes no song file by itself. Only the [song editor](#edit-a-song)
+  writes, and only when you save.
 
 The chart format is described in [SONG-FORMAT.md](SONG-FORMAT.md).
 
@@ -251,6 +252,7 @@ player are kept.
 - `F3` marks a favorite.
 - `F6` changes the order: artist, title, year, length or best result.
 - `Enter` starts the song.
+- `Ctrl+E` (macOS also `Cmd+E`) opens the song in the [editor](#edit-a-song).
 
 A preview plays when you stay on a song.
 
@@ -259,7 +261,7 @@ A preview plays when you stay on a song.
 | Group | Contents |
 |---|---|
 | **Favorites** | the songs that you marked |
-| **New** | songs whose chart changed within the last 30 days |
+| **New** | songs whose chart changed within the last 30 days, also in the editor |
 | **Never sung** | songs that nobody has finished |
 | **Most sung** | your 50 most sung songs |
 | **Duets** | songs with two parts |
@@ -466,6 +468,82 @@ If the game cannot save a result, it tells you: `F5` tries again, `F6`
 continues without recording. If you quit while results are still unsaved, the
 statistics open with a warning. `Q` then quits without saving them.
 
+## Edit a song
+
+The editor corrects the notes and the lyrics of a song. Choose the song in the
+song selection and press `Ctrl+E`, on macOS also `Cmd+E`. This does not work in
+the lists of Medley and Challenge.
+
+The editor works like the one of the *UltraStar Deluxe Challenge, Medley & Duet
+Mod*, with the same keys. It does not open duets yet, does not show the video, and
+does not record your voice.
+
+**What you see**
+
+- At the top: the song with BPM, GAP and VideoGap, and the numbers of the selected
+  note. **Line break** is the beat at which its line appears. The sign **Not saved**
+  shows that there are unsaved changes.
+- In the middle: the notes of the current line on a grid of beats and semitones.
+  Golden notes have a star, freestyle notes are a slim outline, and rap notes are cut
+  into blocks. A note without a length is a slim, high mark. Flags show where the
+  preview begins, and where the medley begins and ends.
+- Below: a bar with all lines of the song, in which the selected note is dark, and the
+  syllables of the line. The lines under the syllables show the kind of note again.
+- At the bottom: a button that plays the line, and messages or the keys that you need
+  most.
+
+**Move around.** `←` and `→` go to the next note, `↑` and `↓` to the next line. Hold
+a key to go on. You can also click a note, a syllable or a line of the bar, and the
+wheel changes the line. A double click on a syllable lets you type.
+
+**Listen.** `P` plays the current line from its first note, with a click where each note
+begins. Press it as often as you like: the line starts again at once. The button at the
+bottom does the same. The space bar or a double click plays only the selected note. With
+`Shift` you hear the notes as tones instead of the song, with `Ctrl+Shift` both. `Alt+P`
+plays from this line to the end of the song, and `Alt+J` plays the medley.
+
+A white line shows where the song is, and the cursor goes along:
+
+- Marks such as `G` for golden go to the note that you hear, and the song goes on.
+- The first `←` or `→` only stops. In the line where you started, the cursor goes back
+  to its note. In another line it stays at the note that you heard last.
+- `↑` and `↓` stop as well, and change the line at once.
+- After a change of BPM or GAP, clicks and tones move at once.
+
+The song starts at half volume. `Page Up` and `Page Down` change it; clicks and tones stay
+as loud as they are. The **Picture offset** of the [settings](#settings) also applies here.
+While the song is still loading, and if it cannot be played, you can edit and hear the
+tones.
+
+**Type lyrics.** `F4` lets you type the text of the selected note; `F4` or `Enter`
+ends this. A space before or after a syllable separates words. Dots show the spaces
+while you type.
+
+**Undo.** `Ctrl+Z` takes back the last changes, `Ctrl+Y` brings them back.
+
+All keys are in [Controls](#song-editor).
+
+**Save.** `S` saves the song. The editor writes only the lines that you changed.
+
+- The first save keeps the file from before as `Artist - Title.txt.bak`. This copy is
+  never overwritten. To go back to it, delete the `.txt` file and remove `.bak` from
+  the name of the copy.
+- If the chart has mistakes, such as a note that lasts into the next one, it is saved
+  all the same. The message says how many there are and where the first one is.
+- If another program has changed the file in the meantime, the editor asks before it
+  overwrites it.
+- If the file or its folder is write-protected, the editor says so when you open the
+  song.
+- Records, results and the favorite mark move to the changed song. If another copy of
+  the old song is in your library, the results stay with that copy.
+
+**Leave.** `Esc` or a right-click asks whether you want to leave, and `Enter` says yes.
+Changes that you have not saved are not lost: the editor offers them the next time you
+open the song, and `Ctrl+Y` brings them back. This also works after a crash; at most
+the last five seconds are missing. If the file has changed since, the message says so.
+New unsaved changes of the same song replace older ones. If you save or take back the new
+ones, the older ones are offered again, until you have brought them back once.
+
 ## Settings
 
 `↑` and `↓` choose a row, `←` and `→` change it. Changes are saved at once.
@@ -526,8 +604,8 @@ folder.
   `PANEL_SOFT` takes `SURFACE_SOFT`, `BORDER` takes `PANEL_BORDER`, `SUCCESS`
   takes `ACCENT_2`, and `CANTI_GLOW` takes your `ACCENT`.
 - A screen file is named `splash`, `main_menu`, `settings`, `player_select`,
-  `song_select`, `gameplay`, `results`, `stats` or `pitch_test`, with the ending
-  `.yaml`.
+  `song_select`, `gameplay`, `results`, `stats`, `editor` or `pitch_test`, with
+  the ending `.yaml`.
 - Lines with mistakes are skipped. The game names them in the terminal.
 
 | Colors | Used for |
@@ -598,7 +676,70 @@ songs. The pointer hides after three seconds.
 | `F3` | favorite on or off |
 | `F6` | change the order |
 | `Enter` | sing |
+| `Ctrl+E`, on macOS also `Cmd+E` | open the [song editor](#edit-a-song) |
 | `Esc` | clear the search, then back |
+
+### Song editor
+
+The keys are places on a US keyboard. On other keyboards, use the key in the same
+place; only undo and redo go by the letters `Z` and `Y`. On macOS, `Cmd` works like
+`Ctrl`, except where the system needs it, such as in `Cmd+Q`. There, press `Ctrl`.
+On a keyboard without `Delete`, use `Backspace`.
+
+| Key | Effect |
+|---|---|
+| `←` `→` / `↑` `↓` | previous, next note / line |
+| `S` / `Shift+S` | save / save with `#RELATIVE` |
+| `R` | load the song from the file again |
+| `Ctrl+Z` / `Ctrl+Y` | undo / redo |
+| `Esc` | leave |
+
+| Listen | Effect |
+|---|---|
+| Space bar | play the note |
+| `P` | play the line, with a click on every note |
+| `Alt+P` | play from this line to the end of the song |
+| the same with `Shift` / `Ctrl+Shift` | tones instead of the song / the song and tones |
+| `Alt+J` | play the medley |
+| `Page Up` `Page Down` | volume of the song |
+| `←` `→` | stop |
+
+| Notes | Effect |
+|---|---|
+| `Ctrl+↑` `Ctrl+↓` | pitch of the note one higher or lower |
+| `Ctrl+Page Up` `Ctrl+Page Down` | pitch of the line, with `Shift` a whole octave |
+| `Ctrl+Alt+Page Up` `Ctrl+Alt+Page Down`, `+` `−` of the number pad | pitch of all notes, with `Shift` a whole octave |
+| `Shift+←` `Shift+→` | move the note |
+| `Ctrl+←` `Ctrl+→` | move the start of the note |
+| `Alt+←` `Alt+→` | move the end of the note |
+| <code>&#96;</code> (left of `1`) | make the note longer |
+| `Ctrl+Alt+Shift+←` `Ctrl+Alt+Shift+→` | move all notes from here on |
+| `G` / `F` | golden note / freestyle note, on or off |
+| `Ctrl+/` | split the note |
+| `Ctrl+Delete` / `Shift+Delete` | delete the note / the line |
+
+| Lyrics and lines | Effect |
+|---|---|
+| `F4` | type the text |
+| `.` | move the text from here on to the next notes of the line |
+| `/` / `Shift+/` | start a new line here / join the line with the next one |
+| `T` | set all line breaks anew |
+| `C` / `Shift+C` | start every line with a capital letter / remove needless spaces |
+| `Ctrl+C` | mark the line for pasting |
+| `Ctrl+V` / `Ctrl+Alt+V` / `Ctrl+Shift+V` | paste its text / its notes / both |
+| `Ctrl+Shift+4` `Ctrl+Shift+5` | paste 4 or 5 lines over the lines from here on |
+| `Ctrl+Alt+Shift+4` `Ctrl+Alt+Shift+5` | the same, but over this line and new lines behind it |
+
+| Song | Effect |
+|---|---|
+| `F5` | type the BPM; the notes keep their time |
+| `=` `-` | BPM 0.05 up or down, with `Shift` 1, with `Ctrl` 0.01 |
+| `Shift+M` / `Shift+D` | double / halve the BPM; the notes keep their time |
+| `0` `9` | GAP 10 ms up or down, with `Shift` 1000 ms |
+| `8` `7` | VideoGap 10 ms up or down, with `Shift` 100 ms, with `Ctrl` 1000 ms |
+| `K` / `Shift+K` | start of the preview: set or remove / go there |
+| `A` / `Shift+A` | start / end of the medley: set or remove |
+| `J` / `Shift+J` | go to the start / the end of the medley |
 
 ### Singing
 
@@ -699,6 +840,10 @@ Dracanto.exe
 - `statistics.sqlite3` holds profiles, history and records.
 - `statistics.before-….sqlite3` is a copy that a newer version of the game made
   before it changed this file. You can delete it when everything works.
+- `editor-shortcuts.json` holds the keys that you changed in the song editor.
+- `recovery` is a folder with unsaved work from the song editor, one text file
+  for each song. Below its first line, such a file is a complete chart. If you
+  delete it, this work is lost.
 
 Close the game before you copy or move this folder. To back up everything, copy
 the whole folder. All data stays on your computer.
@@ -767,7 +912,8 @@ this. On Linux, turn off the energy saving of the display while you sing.
 the disk has free space and press `F5`.
 
 **The game says that damaged settings were reset.** It keeps the old file as
-`settings.json.bak` in the [data folder](#where-your-data-is-stored).
+`settings.json.bak` in the [data folder](#where-your-data-is-stored). Damaged
+shortcuts of the song editor are kept there as `editor-shortcuts.json.bak`.
 
 **I want to start fresh.** Close the game and rename the data folder. The game
 creates another one.

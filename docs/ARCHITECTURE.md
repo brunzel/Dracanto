@@ -32,13 +32,13 @@ graph TD
 | Crate | Owns |
 |---|---|
 | `rsing-format` | UltraStar model, parser, validation, lossless document for editing, beat and time conversion, medley excerpts |
-| `rsing-library` | Song scan, search, song facts, settings, statistics database |
+| `rsing-library` | Song scan, search, song facts, settings, statistics database, files of the song editor |
 | `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, sound of the song editor, visualizer |
 | `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader |
 | `rsing-pitch` | Pitch detection (YIN) in pure Rust |
 | `rsing-scoring` | Matching of voice and notes, points, estimate of the microphone delay |
 | `rsing-render` | 2D renderer on wgpu, text, icons, images, themes, 3D scene of the mascot |
-| `rsing-ui` | State and layout of all screens, texts, motion; writes draw lists only |
+| `rsing-ui` | State and layout of all screens, logic of the song editor, texts, motion; writes draw lists only |
 | `rsing-platform` | System differences: paths, microphones, hardware choice, display |
 | `rsing-bin` | The program `rsing`: window, input, and ownership of all live media and devices |
 
@@ -135,6 +135,50 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   Tests compare the document with the parser for every note, phrase end and tag of generated
   charts, and on request of a real library.
 
+## Files of the song editor
+
+Charts belong to the player. Other programs and synchronized folders change them too, and many
+have no second copy. All functions here block, so they run on a worker.
+
+- **A save replaces the chart in one step.** The new content is written into a temporary file
+  beside it, forced to the disk and renamed. A crash or a full disk leaves the old chart. Settings,
+  shortcuts and recovery copies are written the same way.
+- **A save that is reported is on the disk.** After the rename, the folder is forced to the disk
+  too. Otherwise a power cut or a pulled USB disk some seconds later could bring the old chart
+  back, when the recovery copy is already deleted. If the disk does not confirm this, the save
+  says so (`unconfirmed`), and the saved text has to stay as a recovery copy. **Windows has no such
+  call** in the standard library, so there this gap of some seconds remains.
+- **Every temporary file has its own name,** `.dracanto-<time>-<process>-<count>.tmp`. With a
+  shared name, two windows of the game that save the same chart at the same time would put each
+  other's half-written files in place. The name does not contain the one of the chart, which may be
+  as long as the system allows. Any error removes the file. What a crash left behind is removed by
+  the next save in the folder when it is a day old.
+- **The comparison is by content.** Time and size can stay the same when a file changes. The file
+  must have the bytes that were opened or saved last. Otherwise the save is refused, and only a
+  second function, meant for the time after a question, overwrites it. The file is compared once
+  more directly before the rename, when everything slow is done, and after it. So a change during
+  the save is an error for both functions. A save that would change nothing writes nothing.
+- **One copy of the original.** The first save keeps the content that it replaces as
+  `<name>.txt.bak`. The copy is never overwritten, so it stays the version from before the editor.
+  It also stays if the save fails after this, because the reason can be another window that saved
+  the same chart and relies on the copy. A name without room for `.bak` is an error, because
+  there would be no way back. The scan reads only `.txt` files and sees neither the copy nor the
+  temporary file.
+- **Links are followed.** Everything happens beside the real file, and the link stays a link.
+- **Protection counts.** A rename would replace a write-protected file, so the save asks first
+  whether it may write into the old one. A write-protected file or folder, a missing folder, a full
+  disk and a name that is too long are errors of their own, because the player can do something
+  about them.
+- **The new file starts as a copy of the old one** and then gets the new content. This keeps the
+  permissions, on macOS and Windows also the other attributes. The owner can change if the file
+  belonged to somebody else.
+- **Unsaved work** goes into the folder `recovery` beside the settings, because the folder of a
+  song may be read-only. The file of a chart is named by the SHA-256 of its real path. Its first
+  line is JSON with the path, the time and the hash of the chart that was opened; the rest is the
+  edited chart, byte for byte, so the text can be rescued without the game. If the chart has
+  changed since, the copy is offered with a mark. If the chart already has the same content, there
+  is nothing to offer.
+
 ## Scoring and difficulty
 
 - **Rules.** 9,000 points are shared among all notes by length, golden notes count twice. Another
@@ -204,6 +248,12 @@ readable, but nothing writes them. Other rules need version 3.
     which can swallow a short note.
   - **The output stays open between takes,** so a key press is heard with the next block. A new
     take begins while the old one fades out. The output rests like the one of the effects.
+  - **Clicks and tones can be exchanged while the take goes on.** The song does not jump, and the
+    clock and the end stay. A tone that sounds keeps its phase if it is still there. Otherwise it
+    fades out under the one that takes its place. A click that has begun rings out.
+  - **The output is opened with the format of the song before the song is decoded.** The header of
+    the file tells it within a millisecond. Some devices need two seconds to open, and opening them
+    a second time for the decoded song would double that.
   - **The picture waits for the queue of the device.** An open output is full of silence or of the
     old take: ALSA holds 75 ms, as much as a short note. ALSA and WASAPI ask for their whole buffer
     at first and later for what they have played, so the size of a request tells what is left.
@@ -449,6 +499,92 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
 - **A failed excerpt** does not interrupt the singing. The message appears when it is due.
 - **Results are not stored.** Averages of random excerpts would not be comparable with songs.
 
+## Song editor
+
+The editor follows the one of the UltraStar Deluxe Challenge, Medley & Duet Edition: the same
+commands with the same keys, and the cursor goes to the same place afterwards. Its behavior was
+taken over, not its code, see [Credits](#credits). The logic and the picture are in
+`rsing-ui/src/editor` and know no window, no sound and no files. The live part is in
+`rsing-bin/src/editor`: it turns presses into commands and does what the commands ask for. It does
+not show the video or record yet, and duets are refused.
+
+- **Commands go in, effects come out.** `Editor` holds the chart, the cursors, the mode and what
+  is playing. A command changes them and returns what is left for the live part: play this take,
+  write these bytes, ask before leaving. So every command is tested with a chart and a key press,
+  and the live part needs no rules.
+- **One table has all commands** with their name, their help text and their first keys. Keyboard,
+  mouse, help and the shortcut file use it, so none of them can lack a command.
+- **Keys are places, except for undo and redo.** The original names the keys of a US keyboard. On
+  another layout a shortcut keeps its place, but undo and redo go to the printed Z and Y, as in
+  every other program. So a shortcut says whether it means a letter or a place, and a conflict is
+  looked for on the real keys of the keyboard. After a change of the keyboard a letter and a place
+  can meet on one key; then the command that the player assigned wins.
+- **Some keys forgive a modifier that is still held,** where the original does not look at it: the
+  space bar plays the note right after Ctrl+Up, and G makes a note golden with Shift, Ctrl or Alt
+  held. An exact shortcut always comes first.
+- **The shortcut file holds only what the player changed.** An entry that makes no sense is
+  skipped and does not spoil the others, and no two commands get the same shortcut from it. The
+  editor always keeps one key that opens it, and that is none that the song list needs.
+- **An edit makes a new chart from the old one.** Afterwards the same rules hold for every
+  command: line breaks move only beside a changed note, the medley tags stay with their notes, and
+  the cursor stands on a note that exists. The original sets all breaks and cleans all texts of the
+  song each time, which would change lines that nobody touched. A line is cleaned when it is edited,
+  and one where something was typed as soon as the syllable is finished.
+- **Undo keeps whole charts,** 200 of them, with the cursor. A held key, a drag and the typing of
+  one syllable are one step each. Reloading is a step as well, so it cannot lose anything. The line
+  that is marked for pasting is no part of the chart: it does not go back, it follows its line.
+- **Rescued edits wait behind redo.** What the last session could not save comes when nothing else
+  is left to redo, however much was edited and saved before. Only fetching it uses it up.
+- **An edit while playing** changes the clicks and tones that are still to come. The take keeps its
+  beginning and its end, because the sound of the song goes on. The note where playing started stays
+  the same one when others come or go before it, and the cursor returns to it.
+- **The picture follows the sound.** The editor has a clock of its own, which only its sound moves.
+  Every frame gives the state what is heard now, plus the picture offset of the settings. The
+  shifted time stays inside the take: at its beginning the cursor would otherwise jump to the note
+  before, and at its end into the next line. When the take is over, the time without the offset
+  counts, so the last note is reached. After a stop the clock says nothing any more.
+- **Editing never waits for the sound.** The song is decoded and the output opened in the
+  background. Without a song the tones still play. Without an output device the editor says so and
+  stops, since the cursor would wait for a clock that stands.
+- **One worker per open song does everything with its files,** in order: open, save, read again,
+  keep unsaved work. A save is confirmed or refused before the next one starts, because each one
+  compares the file with the content of the one before. Reading the file again waits for all saves
+  that came first, and no edit is taken until then: it would be lost. The next song waits for the
+  worker of the last one, which may still write its copy.
+- **What cannot be saved is said first.** Opening a song tries out whether its folder can be
+  written, with a temporary file and without touching the chart. Nobody edits for an hour in vain.
+- **The copy of unsaved work** is written right after the first edit and then every five seconds,
+  when something has changed, and when the editor or the program is closed. An offer from last time
+  that the player has not looked at is put back as soon as other edits are saved or undone.
+- **Rescued work belongs to the file from which it came.** The copy holds a hash of that file, and
+  whatever goes on from it keeps the hash. So the player hears every time that the file has changed
+  since, not only the first time.
+- **A saved chart changes its place in the library, not its position.** All screens refer to songs
+  by their index, so the new entry replaces the old one, in every folder that links to the file. If
+  the scan would skip the chart now, the old entry stays and the editor says why. Results, favorite
+  mark and the remembered song follow the chart only if no other file has the old content.
+- **The program repeats held keys itself,** 125 ms after the press and then every 125 ms, as the
+  original does. The rate of the system differs from computer to computer, and half of the commands
+  must not repeat at all. The press keeps its modifiers, so letting go of `Ctrl` before the arrow
+  does not leave the line. Only typed letters wait 500 ms, since slow typing would double them.
+- **Printed letters come from the system** on macOS and Windows, for the hints and for undo and
+  redo. On Linux nothing tells them without a dependency, so they are learned from key presses.
+- **Accents are composed only while text is typed.** Everywhere else a dead key is a key like all
+  others, because the original has commands on such places. On macOS the program turns off the menu
+  with accents that a held letter opens, for itself only: it would swallow the repeated letters.
+- **While an input method composes, the keys are its own.** Windows reports them all the same,
+  marked as taken. macOS and X11 keep the release of a key to themselves, so a held key ends there.
+  A key that is handed back before the text is finished does nothing.
+- **Typed text does not need a known key.** Shortcuts only know the keys that every keyboard has,
+  but a sign is written by whatever key the system reports, as Brazilian and Japanese keyboards have
+  more of them.
+- **The kind of a note never depends on its color alone.** Golden notes have a star, freestyle
+  notes are slim outlines and rap notes are blocks, on the staff and under the syllables. Accents
+  of the light themes are mixed with the color for dark fields there, or the selection would
+  hardly show.
+- **A sung pitch has no octave.** The recording takes the octave next to the note, as the scoring
+  does. Each beat gets the median of its samples, since single measurements jump.
+
 ## Statistics database
 
 SQLite, bundled with the program, in the folder of the settings.
@@ -493,6 +629,12 @@ SQLite, bundled with the program, in the folder of the settings.
 Settings are a JSON file next to the database. It is saved with every change through a temporary
 file and a rename. A damaged file is kept as `settings.json.bak`. Both files are in the folder
 `rsing`, for example `~/.config/rsing` on Linux.
+
+The player's own keys of the song editor are in `editor-shortcuts.json` beside them, with the same
+rules. They are not in the settings, because Dracanto 1.0 drops what it does not know there. The
+file lists only the commands that differ from the default, so a better default still reaches
+everybody else. One unreadable entry costs only its own command. A file with a higher `version` is
+moved aside like a damaged one instead of being misread.
 
 ## Localization
 
@@ -539,6 +681,8 @@ other contributors too, so Dracanto took over rules, not code.
   [options](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenPartyOptionsM2.pas),
   [song choice](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenSong.pas).
   The schedule of the duels is a different one.
+- **Song editor.** Commands, keys and what they do to the notes follow the editor of the same mod:
+  [edit screen](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenEditSub.pas).
 - **Scoring.** The distribution of the points, the curve of the line bonus and the tolerances
   follow `UpdatePoints` in
   [CGame.cs](https://github.com/Vocaluxe/Vocaluxe/blob/develop/Vocaluxe/Base/CGame.cs) of

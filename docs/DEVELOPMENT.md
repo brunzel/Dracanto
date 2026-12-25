@@ -137,6 +137,10 @@ Songs in tests are synthetic: either written in the test or stored in `fixtures/
 detection. `crates/rsing-library/tests/fingerprints.rs` holds the fingerprints that Dracanto 1.0
 gives to solo charts. Do not adjust them to a new parser: players would lose their scores.
 
+No test that runs by itself opens an audio device. Its place takes `rsing_audio::Bench`,
+from which a test fetches the samples itself. The feature `bench` turns it on for the tests
+of other crates.
+
 Tests that find no GPU, no hardware decoder or no `ffmpeg` command return early and count
 as passed. This shows them:
 
@@ -191,6 +195,7 @@ RSING_SCENE_OUTPUT="$PWD/target/scenes" RSING_SCENE_LANGUAGE=de RSING_SCENE_FILT
 |---|---|---|
 | `export_starlight_scenes` | `RSING_SCENE_OUTPUT` | menus, settings, microphones, players, song selection, Challenge, Medley, singing, results, dialogs |
 | `export_singing_scenes` | `RSING_SING_OUTPUT` | the singing screen at chosen moments of a round with simulated voices |
+| `export_editor_scenes` | `RSING_EDITOR_OUTPUT` | the song editor with all kinds of notes, messages and questions |
 | `export_motion_scenes` | `RSING_MOTION_OUTPUT` | several moments of one animation |
 | `export_stats_scenes` | `RSING_STATS_SCENES` | statistics and player profiles |
 | `export_model_test_scenes` | `RSING_MODEL_OUTPUT` | Canti: every clip, the views around him and the page "Meet Canti" |
@@ -199,13 +204,14 @@ Options, all optional:
 
 | Variable | Exporter | Value |
 |---|---|---|
-| `RSING_SCENE_LANGUAGE` | starlight, singing, motion | language code, default `en` |
+| `RSING_SCENE_LANGUAGE` | starlight, singing, motion, editor | language code, default `en` |
 | | stats | language code, default all languages |
 | `RSING_SCENE_FILTER` | starlight, stats | beginning of the scene name, `loading-and-errors`, or `acceptance` for the set of `tools/localization-scenes.py` |
 | | starlight | also `branding`, `dialogs` or `medley-session` |
 | | singing | parts of scene names, separated by commas, such as `golden,duel`; `duet` selects everything with two parts |
-| `RSING_SCENE_THEME` | starlight, singing | theme, default `starlight` |
-| `RSING_SCENE_SIZES` | singing | `WIDTHxHEIGHT`, separated by commas, default `1280x720` |
+| | editor | whole scene names, separated by commas, such as `editor-text,editor-leave` |
+| `RSING_SCENE_THEME` | starlight, singing, editor | theme, default `starlight` |
+| `RSING_SCENE_SIZES` | singing, editor | `WIDTHxHEIGHT`, separated by commas, default `1280x720` |
 | | starlight | a selection of `1280x720,1920x1080,2560x1440`, default all three |
 | `RSING_SCENE_MASCOT` | starlight, stats | adds a visit of Canti at this second, such as `1.5` |
 | `RSING_SCENE_ANTIC` | starlight, stats | what he does: `fly`, `walk`, `swoop`, `bob`, `count`, `jump`, `bow`, `nod`, `peek`, `stumble`, `sneeze`, `chase`, `sleep`, `wake`, `guitar`, `lap`; anything else is the fire trick |

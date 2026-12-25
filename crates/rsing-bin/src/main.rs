@@ -17,6 +17,9 @@ mod collage;
 mod covers;
 #[cfg(test)]
 mod duet_rounds;
+mod editor;
+#[cfg(test)]
+mod editor_scenes;
 #[cfg(test)]
 mod flow_scenes;
 mod frame_pacing;
@@ -65,7 +68,7 @@ use rsing_video::VideoRenderer;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 fn library_root() -> PathBuf {
@@ -237,6 +240,7 @@ fn theme_screen(state: AppState) -> &'static str {
         AppState::SongSelect => "song_select",
         AppState::Countdown | AppState::Gameplay | AppState::ConfirmExit => "gameplay",
         AppState::Results => "results",
+        AppState::Editor | AppState::ConfirmEditor => "editor",
         AppState::ChallengeSetup => "player_select",
         AppState::ChallengeRound => "song_select",
         AppState::ChallengeTable | AppState::ConfirmChallengeExit => "results",
@@ -509,6 +513,9 @@ struct App {
     song_files: song_start::SongFiles,
     song_pictures: song_pictures::SongPictures,
     counting: song_start::Counting,
+    /// The song that is edited.
+    editor: Option<Box<editor::Session>>,
+    editor_setup: editor::Setup,
     /// Opens and closes song and results videos.
     song_videos: song_video::Worker,
     /// The selected song's video while the countdown runs.
@@ -542,6 +549,7 @@ impl App {
         // Known by the time somebody opens the setup.
         rsing_platform::mic::refresh_input_devices();
         let mut app = Self::from_library(Vec::new(), settings, theme_catalog);
+        app.editor_setup = editor::Setup::load();
         app.library_root = root;
         app.library_reading = Some(reading);
         app.statistics.notice = settings_problem.map(|_| stats::SETTINGS_RESET);
@@ -636,6 +644,8 @@ impl App {
             song_files: song_start::SongFiles::new(),
             song_pictures: Default::default(),
             counting: Default::default(),
+            editor: None,
+            editor_setup: Default::default(),
             song_videos: song_video::Worker::new(),
             prepared_video: None,
             display_awake: Default::default(),
@@ -730,11 +740,36 @@ impl App {
         self.window.as_ref().map(|window| window.inner_size())
     }
 
+    /// The window reports a press and the text that it writes.
+    fn key_event(&mut self, key: PhysicalKey, meaning: &Key, text: &str, repeat: bool) {
+        // An input method has taken it already. Windows reports it all the same.
+        if *meaning == Key::Named(NamedKey::Process) {
+            return;
+        }
+        let mut text = text.chars();
+        match key {
+            PhysicalKey::Code(code) if !repeat || self.repeats(code) => {
+                // One printable char per event.
+                let typed = text.next();
+                self.with_sound(sounds::Input::key(code), |app| app.keyboard(code, typed));
+                // An accent that fits no letter comes together with it.
+                self.editor_text(text);
+                self.hold_key(code);
+            }
+            PhysicalKey::Unidentified(_) if !repeat => self.unnamed_key(text),
+            _ => {}
+        }
+    }
+
     /// A key press on the keyboard. Combinations with Command or the Windows
     /// key belong to the system, like minimizing the window.
     fn keyboard(&mut self, key: KeyCode, typed: Option<char>) {
-        if !self.modifiers.super_key() || self.is_fullscreen_toggle(key) {
+        if !self.modifiers.super_key()
+            || self.is_fullscreen_toggle(key)
+            || self.editor_takes_command(key)
+        {
             self.key_down(key, typed);
+            self.hold_editor_key();
         }
     }
 
@@ -752,6 +787,9 @@ impl App {
         // Global shortcuts come before screen input.
         if self.is_fullscreen_toggle(key) {
             self.toggle_fullscreen();
+            return;
+        }
+        if self.editor_key(key, typed) {
             return;
         }
         if key == KeyCode::F2
@@ -971,6 +1009,8 @@ impl App {
                 }
             }
             AppState::Results => self.results_key(key),
+            // It has taken its keys already.
+            AppState::Editor | AppState::ConfirmEditor => {}
             AppState::PitchTest => {
                 if let Some(session) = &mut self.pitch_test {
                     match key {
@@ -1008,7 +1048,10 @@ impl App {
     fn dialog_open(&self) -> bool {
         matches!(
             self.game.state,
-            AppState::ConfirmExit | AppState::ConfirmQuit | AppState::ConfirmChallengeExit
+            AppState::ConfirmExit
+                | AppState::ConfirmQuit
+                | AppState::ConfirmChallengeExit
+                | AppState::ConfirmEditor
         ) || (self.game.state == AppState::Gameplay && self.user_paused())
     }
 
@@ -1550,6 +1593,7 @@ impl App {
         self.prepare_medley();
         self.poll_library();
         self.poll_statistics();
+        self.update_editor();
         self.update_pointer_cursor();
         self.hit_regions.clear();
         self.hit_screen = None;
@@ -1641,7 +1685,8 @@ impl App {
         if should_finish {
             self.finish_song();
         }
-        self.display_awake.set(self.singing());
+        let listening = self.editor.as_ref().is_some_and(|editor| editor.plays());
+        self.display_awake.set(self.singing() || listening);
         self.update_microphones(dt_ms);
 
         // --- results background playback ---
@@ -1758,9 +1803,12 @@ impl App {
                 rsing_ui::stage::StageRole::Singing
             }
             AppState::Results => rsing_ui::stage::StageRole::Results,
-            AppState::Stats | AppState::Settings | AppState::Profiles | AppState::PitchTest => {
-                rsing_ui::stage::StageRole::Data
-            }
+            AppState::Stats
+            | AppState::Settings
+            | AppState::Profiles
+            | AppState::PitchTest
+            | AppState::Editor
+            | AppState::ConfirmEditor => rsing_ui::stage::StageRole::Data,
             _ => rsing_ui::stage::StageRole::Menu,
         };
         let phase = if motion_paused || self.game.state == AppState::ConfirmExit {
@@ -2496,6 +2544,22 @@ impl App {
                 let hits = &mut self.hit_regions;
                 rsing_ui::results::draw(&view, gpu, text, &mut list, wf, hf, hits);
             }
+            AppState::Editor | AppState::ConfirmEditor => {
+                if let Some(session) = &self.editor {
+                    editor::draw(
+                        session,
+                        &self.editor_setup,
+                        self.dialog_focus,
+                        self.pointer_epoch.elapsed(),
+                        gpu,
+                        text,
+                        &mut list,
+                        wf,
+                        hf,
+                        &mut self.hit_regions,
+                    );
+                }
+            }
         }
         mouse::draw_controls(
             game.state,
@@ -2585,7 +2649,7 @@ impl App {
                 images.draw(&target, None, &[cover]);
             }
         }
-        if game.state != AppState::ModelTest {
+        if game.state != AppState::ModelTest && !game.state.is_editor() {
             if let Some(ambient) = self.mascot.frame(wf, hf) {
                 let mut props = DrawList::new();
                 ambient.draw_props(&mut props);
@@ -3016,17 +3080,16 @@ impl ApplicationHandler for AppHolder {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    if event.state == winit::event::ElementState::Released {
-                        app.key_up(code);
-                    } else if !event.repeat || app.repeats(code) {
-                        // One printable char per event.
-                        let typed = event.text.as_ref().and_then(|t| t.chars().next());
-                        app.with_sound(sounds::Input::key(code), |app| app.keyboard(code, typed));
-                        app.hold_key(code);
-                        if app.quit_requested {
-                            event_loop.exit();
-                        }
+                    app.editor_setup.labels.learn(code, &event);
+                }
+                if event.state == winit::event::ElementState::Pressed {
+                    let text = event.text.as_deref().unwrap_or_default();
+                    app.key_event(event.physical_key, &event.logical_key, text, event.repeat);
+                    if app.quit_requested {
+                        event_loop.exit();
                     }
+                } else if let PhysicalKey::Code(code) = event.physical_key {
+                    app.key_up(code);
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -3047,6 +3110,7 @@ impl ApplicationHandler for AppHolder {
                 if !focused {
                     // The release of a held key goes to another window.
                     app.browsing.held.stop();
+                    app.release_editor_keys();
                     app.pointer.leave();
                 }
                 app.update_pointer_cursor();
@@ -3068,6 +3132,7 @@ impl ApplicationHandler for AppHolder {
                 app.with_sound(sounds::Input::Hover, |app| app.mouse_wheel(delta))
             }
             WindowEvent::ModifiersChanged(m) => app.modifiers = m.state(),
+            WindowEvent::Ime(news) => app.editor_ime(news),
             WindowEvent::RedrawRequested => {
                 if self.1.begin_frame(std::time::Instant::now()) {
                     let draw_started = std::time::Instant::now();
@@ -3106,6 +3171,7 @@ fn main() {
     let event_loop = EventLoop::new()
         .unwrap_or_else(|error| stop_with_error(&format!("No display was found: {error}")));
     event_loop.set_control_flow(ControlFlow::Wait);
+    rsing_platform::keyboard::repeat_letters();
     let mut holder = AppHolder(
         App::new(),
         frame_pacing::FramePacer::new(std::time::Instant::now()),

@@ -23,7 +23,7 @@ document.
 | Crate | Owns |
 |---|---|
 | `rsing-format` | UltraStar model, parser, validation, lossless document for editing, beat and time conversion |
-| `rsing-library` | song scanning, settings, profiles and statistics |
+| `rsing-library` | song scanning, settings, profiles and statistics, saving charts |
 | `rsing-audio` | decoding, output, resampling, fades and the song clock |
 | `rsing-video` | FFmpeg decoding, hardware acceleration, frame scheduling, video rendering |
 | `rsing-pitch` | pitch detection (YIN) |

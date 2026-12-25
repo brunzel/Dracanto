@@ -83,7 +83,10 @@ impl UiMotion {
         let modal = paused
             || matches!(
                 state,
-                AppState::ConfirmExit | AppState::ConfirmQuit | AppState::ConfirmChallengeExit
+                AppState::ConfirmExit
+                    | AppState::ConfirmQuit
+                    | AppState::ConfirmChallengeExit
+                    | AppState::ConfirmEditor
             );
         if !paused && !matches!(state, AppState::ConfirmExit) {
             self.stage_time += self.dt;

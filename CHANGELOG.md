@@ -10,6 +10,17 @@
 - Results of a duet name the part of every singer. Different parts have no winner
   and no race. Instead you see the average that you reached together.
 
+**Song editor**
+
+- `Ctrl+E` in the song selection opens a song in the new editor. It changes notes,
+  lyrics, line breaks, BPM, GAP, preview and medley with the keys of the UltraStar
+  Deluxe Challenge, Medley & Duet Mod. It does not open duets yet.
+- It plays a note, a line, the rest of the song or the medley: the song, the notes as
+  tones, or both, with a click on every note. The cursor goes along, and what you mark
+  or change meanwhile is heard at once.
+- Saving is safe: the first save keeps the old file as `.txt.bak`, unsaved work
+  survives a crash, and results and favorites move to the changed song.
+
 **Songs**
 
 - Duets are in the song list, with a sign on their cover and in a group of their
