@@ -21,14 +21,15 @@ const SUPPLEMENTAL_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/noto/NotoSansCJKsc.otf"),
 ];
 
-/// Letters that the embedded files of `family` lack but the embedded Noto Sans
-/// has, such as Cyrillic, Greek and parts of Vietnamese and Turkish. Without a
-/// choice the shaper takes any font of the system, with another look on every
-/// computer; the one of macOS even has outlines that do not fit their widths.
+/// Letters that the embedded files of `family` lack but another embedded font
+/// has, and the name of that one: Noto Sans for Cyrillic, Greek and parts of
+/// Vietnamese and Turkish, and a Japanese font for arrows. Without a choice the
+/// shaper takes any font of the system, with another look on every computer; the
+/// one of macOS even has outlines that do not fit their widths.
 fn borrowed_letters(
     fonts: &mut cosmic_text::FontSystem,
     family: FontFamily,
-) -> std::collections::HashSet<char> {
+) -> HashMap<char, &'static str> {
     let mut select = |family: &str, letters: Vec<char>, covered: bool| -> Vec<char> {
         let query = cosmic_text::fontdb::Query {
             families: &[Family::Name(family)],
@@ -50,8 +51,14 @@ fn borrowed_letters(
         .chain('\u{1e00}'..='\u{1fff}')
         .chain('\u{2190}'..='\u{21ff}')
         .collect();
-    let letters = select(family.family_name(), letters, false);
-    select("Noto Sans", letters, true).into_iter().collect()
+    let mut missing = select(family.family_name(), letters, false);
+    let mut borrowed = HashMap::new();
+    for lender in ["Noto Sans", "Noto Sans CJK JP"] {
+        let found = select(lender, missing.clone(), true);
+        missing.retain(|letter| !found.contains(letter));
+        borrowed.extend(found.into_iter().map(|letter| (letter, lender)));
+    }
+    borrowed
 }
 
 fn script_family(ch: char, font: FontSpec) -> &'static str {
@@ -296,7 +303,7 @@ impl GlyphAtlas {
 /// Shapes text and emits glyph quads into draw lists.
 pub struct TextRenderer {
     /// By [`FontFamily`]; see [`borrowed_letters`].
-    borrowed: [std::collections::HashSet<char>; 2],
+    borrowed: [HashMap<char, &'static str>; 2],
     pub font_system: cosmic_text::FontSystem,
     pub swash: SwashCache,
     pub atlas: GlyphAtlas,
@@ -363,6 +370,23 @@ impl TextRenderer {
         self.buffer
             .layout_runs()
             .all(|run| run.glyphs.iter().all(|g| g.glyph_id != 0))
+    }
+
+    /// Whether the embedded fonts have all signs of `value`. Others come from
+    /// some font of the system, if it has them.
+    pub fn embeds(&mut self, value: &str, font: FontSpec) -> bool {
+        self.shape(value, font, None);
+        let db = self.font_system.db();
+        let own = |id| {
+            let name = |face: &cosmic_text::fontdb::FaceInfo| face.families[0].0.clone();
+            let used = db.face(id).map(name);
+            db.faces().any(|face| {
+                let embedded = matches!(face.source, cosmic_text::fontdb::Source::Binary(_));
+                embedded && Some(name(face)) == used
+            })
+        };
+        let mut glyphs = self.buffer.layout_runs().flat_map(|run| run.glyphs);
+        glyphs.all(|glyph| glyph.glyph_id != 0 && own(glyph.font_id))
     }
 
     /// Laid-out size of `text` (width, height) in px.
@@ -553,8 +577,8 @@ impl TextRenderer {
         for (index, ch) in text.char_indices() {
             let family = if matches!(ch, '\u{200c}' | '\u{200d}' | '\u{fe0f}') {
                 previous.map_or(font.family.family_name(), |(family, _)| family)
-            } else if self.borrowed[font.family as usize].contains(&ch) {
-                "Noto Sans"
+            } else if let Some(lender) = self.borrowed[font.family as usize].get(&ch) {
+                lender
             } else {
                 script_family(ch, font)
             };
@@ -977,6 +1001,7 @@ mod tests {
             "Ƙ ƙ Ɗ ɗ Ɓ ɓ",
             "Ậ ế ợ ữ ằ đ Đ ỹ Ẩ ẻ Ỷ",
             "á ñ ç ã õ ê œ ß ą ł ż č ř ő",
+            "←/→ ↑/↓",
         ];
         for sample in samples {
             for font in [FontSpec::body(20.0), FontSpec::heading(40.0)] {
@@ -995,6 +1020,16 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+    #[test]
+    fn only_signs_of_the_embedded_fonts_count_as_embedded() {
+        let mut text = TextRenderer::new();
+        for sign in ["A", "ß", "Ж", "Σ", "あ", "क", "←", "€"] {
+            assert!(text.embeds(sign, FontSpec::body(14.0)), "{sign}");
+        }
+        for sign in ["ش", "ש", "ฟ", "A ش"] {
+            assert!(!text.embeds(sign, FontSpec::body(14.0)), "{sign}");
         }
     }
     #[test]
