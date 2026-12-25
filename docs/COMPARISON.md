@@ -20,7 +20,8 @@ does not have it or that we found no sign of it. If something is wrong or out of
 | a big party with many kinds of games | UltraStar Deluxe, Vocaluxe, UltraStar WorldParty |
 | no microphones, only phones | UltraStar Play, Melody Mania, AllKaraoke, Tune Perfect |
 | instruments and dancing too | Performous |
-| to write or correct songs | UltraStar Deluxe, UltraStar Play, Melody Mania |
+| to write new songs | UltraStar Deluxe, UltraStar Play, Melody Mania |
+| to correct songs that you have | Dracanto, UltraStar Deluxe, UltraStar Play, Melody Mania |
 | nothing to install | AllKaraoke |
 | a tournament on two microphones, a stage that reacts, and a dragon | Dracanto |
 
@@ -41,7 +42,7 @@ does not have it or that we found no sign of it. If something is wrong or out of
 | **Online high scores** | – | with plugins from websites | – | – | – | with plugins from websites |
 | **Phone as microphone** | – | – | – | ✓ | – | – |
 | **Phone as remote control** | – | – | ✓ | ✓ | ✓ | – |
-| **Song editor** | – | ✓ | – | ✓ | separate program | – |
+| **Song editor** | ✓ ² | ✓ | – | ✓ | separate program | – |
 | **Webcam** | – | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Other song formats** | – | MIDI and KAR, in the editor | – | MIDI and KAR | SingStar, Frets on Fire, StepMania | – |
 | **Themes** | 6 | 2 with 8 skins | 1 with 6 skins ¹ | 6 | 4 | 2 with 14 skins |
@@ -49,6 +50,8 @@ does not have it or that we found no sign of it. If something is wrong or out of
 
 ¹ In the nightly builds. The stable version 0.4.1 has 3 party modes, 11 languages
 and an older theme.
+
+² For songs that you have. It cannot begin a new one.
 
 - **UltraStar Deluxe** offers 1, 2, 3, 4 or 6 singers. Websites can add plugins for online high
   scores; none comes with the game.

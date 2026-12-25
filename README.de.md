@@ -42,6 +42,8 @@ wurden [mit KI erstellt](#mit-ki-erstellt).</sub>
 - **Challenge.** Ein Turnier für 2 bis 9 Leute an zwei Mikrofonen, mit ausgelosten
   Songs, Jokern und Tabelle.
 - **Medley.** Kurze Ausschnitte hintereinander, ausgelost oder selbst gewählt.
+- **Song-Editor.** Verbessere Noten, Text und Timing beim Hören, singe die richtige
+  Tonhöhe ein oder mach aus einem Song ein Duett.
 - **Statistiken und Profile.** Dein Verlauf und deine Rekorde, gespeichert nur auf
   deinem Computer.
 - **Dein Stil.** Sechs Themes, eigene Themes, drei Bewegungsstufen und 21
@@ -120,10 +122,14 @@ Dracanto kommt ohne Musik. Diese zwei Wege sind sicher:
 1. **Songs, deren Urheber es erlauben.** Das Projekt Performous bietet
    [Songs](https://performous.org/songs) mit Musik und Noten unter Creative Commons
    und ähnlichen Lizenzen an. Die meisten sind nur für nichtkommerzielle Zwecke frei.
-2. **Noten, die du selbst schreibst,** zu Musik, die dir gehört oder von dir ist,
-   zum Beispiel mit dem Editor von [UltraStar Deluxe](https://usdx.eu). Nimm den Ton
-   von deiner eigenen CD oder aus einem gekauften Download ohne Kopierschutz.
-   Beginnt deine Aufnahme früher oder später als die Noten, ändere `#GAP:`.
+2. **Noten, die du selbst schreibst,** zu Musik, die dir gehört oder von dir ist.
+   Einen neuen Song beginnst du zum Beispiel mit dem Editor von
+   [UltraStar Deluxe](https://usdx.eu). Nimm den Ton von deiner eigenen CD oder aus
+   einem gekauften Download ohne Kopierschutz.
+
+Stimmen die Noten irgendwo nicht, oder beginnt deine Aufnahme früher oder später als
+sie, verbessere sie im [Song-Editor](docs/GUIDE.md#edit-a-song) von Dracanto: `Ctrl+E`
+öffnet den gewählten Song, und `9` und `0` verschieben den Anfang (GAP).
 
 Die Community sammelt außerdem Notendateien in der UltraStar Song Database,
 [usdb.animux.de](https://usdb.animux.de). Du brauchst ein kostenloses Konto, und die
@@ -145,7 +151,7 @@ Stecke deine Mikrofone vor dem Start an. Dracanto teilt sie selbst zu;
 | Wo | Tasten |
 |---|---|
 | Menüs | `↑` `↓` wählen · `Enter` bestätigen · `Esc` zurück |
-| Songauswahl | `←` `→` blättern · `↑` `↓` Kategorie · tippen zum Suchen · `Tab` Zufall · `Enter` singen |
+| Songauswahl | `←` `→` blättern · `↑` `↓` Kategorie · tippen zum Suchen · `Tab` Zufall · `Enter` singen · `Ctrl+E` Song bearbeiten |
 | Beim Singen | `P` oder `Leertaste` Pause · `S` Gesangspause überspringen · `D` Schwierigkeit · `Esc` beenden |
 | Überall | `F11`, am Mac `Cmd+F`: Vollbild |
 
@@ -245,7 +251,7 @@ das Spiel zu finden, das zu deinem Abend passt.
 | **Online-Highscores** | – | mit Plugins von Websites | – | – | – | mit Plugins von Websites |
 | **Handy als Mikrofon** | – | – | – | ✓ | – | – |
 | **Handy als Fernbedienung** | – | – | ✓ | ✓ | ✓ | – |
-| **Song-Editor** | – | ✓ | – | ✓ | eigenes Programm | – |
+| **Song-Editor** | ✓ ² | ✓ | – | ✓ | eigenes Programm | – |
 | **Webcam** | – | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Andere Songformate** | – | MIDI und KAR, im Editor | – | MIDI und KAR | SingStar, Frets on Fire, StepMania | – |
 | **Themes** | 6 | 2 mit 8 Skins | 1 mit 6 Skins ¹ | 6 | 4 | 2 mit 14 Skins |
@@ -253,6 +259,8 @@ das Spiel zu finden, das zu deinem Abend passt.
 
 ¹ In den Nightly-Versionen. Die stabile Version 0.4.1 hat 3 Partymodi, 11 Sprachen
 und ein älteres Theme.
+
+² Für Songs, die du schon hast. Einen neuen kann er nicht beginnen.
 
 Stand: Dezember 2026. [Weitere Spiele, Quellen und Anmerkungen](docs/COMPARISON.md)
 (Englisch). Etwas stimmt nicht oder ist veraltet?

@@ -41,6 +41,8 @@ video were [made with AI](#made-with-ai).</sub>
 - **Challenge.** A tournament for 2 to 9 people on two microphones, with drawn
   songs, jokers and a table.
 - **Medley.** A row of short excerpts, drawn at random or chosen by you.
+- **Song editor.** Correct notes, lyrics and timing while you listen, sing the
+  right pitch in, or make a duet out of a song.
 - **Statistics and profiles.** Your history and records, stored only on your
   computer.
 - **Your look.** Six themes, themes of your own, three levels of motion and 21
@@ -119,10 +121,14 @@ Dracanto comes without music. These two ways are safe:
 1. **Songs whose authors allow it.** The Performous project offers
    [songs](https://performous.org/songs) with music and notes under Creative
    Commons and similar licenses. Most of them are for non-commercial use only.
-2. **Notes you write yourself,** for music that you own or made, for example with
-   the editor of [UltraStar Deluxe](https://usdx.eu). Take the audio from your own
-   CD or from a download that you bought without copy protection. If your
-   recording starts earlier or later than the notes, change `#GAP:`.
+2. **Notes you write yourself,** for music that you own or made. You can begin a
+   new song with the editor of [UltraStar Deluxe](https://usdx.eu), for example.
+   Take the audio from your own CD or from a download that you bought without copy
+   protection.
+
+If the notes are wrong somewhere, or your recording starts earlier or later than
+they do, correct them in the [song editor](docs/GUIDE.md#edit-a-song) of Dracanto:
+`Ctrl+E` opens the selected song, and `9` and `0` move the start (GAP).
 
 The community also collects note files in the UltraStar Song Database,
 [usdb.animux.de](https://usdb.animux.de). You need a free account, and the music is
@@ -144,7 +150,7 @@ Plug in your microphones before you start. Dracanto assigns them on its own;
 | Where | Keys |
 |---|---|
 | Menus | `↑` `↓` choose · `Enter` select · `Esc` back |
-| Song selection | `←` `→` browse · `↑` `↓` category · type to search · `Tab` random · `Enter` sing |
+| Song selection | `←` `→` browse · `↑` `↓` category · type to search · `Tab` random · `Enter` sing · `Ctrl+E` edit the song |
 | Singing | `P` or `Space` pause · `S` skip a break · `D` difficulty · `Esc` leave |
 | Everywhere | `F11`, on a Mac `Cmd+F`: full screen |
 
@@ -240,7 +246,7 @@ the game that suits your evening.
 | **Online high scores** | – | with plugins from websites | – | – | – | with plugins from websites |
 | **Phone as microphone** | – | – | – | ✓ | – | – |
 | **Phone as remote control** | – | – | ✓ | ✓ | ✓ | – |
-| **Song editor** | – | ✓ | – | ✓ | separate program | – |
+| **Song editor** | ✓ ² | ✓ | – | ✓ | separate program | – |
 | **Webcam** | – | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Other song formats** | – | MIDI and KAR, in the editor | – | MIDI and KAR | SingStar, Frets on Fire, StepMania | – |
 | **Themes** | 6 | 2 with 8 skins | 1 with 6 skins ¹ | 6 | 4 | 2 with 14 skins |
@@ -248,6 +254,8 @@ the game that suits your evening.
 
 ¹ In the nightly builds. The stable version 0.4.1 has 3 party modes, 11 languages
 and an older theme.
+
+² For songs that you have. It cannot begin a new one.
 
 As of December 2026. [More games, sources and notes](docs/COMPARISON.md).
 Something is wrong or out of date? Please
