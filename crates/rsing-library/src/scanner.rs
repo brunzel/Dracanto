@@ -181,6 +181,8 @@ fn scan_folder(root: &Path, folder: &Path, txts: &[PathBuf]) -> [Kind; 2] {
     let mut kinds = [Kind::default(), Kind::default()];
     for txt_path in candidates(folder, txts.to_vec()) {
         let (duet, chart) = read_chart(&txt_path, &category);
+        // The folder may still have a song, so the message names the file.
+        let chart = chart.map_err(|reason| format!("skipped {} ({reason})", txt_path.display()));
         kinds[usize::from(duet)].add(chart);
     }
     kinds
@@ -234,8 +236,9 @@ fn category(root: &Path, folder: &Path) -> String {
     }
 }
 
-/// Read one chart file, solo or duet, with the checks of the scan. The error
-/// says why it is no song: its header is incomplete or its music is missing.
+/// Read one chart file, solo or duet, with the checks of the scan. The error is
+/// only the reason why it is no song, for example that its music is missing.
+/// Whoever shows it knows the file and decides how to name it.
 ///
 /// `category` depends on the place in the library, not on the chart. Whoever
 /// reads a chart again passes the category that it had.
@@ -248,10 +251,7 @@ pub fn read_song_entry(txt_path: &Path, category: &str) -> Result<SongIndexEntry
 fn read_chart(txt_path: &Path, category: &str) -> (bool, Result<SongIndexEntry, String>) {
     match read_song(txt_path) {
         Ok(song) => (song.is_duet(), song_entry(song, txt_path, category)),
-        Err(_) => {
-            let problem = format!("failed to parse {}: unreadable file", txt_path.display());
-            (false, Err(problem))
-        }
+        Err(_) => (false, Err("unreadable file".to_string())),
     }
 }
 
@@ -259,18 +259,11 @@ fn song_entry(song: Song, txt_path: &Path, category: &str) -> Result<SongIndexEn
     let folder = txt_path.parent().unwrap_or(Path::new(""));
     let problems = validate(&song);
     if !problems.is_empty() {
-        return Err(format!(
-            "skipped {} ({})",
-            txt_path.display(),
-            problems.join(", ")
-        ));
+        return Err(problems.join(", "));
     }
     let audio = resolve_name(folder, song.metadata.audio.as_ref());
     if let (Some(name), None) = (&song.metadata.audio, &audio) {
-        return Err(format!(
-            "skipped {} (audio file missing: {name})",
-            txt_path.display()
-        ));
+        return Err(format!("audio file missing: {name}"));
     }
     let lyrics = crate::search::SearchText::from_song(&song);
     let medley = rsing_format::medley::select(&song);
@@ -420,8 +413,25 @@ mod tests {
         assert_eq!(library.songs.len(), 1);
         assert_eq!(library.songs[0].title, "Found");
         assert_eq!(library.errors, Vec::<String>::new());
-        let problem = read_song_entry(&lost, "Pop").unwrap_err();
-        assert!(problem.contains("audio file missing: gone.mp3"));
+    }
+
+    #[test]
+    fn a_chart_read_alone_tells_the_reason_and_the_scan_adds_the_file() {
+        let lost = SOLO.replace(": 0", "#AUDIO:gone.mp3\n: 0");
+        let trio = DUET.replace("E\n", "P4\n: 16 4 0 third\nE\n");
+        for (title, notes, reason) in [
+            ("", SOLO, "missing #TITLE"),
+            ("Lost", &*lost, "audio file missing: gone.mp3"),
+            ("Trio", &*trio, "more than two voices"),
+        ] {
+            let root = folder(&[("a.txt", title, notes)]);
+            let chart = root.path().join("Pop/A - Song/a.txt");
+            assert_eq!(read_song_entry(&chart, "Pop"), Err(reason.to_string()));
+            let told = format!("skipped {} ({reason})", chart.display());
+            assert_eq!(scan_library(root.path()).errors, [told]);
+        }
+        let gone = read_song_entry(Path::new("gone.txt"), "Pop");
+        assert_eq!(gone, Err("unreadable file".to_string()));
     }
 
     #[test]
@@ -446,6 +456,5 @@ mod tests {
             let again = read_song_entry(&song.txt_path, &song.category);
             assert_eq!(again, Ok(song));
         }
-        assert!(read_song_entry(&root.path().join("gone.txt"), "Pop").is_err());
     }
 }
