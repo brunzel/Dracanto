@@ -43,6 +43,8 @@
 - Charts with more than two voices are skipped, with a message in the terminal.
   Until now, the notes of a third voice could end up in the song.
 - A folder whose first chart has no music file shows the next chart that works.
+- A damaged chart with an endless rap note or a pitch far outside any voice no longer
+  fills the memory while you sing it.
 
 **Look**
 
