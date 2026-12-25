@@ -3,8 +3,8 @@
 use rsing_audio::{Take, Tone};
 use rsing_format::{ms_to_beat, ChartDoc, EditLine, EditNote};
 
-use super::edit::{follow, medley, ms_of, Edge, Work};
-use super::{Command, Cursor, Notice, Place};
+use super::edit::{follow_place, medley, ms_of, Edge, Work};
+use super::{Command, Cursor, Key, Notice, Place};
 
 /// MIDI number of the pitch 0.
 const C4: i32 = 60;
@@ -112,6 +112,8 @@ pub(super) struct Media {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Playing {
     kind: Kind,
+    /// The song has a video to show with it.
+    video: bool,
     take: Take,
     /// The note where it was started. The cursor comes back to it if the take
     /// ends in its line.
@@ -129,16 +131,27 @@ pub(super) enum Stop {
     Home,
 }
 
-/// The arrows stop in every combination, and so does what leads elsewhere.
-/// Everything else goes on: notes are marked while they are heard.
+/// Commands on the arrows stop, and so does what leads elsewhere. Everything
+/// else goes on: notes are marked while they are heard. A jump to the preview or
+/// the medley stops only if there is such a place.
 pub(super) fn stops(command: Command) -> Option<Stop> {
     use Command::*;
     match command {
         PreviousNote | NextNote | NoteLeft | NoteRight | StartLeft | StartRight | EndLeft
         | EndRight | RestLeft | RestRight => Some(Stop::Home),
         PreviousLine | NextLine | NoteUp | NoteDown | GoToVoice1 | GoToVoice2 | CopyToVoice1
-        | CopyToVoice2 | MoveToVoice1 | MoveToVoice2 | FixBreaks | EditText | EditBpm
-        | GoToPreview | GoToMedleyStart | GoToMedleyEnd | Undo | Redo | Reload => Some(Stop::Here),
+        | CopyToVoice2 | MoveToVoice1 | MoveToVoice2 | FixBreaks | EditText | EditBpm | Undo
+        | Redo | Reload => Some(Stop::Here),
+        _ => None,
+    }
+}
+
+/// An arrow stops with any modifiers, even if they mean no command: the original
+/// has no other key for it.
+pub(super) fn stops_without_command(key: Key) -> Option<Stop> {
+    match key {
+        Key::Left | Key::Right => Some(Stop::Home),
+        Key::Up | Key::Down => Some(Stop::Here),
         _ => None,
     }
 }
@@ -182,6 +195,7 @@ impl Playing {
         *work = start;
         Ok(Self {
             kind,
+            video: kind.video && media.video,
             take,
             home,
             waiting: false,
@@ -192,8 +206,14 @@ impl Playing {
         self.kind.range
     }
 
+    /// Whether the video is shown.
     pub fn video(&self) -> bool {
-        self.kind.video
+        self.video
+    }
+
+    /// The video was asked for, but the song has none. It plays all the same.
+    pub(super) fn lacks_video(&self) -> bool {
+        self.kind.video && !self.video
     }
 
     /// Whether what is sung now is recorded.
@@ -212,7 +232,7 @@ impl Playing {
     pub(super) fn plan(&self) -> PlayPlan {
         PlayPlan {
             take: self.take.clone(),
-            video: self.kind.video,
+            video: self.video,
         }
     }
 
@@ -234,16 +254,9 @@ impl Playing {
     /// Take over an edit while playing: marks and times change what is still to
     /// be heard, the end stays. Returns whether the take has to change.
     pub(super) fn edited(&mut self, before: &Work, after: &Work) -> bool {
-        let Place { voice, cursor } = self.home;
-        let line = after.doc.voices.get(voice).and_then(|new| {
-            let old = &before.doc.voices[voice];
-            follow(old, new, cursor.line)
-        });
-        match line {
-            Some(line) => self.home.cursor.line = line,
-            // It was deleted, so there is no way back.
-            None => self.home = after.place(),
-        }
+        // If the line was deleted, there is no way back.
+        let home = follow_place(&before.doc, &after.doc, self.home);
+        self.home = home.unwrap_or(after.place());
         if self.kind.range == Range::Note {
             return false;
         }
@@ -314,9 +327,6 @@ fn heard_since(lines: &[EditLine], from: f64, beat: f64) -> Option<Cursor> {
 
 /// Beginning and end of a take in the song.
 fn span(work: &Work, kind: Kind, media: Media) -> Result<(f64, f64), Notice> {
-    if kind.video && !media.video {
-        return Err(Notice::NoVideo);
-    }
     let length = match media.song {
         SongState::Ready { length_ms } => Some(length_ms),
         SongState::Loading if kind.song => return Err(Notice::SongLoading),

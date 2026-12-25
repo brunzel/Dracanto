@@ -221,6 +221,53 @@ fn other_arrows_stop_and_act_at_once() {
 }
 
 #[test]
+fn an_arrow_stops_whatever_is_held_with_it() {
+    for (chord, stopped) in [
+        // Left and right go back to the note where playing started.
+        ("Ctrl+Alt+Right", at(0, 0, 1)),
+        ("Ctrl+Shift+Right", at(0, 0, 1)),
+        ("Alt+Shift+Left", at(0, 0, 1)),
+        // Up and down stay at the note that was heard.
+        ("Alt+Up", at(0, 0, 2)),
+        ("Alt+Down", at(0, 0, 2)),
+        ("Ctrl+Alt+Down", at(0, 0, 2)),
+        ("Alt+Shift+Up", at(0, 0, 2)),
+        // A command that cannot do anything in this song.
+        ("Shift+Down", at(0, 0, 2)),
+    ] {
+        let mut editor = editor(SOLO);
+        editor.select(at(0, 0, 1));
+        keys(&mut editor, "Alt+P");
+        editor.tick(ms(9.0), false);
+        assert_eq!(keys(&mut editor, chord), [Effect::Stop], "{chord}");
+        assert!(editor.playing().is_none(), "{chord}");
+        assert_eq!(editor.place(), stopped, "{chord}");
+        assert_eq!(file(&editor), SOLO, "{chord}");
+        assert!(keys(&mut editor, chord).is_empty(), "{chord}");
+    }
+}
+
+#[test]
+fn a_jump_that_leads_nowhere_does_not_stop() {
+    let relative = SOLO.replace("#GAP:1000\n", "#GAP:1000\n#RELATIVE:yes\n");
+    for (chart, chord, notice) in [
+        (SOLO, "J", Notice::NoMedleyStart),
+        (SOLO, "Shift+J", Notice::NoMedleyEnd),
+        (SOLO, "Shift+K", Notice::NoPreview),
+        (DUET, "J", Notice::MedleyInDuet),
+        (relative.as_str(), "Shift+J", Notice::MedleyWithRelative),
+    ] {
+        let mut editor = editor(chart);
+        keys(&mut editor, "Alt+P");
+        editor.tick(ms(5.0), false);
+        assert!(keys(&mut editor, chord).is_empty(), "{chord}");
+        assert_eq!(editor.notice(), Some(&notice), "{chord}");
+        assert!(editor.playing().is_some(), "{chord}");
+        assert_eq!(editor.place(), at(0, 0, 1), "{chord}");
+    }
+}
+
+#[test]
 fn what_leads_elsewhere_stops_and_marks_do_not() {
     let start = || {
         let mut editor = editor(SOLO);
@@ -306,6 +353,42 @@ fn a_line_can_be_split_while_it_is_heard() {
     assert_eq!(editor.place(), at(0, 3, 1));
     editor.tick(ms(42.0), true);
     assert_eq!(editor.place(), at(0, 3, 1));
+}
+
+#[test]
+fn the_cursor_comes_back_to_its_note_after_others_came_or_went() {
+    // Started at " three"; an earlier note is heard when the line is edited.
+    for (chord, beat, home) in [
+        ("Ctrl+Slash", 1.0, 3),
+        ("Ctrl+Slash", 5.0, 3),
+        ("Ctrl+Delete", 1.0, 1),
+        ("Ctrl+Delete", 5.0, 1),
+        // It was split itself: its first half. It was deleted: what is there now.
+        ("Ctrl+Slash", 9.0, 2),
+        ("Ctrl+Delete", 9.0, 1),
+        // As many notes as before.
+        ("Ctrl+PageUp", 1.0, 2),
+        ("Shift+M", 1.0, 2),
+    ] {
+        let mut editor = editor(SOLO);
+        editor.select(at(0, 0, 2));
+        keys(&mut editor, "P");
+        editor.tick(ms(beat), false);
+        keys(&mut editor, chord);
+        editor.tick(ms(12.0), true);
+        assert_eq!(editor.place(), at(0, 0, home), "{chord} at {beat}");
+    }
+    let mut editor = editor(SOLO);
+    editor.select(at(0, 0, 2));
+    keys(&mut editor, "P");
+    editor.tick(ms(1.0), false);
+    keys(&mut editor, "Ctrl+Slash Shift+Right");
+    let expected = [
+        (": 0 4 0 one", ": 0 2 0 one\n: 2 2 0 ~"),
+        ("* 8 4 4  three", "* 9 4 4  three"),
+        ("- 16", "- 15"),
+    ];
+    assert_eq!(file(&editor), with(SOLO, &expected));
 }
 
 #[test]
@@ -414,10 +497,27 @@ fn without_a_song_the_tones_still_play() {
         assert_eq!(take.until_ms, ms(48.0));
         plan(keys(&mut editor, "Shift+Space"));
     }
+}
+
+#[test]
+fn without_a_video_the_song_plays_all_the_same() {
     let mut editor = editor(SOLO);
     editor.set_video(false);
-    keys(&mut editor, "V");
-    assert_eq!(editor.notice(), Some(&Notice::NoVideo));
+    editor.select(at(0, 1, 1));
+    for (chord, clicked) in [("V", &[][..]), ("Shift+V", REST_CLICKS)] {
+        let plan = plan(keys(&mut editor, chord));
+        assert_eq!(
+            (plan.take.from_ms, plan.take.until_ms),
+            (ms(20.0), 60_000.0)
+        );
+        assert!(plan.take.song && !plan.video, "{chord}");
+        assert!(!editor.playing().unwrap().video(), "{chord}");
+        assert_eq!(clicks(&plan.take), clicked, "{chord}");
+        assert_eq!(editor.notice(), Some(&Notice::NoVideo), "{chord}");
+        // Again from the line where it started, as with a video.
+        editor.tick(ms(45.0), false);
+        assert_eq!(editor.place(), at(0, 3, 0));
+    }
 }
 
 #[test]

@@ -62,6 +62,10 @@ fn walk(chart: &str, seed: u64) {
                 editor.reloaded(ChartDoc::parse(chart.as_bytes()).unwrap());
             }
             6 => editor.silent(),
+            7 if random.below(20) == 0 => {
+                let doc = ChartDoc::parse(chart.as_bytes()).unwrap();
+                editor.offer(doc, String::new());
+            }
             _ => {}
         }
         let command = Command::ALL[random.below(Command::ALL.len())];
@@ -82,7 +86,13 @@ fn walk(chart: &str, seed: u64) {
         story.push(format!("{command:?}"));
         story.drain(..story.len().saturating_sub(12));
         let story = story.join(" ");
-        for effect in editor.command(command, random.below(4) == 0) {
+        let repeat = random.below(4) == 0;
+        let effects = editor.command(command, repeat);
+        if command == Command::Preview && !repeat {
+            let preview = editor.preview();
+            assert!(preview.is_none_or(|preview| preview == editor.place()));
+        }
+        for effect in effects {
             match effect {
                 Effect::Play(plan) => clock = plan.take.from_ms,
                 Effect::Save(_) if random.below(3) == 0 => editor.save_failed(),

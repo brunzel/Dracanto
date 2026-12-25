@@ -263,6 +263,13 @@ const EDITS: &[Row] = &[
         ],
         (2, 1),
     ),
+    // The last note has nowhere to give its text to.
+    (
+        "Period",
+        (1, 1),
+        &[(": 24 1 7  five", ": 24 1 7 - ")],
+        (1, 1),
+    ),
     (
         "C",
         (0, 1),
@@ -640,7 +647,8 @@ fn every_shortcut_of_every_command_is_in_a_table() {
     let keymap = Keymap::default();
     for command in Command::ALL.iter().copied() {
         for chord in keymap.chords(command) {
-            assert!(tested.contains(&chord.to_string()), "{command:?} {chord}");
+            let chord = chord.chord.to_string();
+            assert!(tested.contains(&chord), "{command:?} {chord}");
         }
     }
 }
@@ -761,6 +769,10 @@ fn jumping_to_preview_and_medley() {
     }
     keys(&mut editor, "Down Right K A");
     assert_eq!(editor.notice(), Some(&Notice::NoMedleyEnd));
+    // Without an end the start is the best that there is.
+    keys(&mut editor, "Down Shift+J");
+    assert_eq!(editor.place(), at(0, 1, 1));
+    assert_eq!(editor.notice(), Some(&Notice::NoMedleyEnd));
     keys(&mut editor, "Down Right Shift+A");
     // From beat 24 to 38.
     assert_eq!(editor.notice(), Some(&Notice::MedleyLength(1.75)));
@@ -793,6 +805,47 @@ fn a_preview_between_the_notes_means_the_nearest_one() {
     }
     let zero = SOLO.replace("#GAP:1000\n", "#GAP:1000\n#PREVIEWSTART:0\n");
     assert_eq!(editor(&zero).preview(), None);
+}
+
+#[test]
+fn the_preview_belongs_to_the_note_where_the_key_was_pressed() {
+    // Both voices begin at beat 0, and at beat 40 there is only one note.
+    let mut duet = editor(DUET);
+    keys(&mut duet, "K");
+    assert_eq!(duet.preview(), Some(at(0, 0, 0)));
+    let marked = file(&duet);
+    keys(&mut duet, "Shift+Down K");
+    assert_eq!((file(&duet), duet.preview()), (marked, Some(at(1, 0, 0))));
+    keys(&mut duet, "Shift+Up K Shift+Down Shift+K");
+    assert_eq!(duet.place(), at(0, 0, 0));
+    keys(&mut duet, "K");
+    assert_eq!((file(&duet).as_str(), duet.preview()), (DUET, None));
+    keys(&mut duet, "Shift+Down K K");
+    assert_eq!((file(&duet).as_str(), duet.preview()), (DUET, None));
+}
+
+#[test]
+fn the_preview_can_start_with_the_song() {
+    let early = |gap| SOLO.replace("#GAP:1000\n", gap);
+    for (chart, place) in [
+        (early(""), at(0, 0, 0)),
+        (early("#GAP:0.4\n"), at(0, 0, 0)),
+        // The song begins at beat 5, in the middle of the second note.
+        (early("#GAP:-625\n"), at(0, 0, 0)),
+        (early("#GAP:-625\n"), at(0, 0, 1)),
+        (early("#GAP:-9000\n"), at(0, 1, 1)),
+    ] {
+        let mut editor = editor(&chart);
+        editor.select(place);
+        keys(&mut editor, "K");
+        // A 0 would mean that there is no preview.
+        assert_eq!(editor.doc().tag("PREVIEWSTART"), Some("0.001"));
+        assert_eq!(editor.preview(), Some(place));
+        keys(&mut editor, "Down Shift+K");
+        assert_eq!(editor.place(), place);
+        keys(&mut editor, "K");
+        assert_eq!((file(&editor), editor.preview()), (chart, None));
+    }
 }
 
 #[test]
@@ -976,6 +1029,62 @@ fn the_mark_follows_its_line() {
 }
 
 #[test]
+fn undo_does_not_turn_back_the_mark() {
+    for (chords, marked) in [
+        // An older edit is undone, and done again.
+        ("G Down Ctrl+C Ctrl+Z", (0, 1)),
+        ("Ctrl+C G Down Ctrl+C Ctrl+Z", (0, 1)),
+        ("Ctrl+C G Ctrl+Z Down Ctrl+C Ctrl+Y", (0, 1)),
+        // Lines come and go before the marked one.
+        ("Right Slash Down Ctrl+C Ctrl+Z", (0, 1)),
+        ("Right Slash Ctrl+Z Down Ctrl+C Ctrl+Y", (0, 2)),
+        ("Shift+Delete Down Ctrl+C Ctrl+Z", (0, 2)),
+        // The marked line was deleted and is back.
+        ("Down Ctrl+C Shift+Delete Ctrl+Z", (0, 1)),
+        ("Down G Ctrl+C Shift+Delete Ctrl+Z Ctrl+Z", (0, 1)),
+    ] {
+        let mut editor = editor(SOLO);
+        keys(&mut editor, chords);
+        assert_eq!(editor.marked(), Some(marked), "{chords}");
+    }
+    // Only what is gone with its line is forgotten, and no older mark returns.
+    for (chart, chords, marked) in [
+        (
+            LINES,
+            "Ctrl+C G Up Ctrl+Alt+Shift+4 Down Down Down Up Ctrl+C",
+            (0, 11),
+        ),
+        (
+            DUET,
+            "Ctrl+C G Down Ctrl+Shift+Down Shift+Down Down Ctrl+C",
+            (1, 1),
+        ),
+    ] {
+        let mut editor = editor(chart);
+        keys(&mut editor, chords);
+        assert_eq!(editor.marked(), Some(marked), "{chords}");
+        keys(&mut editor, "Ctrl+Z");
+        assert_eq!(editor.marked(), None, "{chords}");
+        keys(&mut editor, "Ctrl+Z");
+        assert_eq!((file(&editor).as_str(), editor.marked()), (chart, None));
+    }
+}
+
+#[test]
+fn the_right_line_is_pasted_after_undo_and_reload() {
+    let mut undone = editor(SOLO);
+    keys(&mut undone, "Ctrl+C G Down Ctrl+C Ctrl+Z Up Ctrl+Shift+V");
+    let pasted = (": 44 4 3 eight", ": 44 4 5 four\n: 48 1 7  five");
+    assert_eq!(file(&undone), with(SOLO, &[pasted, ("- 50", "- 51")]));
+    let mut again = editor(SOLO);
+    keys(&mut again, "Down Ctrl+C R");
+    again.reloaded(ChartDoc::parse(SOLO.as_bytes()).unwrap());
+    assert_eq!(again.marked(), Some((0, 1)));
+    keys(&mut again, "Up Ctrl+Shift+V");
+    assert_eq!(file(&again), with(SOLO, &[pasted, ("- 50", "- 51")]));
+}
+
+#[test]
 fn pasting_copies_what_the_marked_line_holds_now() {
     let mut editor = editor(SOLO);
     keys(&mut editor, "Down Ctrl+C G Down Ctrl+Shift+V");
@@ -1054,7 +1163,10 @@ fn saving_names_the_first_mistake_and_leaves_the_cursor() {
     keys(&mut editor, "Down Down Ctrl+Slash Right Ctrl+Slash Down");
     keys(&mut editor, "Up Up Right Ctrl+Slash S");
     editor.saved();
-    let Some(Notice::SavedWithMistakes { first, count, duet }) = editor.notice() else {
+    let Some(Notice::SavedWithMistakes {
+        first, count, duet, ..
+    }) = editor.notice()
+    else {
         panic!("{:?}", editor.notice());
     };
     // The note of length 0 that the last split made.
@@ -1081,6 +1193,12 @@ fn relative_beats_have_no_medley() {
     assert_eq!(editor.notice(), Some(&Notice::MedleyWithRelative));
     keys(&mut editor, "Ctrl+Z");
     assert_eq!(editor.doc().medley_end_beat(), Some(24));
+    // Mistakes in the notes are named as well.
+    keys(&mut editor, "Up Alt+Right Shift+S");
+    editor.saved();
+    let text = editor.notice().unwrap().text();
+    assert!(text.contains("without the medley"), "{text}");
+    assert!(text.contains("Line 1, note 1: "), "{text}");
 }
 
 #[test]
@@ -1099,6 +1217,43 @@ fn edits_of_an_earlier_session_are_one_key_away() {
     assert!(editor.unsaved());
     keys(&mut editor, "Ctrl+Z");
     assert_eq!(file(&editor), SOLO);
+}
+
+#[test]
+fn edits_of_an_earlier_session_wait_until_they_are_fetched() {
+    let rescued = SOLO.replace("one", "won");
+    let start = || {
+        let mut editor = editor(SOLO);
+        let doc = ChartDoc::parse(rescued.as_bytes()).unwrap();
+        editor.offer(doc, "Ctrl+Y".to_string());
+        editor
+    };
+    // The hint was overlooked.
+    let mut overlooked = start();
+    keys(&mut overlooked, "Shift+Right Ctrl+Z");
+    assert_eq!(file(&overlooked), SOLO);
+    // First comes what was undone just now.
+    keys(&mut overlooked, "Ctrl+Y");
+    let shifted = file(&overlooked);
+    assert!(shifted.contains("\n: 1 4 0 one\n"));
+    // Holding the key too long is not enough.
+    assert!(hold(&mut overlooked, "Ctrl+Y", 3).is_empty());
+    assert_eq!(file(&overlooked), shifted);
+    keys(&mut overlooked, "Ctrl+Y");
+    assert_eq!(file(&overlooked), rescued);
+    assert_eq!(overlooked.notice(), Some(&Notice::Recovered));
+    keys(&mut overlooked, "Ctrl+Z");
+    assert_eq!(file(&overlooked), shifted);
+    // It was seen now, so an edit forgets it like everything else.
+    keys(&mut overlooked, "Ctrl+Y Ctrl+Z G Ctrl+Y");
+    assert_eq!(overlooked.notice(), Some(&Notice::NothingToRedo));
+    // Saving and reloading do not lose it either.
+    let mut later = start();
+    keys(&mut later, "G S");
+    later.saved();
+    later.reloaded(ChartDoc::parse(SOLO.as_bytes()).unwrap());
+    keys(&mut later, "Down G Ctrl+Y");
+    assert_eq!(file(&later), rescued);
 }
 
 #[test]

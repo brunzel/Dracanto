@@ -13,7 +13,8 @@ const LIMIT: i64 = 1_000_000_000;
 const BPM_LIMITS: std::ops::RangeInclusive<f64> = 0.01..=100_000.0;
 /// Computed beats this close to a whole one are that one.
 const ROUNDING: f64 = 1e-4;
-/// The tag of the preview has whole milliseconds.
+/// The tag of the preview has whole milliseconds, and 0 means that there is
+/// none.
 const PREVIEW_MS: f64 = 1.0;
 
 /// The selected note of a voice.
@@ -39,6 +40,9 @@ pub(super) struct Work {
     pub voice: usize,
     /// The voice and the line marked for pasting.
     pub mark: Option<(usize, usize)>,
+    /// Where the start of the preview was set last. The tag is only a time, and
+    /// several notes may start then.
+    preview: Place,
 }
 
 /// What still has to be done to the line breaks after a command.
@@ -56,7 +60,19 @@ impl Work {
             cursors: Default::default(),
             voice: 0,
             mark: None,
+            preview: Place::default(),
         }
+    }
+
+    /// This state instead of `now`, after undo, redo or loading the file. The
+    /// mark is no part of the chart, so it does not go back with it; it only
+    /// follows its line. A line that was deleted together with its mark brings
+    /// it back.
+    pub fn after_jump_from(mut self, now: &Work) -> Self {
+        if moved_mark(&self, now) != now.mark {
+            self.mark = moved_mark(now, &self);
+        }
+        self
     }
 
     pub fn cursor(&self) -> Cursor {
@@ -94,7 +110,7 @@ impl Work {
         &mut self.line_mut().notes[note]
     }
 
-    fn line_mut(&mut self) -> &mut EditLine {
+    pub fn line_mut(&mut self) -> &mut EditLine {
         let line = self.cursor().line;
         &mut self.lines_mut()[line]
     }
@@ -121,23 +137,66 @@ impl Work {
     }
 }
 
-/// Where a line is after an edit. A line that was split goes on in its first
-/// part, one that was joined in the line that took it.
-pub(super) fn follow(before: &Voice, after: &Voice, line: usize) -> Option<usize> {
-    let (old, new) = (&before.lines, &after.lines);
-    let same = |(a, b): &(&EditLine, &EditLine)| a.notes == b.notes;
+/// Where one of the `old` lines or notes is after an edit. Something that was
+/// split goes on in its first part. If there are fewer now, it may have been
+/// joined with the one before it: `joined` tells whether that took it.
+fn follow<T: PartialEq>(
+    old: &[T],
+    new: &[T],
+    at: usize,
+    joined: impl Fn(&T, &T) -> bool,
+) -> Option<usize> {
+    let same = |(a, b): &(&T, &T)| a == b;
     let head = old.iter().zip(new).take_while(same).count();
     let rest = old.len().min(new.len()) - head;
     let tail = old.iter().rev().zip(new.iter().rev()).take(rest);
     let tail = tail.take_while(same).count();
-    if line < head {
-        return Some(line);
+    if at < head {
+        return Some(at);
     }
-    if line >= old.len() - tail {
-        return Some(line + new.len() - old.len());
+    if at >= old.len() - tail {
+        return Some(at + new.len() - old.len());
     }
-    let changed = new.len() - tail - head;
-    (changed > 0).then(|| line.min(head + changed - 1))
+    let changed = head..new.len() - tail;
+    if changed.contains(&at) {
+        return Some(at);
+    }
+    let last = changed.last()?;
+    joined(&old[at], &new[last]).then_some(last)
+}
+
+fn follow_line(before: &Voice, after: &Voice, line: usize) -> Option<usize> {
+    // The breaks around a line may move without it.
+    fn notes(voice: &Voice) -> Vec<&[EditNote]> {
+        voice.lines.iter().map(|line| &line.notes[..]).collect()
+    }
+    follow(&notes(before), &notes(after), line, |old, new| {
+        new.iter().any(|note| note.start == old[0].start)
+    })
+}
+
+/// Where a note is after an edit, or the one that took its place in the line.
+/// Nothing if the line is gone.
+pub(super) fn follow_place(before: &ChartDoc, after: &ChartDoc, place: Place) -> Option<Place> {
+    let Place { voice, cursor } = place;
+    let (before, after) = (before.voices.get(voice)?, after.voices.get(voice)?);
+    let old = &before.lines.get(cursor.line)?.notes;
+    let line = follow_line(before, after, cursor.line)?;
+    let new = &after.lines[line].notes;
+    let note = cursor.note.min(old.len() - 1);
+    let note = follow(old, new, note, |old, new| old.start == new.start).unwrap_or(note);
+    let note = note.min(new.len() - 1);
+    Some(Place {
+        voice,
+        cursor: Cursor { line, note },
+    })
+}
+
+/// The marked line of one state in another one.
+fn moved_mark(from: &Work, to: &Work) -> Option<(usize, usize)> {
+    let (voice, line) = from.mark?;
+    let line = follow_line(&from.doc.voices[voice], to.doc.voices.get(voice)?, line)?;
+    Some((voice, line))
 }
 
 /// Do what a command says with the chart. Commands that do something else
@@ -280,11 +339,7 @@ fn finish(before: &Work, work: &mut Work, dangling: impl Fn(i64) -> i64) -> Resu
         keep_medley_note(&before.doc, &mut work.doc, edge, &dangling);
     }
     if work.mark == before.mark {
-        work.mark = before.mark.and_then(|(voice, line)| {
-            let old = &before.doc.voices[voice];
-            let new = work.doc.voices.get(voice)?;
-            Some((voice, follow(old, new, line)?))
-        });
+        work.mark = moved_mark(before, work);
     }
     work.stay_inside();
     Ok(())
@@ -329,7 +384,7 @@ fn go_to_voice(work: &mut Work, voice: usize) -> Result<Option<Notice>, Notice> 
 }
 
 fn go_to_preview(work: &mut Work) -> Result<Option<Notice>, Notice> {
-    let place = preview_place(&work.doc).ok_or(Notice::NoPreview)?;
+    let place = preview_place(work).ok_or(Notice::NoPreview)?;
     work.go_to(place);
     Ok(None)
 }
@@ -351,14 +406,21 @@ pub(super) fn ms_of(doc: &ChartDoc, beat: i64) -> f64 {
     beat_to_ms(beat as f64, doc.bpm(), doc.gap_ms())
 }
 
+/// When the preview starts if it starts with this note. The song cannot start
+/// before its beginning.
+fn preview_ms(doc: &ChartDoc, note: &EditNote) -> f64 {
+    ms_of(doc, note.start).max(PREVIEW_MS)
+}
+
 /// The note that `#PREVIEWSTART` means. The tag is a time, so it may lie
 /// between the notes: then it is the nearest one, as in the original.
-pub(super) fn preview_place(doc: &ChartDoc) -> Option<Place> {
+pub(super) fn preview_place(work: &Work) -> Option<Place> {
+    let doc = &work.doc;
     let ms = doc.preview_start().filter(|start| *start > 0.0)? * 1000.0;
     let beat = ms_to_beat(ms, doc.bpm(), doc.gap_ms());
     let distance = |note: &EditNote| {
         let start = note.start as f64;
-        if (ms_of(doc, note.start) - ms).abs() <= PREVIEW_MS {
+        if (preview_ms(doc, note) - ms).abs() <= PREVIEW_MS {
             -2.0
         } else if start <= beat && beat < note.end() as f64 {
             -1.0
@@ -366,7 +428,13 @@ pub(super) fn preview_place(doc: &ChartDoc) -> Option<Place> {
             (start - beat).abs()
         }
     };
-    let nearest = notes(doc).min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)));
+    // Among notes that start together the one where it was set, or at least its
+    // voice.
+    let elsewhere = |place: Place| (place != work.preview, place.voice != work.preview.voice);
+    let nearest = notes(doc).min_by(|(a, note), (b, other)| {
+        let nearer = distance(note).total_cmp(&distance(other));
+        nearer.then_with(|| elsewhere(*a).cmp(&elsewhere(*b)))
+    });
     nearest.map(|(place, _)| place)
 }
 
@@ -571,7 +639,7 @@ fn all_lines(doc: &mut ChartDoc) -> impl Iterator<Item = &mut EditLine> {
 
 /// No space at the start of the line, and only one at the end of a note. Other
 /// spaces stay: they separate the words.
-fn clean_spaces(line: &mut EditLine) {
+pub(super) fn clean_spaces(line: &mut EditLine) {
     let first = &mut line.notes[0].text;
     let spaces = first.len() - first.trim_start_matches(' ').len();
     first.drain(..spaces);
@@ -599,15 +667,17 @@ fn capitalize(doc: &mut ChartDoc) -> Option<Notice> {
 }
 
 /// Give the text of every note from the cursor on to the next one. The last
-/// note of the line gets two texts, the cursor a dash to type over.
+/// note of the line gets two texts, the cursor a dash to type over. The text of
+/// the last note itself has nowhere to go.
 fn shift_text(work: &mut Work) -> Result<Option<Notice>, Notice> {
+    if work.line().notes.len() == 1 {
+        return Err(Notice::NoNextNote);
+    }
     let Cursor { note, .. } = work.cursor();
     let notes = &mut work.line_mut().notes[note..];
-    let [.., before, last] = &mut notes[..] else {
-        // The original loses the text of the last note here.
-        return Err(Notice::NoNextNote);
-    };
-    last.text.insert_str(0, &before.text);
+    if let [.., before, last] = &mut notes[..] {
+        last.text.insert_str(0, &before.text);
+    }
     for at in (1..notes.len() - 1).rev() {
         notes[at].text = notes[at - 1].text.clone();
     }
@@ -709,13 +779,14 @@ fn paste_insert(work: &mut Work, count: usize) -> Result<Option<Notice>, Notice>
 // Preview and medley
 
 fn toggle_preview(work: &mut Work) -> Option<Notice> {
-    let ms = ms_of(&work.doc, work.note().start).max(0.0);
-    let old = work.doc.preview_start().filter(|start| *start > 0.0);
-    // A note of the other voice may start at the same time.
-    let here = old.is_some_and(|old| (old * 1000.0 - ms).abs() <= PREVIEW_MS)
-        || preview_place(&work.doc) == Some(work.place());
-    let new = (!here).then_some(ms / 1000.0);
-    work.doc.set_preview_start(new);
+    let here = work.place();
+    if preview_place(work) == Some(here) {
+        work.doc.set_preview_start(None);
+    } else {
+        let ms = preview_ms(&work.doc, work.note());
+        work.doc.set_preview_start(Some(ms / 1000.0));
+        work.preview = here;
+    }
     None
 }
 
@@ -805,8 +876,10 @@ fn go_to_medley(work: &mut Work, relative: bool, edge: Edge) -> Result<Option<No
         Edge::Start => Notice::NoMedleyStart,
         Edge::End => Notice::NoMedleyEnd,
     };
-    let place = edge.place(&work.doc).ok_or(missing)?;
-    work.go_to(place);
+    // Without an end the original goes to the start.
+    let place = edge.place(&work.doc);
+    let place = place.or_else(|| Edge::Start.place(&work.doc));
+    work.go_to(place.ok_or(missing)?);
     Ok(Some(medley_notice(work)))
 }
 

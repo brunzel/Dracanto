@@ -20,12 +20,14 @@ pub enum Notice {
     Saved,
     /// Saved, and the medley tags are not in the file.
     SavedWithoutMedley,
-    /// Saved, but the chart has mistakes: the first one, how many there are and
-    /// whether the voice has to be named.
+    /// Saved, but the chart has mistakes: the first one, how many there are,
+    /// whether the voice has to be named, and whether the medley tags are not in
+    /// the file.
     SavedWithMistakes {
         first: Problem,
         count: usize,
         duet: bool,
+        without_medley: bool,
     },
     Reloaded,
     Volume(u8),
@@ -54,6 +56,8 @@ pub enum Notice {
     Recovery {
         key: String,
     },
+    /// They were brought back.
+    Recovered,
     /// A text from outside this module, already translated.
     Other {
         text: String,
@@ -89,6 +93,7 @@ pub enum Notice {
     SongLoading,
     SongMissing,
     BehindSong,
+    /// The song plays without it.
     NoVideo,
     NothingSung,
 }
@@ -116,7 +121,8 @@ impl Notice {
             | DuetDissolved
             | LineCopied { .. }
             | LineMoved { .. }
-            | MedleyLength(_) => Level::Done,
+            | MedleyLength(_)
+            | Recovered => Level::Done,
             Other { level, .. } => *level,
             _ => Level::Warning,
         }
@@ -125,10 +131,20 @@ impl Notice {
     pub fn text(&self) -> String {
         use Notice::*;
         let plain = match self {
-            SavedWithMistakes { first, count, duet } => {
+            SavedWithMistakes {
+                first,
+                count,
+                duet,
+                without_medley,
+            } => {
                 let first = place(first, *duet);
                 let args = [("n", count.to_string()), ("first", first)];
-                return message("Saved. Mistakes in the notes: {n}. {first}", &args);
+                let text = if *without_medley {
+                    "Saved without the medley. Mistakes in the notes: {n}. {first}"
+                } else {
+                    "Saved. Mistakes in the notes: {n}. {first}"
+                };
+                return message(text, &args);
             }
             Volume(percent) => return numbered("Song volume: {n} %", usize::from(*percent)),
             LinesPasted(n) => return numbered("Lines pasted: {n}", *n),
@@ -151,6 +167,7 @@ impl Notice {
                 "File saved, but without the medley: it does not work with #RELATIVE."
             }
             Reloaded => "Song loaded again",
+            Recovered => "These are the unsaved changes from last time.",
             NoteDeleted => "Note deleted",
             LineDeleted => "Line deleted",
             BreaksSet => "Line breaks set anew",
@@ -240,6 +257,7 @@ mod tests {
             first,
             count: 4,
             duet: false,
+            without_medley: false,
         };
         assert_eq!(
             notice.text(),

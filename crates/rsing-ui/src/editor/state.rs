@@ -7,7 +7,7 @@ use rsing_format::{ChartDoc, Layout};
 
 use super::edit::{self, Edge, Work};
 use super::history::History;
-use super::play::{stops, Media, PlayPlan, Playing, Range, SongState, Stop};
+use super::play::{stops, stops_without_command, Media, PlayPlan, Playing, Range, SongState, Stop};
 use super::record::{note_pitch, Track};
 use super::{Chord, Command, Cursor, Key, Keymap, Level, Notice, Place, Press};
 
@@ -145,7 +145,7 @@ impl Editor {
 
     /// The note where the preview starts.
     pub fn preview(&self) -> Option<Place> {
-        edit::preview_place(self.doc())
+        edit::preview_place(&self.work)
     }
 
     /// The first and the last note of the medley. A single one is not finished.
@@ -215,12 +215,13 @@ impl Editor {
         };
         let mistakes = saving.doc.check(saving.layout);
         self.notice = Some(match mistakes.first() {
-            _ if saving.without_medley => Notice::SavedWithoutMedley,
+            None if saving.without_medley => Notice::SavedWithoutMedley,
             None => Notice::Saved,
             Some(first) => Notice::SavedWithMistakes {
                 first: *first,
                 count: mistakes.len(),
                 duet: saving.doc.is_duet(),
+                without_medley: saving.without_medley,
             },
         });
         self.relative = saving.layout == Layout::Relative;
@@ -234,11 +235,11 @@ impl Editor {
 
     /// The file was read again. Undo brings the edits back that it replaced.
     pub fn reloaded(&mut self, doc: ChartDoc) {
-        self.history.close(&self.work);
+        self.close_step();
         self.history.record(&self.work);
         self.relative = doc.relative();
         self.saved = doc.clone();
-        self.work = Work::new(doc);
+        self.work = Work::new(doc).after_jump_from(&self.work);
         self.history.close(&self.work);
         self.mode = Mode::Normal;
         self.playing = None;
@@ -247,10 +248,9 @@ impl Editor {
         self.notice = Some(Notice::Reloaded);
     }
 
-    /// Offer edits that an earlier session could not save. Redo brings them;
-    /// `key` is what is printed on its keys.
+    /// Offer edits that an earlier session could not save. Redo brings them, now
+    /// or after other edits; `key` is what is printed on its keys.
     pub fn offer(&mut self, doc: ChartDoc, key: String) {
-        self.history.close(&self.work);
         self.history.offer(Work::new(doc));
         self.notice = Some(Notice::Recovery { key });
     }
@@ -317,7 +317,11 @@ impl Editor {
             Some(command) => self.command(command, press.repeat),
             None => {
                 self.notice = None;
-                Vec::new()
+                let mut effects = Vec::new();
+                if let Some(stop) = stops_without_command(press.chord.key) {
+                    self.stop(stop, &mut effects);
+                }
+                effects
             }
         }
     }
@@ -391,17 +395,40 @@ impl Editor {
         change(&mut self.work.note_mut().text);
     }
 
+    /// The next change is a step of its own. Needless spaces of a line where
+    /// something was typed go now, as in the original: before, the author may
+    /// still be typing behind them.
+    fn close_step(&mut self) {
+        if self.mode == Mode::Text && self.history.changing(&self.work) {
+            edit::clean_spaces(self.work.line_mut());
+        }
+        self.history.close(&self.work);
+    }
+
+    /// Whether the syllable that is typed stays the same one. Giving it up then
+    /// needs everything that was typed until now.
+    fn keeps_syllable(&self, command: Command) -> bool {
+        use Command::*;
+        self.mode == Mode::Text
+            && match command {
+                Leave | Help => true,
+                GoToVoice1 | GoToVoice2 => !self.doc().is_duet(),
+                _ => false,
+            }
+    }
+
     /// Run a command, from the keyboard, the mouse or the help. `repeat` says
     /// that its key is held down.
     pub fn command(&mut self, command: Command, repeat: bool) -> Vec<Effect> {
-        if repeat && !command.repeats() {
+        // A held key does what was undone, but it does not fetch another chart.
+        let fetches = command == Command::Redo && self.history.offers_next();
+        if repeat && (!command.repeats() || fetches) {
             return Vec::new();
         }
         self.notice = None;
         let goes_on = self.dragging || (repeat && self.last == Some(command));
-        // Giving up a syllable needs what was typed until now.
-        if !goes_on && command != Command::Leave {
-            self.history.close(&self.work);
+        if !goes_on && !self.keeps_syllable(command) {
+            self.close_step();
         }
         self.last = Some(command);
         if let Some(playing) = &mut self.playing {
@@ -417,7 +444,7 @@ impl Editor {
     /// Select a note with the mouse.
     pub fn select(&mut self, place: Place) -> Vec<Effect> {
         self.notice = None;
-        self.history.close(&self.work);
+        self.close_step();
         self.last = None;
         if let Mode::Bpm(_) = self.mode {
             self.mode = Mode::Normal;
@@ -431,7 +458,7 @@ impl Editor {
     /// The mouse takes a note. All commands until [`end_drag`](Self::end_drag)
     /// are one step.
     pub fn begin_drag(&mut self) {
-        self.history.close(&self.work);
+        self.close_step();
         self.dragging = true;
     }
 
@@ -486,7 +513,13 @@ impl Editor {
             }
             Reload => effects.push(Effect::Reload),
             Undo => self.work = self.history.undo(&self.work).ok_or(Notice::NothingToUndo)?,
-            Redo => self.work = self.history.redo(&self.work).ok_or(Notice::NothingToRedo)?,
+            Redo => {
+                let rescued = self.history.offers_next();
+                self.work = self.history.redo(&self.work).ok_or(Notice::NothingToRedo)?;
+                if rescued {
+                    self.notice = Some(Notice::Recovered);
+                }
+            }
             VolumeUp | VolumeDown => {
                 self.volume = match command {
                     VolumeUp => (self.volume + VOLUME_STEP).min(100),
@@ -504,12 +537,21 @@ impl Editor {
                 note.pitch = note_pitch(sung, note.pitch);
                 self.take_over(after, effects);
             }
+            GoToPreview | GoToMedleyStart | GoToMedleyEnd => {
+                let (after, notice) = edit::run(&self.work, command, self.relative)?;
+                self.stop(Stop::Here, effects);
+                self.notice = notice;
+                self.work = after;
+            }
             _ if command.plays() => {
                 let before = self.playing.as_ref();
                 let work = &mut self.work;
                 let playing = Playing::start(work, command, before, self.media, self.relative)?;
                 if playing.records() {
                     self.track.clear();
+                }
+                if playing.lacks_video() {
+                    self.notice = Some(Notice::NoVideo);
                 }
                 effects.push(Effect::Play(playing.plan()));
                 self.playing = Some(playing);

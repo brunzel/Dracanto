@@ -99,8 +99,8 @@ macro_rules! commands {
 commands! {
     Help "help" General "Open or close this help" "" ["Tab"];
     Leave "leave" General "Leave the editor" "" ["Escape"];
-    Undo "undo" General "Undo" "" ["Ctrl+Z"];
-    Redo "redo" General "Redo" "" ["Ctrl+Y"];
+    Undo "undo" General "Undo" "" ["Ctrl+'Z'"];
+    Redo "redo" General "Redo" "" ["Ctrl+'Y'"];
     Open "open" General "Open the editor from the song list" "" ["Ctrl+E"];
 
     Save "save" Saving "Save the song" "" ["S"];

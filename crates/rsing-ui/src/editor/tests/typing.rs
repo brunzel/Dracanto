@@ -91,6 +91,73 @@ fn escape_gives_up_only_the_current_syllable() {
 }
 
 #[test]
+fn escape_gives_up_the_syllable_after_keys_that_lead_nowhere() {
+    // The help does not end the mode, and there is no other voice to go to.
+    for chord in ["Tab", "Shift+Up", "Shift+Down"] {
+        let mut editor = editor(SOLO);
+        keys(&mut editor, "F4");
+        write(&mut editor, "x");
+        keys(&mut editor, chord);
+        write(&mut editor, "yz");
+        assert!(file(&editor).contains(": 0 4 0 onexyz\n"), "{chord}");
+        let mut given_up = editor.clone();
+        keys(&mut given_up, chord);
+        keys(&mut given_up, "Escape");
+        assert_eq!(given_up.mode(), &Mode::Normal, "{chord}");
+        assert_eq!(file(&given_up), SOLO, "{chord}");
+        // What was typed before and after is one step.
+        keys(&mut editor, "Enter Ctrl+Z");
+        assert_eq!(file(&editor), SOLO, "{chord}");
+        keys(&mut editor, "Ctrl+Z");
+        assert_eq!(editor.notice(), Some(&Notice::NothingToUndo), "{chord}");
+    }
+    // In a duet the key goes to a syllable, even if that is the same one.
+    let mut duet = editor(DUET);
+    keys(&mut duet, "F4");
+    write(&mut duet, "x");
+    keys(&mut duet, "Shift+Up Escape");
+    assert_eq!(file(&duet), with(DUET, &[(": 0 4 0 a", ": 0 4 0 ax")]));
+}
+
+#[test]
+fn needless_spaces_that_were_typed_disappear() {
+    let typed = |chords: &str| {
+        let mut editor = editor(SOLO);
+        editor.select(at(0, 1, 0));
+        keys(&mut editor, "F4 Backspace Backspace Backspace Backspace");
+        write(&mut editor, "  four  ");
+        // Not while the syllable is typed.
+        assert!(file(&editor).contains(": 20 4 5   four  \n"));
+        keys(&mut editor, chords);
+        editor
+    };
+    let expected = with(SOLO, &[(": 20 4 5 four", ": 20 4 5 four ")]);
+    for chords in [
+        "Enter", "F4", "Down", "Up", "Right", "S", "Ctrl+S", "Ctrl+Y",
+    ] {
+        let mut editor = typed(chords);
+        assert_eq!(file(&editor), expected, "{chords}");
+        // It belongs to the same step.
+        keys(&mut editor, "Ctrl+Z");
+        assert_eq!(file(&editor), SOLO, "{chords}");
+        keys(&mut editor, "Ctrl+Y");
+        assert_eq!(file(&editor), expected, "{chords}");
+    }
+    assert_eq!(file(&typed("Escape")), SOLO);
+    let mut clicked = typed("Tab");
+    clicked.select(at(0, 3, 0));
+    assert_eq!(file(&clicked), expected);
+    // Lines where nothing was typed keep what they have.
+    let chart = SOLO.replace(" one\n", "  one  \n");
+    let mut untouched = editor(&chart);
+    keys(&mut untouched, "F4 Right Down Up Enter F4");
+    write(&mut untouched, "x");
+    keys(&mut untouched, "Backspace Enter");
+    assert_eq!(file(&untouched), chart);
+    assert!(!untouched.unsaved());
+}
+
+#[test]
 fn keys_that_write_run_no_commands() {
     let mut editor = editor(SOLO);
     keys(&mut editor, "F4");

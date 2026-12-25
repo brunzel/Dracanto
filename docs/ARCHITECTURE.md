@@ -413,18 +413,27 @@ no window, no sound and no files; no screen uses it yet.
   mouse, help and the shortcut file use it, so none of them can lack a command.
 - **Keys are places, except for undo and redo.** The original names the keys of a US keyboard. On
   another layout a shortcut keeps its place, but undo and redo go to the printed Z and Y, as in
-  every other program.
+  every other program. So a shortcut says whether it means a letter or a place, and a conflict is
+  looked for on the real keys of the keyboard. After a change of the keyboard a letter and a place
+  can meet on one key; then the command that the player assigned wins.
+- **Some keys forgive a modifier that is still held,** where the original does not look at it: the
+  space bar plays the note right after Ctrl+Up. An exact shortcut always comes first.
 - **The shortcut file holds only what the player changed.** An entry that makes no sense is
-  skipped and does not spoil the others, and a chord never belongs to two commands. The editor
-  always keeps one key that opens it, and that is none that the song list needs.
+  skipped and does not spoil the others, and no two commands get the same shortcut from it. The
+  editor always keeps one key that opens it, and that is none that the song list needs.
 - **An edit makes a new chart from the old one.** Afterwards the same rules hold for every
   command: line breaks move only beside a changed note, the medley tags stay with their notes, and
   the cursor stands on a note that exists. The original sets all breaks and cleans all texts of the
-  song each time, which would change lines that nobody touched.
+  song each time, which would change lines that nobody touched. A line is cleaned when it is edited,
+  and one where something was typed as soon as the syllable is finished.
 - **Undo keeps whole charts,** 200 of them, with the cursor. A held key, a drag and the typing of
-  one syllable are one step each. Reloading is a step as well, so it cannot lose anything.
+  one syllable are one step each. Reloading is a step as well, so it cannot lose anything. The line
+  that is marked for pasting is no part of the chart: it does not go back, it follows its line.
+- **Rescued edits wait behind redo.** What the last session could not save comes when nothing else
+  is left to redo, however much was edited and saved before. Only fetching it uses it up.
 - **An edit while playing** changes the clicks and tones that are still to come. The take keeps its
-  beginning and its end, because the sound of the song goes on.
+  beginning and its end, because the sound of the song goes on. The note where playing started stays
+  the same one when others come or go before it, and the cursor returns to it.
 - **A sung pitch has no octave.** The recording takes the octave next to the note, as the scoring
   does. Each beat gets the median of its samples, since single measurements jump.
 

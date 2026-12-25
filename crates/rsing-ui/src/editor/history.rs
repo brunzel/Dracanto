@@ -14,6 +14,9 @@ pub(super) struct History {
     /// The last step still takes in what comes: a held key, a drag, or a
     /// syllable that is being typed. Holds the future from before the step.
     open: Option<Vec<Work>>,
+    /// Lies behind the future until it is fetched. An edit forgets the future,
+    /// but not this: nobody has seen it yet.
+    offered: Option<Work>,
 }
 
 impl History {
@@ -22,20 +25,31 @@ impl History {
         if self.open.is_some() {
             return;
         }
+        self.push(before.clone());
+        self.open = Some(std::mem::take(&mut self.future));
+    }
+
+    fn push(&mut self, before: Work) {
         if self.past.len() == STEPS {
             self.past.remove(0);
         }
-        self.past.push(before.clone());
-        self.open = Some(std::mem::take(&mut self.future));
+        self.past.push(before);
+    }
+
+    /// Whether the open step has changed the chart until now.
+    pub fn changing(&self, now: &Work) -> bool {
+        let before = self.open.as_ref().and(self.past.last());
+        before.is_some_and(|before| before.doc != now.doc)
     }
 
     /// The next change is a step of its own. A step that led back to where it
     /// began never happened.
     pub fn close(&mut self, now: &Work) {
+        let changed = self.changing(now);
         let Some(future) = self.open.take() else {
             return;
         };
-        if self.past.last().is_some_and(|before| before.doc == now.doc) {
+        if !changed {
             self.past.pop();
             self.future = future;
         }
@@ -51,18 +65,23 @@ impl History {
         self.close(now);
         let before = self.past.pop()?;
         self.future.push(now.clone());
-        Some(before)
+        Some(before.after_jump_from(now))
     }
 
     pub fn redo(&mut self, now: &Work) -> Option<Work> {
         self.close(now);
-        let after = self.future.pop()?;
-        self.past.push(now.clone());
-        Some(after)
+        let after = self.future.pop().or_else(|| self.offered.take())?;
+        self.push(now.clone());
+        Some(after.after_jump_from(now))
     }
 
-    /// Offer a state that redo leads to.
+    /// Whether redo leads to the offered state now.
+    pub fn offers_next(&self) -> bool {
+        self.future.is_empty() && self.offered.is_some()
+    }
+
+    /// Offer a state that redo leads to when nothing else is left to redo.
     pub fn offer(&mut self, work: Work) {
-        self.future = vec![work];
+        self.offered = Some(work);
     }
 }
