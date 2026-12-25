@@ -1,5 +1,6 @@
 //! Audio: master song clock, decoding (Symphonia), playback (cpal).
 
+mod audition;
 pub mod clock;
 pub mod decode;
 mod effects;
@@ -8,6 +9,7 @@ mod output;
 pub mod player;
 pub mod resample;
 
+pub use audition::{Audition, Take, Tone};
 pub use clock::SongClock;
 pub use decode::{decode_audio, DecodedAudio};
 pub use effects::{Effects, Sound};

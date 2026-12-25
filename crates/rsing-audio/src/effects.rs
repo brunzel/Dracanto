@@ -17,9 +17,9 @@ const MOVE_EVERY: Duration = Duration::from_millis(60);
 /// A sound whose device woke up too late belongs to nothing on the screen.
 const STALE: Duration = Duration::from_millis(250);
 /// An open output keeps the computer awake, so it rests without sounds.
-const REST_AFTER: Duration = Duration::from_secs(30);
+pub(crate) const REST_AFTER: Duration = Duration::from_secs(30);
 /// Without an output device, not every key press looks for one again.
-const RETRY_AFTER: Duration = Duration::from_secs(5);
+pub(crate) const RETRY_AFTER: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
@@ -42,6 +42,14 @@ pub enum Sound {
 }
 
 const STARS: usize = 5;
+
+/// Ramp from 0 to 1 without corners, for `x` from 0 to 1. Corners click.
+pub(crate) fn swell(x: f64) -> f64 {
+    if x >= 1.0 {
+        return 1.0;
+    }
+    0.5 - 0.5 * (std::f64::consts::PI * x.max(0.0)).cos()
+}
 
 struct Note {
     hz: f64,
@@ -106,7 +114,6 @@ impl Sound {
                 let t = i as f64;
                 let phase = std::f64::consts::TAU * note.hz * t / SAMPLE_RATE as f64;
                 let tone = phase.sin() + 0.2 * (2.0 * phase).sin() + 0.05 * (3.0 * phase).sin();
-                let swell = |x: f64| 0.5 - 0.5 * (std::f64::consts::PI * x.clamp(0.0, 1.0)).cos();
                 let ring = (-3.0 * (t - attack).max(0.0) / length).exp();
                 *sample += tone * ring * swell(t / attack) * swell((length - 1.0 - t) / release);
             }

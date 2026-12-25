@@ -33,7 +33,7 @@ graph TD
 |---|---|
 | `rsing-format` | UltraStar model, parser, validation, lossless document for editing, beat and time conversion, medley excerpts |
 | `rsing-library` | Song scan, search, song facts, settings, statistics database |
-| `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, visualizer |
+| `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, sound of the song editor, visualizer |
 | `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader |
 | `rsing-pitch` | Pitch detection (YIN) in pure Rust |
 | `rsing-scoring` | Matching of voice and notes, points, estimate of the microphone delay |
@@ -177,6 +177,32 @@ readable, but nothing writes them. Other rules need version 3.
 - **Effects** for menus, count-in and results are synthesized in code, so no recordings need a
   license. They are silent while a song exists, because the microphones would hear them. The
   output rests after 30 seconds, since an open one keeps some computers awake.
+- **The song editor has a source of its own** (`Audition`). It plays a take: a stretch of song
+  time with any mix of the song, clicks and tones. One callback mixes all three and counts the
+  frames it gives to the device. That counter places every click and tone, ends the take on its
+  last frame and moves the clock, also when only tones play, before the song begins and after it
+  ends. Two streams or a timer would put clicks up to a block or a frame beside the note.
+  - **Its ramps are 3 and 5 ms long, whatever the block.** `AudioPlayer` ramps over a whole block,
+    which can swallow a short note.
+  - **The output stays open between takes,** so a key press is heard with the next block. A new
+    take begins while the old one fades out. The output rests like the one of the effects.
+  - **The picture waits for the queue of the device.** An open output is full of silence or of the
+    old take: ALSA holds 75 ms, as much as a short note. ALSA and WASAPI ask for their whole buffer
+    at first and later for what they have played, so the size of a request tells what is left.
+    `display_ms()` stands at the beginning of a take until it is heard, and a take is finished only
+    when its end was heard. An estimate from the time alone fades within seconds, because it has to
+    follow a device whose clock runs fast.
+  - **Clicks and tones have fixed levels.** Song, click and tone may take a half, a quarter and a
+    quarter of full scale. The mix therefore cannot clip, no limiter changes the loudness of one
+    sound because of another, and the song volume moves the song only. The song is 6 dB quieter
+    than in the game.
+  - **Tones are one voice.** A tone ends the one before it, and notes that follow each other at
+    once cross over without a gap.
+  - **The callback neither allocates nor frees.** Lists are sorted before they are handed over,
+    and played takes are freed by the caller.
+  - **Without an output device** the clock stands at the beginning of the take, and nothing plays
+    or finishes. The next take looks for a device again, at most every 5 seconds. After a lost
+    device a take goes on at the new one, up to three times.
 - **Jetson modules** often have a default output that leads to pins instead of the television. The
   game then chooses the HDMI output for its own process only. It uses the sound server and not
   the device itself, because a crossfade needs two streams at once.

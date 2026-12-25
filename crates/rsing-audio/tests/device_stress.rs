@@ -1,9 +1,13 @@
 //! Needs a real output device, so it only runs on request:
 //! `cargo test -p rsing-audio --test device_stress -- --ignored`
 
-use rsing_audio::{AudioPlayer, DecodedAudio};
-use std::sync::{mpsc, Arc};
+use rsing_audio::{AudioPlayer, Audition, DecodedAudio, SongClock, Take};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// [`rsing_audio::finish_output`] closes the streams of the whole process, so
+/// the tests take turns.
+static DEVICE: Mutex<()> = Mutex::new(());
 
 /// Closing a stream waits for the callback on some hosts, and the callback
 /// needs the lock of the player. Nothing of that may reach the calling thread:
@@ -11,6 +15,7 @@ use std::time::{Duration, Instant};
 #[test]
 #[ignore = "opens the default audio output device many times (silent)"]
 fn a_real_device_neither_deadlocks_nor_holds_up_the_caller() {
+    let _turn = DEVICE.lock();
     let (progress, watchdog) = mpsc::channel();
     let worker = std::thread::spawn(move || {
         let audio = Arc::new(DecodedAudio {
@@ -62,4 +67,56 @@ fn a_real_device_neither_deadlocks_nor_holds_up_the_caller() {
     println!("{played} of 20 streams played, slowest call {slowest:?}");
     assert_eq!(played, 20, "the output device did not play");
     assert!(slowest < Duration::from_millis(5), "{slowest:?}");
+}
+
+/// In the editor every key press may restart what is playing.
+#[test]
+#[ignore = "opens the default audio output device (silent)"]
+fn an_audition_restarts_at_once_and_ends_in_time_on_a_real_device() {
+    let _turn = DEVICE.lock();
+    let clock = Arc::new(SongClock::new());
+    let song = Arc::new(DecodedAudio {
+        samples: vec![0.0; 44_100 * 2 * 5],
+        channels: 2,
+        sample_rate: 44_100,
+    });
+    let take = Take {
+        from_ms: 1_000.0,
+        until_ms: 1_300.0,
+        song: true,
+        ..Default::default()
+    };
+    let mut audition = Audition::new(song, clock.clone());
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(3), "{what}");
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        started.elapsed()
+    };
+    audition.play(take.clone());
+    let opening = wait("the device did not play", &|| clock.position_ms() > 1_000.0);
+    let (mut slowest, mut latest, mut block) = (Duration::ZERO, Duration::ZERO, 0.0f64);
+    for i in 0..60u64 {
+        std::thread::sleep(Duration::from_micros(i * 1_370 % 40_000));
+        let started = Instant::now();
+        audition.play(take.clone());
+        slowest = slowest.max(started.elapsed());
+        latest = latest.max(wait("no restart", &|| clock.position_ms() > 1_000.0));
+        block = block.max(clock.position_ms() - 1_000.0);
+    }
+    let started = Instant::now();
+    audition.play(take);
+    wait("no end", &|| audition.finished());
+    let length = started.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "opened after {opening:?}; restarts took {slowest:?} and began within {latest:?} \
+         (blocks of {block:.1} ms); 300 ms were heard after {length:.0} ms"
+    );
+    assert_eq!(clock.position_ms(), 1_300.0);
+    assert!(slowest < Duration::from_millis(5), "{slowest:?}");
+    assert!((299.0..700.0).contains(&length), "{length} ms");
+    drop(audition);
+    rsing_audio::finish_output();
 }

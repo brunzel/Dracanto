@@ -25,6 +25,9 @@ pub struct SongClock {
     /// Displayed position minus elapsed time while buffers play; NaN when the
     /// position was set directly.
     line: AtomicU64,
+    /// Where the position was last set directly. The sound from there on may
+    /// have to wait for other sound that the device still holds.
+    start: AtomicU64,
     created: Instant,
 }
 
@@ -33,6 +36,7 @@ impl Default for SongClock {
         Self {
             bits: AtomicU64::new(0),
             line: AtomicU64::new(f64::NAN.to_bits()),
+            start: AtomicU64::new(f64::NEG_INFINITY.to_bits()),
             created: Instant::now(),
         }
     }
@@ -53,6 +57,7 @@ impl SongClock {
 
     pub fn set_position_ms(&self, ms: f64) {
         self.line.store(f64::NAN.to_bits(), Ordering::Relaxed);
+        self.start.store(ms.to_bits(), Ordering::Relaxed);
         self.bits.store(ms.to_bits(), Ordering::Relaxed);
     }
 
@@ -71,7 +76,7 @@ impl SongClock {
         self.display_at(self.elapsed_ms())
     }
 
-    fn elapsed_ms(&self) -> f64 {
+    pub(crate) fn elapsed_ms(&self) -> f64 {
         self.created.elapsed().as_secs_f64() * 1000.0
     }
 
@@ -84,17 +89,25 @@ impl SongClock {
         } else {
             (self.position_ms() - line - now_ms).max(0.0) * 0.99
         };
-        let lag = (queued + buffer_ms.max(0.0)).min(MAX_LAG_MS);
-        self.line
-            .store((ms - lag - now_ms).to_bits(), Ordering::Relaxed);
+        self.publish_lagging(ms, queued + buffer_ms.max(0.0), now_ms);
+    }
+
+    /// Position `ms` was handed to the device and is heard in `lag_ms`, for a
+    /// source that knows what the device still holds.
+    pub(crate) fn publish_lagging(&self, ms: f64, lag_ms: f64, now_ms: f64) {
+        let line = ms - lag_ms.min(MAX_LAG_MS) - now_ms;
+        self.line.store(line.to_bits(), Ordering::Relaxed);
         self.bits.store(ms.to_bits(), Ordering::Relaxed);
     }
 
-    fn display_at(&self, now_ms: f64) -> f64 {
+    pub(crate) fn display_at(&self, now_ms: f64) -> f64 {
         let position = self.position_ms();
         let line = f64::from_bits(self.line.load(Ordering::Relaxed));
-        // `min` ignores NaN, so a directly set position is shown as it is.
-        (line + now_ms).min(position)
+        if line.is_nan() {
+            return position;
+        }
+        let start = f64::from_bits(self.start.load(Ordering::Relaxed));
+        (line + now_ms).max(start).min(position)
     }
 }
 
@@ -173,5 +186,18 @@ mod tests {
         assert_eq!(clock.display_at(9_001.0), 60_000.0);
         clock.publish_at(60_020.0, 20.0, 9_010.0);
         assert_eq!(clock.display_at(9_010.0), 60_000.0);
+    }
+
+    #[test]
+    fn display_waits_at_a_new_position_until_it_is_heard() {
+        let clock = SongClock::new();
+        clock.publish_at(9_000.0, 20.0, 0.0);
+        clock.set_position_ms(500.0);
+        // The device plays 75 ms of something else before this block.
+        clock.publish_lagging(525.0, 100.0, 10.0);
+        assert_eq!(clock.position_ms(), 525.0);
+        for (now, shown) in [(10.0, 500.0), (85.0, 500.0), (95.0, 510.0), (200.0, 525.0)] {
+            assert_eq!(clock.display_at(now), shown, "{now} ms");
+        }
     }
 }
