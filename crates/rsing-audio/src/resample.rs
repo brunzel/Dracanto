@@ -1,5 +1,5 @@
-//! Linear-interpolation resampler + channel adapter for the output callback
-//! (only used when the device rejects the source format).
+//! Linear-interpolation resampler + channel adapter for the output callbacks
+//! (they change nothing when the device takes the source format).
 
 /// The sample of `frame` that device channel `channel` plays. Mono goes to the
 /// two front speakers, a mono device plays the mix, and speakers beyond the
@@ -11,6 +11,26 @@ fn adapt(frame: &[f32], channel: usize, dev_ch: usize) -> f32 {
         frame[0]
     } else {
         frame.get(channel).copied().unwrap_or(0.0)
+    }
+}
+
+/// Add what `src` (interleaved, `src_ch`) plays at the fractional frame `at`,
+/// times `gain`, to one device frame. The last source frame is held until its
+/// duration is exhausted; before and after the source there is silence.
+pub(crate) fn add_frame(src: &[f32], src_ch: usize, at: f64, gain: f32, out: &mut [f32]) {
+    let src_frames = src.len() / src_ch;
+    if at < 0.0 || at >= src_frames as f64 {
+        return;
+    }
+    let i0 = at as usize;
+    let i1 = (i0 + 1).min(src_frames - 1);
+    let t = (at - i0 as f64) as f32;
+    let (first, second) = (&src[i0 * src_ch..][..src_ch], &src[i1 * src_ch..][..src_ch]);
+    let dev_ch = out.len();
+    for (c, out) in out.iter_mut().enumerate() {
+        let a = adapt(first, c, dev_ch);
+        let b = adapt(second, c, dev_ch);
+        *out += (a + (b - a) * t) * gain;
     }
 }
 
@@ -35,24 +55,14 @@ pub fn resample_into(
     let src_ch = src_ch.max(1);
     let dev_ch = dev_ch.max(1);
     let src_frames = src.len() / src_ch;
-    let out_frames = out.len() / dev_ch;
     let step = src_rate as f64 / dev_rate.max(1) as f64;
     out.fill(0.0);
 
-    for o in 0..out_frames {
-        let p = *pos;
-        let i0 = p.floor() as usize;
-        if i0 >= src_frames {
+    for frame in out.chunks_exact_mut(dev_ch) {
+        if *pos >= src_frames as f64 {
             break;
         }
-        let t = (p - i0 as f64) as f32;
-        let i1 = (i0 + 1).min(src_frames - 1);
-        let (first, second) = (&src[i0 * src_ch..][..src_ch], &src[i1 * src_ch..][..src_ch]);
-        for c in 0..dev_ch {
-            let a = adapt(first, c, dev_ch);
-            let b = adapt(second, c, dev_ch);
-            out[o * dev_ch + c] = a + (b - a) * t;
-        }
+        add_frame(src, src_ch, *pos, 1.0, frame);
         *pos += step;
     }
     let consumed = (*pos).floor().min(src_frames as f64) as usize;
