@@ -96,8 +96,12 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   boundaries survive them.
 - **File names** that differ from the tag in case or accents only are accepted if exactly one
   file matches. Libraries move between systems with different rules for names.
-- **Duets are left out** of the library. The parser reads both parts, but there is no mode that
-  could score them correctly.
+- **A folder gives up to two songs:** its first usable solo chart and its first usable duet, the
+  solo chart first. The one that is named like the folder is preferred, then the alphabet
+  decides. A chart without its music leaves the place to the next one. Only a second chart of the
+  same kind is reported, because one of the two cannot be reached.
+- **Duets are left out** of the library. The scan reads them completely, and one filter at its end
+  holds them back, because there is no mode that could score them correctly.
 - **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
   point to a wrong song that way. New folders need a restart.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
@@ -106,7 +110,7 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   keeps the fingerprint of its CP1252 reading, which older results use.
 - **Difficulty marks** from 1 to 5 come from pitch range, steps between notes, syllables per
   second, the longest note and the share of rap. They are an estimate that divides a normal
-  library into useful groups, not a rule.
+  library into useful groups, not a rule. A duet has the marks of its harder part.
 - **Search** compares folded text: case, accents, quotes and dashes do not matter. The index is
   built once during the scan and includes the lyrics.
 

@@ -1,6 +1,6 @@
 //! What the song selection tells about a chart, found out once per scan.
 
-use rsing_format::{beat_to_ms, Song};
+use rsing_format::{beat_to_ms, Line, Song};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SongFacts {
@@ -10,10 +10,13 @@ pub struct SongFacts {
     /// End of the last note. The length of the recording is unknown until it
     /// has been opened.
     pub length_ms: f64,
-    /// One (easy) to five (hard) marks; zero without notes.
+    /// One (easy) to five (hard) marks, in a duet those of the harder part;
+    /// zero without notes.
     pub marks: u8,
     /// Last change of the chart file, in seconds since 1970.
     pub changed: i64,
+    /// Two parts for two groups of singers.
+    pub duet: bool,
 }
 
 impl SongFacts {
@@ -23,6 +26,7 @@ impl SongFacts {
             length_ms: length_ms(song),
             marks: marks(song),
             changed,
+            duet: song.is_duet(),
         }
     }
 }
@@ -36,16 +40,24 @@ fn length_ms(song: &Song) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// How hard a chart is to sing. Range, steps, words and breath give up to two
-/// points each, much rap gives two; every point is one mark, from one to five.
-/// The limits divide a usual library into five groups of a useful size.
+/// How hard a chart is to sing. A duet is as hard as its harder part, because
+/// somebody has to sing that one.
 fn marks(song: &Song) -> u8 {
-    let seconds = |beats: f64| beats.max(0.0) * rsing_format::ms_per_beat(song.metadata.bpm) / 1e3;
+    let parts = [&song.lines, &song.p1_lines, &song.p2_lines];
+    let marks = parts.map(|lines| part_marks(lines, song.metadata.bpm));
+    marks.into_iter().max().unwrap_or(0)
+}
+
+/// Range, steps, words and breath give up to two points each, much rap gives
+/// two; every point is one mark, from one to five. The limits divide a usual
+/// library into five groups of a useful size.
+fn part_marks(lines: &[Line], bpm: f64) -> u8 {
+    let seconds = |beats: f64| beats.max(0.0) * rsing_format::ms_per_beat(bpm) / 1e3;
     let (mut notes, mut rap, mut syllables) = (0.0, 0.0, 0.0);
     let (mut longest, mut singing) = (0.0f64, 0.0);
     let (mut low, mut high) = (i32::MAX, i32::MIN);
     let (mut steps, mut step_sum) = (0.0, 0.0);
-    for line in &song.lines {
+    for line in lines {
         let mut previous = None;
         for note in &line.notes {
             notes += 1.0;
@@ -111,6 +123,20 @@ mod tests {
         assert_eq!(marks(&rap), 4);
         assert_eq!(marks("F 0 4 0 hey\n"), 2);
         assert_eq!(marks(""), 0);
+    }
+
+    #[test]
+    fn a_duet_is_as_hard_and_as_long_as_its_harder_and_longer_part() {
+        let easy = ": 0 10 0 la\n: 20 10 1 la\n: 40 10 2 la\n- 55\n";
+        let wide: String = (0..12)
+            .map(|i| format!(": {} 3 {} la\n", i * 4, i % 2 * 24))
+            .collect();
+        let duet = |p1: &str, p2: &str| SongFacts::new(&chart(&format!("P1\n{p1}P2\n{p2}")), 0);
+        // The parts are no range and no speed together: each counts alone.
+        assert_eq!(duet(easy, easy).marks, 1);
+        assert_eq!((duet(easy, &wide).marks, duet(&wide, easy).marks), (5, 5));
+        assert_eq!(duet(easy, &wide).length_ms, 3500.0);
+        assert!(duet(easy, &wide).duet && !SongFacts::new(&chart(easy), 0).duet);
     }
 
     #[test]

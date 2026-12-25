@@ -127,6 +127,7 @@ impl Fixture {
                         length_ms: 150_000.0 + (i * 17 % 160) as f64 * 1000.0,
                         marks: 1 + (i % 5) as u8,
                         changed: NOW - (i as i64 % 90) * DAY,
+                        duet: false,
                     },
                 }
             })
