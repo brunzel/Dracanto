@@ -33,7 +33,7 @@ fn read(folder: &Path, name: &str) -> Vec<u8> {
     std::fs::read(folder.join(name)).unwrap()
 }
 
-/// An administrator may write everywhere, so a test with a read-only folder
+/// An administrator may do everything, so a test with a protected folder
 /// proves nothing then.
 #[cfg(unix)]
 fn protected(folder: &Path) -> bool {
@@ -52,7 +52,7 @@ fn a_save_replaces_the_chart_and_keeps_the_original_once() {
     assert_eq!(chart.bytes, OLD);
     let backup = chart.real_path.with_file_name("song.txt.bak");
     let first = save_chart(&mut chart, NEW.to_vec()).unwrap();
-    assert!(first.written);
+    assert!(first.written && !first.unconfirmed);
     assert_eq!(first.backup, Some(backup));
     assert_eq!(names(folder), ["song.txt", "song.txt.bak"]);
     assert_eq!(read(folder, "song.txt"), NEW);
@@ -120,6 +120,10 @@ fn a_chart_that_another_program_changed_is_only_overwritten_on_purpose() {
         .is_some());
     assert_eq!(read(folder, "song.txt"), NEW);
     assert_eq!(read(folder, "song.txt.bak"), foreign);
+    // Somebody else did the same work already.
+    std::fs::write(&chart.path, "same").unwrap();
+    let nothing = save_chart(&mut chart, b"same".to_vec()).unwrap();
+    assert_eq!(nothing, Saved::default());
     // From now on it is the player's file again.
     save_chart(&mut chart, b"third".to_vec()).unwrap();
     assert_eq!(read(folder, "song.txt"), b"third");
@@ -159,32 +163,34 @@ fn a_missing_folder_is_not_created() {
 }
 
 #[test]
-fn what_a_crash_left_behind_does_not_stop_a_save() {
+fn what_a_crash_left_behind_is_cleaned_up() {
     let (folder, mut chart) = song();
-    let left = folder.path().join("song.txt.dracanto.tmp");
+    let left = folder.path().join(".dracanto-1766650000000000000-7-0.tmp");
     std::fs::write(&left, "half").unwrap();
-    let mut mode = std::fs::metadata(&left).unwrap().permissions();
-    mode.set_readonly(true);
-    std::fs::set_permissions(&left, mode).unwrap();
     save_chart(&mut chart, NEW.to_vec()).unwrap();
     assert_eq!(names(folder.path()), ["song.txt", "song.txt.bak"]);
     assert_eq!(read(folder.path(), "song.txt"), NEW);
 }
 
+/// The systems allow 255 characters or bytes.
 #[test]
-fn a_failed_write_changes_nothing_and_leaves_nothing() {
-    // A folder in place of a temporary file makes the write fail: first the one
-    // of the chart, then the one of the copy.
-    for blocked in ["song.txt.dracanto.tmp", "song.txt.bak.dracanto.tmp"] {
-        let (folder, mut chart) = song();
-        let folder = folder.path();
-        std::fs::create_dir(folder.join(blocked)).unwrap();
-        assert!(save_chart(&mut chart, NEW.to_vec()).is_err());
-        assert_eq!(read(folder, "song.txt"), OLD);
-        std::fs::remove_dir(folder.join(blocked)).unwrap();
-        assert_eq!(names(folder), ["song.txt"]);
-        save_chart(&mut chart, NEW.to_vec()).unwrap();
-        assert_eq!(names(folder), ["song.txt", "song.txt.bak"]);
+fn a_long_file_name_is_no_problem_until_the_copy_has_no_room() {
+    for (length, fits) in [(239, true), (251, true), (252, false), (255, false)] {
+        let folder = tempfile::tempdir().unwrap();
+        let name = format!("{}.txt", "a".repeat(length - 4));
+        std::fs::write(folder.path().join(&name), OLD).unwrap();
+        let mut chart = open_chart(&folder.path().join(&name)).unwrap();
+        let saved = save_chart(&mut chart, NEW.to_vec());
+        if fits {
+            let backup = format!("{name}.bak");
+            assert_eq!(names(folder.path()), [name.as_str(), &backup]);
+            assert_eq!(read(folder.path(), &name), NEW);
+        } else {
+            let refused = saved.unwrap_err();
+            assert!(matches!(refused, SaveError::NameTooLong), "{refused:?}");
+            assert_eq!(names(folder.path()), [name.as_str()]);
+            assert_eq!(read(folder.path(), &name), OLD);
+        }
     }
 }
 
@@ -229,6 +235,45 @@ fn a_read_only_folder_is_named_as_the_reason() {
     assert_eq!(names(folder), ["song.txt"]);
     assert_eq!(read(folder, "song.txt"), OLD);
     save_chart(&mut chart, NEW.to_vec()).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_that_the_disk_does_not_confirm_is_told_apart() {
+    use std::os::unix::fs::PermissionsExt;
+    let (folder, mut chart) = song();
+    let folder = folder.path();
+    let mode = |bits| std::fs::set_permissions(folder, PermissionsExt::from_mode(bits)).unwrap();
+    // Files can be made in this folder, but nobody can open the folder itself.
+    mode(0o333);
+    let skip = std::fs::File::open(folder).is_ok();
+    let saved = save_chart(&mut chart, NEW.to_vec()).unwrap();
+    // Saving once more writes nothing, but it is no confirmation either.
+    let again = save_chart(&mut chart, NEW.to_vec()).unwrap();
+    mode(0o755);
+    if skip {
+        eprintln!("skipped: this user may open every folder");
+        return;
+    }
+    assert!(saved.written && saved.unconfirmed);
+    assert!(!again.written && again.unconfirmed);
+    // It is a save all the same: the chart is new and the copy stays.
+    assert_eq!(names(folder), ["song.txt", "song.txt.bak"]);
+    assert_eq!(read(folder, "song.txt"), NEW);
+    // A recovery copy is only offered if the old chart is back.
+    let recovery = folder.join("recovery");
+    write_recovery(&chart, NEW, &recovery).unwrap();
+    assert_eq!(find_recovery(&chart, &recovery).unwrap(), None);
+    std::fs::write(&chart.path, OLD).unwrap();
+    let old = open_chart(&chart.path).unwrap();
+    let found = find_recovery(&old, &recovery).unwrap().unwrap();
+    assert_eq!(
+        (found.bytes.as_slice(), found.changed_elsewhere),
+        (NEW, true)
+    );
+    std::fs::write(&chart.path, NEW).unwrap();
+    let later = save_chart(&mut chart, NEW.to_vec()).unwrap();
+    assert_eq!(later, Saved::default(), "the disk has it now");
 }
 
 #[cfg(unix)]
@@ -293,7 +338,7 @@ fn the_scan_takes_none_of_the_files_for_a_chart() {
     std::fs::write(&path, text).unwrap();
     let mut chart = open_chart(&path).unwrap();
     save_chart(&mut chart, [text, "after\n".as_bytes()].concat()).unwrap();
-    std::fs::write(folder.join("song.txt.dracanto.tmp"), text).unwrap();
+    std::fs::write(folder.join(".dracanto-1-7-0.tmp"), text).unwrap();
     assert_eq!(names(&folder).len(), 4);
     let library = scan_library(root.path());
     assert_eq!(library.songs.len(), 1);

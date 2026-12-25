@@ -141,22 +141,35 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
 Charts belong to the player. Other programs and synchronized folders change them too, and many
 have no second copy. All functions here block, so they run on a worker.
 
-- **A save replaces the chart in one step.** The new content is written beside it as
-  `<name>.txt.dracanto.tmp`, forced to the disk and renamed. A crash or a full disk leaves the old
-  chart. Any error removes the temporary file, and the next save replaces one that a crash left.
-  Settings, shortcuts and recovery copies are written the same way.
-- **The comparison is by content.** Time and size can stay the same when a file changes. Right
-  before the rename, the file must still have the bytes that were opened or saved last. Otherwise
-  the save is refused, and only a second function, meant for the time after a question, overwrites
-  it. A save that would change nothing touches nothing.
+- **A save replaces the chart in one step.** The new content is written into a temporary file
+  beside it, forced to the disk and renamed. A crash or a full disk leaves the old chart. Settings,
+  shortcuts and recovery copies are written the same way.
+- **A save that is reported is on the disk.** After the rename, the folder is forced to the disk
+  too. Otherwise a power cut or a pulled USB disk some seconds later could bring the old chart
+  back, when the recovery copy is already deleted. If the disk does not confirm this, the save
+  says so (`unconfirmed`), and the saved text has to stay as a recovery copy. **Windows has no such
+  call** in the standard library, so there this gap of some seconds remains.
+- **Every temporary file has its own name,** `.dracanto-<time>-<process>-<count>.tmp`. With a
+  shared name, two windows of the game that save the same chart at the same time would put each
+  other's half-written files in place. The name does not contain the one of the chart, which may be
+  as long as the system allows. Any error removes the file. What a crash left behind is removed by
+  the next save in the folder when it is a day old.
+- **The comparison is by content.** Time and size can stay the same when a file changes. The file
+  must have the bytes that were opened or saved last. Otherwise the save is refused, and only a
+  second function, meant for the time after a question, overwrites it. The file is compared once
+  more directly before the rename, when everything slow is done, and after it. So a change during
+  the save is an error for both functions. A save that would change nothing writes nothing.
 - **One copy of the original.** The first save keeps the content that it replaces as
   `<name>.txt.bak`. The copy is never overwritten, so it stays the version from before the editor.
-  If the save fails, it is removed again. The scan reads only `.txt` files and sees neither the
-  copy nor the temporary file.
+  It also stays if the save fails after this, because the reason can be another window that saved
+  the same chart and relies on the copy. A name without room for `.bak` is an error, because
+  there would be no way back. The scan reads only `.txt` files and sees neither the copy nor the
+  temporary file.
 - **Links are followed.** Everything happens beside the real file, and the link stays a link.
 - **Protection counts.** A rename would replace a write-protected file, so the save asks first
-  whether it may write into the old one. A write-protected file or folder, a missing folder and a
-  full disk are errors of their own, because the player can do something about them.
+  whether it may write into the old one. A write-protected file or folder, a missing folder, a full
+  disk and a name that is too long are errors of their own, because the player can do something
+  about them.
 - **The new file starts as a copy of the old one** and then gets the new content. This keeps the
   permissions, on macOS and Windows also the other attributes. The owner can change if the file
   belonged to somebody else.

@@ -14,12 +14,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
-use crate::files::{real_path, replace, sibling, Replacement};
+use crate::files::{real_path, replace, sibling, sync_folder, Replacement};
 
-/// Neither this ending nor `.bak` is `.txt`, so the scan does not take these
-/// files for charts. The name of the game keeps clear of files that other
-/// programs call `.tmp`.
-const TEMPORARY: &str = ".dracanto.tmp";
+/// It is not `.txt`, so the scan does not take the copy for a chart.
 const BACKUP: &str = ".bak";
 
 /// A chart as it was read or saved last.
@@ -67,10 +64,15 @@ pub struct Saved {
     pub written: bool,
     /// The copy of the original, if this save made it.
     pub backup: Option<PathBuf>,
+    /// The new content is in place, but the disk did not confirm it, so a power
+    /// cut could bring the old one back. Write the saved content as a recovery
+    /// copy then. It is not offered while the chart says the same.
+    pub unconfirmed: bool,
 }
 
-/// Why a chart was not saved. The file is then unchanged, and there is neither a
-/// temporary file nor a new backup.
+/// Why a chart was not saved. The file is then as before or as another program
+/// left it, unless the disk vanished in the last moment. There is no temporary
+/// file. The copy of the original may be there already.
 #[derive(Debug)]
 pub enum SaveError {
     /// The file has another content than the one that was opened. After a
@@ -87,6 +89,8 @@ pub enum SaveError {
     ReadOnlyFolder,
     /// No space left, or no more allowed.
     DiskFull,
+    /// The name of the file has no room for the ending of the copy.
+    NameTooLong,
     Other(io::Error),
 }
 
@@ -106,6 +110,7 @@ impl fmt::Display for SaveError {
             SaveError::ReadOnlyFile => write!(f, "the file is write-protected"),
             SaveError::ReadOnlyFolder => write!(f, "the folder is write-protected"),
             SaveError::DiskFull => write!(f, "the disk is full"),
+            SaveError::NameTooLong => write!(f, "the file name is too long to keep a copy"),
             SaveError::Other(error) => error.fmt(f),
         }
     }
@@ -126,39 +131,64 @@ pub fn open_chart(path: &Path) -> io::Result<ChartFile> {
 }
 
 /// Save a chart, unless the file is no longer the one that was opened or saved
-/// last. After an error the chart is as before and can be saved again.
+/// last. It is no error if it already has the new content. After an error the
+/// chart can be saved again.
 pub fn save_chart(chart: &mut ChartFile, bytes: Vec<u8>) -> Result<Saved, SaveError> {
     save(chart, bytes, false)
 }
 
 /// Save a chart although the file was changed or deleted. Only for a player who
-/// was asked.
+/// was asked. If it changes once more during the save, that is an error too, and
+/// the player has to be asked again.
 pub fn overwrite_chart(chart: &mut ChartFile, bytes: Vec<u8>) -> Result<Saved, SaveError> {
     save(chart, bytes, true)
 }
 
 fn save(chart: &mut ChartFile, bytes: Vec<u8>, on_purpose: bool) -> Result<Saved, SaveError> {
     let mut saved = Saved::default();
-    if content_to_replace(chart, on_purpose)?.as_ref() != Some(&bytes) {
+    let old = content_now(chart)?;
+    let old = old.as_deref();
+    if old != Some(&bytes) {
+        if !on_purpose {
+            unchanged(old, Some(&chart.bytes))?;
+        }
         let next = prepare(chart, &bytes)?;
-        saved.backup = finish(chart, next, on_purpose)?;
+        saved.backup = back_up(chart, old)?;
+        finish(chart, next, old)?;
         saved.written = true;
     }
+    // Also if nothing was written: the save before may not be confirmed yet.
+    saved.unconfirmed = !confirmed(chart, &bytes)?;
     chart.bytes = bytes;
     chart.stamp = Stamp::of(&chart.real_path);
     Ok(saved)
 }
 
-/// What is in the place of the chart now; `None` if there is no file. An error
-/// if the player does not know it and was not asked.
-fn content_to_replace(chart: &ChartFile, on_purpose: bool) -> Result<Option<Vec<u8>>, SaveError> {
+/// Whether the disk keeps the new content from now on. An error if it is gone
+/// already: another window of the game may have had its last look in the same
+/// moment, and then it replaced the new content without knowing it.
+fn confirmed(chart: &ChartFile, bytes: &[u8]) -> Result<bool, SaveError> {
+    let synced = sync_folder(&chart.real_path).is_ok();
+    unchanged(content_now(chart)?.as_deref(), Some(bytes))?;
+    Ok(synced)
+}
+
+/// What is in the place of the chart; `None` if there is no file.
+fn content_now(chart: &ChartFile) -> Result<Option<Vec<u8>>, SaveError> {
     match std::fs::read(&chart.real_path) {
-        Ok(found) if on_purpose || found == chart.bytes => Ok(Some(found)),
-        Ok(_) => Err(SaveError::ChangedOnDisk),
+        Ok(found) => Ok(Some(found)),
         Err(e) if e.kind() != ErrorKind::NotFound => Err(SaveError::Other(e)),
         Err(_) if !in_a_folder(&chart.real_path) => Err(SaveError::FolderMissing),
-        Err(_) if on_purpose => Ok(None),
-        Err(_) => Err(SaveError::Missing),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Refuse to replace what the player does not know.
+fn unchanged(now: Option<&[u8]>, known: Option<&[u8]>) -> Result<(), SaveError> {
+    match now {
+        now if now == known => Ok(()),
+        Some(_) => Err(SaveError::ChangedOnDisk),
+        None => Err(SaveError::Missing),
     }
 }
 
@@ -178,48 +208,40 @@ fn prepare(chart: &ChartFile, bytes: &[u8]) -> Result<Replacement, SaveError> {
         Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(SaveError::ReadOnlyFile),
         Err(e) => return Err(folder_error(e, target)),
     };
-    Replacement::write(target, sibling(target, TEMPORARY), like, bytes)
-        .map_err(|e| folder_error(e, target))
-}
-
-/// Put the new content in place, after a last look at the old one and with a
-/// copy of it.
-fn finish(
-    chart: &ChartFile,
-    next: Replacement,
-    on_purpose: bool,
-) -> Result<Option<PathBuf>, SaveError> {
-    let old = content_to_replace(chart, on_purpose)?;
-    // A deleted file was the one that was opened, as far as anybody knows.
-    let backup = back_up(&chart.real_path, old.as_ref().unwrap_or(&chart.bytes))?;
-    next.commit().map_err(|e| {
-        // The copy belongs to the first save, and this was none.
-        if let Some(backup) = &backup {
-            let _ = std::fs::remove_file(backup);
-        }
-        match e.kind() {
-            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => SaveError::DiskFull,
-            // The folder took the new file. Now another program holds the old
-            // one, which only the message of the system can explain.
-            _ => SaveError::Other(e),
-        }
-    })?;
-    Ok(backup)
+    Replacement::write(target, like, bytes).map_err(|e| folder_error(e, target))
 }
 
 /// Keep the content that the first save replaces. A copy that exists is older
 /// and therefore closer to the original.
-fn back_up(target: &Path, bytes: &[u8]) -> Result<Option<PathBuf>, SaveError> {
+///
+/// It stays even if the save fails after this: the reason may be that another
+/// window of the game saved the chart at the same time and relies on this copy.
+fn back_up(chart: &ChartFile, old: Option<&[u8]>) -> Result<Option<PathBuf>, SaveError> {
+    let target = &chart.real_path;
     let backup = sibling(target, BACKUP);
     if backup.symlink_metadata().is_ok() {
         return Ok(None);
     }
-    let like = target.exists().then_some(target);
+    let like = target.exists().then_some(target.as_path());
+    // A deleted file was the one that was opened, as far as anybody knows.
+    let bytes = old.unwrap_or(&chart.bytes);
     // A half-written copy would keep its place forever.
-    Replacement::write(&backup, sibling(&backup, TEMPORARY), like, bytes)
+    Replacement::write(&backup, like, bytes)
         .and_then(Replacement::commit)
         .map_err(|e| folder_error(e, target))?;
     Ok(Some(backup))
+}
+
+/// Put the new content in place of `old`. Nothing slow may come between the last
+/// look at the chart and the rename, because a change in between would be lost.
+fn finish(chart: &ChartFile, next: Replacement, old: Option<&[u8]>) -> Result<(), SaveError> {
+    unchanged(content_now(chart)?.as_deref(), old)?;
+    next.commit().map_err(|e| match e.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => SaveError::DiskFull,
+        // The folder took the new file. Now another program holds the old one,
+        // which only the message of the system can explain.
+        _ => SaveError::Other(e),
+    })
 }
 
 /// Why a file in the folder of the chart could not be created.
@@ -227,6 +249,7 @@ fn folder_error(error: io::Error, chart: &Path) -> SaveError {
     match error.kind() {
         ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => SaveError::ReadOnlyFolder,
         ErrorKind::StorageFull | ErrorKind::QuotaExceeded => SaveError::DiskFull,
+        ErrorKind::InvalidFilename => SaveError::NameTooLong,
         ErrorKind::NotFound if !in_a_folder(chart) => SaveError::FolderMissing,
         _ => SaveError::Other(error),
     }
@@ -333,35 +356,80 @@ mod tests {
         names
     }
 
-    #[test]
-    fn a_change_while_the_new_content_is_written_is_noticed() {
-        let folder = tempfile::tempdir().unwrap();
-        let chart = chart(folder.path());
-        let next = prepare(&chart, b"new").unwrap();
-        assert_eq!(names(folder.path()), ["song.txt", "song.txt.dracanto.tmp"]);
-        std::fs::write(&chart.path, "foreign").unwrap();
-        let refused = finish(&chart, next, false);
-        assert!(matches!(refused, Err(SaveError::ChangedOnDisk)));
-        assert_eq!(std::fs::read(&chart.path).unwrap(), b"foreign");
-        assert_eq!(names(folder.path()), ["song.txt"]);
+    /// A save up to the moment before its last look at the chart.
+    fn begin(chart: &ChartFile, text: &str) -> Replacement {
+        let next = prepare(chart, text.as_bytes()).unwrap();
+        back_up(chart, Some(b"old")).unwrap();
+        next
     }
 
     #[test]
-    fn a_failure_in_the_last_step_takes_back_its_own_backup_only() {
+    fn a_change_during_the_save_is_noticed_in_the_last_moment() {
+        // The new content and the copy are complete, only the rename is missing.
         let folder = tempfile::tempdir().unwrap();
         let chart = chart(folder.path());
-        let fail = || {
-            let next = prepare(&chart, b"new").unwrap();
-            // Without the new file the last step cannot work.
-            std::fs::remove_file(folder.path().join("song.txt.dracanto.tmp")).unwrap();
-            finish(&chart, next, false).unwrap_err()
-        };
-        assert!(matches!(fail(), SaveError::Other(_)));
-        assert_eq!(names(folder.path()), ["song.txt"]);
-        std::fs::write(folder.path().join("song.txt.bak"), "older").unwrap();
-        fail();
+        let next = begin(&chart, "new");
+        assert_eq!(names(folder.path())[1..], ["song.txt", "song.txt.bak"]);
+        std::fs::write(&chart.path, "foreign").unwrap();
+        let refused = finish(&chart, next, Some(b"old"));
+        assert!(matches!(refused, Err(SaveError::ChangedOnDisk)));
+        assert_eq!(std::fs::read(&chart.path).unwrap(), b"foreign");
         assert_eq!(names(folder.path()), ["song.txt", "song.txt.bak"]);
+
+        // The same if it vanishes, or comes back while it is written again.
+        std::fs::write(&chart.path, "old").unwrap();
+        let next = begin(&chart, "new");
+        std::fs::remove_file(&chart.path).unwrap();
+        let refused = finish(&chart, next, Some(b"old"));
+        assert!(matches!(refused, Err(SaveError::Missing)));
+        let next = begin(&chart, "new");
+        std::fs::write(&chart.path, "foreign").unwrap();
+        let refused = finish(&chart, next, None);
+        assert!(matches!(refused, Err(SaveError::ChangedOnDisk)));
+        assert_eq!(std::fs::read(&chart.path).unwrap(), b"foreign");
+        assert_eq!(names(folder.path()), ["song.txt", "song.txt.bak"]);
+    }
+
+    #[test]
+    fn two_saves_at_the_same_time_do_not_mix() {
+        let folder = tempfile::tempdir().unwrap();
+        let chart = chart(folder.path());
+        // The refused save is the one that made the copy, and the other needs it.
+        let second = begin(&chart, "second");
+        let first = begin(&chart, "first");
+        finish(&chart, first, Some(b"old")).unwrap();
+        let refused = finish(&chart, second, Some(b"old"));
+        assert!(matches!(refused, Err(SaveError::ChangedOnDisk)));
+        assert_eq!(std::fs::read(&chart.path).unwrap(), b"first");
+        assert_eq!(names(folder.path()), ["song.txt", "song.txt.bak"]);
+        let backup = folder.path().join("song.txt.bak");
+        assert_eq!(std::fs::read(backup).unwrap(), b"old");
+
+        // Both looked before one of them was done: only the last one is saved.
+        let [third, fourth] = ["third", "fourth"].map(|text| begin(&chart, text));
+        third.commit().unwrap();
+        fourth.commit().unwrap();
+        let refused = confirmed(&chart, b"third");
+        assert!(matches!(refused, Err(SaveError::ChangedOnDisk)));
+        assert!(confirmed(&chart, b"fourth").unwrap());
+    }
+
+    #[test]
+    fn a_failure_in_the_last_step_keeps_the_chart() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut chart = chart(folder.path());
+        let next = begin(&chart, "new");
+        // Without the new file the last step cannot work.
+        let new = &names(folder.path())[0];
+        assert!(new.starts_with(".dracanto-"), "{new}");
+        std::fs::remove_file(folder.path().join(new)).unwrap();
+        let failed = finish(&chart, next, Some(b"old"));
+        assert!(matches!(failed, Err(SaveError::Other(_))));
         assert_eq!(std::fs::read(&chart.path).unwrap(), b"old");
+        assert!(save_chart(&mut chart, b"new".to_vec()).unwrap().written);
+        assert_eq!(names(folder.path()), ["song.txt", "song.txt.bak"]);
+        let backup = folder.path().join("song.txt.bak");
+        assert_eq!(std::fs::read(backup).unwrap(), b"old");
     }
 
     #[test]

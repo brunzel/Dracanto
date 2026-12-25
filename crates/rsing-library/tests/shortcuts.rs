@@ -66,15 +66,23 @@ fn an_unusable_file_is_kept_as_a_backup_and_reported() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_failed_save_keeps_the_previous_shortcuts() {
+    use std::os::unix::fs::PermissionsExt;
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("editor-shortcuts.json");
     let own = shortcuts(&[("save", &["Ctrl+S"])]);
     save_shortcuts(&own, &path).unwrap();
-    // A folder in place of the temporary file makes the write fail.
-    std::fs::create_dir(folder.path().join("editor-shortcuts.json.tmp")).unwrap();
-    assert!(save_shortcuts(&Shortcuts::new(), &path).is_err());
+    // No new file can be made in a read-only folder.
+    let mode = |bits| std::fs::set_permissions(&folder, PermissionsExt::from_mode(bits)).unwrap();
+    mode(0o555);
+    let failed = save_shortcuts(&Shortcuts::new(), &path);
+    mode(0o755);
+    if failed.is_ok() {
+        eprintln!("skipped: this user may write into read-only folders");
+        return;
+    }
     assert_eq!(load_shortcuts(&path), (own, None));
 }
 
