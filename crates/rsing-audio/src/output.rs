@@ -324,7 +324,7 @@ impl Host for Speakers {
 }
 
 /// An output without a device: tests ask its streams for samples themselves.
-#[cfg(test)]
+#[cfg(any(test, feature = "bench"))]
 pub(crate) mod bench {
     use super::*;
     use std::sync::Mutex;
@@ -341,8 +341,9 @@ pub(crate) mod bench {
         open_time: Duration,
     }
 
+    /// Stands for the audio system of the computer. Clones are the same one.
     #[derive(Clone, Default)]
-    pub(crate) struct Bench(Arc<Mutex<Shared>>);
+    pub struct Bench(Arc<Mutex<Shared>>);
 
     pub(crate) struct BenchStream(usize, Bench);
 
@@ -388,18 +389,21 @@ pub(crate) mod bench {
     }
 
     impl Bench {
-        pub fn output(&self) -> Output {
+        pub(crate) fn output(&self) -> Output {
             Output::spawn(self.clone())
         }
 
+        /// Behave as if there was no device.
         pub fn refuse(&self, refuse: bool) {
             self.0.lock().unwrap().refuse = refuse;
         }
 
+        /// Every device needs so long to open.
         pub fn open_takes(&self, time: Duration) {
             self.0.lock().unwrap().open_time = time;
         }
 
+        /// What happened to the streams, such as "open 0" and "pause 0".
         pub fn events(&self) -> Vec<String> {
             self.0.lock().unwrap().events.clone()
         }
@@ -422,6 +426,7 @@ pub(crate) mod bench {
             data
         }
 
+        /// The device of a stream goes away.
         pub fn lose(&self, index: usize) {
             let shared = self.0.lock().unwrap();
             (shared.streams[index].as_ref().expect("open stream").1)();

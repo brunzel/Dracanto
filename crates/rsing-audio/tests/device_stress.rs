@@ -108,14 +108,25 @@ fn an_audition_restarts_at_once_and_ends_in_time_on_a_real_device() {
     }
     let started = Instant::now();
     audition.play(take);
+    // Edits come in meanwhile: nothing begins again, and nobody waits.
+    let mut exchange = Duration::ZERO;
+    for _ in 0..20 {
+        let started = Instant::now();
+        audition.change(Vec::new(), Vec::new());
+        exchange = exchange.max(started.elapsed());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(audition.is_playing() && clock.position_ms() > 1_050.0);
     wait("no end", &|| audition.finished());
     let length = started.elapsed().as_secs_f64() * 1000.0;
     println!(
         "opened after {opening:?}; restarts took {slowest:?} and began within {latest:?} \
-         (blocks of {block:.1} ms); 300 ms were heard after {length:.0} ms"
+         (blocks of {block:.1} ms); 300 ms were heard after {length:.0} ms; exchanges took \
+         {exchange:?}"
     );
     assert_eq!(clock.position_ms(), 1_300.0);
     assert!(slowest < Duration::from_millis(5), "{slowest:?}");
+    assert!(exchange < Duration::from_millis(5), "{exchange:?}");
     assert!((299.0..700.0).contains(&length), "{length} ms");
     drop(audition);
     rsing_audio::finish_output();

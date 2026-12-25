@@ -7,7 +7,7 @@ mod common;
 use std::path::PathBuf;
 
 use common::{sine, sine_stereo, write_wav};
-use rsing_audio::decode_audio;
+use rsing_audio::{audio_format, decode_audio};
 
 fn tmp_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rsing-audio-{}", std::process::id()));
@@ -54,6 +54,33 @@ fn decode_preserves_amplitude() {
 fn decode_missing_file() {
     let dir = tmp_dir();
     assert!(decode_audio(dir.join("does-not-exist.wav")).is_err());
+}
+
+#[test]
+fn the_format_is_known_before_the_file_is_decoded() {
+    let dir = tmp_dir();
+    let mut files = Vec::new();
+    for (channels, rate) in [(1, 8_000), (2, 44_100), (2, 48_000)] {
+        let path = dir.join(format!("format-{channels}-{rate}.wav"));
+        write_wav(
+            &path,
+            &sine_stereo(440.0, 0.2, rate, channels),
+            channels,
+            rate,
+        );
+        files.push(path);
+    }
+    files.extend(gen_mp3("format.mp3"));
+    files.extend(gen_tone("format.m4a", 1.0, 2, &["-codec:a", "aac"]));
+    for path in files {
+        let audio = decode_audio(&path).unwrap();
+        let known = audio_format(&path);
+        assert_eq!(known, Some((audio.channels, audio.sample_rate)), "{path:?}");
+    }
+    std::fs::write(dir.join("format-text.mp3"), "no sound").unwrap();
+    for name in ["does-not-exist.wav", "format-text.mp3"] {
+        assert_eq!(audio_format(dir.join(name)), None, "{name}");
+    }
 }
 
 #[test]

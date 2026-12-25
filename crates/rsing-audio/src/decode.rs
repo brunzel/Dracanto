@@ -12,7 +12,7 @@ use std::path::Path;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::{FormatOptions, FormatReader};
+use symphonia::core::formats::{FormatOptions, FormatReader, Track};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
@@ -200,13 +200,32 @@ impl Pcm {
 
 const LONGEST_PACKET_S: u64 = 2;
 
+fn audio_track(format: &dyn FormatReader) -> Option<&Track> {
+    let mut tracks = format.tracks().iter();
+    tracks.find(|track| track.codec_params.codec != CODEC_TYPE_NULL)
+}
+
+/// Channels and sample rate, as the beginning of the file names them. This is
+/// known long before the file is decoded, so an output can be opened meanwhile.
+/// The decoded audio has the final say.
+pub fn audio_format(path: impl AsRef<Path>) -> Option<(usize, u32)> {
+    let path = path.as_ref();
+    let known = std::panic::catch_unwind(|| {
+        let format = open_format(path).ok()?;
+        let params = &audio_track(&*format)?.codec_params;
+        // Containers without a channel layout are nearly always stereo.
+        let channels = params.channels.map_or(2, |channels| channels.count());
+        Some((channels, params.sample_rate?))
+    });
+    known
+        .ok()?
+        .filter(|(channels, rate)| *channels > 0 && *rate > 0)
+}
+
 fn decode_file(path: &Path, max_bytes: usize) -> Result<DecodedAudio, String> {
     let mut format = open_format(path)?;
-    let track = format
-        .tracks()
-        .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .ok_or_else(|| format!("{}: no audio track", path.display()))?;
+    let track =
+        audio_track(&*format).ok_or_else(|| format!("{}: no audio track", path.display()))?;
     let track_id = track.id;
     let time_base = track.codec_params.time_base;
     // Container headers may omit these (MP4/AAC has no channel layout), so the
