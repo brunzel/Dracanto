@@ -151,6 +151,33 @@ The FORMAT project is a collaboration effort within the open-source karaoke scen
   deprecated tags are skipped with a warning; `#ENCODING` only selects CP1250.
 - `#VOCALS` and `#INSTRUMENTAL` are read, but the game plays only the full mix.
 
+### What the song editor keeps
+
+The game reads a chart once and needs only what it plays. The editor writes the file again, so it
+works on a document of its own (`ChartDoc` in `rsing-format`). A chart that nobody edits keeps
+every byte, except for `#RELATIVE` and `P3` as described below. After an edit, only the lines that
+say something new are written anew, in the usual form `: start length pitch text`.
+
+- **Kept:** the order and spelling of all tags, also unknown, empty, repeated and damaged ones;
+  blank lines; lines that the game skips, such as `B` (change of tempo); rap notes; spaces inside
+  and around the lyrics; a phrase end behind the last line; the sections of a duet; everything
+  behind `E`, or a missing `E`; the line ending of every line; a byte order mark; and the encoding.
+- **Encoding:** if a new text does not fit into CP1252 or CP1250, the file becomes UTF-8 without
+  byte order mark, and an `#ENCODING` tag that names another encoding is left out.
+- **Numbers:** a changed tag keeps its decimal comma. The document reads `#GAP` with its fraction,
+  which the game cuts off.
+- **`#RELATIVE`:** all beats are absolute in the document. Saving writes absolute beats without the
+  tag, or on request `#RELATIVE:yes` with phrase ends `- a a`. That is only possible for solo songs
+  and leaves out the medley tags, as in the editor of the UltraStar Deluxe Challenge, Medley & Duet
+  Mod.
+- **`P3`** becomes a copy of the notes in each part. The file then has one section `P1` and one
+  section `P2`. The same happens with the first edit if sections are not in time order.
+- **Note lines** are read as the game reads them. Any whitespace may stand between the fields, but
+  the type needs some behind it: `:0 1 2` is no note. One whitespace character after the pitch
+  separates the text, all others belong to it. An unreadable pitch is 0.
+- **Refused** with the number of the line: beats with a fraction, a start or length that is no
+  number, and more than two voices. The editor moves whole beats, and it does not guess.
+
 ---
 
 *This text was written with AI. See [Made with AI](../README.md#made-with-ai).*

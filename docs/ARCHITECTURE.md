@@ -31,7 +31,7 @@ graph TD
 
 | Crate | Owns |
 |---|---|
-| `rsing-format` | UltraStar model, parser, validation, beat and time conversion, medley excerpts |
+| `rsing-format` | UltraStar model, parser, validation, lossless document for editing, beat and time conversion, medley excerpts |
 | `rsing-library` | Song scan, search, song facts, settings, statistics database |
 | `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, visualizer |
 | `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader |
@@ -109,6 +109,20 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   library into useful groups, not a rule.
 - **Search** compares folded text: case, accents, quotes and dashes do not matter. The index is
   built once during the scan and includes the lyrics.
+- **Editing needs a second representation.** `Song` normalizes on purpose: spaces become word
+  boundaries, `~` beside letters disappears, `#GAP` loses its fraction, unknown lines are dropped.
+  That is right for scoring, lyrics and search, but a file written from it would lose all of
+  this. The scan also reads every chart, and raw text would cost memory for nothing. So the editor
+  works on `ChartDoc`, which keeps the lines of the file, whole beats and literal lyrics.
+- **`ChartDoc` keeps no record of edits.** Every note, phrase end and tag knows the line it came
+  from. The writer copies this line as long as it still says the same as the values, and writes
+  the usual form otherwise. So an unedited chart stays identical, undoing an edit restores the old
+  bytes, and no command of the editor has to think about it. Lines that belong to no note stay
+  before the note that followed them; the longest run of notes in their old order decides where
+  that is, whatever was moved, copied or deleted.
+- **Document and game cannot disagree.** `ChartDoc::to_song` parses the bytes that would be saved.
+  Tests compare the document with the parser for every note, phrase end and tag of generated
+  charts, and on request of a real library.
 
 ## Scoring and difficulty
 

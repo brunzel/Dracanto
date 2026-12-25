@@ -44,7 +44,7 @@ pub fn decode_song_bytes(data: &[u8]) -> String {
 
 /// Whether the header declares CP1250. The tag itself is always ASCII, so it
 /// can be read before the encoding is known.
-fn names_cp1250(data: &[u8]) -> bool {
+pub(crate) fn names_cp1250(data: &[u8]) -> bool {
     data.split(|b| matches!(b, b'\n' | b'\r'))
         .map(<[u8]>::trim_ascii)
         .filter_map(|line| line.strip_prefix(b"#"))
@@ -276,7 +276,7 @@ fn close_line(song: &mut Song, section: Section, open_line: &mut Option<Line>, e
 
 /// Split `#NAME: value` (without the leading `#`) into (uppercased name,
 /// trimmed value); `None` when there is no colon.
-fn parse_tag_line(body: &str) -> Option<(String, String)> {
+pub(crate) fn parse_tag_line(body: &str) -> Option<(String, String)> {
     let (name, value) = body.split_once(':')?;
     Some((name.trim().to_uppercase(), value.trim().to_string()))
 }
@@ -291,7 +291,7 @@ fn list_values(value: &str) -> Vec<String> {
 }
 
 /// A decimal number. Some files use a comma as the decimal separator.
-fn py_parse_f64(value: &str) -> Option<f64> {
+pub(crate) fn py_parse_f64(value: &str) -> Option<f64> {
     value.replace(',', ".").trim().parse::<f64>().ok()
 }
 
@@ -302,7 +302,7 @@ fn finite_f64(value: &str) -> Option<f64> {
 
 /// Beats far outside any song (30 days even at 1000 BPM) are damaged data.
 /// The limit also keeps relative positions and beat arithmetic exact.
-fn valid_beat(beat: f64) -> bool {
+pub(crate) fn valid_beat(beat: f64) -> bool {
     beat.abs() <= 1e9 // false for NaN
 }
 
@@ -316,7 +316,7 @@ fn py_parse_int(value: &str) -> Option<i64> {
     }
 }
 
-fn parse_pitch(raw: &str) -> (i32, bool) {
+pub(crate) fn parse_pitch(raw: &str) -> (i32, bool) {
     // An optional sign and decimal digits, no fraction.
     let ok = {
         let digits = raw.strip_prefix(['+', '-']).unwrap_or(raw);
@@ -412,7 +412,7 @@ fn parse_player(line: &str) -> Option<Section> {
 
 /// `- beat`, or `- beat next` with the start of the next line, which only
 /// relative charts need. The space after the dash may be missing.
-fn parse_phrase_end(line: &str) -> Option<(f64, Option<f64>)> {
+pub(crate) fn parse_phrase_end(line: &str) -> Option<(f64, Option<f64>)> {
     let mut numbers = line.strip_prefix('-')?.split_whitespace();
     let beat = parse_beat(numbers.next()?)?;
     let next = numbers.next().map(parse_beat);

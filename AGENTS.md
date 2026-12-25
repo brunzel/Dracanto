@@ -22,7 +22,7 @@ document.
 
 | Crate | Owns |
 |---|---|
-| `rsing-format` | UltraStar model, parser, validation, beat and time conversion |
+| `rsing-format` | UltraStar model, parser, validation, lossless document for editing, beat and time conversion |
 | `rsing-library` | song scanning, settings, profiles and statistics |
 | `rsing-audio` | decoding, output, resampling, fades and the song clock |
 | `rsing-video` | FFmpeg decoding, hardware acceleration, frame scheduling, video rendering |

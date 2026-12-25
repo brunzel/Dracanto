@@ -158,6 +158,7 @@ files to `packaging/icons`.
 | Default microphone opens and delivers sound | microphone and permission | `-p rsing-platform live_default_input -- --ignored --nocapture` |
 | Audio output opens and closes many times (silent) | audio output | `-p rsing-audio --test device_stress -- --ignored` |
 | Song start and end hand media over without blocking | audio output, `RSING_TEST_SONGS` | `-p rsing-bin song_start_and_end -- --ignored --nocapture` |
+| Charts keep their bytes and read the same in editor and game | `RSING_TEST_SONGS` | `-p rsing-format --test doc_agreement -- --ignored --nocapture` |
 | Delay suggestion on real melodies | `RSING_TEST_SONGS` | `-p rsing-scoring --test delay_fit -- --ignored --nocapture` |
 | Canti animates in real time at 1080p | GPU; `RSING_MODEL_SOAK_SECONDS` (1 to 600, default 10) | `-p rsing-bin model_test_soak -- --ignored --nocapture` |
 | 100 rounds through all languages, without changed pixels or growing caches | GPU | `-p rsing-ui localization_gpu_language_cycle_soak -- --ignored --nocapture` |

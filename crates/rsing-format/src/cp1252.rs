@@ -1,5 +1,5 @@
-//! Text helpers of the parser: CP1252 and CP1250 decoding, and the shortening
-//! and quoting of lines in warnings.
+//! Text helpers of the parser: CP1252 and CP1250 in both directions, and the
+//! shortening and quoting of lines in warnings.
 
 /// Decode a CP1252 byte slice. Undefined 0x80–0x9F bytes map to their C1
 /// control char.
@@ -62,6 +62,27 @@ pub fn decode_cp1250(data: &[u8]) -> String {
         .collect()
 }
 
+/// The reverse of [`decode_cp1252`]; `None` if a character has no byte there.
+/// Undefined bytes survive, because they are C1 control characters in between.
+pub fn encode_cp1252(text: &str) -> Option<Vec<u8>> {
+    encode(text, cp1252_char)
+}
+
+/// The reverse of [`decode_cp1250`]; `None` if a character has no byte there.
+pub fn encode_cp1250(text: &str) -> Option<Vec<u8>> {
+    let upper: Vec<char> = CP1250_UPPER.chars().collect();
+    encode(text, |byte| upper[usize::from(byte - 0x80)])
+}
+
+fn encode(text: &str, upper: impl Fn(u8) -> char) -> Option<Vec<u8>> {
+    text.chars()
+        .map(|c| match u8::try_from(c) {
+            Ok(byte) if byte < 0x80 => Some(byte),
+            _ => (0x80..=0xFF).find(|&byte| upper(byte) == c),
+        })
+        .collect()
+}
+
 /// The first 60 characters (not bytes) of a text.
 pub fn py_trunc(s: &str) -> String {
     s.chars().take(60).collect()
@@ -103,5 +124,20 @@ mod tests {
             decode_cp1250(b"\x80 \x8a\x9a \xa5\xb9 \xd8\xf8 \xff\x81z"),
             "€ Šš Ąą Řř ˙\u{81}z"
         );
+    }
+
+    #[test]
+    fn every_byte_survives_both_code_pages() {
+        let all: Vec<u8> = (0..=255).collect();
+        assert_eq!(encode_cp1252(&decode_cp1252(&all)), Some(all.clone()));
+        assert_eq!(encode_cp1250(&decode_cp1250(&all)), Some(all));
+    }
+
+    #[test]
+    fn a_character_outside_the_code_page_has_no_encoding() {
+        assert_eq!(encode_cp1252("ř"), None);
+        assert_eq!(encode_cp1250("ñ"), None);
+        // U+0080 looks like a byte, but byte 0x80 is the euro sign.
+        assert_eq!(encode_cp1252("\u{80}"), None);
     }
 }
