@@ -4,7 +4,7 @@
 use rsing_format::{Problem, ProblemKind};
 use rsing_platform::mic::MicState;
 
-use crate::i18n::{message, numbered, tr};
+use crate::i18n::{message, numbered, sentences, tr};
 use crate::mic_test::{mic_notice, MUTED_HELP};
 
 /// How the status line shows a notice.
@@ -209,14 +209,14 @@ impl Notice {
             SavedAsDuet => {
                 "File saved. As a duet the song no longer appears in Challenge and Medley."
             }
-            SavedAsSolo { .. } => "File saved. The song is no duet any more.",
+            SavedAsSolo { .. } => "File saved. The song is no longer a duet.",
             Reloaded => "Song loaded again",
             Recovered => "These are the unsaved changes from last time.",
             NoteDeleted => "Note deleted",
             LineDeleted => "Line deleted",
-            BreaksSet => "Line breaks set anew",
+            BreaksSet => "Line breaks recalculated",
             Capitalized => "Capital letters set at the start of the lines",
-            SpacesCleaned => "Needless spaces removed",
+            SpacesCleaned => "Unnecessary spaces removed",
             LineMarked => "Line marked",
             TextPasted => "Text pasted",
             LinePasted => "Line pasted",
@@ -224,14 +224,14 @@ impl Notice {
             BpmDoubled => "BPM and note lengths doubled",
             BpmHalved => "BPM and note lengths halved",
             DuetMade => "The song is a duet now. Both parts sing the same.",
-            DuetDissolved => "The song is no duet any more. Part 1 is left.",
+            DuetDissolved => "The song is no longer a duet. Part 1 is left.",
             NothingToUndo => "There is nothing to undo.",
             NothingToRedo => "There is nothing to redo.",
             AlreadyFirst => "The line already starts at this note.",
-            NoNextLine => "There is no line behind this one.",
-            NoNextNote => "The line has no note behind this one.",
-            OnlyNote => "The last note cannot be deleted.",
-            OnlyLine => "The last line cannot be deleted.",
+            NoNextLine => "There is no line after this one.",
+            NoNextNote => "The line has no note after this one.",
+            OnlyNote => "The only note cannot be deleted.",
+            OnlyLine => "The only line cannot be deleted.",
             NothingMarked => "Mark a line first.",
             TooFewNotes => "The marked line has more notes than this one.",
             TooFewLines => "There are not enough lines from here on or from the marked line on.",
@@ -241,10 +241,10 @@ impl Notice {
             NoMedleyStart => "The medley has no start yet.",
             NoMedleyEnd => "The medley has no end yet.",
             MedleyReversed => "The medley ends before it starts.",
-            NoPreview => "The song has no start of the preview.",
+            NoPreview => "The start of the preview is not set yet.",
             OnlyInDuet => "This works only in a duet.",
             NotInDuet => "This does not work in a duet.",
-            PartlyCovered => "The line overlaps a line of the other part, but not all of it.",
+            PartlyCovered => "The line only partly overlaps a line of the other part.",
             TooFar => "The notes cannot be moved that far.",
             BadBpm => "This BPM value does not work.",
             SongLoading => "The song is still loading.",
@@ -263,7 +263,7 @@ impl Notice {
 
 /// What else there is to say about a save, and that the second part is gone.
 fn dissolved(text: &str) -> String {
-    format!("{text} {}", Notice::DuetDissolved.text())
+    sentences(text, &Notice::DuetDissolved.text())
 }
 
 /// A mistake and where it is, counted from 1.

@@ -52,6 +52,12 @@ fn borrowed_letters(
         .chain('\u{2190}'..='\u{21ff}')
         .collect();
     let mut missing = select(family.family_name(), letters, false);
+    // Arrows stand side by side, so all of them come from one font.
+    let arrows = '\u{2190}'..='\u{2193}';
+    if missing.iter().any(|letter| arrows.contains(letter)) {
+        missing.retain(|letter| !arrows.contains(letter));
+        missing.extend(arrows);
+    }
     let mut borrowed = HashMap::new();
     for lender in ["Noto Sans", "Noto Sans CJK JP"] {
         let found = select(lender, missing.clone(), true);
@@ -59,6 +65,26 @@ fn borrowed_letters(
         borrowed.extend(found.into_iter().map(|letter| (letter, lender)));
     }
     borrowed
+}
+
+/// Load a font that has all weights in one file, or only one weight, and enter
+/// it under each weight that the interface uses. The shaper takes the family that
+/// it is asked for only in exactly this weight; otherwise it prefers the common
+/// fonts of the system, on Windows Segoe UI for every bold Cyrillic letter.
+fn load_for_all_weights(db: &mut cosmic_text::fontdb::Database, bytes: &'static [u8]) {
+    let source = cosmic_text::fontdb::Source::Binary(std::sync::Arc::new(bytes));
+    for id in db.load_font_source(source) {
+        let face = db.face(id).expect("loaded font").clone();
+        for weight in [Weight::Regular, Weight::SemiBold, Weight::Bold] {
+            let weight = cosmic_text::Weight(weight.value());
+            if weight != face.weight {
+                db.push_face_info(cosmic_text::fontdb::FaceInfo {
+                    weight,
+                    ..face.clone()
+                });
+            }
+        }
+    }
 }
 
 fn script_family(ch: char, font: FontSpec) -> &'static str {
@@ -336,7 +362,7 @@ impl TextRenderer {
             )
         };
         for bytes in SUPPLEMENTAL_FONTS {
-            font_system.db_mut().load_font_data(bytes.to_vec());
+            load_for_all_weights(font_system.db_mut(), bytes);
         }
         for (_family, _weight, bytes) in crate::theme::EMBEDDED_FONTS {
             font_system.db_mut().load_font_data(bytes.to_vec());
@@ -1018,6 +1044,27 @@ mod tests {
                             &sample[glyph.start..glyph.end]
                         );
                     }
+                }
+            }
+        }
+    }
+    /// On every system, although only Windows has a common font in each weight.
+    #[test]
+    fn embedded_fonts_are_there_in_every_weight_of_the_interface() {
+        let mut text = TextRenderer::new();
+        for sign in ["A", "Ж", "Σ", "あ", "愛", "क", "ক", "க", "క", "←"] {
+            for weight in [Weight::Regular, Weight::SemiBold, Weight::Bold] {
+                for family in [FontFamily::Heading, FontFamily::Body] {
+                    let font = FontSpec {
+                        family,
+                        weight,
+                        size: 20.0,
+                    };
+                    assert!(text.embeds(sign, font), "{sign} {font:?}");
+                    let runs = text.buffer.layout_runs();
+                    let used = runs.flat_map(|run| run.glyphs).next().unwrap().font_id;
+                    let face = text.font_system.db().face(used).unwrap();
+                    assert_eq!(face.weight.0, weight.value(), "{sign} {font:?}");
                 }
             }
         }

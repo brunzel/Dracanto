@@ -47,7 +47,7 @@ The English text is the key. `crates/rsing-ui/src/i18n.rs` offers:
 | `numbered("Page {n}", 3)` | a text with one number `{n}` |
 | `message("{name} picks the song", &[("name", name)])` | a text with named placeholders |
 
-Each of the 21 catalogs holds 315 texts. A text that is in none of them appears in
+Each of the 21 catalogs holds 584 texts. A text that is in none of them appears in
 English. No test reports that.
 
 What goes through the catalog:

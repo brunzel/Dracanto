@@ -173,7 +173,7 @@ fn a_song_becomes_a_duet_is_sung_and_becomes_a_solo_song_again() {
     home.toggle_duet();
     assert_eq!(home.editor().doc().voices.len(), 1);
     home.save();
-    assert_eq!(home.message(), "File saved. The song is no duet any more.");
+    assert_eq!(home.message(), "File saved. The song is no longer a duet.");
     let solo = home.read("song");
     let notes = "#AUDIO:a.wav\n: 0 16 1 one\n- 16\n: 320 16 0 two\n- 340\nE\n";
     assert!(solo.ends_with(notes), "{solo}");
@@ -329,7 +329,7 @@ fn a_second_song_of_the_same_kind_is_warned_of() {
     home.save();
     let first = "File saved. As a duet the song no longer appears in Challenge and Medley. ";
     let others = "The folder has more than one duet now. From the next start on, the song \
-                  list shows only a.txt.";
+                  list shows only a.txt of them.";
     assert_eq!(home.message(), format!("{first}{others}"));
     assert_eq!(home.editor().notice().unwrap().level(), Level::Warning);
     // It is true, and until then nothing is missing.
@@ -342,7 +342,7 @@ fn a_second_song_of_the_same_kind_is_warned_of() {
     // The two do not get in each other's way as a solo song and a duet.
     home.toggle_duet();
     home.save();
-    assert_eq!(home.message(), "File saved. The song is no duet any more.");
+    assert_eq!(home.message(), "File saved. The song is no longer a duet.");
     assert_eq!(titles(&root), ["Both", "Two"]);
 
     // The other way round, the chart that is edited can be the one that goes.
@@ -353,7 +353,7 @@ fn a_second_song_of_the_same_kind_is_warned_of() {
     home.toggle_duet();
     home.save();
     let others = "The folder has more than one solo song now. From the next start on, the \
-                  song list shows only 0.txt.";
+                  song list shows only 0.txt of them.";
     let message = home.message();
     assert!(message.ends_with(others), "{message}");
     assert_eq!(titles(&root), ["First", "Two"]);
@@ -600,6 +600,11 @@ fn a_double_click_in_a_long_row_of_the_other_voice_hits_one_syllable() {
             let hits = targets(&home.app, now, &gpu, &mut text);
             let second = rsing_ui::pointer::hit_test(&hits, point).unwrap();
             assert_eq!(second.action, hit.action);
+            // Drawing takes long on a busy computer.
+            let now = home.app.pointer_epoch.elapsed();
+            let clicks = &mut home.app.editor.as_mut().unwrap().clicks;
+            clicks.forget();
+            clicks.click(hit.action, now);
             home.app.mouse_action(second.action);
             assert_eq!(*home.editor().mode(), Mode::Text);
             assert_eq!(

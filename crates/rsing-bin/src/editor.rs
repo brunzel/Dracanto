@@ -23,6 +23,7 @@ use rsing_ui::editor::{
     draw, Command as Edit, Editor, EditorView, Effect, Grip, Hold, Key, Keymap, Level, Mode,
     Notice, Place, Press, Shortcut, SongState, Target,
 };
+use rsing_ui::i18n::sentences;
 use rsing_ui::pointer::{Clicks, DOUBLE_CLICK};
 use rsing_ui::ConfirmChoice;
 use singer::Singer;
@@ -296,16 +297,14 @@ impl Session {
             return;
         };
         let text = if duet {
-            "The folder has more than one duet now. From the next start on, the song list \
-             shows only {file}."
+            "The folder has more than one duet now. From the next start on, the song list shows only {file} of them."
         } else {
-            "The folder has more than one solo song now. From the next start on, the song list \
-             shows only {file}."
+            "The folder has more than one solo song now. From the next start on, the song list shows only {file} of them."
         };
         let others = message(text, &[("file", short_name(file))]);
         // What the save changed is still news.
         let saved = editor.notice().map(Notice::text).unwrap_or_default();
-        editor.say(format!("{saved} {others}"), Level::Warning);
+        editor.say(sentences(&saved, &others), Level::Warning);
     }
 
     /// Stop what plays, whoever asks for it.

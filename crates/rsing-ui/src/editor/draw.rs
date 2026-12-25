@@ -86,7 +86,7 @@ impl Canvas<'_> {
     fn chip(&mut self, icon: &str, content: &str, right: f32, y: f32, color: Color) -> f32 {
         let s = self.s;
         let font = FontSpec::body(13.0 * s);
-        let width = self.text.measure(content, font, None).0 + 38.0 * s;
+        let width = badge_width(self.text, content, s);
         let (x, h) = (right - width, 24.0 * s);
         let top = y - h / 2.0;
         self.list
@@ -365,16 +365,48 @@ fn draw_note(c: &mut Canvas, view: &EditorView, layout: &EditorLayout) {
     } else {
         rect.right() - 16.0 * s
     };
+    let mut texts: Vec<&str> = badges.iter().map(|(_, text, _)| *text).collect();
+    c.s = fit_badges(c.text, &mut texts, right - x, s);
     let mut left = x;
-    for (icon, text, color) in badges {
-        let font = FontSpec::body(13.0 * s);
-        let width = c.text.measure(text, font, None).0 + 38.0 * s;
-        if left + width > right {
+    for ((icon, _, color), text) in badges.into_iter().zip(texts) {
+        let width = badge_width(c.text, text, c.s);
+        c.chip(icon, text, left + width, y, color);
+        left += width + 8.0 * c.s;
+    }
+    c.s = s;
+}
+
+/// The width of a sign. Without a text it is only its icon.
+fn badge_width(text: &mut TextRenderer, content: &str, s: f32) -> f32 {
+    if content.is_empty() {
+        return 33.0 * s;
+    }
+    text.measure(content, FontSpec::body(13.0 * s), None).0 + 38.0 * s
+}
+
+/// The scale at which all signs of a note stand in `room`. They become a quarter
+/// smaller at most; then the last ones lose their texts, which the flags at the
+/// note say as well.
+fn fit_badges(text: &mut TextRenderer, badges: &mut [&str], room: f32, s: f32) -> f32 {
+    let smallest = 0.75 * s;
+    let needed = |text: &mut TextRenderer, badges: &[&str], s: f32| {
+        let widths = badges
+            .iter()
+            .map(|badge| badge_width(text, badge, s) + 8.0 * s);
+        widths.sum::<f32>() - 8.0 * s
+    };
+    for last in (0..badges.len()).rev() {
+        if needed(text, badges, smallest) <= room {
             break;
         }
-        c.chip(icon, text, left + width, y, color);
-        left += width + 8.0 * s;
+        badges[last] = "";
     }
+    // Letters of another size are not exactly as much wider.
+    let mut scale = s;
+    while scale > smallest && needed(text, badges, scale) > room {
+        scale = (scale - 0.02 * s).max(smallest);
+    }
+    scale
 }
 
 /// The number of a pitch in the file and its name.
@@ -869,7 +901,12 @@ impl Name {
         let color = voice_color(editor, voice)?;
         let singer = editor.doc().singer(Part::ALL[voice.min(1)]);
         let number = message("Part {n}", &[("n", (voice + 1).to_string())]);
-        let text = singer.map_or(number.clone(), |name| format!("{number}: {name}"));
+        let text = singer.map_or(number.clone(), |name| {
+            message(
+                "{part}: {name}",
+                &[("part", number), ("name", name.to_string())],
+            )
+        });
         let (text, font) = fit(c.text, &text, FontSpec::body(13.0 * c.s), room, 0.8);
         Some(Self { text, font, color })
     }
@@ -1169,7 +1206,8 @@ fn draw_footer(c: &mut Canvas, view: &EditorView, rect: Rect) {
         return;
     }
     let font = FontSpec::body(15.0 * s);
-    let (room, high) = ((inner, h - 2.0 * s), h);
+    // The letters above and below the line need some air.
+    let (room, high) = ((inner, h - 8.0 * s), h);
     let font = crate::starlight::paragraph_font(c.text, &content, font, room, 0.6);
     let (_, height) = c.text.measure(&content, font, Some(inner));
     let box_ = Rect::new(x, top + ((high - height) / 2.0).max(0.0), inner, high);
@@ -1189,5 +1227,30 @@ mod tests {
         assert_eq!(parts("New York"), (0, "New York", 0));
         assert_eq!(parts("   "), (3, "", 0));
         assert_eq!(parts(""), (0, "", 0));
+    }
+
+    /// Beside the video there is the least room for them.
+    #[test]
+    fn the_signs_of_a_note_fit_beside_the_video_in_every_language() {
+        let before = crate::i18n::language();
+        let mut text = TextRenderer::embedded_only();
+        for (w, h) in [(640.0, 360.0), (1280.0, 720.0), (2560.0, 1440.0)] {
+            let layout = EditorLayout::new(w, h, false);
+            let s = layout.scale;
+            let room = layout.video.x - 8.0 * s - (layout.note.x + 20.0 * s);
+            for language in rsing_library::Language::ALL {
+                crate::i18n::set_language(language);
+                let mut badges = ["Golden note", "Preview starts", "Medley starts"].map(tr);
+                let scale = fit_badges(&mut text, &mut badges, room, s);
+                let widths = badges.map(|badge| badge_width(&mut text, badge, scale));
+                let needed = widths.iter().sum::<f32>() + 16.0 * scale;
+                assert!(needed <= room, "{language:?} {w}x{h}: {needed} > {room}");
+                assert!(!badges[1].is_empty(), "{language:?} {w}x{h}");
+                if language == rsing_library::Language::English {
+                    assert!(!badges[2].is_empty(), "{w}x{h}");
+                }
+            }
+        }
+        crate::i18n::set_language(before);
     }
 }

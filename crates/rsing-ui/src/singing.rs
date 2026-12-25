@@ -210,6 +210,11 @@ impl<'a> Sheet<'a> {
         let x0 = self.x(note.start_ms);
         (x0, (self.x(note.end_ms) - x0).max(3.0 * self.layout.scale))
     }
+
+    /// The left and right edge of the sheet.
+    fn seen(&self) -> (f32, f32) {
+        (self.layout.left, self.layout.left + self.layout.width)
+    }
 }
 
 /// What the stage light needs from the voices that are sung and the singers.
@@ -506,7 +511,7 @@ fn draw_sheet(
     );
     let lit = list.items.len();
     // One quiet line per semitone, a stronger one per octave.
-    for v in (sheet.lo.ceil() as i32)..=(sheet.hi.floor() as i32) {
+    for v in pitch_lines(sheet.lo, sheet.hi, r.height) {
         let alpha = if v.rem_euclid(12) == 0 { 0.13 } else { 0.055 };
         let (y, x) = (sheet.y(v as f64), r.left + 2.0 * s);
         let color = ON_SCRIM.with_alpha(alpha);
@@ -543,9 +548,29 @@ fn note_border(rap: bool, scale: f32) -> f32 {
     scale * if rap { 1.5 } else { 2.0 }
 }
 
+/// The pitches that get a line. A damaged chart can have a note millions of
+/// semitones away. Lines without a pixel between them show nothing, so then only
+/// the octaves are left, or none.
+fn pitch_lines(lo: f64, hi: f64, height: f32) -> impl Iterator<Item = i32> {
+    let room = f64::from(height.max(0.0));
+    let step = [1, 12]
+        .into_iter()
+        .find(|&step| (hi - lo) / f64::from(step) <= room);
+    let first = move |step: i32| (lo / f64::from(step)).ceil() as i32 * step;
+    step.into_iter()
+        .flat_map(move |step| (first(step)..=hi.floor() as i32).step_by(step as usize))
+}
+
 /// The rectangles that make up a note bar: one, or a row of short blocks for
-/// rap, which is spoken in time but has no pitch to hit.
-fn note_blocks(rap: bool, x: f32, w: f32, scale: f32) -> impl Iterator<Item = (f32, f32)> {
+/// rap, which is spoken in time but has no pitch to hit. Only blocks between
+/// `left` and `right` are made: in a damaged chart a note can last for days.
+fn note_blocks(
+    rap: bool,
+    x: f32,
+    w: f32,
+    (left, right): (f32, f32),
+    scale: f32,
+) -> impl Iterator<Item = (f32, f32)> {
     let gap = 3.0 * scale;
     let count = if rap {
         ((w + gap) / (11.0 * scale)).floor().max(1.0)
@@ -553,7 +578,13 @@ fn note_blocks(rap: bool, x: f32, w: f32, scale: f32) -> impl Iterator<Item = (f
         1.0
     };
     let block = (w + gap) / count;
-    (0..count as usize).map(move |i| (x + i as f32 * block, block - gap))
+    let place = |edge: f32| ((edge - x) / block).clamp(0.0, count);
+    let (first, last) = if rap {
+        (place(left).floor(), place(right).ceil())
+    } else {
+        (0.0, 1.0)
+    };
+    (first as usize..last as usize).map(move |i| (x + i as f32 * block, block - gap))
 }
 
 /// `note_hits`: per player, per note of the own voice.
@@ -563,6 +594,7 @@ fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, note_hits: &[Vec<Option
     let height = sheet.note_height;
     let upcoming = BORDER.lerp(INFO, 0.4);
     let now_ms = sheet.now_ms;
+    let seen = sheet.seen();
     for (i, n) in sheet.model.notes.iter().enumerate() {
         if !sheet::visible(n.start_ms, n.end_ms, now_ms) {
             continue;
@@ -606,7 +638,7 @@ fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, note_hits: &[Vec<Option
         let framed = match visual {
             NoteVisual::Upcoming => {
                 let end = base.lerp(BORDER, if n.golden { 0.25 } else { 0.35 });
-                for (x, w) in note_blocks(n.rap, x0, bw, scale) {
+                for (x, w) in note_blocks(n.rap, x0, bw, seen, scale) {
                     list.gradient(x, y, w, height, radius, base, end, false);
                 }
                 None
@@ -632,7 +664,7 @@ fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, note_hits: &[Vec<Option
         };
         if let Some((frame, tint)) = framed {
             let border = note_border(n.rap, scale);
-            for (x, w) in note_blocks(n.rap, x0, bw, scale) {
+            for (x, w) in note_blocks(n.rap, x0, bw, seen, scale) {
                 list.rrect(x, y, w, height, radius, frame);
                 if w > 2.0 * border {
                     list.rrect(
@@ -749,6 +781,7 @@ fn draw_voice(
             .map_or(sheet.x(notes[note].start_ms), |fill| fill.x1),
         x1: r.playhead_x.min(sheet.x(notes[note].end_ms)),
     });
+    let seen = sheet.seen();
     let fills = trace.fills.iter().enumerate();
     let fills = fills.map(|(i, fill)| (*fill, 1.0, i == newest && voice.note == Some(fill.note)));
     for (fill, alpha, live) in fills.chain(assumed.map(|fill| (fill, 0.4, false))) {
@@ -769,7 +802,7 @@ fn draw_voice(
             }
         }
         let border = note_border(note.rap, s);
-        for (x, w) in note_blocks(note.rap, x0, bar, s) {
+        for (x, w) in note_blocks(note.rap, x0, bar, seen, s) {
             let left = fill.x0.max(x + border);
             let right = fill.x1.min(x + w - border);
             if right <= left {
@@ -2138,13 +2171,65 @@ mod tests {
     #[test]
     fn rap_blocks_stay_inside_the_authored_bar() {
         for width in [3.0, 11.0, 25.0, 200.0] {
-            let blocks: Vec<_> = note_blocks(true, 50.0, width, 1.0).collect();
+            let blocks: Vec<_> = note_blocks(true, 50.0, width, SEEN, 1.0).collect();
             assert_eq!(blocks[0].0, 50.0);
             let (x, w) = *blocks.last().unwrap();
             assert!((x + w - 50.0 - width).abs() < 0.01, "{width}: {blocks:?}");
             assert!(blocks.iter().all(|(_, w)| *w >= 2.9), "{blocks:?}");
         }
-        assert_eq!(note_blocks(false, 5.0, 40.0, 2.0).count(), 1);
+        assert_eq!(note_blocks(false, 5.0, 40.0, SEEN, 2.0).count(), 1);
+        // The rest of a long note comes when it scrolls into the sheet.
+        let all: Vec<_> = note_blocks(true, -900.0, 4_000.0, (-1e9, 1e9), 1.0).collect();
+        let seen: Vec<_> = note_blocks(true, -900.0, 4_000.0, SEEN, 1.0).collect();
+        let shown = |&&(x, w): &&(f32, f32)| x + w > SEEN.0 && x < SEEN.1;
+        assert!(all.iter().filter(shown).eq(seen.iter().filter(shown)));
+        assert!(seen.len() < all.len() / 3);
+    }
+
+    const SEEN: (f32, f32) = (40.0, 1_240.0);
+
+    #[test]
+    fn lines_of_pitches_stay_apart() {
+        let lines = |lo, hi| pitch_lines(lo, hi, 280.0).collect::<Vec<_>>();
+        assert_eq!(lines(-2.5, 9.5), (-2..=9).collect::<Vec<_>>());
+        assert_eq!(lines(-3.0, 63.0).len(), 67);
+        assert_eq!(
+            lines(-13.0, 600.0),
+            (-12..=600).step_by(12).collect::<Vec<_>>()
+        );
+        assert!(lines(-3.0, 5e6).is_empty());
+        assert!(lines(f64::from(i32::MIN), f64::from(i32::MAX)).is_empty());
+    }
+
+    /// Such a file filled the memory with every picture.
+    #[test]
+    fn a_damaged_chart_takes_no_more_than_a_long_one() {
+        for damage in [
+            "R 4 999999999 0 oh",
+            ": 4 4 2147483647 oh",
+            ": 4 4 -2147483648 oh",
+            "G 4 999999999 2147483647 oh",
+        ] {
+            let song = rsing_format::parse_song(&format!(
+                "#TITLE:a\n#ARTIST:b\n#BPM:120\n#GAP:500\n: 0 4 0 Sing\n{damage}\nE"
+            ));
+            let voices = SongVoice::all(&song);
+            let hits = [vec![Some(true), None]];
+            let view = GameplayView {
+                note_hits: &hits,
+                samples: &[Vec::new()],
+                ..GameplayView::new(&voices)
+            };
+            let stage = StageLayout::new(1, false, 1280.0, 720.0);
+            for now in [0.0, 1_200.0, 90_000.0, 1e9] {
+                let sheet = Sheet::new(&view, 0, 0, &stage, now);
+                let mut list = DrawList::new();
+                draw_target_notes(&mut list, &sheet, view.note_hits);
+                let lines = pitch_lines(sheet.lo, sheet.hi, sheet.layout.height).count();
+                let items = list.items.len() + lines;
+                assert!(items < 900, "{damage} at {now}: {items}");
+            }
+        }
     }
 
     #[test]

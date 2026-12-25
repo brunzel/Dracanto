@@ -1219,7 +1219,7 @@ fn a_save_tells_once_that_the_song_is_a_duet_now_or_no_longer() {
     // Not the other way round either, with a mistake in the voice that stays.
     let text = saved("Shift+Up Alt+Right Ctrl+Shift+D S").text();
     assert!(text.contains(" Line 2, note 1: "), "{text}");
-    assert!(text.contains("The song is no duet any more."), "{text}");
+    assert!(text.contains("The song is no longer a duet."), "{text}");
     let text = saved("G S").text();
     assert!(!text.contains("duet"), "{text}");
 }
