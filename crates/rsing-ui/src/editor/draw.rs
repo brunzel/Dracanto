@@ -347,7 +347,7 @@ fn draw_staff(
     let title = tint.map(|color| {
         let name = doc.tag(["P1", "P2"][voice.min(1)]);
         let name = name.map(str::trim).filter(|name| !name.is_empty());
-        let number = message("Voice {n}", &[("n", (voice + 1).to_string())]);
+        let number = message("Part {n}", &[("n", (voice + 1).to_string())]);
         let title = name.map_or(number.clone(), |name| format!("{number}: {name}"));
         let font = FontSpec::body(13.0 * s);
         let (title, font) = fit(c.text, &title, font, rect.w * 0.4, 0.8);

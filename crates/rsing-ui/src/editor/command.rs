@@ -135,10 +135,10 @@ commands! {
     LineDown "line-down" Pitch "Pitch of the line {n}" "−1" ["Ctrl+PageDown"];
     LineOctaveUp "line-octave-up" Pitch "Pitch of the line {n}" "+12" ["Ctrl+Shift+PageUp"];
     LineOctaveDown "line-octave-down" Pitch "Pitch of the line {n}" "−12" ["Ctrl+Shift+PageDown"];
-    VoiceUp "voice-up" Pitch "Pitch of the whole voice {n}" "+1" ["Ctrl+Alt+PageUp" "NumpadAdd"];
-    VoiceDown "voice-down" Pitch "Pitch of the whole voice {n}" "−1" ["Ctrl+Alt+PageDown" "NumpadSubtract"];
-    VoiceOctaveUp "voice-octave-up" Pitch "Pitch of the whole voice {n}" "+12" ["Ctrl+Alt+Shift+PageUp" "Shift+NumpadAdd"];
-    VoiceOctaveDown "voice-octave-down" Pitch "Pitch of the whole voice {n}" "−12" ["Ctrl+Alt+Shift+PageDown" "Shift+NumpadSubtract"];
+    VoiceUp "voice-up" Pitch "Pitch of the whole part {n}" "+1" ["Ctrl+Alt+PageUp" "NumpadAdd"];
+    VoiceDown "voice-down" Pitch "Pitch of the whole part {n}" "−1" ["Ctrl+Alt+PageDown" "NumpadSubtract"];
+    VoiceOctaveUp "voice-octave-up" Pitch "Pitch of the whole part {n}" "+12" ["Ctrl+Alt+Shift+PageUp" "Shift+NumpadAdd"];
+    VoiceOctaveDown "voice-octave-down" Pitch "Pitch of the whole part {n}" "−12" ["Ctrl+Alt+Shift+PageDown" "Shift+NumpadSubtract"];
 
     SingNote "sing-note" Singing "Give the note the pitch you sang last" "" ["N"];
     SingLine "sing-line" Singing "Record your voice for this line" "" ["Shift+N"];
@@ -174,13 +174,13 @@ commands! {
     GoToMedleyEnd "go-to-medley-end" Medley "Go to the end of the medley" "" ["Shift+J"];
     PlayMedley "play-medley" Medley "Play the medley" "" ["Alt+J"];
 
-    ToggleDuet "toggle-duet" Duet "Add or remove the second voice" "" ["Ctrl+Shift+D"];
-    GoToVoice1 "go-to-voice-1" Duet "Go to voice {n}" "1" ["Shift+Up"];
-    GoToVoice2 "go-to-voice-2" Duet "Go to voice {n}" "2" ["Shift+Down"];
-    CopyToVoice2 "copy-to-voice-2" Duet "Copy the line to voice {n}" "2" ["Ctrl+Shift+Down"];
-    CopyToVoice1 "copy-to-voice-1" Duet "Copy the line to voice {n}" "1" ["Ctrl+Shift+Up"];
-    MoveToVoice2 "move-to-voice-2" Duet "Move the line to voice {n}" "2" ["Ctrl+Alt+Shift+Down"];
-    MoveToVoice1 "move-to-voice-1" Duet "Move the line to voice {n}" "1" ["Ctrl+Alt+Shift+Up"];
+    ToggleDuet "toggle-duet" Duet "Add or remove the second part" "" ["Ctrl+Shift+D"];
+    GoToVoice1 "go-to-voice-1" Duet "Go to part {n}" "1" ["Shift+Up"];
+    GoToVoice2 "go-to-voice-2" Duet "Go to part {n}" "2" ["Shift+Down"];
+    CopyToVoice2 "copy-to-voice-2" Duet "Copy the line to part {n}" "2" ["Ctrl+Shift+Down"];
+    CopyToVoice1 "copy-to-voice-1" Duet "Copy the line to part {n}" "1" ["Ctrl+Shift+Up"];
+    MoveToVoice2 "move-to-voice-2" Duet "Move the line to part {n}" "2" ["Ctrl+Alt+Shift+Down"];
+    MoveToVoice1 "move-to-voice-1" Duet "Move the line to part {n}" "1" ["Ctrl+Alt+Shift+Up"];
 
     GapUp "gap-up" Gap "GAP {n}" "+10 ms" ["0"];
     GapDown "gap-down" Gap "GAP {n}" "−10 ms" ["9"];
