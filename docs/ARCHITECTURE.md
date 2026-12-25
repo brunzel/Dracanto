@@ -98,10 +98,11 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   file matches. Libraries move between systems with different rules for names.
 - **A folder gives up to two songs:** its first usable solo chart and its first usable duet, the
   solo chart first. The one that is named like the folder is preferred, then the alphabet
-  decides. A chart without its music leaves the place to the next one. Only a second chart of the
-  same kind is reported, because one of the two cannot be reached.
-- **Duets are left out** of the library. The scan reads them completely, and one filter at its end
-  holds them back, because there is no mode that could score them correctly.
+  decides. A chart without its music leaves the place to the next one. The two kinds are reported
+  apart: a second usable chart, because one of the two cannot be reached, and the first problem if
+  no chart of this kind is usable.
+- **Duets are left out** of the library. The scan reads them completely, and one filter holds them
+  and all messages about them back, because there is no mode that could score them correctly.
 - **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
   point to a wrong song that way. New folders need a restart.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of

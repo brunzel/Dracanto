@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rsing_format::{read_song, validate, SongMetadata};
+use rsing_format::{read_song, validate, Song, SongMetadata};
 
 /// Category label for songs placed directly under the library root.
 pub const UNCATEGORIZED: &str = "Uncategorized";
@@ -121,14 +121,13 @@ fn real_path(path: &Path) -> PathBuf {
 /// Reading and parsing charts is independent work, so the folders are divided
 /// among the processor cores. The result keeps the order of the folders.
 pub fn scan_library(root: &Path) -> Library {
-    let mut library = scan(root);
     // Duets are read but not offered: nothing can sing them yet. This is the
-    // only place that holds them back.
-    library.songs.retain(|song| !song.facts.duet);
-    library
+    // only place that holds them back, together with all messages about them.
+    scan(root, |kind| !kind.duet)
 }
 
-fn scan(root: &Path) -> Library {
+/// Scan for the kinds of charts that `offered` accepts.
+fn scan(root: &Path, offered: fn(&Kind) -> bool) -> Library {
     let mut lib = Library::default();
     if !root.is_dir() {
         lib.errors
@@ -158,9 +157,10 @@ fn scan(root: &Path) -> Library {
                 scope.spawn(move || {
                     let mut found = Library::default();
                     for (folder, txts) in part {
-                        found
-                            .songs
-                            .extend(scan_folder(root, folder, txts, &mut found.errors));
+                        for kind in scan_folder(root, folder, txts).into_iter().filter(offered) {
+                            found.errors.extend(kind.message(folder));
+                            found.songs.extend(kind.used);
+                        }
                     }
                     found
                 })
@@ -182,54 +182,57 @@ fn scan(root: &Path) -> Library {
 
 const MAX_SCAN_THREADS: usize = 8;
 
-/// The songs of one folder: its first usable solo chart and its first usable
-/// duet, in this order. Without any, the reason goes to `errors`.
-fn scan_folder(
-    root: &Path,
-    folder: &Path,
-    txts: &[PathBuf],
-    errors: &mut Vec<String>,
-) -> Vec<SongIndexEntry> {
+/// The solo charts and the duets of one folder, in this order.
+fn scan_folder(root: &Path, folder: &Path, txts: &[PathBuf]) -> [Kind; 2] {
     let category = category(root, folder);
-    let (mut solo, mut duet) = (Kind::default(), Kind::default());
-    let mut problems = Vec::new();
+    let mut kinds = [false, true].map(|duet| Kind {
+        duet,
+        used: None,
+        repeated: false,
+        problem: None,
+    });
     for txt_path in candidates(folder, txts.to_vec()) {
-        match read_song_entry(&txt_path, &category) {
-            Ok(song) if song.facts.duet => duet.offer(song),
-            Ok(song) => solo.offer(song),
-            Err(problem) => problems.push(problem),
-        }
+        let (duet, chart) = read_chart(&txt_path, &category);
+        kinds[usize::from(duet)].add(chart);
     }
-    let kinds = [solo, duet];
-    for kind in kinds.iter().filter(|kind| kind.repeated) {
-        let used = kind
-            .used
-            .as_ref()
-            .and_then(|song| song.txt_path.file_name());
-        errors.push(format!(
-            "folder {} has multiple .txt files; using {}",
-            folder.display(),
-            used.and_then(|name| name.to_str()).unwrap_or("?")
-        ));
-    }
-    let songs: Vec<_> = kinds.into_iter().filter_map(|kind| kind.used).collect();
-    if songs.is_empty() {
-        errors.extend(problems.into_iter().next());
-    }
-    songs
+    kinds
 }
 
-/// The solo charts or the duets of one folder. The first one is used.
-#[derive(Default)]
+/// The solo charts or the duets of one folder. The first usable one is used.
 struct Kind {
+    duet: bool,
     used: Option<SongIndexEntry>,
     repeated: bool,
+    problem: Option<String>,
 }
 
 impl Kind {
-    fn offer(&mut self, song: SongIndexEntry) {
-        self.repeated |= self.used.is_some();
-        self.used.get_or_insert(song);
+    fn add(&mut self, chart: Result<SongIndexEntry, String>) {
+        match chart {
+            Ok(song) => {
+                self.repeated |= self.used.is_some();
+                self.used.get_or_insert(song);
+            }
+            Err(problem) => {
+                self.problem.get_or_insert(problem);
+            }
+        }
+    }
+
+    /// Why a chart of this kind is missing in the list. The kinds do not speak
+    /// for each other: a duet does not replace a broken solo chart.
+    fn message(&self, folder: &Path) -> Option<String> {
+        let Some(song) = &self.used else {
+            return self.problem.clone();
+        };
+        self.repeated.then(|| {
+            let name = song.txt_path.file_name().and_then(|name| name.to_str());
+            format!(
+                "folder {} has multiple .txt files; using {}",
+                folder.display(),
+                name.unwrap_or("?")
+            )
+        })
     }
 }
 
@@ -249,9 +252,23 @@ fn category(root: &Path, folder: &Path) -> String {
 /// `category` depends on the place in the library, not on the chart. Whoever
 /// reads a chart again passes the category that it had.
 pub fn read_song_entry(txt_path: &Path, category: &str) -> Result<SongIndexEntry, String> {
+    read_chart(txt_path, category).1
+}
+
+/// Whether a chart is a duet, which is also known of one with a problem, and
+/// its entry.
+fn read_chart(txt_path: &Path, category: &str) -> (bool, Result<SongIndexEntry, String>) {
+    match read_song(txt_path) {
+        Ok(song) => (song.is_duet(), song_entry(song, txt_path, category)),
+        Err(_) => {
+            let problem = format!("failed to parse {}: unreadable file", txt_path.display());
+            (false, Err(problem))
+        }
+    }
+}
+
+fn song_entry(song: Song, txt_path: &Path, category: &str) -> Result<SongIndexEntry, String> {
     let folder = txt_path.parent().unwrap_or(Path::new(""));
-    let song = read_song(txt_path)
-        .map_err(|_| format!("failed to parse {}: unreadable file", txt_path.display()))?;
     let problems = validate(&song);
     if !problems.is_empty() {
         return Err(format!(
@@ -318,11 +335,26 @@ mod tests {
         root
     }
 
-    /// Titles in list order and messages, before duets are held back.
-    fn found(charts: &[(&str, &str, &str)]) -> (Vec<String>, Vec<String>) {
-        let library = scan(folder(charts).path());
+    /// Titles in list order and messages.
+    type Found = (Vec<String>, Vec<String>);
+
+    fn told(library: Library) -> Found {
         let titles = library.songs.into_iter().map(|song| song.title);
         (titles.collect(), library.errors)
+    }
+
+    /// Solo songs and duets, before duets are held back.
+    fn scan_all(root: &Path) -> Library {
+        scan(root, |_| true)
+    }
+
+    fn found(charts: &[(&str, &str, &str)]) -> Found {
+        told(scan_all(folder(charts).path()))
+    }
+
+    /// What the player gets as long as duets are held back.
+    fn offered(charts: &[(&str, &str, &str)]) -> Found {
+        told(scan_library(folder(charts).path()))
     }
 
     #[test]
@@ -355,10 +387,39 @@ mod tests {
         assert_eq!(titles, ["Solo", "Duet a"]);
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].ends_with("multiple .txt files; using a.txt"));
-        // Without any song the first problem is the message.
-        let (titles, errors) = found(&[("a.txt", "", SOLO), ("b.txt", "", DUET)]);
-        assert!(titles.is_empty());
+    }
+
+    #[test]
+    fn a_kind_without_a_usable_chart_tells_its_first_problem() {
+        // An empty title and the lost music are two different problems.
+        let lost = SOLO.replace(": 0", "#AUDIO:gone.mp3\n: 0");
+        let broken = [("a.txt", "", SOLO), ("b.txt", "Lost", lost.as_str())];
+        let duet = ("c.txt", "Duet", DUET);
+        for charts in [&broken[..], &[broken[0], broken[1], duet]] {
+            for (titles, errors) in [found(charts), offered(charts)] {
+                assert!(titles.iter().all(|title| title == "Duet"));
+                assert_eq!(errors.len(), 1, "{errors:?}");
+                assert!(errors[0].ends_with("(missing #TITLE)"), "{errors:?}");
+            }
+        }
+        // The same for a duet beside a solo chart.
+        let (titles, errors) = found(&[("a.txt", "", DUET), ("b.txt", "Solo", SOLO)]);
+        assert_eq!(titles, ["Solo"]);
         assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    #[test]
+    fn nothing_is_said_about_duets_that_are_held_back() {
+        let two = [("a.txt", "Duet a", DUET), ("b.txt", "Duet b", DUET)];
+        let lost = DUET.replace("P1", "#AUDIO:gone.mp3\nP1");
+        let nothing = (Vec::new(), Vec::new());
+        assert_eq!(offered(&two), nothing);
+        assert_eq!(offered(&[("a.txt", "", DUET)]), nothing);
+        assert_eq!(offered(&[("a.txt", "Lost", &lost)]), nothing);
+        assert_eq!(found(&[("a.txt", "Lost", &lost)]).1.len(), 1);
+        let (titles, errors) = offered(&[two[0], two[1], ("c.txt", "Solo", SOLO)]);
+        assert_eq!(titles, ["Solo"]);
+        assert_eq!(errors, Vec::<String>::new());
     }
 
     #[test]
@@ -367,7 +428,7 @@ mod tests {
         let lost = root.path().join("Pop/A - Song/a.txt");
         let text = std::fs::read_to_string(&lost).unwrap();
         std::fs::write(&lost, text.replace("a.mp3", "gone.mp3")).unwrap();
-        let library = scan(root.path());
+        let library = scan_all(root.path());
         assert_eq!(library.songs.len(), 1);
         assert_eq!(library.songs[0].title, "Found");
         assert_eq!(library.errors, Vec::<String>::new());
@@ -378,7 +439,7 @@ mod tests {
     #[test]
     fn duets_are_read_but_not_offered_yet() {
         let root = folder(&[("a.txt", "Solo", SOLO), ("b.txt", "Duet", DUET)]);
-        let all = scan(root.path()).songs;
+        let all = scan_all(root.path()).songs;
         let kinds: Vec<_> = all.iter().map(|song| song.facts.duet).collect();
         assert_eq!(kinds, [false, true]);
         assert_ne!(all[0].facts.key, all[1].facts.key);
@@ -391,7 +452,7 @@ mod tests {
     #[test]
     fn a_chart_read_alone_is_the_entry_of_the_scan() {
         let root = folder(&[("a.txt", "Solo", SOLO), ("b.txt", "Duet", DUET)]);
-        for song in scan(root.path()).songs {
+        for song in scan_all(root.path()).songs {
             assert_eq!(song.category, "Pop");
             let again = read_song_entry(&song.txt_path, &song.category);
             assert_eq!(again, Ok(song));
