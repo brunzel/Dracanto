@@ -298,6 +298,106 @@ fn at_the_edge_of_the_screen_the_drag_goes_on_in_the_time_of_a_key() {
     }
 }
 
+/// The part of the selected note that a drag holds, on the screen.
+fn held(editor: &Editor, hold: &Hold, grip: Grip) -> f32 {
+    let note = note(editor);
+    let beat = if grip == Grip::End {
+        note.end()
+    } else {
+        note.start
+    };
+    hold.staff(editor).unwrap().x(beat)
+}
+
+#[test]
+fn after_a_run_at_the_edge_the_note_is_still_in_the_hand() {
+    let ms = Duration::from_millis;
+    for size in SIZES {
+        for (grip, side) in [
+            (Grip::Whole, 1),
+            (Grip::Whole, -1),
+            (Grip::End, 1),
+            (Grip::Start, -1),
+        ] {
+            for runs in [0, 1, 7, 60] {
+                let mut editor = editor(SOLO);
+                editor.select(at(0, 0, 2));
+                let before = staff(&editor, size, 0);
+                let (mut hold, [x, y]) = take(&editor, size, grip);
+                let seen = match grip {
+                    Grip::End => before.x(note(&editor).end()),
+                    _ => before.x(note(&editor).start),
+                };
+                let off = seen - x;
+                let edge = if side > 0 { size.0 - 1.0 } else { 0.0 };
+                hold.move_to([edge, y]);
+                for step in 0..=runs {
+                    follow(&mut editor, &mut hold, ms(125 * step));
+                }
+                let story = format!("{size:?} {grip:?} {side} {runs}");
+                let far = note(&editor).clone();
+                assert!((far.end() - 12).abs().max((far.start - 8).abs()) >= runs as i64);
+                // Back over the whole field, wherever the note fits into it.
+                let rect = before.rect;
+                for part in [0.8, 0.7, 0.5, 0.3, 0.6] {
+                    let to = rect.x + rect.w * if side > 0 { part } else { 1.0 - part };
+                    hold.move_to([to, y]);
+                    follow(&mut editor, &mut hold, ms(60_000));
+                    // At the end there is one that cannot get any shorter.
+                    let note = note(&editor);
+                    if grip == Grip::Whole || note.length > 1 {
+                        let from_hand = held(&editor, &hold, grip) - (to + off);
+                        assert!(from_hand.abs() <= 0.51 * before.beat(), "{story} {part}");
+                    }
+                }
+                // Where it was taken, everything is as before, if it did not run.
+                hold.move_to([x, y]);
+                follow(&mut editor, &mut hold, ms(60_000));
+                let left = match grip {
+                    Grip::End => note(&editor).end() - 12,
+                    _ => note(&editor).start - 8,
+                };
+                assert_eq!(left, side * runs as i64, "{story}");
+            }
+        }
+    }
+}
+
+/// Otherwise a long run could be taken back only with Esc.
+#[test]
+fn an_end_goes_back_as_far_as_it_went_on() {
+    let ms = Duration::from_millis;
+    for size in SIZES {
+        for (grip, side) in [(Grip::End, 1), (Grip::Start, -1)] {
+            let mut editor = editor(SOLO);
+            editor.select(at(0, 0, 2));
+            let before = staff(&editor, size, 0);
+            let (mut hold, [x, y]) = take(&editor, size, grip);
+            let edges = [size.0 - 1.0, 0.0];
+            let (out, back) = if side > 0 { (0, 1) } else { (1, 0) };
+            hold.move_to([edges[out], y]);
+            for step in 0..=60 {
+                follow(&mut editor, &mut hold, ms(125 * step));
+            }
+            assert!(note(&editor).length > 60);
+            hold.move_to([edges[back], y]);
+            follow(&mut editor, &mut hold, ms(10_000));
+            let long = note(&editor).length;
+            assert!(long > 40, "{long}");
+            follow(&mut editor, &mut hold, ms(10_125));
+            assert_eq!(note(&editor).length, long - 1);
+            for step in 2..=90 {
+                follow(&mut editor, &mut hold, ms(10_000 + 125 * step));
+            }
+            assert_eq!(note(&editor).length, 1);
+            assert_eq!(hold.staff(&editor), Some(before));
+            hold.move_to([x, y]);
+            follow(&mut editor, &mut hold, ms(60_000));
+            assert_eq!(file(&editor), SOLO, "{size:?} {grip:?}");
+        }
+    }
+}
+
 /// Otherwise the note would run away from the pointer that holds it.
 #[test]
 fn the_picture_stands_still_while_a_note_is_dragged() {

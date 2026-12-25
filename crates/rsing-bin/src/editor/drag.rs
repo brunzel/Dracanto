@@ -7,10 +7,10 @@ use rsing_ui::pointer::Axis;
 use winit::window::CursorIcon;
 
 impl App {
-    /// What the pointer can take where it is now.
+    /// What the pointer can take where it is now, also right after a key: the
+    /// next picture shows it.
     fn note_under_pointer(&self) -> Option<Handle> {
-        // As for clicks, only what was drawn last counts.
-        if self.game.state != AppState::Editor || self.hit_screen != Some(AppState::Editor) {
+        if self.game.state != AppState::Editor {
             return None;
         }
         let now = self.pointer_epoch.elapsed();
@@ -26,11 +26,12 @@ impl App {
     }
 
     /// The left button went down. If that is on a note, the note may follow the
-    /// pointer.
-    pub(crate) fn take_note(&mut self) {
+    /// pointer. `scale_factor` is that of the display.
+    pub(crate) fn take_note(&mut self, scale_factor: f64) {
         self.let_note_go(false);
-        let handle = self.note_under_pointer();
-        let scale_factor = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
+        // As for clicks, only what was drawn last counts.
+        let drawn = self.hit_screen == Some(AppState::Editor);
+        let handle = self.note_under_pointer().filter(|_| drawn);
         let point = self.pointer.position;
         if let (Some(session), Some(handle), Some(point)) = (&mut self.editor, handle, point) {
             session.held = None;
@@ -88,6 +89,14 @@ impl App {
         self.editor
             .as_mut()
             .is_some_and(|session| session.let_note_go(stays))
+    }
+
+    /// The window has a new size, and every note another place.
+    pub(crate) fn forget_note_places(&mut self) {
+        self.let_note_go(false);
+        if let Some(session) = &self.editor {
+            session.size.set(None);
+        }
     }
 
     /// The pointer says what a drag would do.

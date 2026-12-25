@@ -208,15 +208,18 @@ fn draw_song(c: &mut Canvas, view: &EditorView, layout: &EditorLayout, hits: &mu
         let w = place.value.w + 18.0 * s;
         let cell = Rect { w, ..place.value };
         draw_field(c, cell, name, value, caret);
-        draw_steps(c, &place, *steps, hits);
+        let offered = steps.iter().all(|step| editor.offers(*step));
+        draw_steps(c, &place, *steps, offered, hits);
     }
 }
 
-/// The − and the + beside a number, as one small bar.
+/// The − and the + beside a number, as one small bar. `offered`: they do
+/// something now.
 fn draw_steps(
     c: &mut Canvas,
     place: &NumberLayout,
     steps: [Command; 2],
+    offered: bool,
     hits: &mut Vec<HitRegion>,
 ) {
     let s = c.s;
@@ -228,6 +231,7 @@ fn draw_steps(
     let (less, more) = (bar(place.less), bar(place.more));
     let (x, y, w, h) = (less.x, less.y, more.right() - less.x, less.h);
     let radius = 8.0 * s;
+    let start = c.list.items.len();
     c.list.rrect(x, y, w, h, radius, PANEL.lerp(ACCENT, 0.12));
     let edge = ACCENT.with_alpha(0.5);
     c.list.rrect_stroke(x, y, w, h, radius, 1.5 * s, edge);
@@ -245,8 +249,11 @@ fn draw_steps(
                 .rrect(cx - wide / 2.0, cy - long / 2.0, wide, long, 0.0, TEXT);
         }
         let place = if plus { place.more } else { place.less };
-        hits.push(HitRegion::new(place, Action::EditorStep(step)).rounded(radius));
+        if offered {
+            hits.push(HitRegion::new(place, Action::EditorStep(step)).rounded(radius));
+        }
     }
+    step_back(c.list, start, offered);
 }
 
 /// A small name above its value. `caret`: the value is being typed.
@@ -469,7 +476,8 @@ fn draw_now(c: &mut Canvas, x: f32, rect: Rect) {
     }
 }
 
-/// The voice that is not edited is there, but it steps back.
+/// The voice that is not edited is there, but it steps back. So do buttons that
+/// do nothing now.
 fn step_back(list: &mut DrawList, start: usize, active: bool) {
     if !active {
         list.present_since(start, [0.0, 0.0], 0.65);
@@ -1061,6 +1069,7 @@ fn draw_buttons(
         let plays = command == Command::PlayLineSong && view.editor.playing().is_some();
         let Rect { x, y, w, h } = rect;
         let radius = 10.0 * s;
+        let start = c.list.items.len();
         let back = PANEL.lerp(ACCENT2, if plays { 0.4 } else { 0.12 });
         c.list.rrect(x, y, w, h, radius, back);
         let border = ACCENT2.with_alpha(0.8);
@@ -1070,7 +1079,11 @@ fn draw_buttons(
         c.icon(name, x + edge, rect.centery(), icon, TEXT);
         let x = x + edge + icon + gap(&key);
         c.line(&key, x, rect.centery(), font, TEXT);
-        hits.push(HitRegion::new(rect, Action::EditorCommand(command)).rounded(radius));
+        let offered = view.editor.offers(command);
+        step_back(c.list, start, offered);
+        if offered {
+            hits.push(HitRegion::new(rect, Action::EditorCommand(command)).rounded(radius));
+        }
     }
     rest
 }

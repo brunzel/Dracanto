@@ -416,10 +416,24 @@ impl Staff {
         i64::from(x > self.rect.right() + edge) - i64::from(x < self.rect.x - edge)
     }
 
-    /// The same picture, moved just so far that this note is in it.
-    pub fn showing(self, note: &EditNote) -> Self {
-        let late = last_beat(note) - (self.start + self.beats as i64);
-        let early = note.start - self.start;
+    /// The same picture some beats later in the song.
+    pub fn moved(self, beats: i64) -> Self {
+        Self {
+            start: self.start + beats,
+            ..self
+        }
+    }
+
+    /// The same picture, moved just so far that this part of a note is in it.
+    pub fn showing(self, note: &EditNote, part: Grip) -> Self {
+        let (start, end) = (note.start, last_beat(note));
+        let (first, last) = match part {
+            Grip::Whole => (start, end),
+            Grip::Start => (start, start),
+            Grip::End => (end, end),
+        };
+        let late = last - (self.start + self.beats as i64);
+        let early = first - self.start;
         let pitch = i64::from(note.pitch);
         let up = (pitch + 1 - self.high).max(0) + (pitch - 1 - self.low).min(0);
         Self {
@@ -1082,7 +1096,7 @@ mod tests {
                 (-60, 90, 1),
             ] {
                 let note = EditNote::new(NoteType::Normal, start, length, pitch, "la");
-                let moved = staff.showing(&note);
+                let moved = staff.showing(&note, Grip::Whole);
                 assert_eq!(moved.beat(), staff.beat());
                 assert_eq!(moved.semitone(), staff.semitone());
                 let bar = moved.note(&note);
@@ -1095,7 +1109,13 @@ mod tests {
                 if length < 14 {
                     assert!(ends.iter().all(sees), "{note:?} {bar:?} {rect:?}");
                     // No further than needed.
-                    assert_eq!(moved.showing(&note), moved);
+                    assert_eq!(moved.showing(&note, Grip::Whole), moved);
+                }
+                // Of a long note, the held end is enough.
+                for (part, end) in [(Grip::Start, start), (Grip::End, start + length)] {
+                    let moved = staff.showing(&note, part);
+                    assert!(sees(&moved.x(end)), "{part:?} {note:?}");
+                    assert_eq!(moved.showing(&note, part), moved);
                 }
                 if inside(staff.inner(), staff.note(&note)) {
                     assert_eq!(moved, staff, "{note:?}");

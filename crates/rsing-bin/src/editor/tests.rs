@@ -1320,7 +1320,10 @@ fn everything_can_be_clicked_in_every_language() {
                 buttons.extend(mouse::STEPS.map(|(command, _)| Action::EditorStep(command)));
                 for action in buttons {
                     let there: Vec<_> = hits.iter().filter(|hit| hit.action == action).collect();
-                    let expected = usize::from(!asks && !waits && !covered);
+                    // Whoever types a number can only finish it.
+                    let offered = [Edit::EditBpm, Edit::Help].map(Action::EditorCommand);
+                    let offered = name != "editor-bpm" || offered.contains(&action);
+                    let expected = usize::from(!asks && !waits && !covered && offered);
                     assert_eq!(there.len(), expected, "{name} {action:?}");
                     for hit in there {
                         let Rect { w, h, .. } = hit.rect;

@@ -31,6 +31,10 @@ impl Home {
         self.session().size.set(Some(SIZE));
     }
 
+    fn session_mut(&mut self) -> &mut Session {
+        self.app.editor.as_deref_mut().unwrap()
+    }
+
     fn song(&self) -> String {
         String::from_utf8(self.editor().bytes()).unwrap()
     }
@@ -158,7 +162,7 @@ fn a_hand_that_shakes_only_clicks() {
 #[test]
 fn whatever_comes_in_between_puts_the_note_back() {
     type End = fn(&mut Home);
-    let ends: [(&str, End); 6] = [
+    let ends: [(&str, End); 7] = [
         ("Esc", |home| home.key(KeyCode::Escape)),
         ("the right button", |home| {
             home.app.mouse_button(Right, true);
@@ -170,8 +174,13 @@ fn whatever_comes_in_between_puts_the_note_back() {
             assert_eq!(home.app.game.state, AppState::ConfirmEditor);
             home.key(KeyCode::Escape);
         }),
-        ("a new size", |home| {
-            home.app.let_note_go(false);
+        ("a new size", |home| home.app.window_resized()),
+        ("another screen", |home| {
+            // As when the program wants to quit and cannot yet.
+            home.app.game.state = AppState::Results;
+            home.app.update_editor();
+            assert!(!home.editor().dragging() && home.song() == CHART);
+            home.app.game.state = AppState::Editor;
         }),
         ("a lost release", |home| {
             home.app.mouse_move([3.0, 3.0]);
@@ -203,6 +212,145 @@ fn whatever_comes_in_between_puts_the_note_back() {
         assert!(home.song().contains("* 0 4 0 Drag") || home.song().contains("* 4 4 2 on"));
         home.ctrl(KeyCode::KeyZ);
     }
+}
+
+/// Between two clicks, a drag means that the second one is no double click.
+#[test]
+fn a_drag_between_two_clicks_plays_nothing() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.wait("audio", |app| app.editor.as_ref().unwrap().song.is_none());
+    let note = Action::Editor(Target::Note(at(0, 1)));
+    home.drawn();
+    // Looking for the place takes longer than a double click may.
+    let [x, y] = drag::grip_point(home.editor(), SIZE, at(0, 1), Grip::Whole).unwrap();
+    for dragged in [true, false] {
+        let started = Instant::now();
+        home.app.mouse_action(note);
+        if dragged {
+            home.app.mouse_move([x, y]);
+            home.app.hit_screen = Some(AppState::Editor);
+            home.app.mouse_button(Left, true);
+            home.app.mouse_move([x + 9.0, y]);
+            assert!(home.editor().dragging());
+            home.app.mouse_button(Left, false);
+        }
+        home.app.mouse_action(note);
+        // A computer that is busy with something else proves nothing.
+        if started.elapsed() < DOUBLE_CLICK {
+            assert_eq!(home.editor().playing().is_none(), dragged);
+        }
+        home.session_mut().clicks.forget();
+    }
+}
+
+#[test]
+fn the_end_of_the_program_puts_the_note_back() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.drag(at(0, 1), Grip::Whole, [4.0, 0.0]);
+    assert_ne!(home.song(), CHART);
+    home.app.finish_editor();
+    assert_eq!(home.song(), CHART);
+    assert!(!home.editor().dragging() && !home.editor().unsaved());
+    assert_eq!((home.copy_count(), home.read("one")), (0, CHART.into()));
+}
+
+#[test]
+fn a_drag_may_leave_the_window() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    let [_, y] = home.drag(at(0, 2), Grip::Whole, [2.0, 0.0]);
+    let inside = home.song();
+    home.app.pointer_left();
+    home.app.update_editor();
+    assert!(home.editor().dragging());
+    assert_eq!(home.song(), inside);
+    home.app.mouse_move([SIZE.0 + 300.0, y]);
+    home.app.update_editor();
+    let outside = home.song();
+    assert_ne!(outside, inside);
+    // Released out there, without another picture before.
+    home.app.pointer_left();
+    home.app.mouse_button(Left, false);
+    assert!(!home.editor().dragging());
+    assert_eq!(home.song(), outside);
+    home.ctrl(KeyCode::KeyZ);
+    assert_eq!(home.song(), CHART);
+}
+
+/// The chart that is on its way would throw the drag away.
+#[test]
+fn nothing_is_dragged_while_the_file_is_read_again() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    let [x, y] = home.take(at(0, 1), Grip::Whole);
+    assert!(home.session().hold.is_some() && home.session().grip.is_none());
+    home.session_mut().reloading = true;
+    home.app.mouse_move([x + 90.0, y]);
+    home.app.update_editor();
+    assert!(!home.editor().dragging() && home.session().hold.is_none());
+    home.app.mouse_button(Left, false);
+    // Nor does the note offer itself.
+    home.app.mouse_move([x, y]);
+    home.app.hit_screen = Some(AppState::Editor);
+    assert_eq!(home.app.note_cursor(), None);
+    home.app.mouse_button(Left, true);
+    assert!(home.session().hold.is_none());
+    home.app.mouse_button(Left, false);
+    assert_eq!(home.song(), CHART);
+}
+
+/// On a display with small pixels, a hand slips over more of them.
+#[test]
+fn the_scale_of_the_display_reaches_the_drag() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    for (scale_factor, drags) in [(1.0, true), (2.0, false)] {
+        let [x, y] = home.take(at(0, 2), Grip::Whole);
+        home.app.take_note(scale_factor);
+        home.app.mouse_move([x + 6.0, y]);
+        assert_eq!(home.editor().dragging(), drags, "{scale_factor}");
+        home.app.mouse_button(Left, false);
+    }
+}
+
+/// A key makes a new picture, and the note under the pointer is still marked in
+/// it. But as long as it is not there, a press takes nothing.
+#[test]
+fn the_mark_at_the_end_of_a_note_does_not_flicker() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.drawn();
+    let point = drag::grip_point(home.editor(), SIZE, at(0, 0), Grip::End).unwrap();
+    home.app.mouse_move(point);
+    let mark = Some((at(0, 0), Grip::End));
+    home.drawn();
+    assert_eq!(home.session().grip, mark);
+    type Event = fn(&mut Home);
+    let events: [Event; 3] = [
+        |home| home.key(KeyCode::KeyG),
+        |home| {
+            home.app
+                .mouse_action(Action::Editor(Target::Note(at(0, 0))))
+        },
+        |home| home.app.mouse_action(Action::EditorCommand(Edit::Undo)),
+    ];
+    for event in events {
+        event(&mut home);
+        assert_eq!(home.app.hit_screen, None);
+        home.app.update_editor();
+        assert_eq!(home.session().grip, mark);
+        assert_eq!(home.app.note_cursor(), Some(CursorIcon::EwResize));
+        home.app.mouse_button(Left, true);
+        assert!(home.session().hold.is_none());
+        home.app.mouse_button(Left, false);
+        home.drawn();
+    }
+    // After a change of the size nobody knows where the notes will be.
+    home.app.window_resized();
+    home.app.update_editor();
+    assert_eq!(home.session().grip, None);
 }
 
 #[test]
@@ -358,11 +506,109 @@ fn a_click_on_the_bpm_lets_the_player_type_it() {
     // Who clicks twice as on a file does not close it again.
     home.app.mouse_action(bpm);
     assert!(matches!(home.editor().mode(), Mode::Bpm(_)));
-    // The + ends it like its key, without taking over half a number.
-    home.key(KeyCode::Backspace);
-    home.app.mouse_action(Action::EditorStep(Edit::BpmUp));
-    assert_eq!(*home.editor().mode(), Mode::Normal);
-    assert!(home.song().contains("#BPM:300.05\n"), "{}", home.song());
+}
+
+/// The buttons at the bottom and beside the numbers, with their keys.
+fn buttons() -> impl Iterator<Item = (Action, Edit, ModifiersState, KeyCode)> {
+    let bottom = [
+        (Edit::PlayLineSong, NONE, KeyCode::KeyP),
+        (Edit::Undo, CTRL, KeyCode::KeyZ),
+        (Edit::Save, CTRL, KeyCode::KeyS),
+        (Edit::Help, NONE, KeyCode::Tab),
+    ];
+    assert_eq!(draw::BUTTONS.map(|b| b.0), bottom.map(|b| b.0));
+    let bottom = bottom.map(|(edit, held, code)| (Action::EditorCommand(edit), edit, held, code));
+    let steps = STEPS.map(|(edit, code)| (Action::EditorStep(edit), edit, NONE, code));
+    bottom.into_iter().chain(steps)
+}
+
+/// What a key writes. Ctrl writes nothing.
+fn written(held: ModifiersState, code: KeyCode) -> Option<char> {
+    let sign = match code {
+        _ if held == CTRL => return None,
+        KeyCode::KeyP => 'p',
+        KeyCode::Minus => '-',
+        KeyCode::Equal => '=',
+        KeyCode::Digit0 => '0',
+        KeyCode::Digit7 => '7',
+        KeyCode::Digit8 => '8',
+        KeyCode::Digit9 => '9',
+        _ => return None,
+    };
+    Some(sign)
+}
+
+/// A number that is not finished is in no chart. No button may drop it and do
+/// something to the chart instead.
+#[test]
+fn no_button_drops_a_number_that_is_being_typed() {
+    for (button, edit, held, code) in buttons() {
+        let mut home = home(&[("one", CHART)]);
+        home.open();
+        home.key(KeyCode::KeyG);
+        let golden = home.song();
+        home.key(KeyCode::F5);
+        home.press(NONE, KeyCode::Digit9, Some('9'));
+        let typed = Mode::Bpm("3009".into());
+        assert_eq!(*home.editor().mode(), typed);
+        let state = |home: &Home| {
+            let session = home.session();
+            let sounds = home.editor().playing().is_some();
+            (session.help.is_some(), session.saves.len(), sounds)
+        };
+        home.app.mouse_action(button);
+        assert_eq!(*home.editor().mode(), typed, "{edit:?}");
+        assert_eq!(home.song(), golden, "{edit:?}");
+        let clicked = state(&home);
+        assert_eq!(clicked, (edit == Edit::Help, 0, false), "{edit:?}");
+        if edit == Edit::Help {
+            home.key(KeyCode::Escape);
+        }
+        // The key does as little. A digit goes on with the number.
+        home.press(held, code, written(held, code));
+        assert_eq!(state(&home), clicked, "{edit:?}");
+        assert_eq!(home.song(), golden, "{edit:?}");
+        assert!(matches!(home.editor().mode(), Mode::Bpm(_)), "{edit:?}");
+    }
+}
+
+/// The syllable is in the chart with every letter, so nothing gets lost.
+#[test]
+fn a_button_works_while_a_syllable_is_typed() {
+    for (button, edit, held, code) in buttons() {
+        let mut home = home(&[("one", CHART)]);
+        home.open();
+        home.wait("audio", |app| app.editor.as_ref().unwrap().song.is_none());
+        home.key(KeyCode::F4);
+        home.press(NONE, KeyCode::KeyO, Some('o'));
+        let typed = home.song();
+        assert!(typed.contains(": 0 4 0 Drago\n"));
+        home.app.mouse_action(button);
+        match edit {
+            Edit::Undo => assert_eq!(home.song(), CHART),
+            Edit::Help => assert!(home.session().help.is_some()),
+            Edit::PlayLineSong => assert!(home.editor().playing().is_some()),
+            Edit::Save => assert_eq!(home.session().saves.len(), 1),
+            _ => assert!(home.song().contains(": 0 4 0 Drago\n") && home.song() != typed),
+        }
+        if edit != Edit::Undo {
+            assert!(home.song().contains(": 0 4 0 Drago\n"), "{edit:?}");
+        }
+        // What has a key while typing goes the same way as with it.
+        if held == CTRL {
+            let clicked = (home.song(), home.editor().mode().clone());
+            home.wait("save", |app| app.editor.as_ref().unwrap().saves.is_empty());
+            let saved = home.read("one");
+            let mut home = self::home(&[("one", CHART)]);
+            home.open();
+            home.key(KeyCode::F4);
+            home.press(NONE, KeyCode::KeyO, Some('o'));
+            home.press(held, code, None);
+            assert_eq!((home.song(), home.editor().mode().clone()), clicked);
+            home.wait("save", |app| app.editor.as_ref().unwrap().saves.is_empty());
+            assert_eq!(home.read("one"), saved, "{edit:?}");
+        }
+    }
 }
 
 #[test]

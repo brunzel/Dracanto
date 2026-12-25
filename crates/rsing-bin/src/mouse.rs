@@ -70,6 +70,25 @@ impl App {
         }
     }
 
+    /// Pixels of the display for one of its points.
+    fn scale_factor(&self) -> f64 {
+        self.window.as_ref().map_or(1.0, |w| w.scale_factor())
+    }
+
+    /// The window has another size. Nothing is where it was drawn.
+    pub(super) fn window_resized(&mut self) {
+        self.hit_screen = None;
+        self.pointer.cancel();
+        self.forget_note_places();
+    }
+
+    /// The pointer left the window. A button that is still down reports its way
+    /// outside too, so a drag goes on.
+    pub(super) fn pointer_left(&mut self) {
+        self.pointer.leave();
+        self.update_pointer_cursor();
+    }
+
     pub(super) fn mouse_button(&mut self, button: winit::event::MouseButton, pressed: bool) {
         self.mouse_activity();
         if button == winit::event::MouseButton::Right {
@@ -84,7 +103,7 @@ impl App {
         let action = self.pointer_hit().map(|h| h.action);
         if pressed {
             self.pointer.press(action);
-            self.take_note();
+            self.take_note(self.scale_factor());
             return;
         }
         // After a drag no click is left.
@@ -301,7 +320,7 @@ impl App {
         let (x, y) = match delta {
             winit::event::MouseScrollDelta::LineDelta(x, y) => (x as f64, y as f64),
             winit::event::MouseScrollDelta::PixelDelta(p) => {
-                let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
+                let scale = self.scale_factor();
                 (p.x / (40.0 * scale), p.y / (40.0 * scale))
             }
         };
