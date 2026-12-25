@@ -38,8 +38,8 @@ pub struct Query {
     pub reverse: bool,
     pub sort_column: Option<usize>,
 }
-/// The last column of the records. Only songs with parts fill it, and it is left
-/// out when no result of the table has one.
+/// The last column of the records and of the history. Only duets fill it, and it
+/// is left out when no result of the table belongs to a part.
 const PART: &str = "Part";
 impl Default for Query {
     fn default() -> Self {
@@ -89,6 +89,8 @@ pub struct Spotlight {
     pub detail: String,
     pub value: i64,
     pub guest: bool,
+    /// The part of a duet in which the highest score was sung, otherwise 0.
+    pub part: u8,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Page {
@@ -98,6 +100,13 @@ pub struct Page {
     pub highlights: Vec<Spotlight>,
     pub summary: Vec<(&'static str, i64)>,
     pub created: i64,
+}
+
+impl Page {
+    /// Whether a result of the table belongs to a part of a duet.
+    pub fn names_parts(&self) -> bool {
+        self.headers.last() == Some(&PART)
+    }
 }
 
 /// The singing history per song, by chart fingerprint.
@@ -312,8 +321,8 @@ impl Store {
                 "SELECT t.id AS key,COALESCE(t.ended,t.started),t.status,(SELECT count(*) FROM tournament_rounds r WHERE r.tournament=t.id)||' / '||t.planned,(SELECT group_concat(name,', ') FROM tournament_players tp WHERE tp.tournament=t.id) FROM tournaments t WHERE COALESCE(t.ended,t.started)>=?1 AND COALESCE(t.ended,t.started)<?2 AND (?3='' OR ?3='challenge') AND (?12=0 OR t.status='completed') AND (?6='' OR EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament=t.id AND p.player=?6)) AND (?8='' OR EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament=t.id AND instr(lower(p.name),lower(?8))>0)) AND ((?4='' AND ?5='' AND ?7='' AND ?9 IN (0,1)) OR EXISTS(SELECT 1 FROM selected_rounds r WHERE r.tournament=t.id))".into(),"1 DESC,key",vec![0],vec![1]),
             View::Standings => (vec!["Rank","Player","Played","W / D / L","Difference","Points"],
                 "SELECT p.player AS key,COALESCE(p.rank,RANK() OVER(ORDER BY COALESCE(sum(2*(r.score>r.opponent)+(r.score=r.opponent)),0) DESC,COALESCE(sum(r.score-r.opponent),0) DESC)),p.name,count(r.number),COALESCE(sum(r.score>r.opponent),0)||' / '||COALESCE(sum(r.score=r.opponent),0)||' / '||COALESCE(sum(r.score<r.opponent),0),COALESCE(sum(r.score-r.opponent),0),COALESCE(sum(2*(r.score>r.opponent)+(r.score=r.opponent)),0) FROM tournament_players p LEFT JOIN round_scores r ON r.tournament=p.tournament AND r.roster=p.slot WHERE p.tournament=?10 GROUP BY p.slot".into(),"1,2,key",vec![],vec![]),
-            _ => (vec!["Player","Song","Points","Difficulty","Mode","Status","Date"],
-                "SELECT json_array(id,player) AS key,name,title,CASE WHEN status='completed' AND hit IS NULL THEN NULL ELSE score END,difficulty,mode,status,COALESCE(ended,started) FROM filtered WHERE (?11='' OR id=?11) AND (?10='' OR id IN (SELECT attempt FROM tournament_rounds WHERE tournament=?10))".into(),"7 DESC,key,1",vec![6],vec![3,4,5]),
+            _ => (vec!["Player","Song","Points","Difficulty","Mode","Status","Date",PART],
+                "SELECT json_array(id,player) AS key,name,title,CASE WHEN status='completed' AND hit IS NULL THEN NULL ELSE score END,difficulty,mode,status,COALESCE(ended,started),nullif(part,0) AS part FROM filtered WHERE (?11='' OR id=?11) AND (?10='' OR id IN (SELECT attempt FROM tournament_rounds WHERE tournament=?10))".into(),"7 DESC,key,1",vec![6],vec![3,4,5]),
         };
         page.headers = headers;
         let args = params![
@@ -336,7 +345,7 @@ impl Store {
             .map(|i| format!("c{i}"))
             .collect::<Vec<_>>()
             .join(",");
-        let parted = page.headers.last() == Some(&PART);
+        let parted = page.names_parts();
         let duets = if parted { "count(part)>0" } else { "0" };
         let count_sql = format!("{prefix} SELECT count(*),{duets} FROM ({body})");
         let (total, duets): (usize, bool) = self
@@ -482,16 +491,16 @@ impl Store {
                 .map_err(|e| e.to_string())?;
             page.summary.push(("Finished", completed));
             for (index,body) in [
-                "SELECT max(title),max(artist),count(DISTINCT id) AS plays,NULL FROM eligible GROUP BY song ORDER BY plays DESC,max(title),song LIMIT 1",
-                "SELECT max(name),'',count(*) AS plays,player FROM eligible WHERE player IS NOT NULL GROUP BY player ORDER BY plays DESC,max(name),player LIMIT 1",
-                "SELECT title,name,score,player FROM records WHERE difficulty!='mixed' OR ?4='mixed' ORDER BY score DESC,ended,id,slot LIMIT 1",
+                "SELECT max(title),max(artist),count(DISTINCT id) AS plays,NULL,0 FROM eligible GROUP BY song ORDER BY plays DESC,max(title),song LIMIT 1",
+                "SELECT max(name),'',count(*) AS plays,player,0 FROM eligible WHERE player IS NOT NULL GROUP BY player ORDER BY plays DESC,max(name),player LIMIT 1",
+                "SELECT title,name,score,player,part FROM records WHERE difficulty!='mixed' OR ?4='mixed' ORDER BY score DESC,ended,id,slot LIMIT 1",
             ].iter().enumerate() {
                 let sql = format!("{prefix} {body}");
                 let mut statement = self.db.prepare(&sql).map_err(|e| e.to_string())?;
                 let mut rows = statement.query(args).map_err(|e| e.to_string())?;
                 let highlight = if let Some(row) = rows.next().map_err(|e| e.to_string())? {
                     let profile: Option<String> = row.get(3).map_err(|e| e.to_string())?;
-                    let mut item = Spotlight { name: row.get(0).map_err(|e| e.to_string())?, detail: row.get(1).map_err(|e| e.to_string())?, value: row.get(2).map_err(|e| e.to_string())?, guest: index==2 && profile.is_none() };
+                    let mut item = Spotlight { name: row.get(0).map_err(|e| e.to_string())?, detail: row.get(1).map_err(|e| e.to_string())?, value: row.get(2).map_err(|e| e.to_string())?, guest: index==2 && profile.is_none(), part: row.get(4).map_err(|e| e.to_string())? };
                     if let Some(id) = profile {
                         let name = if index==1 { &mut item.name } else { &mut item.detail };
                         let ambiguous: bool = self.db.query_row("SELECT EXISTS(SELECT 1 FROM players WHERE name=?1 AND id!=?2)",params![name.as_str(),id],|r|r.get(0)).map_err(|e|e.to_string())?;

@@ -626,6 +626,7 @@ fn benchmark_statistics() {
         (View::PlayerScores, "", "p0"),
         (View::Party, "", ""),
         (View::Tournaments, "", ""),
+        (View::History, "", ""),
     ] {
         let q = Query {
             view,
@@ -1272,6 +1273,52 @@ fn both_record_tables_name_the_part_only_where_a_duet_is_listed() {
 }
 
 #[test]
+fn the_history_names_the_part_only_where_a_duet_is_listed() {
+    let mut db = Store::memory().unwrap();
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let solo = start("solo", vec![alex.clone(), sam.clone()]);
+    let both = duet("both", &[(&alex, 2), (&sam, 1)]);
+    let page = |db: &Store, view: View, attempt: &str| {
+        let q = Query {
+            view,
+            attempt: attempt.into(),
+            ..Default::default()
+        };
+        db.query(&q).unwrap()
+    };
+    sing(&mut db, &solo, &[7000, 6000]);
+    let before = page(&db, View::History, "");
+    assert_eq!(before.headers.last(), Some(&"Date"));
+    assert_eq!(before.rows[0].cells.len(), before.headers.len());
+    assert!(!before.names_parts());
+
+    sing(&mut db, &both, &[5000, 9000]);
+    let shown = |view, attempt: &str| {
+        let page = page(&db, view, attempt);
+        assert!(page.names_parts());
+        let row = |row: &Row| [0, 2, 7].map(|i| row.cells[i].text()).join(" ");
+        let mut rows: Vec<_> = page.rows.iter().map(row).collect();
+        rows.sort();
+        rows
+    };
+    let parts = ["Alex 5000 2", "Sam 9000 1"];
+    assert_eq!(shown(View::Attempt, "both"), parts);
+    let all = shown(View::History, "");
+    assert_eq!(
+        all,
+        ["Alex 5000 2", "Alex 7000 —", "Sam 6000 —", "Sam 9000 1"]
+    );
+    // One round of a solo song needs no column for it.
+    assert!(!page(&db, View::Attempt, "solo").names_parts());
+    // The best result of the overview belongs to a part, too.
+    let highest = |db: &Store| page(db, View::Overview, "").highlights[2].clone();
+    assert_eq!((highest(&db).value, highest(&db).part), (9000, 1));
+    let another = start("another", vec![alex.clone()]);
+    sing(&mut db, &another, &[9500]);
+    assert_eq!((highest(&db).value, highest(&db).part), (9500, 0));
+}
+
+#[test]
 fn a_round_with_impossible_parts_is_rejected() {
     let mut db = Store::memory().unwrap();
     let alex = Person::named("Alex".into());
@@ -1397,7 +1444,11 @@ fn a_conversion_moves_part_one_and_leaves_part_two_in_the_history() {
         assert!(!records[0].contains(&"Sam".into()));
     }
     assert_eq!(highest(&db), 7000);
-    assert_eq!(table(&db, View::History, "v1:later").len(), 3);
+    let history = table(&db, View::History, "v1:later");
+    let mut parts: Vec<_> = history.iter().map(|row| (&*row[2], &*row[7])).collect();
+    parts.sort_unstable();
+    // The column tells why the best result is no record any more.
+    assert_eq!(parts, [("6000", "—"), ("7000", "—"), ("9000", "2")]);
     // Personal statistics keep the round, too.
     assert_eq!(table(&db, View::Players, "").len(), 2);
 
