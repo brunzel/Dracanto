@@ -160,9 +160,9 @@ commands! {
 
     EditText "edit-text" Lyrics "Type the text of the notes" "" ["F4"];
     ShiftText "shift-text" Lyrics "Move the text from here on to the next notes of the line" "" ["Period"];
-    FixBreaks "fix-breaks" Lyrics "Set all line breaks anew" "" ["T"];
+    FixBreaks "fix-breaks" Lyrics "Recalculate all line breaks" "" ["T"];
     Capitalize "capitalize" Lyrics "Start every line with a capital letter" "" ["C"];
-    CleanSpaces "clean-spaces" Lyrics "Remove needless spaces in all lines" "" ["Shift+C"];
+    CleanSpaces "clean-spaces" Lyrics "Remove unnecessary spaces in all lines" "" ["Shift+C"];
     SplitLine "split-line" Lyrics "Start a new line at this note" "" ["Slash"];
     JoinLine "join-line" Lyrics "Join the line with the next one" "" ["Shift+Slash"];
 
@@ -208,10 +208,10 @@ commands! {
     PasteText "paste-text" Copying "Paste only the text of the marked line" "" ["Ctrl+V"];
     PasteLine "paste-line" Copying "Paste text and notes of the marked line" "" ["Ctrl+Shift+V"];
     PasteNotes "paste-notes" Copying "Paste only the notes of the marked line" "" ["Ctrl+Alt+V"];
-    PasteOver4 "paste-over-4" Copying "Paste from the marked line on, over the lines from here on. Lines: {n}" "4" ["Ctrl+Shift+4"];
-    PasteOver5 "paste-over-5" Copying "Paste from the marked line on, over the lines from here on. Lines: {n}" "5" ["Ctrl+Shift+5"];
-    PasteInsert4 "paste-insert-4" Copying "Paste from the marked line on, over this line and new ones behind it. Lines: {n}" "4" ["Ctrl+Alt+Shift+4"];
-    PasteInsert5 "paste-insert-5" Copying "Paste from the marked line on, over this line and new ones behind it. Lines: {n}" "5" ["Ctrl+Alt+Shift+5"];
+    PasteOver4 "paste-over-4" Copying "Paste {n} lines from the marked one on: they replace this line and the next ones" "4" ["Ctrl+Shift+4"];
+    PasteOver5 "paste-over-5" Copying "Paste {n} lines from the marked one on: they replace this line and the next ones" "5" ["Ctrl+Shift+5"];
+    PasteInsert4 "paste-insert-4" Copying "Paste {n} lines from the marked one on: the first replaces this line, the others follow as new ones" "4" ["Ctrl+Alt+Shift+4"];
+    PasteInsert5 "paste-insert-5" Copying "Paste {n} lines from the marked one on: the first replaces this line, the others follow as new ones" "5" ["Ctrl+Alt+Shift+5"];
 }
 
 impl Command {

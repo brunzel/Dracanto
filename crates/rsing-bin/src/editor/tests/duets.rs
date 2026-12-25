@@ -173,7 +173,7 @@ fn a_song_becomes_a_duet_is_sung_and_becomes_a_solo_song_again() {
     home.toggle_duet();
     assert_eq!(home.editor().doc().voices.len(), 1);
     home.save();
-    assert_eq!(home.message(), "File saved. The song is no duet any more.");
+    assert_eq!(home.message(), "File saved. The song is no longer a duet.");
     let solo = home.read("song");
     let notes = "#AUDIO:a.wav\n: 0 16 1 one\n- 16\n: 320 16 0 two\n- 340\nE\n";
     assert!(solo.ends_with(notes), "{solo}");
@@ -289,7 +289,7 @@ fn a_second_song_of_the_same_kind_is_warned_of() {
     // The two do not get in each other's way as a solo song and a duet.
     home.toggle_duet();
     home.save();
-    assert_eq!(home.message(), "File saved. The song is no duet any more.");
+    assert_eq!(home.message(), "File saved. The song is no longer a duet.");
     assert_eq!(titles(&root), ["Both", "Two"]);
 
     // The other way round, the chart that is edited can be the one that goes.

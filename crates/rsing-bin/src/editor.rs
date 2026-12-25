@@ -273,11 +273,9 @@ impl Session {
             return;
         };
         let text = if duet {
-            "The folder has more than one duet now. From the next start on, the song list \
-             shows only {file}."
+            "The folder has more than one duet now. From the next start on, the song list shows only {file} of them."
         } else {
-            "The folder has more than one solo song now. From the next start on, the song list \
-             shows only {file}."
+            "The folder has more than one solo song now. From the next start on, the song list shows only {file} of them."
         };
         let others = message(text, &[("file", short_name(file))]);
         // What the save changed is still news.

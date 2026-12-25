@@ -804,8 +804,8 @@ On a keyboard without `Delete`, use `Backspace`.
 | `F4` | type the text |
 | `.` | move the text from here on to the next notes of the line |
 | `/` / `Shift+/` | start a new line here / join the line with the next one |
-| `T` | set all line breaks anew |
-| `C` / `Shift+C` | start every line with a capital letter / remove needless spaces |
+| `T` | recalculate all line breaks |
+| `C` / `Shift+C` | start every line with a capital letter / remove unnecessary spaces |
 | `Ctrl+C` | mark the line for pasting |
 | `Ctrl+V` / `Ctrl+Alt+V` / `Ctrl+Shift+V` | paste its text / its notes / both |
 | `Ctrl+Shift+4` `Ctrl+Shift+5` | paste 4 or 5 lines over the lines from here on |
