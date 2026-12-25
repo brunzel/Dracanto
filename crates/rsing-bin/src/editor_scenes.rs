@@ -28,7 +28,7 @@ const WORDS: [&[&str]; 6] = [
 fn chart(lines: usize, line: impl Fn(usize) -> Option<String>) -> String {
     let mut text = String::from(
         "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:294.75\n#GAP:12340\n\
-         #VIDEOGAP:-0.5\n#AUDIO:a.ogg\n",
+         #VIDEOGAP:-0.5\n#AUDIO:a.ogg\n#VIDEO:a.mp4\n",
     );
     let (mut beat, mut step) = (0, 0i64);
     for i in 0..lines {
@@ -72,7 +72,7 @@ fn run(editor: &mut Editor, commands: &[Edit]) {
 }
 
 const DUET: &str = "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:300\n#GAP:1000\n\
-    #P1:Alex\n#P2:Sam\n#AUDIO:a.ogg\nP1\n\
+    #P1:Alex\n#P2:Sam\n#AUDIO:a.ogg\n#VIDEO:a.mp4\nP1\n\
     : 0 8 4 Drag\n: 8 6 5 on\n* 14 12 7 light\n- 40\n: 44 6 2 Fills\n: 52 6 4  the\n\
     : 60 8 5  qui\n: 68 4 4 et\n: 74 12 0  har\n: 86 10 2 bour\n- 130\n: 200 8 4 Sing\n\
     P2\n: 24 8 0 Fly\n- 60\n: 80 6 -3 Rise\n: 88 6 0  a\n: 94 10 2 bove\n: 108 6 4  the\n\
@@ -336,6 +336,40 @@ fn scene(name: &str) -> Session {
             }
             session(editor)
         }
+        "editor-video" => {
+            play(&mut editor, Edit::PlayVideo, 854);
+            session(editor).with_video(sunset())
+        }
+        // A low note, a long syllable and more signs than there is room for.
+        "editor-video-full" => {
+            let mut editor = self::editor(
+                "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:300\n#GAP:1000\n\
+                 #VIDEO:a.mp4\n#VIDEOGAP:2.75\n: 0 8 4 Drag\n: 8 6 5 on\n* 14 12 7 light\n- 1040\n\
+                 : 1044 6 -9 The\n* 1060 24 -10  lighthousekeepers\n: 1080 8 -5  sing\nE\n",
+            );
+            editor.select(at(0, 1, 1));
+            run(&mut editor, &[Edit::Preview, Edit::MedleyStart]);
+            play(&mut editor, Edit::PlayVideoClicks, 1_066);
+            run(&mut editor, &[Edit::VideoGapUpMost]);
+            session(editor).with_video(sunset())
+        }
+        "editor-video-duet" => {
+            let mut editor = self::editor(DUET);
+            editor.select(at(0, 1, 2));
+            play(&mut editor, Edit::PlayVideo, 92);
+            session(editor).with_video(sunset())
+        }
+        // The question is in front of the video, which goes on.
+        "editor-leave-video" => {
+            play(&mut editor, Edit::PlayVideo, 854);
+            let stage = Stage::Ready(Box::new(editor));
+            Session::shown(title, stage, false, Some(Question::Leave)).with_video(sunset())
+        }
+        "editor-video-failed" => {
+            play(&mut editor, Edit::PlayVideo, 830);
+            editor.video_failed();
+            session(editor)
+        }
         "editor-grip-short" => {
             // The end of a very short note, over the note behind it.
             let line = |i| {
@@ -439,6 +473,41 @@ fn draw_help(
     help::draw(&view, gpu, text, list, w, h, hits);
 }
 
+/// A painted picture in the place of a video: a sun over the sea.
+fn sunset() -> rsing_video::VideoFrame {
+    const W: usize = 640;
+    const H: usize = 360;
+    let sun = |x: usize, y: usize| {
+        let (dx, dy) = (x as f32 - 250.0, y as f32 - 190.0);
+        dx * dx + dy * dy < 70.0 * 70.0 && y < 230
+    };
+    let light = |i: usize| {
+        let (x, y) = (i % W, i / W);
+        match y {
+            _ if sun(x, y) => 225,
+            0..230 => 60 + (y / 3) as u8,
+            _ if (x + 3 * y) % 61 < 9 => 130,
+            _ => 70 - ((y - 230) / 4) as u8,
+        }
+    };
+    let color = |i: usize| {
+        let (x, y) = (2 * (i % (W / 2)), 2 * (i / (W / 2)));
+        match y {
+            _ if sun(x, y) => [60, 160],
+            0..230 => [110, 128 + (y / 5) as u8],
+            _ => [150, 110],
+        }
+    };
+    let chroma = (0..W * H / 4).flat_map(color);
+    rsing_video::VideoFrame {
+        width: W as u32,
+        height: H as u32,
+        nv12: true,
+        planes: vec![(0..W * H).map(light).collect(), chroma.collect()],
+        ..Default::default()
+    }
+}
+
 /// Play until `beat` is heard.
 fn play(editor: &mut Editor, command: Edit, beat: i64) {
     run(editor, &[command]);
@@ -475,7 +544,7 @@ fn sing(editor: &mut Editor, beat: i64) {
     editor.tick(at_ms, false);
 }
 
-pub(super) const SCENES: [&str; 56] = [
+pub(super) const SCENES: [&str; 61] = [
     "editor",
     "editor-kinds",
     "editor-long",
@@ -518,6 +587,11 @@ pub(super) const SCENES: [&str; 56] = [
     "editor-recorded-duet",
     "editor-muted",
     "editor-no-microphone",
+    "editor-video",
+    "editor-video-full",
+    "editor-video-duet",
+    "editor-video-failed",
+    "editor-leave-video",
     "editor-hover",
     "editor-keys",
     "editor-help",
@@ -542,7 +616,7 @@ pub(super) fn draw(
     list: &mut DrawList,
     (w, h): (f32, f32),
     hits: &mut Vec<HitRegion>,
-) {
+) -> Option<editor::VideoWindow> {
     let hover = name == "editor-hover";
     let helps = name.starts_with("editor-help");
     let long_keys = name == "editor-keys";
@@ -577,7 +651,7 @@ pub(super) fn draw(
         _ => (Place::default(), Grip::Whole, None),
     };
     session.show_grip(place, grip, way, (w, h));
-    editor::draw(&session, &setup, focus, now, gpu, text, list, w, h, hits);
+    let video = editor::draw(&session, &setup, focus, now, gpu, text, list, w, h, hits);
     if helps {
         draw_help(name, gpu, text, list, (w, h), hits);
     }
@@ -601,6 +675,7 @@ pub(super) fn draw(
     motion.update(state, false, 0, 1000.0, false, policy);
     let dialog = motion.finish(list, hits, hovered, None, w, h);
     list.items.extend(dialog.items);
+    video
 }
 
 /// Optional: RSING_SCENE_FILTER, RSING_SCENE_THEME, RSING_SCENE_LANGUAGE and
@@ -623,6 +698,7 @@ fn export_editor_scenes() {
         device: gpu.device.clone(),
         queue: gpu.queue.clone(),
     });
+    let mut videos = VideoRenderer::new(&gpu);
     let mut text = TextRenderer::new();
     let sizes = setting("RSING_SCENE_SIZES", "1280x720");
     for name in SCENES {
@@ -636,7 +712,7 @@ fn export_editor_scenes() {
             let mut list = DrawList::new();
             let mut hits = Vec::new();
             let size = (width as f32, height as f32);
-            draw(name, &gpu, &mut text, &mut list, size, &mut hits);
+            let video = draw(name, &gpu, &mut text, &mut list, size, &mut hits);
             let (texture, target) = rsing_render::offscreen_target(&gpu.device, width, height);
             text.atlas.prepare(&gpu.device, &gpu.queue);
             let target = Target {
@@ -644,7 +720,12 @@ fn export_editor_scenes() {
                 width,
                 height,
             };
-            renderer.render(&mut text.atlas, &target, Some(BG), &list);
+            if let Some(video) = video {
+                renderer.render(&mut text.atlas, &target, Some(BG), &DrawList::new());
+                video.render(list, &mut renderer, &mut text, &mut videos, &target);
+            } else {
+                renderer.render(&mut text.atlas, &target, Some(BG), &list);
+            }
             let pixels = rsing_render::readback_rgba8(&gpu, &texture, width, height);
             let suffix = if height == 720 {
                 String::new()

@@ -328,7 +328,10 @@ is small enough to ship. There are three ways from the file to the screen.
 - **The decoder never holds the shared lock** while it decodes or sleeps, so drawing never waits.
 - **Colors.** Matrix and range come from the file. Without a statement, HD sizes use BT.709 and
   smaller ones BT.601. The pixel aspect ratio is applied when the picture is cropped.
-- **`#VIDEOGAP`** counts from the first picture of the video, not from the zero of its container.
+- **`#VIDEOGAP`** counts from the first picture of the video, not from the zero of its container. It
+  is the only thing that can change while a video runs, and only the editor does that. The decoder
+  keeps its distance from the new place, and `reach` tells whether the picture is in the window,
+  comes soon, is a long way ahead of the decoder, or needs the video to be opened again.
 - **A video is never a condition.** Opening happens on a worker during the count-in, and the song
   starts without it if necessary.
 
@@ -512,8 +515,7 @@ The editor follows the one of the UltraStar Deluxe Challenge, Medley & Duet Edit
 commands with the same keys, and the cursor goes to the same place afterwards. Its behavior was
 taken over, not its code, see [Credits](#credits). The logic and the picture are in
 `rsing-ui/src/editor` and know no window, no sound and no files. The live part is in
-`rsing-bin/src/editor`: it turns presses into commands and does what the commands ask for. It does
-not show the video yet.
+`rsing-bin/src/editor`: it turns presses into commands and does what the commands ask for.
 
 - **Commands go in, effects come out.** `Editor` holds the chart, the cursors, the mode and what
   is playing. A command changes them and returns what is left for the live part: play this take,
@@ -656,6 +658,27 @@ not show the video yet.
   sound of the take was sung before it and is dropped. The track lies in the song and not on the
   notes: it stays where it is when notes move, and undo does not touch it. It also belongs to one
   part of a duet, as the other one sings something else at the same time.
+- **The video follows the sound and the VideoGap of the chart,** each frame anew. So the command
+  that changes the gap needs no effect. Within the frame window the picture moves at once. Outside
+  of it the worker opens the video again, 200 ms after the last change, which is longer than the
+  pause between two repeats of a held key. Until then the last picture stays. Each jump of the song
+  or the gap opens it at most once: a file that has no picture for the place would otherwise be
+  opened for ever. Undo and redo stop the song, as they can lead anywhere, and with it the video.
+- **A video is opened again only if that is faster than going on.** The decoder begins at the
+  keyframe before the place, often ten seconds earlier, and for large pictures that takes a while.
+  Opened again for a small change it would begin there once more, so jumps of less than the
+  lookahead leave it on its way. Backwards, 4K pictures fill the memory budget and none are kept
+  behind the playhead. Then the picture stands still for up to half a second until the song is
+  there.
+- **Which video it is, the chart says as well.** Reading the file again can name another one, and
+  undo turns that back. The worker looks for the file as the scan does.
+- **A file can be fine and its pictures not.** If the decoder ends without any, the video is
+  broken when the place lies before the end that the container states, or when there is no picture
+  at the beginning either. Everything else is a video that is over, and no reason for a message.
+- **The video lies between two parts of the draw list,** because the list has no pictures.
+  `editor::draw` says where: above its dark ground, below its edge, dialogs and everything else that
+  is drawn later. The bar stays until the first picture is there, so a video that cannot be opened
+  changes nothing but the message.
 
 ## Statistics database
 

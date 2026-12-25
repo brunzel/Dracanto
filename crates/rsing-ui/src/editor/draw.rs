@@ -44,6 +44,17 @@ pub struct EditorView<'a> {
     pub grip: Option<(Place, Grip)>,
     /// While a note is dragged, its place and the picture of its line.
     pub drag: Option<(Place, Staff)>,
+    /// There is a picture of the video to show, see [`VideoPlace`].
+    pub video: bool,
+}
+
+/// Where the video of the song belongs. It is no part of a draw list, so who
+/// draws the list draws the picture between two parts of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VideoPlace {
+    pub rect: Rect,
+    /// The elements of the list from here on are in front of the video.
+    pub above: usize,
 }
 
 /// Where to draw.
@@ -88,7 +99,8 @@ impl Canvas<'_> {
     }
 }
 
-/// Draw the whole screen and say where a click does something.
+/// Draw the whole screen and say where a click does something, and where the
+/// video has to be drawn if there is one.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     view: &EditorView<'_>,
@@ -98,7 +110,7 @@ pub fn draw(
     w: f32,
     h: f32,
     hits: &mut Vec<HitRegion>,
-) {
+) -> Option<VideoPlace> {
     let editor = view.editor;
     let duet = editor.doc().is_duet();
     let layout = EditorLayout::new(w, h, duet);
@@ -110,8 +122,11 @@ pub fn draw(
     };
     let c = &mut canvas;
     draw_song(c, view, &layout, hits);
-    draw_note(c, view, layout.note);
-    draw_pitch(c, editor, layout.pitch);
+    draw_note(c, view, &layout);
+    let video = view.video.then(|| draw_video_frame(c, layout.video));
+    if video.is_none() {
+        draw_pitch(c, editor, layout.pitch);
+    }
     for (voice, fields) in layout.voices().enumerate() {
         if voice != editor.voice() {
             hits.push(other_voice(voice, fields, layout.scale));
@@ -126,6 +141,7 @@ pub fn draw(
         // The pointer passes over other things now and means none of them.
         hits.clear();
     }
+    video
 }
 
 /// The screen before the chart is there, and the reason if it cannot be edited.
@@ -281,9 +297,19 @@ fn draw_caret(list: &mut DrawList, x: f32, y: f32, height: f32, s: f32, color: C
     list.rrect(x, y - height / 2.0, width, height, 0.0, color);
 }
 
+/// A dark ground for the video, which fades in on it, and the edge around it.
+fn draw_video_frame(c: &mut Canvas, rect: Rect) -> VideoPlace {
+    let Rect { x, y, w, h } = rect;
+    c.list.rrect(x, y, w, h, 0.0, SCRIM);
+    let above = c.list.items.len();
+    let edge = c.s.max(1.0);
+    c.list.rrect_stroke(x, y, w, h, 0.0, edge, PANEL_BORDER);
+    VideoPlace { rect, above }
+}
+
 /// The numbers of the selected note, and what else it is.
-fn draw_note(c: &mut Canvas, view: &EditorView, rect: Rect) {
-    let (editor, s) = (view.editor, c.s);
+fn draw_note(c: &mut Canvas, view: &EditorView, layout: &EditorLayout) {
+    let (editor, s, rect) = (view.editor, c.s, layout.note);
     let place = editor.place();
     let (line, note) = selected(editor, place.voice);
     panel(c.list, rect, s, ACCENT2);
@@ -304,9 +330,7 @@ fn draw_note(c: &mut Canvas, view: &EditorView, rect: Rect) {
         (tr("Line break"), line_break),
         (tr("Text"), word.to_string()),
     ];
-    let width = (rect.w - 40.0 * s) / fields.len() as f32;
-    for (i, (name, value)) in fields.iter().enumerate() {
-        let cell = Rect::new(x + i as f32 * width, rect.y + 11.0 * s, width, 50.0 * s);
+    for ((name, value), cell) in fields.iter().zip(layout.note_fields(view.video)) {
         draw_field(c, cell, name, value, None);
     }
 
@@ -332,11 +356,16 @@ fn draw_note(c: &mut Canvas, view: &EditorView, rect: Rect) {
         badges.push(("check", tr("Line marked"), ACCENT));
     }
     let y = rect.y + 112.0 * s;
+    let right = if view.video {
+        layout.video.x - 8.0 * s
+    } else {
+        rect.right() - 16.0 * s
+    };
     let mut left = x;
     for (icon, text, color) in badges {
         let font = FontSpec::body(13.0 * s);
         let width = c.text.measure(text, font, None).0 + 38.0 * s;
-        if left + width > rect.right() - 16.0 * s {
+        if left + width > right {
             break;
         }
         c.chip(icon, text, left + width, y, color);

@@ -105,7 +105,6 @@ impl Kind {
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Media {
     pub song: SongState,
-    pub video: bool,
     /// How late the microphone is.
     pub mic_delay_ms: f64,
 }
@@ -199,10 +198,11 @@ impl Playing {
             ..Take::default()
         };
         add_notes(&mut take, &start, kind, home);
+        let video = kind.video && start.doc.video().is_some();
         *work = start;
         Ok(Self {
             kind,
-            video: kind.video && media.video,
+            video,
             at_ms: take.from_ms,
             take,
             home,
@@ -241,6 +241,19 @@ impl Playing {
 
     pub(super) fn end_record(&mut self) {
         self.kind.record = false;
+    }
+
+    /// The song goes on without the picture, and the next video starts from the
+    /// line where the cursor is then.
+    pub(super) fn close_video(&mut self) {
+        self.kind.video = false;
+        self.video = false;
+    }
+
+    /// Its video cannot be played. As with a song that has none, `V` still goes
+    /// back to where it started.
+    pub(super) fn lose_video(&mut self) {
+        self.video = false;
     }
 
     pub(super) fn plan(&self) -> PlayPlan {

@@ -256,6 +256,11 @@ impl ChartDoc {
         self.set_offset("GAP", ms);
     }
 
+    /// The file name in `#VIDEO`. An empty tag names none.
+    pub fn video(&self) -> Option<&str> {
+        self.tag("VIDEO").filter(|name| !name.is_empty())
+    }
+
     /// `#VIDEOGAP` in seconds.
     pub fn video_gap(&self) -> f64 {
         self.number("VIDEOGAP").unwrap_or(0.0)

@@ -112,7 +112,7 @@ impl<T: Send + 'static> Worker<T> {
         }
     }
 
-    fn open_with(&self, open: Open<T>) -> Slot<T> {
+    pub(crate) fn open_with(&self, open: Open<T>) -> Slot<T> {
         let (reply, result) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         // A failed send drops `reply`, which reads as a missing video.
@@ -139,10 +139,40 @@ impl Worker {
         gap_ms: f64,
         start_ms: f64,
     ) -> Slot {
+        self.open_found(
+            move || path.is_file().then_some(path),
+            clock,
+            gap_ms,
+            start_ms,
+        )
+    }
+
+    /// The same for the `name` that a chart in `folder` has for its video.
+    pub(crate) fn open_named(
+        &self,
+        folder: PathBuf,
+        name: String,
+        clock: Arc<SongClock>,
+        gap_ms: f64,
+        start_ms: f64,
+    ) -> Slot {
+        let find = move || {
+            let name = rsing_library::resolve_name(&folder, Some(&name))?;
+            Some(folder.join(name))
+        };
+        self.open_found(find, clock, gap_ms, start_ms)
+    }
+
+    /// The worker looks for the file as well, since a disk can be slow.
+    fn open_found(
+        &self,
+        find: impl FnOnce() -> Option<PathBuf> + Send + 'static,
+        clock: Arc<SongClock>,
+        gap_ms: f64,
+        start_ms: f64,
+    ) -> Slot {
         self.open_with(Box::new(move || {
-            if !path.is_file() {
-                return None;
-            }
+            let path = find()?;
             let offset = (start_ms + gap_ms).max(0.0);
             VideoPlayer::open_at(path, clock, gap_ms, Default::default(), offset)
                 .map_err(|e| eprintln!("[rsing] video open failed: {e}"))
@@ -216,13 +246,19 @@ impl Picture {
         self.catching_up_until_ms = Some(to_ms + PATIENCE_MS);
     }
 
+    /// The picture that was shown last, while the video has none for the position.
+    pub(crate) fn last(&self) -> Option<Layer> {
+        let frame = self.shown.clone()?;
+        Some(Layer { frame, alpha: 1.0 })
+    }
+
     /// The layer to draw at `clock_ms`, if there is one.
     pub(crate) fn layer(&mut self, video: &mut Option<Slot>, clock_ms: f64) -> Option<Layer> {
         let opening = video.as_mut().is_some_and(Slot::opening);
         let sample = video.as_mut().and_then(Slot::ready).and_then(|video| {
             Some(Sample {
                 frame: video.frame_for(clock_ms)?,
-                target_ms: clock_ms + video.video_gap_ms,
+                target_ms: clock_ms + video.video_gap_ms(),
                 overrun_ms: video.overrun_ms(clock_ms),
             })
         });
@@ -254,8 +290,7 @@ impl Picture {
                 None => !opening && clock_ms >= until_ms,
             };
             if !in_place {
-                let frame = self.shown.clone()?;
-                return Some(Layer { frame, alpha: 1.0 });
+                return self.last();
             }
             self.catching_up_until_ms = None;
             self.shown = None;

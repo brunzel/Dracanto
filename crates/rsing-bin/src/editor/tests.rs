@@ -2,6 +2,7 @@
 //! songs in temporary folders.
 
 mod duets;
+mod film;
 mod help;
 mod mouse;
 mod playing;
@@ -1428,4 +1429,5 @@ fn the_hints_name_the_printed_keys() {
     assert_eq!(hint, "F4 = text   F5 = BPM   Esc = back");
     // While something plays, only one thing matters.
     assert_eq!(setup.hint(&Mode::Normal, true), "←/→ = stop");
+    assert_eq!(setup.video_hint(), "7/8 = VideoGap   ←/→ = stop");
 }

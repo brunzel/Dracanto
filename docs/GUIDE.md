@@ -475,7 +475,7 @@ song selection and press `Ctrl+E`, on macOS also `Cmd+E`, or click **Ctrl+E edit
 the bottom. This does not work in the lists of Medley and Challenge.
 
 The editor works like the one of the *UltraStar Deluxe Challenge, Medley & Duet
-Mod*, with the same keys. It does not show the video yet.
+Mod*, with the same keys.
 
 **What you see**
 
@@ -523,6 +523,19 @@ The song starts at half volume. `Page Up` and `Page Down` change it; clicks and 
 as loud as they are. The **Picture offset** of the [settings](#settings) also applies here,
 but only to the picture: every key means the note that you hear. While the song is still
 loading, and if it cannot be played, you can edit and hear the tones.
+
+**Fit the video to the song.** `V` plays the song from this line on and shows the video at
+the top right, in place of the bar. `Shift+V` adds the clicks. Another `V` starts again from
+the line where you pressed it first.
+
+- `8` and `7` change the VideoGap by 10 ms while you watch, with `Shift` by 100 ms and with
+  `Ctrl` by a whole second. If the lips move too late, press `8`; if they move too early,
+  press `7`. The picture moves at once. If it has to go far, it stands still until you let go
+  of the key.
+- `N` closes the video, and the song goes on. Everything that plays something else or stops
+  the song closes it as well.
+- If the video is over before the song, the bar comes back. If the song has no video or its
+  file does not work, a message says so, and you only hear the song.
 
 **Sing the notes in.** The editor listens to the microphone of player 1 as long as the
 song is open. The bar at the top right shows the pitch that you sing, with its number and
@@ -765,6 +778,7 @@ On a keyboard without `Delete`, use `Backspace`.
 | `P` | play the line, with a click on every note |
 | `Alt+P` | play from this line to the end of the song |
 | the same with `Shift` / `Ctrl+Shift` | tones instead of the song / the song and tones |
+| `V` / `Shift+V` | play from this line on with the video / with the video and clicks; again: back to where it started |
 | `Alt+J` | play the medley |
 | `Shift+N` / `Alt+N` | play the line / the rest of the song and record your voice |
 | `Page Up` `Page Down` | volume of the song |
@@ -803,7 +817,7 @@ On a keyboard without `Delete`, use `Backspace`.
 | `=` `-` | BPM 0.05 up or down, with `Shift` 1, with `Ctrl` 0.01 |
 | `Shift+M` / `Shift+D` | double / halve the BPM; the notes keep their time |
 | `0` `9` | GAP 10 ms up or down, with `Shift` 1000 ms |
-| `8` `7` | VideoGap 10 ms up or down, with `Shift` 100 ms, with `Ctrl` 1000 ms |
+| `8` `7` | VideoGap 10 ms up or down, with `Shift` 100 ms, with `Ctrl` 1000 ms; also while the video runs |
 | `K` / `Shift+K` | start of the preview: set or remove / go there |
 | `A` / `Shift+A` | start / end of the medley: set or remove |
 | `J` / `Shift+J` | go to the start / the end of the medley |
