@@ -2,6 +2,7 @@
 //! songs in temporary folders.
 
 mod playing;
+mod singing;
 
 use super::*;
 use rsing_library::stats::{BestResult, SongHistory, SongPast};

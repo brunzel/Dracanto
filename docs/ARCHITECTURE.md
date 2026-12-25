@@ -455,7 +455,7 @@ commands with the same keys, and the cursor goes to the same place afterwards. I
 taken over, not its code, see [Credits](#credits). The logic and the picture are in
 `rsing-ui/src/editor` and know no window, no sound and no files. The live part is in
 `rsing-bin/src/editor`: it turns presses into commands and does what the commands ask for. It does
-not show the video or record yet, and duets are refused.
+not show the video yet, and duets are refused.
 
 - **Commands go in, effects come out.** `Editor` holds the chart, the cursors, the mode and what
   is playing. A command changes them and returns what is left for the live part: play this take,
@@ -536,8 +536,20 @@ not show the video or record yet, and duets are refused.
   notes are slim outlines and rap notes are blocks, on the staff and under the syllables. Accents
   of the light themes are mixed with the color for dark fields there, or the selection would
   hardly show.
+- **One microphone for the whole time that a song is open,** that of player 1. A device needs up to
+  some seconds to start, which is too long after a key press, and cpal does not release a closed
+  input on macOS. It opens in the background when the chart is there, and rests when quitting leads
+  out of the editor. Without it every command still works; `N` and the recordings say what is wrong.
 - **A sung pitch has no octave.** The recording takes the octave next to the note, as the scoring
   does. Each beat gets the median of its samples, since single measurements jump.
+- **The track has gaps where nothing was sung.** The original goes on with the last pitch, so one
+  cannot see where a sung note ends. The last pitch only stays on the bar, because `N` takes it.
+- **What is recorded belongs to the time at which it was sung:** the song time that the output has
+  reached, less the microphone delay, exactly as the scoring counts. So a recording plays on by the
+  delay after its last note, even when the song ends with that note. What arrives before the first
+  sound of the take was sung before it and is dropped. The track lies in the song and not on the
+  notes: it stays where it is when notes move, and undo does not touch it. It also belongs to one
+  part of a duet, as the other one sings something else at the same time.
 
 ## Statistics database
 

@@ -2,6 +2,7 @@
 use super::*;
 use crate::editor::{Question, Session, Setup, Stage};
 use rsing_format::ChartDoc;
+use rsing_platform::mic::MicState;
 use rsing_ui::editor::{Command as Edit, Cursor, Editor, Level, Mode, Place};
 use rsing_ui::ConfirmChoice;
 use std::time::Duration;
@@ -265,6 +266,32 @@ fn scene(name: &str) -> Session {
             play(&mut editor, Edit::PlayRestSong, 92);
             session(editor)
         }
+        "editor-recording" => {
+            sing(&mut editor, 836);
+            session(editor)
+        }
+        "editor-recorded" => {
+            sing(&mut editor, 1_000);
+            editor.silent();
+            editor.hear(None, 0.0);
+            session(editor)
+        }
+        "editor-recorded-duet" => {
+            let mut editor = self::editor(DUET);
+            editor.select(at(1, 1, 3));
+            sing(&mut editor, 140);
+            editor.silent();
+            session(editor)
+        }
+        "editor-muted" | "editor-no-microphone" => {
+            let muted = name == "editor-muted";
+            editor.hear(Some(-4.9), 0.0);
+            editor.set_mic([MicState::Failed, MicState::Muted][usize::from(muted)]);
+            if muted {
+                run(&mut editor, &[Edit::SingLine]);
+            }
+            session(editor)
+        }
         _ => unreachable!("{name}"),
     }
 }
@@ -277,7 +304,35 @@ fn play(editor: &mut Editor, command: Edit, beat: i64) {
     editor.tick(ms, false);
 }
 
-pub(super) const SCENES: [&str; 27] = [
+/// Sing the current line until `beat`: an octave too low and not quite clean,
+/// with a breath in the middle.
+fn sing(editor: &mut Editor, beat: i64) {
+    let line = editor.place();
+    let notes = editor.doc().voices[line.voice].lines[line.cursor.line]
+        .notes
+        .clone();
+    let (bpm, gap) = (editor.doc().bpm(), editor.doc().gap_ms());
+    run(editor, &[Edit::SingLine]);
+    let ms = |beat: f64| rsing_format::beat_to_ms(beat, bpm, gap);
+    let mut at_ms = ms(notes[0].start as f64);
+    let middle = notes[notes.len() / 2].start as f64;
+    while at_ms < ms(beat as f64) {
+        at_ms += 23.0;
+        let now = rsing_format::ms_to_beat(at_ms, bpm, gap);
+        let note = notes.iter().rev().find(|note| note.start as f64 <= now);
+        let begun = note.map(|note| (now - note.start as f64, note.pitch));
+        let silent = (middle - 3.0..middle).contains(&now);
+        let pitch = begun.filter(|_| !silent).map(|(since, pitch)| {
+            // It slides into every note and swings a little on it.
+            let slide = 2.5 * (-since / 1.2).exp();
+            f64::from(pitch) - 12.0 - slide + 0.35 * (now * 1.1).sin()
+        });
+        editor.hear(pitch, at_ms);
+    }
+    editor.tick(at_ms, false);
+}
+
+pub(super) const SCENES: [&str; 32] = [
     "editor",
     "editor-kinds",
     "editor-long",
@@ -304,6 +359,11 @@ pub(super) const SCENES: [&str; 27] = [
     "editor-playing",
     "editor-playing-waits",
     "editor-playing-duet",
+    "editor-recording",
+    "editor-recorded",
+    "editor-recorded-duet",
+    "editor-muted",
+    "editor-no-microphone",
     "editor-hover",
 ];
 

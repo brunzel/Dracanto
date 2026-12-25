@@ -2,8 +2,10 @@
 //! the language of the player.
 
 use rsing_format::{Problem, ProblemKind};
+use rsing_platform::mic::MicState;
 
 use crate::i18n::{message, numbered, tr};
+use crate::mic_test::{mic_notice, MUTED_HELP};
 
 /// How the status line shows a notice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +100,8 @@ pub enum Notice {
     /// The song plays without it.
     NoVideo,
     NothingSung,
+    /// The microphone delivers nothing, and this is how it does.
+    NoVoice(MicState),
 }
 
 impl Notice {
@@ -210,6 +214,9 @@ impl Notice {
             BehindSong => "The song is over before this note.",
             NoVideo => "The song has no video.",
             NothingSung => "Nothing was sung yet.",
+            // The bar names the microphone; here is room for what helps.
+            NoVoice(MicState::Muted) => MUTED_HELP,
+            NoVoice(mic) => mic_notice(*mic).unwrap_or("Nothing was sung yet."),
         };
         tr(plain).to_string()
     }

@@ -39,6 +39,10 @@ pub struct EditorLayout {
     /// Song and numbers on the left, the selected note on the right.
     pub song: Rect,
     pub note: Rect,
+    /// What is sung, a row in `note` below the numbers.
+    pub pitch: Rect,
+    /// The video of the song at the right end of `note`. It covers the pitch.
+    pub video: Rect,
     first: VoiceLayout,
     /// The original puts the overviews of a duet side by side between the
     /// notes, and each text outside.
@@ -95,14 +99,31 @@ impl EditorLayout {
             };
             (first, None)
         };
+        let note = Rect {
+            x: x + half + GAP * s,
+            w: half,
+            ..info
+        };
+        let pitch = Rect::new(
+            note.x + 20.0 * s,
+            note.y + 68.0 * s,
+            note.w - 40.0 * s,
+            26.0 * s,
+        );
+        let edge = 6.0 * s;
+        let video = Rect::new(0.0, note.y + edge, 0.0, note.h - 2.0 * edge);
+        let wide = video.h * 16.0 / 9.0;
+        let video = Rect {
+            x: note.right() - edge - wide,
+            w: wide,
+            ..video
+        };
         Self {
             scale: s,
             song: Rect { w: half, ..info },
-            note: Rect {
-                x: x + half + GAP * s,
-                w: half,
-                ..info
-            },
+            note,
+            pitch,
+            video,
             first,
             second,
             play,
@@ -112,6 +133,40 @@ impl EditorLayout {
 
     pub fn voices(&self) -> impl Iterator<Item = &VoiceLayout> {
         std::iter::once(&self.first).chain(&self.second)
+    }
+}
+
+/// The bar that shows what is sung, with a box for every semitone from the
+/// lowest to the highest voice that is recognized, as in the original.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PitchBar {
+    pub rect: Rect,
+}
+
+impl PitchBar {
+    /// Semitones from C4, about 80 to 1100 Hz.
+    pub const PITCHES: std::ops::RangeInclusive<i32> = -21..=25;
+
+    pub fn new(rect: Rect) -> Self {
+        Self { rect }
+    }
+
+    /// The box of a pitch. What lies beyond an end is shown there.
+    pub fn place(&self, pitch: i32) -> Rect {
+        let (low, high) = (*Self::PITCHES.start(), *Self::PITCHES.end());
+        let wide = self.rect.w / (high - low + 1) as f32;
+        let x = self.rect.x + (pitch.clamp(low, high) - low) as f32 * wide;
+        Rect {
+            x,
+            w: 0.8 * wide,
+            ..self.rect
+        }
+    }
+
+    /// Where a voice sings this pitch, in every octave: that is what counts.
+    pub fn octaves(pitch: i32) -> impl Iterator<Item = i32> {
+        let same = move |other: &i32| (other - pitch).rem_euclid(12) == 0;
+        Self::PITCHES.filter(same)
     }
 }
 
@@ -197,6 +252,19 @@ impl Staff {
         let width = (end - x - 1.5 * self.scale).max(5.0 * self.scale);
         let y = self.y(note.pitch as f32) - height / 2.0;
         Rect::new(x, y, width, height)
+    }
+
+    /// What was sung, one bar for each beat with its pitch. A voice that leaves
+    /// the range goes along its edge. Whole pixels leave no slits between beats.
+    pub fn track(&self, sung: &[(i64, f64)]) -> Vec<Rect> {
+        let height = (0.9 * self.semitone()).clamp(5.0 * self.scale, 13.0 * self.scale);
+        let bar = |(beat, pitch): &(i64, f64)| {
+            let (x, end) = (self.x(*beat).round(), self.x(*beat + 1).round());
+            let pitch = pitch.clamp(self.low as f64, self.high as f64);
+            let y = self.y(pitch as f32) - height / 2.0;
+            Rect::new(x, y, end - x, height)
+        };
+        sung.iter().map(bar).collect()
     }
 
     /// The notes from the lowest to the topmost one. Those without a length lie
@@ -544,6 +612,10 @@ mod tests {
                     assert!(row.x >= 0.0 && row.bottom() < h && row.h > 14.0 * s);
                 }
                 assert!(layout.song.right() < layout.note.x);
+                for part in [layout.pitch, layout.video] {
+                    assert!(inside(layout.note, part), "{part:?}");
+                }
+                assert!((layout.video.w / layout.video.h - 16.0 / 9.0).abs() < 0.01);
                 assert!((layout.note.right() - layout.footer.right()).abs() < 0.01);
                 let (play, footer) = (layout.play, layout.footer);
                 assert_eq!(
@@ -609,6 +681,56 @@ mod tests {
                         assert!(staff.note(last).right() <= rect.right());
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn everything_that_is_recognized_has_a_box_on_the_bar() {
+        for hz in [rsing_pitch::DEFAULT_FMIN, rsing_pitch::DEFAULT_FMAX] {
+            let pitch = rsing_pitch::hz_to_pitch(hz).round() as i32;
+            assert!(PitchBar::PITCHES.contains(&pitch), "{pitch}");
+        }
+        for (w, h) in SIZES {
+            let bar = PitchBar::new(EditorLayout::new(w, h, false).pitch);
+            let places: Vec<Rect> = PitchBar::PITCHES.map(|pitch| bar.place(pitch)).collect();
+            assert_eq!(places.len(), 47);
+            assert!(places.iter().all(|place| inside(bar.rect, *place)));
+            assert!(places.windows(2).all(|pair| pair[0].right() < pair[1].x));
+            assert_eq!((bar.place(-40), bar.place(90)), (places[0], places[46]));
+        }
+        let octaves = |pitch| PitchBar::octaves(pitch).collect::<Vec<_>>();
+        assert_eq!(octaves(2), [-10, 2, 14]);
+        assert_eq!(octaves(-33), [-21, -9, 3, 15]);
+    }
+
+    #[test]
+    fn what_was_sung_stays_on_the_staff_and_keeps_its_gaps() {
+        let line = line(&[(10, 4, 0), (14, 6, 12)]);
+        for (w, h) in SIZES {
+            for duet in [false, true] {
+                let layout = EditorLayout::new(w, h, duet);
+                let rect = layout.voices().next().unwrap().staff;
+                let staff = Staff::new(&line, rect, layout.scale);
+                let sung = [(10, 0.4), (11, -5.9), (13, 11.5), (14, 17.9), (19, 6.1)];
+                let bars = staff.track(&sung);
+                assert_eq!(bars.len(), sung.len());
+                for (bar, (beat, _)) in bars.iter().zip(sung) {
+                    assert!(inside(rect, *bar), "{bar:?} {rect:?}");
+                    assert!((bar.x - staff.x(beat)).abs() <= 0.5);
+                    assert!((bar.right() - staff.x(beat + 1)).abs() <= 0.51);
+                }
+                // Beside each other they touch, and a silent beat is left out.
+                assert_eq!(bars[0].right(), bars[1].x);
+                assert!(bars[2].x - bars[1].right() > 0.9 * bars[0].w);
+                // Far outside it goes along the edge.
+                for bar in staff.track(&[(12, -40.0), (12, 60.0)]) {
+                    assert!(inside(rect, bar), "{bar:?} {rect:?}");
+                }
+                // A bit too high is above the middle of the note.
+                let note = staff.note(&line.notes[0]);
+                let above = note.centery() - bars[0].centery();
+                assert!(above > 0.0 && above < bars[0].h, "{above}");
             }
         }
     }

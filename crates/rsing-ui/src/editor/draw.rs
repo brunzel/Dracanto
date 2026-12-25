@@ -5,10 +5,13 @@ use rsing_format::{EditLine, EditNote, NoteType};
 use rsing_pitch::pitch_to_note;
 use rsing_render::*;
 
-use super::layout::{EditorLayout, Flag, Overview, Staff, Syllables, Target, VoiceLayout};
+use super::layout::{
+    EditorLayout, Flag, Overview, PitchBar, Staff, Syllables, Target, VoiceLayout,
+};
 use super::state::number;
 use super::{Command, Cursor, Editor, Level, Mode, Place};
 use crate::i18n::{message, tr};
+use crate::mic_test::mic_notice;
 use crate::pointer::{Action, HitRegion};
 use crate::starlight::{fit, label, panel, paragraph};
 use crate::viewport_scale;
@@ -96,6 +99,7 @@ pub fn draw(
     let c = &mut canvas;
     draw_song(c, view, layout.song);
     draw_note(c, view, layout.note);
+    draw_pitch(c, editor, layout.pitch);
     for (voice, fields) in layout.voices().enumerate() {
         draw_staff(c, view, voice, fields, hits);
         draw_syllables(c, view, voice, fields, hits);
@@ -208,7 +212,7 @@ fn draw_note(c: &mut Canvas, view: &EditorView, rect: Rect) {
     let (line, note) = selected(editor, place.voice);
     panel(c.list, rect, s, ACCENT2);
     let x = rect.x + 20.0 * s;
-    let pitch = format!("{} ({})", note.pitch, pitch_to_note(f64::from(note.pitch)));
+    let pitch = pitch_text(note.pitch);
     let word = note.text.trim();
     // Nothing is in front of the first line.
     let first = place.cursor.line == 0;
@@ -226,7 +230,7 @@ fn draw_note(c: &mut Canvas, view: &EditorView, rect: Rect) {
     ];
     let width = (rect.w - 40.0 * s) / fields.len() as f32;
     for (i, (name, value)) in fields.iter().enumerate() {
-        let cell = Rect::new(x + i as f32 * width, rect.y + 18.0 * s, width, 50.0 * s);
+        let cell = Rect::new(x + i as f32 * width, rect.y + 11.0 * s, width, 50.0 * s);
         draw_field(c, cell, name, value, None);
     }
 
@@ -251,7 +255,7 @@ fn draw_note(c: &mut Canvas, view: &EditorView, rect: Rect) {
     if editor.marked() == Some((place.voice, place.cursor.line)) {
         badges.push(("check", tr("Line marked"), ACCENT));
     }
-    let y = rect.y + 101.0 * s;
+    let y = rect.y + 112.0 * s;
     let mut left = x;
     for (icon, text, color) in badges {
         let font = FontSpec::body(13.0 * s);
@@ -261,6 +265,107 @@ fn draw_note(c: &mut Canvas, view: &EditorView, rect: Rect) {
         }
         c.chip(icon, text, left + width, y, color);
         left += width + 8.0 * s;
+    }
+}
+
+/// The number of a pitch in the file and its name.
+fn pitch_text(pitch: i32) -> String {
+    format!("{pitch} ({})", pitch_to_note(f64::from(pitch)))
+}
+
+/// What is sung, with its number and on a bar of semitones. In silence the last
+/// pitch stays, but it is dim. The small marks are the selected note in every
+/// octave, because the octave does not matter.
+fn draw_pitch(c: &mut Canvas, editor: &Editor, rect: Rect) {
+    let s = c.s;
+    let y = rect.centery();
+    let problem = mic_notice(editor.mic());
+    let icon = 18.0 * s;
+    let color = if editor.records() {
+        let d = rect.h;
+        let x = rect.x + (icon - d) / 2.0;
+        c.list.circle(x, y - d / 2.0, d, DANGER);
+        PANEL
+    } else if problem.is_some() {
+        DANGER
+    } else {
+        TEXT_DIM
+    };
+    c.icon("mic", rect.x, y, icon, color);
+
+    let sings = editor.sings();
+    let sung = editor.pitch().map(|pitch| pitch.round() as i32);
+    let name = sung.map_or("–".to_string(), pitch_text);
+    let left = rect.x + icon + 12.0 * s;
+    let (name, font) = fit(c.text, &name, FontSpec::heading(17.0 * s), 82.0 * s, 0.7);
+    c.line(&name, left, y, font, if sings { TEXT } else { TEXT_DIM });
+
+    let left = left + 90.0 * s;
+    let room = Rect::new(left, rect.y, rect.right() - left, rect.h);
+    if let Some(problem) = problem {
+        let font = FontSpec::body(16.0 * s);
+        let (problem, font) = fit(c.text, tr(problem), font, room.w, 0.7);
+        c.line(&problem, room.x, y, font, TEXT);
+        return;
+    }
+    let bar = PitchBar::new(Rect::new(room.x, room.y + 4.0 * s, room.w, 14.0 * s));
+    for pitch in PitchBar::PITCHES {
+        let Rect { x, y, w, h } = bar.place(pitch);
+        let octave = pitch.rem_euclid(12) == 0;
+        let color = TEXT.with_alpha(if octave { 0.34 } else { 0.14 });
+        c.list.rrect(x, y, w, h, 2.0 * s, color);
+    }
+    let note = selected(editor, editor.voice()).1;
+    for pitch in PitchBar::octaves(note.pitch) {
+        let Rect { x, w, .. } = bar.place(pitch);
+        let (y, h) = (bar.rect.bottom() + 3.0 * s, 4.0 * s);
+        c.list.rrect(x, y, w, h, 1.0 * s, ACCENT);
+    }
+    if let Some(pitch) = sung {
+        let Rect { x, y, w, h } = bar.place(pitch);
+        let out = 2.0 * s;
+        let (x, y, w, h) = (x - out, y - out, w + 2.0 * out, h + 2.0 * out);
+        if sings {
+            c.list.glow_rrect(x, y, w, h, 3.0 * s, SUNG, 1.0);
+            c.list.rrect(x, y, w, h, 3.0 * s, SUNG);
+        } else {
+            c.list.rrect_stroke(x, y, w, h, 3.0 * s, 2.0 * s, SUNG);
+        }
+    }
+}
+
+/// The voice of the author, on the bar and behind the notes. The mint of the
+/// fourth player stays apart from the blue and the red of the notes and from the
+/// golden ones in every theme.
+const SUNG: Color = PLAYER_COLORS[3];
+
+/// What was sung for this line. It lies behind the notes, which let a part of
+/// it through: a voice that hits a note must be seen as well.
+fn draw_track(c: &mut Canvas, staff: &Staff, sung: &[(i64, f64)], over: bool) {
+    let color = on_dark(SUNG);
+    let color = if over {
+        color.lerp(ON_SCRIM, 0.4).with_alpha(0.55)
+    } else {
+        color.lerp(SCRIM, 0.35)
+    };
+    let bars = staff.track(sung);
+    for bar in &bars {
+        c.list.rrect(bar.x, bar.y, bar.w, bar.h, 0.0, color);
+    }
+    if over {
+        return;
+    }
+    // One voice, not many: beats without a pause between them are tied. Where
+    // the other octave is nearer the voice did not jump.
+    let width = (2.0 * c.s).max(1.0);
+    for (i, pair) in sung.windows(2).enumerate() {
+        let tied = pair[1].0 == pair[0].0 + 1 && (pair[1].1 - pair[0].1).abs() < 6.0;
+        if tied {
+            let (from, to) = (bars[i].centery(), bars[i + 1].centery());
+            let (y, h) = (from.min(to), (from - to).abs());
+            let x = bars[i + 1].x - width / 2.0;
+            c.list.rrect(x, y, width, h, 0.0, color);
+        }
     }
 }
 
@@ -359,6 +464,9 @@ fn draw_staff(
         c.line(&name, rect.x + 9.0 * s, y, font, ON_SCRIM.with_alpha(0.75));
     }
 
+    let sung = editor.recorded(voice, cursor.line);
+    draw_track(c, &staff, &sung, false);
+
     let bars: Vec<Rect> = line.notes.iter().map(|note| staff.note(note)).collect();
     let bar = bars[cursor.note];
     // The place of the cursor in the time, also for very short notes.
@@ -392,6 +500,7 @@ fn draw_staff(
         }
         draw_bar(c.list, note.kind, bar, normal, s);
     }
+    draw_track(c, &staff, &sung, true);
     let frame = if on {
         on_dark(ACCENT)
     } else if active {

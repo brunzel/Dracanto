@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 
 use rsing_audio::Take;
 use rsing_format::{ms_to_beat, ChartDoc, Layout};
+use rsing_platform::mic::MicState;
 
 use super::edit::{self, Edge, Work};
 use super::history::History;
@@ -76,8 +77,11 @@ pub struct Editor {
     /// The command before this one, whose key may still be held.
     last: Option<Command>,
     dragging: bool,
+    mic: MicState,
     /// The last pitch that was sung.
     pitch: Option<f64>,
+    /// It is sung right now.
+    sings: bool,
     track: Track,
 }
 
@@ -96,7 +100,9 @@ impl Editor {
             saving: VecDeque::new(),
             last: None,
             dragging: false,
+            mic: MicState::default(),
             pitch: None,
+            sings: false,
             track: Track::default(),
         }
     }
@@ -163,14 +169,33 @@ impl Editor {
         (Edge::Start.place(self.doc()), Edge::End.place(self.doc()))
     }
 
-    /// The last pitch that was sung, in semitones from C4.
+    /// The last pitch that was sung, in semitones from C4. It stays in silence,
+    /// because [`Command::SingNote`] takes it.
     pub fn pitch(&self) -> Option<f64> {
         self.pitch
     }
 
+    /// Whether that pitch is sung right now.
+    pub fn sings(&self) -> bool {
+        self.sings
+    }
+
+    /// How the microphone does.
+    pub fn mic(&self) -> MicState {
+        self.mic
+    }
+
+    /// Whether what is sung now goes into the track.
+    pub fn records(&self) -> bool {
+        self.playing().is_some_and(Playing::records)
+    }
+
     /// What the last recording has at the beats of a line, in the octave of the
-    /// notes there.
+    /// notes there. The other voice of a duet has none: it sings something else.
     pub fn recorded(&self, voice: usize, line: usize) -> Vec<(i64, f64)> {
+        if voice != self.track.voice {
+            return Vec::new();
+        }
         let doc = self.doc();
         let line = doc
             .voices
@@ -259,7 +284,7 @@ impl Editor {
         self.mode = Mode::Normal;
         self.playing = None;
         self.dragging = false;
-        self.track.clear();
+        self.track = Track::default();
         self.notice = Some(Notice::Reloaded);
     }
 
@@ -272,13 +297,25 @@ impl Editor {
         self.notice = Some(Notice::Recovery { key });
     }
 
+    /// How the microphone does now. Without it everything else still works.
+    pub fn set_mic(&mut self, mic: MicState) {
+        let broke = std::mem::replace(&mut self.mic, mic) != mic && mic != MicState::Works;
+        self.sings &= mic == MicState::Works;
+        if broke && self.records() {
+            self.notice = Some(Notice::NoVoice(mic));
+        }
+    }
+
     /// A measurement of the microphone, with the song time that the device has
     /// reached. No pitch means silence.
     pub fn hear(&mut self, pitch: Option<f64>, position_ms: f64) {
-        self.pitch = pitch.filter(|pitch| pitch.is_finite()).or(self.pitch);
+        let pitch = pitch.filter(|pitch| pitch.is_finite());
+        self.sings = pitch.is_some();
+        self.pitch = pitch.or(self.pitch);
         if let Some(playing) = self.playing.as_ref().filter(|playing| playing.records()) {
             let sung_ms = position_ms - self.media.mic_delay_ms;
-            if sung_ms >= playing.take().from_ms {
+            // Until then it was sung before the song began.
+            if sung_ms > playing.take().from_ms {
                 self.track.add(sung_ms, pitch);
             }
         }
@@ -551,7 +588,11 @@ impl Editor {
             EditText => self.mode = Mode::Text,
             EditBpm => self.mode = Mode::Bpm(bpm_text(self.doc())),
             SingNote => {
-                let sung = self.pitch.ok_or(Notice::NothingSung)?;
+                let silent = match self.mic {
+                    MicState::Works => Notice::NothingSung,
+                    broken => Notice::NoVoice(broken),
+                };
+                let sung = self.pitch.ok_or(silent)?;
                 let mut after = self.work.clone();
                 let note = after.note_mut();
                 note.pitch = note_pitch(sung, note.pitch);
@@ -568,7 +609,10 @@ impl Editor {
                 let work = &mut self.work;
                 let playing = Playing::start(work, command, before, self.media, self.relative)?;
                 if playing.records() {
-                    self.track.clear();
+                    self.track = Track::new(self.work.voice);
+                    if self.mic != MicState::Works {
+                        self.notice = Some(Notice::NoVoice(self.mic));
+                    }
                 }
                 if playing.lacks_video() {
                     self.notice = Some(Notice::NoVideo);

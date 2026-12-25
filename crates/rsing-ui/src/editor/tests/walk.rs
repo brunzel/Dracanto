@@ -63,6 +63,8 @@ fn walk(chart: &str, seed: u64) {
                 editor.reloaded(ChartDoc::parse(chart.as_bytes()).unwrap());
             }
             6 => editor.silent(),
+            8 => editor
+                .set_mic([MicState::Works, MicState::Muted, MicState::Failed][random.below(3)]),
             7 if random.below(20) == 0 => {
                 let doc = ChartDoc::parse(chart.as_bytes()).unwrap();
                 editor.offer(doc, String::new());

@@ -1,5 +1,6 @@
 //! The voice of the author: the pitch that `N` gives a note, and the track that
-//! is drawn behind the notes.
+//! is drawn behind the notes. The track has gaps where nothing was sung; the
+//! original goes on with the last pitch, so nobody sees where a note ends.
 
 use rsing_format::{ms_to_beat, ChartDoc, EditLine, EditNote};
 
@@ -26,18 +27,25 @@ pub(super) fn note_pitch(sung: f64, note: i32) -> i32 {
 /// when it is drawn, so it stays right when the BPM or the GAP change.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Track {
+    /// The voice of the chart that it was sung for.
+    pub voice: usize,
     /// In time order; nothing means silence.
     samples: Vec<(f64, Option<f64>)>,
 }
 
 impl Track {
-    pub fn clear(&mut self) {
-        self.samples.clear();
+    /// An empty one for this voice.
+    pub fn new(voice: usize) -> Self {
+        Self {
+            voice,
+            ..Self::default()
+        }
     }
 
-    /// Add a measurement of this moment of the song.
+    /// Add a measurement of this moment of the song. While the song stands,
+    /// because its device is lost, nothing belongs to it.
     pub fn add(&mut self, ms: f64, pitch: Option<f64>) {
-        let later = self.samples.last().is_none_or(|(last, _)| *last <= ms);
+        let later = self.samples.last().is_none_or(|(last, _)| *last < ms);
         if later && ms.is_finite() {
             self.samples
                 .push((ms, pitch.filter(|pitch| pitch.is_finite())));
@@ -157,6 +165,8 @@ mod tests {
         track.add(f64::NAN, Some(1.0));
         track.add(1000.0, Some(f64::INFINITY));
         track.add(900.0, Some(1.0));
+        // The song stands, but the microphone goes on.
+        track.add(1000.0, Some(1.0));
         assert_eq!(track.samples, [(1000.0, None)]);
     }
 

@@ -10,6 +10,9 @@
 - It plays a note, a line, the rest of the song or the medley: the song, the notes as
   tones, or both, with a click on every note. The cursor goes along, and what you mark
   or change meanwhile is heard at once.
+- You can sing notes in: a bar shows your pitch, `N` gives it to the note, and
+  `Shift+N` and `Alt+N` record your voice as a track behind the notes. Headphones are
+  recommended.
 - Saving is safe: the first save keeps the old file as `.txt.bak`, unsaved work
   survives a crash, and results and favorites move to the changed song.
 

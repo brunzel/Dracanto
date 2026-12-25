@@ -4,6 +4,7 @@
 
 mod files;
 mod keys;
+mod singer;
 mod sound;
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ use rsing_ui::editor::{
     Press, SongState, Target,
 };
 use rsing_ui::ConfirmChoice;
+use singer::Singer;
 use sound::Sound;
 use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
@@ -142,6 +144,7 @@ pub(super) struct Session {
     /// The music, decoded in the background.
     song: Option<PathBuf>,
     sound: Sound,
+    singer: Singer,
     video: bool,
     /// The window lets an input method compose accents now.
     ime_allowed: bool,
@@ -172,6 +175,7 @@ impl Session {
             unkept: false,
             song: None,
             sound: Sound::new(&Setup::default()),
+            singer: Singer::new(),
             video: false,
             ime_allowed: false,
             composing: false,
@@ -549,6 +553,7 @@ impl App {
             unkept: false,
             song: audio,
             sound: Sound::new(&self.editor_setup),
+            singer: Singer::new(),
             video: song.video.is_some(),
             ime_allowed: false,
             composing: false,
@@ -650,6 +655,7 @@ impl App {
         if !state.is_editor() {
             // Quitting can lead out of an open editor. No key would stop it there.
             session.silence();
+            session.singer.rest();
         }
         if let Stage::Ready(editor) = &mut session.stage {
             // What is on its way into the file needs no copy.
@@ -659,6 +665,12 @@ impl App {
             if let Some(path) = session.song.take_if(|path| self.song_audio.settled(path)) {
                 let decoded = self.song_audio.take(&path).and_then(Result::ok);
                 editor.set_song(session.sound.set_song(decoded));
+            }
+            if state.is_editor() {
+                // Before the end of a take is noticed: it may be its last sound.
+                let position_ms = session.sound.position_ms();
+                let singer = &mut session.singer;
+                singer.follow(editor, &self.settings, position_ms, now);
             }
             session
                 .sound
@@ -980,10 +992,15 @@ pub(super) fn draw(
             return draw_back(room, gpu, text, list, w, h, hits);
         }
     };
+    let hint = if editor.records() {
+        tr("Your voice is being recorded   ←/→ = stop").to_string()
+    } else {
+        setup.hint(editor.mode(), session.plays())
+    };
     let view = EditorView {
         editor,
         locked: session.locked,
-        hint: &setup.hint(editor.mode(), session.plays()),
+        hint: &hint,
         play_key: &setup.keys_of(Edit::PlayLineSong).unwrap_or_default(),
         caret: caret(now.saturating_sub(session.typed)),
         still: session.still(now),

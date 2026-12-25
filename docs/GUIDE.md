@@ -435,14 +435,13 @@ song selection and press `Ctrl+E`, on macOS also `Cmd+E`. This does not work in
 the lists of Medley and Challenge.
 
 The editor works like the one of the *UltraStar Deluxe Challenge, Medley & Duet
-Mod*, with the same keys. It does not open duets yet, does not show the video, and
-does not record your voice.
+Mod*, with the same keys. It does not open duets yet and does not show the video.
 
 **What you see**
 
 - At the top: the song with BPM, GAP and VideoGap, and the numbers of the selected
-  note. **Line break** is the beat at which its line appears. The sign **Not saved**
-  shows that there are unsaved changes.
+  note. **Line break** is the beat at which its line appears. Below the numbers, a bar
+  shows what you sing. The sign **Not saved** shows that there are unsaved changes.
 - In the middle: the notes of the current line on a grid of beats and semitones.
   Golden notes have a star, freestyle notes are a slim outline, and rap notes are cut
   into blocks. A note without a length is a slim, high mark. Flags show where the
@@ -474,6 +473,33 @@ The song starts at half volume. `Page Up` and `Page Down` change it; clicks and 
 as loud as they are. The **Picture offset** of the [settings](#settings) also applies here,
 but only to the picture: every key means the note that you hear. While the song is still
 loading, and if it cannot be played, you can edit and hear the tones.
+
+**Sing the notes in.** The editor listens to the microphone of player 1 as long as the
+song is open. The bar at the top right shows the pitch that you sing, with its number and
+its name; the brighter boxes are the Cs. The small marks below the bar are the selected
+note in every octave, so you see how far away you are. When you stop singing, the last
+pitch stays, but its number turns pale.
+
+- `N` gives the selected note the last pitch that you sang. The octave does not matter:
+  the note takes the one nearest to its old pitch. While the song plays, it is the note
+  that you hear.
+- `Shift+N` plays the line and records your voice, `Alt+N` does this from here to the end
+  of the song. A red sign at the bar shows that it records. Your voice appears as a track
+  behind the notes, in the octave of the notes, and it has gaps where you were silent. It
+  changes no notes. It stays until the next recording or until you close or reload the
+  song.
+- At the end of the line the song plays on for a moment, because your voice arrives later
+  than the song. Every key ends the recording, even one that lets the song go on.
+
+Wear headphones for this. Otherwise the microphone hears the song from the loudspeakers,
+and the bar and the track show the song instead of your voice. If you have none, first turn
+the song down with `Page Down` and raise the noise gate. Some Bluetooth headphones sound worse
+while their own microphone is in use; choose another microphone for player 1 then.
+
+The microphone, the noise gate and the mic delay come from the
+[microphone page](#microphones). If the track is always a bit too late, raise the mic
+delay there. If the microphone is [muted or broken](#muted-or-broken-microphones), a
+message stands in place of the bar. Everything else still works.
 
 **Type lyrics.** `F4` lets you type the text of the selected note; `F4` or `Enter`
 ends this. A space before or after a syllable separates words. Dots show the spaces
@@ -661,12 +687,14 @@ On a keyboard without `Delete`, use `Backspace`.
 | `Alt+P` | play from this line to the end of the song |
 | the same with `Shift` / `Ctrl+Shift` | tones instead of the song / the song and tones |
 | `Alt+J` | play the medley |
+| `Shift+N` / `Alt+N` | play the line / the rest of the song and record your voice |
 | `Page Up` `Page Down` | volume of the song |
 | `←` `→` | stop |
 
 | Notes | Effect |
 |---|---|
 | `Ctrl+↑` `Ctrl+↓` | pitch of the note one higher or lower |
+| `N` | give the note the pitch that you sang last |
 | `Ctrl+Page Up` `Ctrl+Page Down` | pitch of the line, with `Shift` a whole octave |
 | `Ctrl+Alt+Page Up` `Ctrl+Alt+Page Down`, `+` `−` of the number pad | pitch of all notes, with `Shift` a whole octave |
 | `Shift+←` `Shift+→` | move the note |
