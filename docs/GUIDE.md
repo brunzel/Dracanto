@@ -435,7 +435,8 @@ song selection and press `Ctrl+E`, on macOS also `Cmd+E`. This does not work in
 the lists of Medley and Challenge.
 
 The editor works like the one of the *UltraStar Deluxe Challenge, Medley & Duet
-Mod*, with the same keys. It cannot play the song yet, and it does not open duets.
+Mod*, with the same keys. It does not open duets yet, does not show the video, and
+does not record your voice.
 
 **What you see**
 
@@ -448,11 +449,31 @@ Mod*, with the same keys. It cannot play the song yet, and it does not open duet
   preview begins, and where the medley begins and ends.
 - Below: a bar with all lines of the song, in which the selected note is dark, and the
   syllables of the line. The lines under the syllables show the kind of note again.
-- At the bottom: messages, or the keys that you need most.
+- At the bottom: a button that plays the line, and messages or the keys that you need
+  most.
 
 **Move around.** `←` and `→` go to the next note, `↑` and `↓` to the next line. Hold
 a key to go on. You can also click a note, a syllable or a line of the bar, and the
 wheel changes the line. A double click on a syllable lets you type.
+
+**Listen.** `P` plays the current line from its first note, with a click where each note
+begins. Press it as often as you like: the line starts again at once. The button at the
+bottom does the same. The space bar or a double click plays only the selected note. With
+`Shift` you hear the notes as tones instead of the song, with `Ctrl+Shift` both. `Alt+P`
+plays from this line to the end of the song, and `Alt+J` plays the medley.
+
+A white line shows where the song is, and the cursor goes along:
+
+- Marks such as `G` for golden go to the note that you hear, and the song goes on.
+- The first `←` or `→` only stops. In the line where you started, the cursor goes back
+  to its note. In another line it stays at the note that you heard last.
+- `↑` and `↓` stop as well, and change the line at once.
+- After a change of BPM or GAP, clicks and tones move at once.
+
+The song starts at half volume. `Page Up` and `Page Down` change it; clicks and tones stay
+as loud as they are. The **Picture offset** of the [settings](#settings) also applies here.
+While the song is still loading, and if it cannot be played, you can edit and hear the
+tones.
 
 **Type lyrics.** `F4` lets you type the text of the selected note; `F4` or `Enter`
 ends this. A space before or after a syllable separates words. Dots show the spaces
@@ -632,6 +653,16 @@ On a keyboard without `Delete`, use `Backspace`.
 | `R` | load the song from the file again |
 | `Ctrl+Z` / `Ctrl+Y` | undo / redo |
 | `Esc` | leave |
+
+| Listen | Effect |
+|---|---|
+| Space bar | play the note |
+| `P` | play the line, with a click on every note |
+| `Alt+P` | play from this line to the end of the song |
+| the same with `Shift` / `Ctrl+Shift` | tones instead of the song / the song and tones |
+| `Alt+J` | play the medley |
+| `Page Up` `Page Down` | volume of the song |
+| `←` `→` | stop |
 
 | Notes | Effect |
 |---|---|

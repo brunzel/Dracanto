@@ -25,4 +25,5 @@ wgpu = "26.0.1"
 winit = "0.30.13"
 
 [dev-dependencies]
+rsing-audio = { path = "../rsing-audio", features = ["bench"] }
 tempfile = "3.27.0"

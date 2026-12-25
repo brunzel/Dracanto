@@ -12,6 +12,7 @@ const MARGIN: f32 = 40.0;
 const TOP: f32 = 16.0;
 const INFO: f32 = 132.0;
 const FOOTER: f32 = 44.0;
+const PLAY: f32 = 92.0;
 const BOTTOM: f32 = 18.0;
 const GAP: f32 = 14.0;
 
@@ -42,6 +43,9 @@ pub struct EditorLayout {
     /// The original puts the overviews of a duet side by side between the
     /// notes, and each text outside.
     second: Option<VoiceLayout>,
+    /// The button that plays the line.
+    pub play: Rect,
+    /// Messages, keys and the place in the song.
     pub footer: Rect,
 }
 
@@ -51,7 +55,16 @@ impl EditorLayout {
         let (x, width) = (MARGIN * s, w - 2.0 * MARGIN * s);
         let row = |y: f32, height: f32| Rect::new(x, y, width, height);
         let info = row(TOP * s, INFO * s);
-        let footer = row(h - (BOTTOM + FOOTER) * s, FOOTER * s);
+        let below = row(h - (BOTTOM + FOOTER) * s, FOOTER * s);
+        let play = Rect {
+            w: PLAY * s,
+            ..below
+        };
+        let footer = Rect {
+            x: play.right() + GAP * s,
+            w: below.w - play.w - GAP * s,
+            ..below
+        };
         let half = (width - GAP * s) / 2.0;
         let (top, bottom) = (info.bottom() + GAP * s, footer.y - GAP * s);
         // The notes get what the others leave.
@@ -92,6 +105,7 @@ impl EditorLayout {
             },
             first,
             second,
+            play,
             footer,
         }
     }
@@ -149,6 +163,15 @@ impl Staff {
     pub fn x(&self, beat: i64) -> f32 {
         let inner = self.inner();
         inner.x + (beat - self.start) as f32 / self.beats * inner.w
+    }
+
+    /// Where the song is. `None` while this line is not on.
+    pub fn now(&self, beat: f64) -> Option<f32> {
+        let inner = self.inner();
+        let since = (beat - self.start as f64) as f32;
+        let x = inner.x + since / self.beats * inner.w;
+        let edge = 4.0 * self.scale;
+        (x >= self.rect.x + edge && x <= self.rect.right() - edge).then_some(x)
     }
 
     pub fn y(&self, pitch: f32) -> f32 {
@@ -325,6 +348,14 @@ impl Overview {
         }
     }
 
+    /// Where the song is. `None` before the first and after the last note.
+    pub fn now(&self, beat: f64) -> Option<f32> {
+        let since = (beat - self.start as f64) as f32 / self.beats;
+        (0.0..=1.0)
+            .contains(&since)
+            .then_some(self.rect.x + since * self.rect.w)
+    }
+
     pub fn x(&self, beat: i64) -> f32 {
         self.rect.x + (beat - self.start) as f32 / self.beats * self.rect.w
     }
@@ -462,6 +493,39 @@ mod tests {
     }
 
     #[test]
+    fn the_song_moves_through_the_line_and_the_overview() {
+        for (w, h) in SIZES {
+            let layout = EditorLayout::new(w, h, false);
+            let (s, fields) = (layout.scale, *layout.voices().next().unwrap());
+            let line = line(&[(100, 4, 0), (104, 20, 2)]);
+            let staff = Staff::new(&line, fields.staff, s);
+            for beat in [100, 104, 124] {
+                let x = staff.now(beat as f64).unwrap();
+                assert!((x - staff.x(beat)).abs() < 0.01);
+            }
+            let half = (staff.x(104) + staff.x(105)) / 2.0;
+            assert!((staff.now(104.5).unwrap() - half).abs() < 0.01);
+            // It comes in before the first note and leaves after the last one,
+            // but never the field.
+            assert!(staff.now(99.8).is_some() && staff.now(124.1).is_some());
+            assert!(staff.now(90.0).is_none() && staff.now(130.0).is_none());
+            let beats = (900..1_300).filter_map(|tenth| staff.now(f64::from(tenth) / 10.0));
+            for x in beats {
+                assert!(x > staff.rect.x + s && x < staff.rect.right() - s);
+            }
+
+            let text = "#BPM:300\n: 8 4 0 a\n- 14\n: 48 40 0 b\nE\n";
+            let doc = ChartDoc::parse(text.as_bytes()).unwrap();
+            let overview = Overview::new(&doc, fields.overview, s);
+            let bar = fields.overview;
+            assert_eq!(overview.now(8.0), Some(bar.x));
+            assert!((overview.now(48.0).unwrap() - bar.centerx()).abs() < 0.01);
+            assert!((overview.now(88.0).unwrap() - bar.right()).abs() < 0.01);
+            assert!(overview.now(7.9).is_none() && overview.now(88.1).is_none());
+        }
+    }
+
+    #[test]
     fn the_fields_fill_the_screen_and_do_not_touch() {
         for (w, h) in SIZES {
             for duet in [false, true] {
@@ -481,6 +545,12 @@ mod tests {
                 }
                 assert!(layout.song.right() < layout.note.x);
                 assert!((layout.note.right() - layout.footer.right()).abs() < 0.01);
+                let (play, footer) = (layout.play, layout.footer);
+                assert_eq!(
+                    (play.x, play.y, play.h),
+                    (layout.song.x, footer.y, footer.h)
+                );
+                assert!(play.right() + 6.0 * s <= footer.x && play.w >= 80.0 * s);
                 assert_eq!(layout.voices().count(), 1 + usize::from(duet));
                 let least = if duet { 150.0 } else { 280.0 };
                 assert!(layout.voices().all(|voice| voice.staff.h >= least * s));

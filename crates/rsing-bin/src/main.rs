@@ -1665,7 +1665,8 @@ impl App {
         if should_finish {
             self.finish_song();
         }
-        self.display_awake.set(self.singing());
+        let listening = self.editor.as_ref().is_some_and(|editor| editor.plays());
+        self.display_awake.set(self.singing() || listening);
         self.update_microphones(dt_ms);
 
         // --- results background playback ---

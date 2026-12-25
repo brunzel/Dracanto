@@ -54,6 +54,8 @@ pub enum Action {
     PauseSetting(crate::pause::PauseRow, i32),
     /// A note, a syllable or a line of the song editor.
     Editor(crate::editor::Target),
+    /// A button of the song editor. It does what a key does.
+    EditorCommand(crate::editor::Command),
 }
 
 #[derive(Clone, Copy, Debug)]

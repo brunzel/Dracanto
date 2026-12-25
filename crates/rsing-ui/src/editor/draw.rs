@@ -7,7 +7,7 @@ use rsing_render::*;
 
 use super::layout::{EditorLayout, Flag, Overview, Staff, Syllables, Target, VoiceLayout};
 use super::state::number;
-use super::{Cursor, Editor, Level, Mode, Place};
+use super::{Command, Cursor, Editor, Level, Mode, Place};
 use crate::i18n::{message, tr};
 use crate::pointer::{Action, HitRegion};
 use crate::starlight::{fit, label, panel, paragraph};
@@ -21,6 +21,8 @@ pub struct EditorView<'a> {
     pub locked: bool,
     /// The keys that help now; shown while there is no message.
     pub hint: &'a str,
+    /// What is printed on the keys that play the line.
+    pub play_key: &'a str,
     /// The blinking caret of typed text is visible now.
     pub caret: bool,
     /// A line that is too long for its field shows the part around this note
@@ -99,6 +101,7 @@ pub fn draw(
         draw_syllables(c, view, voice, fields, hits);
         draw_overview(c, view, voice, fields, hits);
     }
+    draw_play(c, view, layout.play, hits);
     draw_footer(c, view, layout.footer);
 }
 
@@ -274,6 +277,24 @@ fn on_dark(color: Color) -> Color {
     color.lerp(ON_SCRIM, 0.3)
 }
 
+/// The selected note is on. Between the break of a line and its first note
+/// nothing is, and the song only says where it will go on.
+fn is_on(editor: &Editor, voice: usize) -> bool {
+    let waits = editor.playing().is_some_and(|playing| playing.waits());
+    voice == editor.voice() && !waits
+}
+
+/// Where the song is, over everything else. Its dark edges can be seen on bright
+/// ground.
+fn draw_now(c: &mut Canvas, x: f32, rect: Rect) {
+    let width = (2.0 * c.s).max(1.0);
+    let edge = c.s.max(1.0);
+    for (more, color) in [(edge, SCRIM.with_alpha(0.7)), (0.0, ON_SCRIM)] {
+        let w = width + 2.0 * more;
+        c.list.rrect(x - w / 2.0, rect.y, w, rect.h, 0.0, color);
+    }
+}
+
 /// The voice that is not edited is there, but it steps back.
 fn step_back(list: &mut DrawList, start: usize, active: bool) {
     if !active {
@@ -342,7 +363,8 @@ fn draw_staff(
     let bar = bars[cursor.note];
     // The place of the cursor in the time, also for very short notes.
     let band = Rect::new(bar.x, rect.y + 2.0 * s, bar.w, rect.h - 4.0 * s);
-    let light = on_dark(ACCENT).with_alpha(if active { 0.16 } else { 0.08 });
+    let on = is_on(editor, voice);
+    let light = on_dark(ACCENT).with_alpha(if on { 0.16 } else { 0.08 });
     c.list.rrect(band.x, band.y, band.w, band.h, 0.0, light);
     let title = tint.map(|color| {
         let name = doc.tag(["P1", "P2"][voice.min(1)]);
@@ -370,7 +392,18 @@ fn draw_staff(
         }
         draw_bar(c.list, note.kind, bar, normal, s);
     }
-    draw_selection(c, line.notes[cursor.note].kind, bar, active);
+    let frame = if on {
+        on_dark(ACCENT)
+    } else if active {
+        // Nothing is sung there yet.
+        ON_SCRIM.with_alpha(0.55)
+    } else {
+        ON_SCRIM
+    };
+    draw_selection(c, line.notes[cursor.note].kind, bar, on, frame);
+    if let Some(x) = editor.heard_beat().and_then(|beat| staff.now(beat)) {
+        draw_now(c, x, rect);
+    }
     if let Some((title, font, color, place)) = title {
         let (x, y, d) = (place.x + 14.0 * s, place.centery(), 8.0 * s);
         c.list.circle(place.x, y - d / 2.0, d, color);
@@ -427,19 +460,18 @@ fn draw_bar(list: &mut DrawList, kind: NoteType, bar: Rect, normal: Color, s: f3
 }
 
 /// The frame of the selected note and a pointer above it. The kind of the note
-/// keeps its color.
-fn draw_selection(c: &mut Canvas, kind: NoteType, bar: Rect, active: bool) {
+/// keeps its color. `on`: see [`is_on`].
+fn draw_selection(c: &mut Canvas, kind: NoteType, bar: Rect, on: bool, color: Color) {
     let s = c.s;
     let out = 3.0 * s;
     let (x, y) = (bar.x - out, bar.y - out);
     let (w, h) = (bar.w + 2.0 * out, bar.h + 2.0 * out);
     let radius = if kind.rap() { 4.0 * s } else { 9.0 * s };
-    if active {
+    if on {
         c.list.glow_rrect(x, y, w, h, radius, ACCENT, 1.0);
     }
-    let color = if active { on_dark(ACCENT) } else { ON_SCRIM };
     c.list.rrect_stroke(x, y, w, h, radius, 3.0 * s, color);
-    if active {
+    if on {
         let (cx, tip) = (bar.x + bar.w / 2.0, y - 4.0 * s);
         let size = 6.0 * s;
         let (left, right) = ((cx - size, tip - size), (cx + size, tip - size));
@@ -568,6 +600,10 @@ fn draw_overview(
         c.list
             .tri(left, right, (x, y + 1.4 * size), on_dark(ACCENT2));
     }
+    if let Some(x) = editor.heard_beat().and_then(|beat| overview.now(beat)) {
+        let (y, h) = (rect.y - 2.0 * s, rect.h + 4.0 * s);
+        draw_now(c, x, Rect { y, h, ..rect });
+    }
     for (line, target) in overview.targets(&doc.voices[voice]) {
         let action = Action::Editor(Target::Line { voice, line });
         let room = 6.0 * s;
@@ -602,6 +638,7 @@ fn draw_syllables(
     let (line, _) = selected(editor, voice);
     let cursor = editor.cursor(voice);
     let active = voice == editor.voice();
+    let on = is_on(editor, voice);
     let typing = active && *editor.mode() == Mode::Text;
     let rect = fields.lyrics;
     draw_field_back(c, rect, 12.0 * s, typing.then_some(ACCENT));
@@ -667,14 +704,14 @@ fn draw_syllables(
         let to = x + width - after as f32 * space;
         let color = if here {
             let (y, h) = (middle - font.size * 0.62, font.size * 1.24);
-            let field = if active {
+            let field = if on {
                 on_dark(ACCENT)
             } else {
                 ON_SCRIM.with_alpha(0.3)
             };
             let (from, wide) = (from - 2.0 * s, to - from + 4.0 * s);
             c.list.rrect(from, y, wide, h, 6.0 * s, field);
-            if active {
+            if on {
                 SCRIM
             } else {
                 ON_SCRIM
@@ -771,6 +808,29 @@ fn draw_underline(list: &mut DrawList, kind: NoteType, rect: Rect, s: f32) {
         let x = rect.x + i as f32 * step;
         list.rrect(x, rect.y, mark, rect.h, rect.h / 2.0, bright);
     }
+}
+
+/// The button that plays the line, with its key. It is lit while something
+/// plays.
+fn draw_play(c: &mut Canvas, view: &EditorView, rect: Rect, hits: &mut Vec<HitRegion>) {
+    let s = c.s;
+    let playing = view.editor.playing().is_some();
+    let Rect { x, y, w, h } = rect;
+    let radius = 10.0 * s;
+    let back = PANEL.lerp(ACCENT2, if playing { 0.4 } else { 0.12 });
+    c.list.rrect(x, y, w, h, radius, back);
+    c.list
+        .rrect_stroke(x, y, w, h, radius, 1.5 * s, ACCENT2.with_alpha(0.8));
+    let room = w - 48.0 * s;
+    let (key, font) = fit(c.text, view.play_key, FontSpec::body(15.0 * s), room, 0.6);
+    let icon = 16.0 * s;
+    let gap = if key.is_empty() { 0.0 } else { 9.0 * s };
+    let width = icon + gap + c.text.measure(&key, font, None).0;
+    let left = rect.centerx() - width / 2.0;
+    c.icon("play", left, rect.centery(), icon, TEXT);
+    c.line(&key, left + icon + gap, rect.centery(), font, TEXT);
+    let action = Action::EditorCommand(Command::PlayLineSong);
+    hits.push(HitRegion::new(rect, action).rounded(radius));
 }
 
 /// The message or the keys on the left, the place in the song on the right.

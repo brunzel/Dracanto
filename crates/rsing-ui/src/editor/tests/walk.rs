@@ -34,6 +34,7 @@ fn check(editor: &Editor, before: &str) {
         assert!(note < v.lines[line].notes.len(), "{before}");
     }
     assert!(editor.voice() < doc.voices.len(), "{before}");
+    assert!(editor.heard_beat().is_none_or(f64::is_finite), "{before}");
     if let Some((voice, line)) = editor.marked() {
         assert!(line < doc.voices[voice].lines.len(), "{before}");
     }
@@ -87,6 +88,7 @@ fn walk(chart: &str, seed: u64) {
         story.drain(..story.len().saturating_sub(12));
         let story = story.join(" ");
         let repeat = random.below(4) == 0;
+        let mut heard = editor.playing().is_some();
         let effects = editor.command(command, repeat);
         if command == Command::Preview && !repeat {
             let preview = editor.preview();
@@ -94,12 +96,16 @@ fn walk(chart: &str, seed: u64) {
         }
         for effect in effects {
             match effect {
-                Effect::Play(plan) => clock = plan.take.from_ms,
+                Effect::Play(plan) => (clock, heard) = (plan.take.from_ms, true),
+                Effect::Change(_) => assert!(heard, "{story}"),
+                Effect::Stop => heard = false,
                 Effect::Save(_) if random.below(3) == 0 => editor.save_failed(),
                 Effect::Save(_) => editor.saved(),
                 _ => {}
             }
         }
+        // The cursor and the loudspeaker never disagree on whether it plays.
+        assert_eq!(heard, editor.playing().is_some(), "{story}");
         if editor.mode() != &Mode::Normal {
             editor.text(['a', ' ', '1', 'é'][random.below(4)]);
             keys(

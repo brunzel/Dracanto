@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use rsing_audio::Take;
-use rsing_format::{ChartDoc, Layout};
+use rsing_format::{ms_to_beat, ChartDoc, Layout};
 
 use super::edit::{self, Edge, Work};
 use super::history::History;
@@ -132,6 +132,12 @@ impl Editor {
 
     pub fn playing(&self) -> Option<&Playing> {
         self.playing.as_ref()
+    }
+
+    /// The beat that is heard now, while something plays.
+    pub fn heard_beat(&self) -> Option<f64> {
+        let (playing, doc) = (self.playing()?, self.doc());
+        Some(ms_to_beat(playing.at_ms(), doc.bpm(), doc.gap_ms()))
     }
 
     /// Loudness of the song in percent.
@@ -278,8 +284,8 @@ impl Editor {
         }
     }
 
-    /// Call it every frame while something plays: `clock_ms` is what is heard
-    /// now, `finished` that the take was heard to its end.
+    /// Call it every frame while something plays: `clock_ms` is what the picture
+    /// shows now, `finished` that the take was heard to its end.
     pub fn tick(&mut self, clock_ms: f64, finished: bool) {
         if let Some(playing) = &mut self.playing {
             playing.follow(&mut self.work, clock_ms);

@@ -4,6 +4,7 @@
 
 mod files;
 mod keys;
+mod sound;
 #[cfg(test)]
 mod tests;
 
@@ -17,6 +18,7 @@ use rsing_ui::editor::{
     Press, SongState, Target,
 };
 use rsing_ui::ConfirmChoice;
+use sound::Sound;
 use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 use winit::event::Ime;
@@ -39,6 +41,9 @@ pub(super) struct Setup {
     keys_lost: bool,
     /// The worker of the last song may still write its copy.
     closing: Option<Worker>,
+    /// Tests must not open an audio device.
+    #[cfg(test)]
+    bench: rsing_audio::Bench,
 }
 
 impl Setup {
@@ -65,8 +70,9 @@ impl Setup {
     }
 
     /// The keys that help in this mode. Later steps add theirs.
-    fn hint(&self, mode: &Mode) -> String {
+    fn hint(&self, mode: &Mode, playing: bool) -> String {
         let commands: &[(Edit, &str)] = match mode {
+            Mode::Normal if playing => return tr("←/→ = stop").to_string(),
             Mode::Normal => &[
                 (Edit::EditText, "text"),
                 (Edit::EditBpm, "BPM"),
@@ -135,7 +141,7 @@ pub(super) struct Session {
     unkept: bool,
     /// The music, decoded in the background.
     song: Option<PathBuf>,
-    audio: Option<Arc<DecodedAudio>>,
+    sound: Sound,
     video: bool,
     /// The window lets an input method compose accents now.
     ime_allowed: bool,
@@ -165,7 +171,7 @@ impl Session {
             copies: Copies::default(),
             unkept: false,
             song: None,
-            audio: None,
+            sound: Sound::new(&Setup::default()),
             video: false,
             ime_allowed: false,
             composing: false,
@@ -189,6 +195,13 @@ impl Session {
             Stage::Ready(editor) => Some(editor),
             _ => None,
         }
+    }
+
+    /// Whether something is heard. The player may only listen, so the display
+    /// must not fall asleep.
+    pub fn plays(&self) -> bool {
+        self.editor()
+            .is_some_and(|editor| editor.playing().is_some())
     }
 
     fn say(&mut self, text: String, level: Level) {
@@ -398,6 +411,15 @@ impl App {
         self.run_editor_effects(effects);
     }
 
+    /// A button does what its key does, but nothing holds it down.
+    pub(super) fn editor_button(&mut self, command: Edit) {
+        let Some(session) = self.editor.as_mut().filter(|session| !session.busy()) else {
+            return;
+        };
+        (session.held, session.still, session.clicked) = (None, None, None);
+        self.run_editor_command(|editor, _| editor.command(command, false));
+    }
+
     /// The wheel only turns pages; it never changes a value.
     pub(super) fn editor_wheel(&mut self, steps: i32) {
         let command = if steps > 0 {
@@ -431,7 +453,18 @@ impl App {
             editor.say(text.to_string(), Level::Warning);
             return;
         }
-        let effects = editor.key(keymap, press);
+        self.run_editor_command(|editor, keymap| editor.key(keymap, press));
+    }
+
+    /// Let the player do something, and do what follows from it.
+    fn run_editor_command(&mut self, does: impl FnOnce(&mut Editor, &Keymap) -> Vec<Effect>) {
+        let Some(session) = &mut self.editor else {
+            return;
+        };
+        let Stage::Ready(editor) = &mut session.stage else {
+            return;
+        };
+        let effects = does(editor, &self.editor_setup.keymap);
         if editor.notice() == Some(&Notice::Recovered) {
             session.copies.fetched();
         }
@@ -458,16 +491,9 @@ impl App {
                     }
                 }
                 Effect::AskToLeave { .. } => self.ask_in_editor(Question::Leave),
-                // The sound comes with the next step. Until then nothing plays,
-                // so the cursor must not wait for it.
-                Effect::Play(_) => {
-                    if let Some(editor) = session.editor_mut() {
-                        editor.silent();
-                    }
-                }
-                Effect::Change(_) | Effect::Stop | Effect::SongVolume(_) => {}
-                // The help comes later too.
+                // The help comes later.
                 Effect::OpenHelp => {}
+                sound => session.sound.run(sound),
             }
         }
     }
@@ -490,14 +516,15 @@ impl App {
         let song = &self.game.library[index];
         let all = self.game.library.iter();
         let charts = all.map(|song| (song.txt_path.clone(), song.category.clone()));
+        let media = |name: &Option<String>| Some(song.folder.join(name.as_ref()?));
+        let audio = media(&song.audio);
         let worker = Worker::start(
             song.txt_path.clone(),
+            audio.clone(),
             charts.collect(),
             self.editor_setup.recovery.clone(),
             self.editor_setup.closing.take(),
         );
-        let media = |name: &Option<String>| Some(song.folder.join(name.as_ref()?));
-        let audio = media(&song.audio);
         if let Some(path) = &audio {
             self.song_audio.request(path);
         }
@@ -519,7 +546,7 @@ impl App {
             copies: Copies::default(),
             unkept: false,
             song: audio,
-            audio: None,
+            sound: Sound::new(&self.editor_setup),
             video: song.video.is_some(),
             ime_allowed: false,
             composing: false,
@@ -622,14 +649,11 @@ impl App {
             }
             if let Some(path) = session.song.take_if(|path| self.song_audio.settled(path)) {
                 let decoded = self.song_audio.take(&path).and_then(Result::ok);
-                session.audio = decoded;
-                editor.set_song(match &session.audio {
-                    Some(audio) => SongState::Ready {
-                        length_ms: audio.duration_ms(),
-                    },
-                    None => SongState::Missing,
-                });
+                editor.set_song(session.sound.set_song(decoded));
             }
+            session
+                .sound
+                .follow(editor, self.settings.picture_offset_ms);
             // It gives way to news of the song itself, but it does not get lost.
             let quiet = editor.notice().is_none() && *editor.mode() == Mode::Normal;
             if quiet && std::mem::take(&mut self.editor_setup.keys_lost) {
@@ -705,6 +729,8 @@ impl App {
             Answer::Opened(Ok(opened)) => {
                 let mut editor = Editor::new(opened.doc);
                 editor.set_video(session.video);
+                let volume = f32::from(editor.volume()) / 100.0;
+                session.sound.run(Effect::SongVolume(volume));
                 if session.song.is_none() {
                     editor.set_song(SongState::Missing);
                 }
@@ -725,6 +751,11 @@ impl App {
                     }
                 }
                 session.stage = Stage::Ready(Box::new(editor));
+            }
+            Answer::Sound(format) => {
+                // A song that is decoded already knows it better.
+                let format = format.filter(|_| session.song.is_some());
+                session.sound.wake(format);
             }
             Answer::Reloaded(read) => {
                 session.reloading = false;
@@ -943,7 +974,8 @@ pub(super) fn draw(
     let view = EditorView {
         editor,
         locked: session.locked,
-        hint: &setup.hint(editor.mode()),
+        hint: &setup.hint(editor.mode(), session.plays()),
+        play_key: &setup.keys_of(Edit::PlayLineSong).unwrap_or_default(),
         caret: caret(now.saturating_sub(session.typed)),
         still: session.still(now),
     };

@@ -248,11 +248,36 @@ fn scene(name: &str) -> Session {
             }
             session(editor)
         }
+        "editor-playing" => {
+            play(&mut editor, Edit::PlayLineSong, 854);
+            session(editor)
+        }
+        // The break is over, and the next line has not begun.
+        "editor-playing-waits" => {
+            let next = editor.doc().voices[0].lines[10].start;
+            play(&mut editor, Edit::PlayRestBoth, next + 2);
+            assert!(editor.playing().unwrap().waits());
+            session(editor)
+        }
+        "editor-playing-duet" => {
+            let mut editor = self::editor(DUET);
+            editor.select(at(0, 1, 2));
+            play(&mut editor, Edit::PlayRestSong, 92);
+            session(editor)
+        }
         _ => unreachable!("{name}"),
     }
 }
 
-pub(super) const SCENES: [&str; 24] = [
+/// Play until `beat` is heard.
+fn play(editor: &mut Editor, command: Edit, beat: i64) {
+    run(editor, &[command]);
+    let doc = editor.doc();
+    let ms = rsing_format::beat_to_ms(beat as f64, doc.bpm(), doc.gap_ms());
+    editor.tick(ms, false);
+}
+
+pub(super) const SCENES: [&str; 27] = [
     "editor",
     "editor-kinds",
     "editor-long",
@@ -276,6 +301,9 @@ pub(super) const SCENES: [&str; 24] = [
     "editor-refused-long",
     "editor-duet",
     "editor-duet-second",
+    "editor-playing",
+    "editor-playing-waits",
+    "editor-playing-duet",
     "editor-hover",
 ];
 
