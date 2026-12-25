@@ -1253,6 +1253,111 @@ mod tests {
         assert_eq!(shown([None; 2], &records), [None; 2]);
     }
 
+    /// What stands on every card, and at the end on the panel below them if there
+    /// is one, once everything is counted.
+    fn picture(
+        (gpu, text): &mut (Gpu, TextRenderer),
+        rows: &[ResultRow],
+        records: [i64; 2],
+    ) -> Vec<String> {
+        let parts: Vec<_> = rows.iter().map(|row| row.counted_parts()).collect();
+        let mut motion = ResultsMotion::open(&parts);
+        motion.settle();
+        let review = Review::new(rows);
+        let view = ResultsView {
+            rows,
+            review: &review,
+            song_label: "Song",
+            records: &records.map(Some),
+            motion: &motion,
+            over_video: false,
+            steps: NextStep::available(true),
+            focus: NextStep::default(),
+            delay: None,
+        };
+        let (mut list, (w, h)) = (DrawList::new(), (1280.0, 720.0));
+        draw(&view, gpu, text, &mut list, w, h, &mut Vec::new());
+        let below = review.race.is_some() || review.average.is_some();
+        let (cards, below) = layout(rows.len(), below, w, h);
+        let on = |rect: Rect| {
+            let inside = |item: &&Instance| {
+                let [x, y, w, h] = item.pos_size;
+                let (x, y) = (x + w / 2.0, y + h / 2.0);
+                rect.x <= x && x <= rect.right() && rect.y <= y && y <= rect.bottom()
+            };
+            let items: Vec<_> = list.items.iter().filter(inside).collect();
+            format!("{items:?}")
+        };
+        cards.into_iter().chain(below).map(on).collect()
+    }
+
+    fn singers(
+        parts: [rsing_format::Part; 2],
+        called: [&str; 2],
+        scores: [i64; 2],
+    ) -> Vec<ResultRow> {
+        let singer = |player: usize| ResultRow {
+            name: ["Ann", "Ben"][player].into(),
+            score: scores[player],
+            parts: Some(ScoreParts {
+                notes: scores[player],
+                ..Default::default()
+            }),
+            part: Some(parts[player]),
+            part_name: called[player].into(),
+            ..Default::default()
+        };
+        vec![singer(0), singer(1)]
+    }
+
+    #[test]
+    fn every_card_of_a_duet_shows_the_own_part_and_the_own_record() {
+        use rsing_format::Part::{One, Two};
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut tools = (gpu, TextRenderer::embedded_only());
+        let scores = [6000, 4000];
+        let changes = |before: &[String], after: &[String]| {
+            [0, 1].map(|player| before[player] != after[player])
+        };
+        let own = [[true, false], [false, true]];
+        // Also in a contest on one part, which has its trophy in this row.
+        for parts in [[One, Two], [Two, Two]] {
+            let plain = picture(&mut tools, &singers(parts, [""; 2], scores), [9000; 2]);
+            for (called, changed) in [["Lead", ""], ["", "Echo"]].into_iter().zip(own) {
+                let named = picture(&mut tools, &singers(parts, called, scores), [9000; 2]);
+                assert_eq!(changes(&plain, &named), changed, "{parts:?}: {called:?}");
+            }
+        }
+        let rows = singers([One, Two], ["Lead", "Echo"], scores);
+        let before = picture(&mut tools, &rows, [8000, 7000]);
+        for (records, changed) in [[8100, 7000], [8000, 7100]].into_iter().zip(own) {
+            let after = picture(&mut tools, &rows, records);
+            assert_eq!(changes(&before, &after), changed, "{records:?}");
+        }
+    }
+
+    #[test]
+    fn the_average_of_a_duet_stands_below_the_cards() {
+        use rsing_format::Part::{One, Two};
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut tools = (gpu, TextRenderer::embedded_only());
+        let mut below = |scores| {
+            let rows = singers([One, Two], ["Lead", "Echo"], scores);
+            let drawn = picture(&mut tools, &rows, [9000; 2]);
+            drawn.into_iter().nth(2).expect("a panel below two cards")
+        };
+        let average = below([6000, 4000]);
+        assert_eq!(average, below([5000, 5000]), "who sang better is not told");
+        assert_ne!(average, below([6000, 5000]));
+        assert_ne!(average, below([5000, 4000]));
+    }
+
     #[test]
     fn names_at_the_curves_never_overlap() {
         let bounds = (10.0, 80.0);

@@ -1215,6 +1215,44 @@ mod tests {
         assert!(lines(&ui).is_empty(), "the list of all songs");
     }
     #[test]
+    fn duets_are_drawn_with_that_line_and_the_part_of_the_highest_score() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::embedded_only();
+        let mut drawn = |ui: &StatsState| {
+            let mut list = DrawList::new();
+            draw(ui, &gpu, &mut text, &mut list, 1280.0, 720.0, &mut vec![]);
+            list.items
+        };
+        let mut records = |parts: &[&str]| {
+            let mut ui = StatsState::default();
+            ui.tab(1);
+            ui.query.song = "chart".into();
+            ui.page = record_page(parts);
+            drawn(&ui).len()
+        };
+        assert_eq!(records(&["1", "1", "2"]), records(&["1", "1", "1"]) + 1);
+
+        let mut highest = |part| {
+            let best = rsing_library::stats::Spotlight {
+                name: "Ann".into(),
+                detail: "Song".into(),
+                value: 9_000,
+                part,
+                ..Default::default()
+            };
+            let mut ui = StatsState::default();
+            ui.page.highlights = vec![Default::default(), Default::default(), best];
+            drawn(&ui)
+        };
+        let [solo, one, two] = [0, 1, 2].map(&mut highest);
+        // " · Part 1" without the spaces.
+        assert_eq!(one.len(), solo.len() + 6);
+        assert_ne!(format!("{one:?}"), format!("{two:?}"));
+    }
+    #[test]
     fn record_details_include_guest_history_and_restore_song_context() {
         let mut ui = StatsState::default();
         ui.tab(1);

@@ -360,6 +360,7 @@ pub(super) mod fixtures {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rsing_format::Part::{self, One, Two};
     use rsing_scoring::Difficulty;
 
     const HEAD: &str = "#TITLE:Hints\n#ARTIST:Synthetic\n#BPM:120\n#GAP:1000\n";
@@ -411,14 +412,23 @@ mod tests {
 
     /// Finish the second song of the list, sung `late_ms` behind the notes.
     fn finish(app: &mut App, late_ms: f64) {
-        finish_song(app, song(), &["Alex"], late_ms);
+        finish_song(app, song(), &[One], &[], late_ms);
     }
 
-    /// The same with any song, in which everybody sings their own voice.
-    fn finish_song(app: &mut App, song: rsing_format::Song, names: &[&str], late_ms: f64) {
+    /// The same with any song, in which everybody sings their own voice, except
+    /// for those who are `silent`.
+    fn finish_song(
+        app: &mut App,
+        song: rsing_format::Song,
+        parts: &[Part],
+        silent: &[usize],
+        late_ms: f64,
+    ) {
+        let names = &["Alex", "Kim"][..parts.len()];
         app.game.session.num_players = names.len();
         app.song_select.move_cursor(1, &app.game.library);
         app.game.select_song(1);
+        app.game.session.chosen_parts = parts.into();
         app.game.state = AppState::Gameplay;
         let clock = Arc::new(SongClock::new());
         let voices = rsing_ui::SongVoice::all(&song);
@@ -439,7 +449,8 @@ mod tests {
             clock.set_position_ms(arrives + late_ms);
             for player in 0..names.len() {
                 let notes = &voices[engine.voice_of()[player]].model.notes;
-                engine.record_pitch(player, rsing_ui::sheet::active_pitch(heard, notes));
+                let pitch = rsing_ui::sheet::active_pitch(heard, notes);
+                engine.record_pitch(player, pitch.filter(|_| !silent.contains(&player)));
             }
         }
         let mut audio = AudioPlayer::new(Some(clock));
@@ -607,19 +618,27 @@ mod tests {
 
     #[test]
     fn the_delay_of_a_duet_is_measured_on_the_voice_of_every_singer() {
-        let mut app = app();
-        let used = app.settings.mic_delay_ms;
         let duet = format!("{HEAD}P1\n{}P2\n{}E\n", melody(0), melody(2));
         let duet = rsing_format::parse_song(&duet);
         assert!(duet.is_duet());
-        finish_song(&mut app, duet.clone(), &["Alex", "Kim"], 0.0);
-        let scores: Vec<_> = app.results.iter().map(|row| row.score).collect();
-        assert_eq!(scores, [10_000, 10_000]);
-        assert_eq!(app.results_screen.delay.offer, None);
-        app.leave_results(NextStep::Songs);
-        finish_song(&mut app, duet, &["Alex", "Kim"], 150.0);
-        let offer = app.results_screen.delay.offer.unwrap();
-        assert!((offer.new_ms - used - 150).abs() <= 20, "{offer:?}");
+        for parts in [[One, Two], [Two, One]] {
+            let mut app = app();
+            let used = app.settings.mic_delay_ms;
+            finish_song(&mut app, duet.clone(), &parts, &[], 0.0);
+            let scores: Vec<_> = app.results.iter().map(|row| row.score).collect();
+            assert_eq!(scores, [10_000, 10_000]);
+            assert_eq!(app.results_screen.delay.offer, None);
+            // Whoever does not hit the melody has no say. So the partner has to
+            // be silent, or a comparison with the wrong voice would not show.
+            for silent in [&[][..], &[0], &[1]] {
+                app.leave_results(NextStep::Songs);
+                app.results_screen.delay = Default::default();
+                finish_song(&mut app, duet.clone(), &parts, silent, 150.0);
+                let at = format!("{parts:?} without {silent:?}");
+                let offer = app.results_screen.delay.offer.expect(&at);
+                assert!((offer.new_ms - used - 150).abs() <= 20, "{at}: {offer:?}");
+            }
+        }
     }
 
     #[test]

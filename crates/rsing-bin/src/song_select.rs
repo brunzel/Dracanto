@@ -1612,6 +1612,53 @@ mod tests {
     }
 
     #[test]
+    fn the_records_of_a_duet_are_drawn_with_the_name_of_their_part() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let mut fixture = song_scenes::Fixture::new(&gpu, 7);
+        // Who holds a record in part 1 and part 2.
+        let mut drawn = |parts: [&str; 2], holders: [Option<&str>; 2]| {
+            let records = holders.map(|name| Some((name?, 8_450)));
+            song_scenes::make_duet(&mut fixture, parts.map(Some), records);
+            let mut lists = [DrawList::new(), DrawList::new()];
+            let [list, overlay] = &mut lists;
+            let (w, h) = (1280.0, 720.0);
+            song_scenes::draw(
+                "songs",
+                &mut fixture,
+                &gpu,
+                &mut text,
+                list,
+                overlay,
+                w,
+                h,
+                &mut Vec::new(),
+            );
+            let [list, _] = lists;
+            list.items
+        };
+        let parts = ["Lead", "Echo"];
+        let none = drawn(parts, [None; 2]).len();
+        let both = drawn(parts, [Some("Kim"); 2]).len();
+        for part in 0..2 {
+            let mut holders = [None; 2];
+            holders[part] = Some("Kim");
+            let one = drawn(parts, holders);
+            assert!(none < one.len() && one.len() < both, "part {}", part + 1);
+            // A record without one of the other part stands under its own name.
+            for renamed in 0..2 {
+                let mut parts = parts;
+                parts[renamed] = "Solo";
+                let changed = format!("{:?}", drawn(parts, holders)) != format!("{one:?}");
+                assert_eq!(changed, renamed == part, "{parts:?}, {holders:?}");
+            }
+        }
+    }
+
+    #[test]
     fn every_control_can_be_clicked_in_every_language() {
         let Some(gpu) = rsing_render::create_gpu() else {
             eprintln!("no GPU adapter - skipping");

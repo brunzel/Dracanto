@@ -195,7 +195,11 @@ fn past(i: usize) -> SongPast {
 }
 
 /// The first song as a duet with records of its parts at all difficulties.
-fn make_duet(fixture: &mut Fixture, singers: [Option<&str>; 2], records: [Option<(&str, i64)>; 2]) {
+pub(super) fn make_duet(
+    fixture: &mut Fixture,
+    singers: [Option<&str>; 2],
+    records: [Option<(&str, i64)>; 2],
+) {
     let song = &mut fixture.library[0];
     song.facts.duet = true;
     [song.metadata.p1, song.metadata.p2] = singers.map(|name| name.map(String::from));
