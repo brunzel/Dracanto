@@ -16,8 +16,9 @@ pub(super) const BLOCK_SIZE: usize = 2048;
 /// Pause between two searches while a new microphone is awaited.
 pub(super) const SEARCH_INTERVAL_MS: f64 = 3000.0;
 
-/// Everything that records goes through here: tests never open a microphone.
-pub(super) fn listen(mic: &mut MicCapture, players: usize, saved: &mic::Assignments) {
+/// Every microphone of the players is opened here, because tests must not do it.
+/// The editor has a stand-in for the whole microphone instead.
+fn listen(mic: &mut MicCapture, players: usize, saved: &mic::Assignments) {
     if !cfg!(test) {
         mic.start(players, saved);
     }

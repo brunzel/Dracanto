@@ -1,9 +1,10 @@
 //! Singing notes in, in the whole program. The blocks of the microphone are
 //! made here and go through the real recognition; no device is ever opened.
 
-use super::playing::{hz, ready, studio, Studio, ALT, BEAT, SHIFT};
+use super::playing::{hz, ready, studio, Studio, ALT, BEAT, CTRL, SHIFT};
 use super::*;
-use rsing_platform::mic::MicState;
+use rsing_platform::mic::{Assignments, MicState};
+use singer::Asked;
 
 /// One block of the microphone.
 const BLOCK_MS: f64 = 1000.0 * microphones::BLOCK_SIZE as f64 / microphones::SAMPLE_RATE as f64;
@@ -19,8 +20,15 @@ fn block(pitch: Option<f64>, level: f64) -> Vec<f32> {
 }
 
 impl Studio {
-    fn stand_in(&mut self) -> &mut singer::StandIn {
-        &mut self.app.editor.as_mut().unwrap().singer.stand_in
+    fn stand_in(&mut self) -> &mut singer::Input {
+        &mut self.app.editor.as_mut().unwrap().singer.mic
+    }
+
+    /// What the program does with the microphone, each time since the last
+    /// question, also after the song was closed.
+    fn asked(&mut self) -> impl Fn() -> Vec<Asked> {
+        let asked = self.stand_in().asked.clone();
+        move || std::mem::take(&mut *asked.lock().unwrap())
     }
 
     /// One block while nothing plays.
@@ -148,30 +156,53 @@ fn the_rest_of_the_song_is_recorded_and_any_key_ends_it() {
     studio.hum(Some(9.0), 0.3);
     assert_eq!(studio.recorded(2), before);
     assert!((studio.editor().pitch().unwrap() - 9.0).abs() < 0.1);
+    // The song may go on, but not the recording.
+    for (held, code) in [(&[][..], KeyCode::KeyQ), (&[CTRL, SHIFT], KeyCode::KeyD)] {
+        studio.chord(&[ALT], KeyCode::KeyN);
+        assert!(studio.editor().records());
+        studio.chord(held, code);
+        assert!(!studio.editor().records(), "{code:?}");
+    }
 }
 
 #[test]
 fn the_microphone_is_open_as_long_as_the_song_is() {
+    let input = |player, name: &str| (player, (name.to_string(), 1));
+    let choice = Assignments::from([input(0, "Own"), input(1, "Guest")]);
+    let start = [Asked::Start(1, choice.clone())];
     let mut studio = studio(CHART);
+    studio.app.settings.channel_map = choice;
     studio.ctrl(KeyCode::KeyE);
+    let asked = studio.asked();
     // While the file is read there is nothing to sing for.
-    assert!(!studio.stand_in().open);
+    assert_eq!(asked(), []);
     studio.await_open();
     studio.app.update_editor();
-    assert!(studio.stand_in().open);
-    // It listens on while something is asked.
+    // Player 1 alone, with the saved choice.
+    assert_eq!(asked(), start);
+    // It listens on while the song plays and while something is asked.
+    studio.chord(&[ALT], KeyCode::KeyN);
+    for _ in 0..20 {
+        studio.hum(Some(2.0), 0.3);
+    }
     studio.key(KeyCode::Escape);
     assert_eq!(studio.app.game.state, AppState::ConfirmEditor);
+    studio.hum(None, 0.0);
+    assert!(!studio.editor().sings());
     studio.hum(Some(2.0), 0.3);
-    assert!(studio.stand_in().open && studio.editor().sings());
+    assert!(studio.editor().sings());
+    assert_eq!(asked(), []);
     // But not when quitting has led out of the editor.
     studio.app.game.state = AppState::Stats;
-    studio.app.update_editor();
-    assert!(!studio.stand_in().open);
+    for _ in 0..3 {
+        studio.app.update_editor();
+    }
+    assert_eq!(asked(), [Asked::Stop]);
     studio.app.game.state = AppState::Editor;
     studio.app.update_editor();
-    assert!(studio.stand_in().open);
+    assert_eq!(asked(), start);
     studio.leave();
+    assert_eq!(asked(), [Asked::Stop]);
 }
 
 #[test]
@@ -181,7 +212,7 @@ fn a_song_that_cannot_be_opened_needs_no_microphone() {
     studio.open();
     studio.app.update_editor();
     assert!(studio.session().editor().is_none());
-    assert!(!studio.stand_in().open);
+    assert_eq!(studio.asked()(), []);
 }
 
 #[test]

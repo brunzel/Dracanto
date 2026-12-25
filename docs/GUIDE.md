@@ -538,7 +538,8 @@ pitch stays, but its number turns pale.
   changes no notes. It stays until the next recording or until you close or reload the
   song.
 - At the end of the line the song plays on for a moment, because your voice arrives later
-  than the song. Every key ends the recording, even one that lets the song go on.
+  than the song. Every key ends the recording, even one that lets the song go on or does
+  nothing else. Only `Shift`, `Ctrl` and `Alt` alone and the full-screen key do not.
 
 Wear headphones for this. Otherwise the microphone hears the song from the loudspeakers,
 and the bar and the track show the song instead of your voice. If you have none, first turn

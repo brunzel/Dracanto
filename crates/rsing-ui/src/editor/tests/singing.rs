@@ -16,12 +16,15 @@ fn singer(chart: &str) -> Editor {
     editor
 }
 
-/// Sing from one beat to another; a block arrives every 46 ms.
+/// The time between two blocks of the microphone.
+const BLOCK: f64 = 46.4;
+
+/// Sing from one beat to another.
 fn sing(editor: &mut Editor, from: f64, until: f64, melody: impl Fn(f64) -> Option<f64>) {
     let mut sung = ms(from);
     while sung < ms(until) {
         editor.hear(melody((sung - ms(0.0)) / 125.0), sung + DELAY);
-        sung += 46.4;
+        sung += BLOCK;
     }
 }
 
@@ -88,10 +91,47 @@ fn a_recorded_line_has_its_gaps_and_stays_behind_the_notes() {
 }
 
 #[test]
+fn every_beat_of_a_fast_song_is_recorded_whenever_the_blocks_come() {
+    for (bpm, picture) in [(325, 60.0), (400, 60.0), (800, 60.0), (800, 30.0)] {
+        for phase in 0..47 {
+            let mut editor = singer(&format!("#BPM:{bpm}\n: 0 8 0 a\n: 8 4 0 b\nE\n"));
+            keys(&mut editor, "Shift+N");
+            let until = editor.playing().unwrap().take().until_ms;
+            // The voice is there before the song. A block is read with the next
+            // picture, when a bit more of the song was played.
+            let mut arrives = f64::from(phase);
+            let mut position = 0.0;
+            while position < until {
+                position = f64::min(position + 1000.0 / picture, until);
+                if arrives <= position {
+                    editor.hear(Some(0.0), position);
+                    arrives += BLOCK;
+                }
+            }
+            let all: Vec<i64> = (0..12).collect();
+            let name = format!("BPM {bpm}, {picture} pictures, {phase} ms");
+            assert_eq!(beats(&editor, 0, 0), all, "{name}");
+        }
+    }
+}
+
+#[test]
 fn every_key_ends_the_recording_but_not_always_the_song() {
-    for (chord, plays) in [("G", true), ("PageUp", true), ("N", true), ("Left", false)] {
+    let keymap = Keymap::default();
+    for (chord, plays) in [
+        ("G", true),
+        ("PageUp", true),
+        ("N", true),
+        ("Left", false),
+        // They mean nothing, or nothing with these modifiers.
+        ("Q", true),
+        ("Ctrl+Alt+F9", true),
+        ("Ctrl+Alt+Left", false),
+    ] {
         let mut editor = singer(SOLO);
         keys(&mut editor, "Shift+N");
+        // The key that started it may still be down.
+        hold(&mut editor, "Shift+N", 3);
         sing(&mut editor, 0.0, 3.0, |_| Some(0.0));
         assert!(editor.records());
         keys(&mut editor, chord);
@@ -100,6 +140,15 @@ fn every_key_ends_the_recording_but_not_always_the_song() {
         sing(&mut editor, 3.0, 6.0, |_| Some(0.0));
         assert_eq!(beats(&editor, 0, 0), [0, 1, 2], "{chord}");
     }
+    for chord in ["Q", "Ctrl+Alt+F9"] {
+        assert_eq!(keymap.command(press(chord)), None, "{chord}");
+    }
+    // Some keyboards have keys of which only the sign is known.
+    let mut editor = singer(SOLO);
+    keys(&mut editor, "Shift+N");
+    editor.text('ç');
+    assert!(!editor.records() && editor.playing().is_some());
+    assert_eq!(file(&editor), SOLO);
 }
 
 #[test]
@@ -115,7 +164,7 @@ fn what_was_sung_before_the_song_began_is_not_recorded() {
         editor.hear(Some(3.0), ms(0.0) + delay);
         assert!(editor.recorded(0, 0).is_empty(), "{delay}");
         for step in 1..12 {
-            editor.hear(Some(0.0), ms(0.0) + delay + 46.4 * f64::from(step));
+            editor.hear(Some(0.0), ms(0.0) + delay + BLOCK * f64::from(step));
         }
         assert_eq!(editor.recorded(0, 0)[0], (0, 0.0), "{delay}");
     }
