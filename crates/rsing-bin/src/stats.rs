@@ -2275,6 +2275,59 @@ mod tests {
         .unwrap();
         db
     }
+    /// The same evening with two duets.
+    fn demo_database_with_duets() -> Store {
+        let mut db = demo_database();
+        let profiles = db.profiles("", 0).unwrap();
+        let known = |name: &str| profiles.iter().find(|p| p.name == name).unwrap().clone();
+        let people = ["Alexandra-Maria Example", "Sam", "Kim"].map(known);
+        let rounds = [
+            ("d0", "Synthetic duet", [1, 2, 0], "easy", [9100, 7300, 0]),
+            (
+                "d1",
+                "Synthetic duet",
+                [2, 1, 2],
+                "medium",
+                [6200, 8800, 5900],
+            ),
+            ("d2", "Another duet", [2, 2, 1], "easy", [4100, 5200, 6300]),
+        ];
+        for (i, (id, title, parts, level, scores)) in rounds.into_iter().enumerate() {
+            let count = parts.iter().filter(|part| **part > 0).count();
+            let song = rsing_format::parse_song(&format!(
+                "#TITLE:{title}\n#ARTIST:Test\n#BPM:120\nP1\n: 0 4 0 One\n- 4\nP2\n: 8 4 2 Two\n- 12\nE\n"
+            ));
+            db.start(&Start {
+                id: id.into(),
+                song,
+                category: "Pop".into(),
+                players: people[..count].to_vec(),
+                difficulties: vec![level.into(); count],
+                parts: parts[..count].to_vec(),
+                mode: "sing".into(),
+                started: data::now() - 60 + i as i64,
+            })
+            .unwrap();
+            let score = |score: &i64| Score {
+                counted: true,
+                score: *score,
+                hit: 15,
+                scored: 20,
+                streak: 8,
+            };
+            db.finish(&Finish {
+                id: id.into(),
+                ended: data::now() - 10 + i as i64,
+                status: "completed".into(),
+                difficulties: vec![level.into(); count],
+                changed: false,
+                scores: scores[..count].iter().map(score).collect(),
+                round: None,
+            })
+            .unwrap();
+        }
+        db
+    }
     #[test]
     #[ignore = "manual statistics GPU scenes; set RSING_STATS_SCENES"]
     fn export_stats_scenes() {
@@ -2288,7 +2341,7 @@ mod tests {
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
         });
-        let db = demo_database();
+        let (solo, duets) = (demo_database(), demo_database_with_duets());
         let catalog =
             rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/nonexistent-test-themes"));
         for language in rsing_library::Language::ALL {
@@ -2325,6 +2378,10 @@ mod tests {
                     "profiles-filter",
                     "profiles-error",
                     "home",
+                    "duet-overview",
+                    "duet-records",
+                    "duet-highscores",
+                    "duet-history",
                 ] {
                     if std::env::var("RSING_SCENE_FILTER").is_ok_and(|filter| {
                         if filter == "acceptance" {
@@ -2349,6 +2406,8 @@ mod tests {
                                     | "profiles-new"
                                     | "profiles-delete-confirm"
                                     | "profiles-error"
+                                    | "duet-records"
+                                    | "duet-highscores"
                             )
                         } else if filter == "loading-and-errors" {
                             !matches!(
@@ -2363,7 +2422,12 @@ mod tests {
                     }
                     rsing_render::set_active_palette(catalog.palette_for("starlight", "stats"));
                     let mut ui = rsing_ui::stats::StatsState::default();
-                    ui.query.view = match scene {
+                    let db = if scene.starts_with("duet") {
+                        &duets
+                    } else {
+                        &solo
+                    };
+                    ui.query.view = match scene.trim_start_matches("duet-") {
                         "songs" => View::Songs,
                         "records" | "highscores" | "filters" | "time-focus" | "time-edit"
                         | "difficulty-edit" => View::Highscores,
@@ -2379,16 +2443,13 @@ mod tests {
                         .iter()
                         .position(|v| v == &ui.query.view)
                         .unwrap_or(0);
-                    if scene == "highscores" {
-                        ui.query.song = db
-                            .query(&Query {
-                                view: View::Songs,
-                                ..Default::default()
-                            })
-                            .unwrap()
-                            .rows[0]
-                            .key
-                            .clone();
+                    if scene.ends_with("highscores") {
+                        let songs = Query {
+                            view: View::Songs,
+                            ..Default::default()
+                        };
+                        // The most sung song, with duets one of them.
+                        ui.query.song = db.query(&songs).unwrap().rows[0].key.clone();
                     }
                     if scene == "player-scores" {
                         ui.query.player = db.profiles("", 0).unwrap()[0].id.clone().unwrap();

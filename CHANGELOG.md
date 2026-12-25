@@ -7,6 +7,8 @@
 - Duets: two parts above each other, each with its own notes, lyrics and singers.
   The countdown shows who sings which part and lets you change it with `Tab`, `1`
   to `4` or the mouse. `Space` stops it.
+- Results of a duet name the part of every singer. Different parts have no winner
+  and no race. Instead you see the average that you reached together.
 
 **Songs**
 
@@ -18,6 +20,8 @@
 
 **Statistics**
 
+- Duets have one record for each part and difficulty. Song selection, records and
+  history say which part it was.
 - The statistics can store the parts of a duet. The first start makes a copy of
   the file `statistics.sqlite3` beside it. Dracanto 1.0 can still use the file.
 

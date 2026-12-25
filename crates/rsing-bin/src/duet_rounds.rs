@@ -269,6 +269,52 @@ fn every_singer_sees_the_record_of_the_own_part() {
     assert_eq!(shown, [Some(10_000), None]);
 }
 
+/// A record is beaten only by somebody who sings the same part.
+#[test]
+fn new_records_are_those_of_the_same_part() {
+    let mut app = counting("new-records", &["Ann", "Ben"]);
+    // The parts, who stops after the first line, and who has a new record.
+    let rounds: [([Part; 2], &[usize], [bool; 2]); 3] = [
+        ([One, Two], &[1], [false, false]),
+        // As good as the record of part 1, but the one of part 2 was lower.
+        ([One, Two], &[], [false, true]),
+        ([Two, One], &[1], [false, false]),
+    ];
+    for (chosen, silent, expected) in rounds {
+        app.game.session.chosen_parts = chosen.into();
+        start(&mut app);
+        sing(&mut app, 25_000.0, &[]);
+        sing(&mut app, 53_000.0, silent);
+        singing(&mut app).playback.outro_skipped = true;
+        app.finish_song();
+        until(&mut app, |app| app.statistics.song_records.len() == 2);
+        let records = &app.statistics.song_records;
+        let new = rsing_ui::new_records(&app.results, records);
+        assert_eq!(new, expected, "{chosen:?} against {records:?}");
+        app.leave_results(NextStep::Songs);
+        app.tick_start(1.0);
+        app.game.select_song(0);
+    }
+}
+
+#[test]
+fn the_results_name_the_parts_like_the_stage() {
+    for (names, expected) in [
+        ("", ["Part 1", "Part 2"]),
+        ("#P1:Lead\n#P2:Echo\n", ["Lead", "Echo"]),
+        // One name alone would not say who sings the other part.
+        ("#P1:Lead\n", ["Part 1", "Part 2"]),
+    ] {
+        let chart = DUET.replace("#BPM", &format!("{names}#BPM"));
+        let mut app = counting_in(&chart, "names", &["Ann", "Ben"]);
+        start(&mut app);
+        singing(&mut app).playback.outro_skipped = true;
+        app.finish_song();
+        let shown: Vec<_> = app.results.iter().map(|row| &*row.part_name).collect();
+        assert_eq!(shown, expected);
+    }
+}
+
 #[test]
 fn a_round_lasts_from_the_first_to_the_last_note_of_both_parts() {
     // Part 1 has only 40-41 s, part 2 begins at 20 s and ends at 51 s. The

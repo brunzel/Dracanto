@@ -363,6 +363,8 @@ pub struct ResultRow {
     pub difficulty: Option<rsing_scoring::Difficulty>,
     /// The part of a duet that was sung; `None` in a solo song.
     pub part: Option<rsing_format::Part>,
+    /// What the screen calls this part.
+    pub part_name: String,
     /// The course of the round, line by line.
     pub performance: crate::performance::Performance,
 }
@@ -386,6 +388,7 @@ impl ResultRow {
             parts: Some(result.parts()),
             difficulty: None,
             part: None,
+            part_name: String::new(),
             performance: crate::performance::Performance::new(song, result),
         }
     }
@@ -508,6 +511,29 @@ pub fn result_winners(results: &[ResultRow]) -> Vec<bool> {
         .collect()
 }
 
+/// What the singers of a duet reached together, instead of a winner: the average
+/// of all counted results, once two parts were sung. It is only shown, never
+/// stored. Its parts add up to it, so it is counted like the result of a singer.
+pub fn duet_average(results: &[ResultRow]) -> Option<rsing_scoring::ScoreParts> {
+    let counted: Vec<_> = results.iter().filter(|r| !r.mic_failed).collect();
+    let total: i64 = counted.iter().map(|r| r.score).sum();
+    if is_contest(results) || counted.len() < 2 || total == 0 {
+        return None;
+    }
+    let singers = counted.len() as f64;
+    let average = |points: fn(&rsing_scoring::ScoreParts) -> i64| {
+        let sum: i64 = counted.iter().map(|r| points(&r.counted_parts())).sum();
+        sum as f64 / singers
+    };
+    let points = [
+        average(|p| p.notes),
+        average(|p| p.golden),
+        average(|p| p.line_bonus),
+    ];
+    let score = (total as f64 / singers).round() as i64;
+    Some(rsing_scoring::ScoreParts::split(score, points))
+}
+
 /// Ease-out cubic, 0..1 -> 0..1.
 pub fn ease_out_cubic(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
@@ -614,6 +640,55 @@ mod tests {
         assert!(is_contest(&rows));
         assert_eq!(result_winners(&rows), [false, false, true]);
         assert!(!is_contest(&rows[..1]));
+    }
+
+    #[test]
+    fn two_parts_share_an_average_that_adds_up() {
+        use rsing_format::Part::{One, Two};
+        let row = |notes, golden, line_bonus, part| {
+            let parts = rsing_scoring::ScoreParts {
+                notes,
+                golden,
+                line_bonus,
+            };
+            ResultRow {
+                score: notes + golden + line_bonus,
+                part: Some(part),
+                parts: Some(parts),
+                ..Default::default()
+            }
+        };
+        let sum = |parts: rsing_scoring::ScoreParts| parts.notes + parts.golden + parts.line_bonus;
+        let mut rows = vec![
+            row(5001, 1500, 499, One),
+            row(3000, 0, 1001, Two),
+            row(1000, 0, 0, One),
+        ];
+        let average = duet_average(&rows).unwrap();
+        assert_eq!(sum(average), 4000);
+        let expected = [
+            (average.notes, 3000),
+            (average.golden, 500),
+            (average.line_bonus, 500),
+        ];
+        assert!(
+            expected.iter().all(|(a, b)| (a - b).abs() <= 1),
+            "{average:?}"
+        );
+        assert_eq!(sum(duet_average(&rows[..2]).unwrap()), 5501, "5500.5");
+        // A result that does not count changes nothing for the others.
+        rows[2].mic_failed = true;
+        assert_eq!(duet_average(&rows), duet_average(&rows[..2]));
+        // One result alone is no common one, and neither is silence.
+        rows[0].mic_failed = true;
+        assert_eq!(duet_average(&rows), None);
+        let silent = [row(0, 0, 0, One), row(0, 0, 0, Two)];
+        assert_eq!(duet_average(&silent), None);
+        // Whoever sings the same notes competes, as in a solo song.
+        let contest = [row(10, 0, 0, Two), row(9, 0, 0, Two)];
+        assert_eq!(duet_average(&contest), None);
+        assert_eq!(duet_average(&self::rows(&[7000, 5000])), None);
+        assert_eq!(duet_average(&[]), None);
     }
 
     #[test]

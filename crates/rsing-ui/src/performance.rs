@@ -334,6 +334,8 @@ impl Race {
 pub struct Review {
     pub strips: Vec<Strip>,
     pub race: Option<Race>,
+    /// What both parts of a duet reached together, in the place of the race.
+    pub average: Option<rsing_scoring::ScoreParts>,
 }
 
 impl Review {
@@ -345,6 +347,7 @@ impl Review {
             strips: performances.iter().map(|p| Strip::new(p)).collect(),
             // It compares line by line, and the parts of a duet have others.
             race: crate::is_contest(rows).then(race).flatten(),
+            average: crate::duet_average(rows),
         }
     }
 }
@@ -431,6 +434,29 @@ mod tests {
         // Rows of unknown origin have no map at all.
         let empty = Review::new(&[Default::default()]);
         assert!(empty.strips[0].blocks.is_empty());
+    }
+
+    #[test]
+    fn a_duet_has_an_average_where_a_contest_has_a_race() {
+        use rsing_format::Part::{One, Two};
+        let song = song(6);
+        let row = |part, lines: usize| {
+            let (score, performance) = sing(&song, |line, _| line < lines);
+            crate::ResultRow {
+                score,
+                part,
+                ..row(performance)
+            }
+        };
+        let review = |parts: [Option<rsing_format::Part>; 2]| {
+            Review::new(&[row(parts[0], 6), row(parts[1], 3)])
+        };
+        let duet = review([Some(One), Some(Two)]);
+        assert!(duet.race.is_none() && duet.average.is_some());
+        for part in [None, Some(One), Some(Two)] {
+            let contest = review([part; 2]);
+            assert!(contest.race.is_some() && contest.average.is_none());
+        }
     }
 
     #[test]

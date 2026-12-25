@@ -246,7 +246,8 @@ Cases:
   `duet-run-up`. `RSING_SCENE_PARTS` says who sings which part, one digit per singer: with
   `--players 4`, `1112` puts three singers on part 1. Without it they take turns.
 - Results: `results1` to `results4`, `results-long`, `results-zero`, `results-perfect`,
-  `results-delay`, `results-video`, `medley`, `canti`
+  `results-delay`, `results-video`, `medley`, `canti`; for duets `duet-results` and
+  `duet-results-named`, also with `RSING_SCENE_PARTS`: `11` is a contest, `12` is none
 
 The file names contain case, mode, language, size and time. `manifest.json` lists all
 frames. Its times describe the export and are no benchmark.
@@ -257,8 +258,8 @@ Without the script, the exporter reads `RSING_MOTION_CASE`, `RSING_MOTION_MODE`,
 
 ### All languages
 
-`python3 tools/localization-scenes.py` exports 59 screens in 21 languages and three sizes
-to `target/localization`: 3,717 pictures. [LOCALIZATION.md](LOCALIZATION.md) says what to
+`python3 tools/localization-scenes.py` exports 61 screens in 21 languages and three sizes
+to `target/localization`: 3,843 pictures. [LOCALIZATION.md](LOCALIZATION.md) says what to
 look for and how to export a single language.
 
 ### App icon

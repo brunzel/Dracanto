@@ -1,5 +1,6 @@
 //! The results screen: a card per singer with the counted points and the map of
-//! the round, the race between several singers, and what to do next.
+//! the round, the race between several singers or the average of a duet, and what
+//! to do next.
 //! All sizes are authored at 1280x720.
 
 use crate::i18n::{message, tr};
@@ -7,9 +8,10 @@ use crate::motion::MotionPolicy;
 use crate::performance::{grade_color, Race, Review, Strip, RACE_STEPS};
 use crate::pointer::{Action, Command, HitRegion};
 use crate::results_motion::{ResultsMotion, POP_MS};
-use crate::starlight::{button_content, fit, panel, score_label, star_burst};
+use crate::starlight::{button_content, fit, name_and_part, panel, score_label, star_burst};
 use crate::{viewport_scale, ResultRow, STAR_POINTS};
 use rsing_render::*;
+use rsing_scoring::ScoreParts;
 
 /// Where to go from the results.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,8 +138,9 @@ const EMPTY: Color = TEXT_MUTED.with_alpha(0.3);
 const CARDS_TOP: f32 = 156.0;
 /// Room between the cards' end and the lower edge: hint and buttons.
 const FOOTER: f32 = 116.0;
-const RACE_HEIGHT: f32 = 96.0;
-const RACE_GAP: f32 = 12.0;
+/// The race, or the average of a duet.
+const BELOW_HEIGHT: f32 = 96.0;
+const BELOW_GAP: f32 = 12.0;
 
 /// Where the pieces of a card are, from its top.
 struct CardLayout {
@@ -199,8 +202,8 @@ fn card_layout(singers: usize) -> CardLayout {
 }
 
 /// One card per singer side by side, like the score cards while singing, and
-/// the race below them.
-pub fn layout(singers: usize, race: bool, w: f32, h: f32) -> (Vec<Rect>, Option<Rect>) {
+/// below them the race or the average of a duet.
+pub fn layout(singers: usize, below: bool, w: f32, h: f32) -> (Vec<Rect>, Option<Rect>) {
     let s = viewport_scale(w, h);
     let singers = singers.min(4);
     let (total, gap) = match singers {
@@ -212,20 +215,21 @@ pub fn layout(singers: usize, race: bool, w: f32, h: f32) -> (Vec<Rect>, Option<
     let total = (total * s).min(w * 0.94);
     let gap = gap * s;
     let height = card_layout(singers).height * s;
-    let race_room = if race {
-        (RACE_HEIGHT + RACE_GAP) * s
+    let below_room = if below {
+        (BELOW_HEIGHT + BELOW_GAP) * s
     } else {
         0.0
     };
     let room = h - (CARDS_TOP + FOOTER) * s;
-    let top = CARDS_TOP * s + ((room - height - race_room) / 2.0).max(0.0);
+    let top = CARDS_TOP * s + ((room - height - below_room) / 2.0).max(0.0);
     let left = (w - total) / 2.0;
     let width = (total - gap * singers.saturating_sub(1) as f32) / singers.max(1) as f32;
     let cards = (0..singers)
         .map(|i| Rect::new(left + i as f32 * (width + gap), top, width, height))
         .collect();
-    let race = race.then(|| Rect::new(left, top + height + RACE_GAP * s, total, RACE_HEIGHT * s));
-    (cards, race)
+    let y = top + height + BELOW_GAP * s;
+    let below = below.then(|| Rect::new(left, y, total, BELOW_HEIGHT * s));
+    (cards, below)
 }
 
 #[derive(Clone, Copy)]
@@ -311,7 +315,9 @@ pub fn draw(
         policy,
     };
     draw_header(&mut c, view, w);
-    let (cards, race) = layout(view.rows.len(), view.review.race.is_some(), w, h);
+    let review = view.review;
+    let below = review.race.is_some() || review.average.is_some();
+    let (cards, below) = layout(view.rows.len(), below, w, h);
     let winners = crate::result_winners(view.rows);
     let records = crate::new_records(view.rows, view.records);
     for (i, rect) in cards.iter().enumerate() {
@@ -321,9 +327,13 @@ pub fn draw(
         c.list
             .present_since(start, pose.offset.map(|v| (v * s).round()), pose.alpha);
     }
-    if let (Some(race), Some(rect)) = (&view.review.race, race) {
+    if let Some(rect) = below {
         let start = c.list.items.len();
-        draw_race(&mut c, view, race, rect);
+        if let Some(race) = &review.race {
+            draw_race(&mut c, view, race, rect);
+        } else if let Some(average) = &review.average {
+            draw_average(&mut c, motion, average, rect);
+        }
         let pose = motion.card_pose(cards.len(), policy);
         c.list
             .present_since(start, pose.offset.map(|v| (v * s).round()), pose.alpha);
@@ -412,6 +422,14 @@ fn draw_header(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32) {
     c.present(start, 14.0 * (1.0 - shown), shown);
 }
 
+/// The record that this singer of a duet competed with. It stands on the card
+/// if the header has none that everybody could beat.
+fn own_record(row: &ResultRow, records: &[Option<i64>], player: usize) -> Option<i64> {
+    let own = records.get(player).copied().flatten();
+    let alone = row.part.is_some() && crate::shared_record(records).is_none();
+    own.filter(|best| alone && *best > 0)
+}
+
 fn draw_card(
     c: &mut Canvas<'_>,
     view: &ResultsView<'_>,
@@ -458,14 +476,27 @@ fn draw_card(
         let center = (left + 6.0 * s, y(at.name.0 + at.name.1 * 0.63));
         crate::shapes::player_mark(c.list, player, center, 12.0 * s, color);
     }
-    c.line(
-        &row.name,
-        [left + mark, y(at.name.0)],
-        c.body(at.name.1),
-        TEXT,
-        width - 46.0 * s - mark,
-        Align::Left,
-    );
+    let (name_x, name_font) = (left + mark, c.body(at.name.1));
+    let contest = crate::is_contest(view.rows);
+    // The trophy of a contest stands at the end of the row.
+    let trophy = if contest || row.part.is_none() {
+        46.0 * s
+    } else {
+        0.0
+    };
+    let name_w = width - trophy - mark;
+    if row.part.is_some() {
+        draw_name_and_part(c, row, [name_x, y(at.name.0)], name_font, name_w, contest);
+    } else {
+        c.line(
+            &row.name,
+            [name_x, y(at.name.0)],
+            name_font,
+            TEXT,
+            name_w,
+            Align::Left,
+        );
+    }
     if decided && winner {
         let pop = motion
             .verdict_ms(policy)
@@ -523,14 +554,21 @@ fn draw_card(
         button_content(c.text, c.gpu, c.list, &label, badge, font, SCRIM, None);
         c.present(start, 0.0, shown);
     } else {
+        let start = c.list.items.len();
+        let own = own_record(row, view.records, player).filter(|_| decided);
+        let caption = match own {
+            Some(best) => format!("{} {}", tr("Highest score"), score_label(best)),
+            None => tr("POINTS / 10 000").to_string(),
+        };
         c.line(
-            tr("POINTS / 10 000"),
+            &caption,
             [cx, y(at.caption)],
-            c.body(12.0),
+            c.body(if own.is_some() { 14.0 } else { 12.0 }),
             TEXT_DIM,
             width,
             Align::Center,
         );
+        c.present(start, 0.0, if own.is_some() { shown } else { 1.0 });
     }
 
     let shares = motion.counted(policy);
@@ -605,6 +643,31 @@ fn draw_card(
     }
 }
 
+/// The singer of a duet and the sung part: at the other end of the row, or in a
+/// contest beside the name, because the trophy of the winner comes there.
+fn draw_name_and_part(
+    c: &mut Canvas<'_>,
+    row: &ResultRow,
+    [x, y]: [f32; 2],
+    font: FontSpec,
+    room: f32,
+    contest: bool,
+) {
+    let gap = 12.0 * c.s;
+    let texts = [(&*row.name, font), (&*row.part_name, c.body(17.0))];
+    let [name, part] = name_and_part(c.text, texts, room, gap);
+    let part_x = if contest {
+        x + name.2 + gap
+    } else {
+        x + room - part.2
+    };
+    for ((text, fitted, width), x, color) in [(name, x, TEXT), (part, part_x, TEXT_DIM)] {
+        // All sizes share the baseline of the full name.
+        let y = y + font.size - fitted.size;
+        c.line(&text, [x, y], fitted, color, width + c.s, Align::Left);
+    }
+}
+
 /// Draws the sign of a row into a square.
 type Marker<'a> = &'a dyn Fn(&mut DrawList, Rect);
 
@@ -656,7 +719,7 @@ fn draw_bar(c: &mut Canvas<'_>, rect: Rect, counted: [f64; 3]) {
 fn draw_stars(
     c: &mut Canvas<'_>,
     motion: &ResultsMotion,
-    parts: &rsing_scoring::ScoreParts,
+    parts: &ScoreParts,
     [cx, y]: [f32; 2],
     d: f32,
     player: usize,
@@ -872,6 +935,57 @@ fn draw_race(c: &mut Canvas<'_>, view: &ResultsView<'_>, race: &Race, rect: Rect
     c.present(start, 0.0, facts);
 }
 
+/// What the singers of a duet reached together. It is counted like the cards
+/// above, because nobody can win or lose by it.
+fn draw_average(c: &mut Canvas<'_>, motion: &ResultsMotion, average: &ScoreParts, rect: Rect) {
+    let s = c.s;
+    panel(c.list, rect, s, ACCENT);
+    let (left, right) = (rect.x + 25.0 * s, rect.right() - 25.0 * s);
+    let middle = rect.y + 39.0 * s;
+    let icon = 26.0 * s;
+    let place = Rect::new(left, middle - icon / 2.0, icon, icon);
+    draw_icon(c.list, "users", place, ACCENT);
+    // The points stand in the middle, so both sides have the same room.
+    let (stars, score_w) = (26.0 * s, 170.0 * s);
+    let x = left + icon + 12.0 * s;
+    c.line(
+        tr("Shared average"),
+        [x, middle - 13.0 * s],
+        c.body(20.0),
+        TEXT,
+        rect.centerx() - score_w / 2.0 - x,
+        Align::Left,
+    );
+    let font = FontSpec {
+        family: FontFamily::Body,
+        weight: Weight::SemiBold,
+        size: 50.0 * s,
+    };
+    c.line(
+        &score_label(motion.score(average, c.policy)),
+        [rect.centerx(), middle - 32.0 * s],
+        font,
+        ink(GOLD, 3.0),
+        score_w,
+        Align::Center,
+    );
+    // From the middle of the first star to that of the third one, and its half.
+    let center = right - stars * (2.0 * 1.34 + 0.5);
+    draw_stars(
+        c,
+        motion,
+        average,
+        [center, middle - stars / 2.0],
+        stars,
+        crate::MAX_PLAYERS,
+    );
+    let shares = motion.counted(c.policy);
+    let points = [average.notes, average.golden, average.line_bonus];
+    let counted = std::array::from_fn(|i| points[i] as f64 * shares[i]);
+    let bar = Rect::new(left, rect.y + 74.0 * s, right - left, 8.0 * s);
+    draw_bar(c, bar, counted);
+}
+
 /// Move labels apart so that they stay in order, at least `gap` from each
 /// other and inside `bounds`.
 fn spread(wanted: &[f32], gap: f32, (top, bottom): (f32, f32)) -> Vec<f32> {
@@ -1041,7 +1155,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cards_and_race_fit_one_to_four_singers_at_supported_resolutions() {
+    fn cards_and_the_panel_below_fit_one_to_four_singers_at_supported_resolutions() {
         for (w, h) in [
             (1280.0, 720.0),
             (1920.0, 1080.0),
@@ -1052,11 +1166,11 @@ mod tests {
         ] {
             let s = viewport_scale(w, h);
             for n in 1..=4 {
-                for race in [false, n > 1] {
-                    let (cards, race) = layout(n, race, w, h);
+                for below in [false, n > 1] {
+                    let (cards, below) = layout(n, below, w, h);
                     assert_eq!(cards.len(), n);
                     let mut lowest = 0.0_f32;
-                    for (i, r) in cards.iter().chain(&race).enumerate() {
+                    for (i, r) in cards.iter().chain(&below).enumerate() {
                         assert!(r.x >= 0.0 && r.right() <= w);
                         assert!(r.y >= CARDS_TOP * s - 0.01);
                         assert!(i == n || i == 0 || cards[i - 1].right() <= r.x);
@@ -1064,8 +1178,8 @@ mod tests {
                     }
                     // The hint line starts 110 units above the lower edge.
                     assert!(lowest <= h - 110.0 * s, "{n} at {w}x{h}: {lowest}");
-                    if let Some(race) = race {
-                        assert!(race.y > cards[0].bottom());
+                    if let Some(below) = below {
+                        assert!(below.y > cards[0].bottom());
                     }
                 }
             }
@@ -1115,6 +1229,28 @@ mod tests {
         assert_eq!(Songs.moved(1, steps), Players);
         assert_eq!(Players.moved(1, steps), Players);
         assert_eq!(Songs.moved(1, NextStep::available(false)), Songs);
+    }
+
+    #[test]
+    fn a_record_stands_on_the_card_only_if_the_header_has_none() {
+        use rsing_format::Part::{One, Two};
+        let sung = |part| ResultRow {
+            part,
+            ..Default::default()
+        };
+        let shown = |parts: [Option<rsing_format::Part>; 2], records: &[Option<i64>]| {
+            [0, 1].map(|player| own_record(&sung(parts[player]), records, player))
+        };
+        let duet = [Some(One), Some(Two)];
+        let records = [Some(8000), Some(6000)];
+        assert_eq!(shown(duet, &records), records);
+        assert_eq!(shown(duet, &[None, Some(6000)]), [None, Some(6000)]);
+        assert_eq!(shown(duet, &[Some(8000); 2]), [None; 2]);
+        // Nobody has to beat silence, and an answer may still be missing.
+        assert_eq!(shown(duet, &[Some(0), Some(6000)]), [None, Some(6000)]);
+        assert_eq!(shown(duet, &[]), [None; 2]);
+        // Different difficulties of a solo song have different records, too.
+        assert_eq!(shown([None; 2], &records), [None; 2]);
     }
 
     #[test]

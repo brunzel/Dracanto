@@ -29,6 +29,9 @@ pub(super) const SCENES: &[&str] = &[
     "songs-folder-first",
     "songs-folder-middle",
     "songs-folder-last",
+    "songs-duet",
+    "songs-duet-one-record",
+    "songs-duet-long-names",
 ];
 
 const DAY: i64 = 86_400;
@@ -191,6 +194,30 @@ fn past(i: usize) -> SongPast {
     }
 }
 
+/// The first song as a duet with records of its parts at all difficulties.
+fn make_duet(fixture: &mut Fixture, singers: [Option<&str>; 2], records: [Option<(&str, i64)>; 2]) {
+    let song = &mut fixture.library[0];
+    song.facts.duet = true;
+    [song.metadata.p1, song.metadata.p2] = singers.map(|name| name.map(String::from));
+    let mut past = SongPast {
+        plays: 7,
+        ..Default::default()
+    };
+    for (part, record) in [1, 2].into_iter().zip(records) {
+        let Some((name, score)) = record else {
+            continue;
+        };
+        past.best[part] = std::array::from_fn(|_| {
+            Some(BestResult {
+                name: name.into(),
+                score,
+                part: part as u8,
+            })
+        });
+    }
+    fixture.history.insert(song.facts.key.clone(), past);
+}
+
 /// Two colors that differ from song to song.
 fn picture(gpu: &Gpu, i: usize) -> rsing_render::ImageTexture {
     let shade = |k: usize| (40 + (i * 67 + k * 83) % 170) as u8;
@@ -248,6 +275,21 @@ pub(super) fn draw<'a>(
             own.as_mut().unwrap().name = "Wolfgang Amadeus".into();
         }
         fixture.history.insert(song.facts.key.clone(), long);
+    }
+    match scene {
+        "songs-duet" => {
+            let records = [Some(("Kim", 8_450)), Some(("Alexandra", 6_120))];
+            make_duet(fixture, [None, None], records);
+        }
+        "songs-duet-one-record" => {
+            make_duet(fixture, [None, None], [None, Some(("Robin", 7_310))]);
+        }
+        "songs-duet-long-names" => {
+            let singers = ["Ember", "The Northern Lighthouse Choir"].map(Some);
+            let records = [Some(("Maximiliane-Alexandra", 10_000)), Some(("", 3_480))];
+            make_duet(fixture, singers, records);
+        }
+        _ => {}
     }
     let mut state = if medley {
         SongSelectState::for_medley(&fixture.library)

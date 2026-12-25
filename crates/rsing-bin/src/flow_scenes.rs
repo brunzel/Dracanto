@@ -50,7 +50,7 @@ fn duet(named: bool) -> rsing_format::Song {
     ))
 }
 
-fn parts(players: usize) -> Vec<rsing_format::Part> {
+pub(super) fn parts(players: usize) -> Vec<rsing_format::Part> {
     let usual = (0..players).map(rsing_ui::usual_part).collect();
     let chosen = std::env::var("RSING_SCENE_PARTS").ok();
     chosen.map_or(usual, |digits| sing_scenes::parts(&digits))

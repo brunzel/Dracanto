@@ -49,15 +49,15 @@ pub use menu::{
 pub use mic_test::{cents_bucket, MicField, PitchTestState};
 pub use preview::{compute_preview_window, PreviewRequests, PreviewTimeline};
 pub use screens::{
-    carousel_items, carousel_metrics, carousel_wraps, category_window, ease_out_cubic, is_contest,
-    new_records, result_winners, shared_record, star_count, verdict, CarouselItem, CarouselState,
-    PlayerSelectState, ResultRow, CAROUSEL_MOVE_TAU_MS, CAROUSEL_RANDOM_TAU_MS, MAX_PLAYERS,
-    STAR_POINTS,
+    carousel_items, carousel_metrics, carousel_wraps, category_window, duet_average,
+    ease_out_cubic, is_contest, new_records, result_winners, shared_record, star_count, verdict,
+    CarouselItem, CarouselState, PlayerSelectState, ResultRow, CAROUSEL_MOVE_TAU_MS,
+    CAROUSEL_RANDOM_TAU_MS, MAX_PLAYERS, STAR_POINTS,
 };
 pub use sheet::viewport_scale;
 pub use song_list::{Group, HeldBrowse, ListContext, SongSelectState};
 pub use state::{AppState, Game, PlayerSetup, Session};
-pub use voices::{part_name, usual_part, voice_index, SongVoice};
+pub use voices::{listed_part_name, part_name, usual_part, voice_index, SongVoice};
 
 pub mod i18n;
 

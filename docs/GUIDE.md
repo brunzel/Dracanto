@@ -265,9 +265,10 @@ A preview plays when you stay on a song.
 | **All songs** | the whole library |
 
 **About the song.** Below the cover you see year, language, genre and length,
-the record with its holder, and the best result of the first singer. One to
-five marks show how hard the song is to sing. The game estimates this from the
-range, the leaps, the speed, long notes and rap parts.
+the record with its holder, and the best result of the first singer. A duet
+shows the record of each part instead. One to five marks show how hard the song
+is to sing. The game estimates this from the range, the leaps, the speed, long
+notes and rap parts.
 
 ## Sing
 
@@ -334,9 +335,12 @@ does not.
   a long rest, a small line shows what the other part sings.
 - **The parts have the names** of the singers if the chart names both, otherwise
   they are *Part 1* and *Part 2*.
-- **Each part has its own record.** The countdown shows the one that you can
-  beat. There is a crown only if everybody sings the same part, because
-  different notes are no contest.
+- **Each part has its own record** at each difficulty. The countdown shows the
+  one that you can beat.
+- **Different parts are no contest,** because their notes differ. There is no
+  crown and no winner. Everybody gets points and stars, and the results show
+  what you reached together: the average of all singers. If you all sing the same
+  part, it is a contest as in any other song.
 
 ## Scoring
 
@@ -375,6 +379,8 @@ once.
   longest streak and a star your best line. In long songs a block stands for
   several lines.
 - **The race** shows who was ahead at which time, if several players sang.
+- **The shared average** takes the place of the race in a duet with different
+  parts. It is only shown, not stored.
 - **Mic delay.** If another delay fits your singing better, the game suggests
   it. Press `F7` to accept it.
 
@@ -434,7 +440,7 @@ stopped.
 | Tab | Contents |
 |---|---|
 | **Overview** | totals, most sung song, busiest singer and best result |
-| **Song records** | the best result of every song |
+| **Song records** | the best result of every song, in duets one for each part |
 | **Most sung** | songs by number of plays |
 | **Singing stars** | players by number of performances; open one for the details |
 | **Challenge** | wins and finished tournaments |
@@ -446,6 +452,8 @@ stopped.
   difficulty, mode and more; **Reset filters** shows everything again.
 - One song with four singers is one play and four performances.
 - When two results are equal, the earlier one holds the record.
+- As soon as a duet is among them, records and history name the part, 1 or 2.
+  The page of a duet lists part 1 first, then part 2, each with its own ranks.
 
 Your history belongs to the song, not to its place on the disk. You can move
 and rename song folders without losing it.

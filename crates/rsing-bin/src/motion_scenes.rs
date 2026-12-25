@@ -5,7 +5,7 @@ use rsing_ui::{motion::*, stage::*};
 
 const NAMES: [&str; 4] = ["Alexandra", "Sam", "Kim", "Robin"];
 /// Cases that show the results screen.
-const RESULTS: [&str; 11] = [
+const RESULTS: [&str; 13] = [
     "results1",
     "results2",
     "results3",
@@ -17,11 +17,14 @@ const RESULTS: [&str; 11] = [
     "results-video",
     "medley",
     "canti",
+    "duet-results",
+    "duet-results-named",
 ];
 
-/// The results case at `time`.
-fn results(case: &str, time: f64) -> results::fixtures::Scene<'static> {
-    use results::fixtures::{extreme, rows, Scene};
+/// The results case at `time`. RSING_SCENE_PARTS tells who sang which part of a
+/// duet.
+fn results(case: &str, time: f64, players: usize) -> results::fixtures::Scene<'static> {
+    use results::fixtures::{duet_rows, extreme, rows, Scene};
     let mut scene = Scene {
         rows: match case {
             "results1" | "canti" => rows(&NAMES[..1], 46),
@@ -32,18 +35,32 @@ fn results(case: &str, time: f64) -> results::fixtures::Scene<'static> {
             "medley" => rows(&NAMES, 130),
             // The widest letters in the longest name that can be entered.
             "results-long" => rows(&["Maximiliana-Wilhelmine", "MWMWMWMWMWMW", "Jo", "Åsa"], 95),
+            "duet-results" => {
+                let called = [1, 2].map(|n| rsing_ui::i18n::numbered("Part {n}", n));
+                let called = [&*called[0], &*called[1]];
+                duet_rows(&NAMES[..players], &flow_scenes::parts(players), called)
+            }
+            "duet-results-named" => {
+                let names = ["Maximiliana-Wilhelmine", "Sam", "Kim", "MWMWMWMWMWMW"];
+                let called = ["Ember", "The Northern Lighthouse Choir"];
+                duet_rows(&names[..players], &flow_scenes::parts(players), called)
+            }
             _ => rows(&NAMES, 46),
         },
         age_ms: time,
         over_video: case == "results-video",
         single: case != "medley",
-        record: Some(7100),
+        record: if case.starts_with("duet") {
+            [Some(6_900), Some(8_240)]
+        } else {
+            [Some(7100); 2]
+        },
         ..Default::default()
     };
     match case {
         "medley" => {
             scene.song_label = "Synthetic medley · 10 songs";
-            scene.record = None;
+            scene.record = [None; 2];
         }
         "results-long" => {
             scene.song_label = "A synthetic title that is far too long for one line of the results, even when it shrinks (Extended Anniversary Version) · The Synthetic Artists feat. Somebody Else";
@@ -364,7 +381,8 @@ fn export_motion_scenes() {
                         background.rrect(0., 0., wf, hf, 0., Color::WHITE);
                         background.rrect(wf / 2., 0., wf / 2., hf, 0., Color::BLACK);
                     }
-                    results(&case, time).draw(&gpu, &mut text, &mut list, wf, hf, &mut hits);
+                    results(&case, time, players)
+                        .draw(&gpu, &mut text, &mut list, wf, hf, &mut hits);
                     let ink = rsing_ui::results::outside_inks(case == "results-video").1;
                     let status = "F5: retry saving · F6: continue without recording";
                     stats::draw_save_status(status, ink, &gpu, &mut text, &mut list, wf, hf);

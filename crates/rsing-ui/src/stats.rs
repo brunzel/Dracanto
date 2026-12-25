@@ -603,8 +603,15 @@ fn nav_button(
     c.hits.push(HitRegion::new(r, action));
 }
 fn description(state: &StatsState) -> &'static str {
+    let parts = state.page.names_parts();
     match state.query.view {
         View::Overview => "Your voices. Your songs. Your best moments.",
+        View::Highscores if parts && state.query.song.is_empty() => {
+            "One record per song, in duets one per part. Who set the bar?"
+        }
+        View::Highscores if parts => {
+            "Personal bests by part and difficulty. Every voice can shine."
+        }
         View::Highscores if state.query.song.is_empty() => "One song, one record. Who set the bar?",
         View::Highscores => "Personal bests by difficulty. Every voice can shine.",
         View::Songs => "The songs you keep coming back to.",
@@ -815,11 +822,14 @@ fn draw_overview(state: &StatsState, c: &mut Canvas<'_>) {
         let item = state.page.highlights.get(i).filter(|h| !h.name.is_empty());
         if let Some(item) = item.filter(|_| !state.loading && state.error.is_none()) {
             c.label(&item.name, x + 24.0, 362.0, 26.0, 322.0, TEXT);
-            let detail = if item.guest {
-                format!("{} · {}", item.detail, tr("Guest"))
-            } else {
-                item.detail.clone()
-            };
+            let mut detail = item.detail.clone();
+            if item.guest {
+                detail = format!("{detail} · {}", tr("Guest"));
+            }
+            if item.part > 0 {
+                let part = crate::i18n::numbered("Part {n}", item.part.into());
+                detail = format!("{detail} · {part}");
+            }
             c.label(&detail, x + 24.0, 400.0, 17.0, 322.0, TEXT_DIM);
             c.label(
                 &item.value.to_string(),
@@ -895,6 +905,17 @@ fn draw_overview(state: &StatsState, c: &mut Canvas<'_>) {
         );
     }
 }
+/// Whether the second part of a duet begins with this row of its song page. The
+/// ranks start again there, unless the player sorts the rows differently.
+fn starts_part(state: &StatsState, row: usize) -> bool {
+    let grouped = state.query.view == View::Highscores
+        && !state.query.song.is_empty()
+        && state.query.sort_column.is_none()
+        && state.page.names_parts();
+    let part = |row: usize| state.page.rows.get(row)?.cells.last().map(Cell::text);
+    grouped && row > 0 && part(row) != part(row - 1)
+}
+
 fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
     let top = state.table_top();
     let title = if state.detail_label.is_empty() {
@@ -994,6 +1015,10 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
                     .rrect_stroke(r.x, r.y, r.w, r.h, 6.0 * c.scale, 2.0 * c.scale, ACCENT2);
             } else if ri % 2 == 0 {
                 c.list.rrect(r.x, r.y, r.w, r.h, 6.0 * c.scale, PANEL);
+            }
+            if starts_part(state, ri) {
+                let line = c.rect(55.0, y, 1170.0, 2.0);
+                c.list.rrect(line.x, line.y, line.w, line.h, 0.0, ACCENT);
             }
             let mut x = 60.0;
             for (i, cell) in row.cells.iter().take(widths.len()).enumerate() {
@@ -1140,6 +1165,54 @@ mod tests {
                 }
             }
         }
+    }
+    /// A page of records with these parts in its last column.
+    fn record_page(parts: &[&str]) -> Page {
+        let row = |part: &&str| rsing_library::stats::Row {
+            key: String::new(),
+            cells: vec![Cell::Text("1".into()), Cell::Text(part.to_string())],
+        };
+        Page {
+            headers: vec!["Rank", "Part"],
+            rows: parts.iter().map(row).collect(),
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn the_records_say_so_when_each_part_has_its_own() {
+        let mut ui = StatsState::default();
+        ui.tab(1);
+        let solo = description(&ui);
+        ui.query.song = "chart".into();
+        let solo_song = description(&ui);
+        ui.page = record_page(&["1", "2"]);
+        assert!(description(&ui).contains("by part"));
+        ui.query.song.clear();
+        assert!(description(&ui).contains("one per part"));
+        // Whoever sings no duets reads nothing about parts.
+        assert!(![solo, solo_song].iter().any(|text| text.contains("part")));
+    }
+    #[test]
+    fn a_line_separates_the_parts_on_the_page_of_a_duet() {
+        let mut ui = StatsState::default();
+        ui.tab(1);
+        ui.query.song = "chart".into();
+        ui.page = record_page(&["1", "1", "2", "2"]);
+        let lines = |ui: &StatsState| {
+            (0..ui.page.rows.len())
+                .filter(|&row| starts_part(ui, row))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lines(&ui), [2]);
+        // Rows sorted by points mix the parts.
+        ui.query.sort_column = Some(0);
+        assert!(lines(&ui).is_empty());
+        ui.query.sort_column = None;
+        ui.page.headers.pop();
+        assert!(lines(&ui).is_empty(), "a solo song");
+        ui.page = record_page(&["1", "2"]);
+        ui.query.song.clear();
+        assert!(lines(&ui).is_empty(), "the list of all songs");
     }
     #[test]
     fn record_details_include_guest_history_and_restore_song_context() {

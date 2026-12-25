@@ -329,6 +329,9 @@ impl GameplaySession {
         row.mic_muted = self.engine.mics[player] == rsing_platform::mic::MicState::Muted;
         row.difficulty = self.engine.difficulties().get(player).copied();
         row.part = self.engine.part(player);
+        if let Some(part) = row.part {
+            row.part_name = rsing_ui::part_name(&self.song, part);
+        }
         row
     }
 
@@ -4179,9 +4182,9 @@ mod starlight_visual_tests {
                         results::fixtures::Scene {
                             rows: result_rows,
                             record: match scene {
-                                "results2" | "results4" => Some(6100),
-                                "results1" => Some(9450),
-                                _ => None,
+                                "results2" | "results4" => [Some(6100); 2],
+                                "results1" => [Some(9450); 2],
+                                _ => [None; 2],
                             },
                             // While the golden notes are counted, or at rest.
                             age_ms: if scene == "results-stars" {

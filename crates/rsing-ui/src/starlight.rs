@@ -57,10 +57,19 @@ pub(crate) fn fit_width(
     (content, font, width)
 }
 
+/// How far the letters of a part may shrink: a long name loses its end before it
+/// gets tiny, but the number in "Part 1" has to stay.
+pub fn part_name_floor(part: &str) -> f32 {
+    if part.chars().count() > 12 {
+        0.85
+    } else {
+        0.65
+    }
+}
+
 /// Fit the name of a singer and the part they sing into one row of `room`. The
 /// name matters more: it keeps three fifths, and nothing beside it has larger
-/// letters. A long part loses its end before it gets tiny, but the number in
-/// "Part 1" has to stay.
+/// letters.
 pub(crate) fn name_and_part(
     text: &mut TextRenderer,
     [(name, name_font), (part, mut part_font)]: [(&str, FontSpec); 2],
@@ -69,11 +78,7 @@ pub(crate) fn name_and_part(
 ) -> [Fitted; 2] {
     let free = room - gap;
     let part_room = (free - text.measure(name, name_font, None).0).max(free * 0.4);
-    let floor = if part.chars().count() > 12 {
-        0.85
-    } else {
-        0.65
-    };
+    let floor = part_name_floor(part);
     let mut row = || {
         let beside = fit_width(text, part, part_font, part_room, floor);
         let own = fit_width(text, name, name_font, free - beside.2, 0.65);

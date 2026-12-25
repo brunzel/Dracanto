@@ -5,12 +5,13 @@ use std::sync::mpsc;
 
 use super::*;
 use crate::covers::Covers;
+use rsing_format::Part;
 use rsing_library::stats::{BestResult, PartRecords, SongHistory, SongPast};
 use rsing_library::{SongIndexEntry, SongSort};
 use rsing_render::{BORDER, GOLD, SURFACE, SURFACE_SOFT, TEXT, TEXT_DIM, TEXT_MUTED};
 use rsing_ui::motion::{ease, policy};
 use rsing_ui::song_list::{clock, search_text};
-use rsing_ui::starlight::{label, score_label};
+use rsing_ui::starlight::{label, part_name_floor, score_label};
 use rsing_ui::{Group, HeldBrowse, ListContext, SongSelectState};
 
 /// The facts of a song wait until the selection rests, then fade in.
@@ -363,9 +364,16 @@ impl Pen<'_> {
         self.text.measure(content, font, None).0
     }
 
-    /// Shrink the font a little and then shorten the text until it fits.
-    fn fit(&mut self, content: &str, mut font: FontSpec, max_w: f32) -> (String, FontSpec) {
-        let floor = font.size * 0.65;
+    /// Shrink the font to `floor` of its size and then shorten the text until it
+    /// fits.
+    fn fit(
+        &mut self,
+        content: &str,
+        mut font: FontSpec,
+        max_w: f32,
+        floor: f32,
+    ) -> (String, FontSpec) {
+        let floor = font.size * floor;
         while self.width(content, font) > max_w && font.size > floor {
             font.size = (font.size - 1.0).max(floor);
         }
@@ -382,7 +390,7 @@ impl Pen<'_> {
 
     /// One line whose middle is at `cy`.
     fn line(&mut self, content: &str, x: f32, cy: f32, font: FontSpec, color: Color, max_w: f32) {
-        let (content, font) = self.fit(content, font, max_w);
+        let (content, font) = self.fit(content, font, max_w, 0.65);
         let y = cy - self.text.measure(&content, font, None).1 / 2.0;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         self.text
@@ -728,7 +736,7 @@ fn draw_search_label(
     color: Color,
     max_w: f32,
 ) {
-    let (fitted, font) = pen.fit(content, font, max_w);
+    let (fitted, font) = pen.fit(content, font, max_w, 0.65);
     let ranges = rsing_library::search::match_ranges(content, query)
         .into_iter()
         .filter_map(|r| {
@@ -782,6 +790,11 @@ fn scores_to_beat(past: Option<&SongPast>, level: usize) -> [Option<&BestResult>
     [best, own.filter(|own| Some(*own) != best)]
 }
 
+/// The records of the two parts of a duet at the current difficulty.
+fn part_records(past: Option<&SongPast>, level: usize) -> [Option<&BestResult>; 2] {
+    [1, 2].map(|part: usize| past.and_then(|past| past.best[part].get(level)?.as_ref()))
+}
+
 /// What helps to decide: one line under the artist, and beside the title how
 /// hard the song is and which score has to be beaten.
 fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
@@ -824,43 +837,89 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
         }
     }
     let past = view.history.and_then(|h| h.get(&song.facts.key));
-    let results = scores_to_beat(past, level(view.settings));
-    for (result, record) in [(results[0], true), (results[1], false)] {
-        y += 26.0 * s;
-        let Some(result) = result else { continue };
-        let font = FontSpec::body(17.0 * s);
-        let color = if record { TEXT } else { TEXT_DIM };
-        let score = score_label(result.score);
-        let score_w = pen.width(&score, font);
-        let name_x = x + 23.0 * s;
-        let name = match result.name.as_str() {
-            "" => tr("Guest"),
-            name => name,
-        };
-        let max_w = right - score_w - 8.0 * s - name_x;
-        pen.line(name, name_x, y, font, color, max_w);
-        pen.line(&score, right - score_w, y, font, color, score_w + 0.5);
-        if !record {
-            // The first singer has this color on the other screens, too.
-            let d = 9.0 * s;
-            let left = x + 8.0 * s - d / 2.0;
-            pen.list.circle(left, y - d / 2.0, d, PLAYER_COLORS[0]);
-            continue;
-        }
-        pen.icon("trophy", x + 8.0 * s, y, 17.0 * s, GOLD);
-        y += 18.0 * s;
-        let stars = rsing_ui::star_count(result.score);
-        for i in 0..5 {
-            let (icon, color) = if i < stars {
-                ("star", GOLD)
-            } else {
-                ("star_outline", TEXT_MUTED)
-            };
-            let cx = name_x + (6.0 + 15.0 * i as f32) * s;
-            pen.icon(icon, cx, y, 12.0 * s, color);
+    let level = level(view.settings);
+    let name_x = x + 23.0 * s;
+    if song.facts.duet {
+        draw_part_records(pen, song, past, level, [x, right], y);
+    } else {
+        let results = scores_to_beat(past, level);
+        for (result, record) in [(results[0], true), (results[1], false)] {
+            y += 26.0 * s;
+            let Some(result) = result else { continue };
+            draw_result(pen, result, [name_x, right], y, record);
+            if !record {
+                // The first singer has this color on the other screens, too.
+                let d = 9.0 * s;
+                let left = x + 8.0 * s - d / 2.0;
+                pen.list.circle(left, y - d / 2.0, d, PLAYER_COLORS[0]);
+                continue;
+            }
+            pen.icon("trophy", x + 8.0 * s, y, 17.0 * s, GOLD);
+            y += 18.0 * s;
+            draw_small_stars(pen, result.score, name_x, y);
         }
     }
     pen.list.present_since(start, [0.0; 2], alpha);
+}
+
+/// Who sang it on the left, and the points on the right.
+fn draw_result(pen: &mut Pen, result: &BestResult, [x, right]: [f32; 2], y: f32, record: bool) {
+    let font = FontSpec::body(17.0 * pen.scale);
+    let color = if record { TEXT } else { TEXT_DIM };
+    let score = score_label(result.score);
+    let score_w = pen.width(&score, font);
+    let name = match result.name.as_str() {
+        "" => tr("Guest"),
+        name => name,
+    };
+    let max_w = right - score_w - 8.0 * pen.scale - x;
+    pen.line(name, x, y, font, color, max_w);
+    pen.line(&score, right - score_w, y, font, color, score_w + 0.5);
+}
+
+/// Width of the stars below a record at a scale of 1.
+const SMALL_STARS_W: f32 = 72.0;
+
+fn draw_small_stars(pen: &mut Pen, score: i64, x: f32, y: f32) {
+    let s = pen.scale;
+    let stars = rsing_ui::star_count(score);
+    for i in 0..5 {
+        let (icon, color) = if i < stars {
+            ("star", GOLD)
+        } else {
+            ("star_outline", TEXT_MUTED)
+        };
+        let cx = x + (6.0 + 15.0 * i as f32) * s;
+        pen.icon(icon, cx, y, 12.0 * s, color);
+    }
+}
+
+/// The records of both parts of a duet, each with the name of the part. They take
+/// the room in which a solo song shows the best result of the first singer.
+fn draw_part_records(
+    pen: &mut Pen,
+    song: &SongIndexEntry,
+    past: Option<&SongPast>,
+    level: usize,
+    [x, right]: [f32; 2],
+    mut y: f32,
+) {
+    let s = pen.scale;
+    let name_x = x + 23.0 * s;
+    for (part, result) in Part::ALL.into_iter().zip(part_records(past, level)) {
+        let Some(result) = result else { continue };
+        y += 24.0 * s;
+        pen.icon("trophy", x + 8.0 * s, y, 17.0 * s, GOLD);
+        draw_result(pen, result, [name_x, right], y, true);
+        y += 17.0 * s;
+        let stars_x = right - SMALL_STARS_W * s;
+        draw_small_stars(pen, result.score, stars_x, y);
+        let label = rsing_ui::listed_part_name(&song.metadata, part);
+        let max_w = stars_x - 8.0 * s - name_x;
+        let floor = part_name_floor(&label);
+        let (label, font) = pen.fit(&label, FontSpec::body(14.0 * s), max_w, floor);
+        pen.line(&label, name_x, y, font, TEXT_DIM, max_w);
+    }
 }
 
 /// Bars of the preview; without sound they rest at the bottom.
@@ -1525,6 +1584,31 @@ mod tests {
         assert_eq!(scores_to_beat(Some(&past), 0), [None, None]);
         past.best[0][1] = past.own[0][1].clone();
         assert_eq!(scores_to_beat(Some(&past), 1)[1], None);
+    }
+
+    #[test]
+    fn a_duet_shows_the_record_of_each_part() {
+        let result = |name: &str, part| {
+            Some(BestResult {
+                name: name.into(),
+                score: 1000 * i64::from(part),
+                part,
+            })
+        };
+        let mut past = SongPast::default();
+        let names = |past: Option<&SongPast>, level| {
+            part_records(past, level).map(|best| best.map(|best| best.name.clone()))
+        };
+        assert_eq!(names(None, 0), [None, None]);
+        past.best[2][1] = result("Kim", 2);
+        assert_eq!(names(Some(&past), 1), [None, Some("Kim".into())]);
+        past.best[1][1] = result("Alex", 1);
+        assert_eq!(
+            names(Some(&past), 1),
+            ["Alex", "Kim"].map(|name| Some(name.into()))
+        );
+        // Other difficulties have their own records.
+        assert_eq!(names(Some(&past), 0), [None, None]);
     }
 
     #[test]

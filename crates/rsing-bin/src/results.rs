@@ -217,8 +217,8 @@ pub(super) mod fixtures {
         "Neon", "light", "over", "water", "carry", "every", "morning", "home",
     ];
 
-    /// Singers with ups and downs on a song of `lines` lines, scored for real.
-    pub fn rows(names: &[&str], lines: usize) -> Vec<rsing_ui::ResultRow> {
+    /// A song of `lines` lines. Every `tune` has other words and notes.
+    fn song(lines: usize, tune: usize) -> rsing_format::Song {
         let mut text = String::from("#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n");
         let mut beat = 0;
         for line in 0..lines {
@@ -226,35 +226,59 @@ pub(super) mod fixtures {
                 let kind = if line % 5 == 2 && note > 2 { '*' } else { ':' };
                 let length = 3 + (line + note) % 3;
                 let space = if note > 0 { " " } else { "" };
-                let word = WORDS[(line * 3 + note) % WORDS.len()];
-                let pitch = (line * 2 + note * 3) % 9;
+                let word = WORDS[(line * 3 + note + tune * 5) % WORDS.len()];
+                let pitch = (line * 2 + note * 3 + tune) % 9;
                 text += &format!("{kind} {beat} {length} {pitch} {space}{word}\n");
                 beat += length;
             }
             text += &format!("- {beat}\n");
             beat += 4;
         }
-        let song = rsing_format::parse_song(&(text + "E\n"));
-        let score = |player: usize, name: &&str| {
-            let mut engine = ScoringEngine::new(&song, Difficulty::Medium);
-            for (line, content) in song.lines.iter().enumerate() {
-                let course = (line as f64 / lines as f64 + player as f64 * 0.31) * 6.3;
-                let skill = 0.74 - player as f64 * 0.06 + 0.32 * course.sin();
-                for note in &content.notes {
-                    for beat in 0..note.length as usize {
-                        let at = note.start_beat + beat as f64;
-                        let luck = (at as usize * 37 + player * 53 + line * 11) % 100;
-                        let hit = (luck as f64) < skill * 100.0;
-                        engine.process_sample(PitchSample {
-                            time_ms: (at + 0.5) * 125.0,
-                            pitch: Some(note.pitch as f64 + if hit { 0.2 } else { 5.0 }),
-                        });
-                    }
+        rsing_format::parse_song(&(text + "E\n"))
+    }
+
+    /// A singer with ups and downs, scored for real.
+    fn row(song: &rsing_format::Song, player: usize, name: &str) -> rsing_ui::ResultRow {
+        let mut engine = ScoringEngine::new(song, Difficulty::Medium);
+        for (line, content) in song.lines.iter().enumerate() {
+            let course = (line as f64 / song.lines.len() as f64 + player as f64 * 0.31) * 6.3;
+            let skill = 0.74 - player as f64 * 0.06 + 0.32 * course.sin();
+            for note in &content.notes {
+                for beat in 0..note.length as usize {
+                    let at = note.start_beat + beat as f64;
+                    let luck = (at as usize * 37 + player * 53 + line * 11) % 100;
+                    let hit = (luck as f64) < skill * 100.0;
+                    engine.process_sample(PitchSample {
+                        time_ms: (at + 0.5) * 125.0,
+                        pitch: Some(note.pitch as f64 + if hit { 0.2 } else { 5.0 }),
+                    });
                 }
             }
-            rsing_ui::ResultRow::new(name.to_string(), &song, &engine.results(&song))
+        }
+        rsing_ui::ResultRow::new(name.to_string(), song, &engine.results(song))
+    }
+
+    /// Everybody sings the same song.
+    pub fn rows(names: &[&str], lines: usize) -> Vec<rsing_ui::ResultRow> {
+        let song = song(lines, 0);
+        let row = |(player, name): (usize, &&str)| row(&song, player, name);
+        names.iter().enumerate().map(row).collect()
+    }
+
+    /// Everybody sings a part of a duet, which has the names `called`.
+    pub fn duet_rows(
+        names: &[&str],
+        parts: &[rsing_format::Part],
+        called: [&str; 2],
+    ) -> Vec<rsing_ui::ResultRow> {
+        let voices = [song(46, 0), song(38, 1)];
+        let row = |(player, (name, part)): (usize, (&&str, &rsing_format::Part))| {
+            let mut row = row(&voices[part.index()], player, name);
+            row.part = Some(*part);
+            row.part_name = called[part.index()].to_string();
+            row
         };
-        names.iter().enumerate().map(|(i, n)| score(i, n)).collect()
+        names.iter().zip(parts).enumerate().map(row).collect()
     }
 
     /// Everything right, or not a sound.
@@ -277,7 +301,8 @@ pub(super) mod fixtures {
     pub struct Scene<'a> {
         pub rows: Vec<rsing_ui::ResultRow>,
         pub song_label: &'a str,
-        pub record: Option<i64>,
+        /// The same for everybody, or one per part of a duet.
+        pub record: [Option<i64>; 2],
         pub age_ms: f64,
         pub over_video: bool,
         pub single: bool,
@@ -289,7 +314,7 @@ pub(super) mod fixtures {
             Self {
                 rows: Vec::new(),
                 song_label: "Dragonlight · Canti & the Embers",
-                record: None,
+                record: [None; 2],
                 age_ms: 6000.0,
                 over_video: false,
                 single: true,
@@ -312,11 +337,15 @@ pub(super) mod fixtures {
             let parts: Vec<_> = self.rows.iter().map(|r| r.counted_parts()).collect();
             let mut motion = rsing_ui::results_motion::ResultsMotion::open(&parts);
             motion.advance(self.age_ms);
+            let record = |row: &rsing_ui::ResultRow| {
+                let part = row.part.map_or(0, rsing_format::Part::index);
+                self.record[part]
+            };
             let view = rsing_ui::results::ResultsView {
                 rows: &self.rows,
                 review: &rsing_ui::performance::Review::new(&self.rows),
                 song_label: self.song_label,
-                records: &vec![self.record; self.rows.len()],
+                records: &self.rows.iter().map(record).collect::<Vec<_>>(),
                 motion: &motion,
                 over_video: self.over_video,
                 steps: NextStep::available(self.single),

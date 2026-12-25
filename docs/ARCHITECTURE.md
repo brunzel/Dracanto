@@ -109,8 +109,8 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   apart: a second usable chart, because one of the two cannot be reached, and the first problem if
   no chart of this kind is usable.
 - **Duets are left out** of the library. The scan reads them completely, and one filter holds them
-  and all messages about them back. They can be sung, but song selection, results and statistics
-  have no words for parts yet.
+  and all messages about them back. They can be sung, and results, records and statistics know the
+  parts, but the list has no sign and no group for them yet.
 - **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
   point to a wrong song that way. New folders need a restart.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
@@ -389,6 +389,12 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
 - **Different parts are no contest.** They have different notes and lines, so there is no trophy, no
   crown while singing and no race. Records compare singers of the same part and level. If everybody
   sings the same part of a duet, it is a contest like any other. A Challenge takes solo songs only.
+- **The shared average** stands where a contest has the race. `duet_average` leaves out failed
+  microphones and needs two results that count and a point. It splits the rounded average like the
+  points of a singer, so that it is counted, drawn and gets its stars with the same code. Nothing
+  stores it: a common record would depend on who sang together.
+- **The record of a part** stands on the card of its singer when there is none for everybody. In a
+  contest the name of the part moves beside the singer, because the trophy comes to its place.
 
 ## Song selection
 
@@ -402,6 +408,9 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
 - **Tab picks a random song** from a shuffled bag, so songs do not repeat until all had a turn.
 - **F6 changes the order.** While a statistics error is shown, the key means "continue without
   recording" instead; the button on the screen always changes the order.
+
+- **A duet has two records,** with the name of the part below each holder. They take the place in
+  which a solo song shows the best result of the first singer: three results do not fit there.
 
 ## Challenge
 
@@ -452,6 +461,9 @@ SQLite, bundled with the program, in the folder of the settings.
   part and difficulty, because the parts have different notes. The key of the song always comes
   from the whole chart. The part cannot be in it, because a round has one song but singers in both
   parts.
+- **The column "Part"** is the last one of records and history, and the query leaves it out while no
+  result in the list has a part. Whoever sings no duets sees the tables, and reads the texts above
+  them, as before.
 - **The part did not raise the version number.** Dracanto 1.0 refuses a file with a higher number,
   and players may go back to it. A file without the column `part` gets it after a copy
   (`statistics.before-parts-….sqlite3`), and 1.0 goes on reading and writing the same file: it
@@ -506,7 +518,7 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 |---|---|
 | Practicing a passage | Needs its own scoring for every repetition |
 | Party games | Need rules, layouts and scoring of their own |
-| Duets in the song list | Points, stage and choice of parts are ready; results, statistics and song selection are not |
+| Duets in the song list | Everything behind the list is ready; a sign and a group for them are not |
 | Applause | Synthesized applause needs a listening test |
 | Automatic microphone delay | A late singer looks like a late microphone |
 | Preventing display sleep on Linux | Needs another dependency, and every desktop has its own way |

@@ -5,7 +5,7 @@
 
 use crate::i18n::numbered;
 use crate::song_model::SongModel;
-use rsing_format::{Part, Song};
+use rsing_format::{Part, Song, SongMetadata};
 
 /// One voice and everything the screen knows about it in advance. Results refer
 /// to its notes by address, so a round keeps one list of voices to its end.
@@ -42,7 +42,11 @@ pub fn usual_part(player: usize) -> Part {
 /// What the screen calls a part of a duet: its singer if the file names both,
 /// because one name alone would leave the other part without any.
 pub fn part_name(song: &Song, part: Part) -> String {
-    let meta = &song.metadata;
+    listed_part_name(&song.metadata, part)
+}
+
+/// The same for a song of the library, of which only the header is at hand.
+pub fn listed_part_name(meta: &SongMetadata, part: Part) -> String {
     match (&meta.p1, &meta.p2) {
         (Some(one), Some(two)) => [one, two][part.index()].clone(),
         _ => numbered("Part {n}", part.index() + 1),

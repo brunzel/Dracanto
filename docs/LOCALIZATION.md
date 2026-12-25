@@ -183,11 +183,11 @@ RSING_STATS_SCENES="$out/stats" \
 RSING_MODEL_OUTPUT="$out/canti" RSING_MODEL_CLIP=language-sw \
     cargo test --release -p rsing-bin export_model_test_scenes -- --ignored
 python3 tools/motion-scenes.py --languages sw --modes normal --sizes 1280x720 \
-    --cases countdown-long,run-up,pause-long,pause-muted,results-long,results-delay
+    --cases countdown-long,run-up,pause-long,pause-muted,results-long,results-delay,duet-results
 ```
 
 `python3 tools/localization-scenes.py` does the first three for all languages. It writes
-59 screens per language in 1280×720, 1920×1080 and 2560×1440. More about the exporters is
+61 screens per language in 1280×720, 1920×1080 and 2560×1440. More about the exporters is
 in [DEVELOPMENT.md](DEVELOPMENT.md#pictures-of-the-screens).
 
 Look for:
