@@ -274,10 +274,17 @@ fn a_cp1250_chart_stays_cp1250_as_long_as_its_tag_says_so() {
 
 #[test]
 fn a_plain_chart_becomes_utf8_with_its_first_special_letter() {
-    for (tag, kept) in [("CP1250", ""), ("UTF8", "#ENCODING:UTF8\n")] {
-        let chart = format!("#ENCODING:{tag}\n: 0 2 0 a\nE\n");
-        let mut doc = assert_kept(&chart);
+    for (tag, kept) in [
+        ("CP1250", false),
+        ("Latin1", false),
+        ("UTF8", true),
+        ("utf-8", true),
+        ("", true),
+    ] {
+        let tag = format!("#ENCODING:{tag}\n");
+        let mut doc = assert_kept(&format!("{tag}: 0 2 0 a\nE\n"));
         doc.voices[0].lines[0].notes[0].text = "é".into();
+        let kept = if kept { &tag } else { "" };
         assert_eq!(written(&doc), format!("{kept}: 0 2 0 é\nE\n"));
     }
     // Valid UTF-8 with a forgotten tag is left alone.
@@ -362,6 +369,60 @@ fn a_tag_that_denies_relative_beats_may_stay() {
     );
 }
 
+#[test]
+fn a_relative_chart_is_written_with_the_only_value_that_the_original_knows() {
+    let chart = |value| format!("#RELATIVE:{value}\n#BPM:300\n: 0 2 0 a\n- 9 9\n: 1 2 0 b\nE\n");
+    for value in ["true", "1", "On"] {
+        let doc = doc(&chart(value));
+        assert_eq!(doc.voices[0].lines[1].notes[0].start, 10);
+        assert_eq!(relative(&doc), chart("yes"), "{value}");
+    }
+    // This spelling is good enough for both.
+    assert_eq!(relative(&doc(&chart("YES"))), chart("YES"));
+}
+
+#[test]
+fn setting_relative_beats_keeps_a_tag_that_says_the_same() {
+    for (tag, relative) in [("YES", true), ("On", true), ("no", false), ("0", false)] {
+        let mut doc = doc(&format!("#Relative:{tag}\n: 0 2 0 a\nE\n"));
+        doc.set_relative(relative);
+        assert_eq!(doc.tag("RELATIVE"), Some(tag));
+        doc.set_relative(!relative);
+        assert_eq!(doc.relative(), !relative);
+    }
+}
+
+/// The start of every line in the game.
+fn game_starts(chart: &str) -> Vec<f64> {
+    let song = parse_song_bytes(chart.as_bytes());
+    let lines = [song.lines, song.p1_lines, song.p2_lines].concat();
+    lines.iter().map(|line| line.start_beat()).collect()
+}
+
+#[test]
+fn relative_tags_that_contradict_each_other_move_no_note() {
+    let chart = "#RELATIVE:yes\n#BPM:300\nP1\n#RELATIVE:no\n: 10 2 0 a\n- 13\n: 14 2 0 b\nE\n";
+    let mut doc = assert_kept(chart);
+    for beat in [5, 2] {
+        let line = EditLine::new(beat, vec![note(beat, "new")]);
+        doc.voices[0].lines.insert(0, line);
+        doc.voices[0].lines[1].start = doc.voices[0].lines[1].notes[0].start;
+    }
+    // The new lines stand between the two tags.
+    assert_eq!(game_starts(&written(&doc)), [2.0, 5.0, 10.0, 14.0]);
+    doc.voices[0].lines.drain(..2);
+    assert_eq!(written(&doc), chart);
+}
+
+#[test]
+fn a_new_relative_tag_stands_before_everything_that_moves_beats() {
+    let chart = "#RELATIVE:yes\n- 5\n#COMMENT:x\n: 0 2 0 a\n- 4\n: 1 2 0 b\n#RELATIVE:no\nE\n";
+    let text = relative(&doc(chart));
+    assert_eq!(game_starts(chart), [5.0, 10.0]);
+    assert_eq!(game_starts(&text), [5.0, 10.0]);
+    assert!(text.starts_with("#RELATIVE:yes\n- 5\n#COMMENT:x\n"));
+}
+
 // ------------------------------------------------------------------- tags
 
 #[test]
@@ -377,6 +438,66 @@ fn a_tag_changes_where_it_stands_and_keeps_its_spelling() {
     doc.set_gap_ms(1500.5);
     doc.set_bpm(300.0);
     assert!(written(&doc).starts_with("#Gap : 1500,50 \n#BPM:300\n"));
+}
+
+#[test]
+fn a_decimal_comma_survives_whole_numbers() {
+    let mut doc = doc("#VIDEOGAP:0,9\n#BPM:298,5\n#GAP:1500,5\n: 0 2 0 a\nE\n");
+    doc.set_video_gap(1.0);
+    doc.set_bpm(597.0);
+    doc.set_gap_ms(1510.0);
+    assert!(written(&doc).starts_with("#VIDEOGAP:1\n#BPM:597\n#GAP:1510\n"));
+    doc.set_video_gap(1.1);
+    doc.set_bpm(298.75);
+    doc.set_gap_ms(1510.5);
+    assert!(written(&doc).starts_with("#VIDEOGAP:1,1\n#BPM:298,75\n#GAP:1510,5\n"));
+    doc.set_video_gap(0.9);
+    assert_eq!(doc.tag("VIDEOGAP"), Some("0,9"));
+    // A removed tag had a comma too, but a new value with a dot counts more.
+    doc.set_tag("VIDEOGAP", None);
+    doc.set_video_gap(1.1);
+    assert_eq!(doc.tag("VIDEOGAP"), Some("1,1"));
+    doc.set_tag("VIDEOGAP", Some("2.5".into()));
+    doc.set_video_gap(2.6);
+    assert_eq!(doc.tag("VIDEOGAP"), Some("2.6"));
+}
+
+#[test]
+fn a_new_number_counts_even_if_the_old_one_only_rounds_to_it() {
+    // The game cuts the fraction off, so these are 4, 7 and 1499.
+    let chart = "#MEDLEYSTARTBEAT:4.7\n#MEDLEYENDBEAT:7,5\n#GAP:1499.9999\n: 0 2 0 a\nE\n";
+    let mut doc = doc(chart);
+    assert_eq!(doc.medley_start_beat(), Some(4));
+    doc.set_medley_start_beat(Some(4));
+    doc.set_gap_ms(doc.gap_ms());
+    assert_eq!(written(&doc), chart);
+    doc.set_medley_start_beat(Some(5));
+    doc.set_medley_end_beat(Some(8));
+    doc.set_gap_ms(1500.0);
+    assert_eq!(doc.medley_start_beat(), Some(5));
+    assert_eq!(doc.medley_end_beat(), Some(8));
+    let game = doc.to_song().metadata;
+    assert_eq!(
+        (game.medley_start_beat, game.medley_end_beat),
+        (Some(5), Some(8))
+    );
+    assert_eq!(game.gap_ms, 1500);
+    // The beats that the game read before bring the old spelling back.
+    doc.set_medley_start_beat(Some(4));
+    doc.set_medley_end_beat(Some(7));
+    assert_eq!(written(&doc), chart.replace("1499.9999", "1500"));
+}
+
+#[test]
+fn digits_that_are_never_written_survive_a_step_and_its_reversal() {
+    let chart = "#GAP:1500.1234\n#VIDEOGAP:1,23456\n#BPM:298.3712345\n: 0 2 0 a\nE\n";
+    let mut doc = doc(chart);
+    for by in [10.0, -10.0, 0.0] {
+        doc.set_gap_ms(doc.gap_ms() + by);
+        doc.set_video_gap(doc.video_gap() + by / 1000.0);
+        doc.set_bpm(doc.bpm() + by);
+        assert_eq!(written(&doc) == chart, by <= 0.0);
+    }
 }
 
 #[test]
@@ -512,6 +633,19 @@ fn a_joined_line_is_not_cut_by_a_marker() {
 }
 
 #[test]
+fn a_new_phrase_end_is_written_even_where_a_marker_would_do() {
+    // For the original, a marker does not end a line.
+    let chart = "P1\n: 0 2 0 a\n- 2\nP2\n: 0 6 0 b\n- 6\nP1\n: 2 2 0 c\n: 6 2 0 d\nE\n";
+    let mut doc = assert_kept(chart);
+    let lines = &mut doc.voices[0].lines;
+    let next = lines.remove(1);
+    lines[0].notes.extend(next.notes);
+    let half = lines[0].notes.split_off(1);
+    lines.push(EditLine::new(2, half));
+    assert_eq!(written(&doc), chart);
+}
+
+#[test]
 fn a_solo_song_becomes_a_duet_and_back() {
     let chart = "#BPM:300\n: 0 2 0 a\nodd\n- 4\n: 6 2 0 b\n- 9\nE\n";
     let mut doc = assert_kept(chart);
@@ -615,7 +749,7 @@ fn numbers_that_the_game_never_looks_at_are_no_reason_to_refuse() {
 
 /// Kind, line and note of every problem.
 fn problems(doc: &ChartDoc) -> Vec<(ProblemKind, usize, usize, Option<usize>)> {
-    let problems = doc.check().into_iter();
+    let problems = doc.check(Layout::Absolute).into_iter();
     problems
         .map(|p| (p.kind, p.voice, p.line, p.note))
         .collect()
@@ -624,10 +758,20 @@ fn problems(doc: &ChartDoc) -> Vec<(ProblemKind, usize, usize, Option<usize>)> {
 #[test]
 fn a_clean_chart_has_no_problems() {
     let doc = doc(
-        "#MEDLEYSTARTBEAT:0\n#MEDLEYENDBEAT:8\nF -200 0 0 x\n: 0 2 0 a\n: 2 2 0 b\n\
+        "#MEDLEYSTARTBEAT:0\n#MEDLEYENDBEAT:8\nF -100 0 0 x\n: 0 2 0 a\n: 2 2 0 b\n\
                    - 4\n: 4 4 0 c\n- 6\nE\n",
     );
     assert_eq!(problems(&doc), []);
+}
+
+#[test]
+fn no_note_starts_before_the_first_line_of_the_original() {
+    for (beat, expected) in [
+        (-100, vec![]),
+        (-101, vec![(ProblemKind::NoteStart, 0, 0, Some(0))]),
+    ] {
+        assert_eq!(problems(&doc(&format!(": {beat} 2 0 a\nE\n"))), expected);
+    }
 }
 
 #[test]
@@ -687,9 +831,26 @@ fn medley_tags_have_to_meet_a_note() {
     assert_eq!(found(6, 99), [(ProblemKind::MedleyEnd, 0, 1, Some(1))]);
     // Not a pair, so the original ignores it.
     assert_eq!(found(9, 1), []);
-    let mut relative = doc(&format!("#MEDLEYSTARTBEAT:1\n#MEDLEYENDBEAT:9\n{notes}"));
-    relative.set_relative(true);
-    assert_eq!(problems(&relative), []);
+    assert_eq!(found(5, 5), []);
+    // A note of the second voice is good enough.
+    let duet = "#MEDLEYSTARTBEAT:4\n#MEDLEYENDBEAT:7\nP1\n: 0 2 0 a\nP2\n: 4 3 0 b\nE\n";
+    assert_eq!(problems(&doc(duet)), []);
+}
+
+#[test]
+fn medley_tags_are_checked_only_if_they_are_written() {
+    let notes = ": 0 2 0 a\n- 4 4\n: 6 2 0 b\nE\n";
+    let tags = "#MEDLEYSTARTBEAT:3\n#MEDLEYENDBEAT:99\n";
+    // The tag in the file does not matter, only the layout that is saved.
+    for relative in ["", "#RELATIVE:yes\n"] {
+        let doc = doc(&format!("{relative}{tags}{notes}"));
+        let kinds: Vec<_> = problems(&doc).iter().map(|problem| problem.0).collect();
+        assert_eq!(kinds, [ProblemKind::MedleyStart, ProblemKind::MedleyEnd]);
+        assert_eq!(doc.check(Layout::Relative), []);
+    }
+    // A duet keeps absolute beats and its tags in both layouts.
+    let duet = doc(&format!("{tags}P1\n: 0 2 0 a\nP2\n: 4 3 0 b\nE\n"));
+    assert_eq!(duet.check(Layout::Relative).len(), 2);
 }
 
 #[test]

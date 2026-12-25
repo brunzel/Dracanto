@@ -123,11 +123,19 @@ fn names_third_voice(tag: &Kind) -> bool {
     voice_number(number) && !matches!(number, "1" | "2") && value.as_deref() != Some("")
 }
 
+/// What ended a line, with its place in the file.
+#[derive(Clone, Copy)]
+enum End {
+    Phrase(i64, usize),
+    /// A player marker, so the line ends with its last note.
+    Marker(usize),
+}
+
 /// One part while the body is read.
 #[derive(Default)]
 struct Part {
-    /// Lines with the phrase end behind them, if there is one.
-    lines: Vec<(EditLine, Option<(i64, usize)>)>,
+    /// Lines with what ended them; nothing for a line at the end of the file.
+    lines: Vec<(EditLine, Option<End>)>,
     /// The last line takes more notes.
     open: bool,
     /// What the beats of the current line count from.
@@ -145,10 +153,10 @@ impl Part {
         line.notes.push(note);
     }
 
-    fn close(&mut self, end: i64, at: usize) {
-        self.open = false;
-        if let Some((_, behind)) = self.lines.last_mut() {
-            *behind = Some((end, at));
+    fn close(&mut self, end: End) {
+        if std::mem::take(&mut self.open) {
+            let (_, behind) = self.lines.last_mut().expect("an open line");
+            *behind = Some(end);
         }
     }
 
@@ -165,18 +173,19 @@ impl Part {
         let mut voice = Voice::default();
         let mut before = None;
         for (mut line, behind) in self.lines {
-            if let Some((start, at)) = before {
+            if let Some(last_note) = voice.lines.last().and_then(EditLine::end) {
+                let (start, at) = match before {
+                    Some(End::Phrase(end, at)) => (end, Some(at)),
+                    Some(End::Marker(at)) => (last_note, Some(at)),
+                    None => (last_note, None),
+                };
                 line.start = start;
-                line.origin = Origin(Some(at));
-            } else if let Some(end) = voice.lines.last().and_then(EditLine::end) {
-                // Only a marker has closed the line before: it ends with its
-                // last note.
-                line.start = end;
+                line.origin = Origin(at);
             }
             voice.lines.push(line);
             before = behind;
         }
-        if let Some((end, at)) = before {
+        if let Some(End::Phrase(end, at)) = before {
             voice.end = Some(end);
             voice.end_origin = Origin(Some(at));
         }
@@ -225,7 +234,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<ChartDoc, DocError> {
                 return Err(DocError::ThirdVoice { line: number });
             };
             for part in &mut parts {
-                part.open = false;
+                part.close(End::Marker(at));
             }
             sections.push((Some(at), new));
             body.get_or_insert(at);
@@ -243,7 +252,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<ChartDoc, DocError> {
                 if open {
                     let start = if relative { offset } else { 0 };
                     let end = in_reach(start + whole(beat, number)?, number)?;
-                    part.close(end, at);
+                    part.close(End::Phrase(end, at));
                 }
             }
             if open {
@@ -307,14 +316,16 @@ pub(super) fn read(bytes: &[u8]) -> Result<ChartDoc, DocError> {
         list,
         body: body.unwrap_or(tail),
     };
-    let keep = !sorted && !shared && !read_relative;
+    // A tag that no beat obeyed and that the last one takes back is harmless
+    // only until something new stands behind it.
+    let contradiction = !relative && extras.mentions_relative();
+    let keep = (!sorted || contradiction) && !shared && !read_relative && !relative;
     Ok(ChartDoc {
         as_read: keep.then(|| Arc::new((voices.clone(), extras.clone()))),
         voices,
         extras,
         blocks,
         tail,
-        read_relative,
         source: Arc::new(source),
     })
 }

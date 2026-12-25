@@ -69,6 +69,16 @@ pub(super) struct Extra {
 }
 
 impl Extra {
+    fn new_tag(name: &str, value: &str) -> Self {
+        Self {
+            origin: Origin::default(),
+            kind: Kind::Tag {
+                name: name.to_string(),
+                value: Some(value.to_string()),
+            },
+        }
+    }
+
     fn is_tag(&self, wanted: &str) -> bool {
         matches!(&self.kind, Kind::Tag { name, .. } if name == wanted)
     }
@@ -137,22 +147,10 @@ impl Extras {
             let mut tags = self.list.iter();
             tags.rposition(|extra| extra.is_tag(&name) && extra.value().is_none() == removed)
         };
+        let tag = Extra::new_tag(&name, &new);
         match last(false).or_else(|| last(true)) {
-            Some(at) => {
-                self.list[at].kind = Kind::Tag {
-                    name,
-                    value: Some(new),
-                }
-            }
-            None => {
-                let at = self.place(&name);
-                let kind = Kind::Tag {
-                    name,
-                    value: Some(new),
-                };
-                let origin = Origin::default();
-                self.list.insert(at, Extra { origin, kind });
-            }
+            Some(at) => self.list[at].kind = tag.kind,
+            None => self.list.insert(self.place(&name), tag),
         }
     }
 
@@ -207,18 +205,35 @@ impl Extras {
 
     /// One tag for the whole chart, before the first note. The original editor
     /// writes no medley tags then, because it cannot use them.
+    ///
+    /// It only knows the value `yes`, so other spellings are replaced.
     pub fn make_relative(&mut self) {
         self.remove(|name, _| matches!(name, "MEDLEYSTARTBEAT" | "MEDLEYENDBEAT"));
-        let relative = |extra: &&Extra| extra.is_tag("RELATIVE") && extra.value().is_some();
-        let header = &self.list[..self.header()];
-        let before_notes = header.iter().any(|extra| relative(&extra));
-        let mut values = self.list.iter().filter(relative).filter_map(Extra::value);
-        if !before_notes || !values.all(says_yes) {
-            self.remove(|name, _| name == "RELATIVE");
-            // Not in the place of an old one, which may be between the notes.
-            self.list.retain(|extra| !extra.is_tag("RELATIVE"));
-            self.set_tag("RELATIVE", Some("yes"));
+        let relative = |extra: &Extra| extra.is_tag("RELATIVE") && extra.value().is_some();
+        let before_notes = self.list[..self.header()].iter().any(relative);
+        let tags = self.list.iter().filter(|extra| relative(extra));
+        if before_notes && tags.filter_map(Extra::value).all(says_yes) {
+            let other = |value: &str| !value.eq_ignore_ascii_case("yes");
+            for extra in self.list.iter_mut().filter(|extra| relative(extra)) {
+                if extra.value().is_some_and(other) {
+                    extra.kind = Extra::new_tag("RELATIVE", "yes").kind;
+                }
+            }
+            return;
         }
+        // Not in the place of an old one, which may be between the notes, and
+        // before the first phrase end: even one that ends nothing moves beats.
+        self.list.retain(|extra| !extra.is_tag("RELATIVE"));
+        let stray = self.list.iter().position(|extra| extra.kind == Kind::Stray);
+        let at = self.place("RELATIVE");
+        let at = stray.map_or(at, |stray| at.min(stray));
+        self.list.insert(at, Extra::new_tag("RELATIVE", "yes"));
+    }
+
+    /// Whether any tag asks for relative beats, also if another one denies it.
+    pub fn mentions_relative(&self) -> bool {
+        let mut tags = self.list.iter().filter(|extra| extra.is_tag("RELATIVE"));
+        tags.any(|extra| extra.value().is_some_and(says_yes))
     }
 
     /// For a file that becomes UTF-8. Programs that trust the tag would show

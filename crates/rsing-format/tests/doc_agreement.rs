@@ -112,6 +112,24 @@ fn assert_same_tags(doc: &ChartDoc, song: &Song, chart: &dyn Display) {
     assert_eq!(doc.relative(), meta.relative, "{chart}");
 }
 
+/// Whether relative beats count for a line of the body or at the end of the
+/// file. Other `#RELATIVE` tags are kept like everything else.
+fn uses_relative(chart: &str) -> bool {
+    let mut relative = false;
+    for line in chart.split(['\n', '\r']).map(str::trim_end) {
+        match line.split_once(':') {
+            _ if line == "E" => break,
+            Some((name, value)) if name.trim().eq_ignore_ascii_case("#RELATIVE") => {
+                let value = value.trim().to_lowercase();
+                relative = ["yes", "true", "1", "on"].contains(&value.as_str());
+            }
+            _ if relative && line.starts_with([':', '*', 'F', 'R', 'G', '-', 'B']) => return true,
+            _ => {}
+        }
+    }
+    relative
+}
+
 /// All checks for a chart that nobody edits. `expanded` is the same chart
 /// without `P3` and with a marker before every note.
 fn check_unedited(data: &[u8], expanded: &Song, chart: &dyn Display) -> ChartDoc {
@@ -123,13 +141,18 @@ fn check_unedited(data: &[u8], expanded: &Song, chart: &dyn Display) -> ChartDoc
     let absolute = doc.to_bytes(Layout::Absolute);
     let text = rsing_format::decode_song_bytes(data);
     let both = text.split(['\n', '\r']).any(|l| l.trim_end() == "P3");
-    let relative = text.to_uppercase().contains("#RELATIVE:YES");
-    if !both && !relative {
+    if !both && !uses_relative(&text) {
         assert!(absolute == data, "bytes changed: {chart}");
     }
     let saved = ChartDoc::parse(&absolute).unwrap();
     assert_eq!(saved.voices, doc.voices, "{chart}");
     assert!(!saved.relative(), "{chart}");
+    // The check judges the file that is written, not the one that was read.
+    for layout in [Layout::Absolute, Layout::Relative] {
+        let saved = ChartDoc::parse(&doc.to_bytes(layout)).unwrap();
+        let problems = saved.check(Layout::Absolute);
+        assert_eq!(doc.check(layout), problems, "{layout:?} {chart}");
+    }
     let game = doc.to_song();
     assert_eq!(game, parse_song_bytes(&absolute));
     let spaces = |song: &Song| -> Vec<bool> {
@@ -327,6 +350,32 @@ impl Generator {
         lines
     }
 
+    /// In all spellings that the game accepts.
+    fn relative_tag(&mut self) -> String {
+        if self.random.chance(70) {
+            return "#RELATIVE:yes".into();
+        }
+        let others = [
+            "#Relative: YES ",
+            "#RELATIVE:true",
+            "#RELATIVE:1",
+            "#relative:On",
+        ];
+        self.random.pick(&others).into()
+    }
+
+    /// `#RELATIVE` may even change between the notes, and more than once.
+    fn toggle(&mut self, lines: &mut Vec<String>) {
+        for _ in 0..1 + self.random.below(3) {
+            let at = self.random.below(lines.len() + 1);
+            let tag = match self.random.chance(50) {
+                true => self.relative_tag(),
+                false => "#RELATIVE:no".to_string(),
+            };
+            lines.insert(at, tag);
+        }
+    }
+
     fn header(&mut self, relative: bool, medley: bool) -> Vec<String> {
         let mut lines = vec![format!("#TITLE:T{}", self.letter())];
         lines.push(format!("#Artist : {} ", self.letter()));
@@ -335,6 +384,9 @@ impl Generator {
                 .pick(&["#BPM:300", "#BPM: 298,37", "#bpm:120.50"])
                 .into(),
         );
+        let other = self
+            .random
+            .pick(&["#RELATIVE:no", "#RELATIVE:0", "#Relative:"]);
         for optional in [
             "#GAP:1500.9",
             "#MP3:a.mp3",
@@ -343,12 +395,9 @@ impl Generator {
             "#GAP:20",
         ]
         .into_iter()
-        .chain([
-            "#PREVIEWSTART:12.345",
-            "#TotallyUnknown: x: y ",
-            "#RELATIVE:no",
-        ]) {
-            if self.random.chance(40) && !(relative && optional.starts_with("#RELATIVE")) {
+        .chain(["#PREVIEWSTART:12.345", "#TotallyUnknown: x: y ", other])
+        {
+            if self.random.chance(40) && !(relative && optional == other) {
                 lines.push(optional.into());
             }
         }
@@ -357,7 +406,7 @@ impl Generator {
             lines.push("#MEDLEYENDBEAT:20".into());
         }
         if relative {
-            lines.push("#RELATIVE:yes".into());
+            lines.push(self.relative_tag());
         }
         if self.random.chance(20) {
             lines.push(self.skipped());
@@ -380,7 +429,14 @@ impl Generator {
         let relative = self.random.chance(30);
         let medley = self.random.chance(30);
         let marked = self.random.chance(50);
-        let header = self.header(relative, medley);
+        let toggles = self.random.chance(10);
+        let mut header = self.header(relative, medley);
+        if toggles && self.random.chance(50) {
+            // The first line may name the encoding.
+            let mut rest = header.split_off(1);
+            self.toggle(&mut rest);
+            header.extend(rest);
+        }
 
         let mut lines = header.clone();
         let mut expanded = header;
@@ -388,14 +444,8 @@ impl Generator {
         if marked && self.random.chance(60) {
             early.clear();
         }
-        // `#RELATIVE` may even change between the notes.
-        let toggles = !marked && self.random.chance(5);
         if toggles {
-            let at = self.random.below(early.len() + 1);
-            early.insert(
-                at,
-                self.random.pick(&["#RELATIVE:yes", "#RELATIVE:no"]).into(),
-            );
+            self.toggle(&mut early);
         }
         lines.extend(early.iter().cloned());
         let before_notes = expanded.len();
@@ -404,7 +454,11 @@ impl Generator {
             let marker = self
                 .random
                 .pick(&["P1", "P1", "P2", "P2", "P 1", "P\t2 ", "P3"]);
-            let section = self.section();
+            let mut section = self.section();
+            // Not in `P3`, which stands twice in the expanded chart.
+            if toggles && marker != "P3" && self.random.chance(50) {
+                self.toggle(&mut section);
+            }
             lines.push(marker.into());
             lines.extend(section.iter().cloned());
             if marker == "P3" {
@@ -457,10 +511,14 @@ impl Generator {
         if self.random.chance(10) {
             data.splice(0..0, [0xEF, 0xBB, 0xBF]);
         }
+        let only_yes = lines.iter().any(|line| {
+            let line = line.to_uppercase().replace(' ', "");
+            line == "#RELATIVE:YES"
+        });
         Generated {
             data,
             expanded: parse_song(&expanded),
-            stays_relative: relative && !marked && !medley && !toggles,
+            stays_relative: only_yes && !marked && !medley && !toggles,
         }
     }
 }
@@ -520,7 +578,7 @@ fn unedited_generated_charts_keep_their_bytes_and_agree_with_the_parser() {
         relative += usize::from(chart.stays_relative);
     }
     println!("{charts} charts, {duets} duets, {relative} relative");
-    assert!(charts > 2_500 && duets > 800 && relative > 200);
+    assert!(charts > 2_500 && duets > 800 && relative > 150);
 }
 
 /// One random edit, as crude as the public fields allow.
@@ -598,6 +656,7 @@ fn edited_charts_are_read_back_as_they_were_edited() {
             let bytes = doc.to_bytes(layout);
             let saved = ChartDoc::parse(&bytes).unwrap_or_else(|e| panic!("{e}: {label}"));
             let sorted = has_sections(&bytes);
+            assert_same_notes(&saved, &parse_song_bytes(&bytes), &label);
             let expected = readable(&doc.voices, sorted);
             let saved = readable(&saved.voices, false);
             assert_eq!(saved, expected, "{layout:?} {label}");
@@ -712,7 +771,7 @@ fn a_real_library_keeps_its_bytes_and_agrees_with_the_parser() {
         slowest = slowest.max(start.elapsed());
         read += 1;
         duets += usize::from(doc.is_duet());
-        let found = doc.check();
+        let found = doc.check(Layout::Absolute);
         if !found.is_empty() {
             println!("{label}: {} problems, first {:?}", found.len(), found[0]);
             problems += 1;

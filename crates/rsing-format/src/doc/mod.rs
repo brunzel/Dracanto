@@ -112,6 +112,8 @@ pub struct EditLine {
     /// first line of a voice; it reads as the start of its first note.
     pub start: i64,
     pub notes: Vec<EditNote>,
+    /// Its phrase end. If the file had none, because only a player marker ended
+    /// the line before, this is the marker.
     origin: Origin,
 }
 
@@ -172,13 +174,12 @@ pub struct ChartDoc {
     /// they were: those of `P3` belong to both voices now, and sections that
     /// were not in time order are sorted, as in the game.
     blocks: Vec<Block>,
-    /// The content of a chart that had to be sorted. As long as nothing differs
-    /// from it, the file is written as it was.
+    /// The content of a chart that the writer cannot rebuild line by line,
+    /// because it had to be sorted or its `#RELATIVE` tags contradict each
+    /// other. As long as nothing differs from it, the file is written as it was.
     as_read: Option<Arc<(Vec<Voice>, Extras)>>,
     /// Line of the `E`, which ends the chart, or the number of lines.
     tail: usize,
-    /// Some beats of the file were relative.
-    read_relative: bool,
     /// Shared by all copies, so a long undo history costs little.
     source: Arc<Source>,
 }
@@ -190,9 +191,9 @@ impl ChartDoc {
     }
 
     /// The file. Without edits these are the bytes that were read, unless the
-    /// layout is a different one or the chart uses `P3`. If the text no longer fits the encoding
-    /// of the file, it becomes UTF-8 without a byte order mark, and an
-    /// `#ENCODING` tag that names another encoding is left out.
+    /// layout is a different one or the chart uses `P3`. If the text no longer
+    /// fits the encoding of the file, it becomes UTF-8 without a byte order
+    /// mark, and an `#ENCODING` tag that names another encoding is left out.
     pub fn to_bytes(&self, layout: Layout) -> Vec<u8> {
         write::write(self, layout)
     }
@@ -205,6 +206,11 @@ impl ChartDoc {
 
     pub fn is_duet(&self) -> bool {
         self.voices.len() > 1
+    }
+
+    /// Whether this layout writes relative beats for this chart.
+    fn writes_relative(&self, layout: Layout) -> bool {
+        layout == Layout::Relative && !self.is_duet()
     }
 
     /// The value of a tag. Case does not matter, and the last tag of a name
@@ -294,24 +300,40 @@ impl ChartDoc {
         py_parse_f64(self.tag(name)?).filter(|value| value.is_finite())
     }
 
-    /// Write a number with the decimal separator of the old value. A value that
-    /// the file already had comes back in its spelling (`120.50`).
     fn set_number(&mut self, name: &str, value: f64, decimals: usize) {
-        let written = decimal(value, decimals);
-        let same = |old: &str| {
-            let old = py_parse_f64(old).filter(|old| old.is_finite());
-            old.is_some_and(|old| decimal(old, decimals) == written)
-        };
-        let old = self.tag(name);
-        if !value.is_finite() || old.is_some_and(same) {
+        if !value.is_finite() {
             return;
         }
-        let comma = old.is_some_and(|old| old.contains(','));
+        let written = decimal(value, decimals);
+        // Digits that are never written make no difference, so that a step and
+        // its reversal restore the file. But the game cuts off the fraction of
+        // `#GAP`: for it 1499.9999 is not 1500.
+        let whole = written.parse().map_or(value, f64::trunc);
+        self.replace_number(name, &written, |old| {
+            old == value || (decimal(old, decimals) == written && old.trunc() == whole)
+        });
+    }
+
+    /// Write a number unless the tag already says the same. A value that the
+    /// file had comes back in its spelling (`120.50`). Others get the decimal
+    /// separator of the old value, or the one of the file if the old value is a
+    /// whole number: steps often pass through one.
+    fn replace_number(&mut self, name: &str, written: &str, same: impl Fn(f64) -> bool) {
+        let same = |old: &&str| {
+            let old = py_parse_f64(old).filter(|old| old.is_finite());
+            old.is_some_and(&same)
+        };
+        let old = self.tag(name);
+        if old.as_ref().is_some_and(same) {
+            return;
+        }
         let in_file = self.extras.in_file(name, &self.source);
-        let written = match in_file.filter(|old| same(old)) {
+        let separator = |text: &str| text.chars().find(|c| matches!(c, '.' | ','));
+        let comma = old.and_then(separator).or(in_file.and_then(separator)) == Some(',');
+        let written = match in_file.filter(same) {
             Some(old) => old.to_string(),
             None if comma => written.replace('.', ","),
-            None => written,
+            None => written.to_string(),
         };
         self.set_tag(name, Some(written));
     }
@@ -326,7 +348,7 @@ impl ChartDoc {
 
     fn set_beat(&mut self, name: &str, beat: Option<i64>) {
         match beat {
-            Some(beat) => self.set_number(name, beat as f64, 0),
+            Some(beat) => self.replace_number(name, &beat.to_string(), |old| old as i64 == beat),
             None => self.set_tag(name, None),
         }
     }

@@ -164,12 +164,13 @@ say something new are written anew, in the usual form `: start length pitch text
   behind `E`, or a missing `E`; the line ending of every line; a byte order mark; and the encoding.
 - **Encoding:** if a new text does not fit into CP1252 or CP1250, the file becomes UTF-8 without
   byte order mark, and an `#ENCODING` tag that names another encoding is left out.
-- **Numbers:** a changed tag keeps its decimal comma. The document reads `#GAP` with its fraction,
-  which the game cuts off.
+- **Numbers:** a changed tag keeps its decimal comma, also after a whole number in between. The
+  document reads `#GAP` with its fraction, which the game cuts off.
 - **`#RELATIVE`:** all beats are absolute in the document. Saving writes absolute beats without the
   tag, or on request `#RELATIVE:yes` with phrase ends `- a a`. That is only possible for solo songs
   and leaves out the medley tags, as in the editor of the UltraStar Deluxe Challenge, Medley & Duet
-  Mod.
+  Mod. That program understands no other value, so `true`, `1` and `on` become `yes` there. A
+  `#RELATIVE:yes` that a later tag takes back before the first note goes with the first edit.
 - **`P3`** becomes a copy of the notes in each part. The file then has one section `P1` and one
   section `P2`. The same happens with the first edit if sections are not in time order.
 - **Note lines** are read as the game reads them. Any whitespace may stand between the fields, but

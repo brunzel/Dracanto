@@ -8,11 +8,11 @@ use super::{one_line, ChartDoc, EditNote, Layout};
 use crate::parser::parse_phrase_end;
 
 pub(super) fn write(doc: &ChartDoc, layout: Layout) -> Vec<u8> {
-    let relative = layout == Layout::Relative && !doc.is_duet();
+    let relative = doc.writes_relative(layout);
     let mut extras = doc.extras.clone();
     if relative {
         extras.make_relative();
-    } else if doc.read_relative || doc.relative() {
+    } else {
         extras.make_absolute();
     }
     let text = Writer::new(doc, &extras, relative).chart();
@@ -54,7 +54,7 @@ impl<'a> Writer<'a> {
 
     fn chart(mut self) -> String {
         let as_read =
-            |(voices, extras): &(_, _)| (voices, extras) == (&self.doc.voices, self.extras);
+            |(voices, extras): &(_, _)| (voices, extras) == (&self.doc.voices, &self.doc.extras);
         if !self.relative && self.doc.as_read.as_deref().is_some_and(as_read) {
             (0..self.doc.source.lines.len()).for_each(|at| self.old_line(at));
             return self.out;

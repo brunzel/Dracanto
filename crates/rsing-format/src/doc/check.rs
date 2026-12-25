@@ -1,7 +1,11 @@
 //! Mistakes that make a chart hard or impossible to sing.
 
-use super::ChartDoc;
+use super::{ChartDoc, Layout};
 use crate::model::NoteType;
+
+/// Where the first line of a voice starts for the original, whatever its notes
+/// say. A chart has no place for this beat, but a note before it is refused.
+const FIRST_LINE: i64 = -100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProblemKind {
@@ -11,7 +15,8 @@ pub enum ProblemKind {
     EmptyLine,
     /// The line starts before the last note before it.
     LineStart,
-    /// The note starts before its line or before the note before it.
+    /// The note starts before its line or before the note before it. The first
+    /// line of a voice starts at beat -100.
     NoteStart,
     NegativeLength,
     /// Only freestyle notes may have no length.
@@ -35,14 +40,18 @@ pub struct Problem {
 }
 
 impl ChartDoc {
-    /// The rules of the original editor, voice by voice. The game itself is more
-    /// tolerant, so a problem never prevents saving.
-    pub fn check(&self) -> Vec<Problem> {
+    /// The rules of the original editor for the file that this layout writes,
+    /// voice by voice. The game itself is more tolerant, so a problem never
+    /// prevents saving.
+    pub fn check(&self, layout: Layout) -> Vec<Problem> {
         let mut problems = Vec::new();
         for voice in 0..self.voices.len() {
             self.check_voice(voice, &mut problems);
         }
-        self.check_medley(&mut problems);
+        // Relative beats are written without the medley tags.
+        if !self.writes_relative(layout) {
+            self.check_medley(&mut problems);
+        }
         problems
     }
 
@@ -69,13 +78,11 @@ impl ChartDoc {
             if line.notes.is_empty() {
                 report(ProblemKind::EmptyLine, at, None);
             }
-            // The start of the first line is not a part of the file.
-            if at > 0 {
-                if line.start < beat {
-                    report(ProblemKind::LineStart, at, None);
-                }
-                beat = line.start;
+            let start = if at > 0 { line.start } else { FIRST_LINE };
+            if start < beat {
+                report(ProblemKind::LineStart, at, None);
             }
+            beat = start;
             for (n, note) in line.notes.iter().enumerate() {
                 if note.start < beat {
                     report(ProblemKind::NoteStart, at, Some(n));
@@ -96,13 +103,13 @@ impl ChartDoc {
         }
     }
 
-    /// Both tags have to name a note of any voice. Without a valid pair, or with
-    /// `#RELATIVE`, the original ignores them.
+    /// Both tags have to name a note of any voice. Without a valid pair the
+    /// original ignores them.
     fn check_medley(&self, problems: &mut Vec<Problem>) {
         let (Some(start), Some(end)) = (self.medley_start_beat(), self.medley_end_beat()) else {
             return;
         };
-        if start >= end || self.relative() {
+        if start >= end {
             return;
         }
         // Every note with its place: voice, line and note.

@@ -108,9 +108,12 @@ fn in_sections(doc: &ChartDoc) -> Vec<Piece<'_>> {
                 let mut target = next;
                 match piece.what {
                     What::Break(start) => {
-                        // The marker of the next section ends the line as well.
-                        let implied = next != block && end == Some(start);
-                        if implied && piece.origin.0.is_none() {
+                        // The marker behind this section ends the line as well.
+                        // The original does not know that, so a phrase end is
+                        // left out only where the file had none.
+                        let marker = doc.blocks.get(block + 1).and_then(|b| b.marker);
+                        let implied = marker.is_some() && piece.origin.0 == marker;
+                        if implied && next != block && end == Some(start) {
                             continue;
                         }
                         target = block;
