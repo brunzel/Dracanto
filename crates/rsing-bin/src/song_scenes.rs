@@ -176,16 +176,18 @@ fn past(i: usize) -> SongPast {
         Some(BestResult {
             name: name.into(),
             score,
+            part: 0,
         })
     };
     let own = result("Alexandra", 4_120 + (i as i64 * 377) % 3_000);
+    let solo = |levels| [levels, [None, None, None], [None, None, None]];
     SongPast {
         plays: 1 + (i * 7 % 23) as u32,
-        best: std::array::from_fn(|_| match i % 2 {
+        best: solo(std::array::from_fn(|_| match i % 2 {
             0 => result("Kim", 8_450),
             _ => own.clone(),
-        }),
-        own: std::array::from_fn(|_| own.clone()),
+        })),
+        own: solo(std::array::from_fn(|_| own.clone())),
     }
 }
 
@@ -240,7 +242,7 @@ pub(super) fn draw<'a>(
         song.metadata.language = vec!["Portuguese".into(), "English".into()];
         song.metadata.genre = vec!["Progressive Symphonic Folk Metal".into()];
         let mut long = past(0);
-        for (best, own) in long.best.iter_mut().zip(&mut long.own) {
+        for (best, own) in long.best[0].iter_mut().zip(&mut long.own[0]) {
             best.as_mut().unwrap().name = "Maximiliane-Alexandra".into();
             best.as_mut().unwrap().score = 10_000;
             own.as_mut().unwrap().name = "Wolfgang Amadeus".into();

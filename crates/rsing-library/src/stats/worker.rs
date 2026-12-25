@@ -17,6 +17,8 @@ pub enum Write {
     Leave(String, i64),
     Profile(Person),
     DeleteProfile(String),
+    /// The results follow an edited chart to its new key.
+    MoveSong(SongMove),
 }
 enum Command {
     Write(Box<Write>),
@@ -44,9 +46,11 @@ pub enum Read {
     Profiles(String, usize, bool),
     /// Best earlier scores of the song of this attempt.
     Records(String),
-    /// Best score of a song and who sang it, at one difficulty.
+    /// Best score of a song and who sang it, in one part (0 in a solo song) at
+    /// one difficulty.
     Holder {
         song: String,
+        part: u8,
         difficulty: String,
     },
     /// Plays and best results of all songs, and the best ones of one profile.
@@ -127,6 +131,7 @@ impl Worker {
                                     Write::Leave(id, t) => db.leave(id, *t),
                                     Write::Profile(p) => db.profile(p),
                                     Write::DeleteProfile(id) => db.delete_profile(id),
+                                    Write::MoveSong(song) => db.move_song(song),
                                 });
                             if result.is_ok() {
                                 if let Write::DeleteProfile(id) = command.as_ref() {
@@ -183,14 +188,18 @@ impl Worker {
                                     })
                                     .and_then(|db| db.records_before(&attempt)),
                             ),
-                            Read::Holder { song, difficulty } => Reply::Holder(
+                            Read::Holder {
+                                song,
+                                part,
+                                difficulty,
+                            } => Reply::Holder(
                                 id,
                                 store
                                     .as_ref()
                                     .ok_or_else(|| {
                                         "Statistics unavailable. Retry saving.".to_string()
                                     })
-                                    .and_then(|db| db.record_holder(&song, &difficulty)),
+                                    .and_then(|db| db.record_holder(&song, part, &difficulty)),
                             ),
                             Read::Songs(profile) => Reply::Songs(
                                 id,

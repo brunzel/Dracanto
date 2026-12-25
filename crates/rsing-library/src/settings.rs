@@ -110,6 +110,30 @@ impl Settings {
             .unwrap_or(&self.difficulty)
     }
 
+    /// An edit gave a chart another key: its mark and the place in the song
+    /// selection go with it.
+    pub fn move_song(&mut self, old: &str, new: &str) {
+        self.copy_favourite(old, new);
+        if !new.is_empty() && old != new {
+            self.favourites.remove(old);
+        }
+    }
+
+    /// The same if another chart of the library still has the old key. It keeps
+    /// its mark, and the edited one gets the same.
+    pub fn copy_favourite(&mut self, old: &str, new: &str) {
+        // Charts without a key cannot be marked.
+        if old.is_empty() || new.is_empty() {
+            return;
+        }
+        if self.favourites.contains(old) {
+            self.favourites.insert(new.into());
+        }
+        if self.last_song == old {
+            self.last_song = new.into();
+        }
+    }
+
     /// Give one player position an own difficulty.
     pub fn set_difficulty_of(&mut self, player: usize, difficulty: &str) {
         if self.player_difficulties.len() <= player {

@@ -363,6 +363,22 @@ SQLite, bundled with the program, in the folder of the settings.
 - **One program at a time** uses the file. A second instance offers to go on without recording.
 - **Schema version 2.** An older file is copied before it is changed. A newer or unknown file is
   left alone, and the program offers to go on without recording.
+- **Every result knows its part:** 0 in a solo song, 1 or 2 in a duet. Records are kept per song,
+  part and difficulty, because the parts have different notes. The key of the song always comes
+  from the whole chart. The part cannot be in it, because a round has one song but singers in both
+  parts.
+- **The part did not raise the version number.** Dracanto 1.0 refuses a file with a higher number,
+  and players may go back to it. A file without the column `part` gets it after a copy
+  (`statistics.before-parts-….sqlite3`), and 1.0 goes on reading and writing the same file: it
+  names the columns when it writes a result, and the default of `part` means a solo song. It
+  cannot tell the parts of a duet apart, so its records mix them. A test runs the statements of 1.0
+  against the current file. The other tables must keep their columns, because 1.0 fills them by
+  position; something new needs a table of its own.
+- **Results follow an edited chart.** A change of notes or timing gives a chart a new key, and one
+  transaction moves all results to it. If a solo song becomes a duet, they belong to part 1. If a
+  duet becomes a solo song, the results of part 1 go along. Those of part 2 stay in the history and
+  in the personal statistics but hold no record; the table `dissolved_duets` names such songs. The
+  start record keeps the key of the chart that was really sung.
 - **Profiles are chosen, never guessed from a name:** two people may share one. Guests belong to
   their round only. A deleted profile disappears from the choice, but its results stay.
 - **A Challenge round is stored together with its result,** so the table can never disagree with

@@ -358,8 +358,8 @@ impl App {
             if !std::mem::replace(&mut self.counting.asked_record, true) {
                 // Singers of different levels have no record in common.
                 let common = levels.iter().all(|level| *level == levels[0]);
-                let level = common.then(|| levels[0].as_str());
-                self.statistics.request_holder(song, level);
+                let common = common.then(|| (0, levels[0].as_str()));
+                self.statistics.request_holder(song, common);
             }
         }
         let audio_read = self.selected_audio_path().is_none_or(|path| {

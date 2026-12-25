@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The statistics can store the parts of a duet. The first start makes a copy of
+  the file `statistics.sqlite3` beside it. Dracanto 1.0 can still use the file.
+- A folder whose first chart has no music file shows the next chart that works.
+
 ## 1.0.0
 
 The first release.

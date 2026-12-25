@@ -657,6 +657,8 @@ Dracanto.exe
 
 - `settings.json` holds the settings, favorites and microphone choices.
 - `statistics.sqlite3` holds profiles, history and records.
+- `statistics.before-….sqlite3` is a copy that a newer version of the game made
+  before it changed this file. You can delete it when everything works.
 
 Close the game before you copy or move this folder. To back up everything, copy
 the whole folder. All data stays on your computer.

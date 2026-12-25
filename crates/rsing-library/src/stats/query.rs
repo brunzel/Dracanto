@@ -38,6 +38,9 @@ pub struct Query {
     pub reverse: bool,
     pub sort_column: Option<usize>,
 }
+/// The last column of the records. Only songs with parts fill it, and it is left
+/// out when no result of the table has one.
+const PART: &str = "Part";
 impl Default for Query {
     fn default() -> Self {
         Self {
@@ -110,32 +113,54 @@ impl SongHistory {
     }
 }
 
+/// Best results per part and entry of `DIFFICULTIES`. A solo song uses part 0
+/// only, a duet the parts 1 and 2.
+pub type PartRecords = [[Option<BestResult>; 3]; 3];
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SongPast {
     /// Rounds that were sung to the end.
     pub plays: u32,
-    /// Best result of anybody per entry of `DIFFICULTIES`.
-    pub best: [Option<BestResult>; 3],
+    /// Best result of anybody.
+    pub best: PartRecords,
     /// The same for the profile that was asked for.
-    pub own: [Option<BestResult>; 3],
+    pub own: PartRecords,
+}
+
+impl SongPast {
+    /// The best result at one difficulty, in a duet that of the better part.
+    pub fn top(&self, level: usize) -> Option<&BestResult> {
+        let results = self
+            .best
+            .iter()
+            .filter_map(|part| part.get(level)?.as_ref());
+        // Of equal results the first part wins.
+        results.reduce(|best, next| if next.score > best.score { next } else { best })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BestResult {
     pub name: String,
     pub score: i64,
+    /// 0 in a solo song, 1 or 2 in a duet.
+    pub part: u8,
 }
+
+/// Results that can hold a record: not those of a part that its song lost.
+const HOLDS_RECORD: &str = "(part!=2 OR song NOT IN (SELECT song FROM dissolved_duets))";
 
 impl Store {
     /// The best score that anybody, guests included, reached in the song of
-    /// `attempt` before, for every player of the attempt: same scoring rules
-    /// and same difficulty as the player, sung to the end.
+    /// `attempt` before, for every player of the attempt: same scoring rules,
+    /// same part and same difficulty as the player, sung to the end.
     pub fn records_before(&self, attempt: &str) -> Result<Vec<Option<i64>>> {
         self.db
             .prepare(
                 "SELECT (SELECT max(p.score) FROM attempts a JOIN performances p ON p.attempt=a.id
                    WHERE a.song=now.song AND a.version=now.version AND a.id!=now.id
-                   AND a.status='completed' AND p.hit IS NOT NULL AND p.difficulty=own.initial)
+                   AND a.status='completed' AND p.hit IS NOT NULL AND p.part=own.part
+                   AND p.difficulty=own.initial)
                  FROM performances own JOIN attempts now ON now.id=own.attempt
                  WHERE now.id=?1 ORDER BY own.slot",
             )
@@ -143,14 +168,20 @@ impl Store {
             .map_err(|e| e.to_string())
     }
     /// The best score of a song, by its fingerprint, and who sang it first:
-    /// same rules, at one difficulty, guests included.
-    pub fn record_holder(&self, song: &str, difficulty: &str) -> Result<Option<(i64, String)>> {
+    /// same rules, in one part (0 in a solo song) at one difficulty, guests
+    /// included.
+    pub fn record_holder(
+        &self,
+        song: &str,
+        part: u8,
+        difficulty: &str,
+    ) -> Result<Option<(i64, String)>> {
         self.db
             .query_row(
                 "SELECT p.score,p.name FROM attempts a JOIN performances p ON p.attempt=a.id
                  WHERE a.song=?1 AND a.version=?3 AND a.status='completed' AND p.hit IS NOT NULL
-                 AND p.difficulty=?2 ORDER BY p.score DESC,a.ended,a.id,p.slot LIMIT 1",
-                params![song, difficulty, SCORING_VERSION],
+                 AND p.part=?4 AND p.difficulty=?2 ORDER BY p.score DESC,a.ended,a.id,p.slot LIMIT 1",
+                params![song, difficulty, SCORING_VERSION, part],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
@@ -171,14 +202,14 @@ impl Store {
         }
         // A round with changed difficulties is no opponent for one without, so
         // "mixed" finds no place in the lists.
-        let mut best = self.db.prepare(
-            "SELECT song,difficulty,name,score FROM (
-               SELECT a.song,p.difficulty,p.name,p.score,ROW_NUMBER() OVER(
-                 PARTITION BY a.song,p.difficulty ORDER BY p.score DESC,a.ended,a.id,p.slot) AS place
+        let mut best = self.db.prepare(&format!(
+            "SELECT song,difficulty,name,score,part FROM (
+               SELECT a.song,p.part,p.difficulty,p.name,p.score,ROW_NUMBER() OVER(
+                 PARTITION BY a.song,p.part,p.difficulty ORDER BY p.score DESC,a.ended,a.id,p.slot) AS place
                FROM attempts a JOIN performances p ON p.attempt=a.id
                WHERE a.status='completed' AND a.version=?1 AND p.hit IS NOT NULL
-               AND (?2 IS NULL OR p.player=?2)) WHERE place=1",
-        )?;
+               AND (?2 IS NULL OR p.player=?2)) WHERE place=1 AND {HOLDS_RECORD}",
+        ))?;
         let whose = [None, profile];
         for (own, who) in whose
             .iter()
@@ -191,9 +222,11 @@ impl Store {
                 let level = crate::DIFFICULTIES.iter().position(|d| *d == difficulty);
                 let Some(level) = level else { continue };
                 let past = history.0.entry(row.get(0)?).or_default();
-                [&mut past.best, &mut past.own][own][level] = Some(BestResult {
+                let part: u8 = row.get(4)?;
+                [&mut past.best, &mut past.own][own][usize::from(part)][level] = Some(BestResult {
                     name: row.get(2)?,
                     score: row.get(3)?,
+                    part,
                 });
             }
         }
@@ -231,8 +264,8 @@ impl Store {
             ..Default::default()
         };
         // All filters are bound parameters. Search is literal, not SQL wildcards.
-        let base="WITH filtered AS (
-          SELECT a.id,a.song,a.title,a.artist,a.category,a.mode,a.started,a.ended,a.status,a.version,p.slot,p.player,p.name,p.difficulty,p.score,p.hit,p.scored,p.streak,p.initial,p.final,p.changed
+        let base=format!("WITH filtered AS (
+          SELECT a.id,a.song,a.title,a.artist,a.category,a.mode,a.started,a.ended,a.status,a.version,p.slot,p.player,p.name,p.difficulty,p.score,p.hit,p.scored,p.streak,p.initial,p.final,p.changed,p.part
           FROM attempts a JOIN performances p ON p.attempt=a.id
           WHERE COALESCE(a.ended,a.started)>=?1 AND COALESCE(a.ended,a.started)<?2
           AND (?3='' OR a.mode=?3) AND (?4='' OR p.difficulty=?4)
@@ -240,6 +273,7 @@ impl Store {
           AND (?7='' OR a.category=?7) AND (?8='' OR instr(lower(a.title||' '||a.artist||' '||p.name),lower(?8))>0)
           AND (?9=0 OR a.version=?9)
         ), eligible AS (SELECT * FROM filtered WHERE status='completed' AND hit IS NOT NULL),
+        records AS (SELECT * FROM eligible WHERE {HOLDS_RECORD}),
         round_scores AS (
           SELECT r.tournament,r.number,r.attempt,t.status AS tournament_status,t.ended AS tournament_ended,
           tp.slot AS roster,tp.player,tp.name,tp.rank, p.score,op.score AS opponent,p.hit IS NOT NULL AS counted,
@@ -255,18 +289,18 @@ impl Store {
           AND (?5='' OR song=?5) AND (?6='' OR player=?6)
           AND (?7='' OR category=?7) AND (?8='' OR instr(lower(name),lower(?8))>0)
           AND (?9=0 OR version=?9) AND (?12=0 OR tournament_status='completed')
-        ) ";
+        ) ");
         let (headers,body,order,date_columns,label_columns): (Vec<&'static str>,String,&str,Vec<usize>,Vec<usize>)=match q.view {
             View::Songs => (vec!["Rank","Song","Artist","Played","Performances","Last played"],
                 "SELECT song AS key, RANK() OVER(ORDER BY count(DISTINCT id) DESC),max(title),max(artist),count(DISTINCT id),count(*),max(ended) FROM eligible GROUP BY song".into(),"4 DESC,2, key",vec![5],vec![]),
             View::Highscores if q.song.is_empty() => (
-                vec!["Song","Artist","Player","Points","Difficulty","Date"],
-                "SELECT json_array(song,player) AS key,title,artist,name,score,difficulty,ended FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY song ORDER BY score DESC,ended,id,slot) AS winner FROM eligible e WHERE difficulty!='mixed' OR ?4='mixed') WHERE winner=1".into(),
-                "lower(c0),lower(c1),key",vec![5],vec![4]),
+                vec!["Song","Artist","Player","Points","Difficulty","Date",PART],
+                "SELECT json_array(song,player,CAST(part AS TEXT)) AS key,title,artist,name,score,difficulty,ended,nullif(part,0) AS part FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY song,part ORDER BY score DESC,ended,id,slot) AS winner FROM records e WHERE difficulty!='mixed' OR ?4='mixed') WHERE winner=1".into(),
+                "lower(c0),lower(c1),7,key",vec![5],vec![4]),
             View::Highscores => {
-                // A separate group for each difficulty/rules version; guests stay in history.
-                (vec!["Rank","Player","Points","Difficulty","Rules","Date","Mode"],
-                "WITH best_scores AS (SELECT player,difficulty,version,max(score) AS best FROM eligible WHERE player IS NOT NULL GROUP BY player,difficulty,version) SELECT json_array(id,player) AS key,RANK() OVER(PARTITION BY difficulty,version ORDER BY score DESC),name,score,difficulty,version,ended,mode FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY e.player,e.difficulty,e.version ORDER BY e.ended,e.id) AS first FROM eligible e JOIN best_scores b ON b.player=e.player AND b.difficulty=e.difficulty AND b.version=e.version AND b.best=e.score) WHERE first=1".into(),"5,4,3 DESC,6,key",vec![5],vec![3,6])
+                // A separate group for each part/difficulty/rules version; guests stay in history.
+                (vec!["Rank","Player","Points","Difficulty","Rules","Date","Mode",PART],
+                "WITH best_scores AS (SELECT player,part,difficulty,version,max(score) AS best FROM records WHERE player IS NOT NULL GROUP BY player,part,difficulty,version) SELECT json_array(id,player) AS key,RANK() OVER(PARTITION BY part,difficulty,version ORDER BY score DESC),name,score,difficulty,version,ended,mode,nullif(part,0) AS part FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY e.player,e.part,e.difficulty,e.version ORDER BY e.ended,e.id) AS first FROM records e JOIN best_scores b ON b.player=e.player AND b.part=e.part AND b.difficulty=e.difficulty AND b.version=e.version AND b.best=e.score) WHERE first=1".into(),"8,5,4,3 DESC,6,key",vec![5],vec![3,6])
             }
             View::Players => (vec!["Rank","Player","Played","Songs","Last played"],
                 "SELECT player AS key,RANK() OVER(ORDER BY count(*) DESC),max(name),count(*),count(DISTINCT song),max(ended) FROM eligible WHERE player IS NOT NULL GROUP BY player".into(),"3 DESC,2,key",vec![4],vec![]),
@@ -298,11 +332,22 @@ impl Store {
         ];
         // SQLite requires every numbered binding to exist, including unused detail filters.
         let prefix = format!("{base}, bounds AS (SELECT ?10,?11,?12) ");
-        let count_sql = format!("{prefix} SELECT count(*) FROM ({body})");
-        page.total = self
+        let aliases = (0..page.headers.len())
+            .map(|i| format!("c{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let parted = page.headers.last() == Some(&PART);
+        let duets = if parted { "count(part)>0" } else { "0" };
+        let count_sql = format!("{prefix} SELECT count(*),{duets} FROM ({body})");
+        let (total, duets): (usize, bool) = self
             .db
-            .query_row(&count_sql, args, |r| r.get(0))
+            .query_row(&count_sql, args, |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(|e| e.to_string())?;
+        page.total = total;
+        if parted && !duets {
+            // Whoever sings no duets reads no empty column.
+            page.headers.pop();
+        }
         let order = order
             .split(',')
             .map(|part| {
@@ -346,10 +391,6 @@ impl Store {
         } else {
             order
         };
-        let aliases = (0..page.headers.len())
-            .map(|i| format!("c{i}"))
-            .collect::<Vec<_>>()
-            .join(",");
         let data_sql=format!("{prefix}, data(key,{aliases}) AS ({body}) SELECT * FROM data ORDER BY {order} LIMIT {} OFFSET {}",PAGE_SIZE,q.page.min(usize::MAX/PAGE_SIZE)*PAGE_SIZE);
         let mut stmt = self.db.prepare(&data_sql).map_err(|e| e.to_string())?;
         let columns = page.headers.len();

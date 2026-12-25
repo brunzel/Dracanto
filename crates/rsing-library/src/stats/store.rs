@@ -13,6 +13,16 @@ pub struct Store {
     _owner: Option<Connection>,
 }
 type Written = std::result::Result<(), WriteError>;
+
+const DELETED_PROFILES: &str = "CREATE TABLE deleted_profiles (player TEXT PRIMARY KEY REFERENCES players(id)); PRAGMA user_version=2;";
+/// The voices of duets. The version number stays 2, because Dracanto 1.0
+/// refuses a file with a higher one. It can use this file: it writes no part,
+/// which means a solo song, and it never looks at a table that it does not know.
+/// Other tables must not get a column, because 1.0 inserts into them by position.
+///
+/// `dissolved_duets` names solo songs that were a duet. The results of their
+/// second part are history, not records.
+const PARTS: &str = "ALTER TABLE performances ADD COLUMN part INTEGER NOT NULL DEFAULT 0 CHECK(part BETWEEN 0 AND 2); CREATE TABLE dissolved_duets (song TEXT PRIMARY KEY REFERENCES songs(id));";
 fn sql<T>(r: rusqlite::Result<T>) -> std::result::Result<T, WriteError> {
     r.map_err(WriteError::from)
 }
@@ -58,17 +68,15 @@ impl Store {
             }
             sql(db.execute_batch("COMMIT"))?;
         }
+        let parts: bool = sql(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('performances') WHERE name='part')",
+            [],
+            |r| r.get(0),
+        ))?;
         if version == 1 {
-            if let Some(path) = path {
-                let backup = path.with_extension(format!("before-v2-{}.sqlite3", new_id()));
-                sql(db.backup(rusqlite::DatabaseName::Main, &backup, None))?;
-            }
-            sql(db.execute_batch("BEGIN IMMEDIATE"))?;
-            if let Err(error)=db.execute_batch("CREATE TABLE deleted_profiles (player TEXT PRIMARY KEY REFERENCES players(id)); PRAGMA user_version=2;") {
-                let _=db.execute_batch("ROLLBACK");
-                return Err(error.to_string());
-            }
-            sql(db.execute_batch("COMMIT"))?;
+            migrate(&db, path, "before-v2", &[DELETED_PROFILES, PARTS])?;
+        } else if !parts {
+            migrate(&db, path, "before-parts", &[PARTS])?;
         }
         sql(db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA cache_size=-4096; PRAGMA wal_autocheckpoint=256;"))?;
         sql(db.execute_batch("BEGIN IMMEDIATE; UPDATE attempts SET status='interrupted' WHERE status='in_progress'; UPDATE tournaments SET status='interrupted' WHERE status='in_progress'; COMMIT;"))?;
@@ -165,6 +173,14 @@ impl Store {
         if start.difficulties.len() != start.players.len() {
             return Err("Incomplete difficulties".into());
         }
+        // Also refuses one voice of a duet that was cut out as a solo song: its
+        // key would be the one of no chart in the library.
+        let voices = if start.song.is_duet() { 1..=2 } else { 0..=0 };
+        if start.parts.len() != start.players.len()
+            || !start.parts.iter().all(|part| voices.contains(part))
+        {
+            return Err("Invalid parts".into());
+        }
         let song = fingerprint(&start.song)?;
         let payload = serde_json::to_string(&(
             &song,
@@ -173,6 +189,7 @@ impl Store {
             &start.difficulties,
             &start.mode,
             start.started,
+            &start.parts,
         ))
         .map_err(|e| e.to_string())?;
         let tx = sql(self.db.transaction())?;
@@ -210,7 +227,7 @@ impl Store {
         ))?;
         for (slot, p) in start.players.iter().enumerate() {
             ensure_person(&tx, p)?;
-            sql(tx.execute("INSERT INTO performances(attempt,slot,player,name,initial,final,difficulty) VALUES (?1,?2,?3,?4,?5,?5,?5)", params![start.id,slot as i64,p.id,p.name,start.difficulties[slot]]))?;
+            sql(tx.execute("INSERT INTO performances(attempt,slot,player,name,initial,final,difficulty,part) VALUES (?1,?2,?3,?4,?5,?5,?5,?6)", params![start.id,slot as i64,p.id,p.name,start.difficulties[slot],start.parts[slot]]))?;
         }
         sql(tx.commit())
     }
@@ -311,6 +328,56 @@ impl Store {
         }
         sql(tx.commit())
     }
+    /// Take all results of a chart along to the key that it has after an edit.
+    /// `start_payload` keeps the key of the chart that was really sung.
+    pub fn move_song(&mut self, song: &SongMove) -> Written {
+        self.cache.get_mut().clear();
+        let converted = song.conversion != Conversion::Same;
+        if song.old.is_empty() || song.new.is_empty() || (converted && song.old == song.new) {
+            return Err("Invalid song keys".into());
+        }
+        let tx = sql(self.db.transaction())?;
+        let sung: bool = sql(tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM attempts WHERE song=?1)",
+            [&song.old],
+            |r| r.get(0),
+        ))?;
+        // Nothing to move, or moved before: writing twice changes nothing.
+        if !sung || song.old == song.new {
+            return Ok(());
+        }
+        sql(tx.execute(
+            "INSERT OR IGNORE INTO songs VALUES (?1,?2,?3)",
+            params![song.new, song.title, song.artist],
+        ))?;
+        let parts = match song.conversion {
+            Conversion::Same => None,
+            Conversion::SoloToDuet => Some((0, 1)),
+            Conversion::DuetToSolo => Some((1, 0)),
+        };
+        if let Some((from, to)) = parts {
+            sql(tx.execute(
+                "UPDATE performances SET part=?3 WHERE part=?2 AND attempt IN (SELECT id FROM attempts WHERE song=?1)",
+                params![song.old, from, to],
+            ))?;
+        }
+        // The mark belongs to a solo song for good: its key never names a duet.
+        sql(tx.execute(
+            "INSERT OR IGNORE INTO dissolved_duets SELECT ?2 WHERE ?3 OR (NOT ?4 AND EXISTS(SELECT 1 FROM dissolved_duets WHERE song=?1))",
+            params![
+                song.old,
+                song.new,
+                song.conversion == Conversion::DuetToSolo,
+                converted
+            ],
+        ))?;
+        // One song has one name in all tables, whenever it was sung.
+        sql(tx.execute(
+            "UPDATE attempts SET song=?2,title=?3,artist=?4 WHERE song=?1",
+            params![song.old, song.new, song.title, song.artist],
+        ))?;
+        sql(tx.commit())
+    }
     pub fn tournament(&mut self, t: &Tournament) -> Written {
         self.cache.get_mut().clear();
         if !(2..=9).contains(&t.players.len()) {
@@ -356,6 +423,21 @@ impl Store {
     pub fn checkpoint(&self) {
         let _ = self.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
     }
+}
+/// Change an older file in one step, after a copy beside it.
+fn migrate(db: &Connection, path: Option<&Path>, copy: &str, steps: &[&str]) -> Written {
+    if let Some(path) = path {
+        let backup = path.with_extension(format!("{copy}-{}.sqlite3", new_id()));
+        sql(db.backup(rusqlite::DatabaseName::Main, &backup, None))?;
+    }
+    sql(db.execute_batch("BEGIN IMMEDIATE"))?;
+    for step in steps {
+        if let Err(error) = db.execute_batch(step) {
+            let _ = db.execute_batch("ROLLBACK");
+            return Err(error.into());
+        }
+    }
+    sql(db.execute_batch("COMMIT"))
 }
 fn ensure_person(tx: &Transaction<'_>, person: &Person) -> Written {
     if let Some(id) = &person.id {
