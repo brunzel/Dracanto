@@ -69,7 +69,9 @@ pub struct SongModel {
 }
 
 impl SongModel {
+    /// `song` is one voice: a solo song or [`Song::voice`].
     pub fn new(song: &Song) -> Self {
+        debug_assert!(!song.is_duet(), "every voice has a model of its own");
         let notes = note_timings(song);
         let mut lines = Vec::with_capacity(song.lines.len());
         let mut first = 0;

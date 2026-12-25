@@ -9,7 +9,7 @@ use rsing_platform::mic::FakeMic;
 use rsing_ui::gameplay::GameplayView;
 use rsing_ui::show::Show;
 use rsing_ui::song_model::SongModel;
-use rsing_ui::{AppState, Game, GameplayEngine};
+use rsing_ui::{AppState, Game, GameplayEngine, SongVoice};
 
 const SONG: &str = "\
 #TITLE:Smoke
@@ -80,7 +80,11 @@ fn run_song(mic: FakeMic) -> Vec<i64> {
         engine.advance(block_ms);
         guard += 1;
     }
-    engine.results(&song).iter().map(|r| r.score).collect()
+    engine
+        .results(&SongVoice::all(&song))
+        .iter()
+        .map(|r| r.score)
+        .collect()
 }
 
 #[test]
@@ -389,9 +393,9 @@ fn full_note_celebration_waits_for_last_compensated_beat_and_never_changes_score
         clock.clone(),
         rsing_scoring::Difficulty::Hard,
     );
-    let model = SongModel::new(&song);
+    let voices = SongVoice::all(&song);
     let hits = |engine: &mut GameplayEngine| {
-        engine.update(&model);
+        engine.update(&voices);
         engine.note_hits().to_vec()
     };
     for beat in 0..3 {
@@ -411,9 +415,9 @@ fn full_note_celebration_waits_for_last_compensated_beat_and_never_changes_score
         engine.feedback.events()[0].kind,
         rsing_ui::feedback::HitKind::Perfect
     );
-    engine.update(&model);
+    engine.update(&voices);
     assert_eq!(engine.feedback.events().len(), 1);
-    assert_eq!(engine.results(&song)[0].score, score_after);
+    assert_eq!(engine.results(&SongVoice::all(&song))[0].score, score_after);
 }
 
 #[test]
@@ -560,7 +564,7 @@ fn sing_perfectly(bpm: u32, melody: &[i32], phase_ms: f64) -> i64 {
         let now = frame as f64 * 1000.0 / 60.0;
         frame += 1;
         if now > end_ms {
-            return engine.results(&song)[0].score;
+            return engine.results(&SongVoice::all(&song))[0].score;
         }
         let mut fresh = Vec::new();
         while (captured + BLOCK) as f64 / rate * 1000.0 + phase_ms <= now {
@@ -605,7 +609,7 @@ fn skipping_is_offered_only_in_real_breaks_and_after_the_last_note() {
     // 62.5 ms per beat: notes at 20-21 s, 23-24 s and 44-45 s.
     let song =
         parse_song("#BPM:240\n#GAP:20000\n: 0 16 0 a\n- 16\n: 48 16 0 b\n- 64\nF 384 16 0 c\nE");
-    let model = SongModel::new(&song);
+    let voices = SongVoice::all(&song);
     let clock = Arc::new(SongClock::new());
     let mut engine = GameplayEngine::new(
         &song,
@@ -615,25 +619,25 @@ fn skipping_is_offered_only_in_real_breaks_and_after_the_last_note() {
         clock.clone(),
         rsing_scoring::Difficulty::Easy,
     );
-    assert_eq!(engine.skip(&model, 0.0), Some(Skip::To(16_000.0)));
+    assert_eq!(engine.skip(&voices, 0.0), Some(Skip::To(16_000.0)));
     assert_eq!(
-        engine.skip(&model, 13_001.0),
+        engine.skip(&voices, 13_001.0),
         None,
         "too short to be worth it"
     );
-    assert_eq!(engine.skip(&model, 20_500.0), None, "a note is being sung");
-    assert_eq!(engine.skip(&model, 21_600.0), None, "a breath");
+    assert_eq!(engine.skip(&voices, 20_500.0), None, "a note is being sung");
+    assert_eq!(engine.skip(&voices, 21_600.0), None, "a breath");
     assert_eq!(
-        engine.skip(&model, 24_400.0),
+        engine.skip(&voices, 24_400.0),
         None,
         "the last note is not decided"
     );
     // Freestyle earns nothing, but people sing it: it is never skipped.
-    assert_eq!(engine.skip(&model, 24_600.0), Some(Skip::To(40_000.0)));
+    assert_eq!(engine.skip(&voices, 24_600.0), Some(Skip::To(40_000.0)));
     assert!(!engine.all_decided());
     clock.set_position_ms(45_300.0);
     engine.process_block(&[Vec::new()]);
-    assert_eq!(engine.skip(&model, 45_300.0), Some(Skip::Finish));
+    assert_eq!(engine.skip(&voices, 45_300.0), Some(Skip::Finish));
 }
 
 #[test]

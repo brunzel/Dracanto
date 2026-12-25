@@ -1,15 +1,14 @@
 //! Gameplay integration: mic -> pitch -> beat scoring, driven by the audio clock.
 
-use crate::sheet;
 use std::sync::Arc;
 
 use rsing_audio::SongClock;
-use rsing_format::beat_to_ms;
+use rsing_format::{beat_to_ms, Part, Song};
 use rsing_pitch::PitchDetector;
 use rsing_platform::mic::{FakeMic, MicState};
 use rsing_scoring::{Difficulty, LineProgress, PitchSample, PlayerResult, ScoringEngine};
 
-use crate::song_model::SongModel;
+use crate::voices::{voice_index, SongVoice};
 
 /// Compensate microphone pipeline latency before evaluating beat midpoints.
 pub const MIC_DELAY_MS: f64 = 200.0;
@@ -29,11 +28,16 @@ pub struct GameplayEngine {
     mic_gate_db: f64,
     levels: Vec<f32>,
     detectors: Vec<PitchDetector>,
+    /// One per player, on the notes of their own voice.
     scoring: Vec<ScoringEngine>,
+    /// Which voice of the song every player sings.
+    voice_of: Vec<usize>,
+    duet: bool,
     /// One per player; every singer may have an own tolerance.
     difficulties: Vec<Difficulty>,
     pub samples: Vec<Vec<PitchSample>>,
-    /// Per player and flattened note: hit, missed or not decided yet.
+    /// Per player and flattened note of their own voice: hit, missed or not
+    /// decided yet.
     note_hits: Vec<Vec<Option<bool>>>,
     /// Decided notes per player that `update` has taken over.
     taken: Vec<usize>,
@@ -55,14 +59,61 @@ impl MicSource for FakeMic {
 }
 
 impl GameplayEngine {
+    /// Everybody sings the same solo song.
     pub fn new(
-        song: &rsing_format::Song,
+        song: &Song,
         num_players: usize,
         sample_rate: u32,
         block_size: usize,
         clock: Arc<SongClock>,
         difficulty: Difficulty,
     ) -> Self {
+        let voice_of = vec![0; num_players];
+        Self::build(
+            song,
+            &[song],
+            voice_of,
+            sample_rate,
+            block_size,
+            clock,
+            difficulty,
+        )
+    }
+
+    /// Every player sings the voice of their part; `voices` are those of the
+    /// `whole` song. In a solo song all parts are the same voice.
+    pub fn with_voices(
+        whole: &Song,
+        voices: &[SongVoice],
+        parts: &[Part],
+        sample_rate: u32,
+        block_size: usize,
+        clock: Arc<SongClock>,
+        difficulty: Difficulty,
+    ) -> Self {
+        let voice = |part: &Part| voice_index(*part, voices);
+        let songs: Vec<_> = voices.iter().map(|voice| &voice.song).collect();
+        Self::build(
+            whole,
+            &songs,
+            parts.iter().map(voice).collect(),
+            sample_rate,
+            block_size,
+            clock,
+            difficulty,
+        )
+    }
+
+    fn build(
+        whole: &Song,
+        voices: &[&Song],
+        voice_of: Vec<usize>,
+        sample_rate: u32,
+        block_size: usize,
+        clock: Arc<SongClock>,
+        difficulty: Difficulty,
+    ) -> Self {
+        let num_players = voice_of.len();
         let detectors = (0..num_players)
             .map(|_| rsing_pitch::PitchDetector {
                 sample_rate,
@@ -70,8 +121,13 @@ impl GameplayEngine {
             })
             .collect();
         let block_duration_ms = block_size as f64 / sample_rate as f64 * 1000.0;
-        let mut scoring = ScoringEngine::new(song, difficulty);
-        scoring.set_capture_interval(block_duration_ms);
+        let scorer = |song: &&Song| {
+            let mut scoring = ScoringEngine::new(song, difficulty);
+            scoring.set_capture_interval(block_duration_ms);
+            scoring
+        };
+        let scorers: Vec<_> = voices.iter().map(scorer).collect();
+        let notes = |song: &Song| song.lines.iter().map(|l| l.notes.len()).sum();
         Self {
             num_players,
             sample_rate,
@@ -84,19 +140,46 @@ impl GameplayEngine {
             mic_gate_db: 20.0 * rsing_pitch::DEFAULT_SILENCE.log10(),
             levels: vec![0.0; num_players],
             detectors,
-            scoring: vec![scoring; num_players],
+            scoring: voice_of.iter().map(|&v| scorers[v].clone()).collect(),
             difficulties: vec![difficulty; num_players],
             samples: vec![Vec::new(); num_players],
-            note_hits: vec![
-                vec![None; song.lines.iter().map(|l| l.notes.len()).sum()];
-                num_players
-            ],
+            note_hits: voice_of
+                .iter()
+                .map(|&v| vec![None; notes(voices[v])])
+                .collect(),
             taken: vec![0; num_players],
             line_taken: vec![0; num_players],
             feedback: crate::feedback::PerformanceFeedback::default(),
             finished: false,
-            song_end_ms: compute_end_ms(song),
+            song_end_ms: compute_end_ms(whole),
+            duet: whole.is_duet(),
+            voice_of,
         }
+    }
+
+    /// Per player the index of their voice.
+    pub fn voice_of(&self) -> &[usize] {
+        &self.voice_of
+    }
+
+    /// The part that a player sings, or `None` in a solo song.
+    pub fn part(&self, player: usize) -> Option<Part> {
+        let voice = *self.voice_of.get(player).filter(|_| self.duet)?;
+        Part::ALL.get(voice).copied()
+    }
+
+    /// Whether everybody sings the same voice. Only then can singers be
+    /// compared: the parts of a duet are different tasks.
+    pub fn one_voice(&self) -> bool {
+        self.voice_of.windows(2).all(|pair| pair[0] == pair[1])
+    }
+
+    /// The voices that somebody sings.
+    pub fn sung<'a>(&'a self, voices: &'a [SongVoice]) -> impl Iterator<Item = &'a SongVoice> {
+        let voices = voices.iter().enumerate();
+        voices
+            .filter(|(index, _)| self.voice_of.contains(index))
+            .map(|(_, voice)| voice)
     }
 
     /// Apply the microphone settings: how late a sung note arrives and below
@@ -182,8 +265,13 @@ impl GameplayEngine {
         }
     }
 
-    pub fn results<'a>(&self, song: &'a rsing_format::Song) -> Vec<PlayerResult<'a>> {
-        self.scoring.iter().map(|s| s.results(song)).collect()
+    /// One result per player, on the notes of their own voice in `voices`.
+    pub fn results<'a>(&self, voices: &'a [SongVoice]) -> Vec<PlayerResult<'a>> {
+        self.scoring
+            .iter()
+            .zip(&self.voice_of)
+            .map(|(scoring, &voice)| scoring.results(&voices[voice].song))
+            .collect()
     }
 
     pub fn live_scores(&self) -> Vec<i64> {
@@ -222,9 +310,10 @@ impl GameplayEngine {
     /// Take over what the scoring has decided since the last call: note colors,
     /// feedback and finished lines. Old results are not looked at again, so the
     /// cost does not grow with the song.
-    pub fn update(&mut self, model: &SongModel) -> Vec<FinishedLine> {
+    pub fn update(&mut self, voices: &[SongVoice]) -> Vec<FinishedLine> {
         let mut finished = Vec::new();
         for player in 0..self.num_players {
+            let model = &voices[self.voice_of[player]].model;
             let scoring = &self.scoring[player];
             for index in self.taken[player]..scoring.decided_notes() {
                 let Some(decided) = scoring.decided_note(index) else {
@@ -272,7 +361,7 @@ impl GameplayEngine {
         &self.note_hits
     }
 
-    /// Line whose beats are being decided for this player.
+    /// Line of their own voice whose beats are being decided for this player.
     pub fn scoring_line(&self, player: usize) -> Option<usize> {
         self.scoring.get(player)?.current_line()
     }
@@ -292,6 +381,7 @@ impl GameplayEngine {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FinishedLine {
     pub player: usize,
+    /// Counted in the voice of the player.
     pub line: usize,
     pub result: LineProgress,
 }
@@ -307,8 +397,9 @@ pub enum Skip {
 
 impl GameplayEngine {
     /// Offer to skip only where nothing is left to sing for a while and the
-    /// delayed microphone has decided everything before it.
-    pub fn skip(&self, model: &SongModel, clock_ms: f64) -> Option<Skip> {
+    /// delayed microphone has decided everything before it. A voice that nobody
+    /// sings does not count: whoever sings alone may skip the partner's solo.
+    pub fn skip(&self, voices: &[SongVoice], clock_ms: f64) -> Option<Skip> {
         const WORTHWHILE_MS: f64 = 7_000.0;
         const RUN_UP_MS: f64 = 4_000.0;
         const SETTLE_MS: f64 = 300.0;
@@ -317,7 +408,7 @@ impl GameplayEngine {
         }
         let mut sung_until = f64::NEG_INFINITY;
         let mut next = f64::INFINITY;
-        for note in &model.notes {
+        for note in self.sung(voices).flat_map(|voice| &voice.model.notes) {
             if note.start_ms <= clock_ms {
                 sung_until = sung_until.max(note.end_ms);
             } else {
@@ -336,17 +427,28 @@ impl GameplayEngine {
     }
 }
 
-/// The part of the audio that belongs to the song: `#START` and `#END`, unless
-/// they would cut off notes. The first note keeps its count-in and the last one
-/// the time its delayed microphone input needs.
-pub fn playback_range(song: &rsing_format::Song, mic_delay_ms: f64) -> (f64, Option<f64>) {
+/// Start and end of every note of the whole song in milliseconds, also of a
+/// voice that nobody sings.
+pub fn note_spans(song: &Song) -> impl Iterator<Item = (f64, f64)> + '_ {
+    let ms = |beat| beat_to_ms(beat, song.metadata.bpm, song.metadata.gap_ms as f64);
+    let notes = song.all_notes().into_iter();
+    notes.map(move |note| (ms(note.start_beat), ms(note.end_beat())))
+}
+
+/// When the last note of the whole song ends; zero without notes.
+pub fn last_note_ms(song: &Song) -> f64 {
+    note_spans(song).map(|(_, end)| end).fold(0.0, f64::max)
+}
+
+/// The part of the audio that belongs to the whole song: `#START` and `#END`,
+/// unless they would cut off notes. The first note keeps its count-in and the
+/// last one the time its delayed microphone input needs.
+pub fn playback_range(song: &Song, mic_delay_ms: f64) -> (f64, Option<f64>) {
     const RUN_UP_MS: f64 = 3_000.0;
-    let notes = sheet::note_timings(song);
-    let first = notes
-        .iter()
-        .map(|n| n.start_ms)
+    let first = note_spans(song)
+        .map(|(start, _)| start)
         .fold(f64::INFINITY, f64::min);
-    let last = notes.iter().map(|n| n.end_ms).fold(0.0, f64::max);
+    let last = last_note_ms(song);
     let start = song.metadata.start_sec.unwrap_or(0.0) * 1000.0;
     let start = start.min(first - RUN_UP_MS).max(0.0);
     let end = song
@@ -358,7 +460,7 @@ pub fn playback_range(song: &rsing_format::Song, mic_delay_ms: f64) -> (f64, Opt
     (if start.is_finite() { start } else { 0.0 }, end)
 }
 
-fn compute_end_ms(song: &rsing_format::Song) -> f64 {
+fn compute_end_ms(song: &Song) -> f64 {
     let notes = song.all_notes();
     let Some(last) = notes.last() else {
         return 0.0;

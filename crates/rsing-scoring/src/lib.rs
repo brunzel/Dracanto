@@ -236,7 +236,10 @@ pub struct ScoringEngine {
 }
 
 impl ScoringEngine {
+    /// `song` is one voice: a solo song or [`Song::voice`]. The notes of a duet
+    /// overlap, and nobody can sing both parts.
     pub fn new(song: &Song, difficulty: Difficulty) -> Self {
+        debug_assert!(!song.is_duet(), "a singer needs one voice of the duet");
         let bpm = song.metadata.bpm;
         let mut engine = Self {
             difficulty,
@@ -518,7 +521,7 @@ impl ScoringEngine {
     }
 }
 
-/// The notes that all players share. Duet sections take no part in gameplay.
+/// The notes of one voice in the order that [`DecidedNote::index`] counts.
 pub fn all_note_refs(song: &Song) -> Vec<&Note> {
     song.lines.iter().flat_map(|l| l.notes.iter()).collect()
 }

@@ -63,7 +63,8 @@ pub struct Performance {
 }
 
 impl Performance {
-    /// `result` belongs to `song`; both come from the same scoring engine.
+    /// `song` is the voice that `result` came from, and not a copy of it: the
+    /// notes are recognized by their address.
     pub fn new(song: &Song, result: &PlayerResult<'_>) -> Self {
         let key = |note: &rsing_format::Note| std::ptr::from_ref(note) as usize;
         let line_of: std::collections::HashMap<_, _> = song
@@ -77,6 +78,7 @@ impl Performance {
         let mut notes = Vec::with_capacity(result.note_results.len());
         for r in &result.note_results {
             let Some(&line) = line_of.get(&key(r.note)) else {
+                debug_assert!(false, "a result of another copy of the song");
                 continue;
             };
             let golden = r.note.note_type.golden();
@@ -338,9 +340,11 @@ impl Review {
     pub fn new(rows: &[crate::ResultRow]) -> Self {
         let performances: Vec<_> = rows.iter().map(|r| &r.performance).collect();
         let counted: Vec<_> = rows.iter().map(|r| !r.mic_failed).collect();
+        let race = || Race::new(&performances, &counted);
         Self {
             strips: performances.iter().map(|p| Strip::new(p)).collect(),
-            race: Race::new(&performances, &counted),
+            // It compares line by line, and the parts of a duet have others.
+            race: crate::is_contest(rows).then(race).flatten(),
         }
     }
 }

@@ -192,7 +192,7 @@ impl Scene<'_> {
             let mut stage = song_start::Stage::new(&self.song, view);
             let levels = [rsing_scoring::Difficulty::Medium; 4];
             let look = song_start::StageLook {
-                song: &self.song,
+                voice_of: &[0; 4][..singers.len()],
                 range: song_start::Range {
                     start_ms: 0.0,
                     end_ms: Some(180_000.0),

@@ -34,25 +34,20 @@ impl DelayHint {
         if self.refused {
             return;
         }
-        let GameplaySession { song, engine, .. } = session;
+        let GameplaySession { voices, engine, .. } = session;
         let (send, receive) = channel();
         let worker = std::thread::Builder::new().name("delay-fit".into());
         let spawned = worker.spawn(move || {
             let capture_ms = engine.block_duration_ms();
-            let singers: Vec<_> = engine
-                .samples
-                .iter()
-                .zip(engine.difficulties())
-                .zip(&engine.uncounted)
-                .filter(|(_, uncounted)| !**uncounted)
-                .map(
-                    |((samples, difficulty), _)| rsing_scoring::delay_fit::Singer {
-                        samples,
-                        difficulty: *difficulty,
-                    },
-                )
+            let singers: Vec<_> = (0..engine.num_players)
+                .filter(|&player| !engine.uncounted[player])
+                .map(|player| rsing_scoring::delay_fit::Singer {
+                    song: &voices[engine.voice_of()[player]].song,
+                    samples: &engine.samples[player],
+                    difficulty: engine.difficulties()[player],
+                })
                 .collect();
-            let change = rsing_scoring::delay_fit::fit_delay(&song, &singers, capture_ms);
+            let change = rsing_scoring::delay_fit::fit_delay(&singers, capture_ms);
             let _ = send.send(change);
         });
         if spawned.is_ok() {
@@ -157,7 +152,7 @@ impl App {
         self.results_key(KeyCode::Enter);
     }
 
-    fn leave_results(&mut self, step: NextStep) {
+    pub(super) fn leave_results(&mut self, step: NextStep) {
         self.results.clear();
         self.results_screen.delay.close();
         // The same song again does not have to be decoded again.
@@ -167,15 +162,11 @@ impl App {
             .and_then(|media| media.audio.as_ref())
             .and_then(|audio| audio.decoded());
         self.stop_results_media();
-        let song = self.game.session.song_index;
         self.game.back_to_song_select();
         match step {
             _ if self.medley.enabled => self.game.state = AppState::Medley,
             NextStep::Restart => {
-                let Some(index) = song else {
-                    return;
-                };
-                self.game.select_song(index);
+                self.game.sing_again();
                 if let (Some(path), Some(decoded)) = (self.selected_audio_path(), decoded) {
                     self.song_audio.provide(path, decoded);
                 }
@@ -342,17 +333,23 @@ mod tests {
     use super::*;
     use rsing_scoring::Difficulty;
 
-    /// A minute of melody in 125 ms beats.
-    fn song() -> rsing_format::Song {
-        let mut text = String::from("#TITLE:Hints\n#ARTIST:Synthetic\n#BPM:120\n#GAP:1000\n");
+    const HEAD: &str = "#TITLE:Hints\n#ARTIST:Synthetic\n#BPM:120\n#GAP:1000\n";
+
+    /// A minute of melody in 125 ms beats, different for every `seed`.
+    fn melody(seed: usize) -> String {
+        let mut text = String::new();
         for line in 0..20 {
             for note in 0..6 {
-                let pitch = (line * 5 + note * 4) % 11;
+                let pitch = (line * (5 + seed) + note * (4 - seed)) % 11;
                 text += &format!(": {} 4 {pitch} la\n", (line * 6 + note) * 4);
             }
             text += &format!("- {}\n", (line + 1) * 24);
         }
-        rsing_format::parse_song(&(text + "E\n"))
+        text
+    }
+
+    fn song() -> rsing_format::Song {
+        rsing_format::parse_song(&format!("{HEAD}{}E\n", melody(0)))
     }
 
     fn app() -> App {
@@ -385,20 +382,36 @@ mod tests {
 
     /// Finish the second song of the list, sung `late_ms` behind the notes.
     fn finish(app: &mut App, late_ms: f64) {
-        let song = song();
+        finish_song(app, song(), &["Alex"], late_ms);
+    }
+
+    /// The same with any song, in which everybody sings their own voice.
+    fn finish_song(app: &mut App, song: rsing_format::Song, names: &[&str], late_ms: f64) {
+        app.game.session.num_players = names.len();
         app.song_select.move_cursor(1, &app.game.library);
         app.game.select_song(1);
         app.game.state = AppState::Gameplay;
         let clock = Arc::new(SongClock::new());
-        let mut engine =
-            rsing_ui::GameplayEngine::new(&song, 1, 44100, 2048, clock.clone(), Difficulty::Easy);
+        let voices = rsing_ui::SongVoice::all(&song);
+        let parts = app.game.session.parts();
+        let mut engine = rsing_ui::GameplayEngine::with_voices(
+            &song,
+            &voices,
+            &parts,
+            44100,
+            2048,
+            clock.clone(),
+            Difficulty::Easy,
+        );
         engine.configure_mics(app.settings.mic_delay_ms as f64, -40.0);
-        let timed = rsing_ui::sheet::note_timings(&song);
         for block in 0..1500 {
             let heard = block as f64 * engine.block_duration_ms();
             let arrives = heard + engine.block_duration_ms() / 2.0 + engine.mic_delay_ms;
             clock.set_position_ms(arrives + late_ms);
-            engine.record_pitch(0, rsing_ui::sheet::active_pitch(heard, &timed));
+            for player in 0..names.len() {
+                let notes = &voices[engine.voice_of()[player]].model.notes;
+                engine.record_pitch(player, rsing_ui::sheet::active_pitch(heard, notes));
+            }
         }
         let mut audio = AudioPlayer::new(Some(clock));
         audio.load_decoded(Arc::new(rsing_audio::DecodedAudio {
@@ -406,17 +419,16 @@ mod tests {
             channels: 1,
             sample_rate: 1000,
         }));
-        let model = rsing_ui::song_model::SongModel::new(&song);
         app.screen = Screen::Gameplay(Box::new(GameplaySession {
+            voices,
             song,
             engine,
             audio,
             video: None,
-            mic: rsing_platform::mic::MicCapture::new(44100, 2048, 1),
-            num_players: 1,
-            names: vec!["Alex".into()],
+            mic: rsing_platform::mic::MicCapture::new(44100, 2048, names.len()),
+            num_players: names.len(),
+            names: names.iter().map(|name| name.to_string()).collect(),
             recording: None,
-            model,
             show: Default::default(),
             audio_duration_ms: Some(70_000.0),
             audio_started: true,
@@ -437,10 +449,7 @@ mod tests {
     fn a_muted_microphone_is_named_but_its_result_counts() {
         use rsing_platform::mic::MicState::{Failed, Muted, Works};
         let mut session = crate::tests::long_session();
-        let row = |session: &GameplaySession| {
-            let results = session.engine.results(&session.song);
-            session.result_row(0, "A".into(), &results[0])
-        };
+        let row = |session: &GameplaySession| session.result_rows().remove(0);
         session.engine.observe_mics(&[Muted]);
         let muted = row(&session);
         assert!(muted.mic_muted && !muted.mic_failed);
@@ -565,6 +574,23 @@ mod tests {
         finish(&mut app, -100.0);
         assert_eq!(app.results_screen.delay.offer, None);
         assert_eq!(app.settings.mic_delay_ms, offer.new_ms);
+    }
+
+    #[test]
+    fn the_delay_of_a_duet_is_measured_on_the_voice_of_every_singer() {
+        let mut app = app();
+        let used = app.settings.mic_delay_ms;
+        let duet = format!("{HEAD}P1\n{}P2\n{}E\n", melody(0), melody(2));
+        let duet = rsing_format::parse_song(&duet);
+        assert!(duet.is_duet());
+        finish_song(&mut app, duet.clone(), &["Alex", "Kim"], 0.0);
+        let scores: Vec<_> = app.results.iter().map(|row| row.score).collect();
+        assert_eq!(scores, [10_000, 10_000]);
+        assert_eq!(app.results_screen.delay.offer, None);
+        app.leave_results(NextStep::Songs);
+        finish_song(&mut app, duet, &["Alex", "Kim"], 150.0);
+        let offer = app.results_screen.delay.offer.unwrap();
+        assert!((offer.new_ms - used - 150).abs() <= 20, "{offer:?}");
     }
 
     #[test]

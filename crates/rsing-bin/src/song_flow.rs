@@ -176,7 +176,7 @@ mod tests {
                     .is_some_and(|goal| heard < goal);
                 session.engine.record_pitch(0, voice(heard, run_up));
             }
-            session.engine.update(&session.model);
+            session.engine.update(&session.voices);
             let live = session.engine.live_scores();
             session.engine.feedback.advance(FRAME_MS, &live);
             announced += session
@@ -211,7 +211,7 @@ mod tests {
         };
         let song = long_session().song;
         let (whole, comments) = perform(long_session(), &[], singer(&song));
-        let expected = whole.engine.results(&song).remove(0);
+        let expected = whole.engine.results(&whole.voices).remove(0);
         assert_eq!(expected.score, 10_000);
         assert!(comments > 0);
         for pauses in [
@@ -221,7 +221,7 @@ mod tests {
             vec![20_500.0, 18_500.0, 20_100.0, 41_150.0],
         ] {
             let (session, repeated) = perform(long_session(), &pauses, singer(&song));
-            let result = session.engine.results(&song).remove(0);
+            let result = session.engine.results(&session.voices).remove(0);
             assert_eq!(result.score, expected.score, "{pauses:?}");
             assert_eq!(beats(&result), beats(&expected), "{pauses:?}");
             assert_eq!(repeated, comments, "{pauses:?}");

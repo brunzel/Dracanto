@@ -255,12 +255,11 @@ impl App {
 impl GameplaySession {
     /// Whether the start signal is over before anybody sings. Microphones hear
     /// it, and its echo must not reach a note.
-    fn starts_without_notes(&self) -> bool {
+    pub(super) fn starts_without_notes(&self) -> bool {
         const SIGNAL_MS: f64 = 600.0;
         let now = self.audio.position_ms();
-        rsing_ui::sheet::note_timings(&self.song)
-            .iter()
-            .all(|note| note.end_ms <= now || note.start_ms >= now + SIGNAL_MS)
+        rsing_ui::gameplay::note_spans(&self.song)
+            .all(|(start, end)| end <= now || start >= now + SIGNAL_MS)
     }
 }
 

@@ -95,10 +95,11 @@ fn sing(song: &Song, voice: &Voice, random: &mut Random) -> Vec<PitchSample> {
 
 fn fit(song: &Song, samples: &[PitchSample], difficulty: Difficulty) -> Option<i64> {
     let singer = Singer {
+        song,
         samples,
         difficulty,
     };
-    fit_delay(song, &[singer], BLOCK_MS)
+    fit_delay(&[singer], BLOCK_MS)
 }
 
 fn score(song: &Song, samples: &[PitchSample], difficulty: Difficulty, change: i64) -> i64 {
@@ -190,7 +191,7 @@ fn unclear_singing_gives_no_suggestion() {
         assert_eq!(fit(&song, &right[..180], difficulty), None);
         assert_eq!(fit(&song, &[], difficulty), None);
     }
-    assert_eq!(fit_delay(&Song::default(), &[], BLOCK_MS), None);
+    assert_eq!(fit_delay(&[], BLOCK_MS), None);
 }
 
 #[test]
@@ -237,11 +238,12 @@ fn several_singers_have_to_agree() {
         let singers: Vec<_> = singers
             .iter()
             .map(|samples| Singer {
+                song: &song,
                 samples,
                 difficulty: Difficulty::Medium,
             })
             .collect();
-        fit_delay(&song, &singers, BLOCK_MS)
+        fit_delay(&singers, BLOCK_MS)
     };
     let change = fit(&[&a, &b]).unwrap();
     assert!((130..=150).contains(&change), "{change}");
@@ -249,6 +251,29 @@ fn several_singers_have_to_agree() {
     // Whoever hardly sang or did not hit the melody has no say.
     assert!(fit(&[&a, &short]).is_some());
     assert!(fit(&[&a, &talker]).is_some());
+}
+
+#[test]
+fn everybody_in_a_duet_is_measured_on_the_own_voice() {
+    let mut random = Random(7);
+    let (one, two) = (melody(30, &mut random), melody(30, &mut random));
+    let late = Voice {
+        delay_error: 150.0,
+        ..GOOD
+    };
+    let sung = [&one, &two].map(|song| sing(song, &late, &mut random));
+    let fit = |songs: [&Song; 2]| {
+        let singer = |player: usize| Singer {
+            song: songs[player],
+            samples: &sung[player],
+            difficulty: Difficulty::Medium,
+        };
+        fit_delay(&[singer(0), singer(1)], BLOCK_MS)
+    };
+    let change = fit([&one, &two]).expect("both sang clearly");
+    assert!((130..=170).contains(&change), "{change}");
+    // On the melody of the partner it proves nothing.
+    assert_eq!(fit([&two, &one]), None);
 }
 
 /// The same singers on real melodies. Prints counts only.

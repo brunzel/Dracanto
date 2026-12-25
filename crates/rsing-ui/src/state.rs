@@ -4,6 +4,8 @@
 //! by the draw functions; this module owns the flow and shared selection
 //! state.
 
+use crate::voices::usual_part;
+use rsing_format::Part;
 use rsing_library::SongIndexEntry;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +44,19 @@ pub struct PlayerSetup {
 pub struct Session {
     pub song_index: Option<usize>,
     pub num_players: usize,
+    /// Parts that were chosen for a duet instead of the usual ones, one per
+    /// player. Empty without a choice; see [`Session::parts`].
+    pub chosen_parts: Vec<Part>,
+}
+
+impl Session {
+    /// The part of every player if the song is a duet.
+    pub fn parts(&self) -> Vec<Part> {
+        let chosen = |player| self.chosen_parts.get(player).copied();
+        (0..self.num_players.max(1))
+            .map(|player| chosen(player).unwrap_or_else(|| usual_part(player)))
+            .collect()
+    }
 }
 
 /// Top-level game state: screens plus the shared selection state.
@@ -71,12 +86,26 @@ impl Game {
         self.state = AppState::SongSelect;
     }
 
+    /// Count a song of the list in. Its parts are the usual ones: a choice
+    /// was made for the song before.
     pub fn select_song(&mut self, index: usize) {
         if index < self.library.len() {
+            self.session.chosen_parts.clear();
             self.session.song_index = Some(index);
-            self.state = AppState::Countdown;
-            self.countdown_ms = 3000.0;
+            self.count_in();
         }
+    }
+
+    /// Count the same song in once more. Everybody keeps their part.
+    pub fn sing_again(&mut self) {
+        if self.selected_song().is_some() {
+            self.count_in();
+        }
+    }
+
+    fn count_in(&mut self) {
+        self.state = AppState::Countdown;
+        self.countdown_ms = 3000.0;
     }
 
     /// Advance the countdown; starts gameplay when it reaches zero.
@@ -131,6 +160,41 @@ mod tests {
         assert_eq!(g.state, AppState::Countdown);
         g.tick_countdown(2.0);
         assert_eq!(g.state, AppState::Gameplay);
+    }
+
+    #[test]
+    fn a_choice_of_parts_lasts_until_the_next_song_of_the_list() {
+        use Part::{One, Two};
+        let song = SongIndexEntry {
+            title: "Synthetic".into(),
+            artist: "Test".into(),
+            lyrics: Default::default(),
+            txt_path: "song.txt".into(),
+            folder: ".".into(),
+            metadata: Default::default(),
+            category: "Test".into(),
+            audio: None,
+            video: None,
+            cover: None,
+            background: None,
+            medley: None,
+            facts: Default::default(),
+        };
+        let mut g = Game::new(vec![song]);
+        assert_eq!(g.session.parts(), [One], "somebody always sings");
+        g.sing_again();
+        assert_eq!(g.state, AppState::Splash, "no song was sung yet");
+        g.confirm_players(["A", "B", "C"].map(String::from).to_vec());
+        g.select_song(0);
+        assert_eq!(g.session.parts(), [One, Two, One]);
+        g.session.chosen_parts = vec![Two, Two, One];
+        g.countdown_ms = 0.0;
+        g.state = AppState::Results;
+        g.sing_again();
+        assert_eq!((g.state, g.countdown_ms), (AppState::Countdown, 3000.0));
+        assert_eq!(g.session.parts(), [Two, Two, One]);
+        g.select_song(0);
+        assert_eq!(g.session.parts(), [One, Two, One]);
     }
 
     #[test]

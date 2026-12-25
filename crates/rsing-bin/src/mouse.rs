@@ -819,8 +819,8 @@ mod tests {
                 "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n: 0 4 0 Test\nE\n",
             );
             let clock = Arc::new(SongClock::new());
-            let model = rsing_ui::song_model::SongModel::new(&song);
             app.screen = Screen::Gameplay(Box::new(GameplaySession {
+                voices: rsing_ui::SongVoice::all(&song),
                 engine: rsing_ui::GameplayEngine::new(
                     &song,
                     2,
@@ -836,7 +836,6 @@ mod tests {
                 num_players: 2,
                 names: app.game.players.names.clone(),
                 recording: None,
-                model,
                 show: Default::default(),
                 audio_duration_ms: None,
                 audio_started: false,

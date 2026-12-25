@@ -1012,7 +1012,7 @@ impl App {
         &mut self,
         song: &rsing_format::Song,
         category: &str,
-        difficulties: &[rsing_scoring::Difficulty],
+        engine: &rsing_ui::GameplayEngine,
     ) -> Option<Recording> {
         if self.statistics.suspended
             || (self.challenge.is_some() && self.statistics.tournament.is_none())
@@ -1030,14 +1030,15 @@ impl App {
             self.statistics.roster.clone()
         };
         let id = data::new_id();
+        let difficulties = engine.difficulties();
+        let part = |player| part_number(engine.part(player));
         self.statistics.write(Write::Start(Box::new(Start {
             id: id.clone(),
             song: song.clone(),
             category: category.into(),
             players,
             difficulties: level_names(difficulties),
-            // Only solo songs are offered.
-            parts: vec![0; difficulties.len()],
+            parts: (0..engine.num_players).map(part).collect(),
             mode: if self.challenge.is_some() {
                 "challenge"
             } else {
@@ -1063,7 +1064,7 @@ impl App {
         }
         let scores = session
             .engine
-            .results(&session.song)
+            .results(&session.voices)
             .iter()
             .zip(&session.engine.uncounted)
             .map(|(r, &uncounted)| Score {
@@ -1112,6 +1113,10 @@ impl App {
             round,
         }));
     }
+}
+/// How the statistics number the parts: 0 is a solo song.
+pub(super) fn part_number(part: Option<rsing_format::Part>) -> u8 {
+    part.map_or(0, |part| part.index() as u8 + 1)
 }
 fn level_names(levels: &[rsing_scoring::Difficulty]) -> Vec<String> {
     levels.iter().map(|level| level.as_str().into()).collect()
@@ -1467,7 +1472,7 @@ mod tests {
         let mut engine =
             rsing_ui::GameplayEngine::new(&song, singers, 44100, 2048, clock.clone(), easy);
         engine.set_player_difficulties(&app.round_difficulties(singers));
-        let recording = app.record_start(&song, "Pop", engine.difficulties());
+        let recording = app.record_start(&song, "Pop", &engine);
         if completed {
             audio
                 .core()
@@ -1475,8 +1480,8 @@ mod tests {
                 .unwrap()
                 .consume(&mut vec![0.0; 1000], 1000, 1, &clock);
         }
-        let model = rsing_ui::song_model::SongModel::new(&song);
         GameplaySession {
+            voices: rsing_ui::SongVoice::all(&song),
             song,
             engine,
             audio,
@@ -1485,7 +1490,6 @@ mod tests {
             num_players: app.game.players.names.len(),
             names: app.game.players.names.clone(),
             recording,
-            model,
             show: Default::default(),
             audio_duration_ms: Some(1000.0),
             audio_started: true,

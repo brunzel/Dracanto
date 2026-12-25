@@ -214,7 +214,7 @@ mod tests {
             while !core.consume(&mut [0.0; 46], 1_000, 1, &clock) {
                 engine.record_pitch(0, Some(0.0));
             }
-            engine.results(&song)[0].score
+            engine.results(&rsing_ui::SongVoice::all(&song))[0].score
         };
         let mut audio = Arc::new(DecodedAudio {
             samples: vec![0.1; 6_000],

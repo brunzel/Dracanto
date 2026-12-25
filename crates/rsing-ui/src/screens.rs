@@ -361,11 +361,14 @@ pub struct ResultRow {
     pub parts: Option<rsing_scoring::ScoreParts>,
     /// The singer's own level, if known.
     pub difficulty: Option<rsing_scoring::Difficulty>,
+    /// The part of a duet that was sung; `None` in a solo song.
+    pub part: Option<rsing_format::Part>,
     /// The course of the round, line by line.
     pub performance: crate::performance::Performance,
 }
 
 impl ResultRow {
+    /// `song` is the voice that was sung, the very one that `result` came from.
     pub fn new(
         name: String,
         song: &rsing_format::Song,
@@ -382,6 +385,7 @@ impl ResultRow {
             longest_streak: result.longest_streak,
             parts: Some(result.parts()),
             difficulty: None,
+            part: None,
             performance: crate::performance::Performance::new(song, result),
         }
     }
@@ -463,16 +467,15 @@ pub fn verdict(results: &[ResultRow]) -> (&'static str, &'static str) {
 }
 
 /// The rows that beat the best score this song had before. `records` holds
-/// that score for the difficulty of every row: only the best singer of one
-/// difficulty can set its record. Without an earlier score there is nothing to
-/// beat.
+/// that score for the part and the difficulty of every row: only the best
+/// singer of one part and difficulty can set its record. Without an earlier
+/// score there is nothing to beat.
 pub fn new_records(results: &[ResultRow], records: &[Option<i64>]) -> Vec<bool> {
     let record = |row: usize| records.get(row).copied().flatten();
     let row_beats = |row: usize| {
         let own = &results[row];
-        let mut rivals = results
-            .iter()
-            .filter(|r| r.difficulty == own.difficulty && !r.mic_failed);
+        let same = |r: &&ResultRow| (r.part, r.difficulty) == (own.part, own.difficulty);
+        let mut rivals = results.iter().filter(same).filter(|r| !r.mic_failed);
         record(row).is_some_and(|record| record > 0 && own.score > record)
             && !own.mic_failed
             && rivals.all(|r| r.score <= own.score)
@@ -486,12 +489,19 @@ pub fn shared_record(records: &[Option<i64>]) -> Option<i64> {
     first.filter(|_| others.iter().all(|record| record == first))
 }
 
+/// Whether these results can be compared. The parts of a duet are different
+/// tasks, so nobody wins as soon as both were sung.
+pub fn is_contest(results: &[ResultRow]) -> bool {
+    results.len() > 1 && results.windows(2).all(|pair| pair[0].part == pair[1].part)
+}
+
 /// Who won: the best counted score of at least two singers. A tie is shared; a
-/// solo result, a failed microphone or an all-zero round has no winner.
+/// solo result, a failed microphone, an all-zero round or a duet of two parts
+/// has no winner.
 pub fn result_winners(results: &[ResultRow]) -> Vec<bool> {
     let counted = || results.iter().filter(|r| !r.mic_failed);
     let best = counted().map(|r| r.score).max().unwrap_or(0);
-    let contest = counted().count() > 1 && best > 0;
+    let contest = is_contest(results) && counted().count() > 1 && best > 0;
     results
         .iter()
         .map(|r| contest && !r.mic_failed && r.score == best)
@@ -582,6 +592,28 @@ mod tests {
         assert_eq!(shared_record(&[]), None);
         rows[1].mic_failed = true;
         assert_eq!(new_records(&rows, &[Some(7999); 3]), [false, false, true]);
+    }
+
+    #[test]
+    fn the_parts_of_a_duet_have_own_records_and_no_winner() {
+        use rsing_format::Part::{One, Two};
+        let mut rows = rows(&[6000, 8000, 7000]);
+        for (row, part) in rows.iter_mut().zip([One, Two, One]) {
+            row.part = Some(part);
+        }
+        // The better score of the other part takes nobody's record away.
+        let records = [Some(5000), Some(9000), Some(5000)];
+        assert_eq!(new_records(&rows, &records), [false, false, true]);
+        assert_eq!(new_records(&rows, &[Some(5000); 3]), [false, true, true]);
+        assert!(!is_contest(&rows));
+        assert_eq!(result_winners(&rows), [false; 3]);
+        // A failed microphone does not turn the rest into a contest.
+        rows[1].mic_failed = true;
+        assert_eq!(result_winners(&rows), [false; 3]);
+        rows[1].part = Some(One);
+        assert!(is_contest(&rows));
+        assert_eq!(result_winners(&rows), [false, false, true]);
+        assert!(!is_contest(&rows[..1]));
     }
 
     #[test]

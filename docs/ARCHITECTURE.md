@@ -109,7 +109,8 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   apart: a second usable chart, because one of the two cannot be reached, and the first problem if
   no chart of this kind is usable.
 - **Duets are left out** of the library. The scan reads them completely, and one filter holds them
-  and all messages about them back, because there is no mode that could score them correctly.
+  and all messages about them back. They can be scored, but the stage has room for one voice only
+  and the screens have no words for parts.
 - **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
   point to a wrong song that way. New folders need a restart.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
@@ -151,6 +152,13 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   the song clock minus the microphone delay. A beat stays open for one beat or two microphone
   blocks (93 ms), whichever is longer; otherwise fast charts could not reach full points even
   with perfect singing. Longer gaps earn nothing, so lost input is never filled in.
+- **Every singer is scored on their own voice.** The song is split into its voices once per round
+  (`SongVoice`), and each singer has a scoring engine that knows only one of them. A part of a duet
+  is therefore worth 10,000 points like any solo song, however short it is. Unless somebody chooses
+  otherwise, the singers take part 1 and 2 in turn. The parts stay for a repeated song and are
+  forgotten with the next selection.
+- **What concerns everybody takes the whole song:** start, end, the last note, the start signal and
+  the fingerprint. The parts of a duet do not end together, and a round has one clock.
 - **Overlapping analysis windows** were tried and rejected: twice the work, no better scores.
 - **Voice detection** accepts tones with a YIN value up to 0.30. A strict limit loses a voice
   that sings over music. The volume gate, not this limit, keeps the loudspeakers out.
@@ -160,10 +168,10 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
 - **Memory** depends on the number of notes and lines, not on the length of the song. Live and
   final scores read the same sums.
 - **Rounding.** The parts shown in the results are rounded together, so they always add up.
-- **Delay hint.** After a song the program compares the singing with the notes at other delays,
-  up to 300 ms in both directions. It speaks up only with about 9 seconds of voice, 60% matches
-  and a clear gain, and never changes the setting itself: it cannot tell a late microphone from a
-  singer who drags.
+- **Delay hint.** After a song the program compares the singing with the notes at other delays, up
+  to 300 ms in both directions. In a duet, everybody is compared with the notes of their own voice.
+  The program speaks up only with about 9 seconds of voice, 60% matches and a clear gain, and never
+  changes the setting itself: it cannot tell a late microphone from a singer who drags.
 
 `SCORING_VERSION` is stored with each round, and only rounds with the same version compete. New
 rounds have version 1. Version 2 belongs to rounds whose lyrics were scored too; they stay
@@ -337,7 +345,12 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
 - **Pause** goes back to 3 seconds before the last decided position. The engine ignores input until
   that position, so no beat counts twice and none is lost.
 - **Skipping** needs 7 free seconds and leaves 4 as a run-up. It moves the audio player, so the
-  clock stays the only source of time.
+  clock stays the only source of time. In a duet all voices must rest that somebody sings. A
+  part without a singer is a break: whoever sings alone skips the solos of the partner and has the
+  results after their own last note.
+- **Duets are not finished here.** The stage draws one voice, that of the first singer. Singers of
+  the other one keep their card, points and messages, but their notes, streaks and sparks would
+  point to bars that are not there, so the sheet leaves them out.
 - **`#START` and `#END`** are honored unless they cut off a note or the count-in.
 - **Leaving after the last note** keeps the result, since everything has been sung.
 
@@ -353,6 +366,9 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
   best singer.
 - **The trophy** marks the best counted score among at least two singers. A failed microphone, a
   solo or a round without points has none.
+- **Different parts are no contest.** They have different notes and lines, so there is no trophy, no
+  crown while singing and no race. Records compare singers of the same part and level. If everybody
+  sings the same part of a duet, it is a contest like any other. A Challenge takes solo songs only.
 
 ## Song selection
 
@@ -469,7 +485,8 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 | Idea | Reason |
 |---|---|
 | Practicing a passage | Needs its own scoring for every repetition |
-| Duets, party games | Need rules, layouts and scoring of their own |
+| Party games | Need rules, layouts and scoring of their own |
+| Duets in the song list | Points and statistics are ready; stage, choice of parts and results are not |
 | Applause | Synthesized applause needs a listening test |
 | Automatic microphone delay | A late singer looks like a late microphone |
 | Preventing display sleep on Linux | Needs another dependency, and every desktop has its own way |

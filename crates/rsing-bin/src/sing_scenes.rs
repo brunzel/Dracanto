@@ -6,7 +6,7 @@ use rsing_platform::mic::MicState;
 use rsing_ui::gameplay::GameplayView;
 use rsing_ui::sheet::NoteTiming;
 use rsing_ui::show::{Show, SongRecord};
-use rsing_ui::song_model::SongModel;
+use rsing_ui::SongVoice;
 
 /// Two verses, a repeated chorus with golden notes, rap, freestyle, a long
 /// line, held notes and a solo of eighteen seconds.
@@ -46,8 +46,7 @@ pub(super) fn voice(player: usize, ms: f64, note: Option<&NoteTiming>) -> Option
 }
 
 pub(super) struct Simulation {
-    pub song: rsing_format::Song,
-    pub model: SongModel,
+    pub voices: Vec<SongVoice>,
     pub engine: rsing_ui::GameplayEngine,
     pub show: Show,
     clock: Arc<SongClock>,
@@ -56,23 +55,34 @@ pub(super) struct Simulation {
 
 impl Simulation {
     pub fn new(song: rsing_format::Song, players: usize) -> Self {
+        let parts: Vec<_> = (0..players).map(rsing_ui::usual_part).collect();
+        Self::with_parts(song, &parts)
+    }
+
+    pub fn with_parts(song: rsing_format::Song, parts: &[rsing_format::Part]) -> Self {
         let clock = Arc::new(SongClock::new());
-        let engine = rsing_ui::GameplayEngine::new(
+        let voices = SongVoice::all(&song);
+        let engine = rsing_ui::GameplayEngine::with_voices(
             &song,
-            players,
+            &voices,
+            parts,
             44_100,
             2_048,
             clock.clone(),
             rsing_scoring::Difficulty::Medium,
         );
         Self {
-            model: SongModel::new(&song),
+            voices,
             engine,
             show: Show::default(),
-            song,
             clock,
             now_ms: 0.0,
         }
+    }
+
+    /// The voice on the stage: that of the first singer.
+    pub fn shown(&self) -> &SongVoice {
+        &self.voices[self.engine.voice_of()[0]]
     }
 
     /// Sing until this moment, one microphone block and three frames at a time.
@@ -89,14 +99,14 @@ impl Simulation {
             self.clock.set_position_ms(self.now_ms);
             let heard = self.now_ms - self.engine.mic_delay_ms;
             let note = |n: &&NoteTiming| n.start_ms <= heard && heard < n.end_ms;
-            let active = self.model.notes.iter().find(note);
             for player in 0..self.engine.num_players {
-                let sung = voice(player, heard, active);
+                let own = &self.voices[self.engine.voice_of()[player]].model;
+                let sung = voice(player, heard, own.notes.iter().find(note));
                 self.engine
                     .hear(player, if sung.is_some() { 0.7 } else { 0.02 });
                 self.engine.record_pitch(player, sung);
             }
-            let finished = self.engine.update(&self.model);
+            let finished = self.engine.update(&self.voices);
             let scores = self.engine.live_scores();
             for frame in 0..3 {
                 let dt = step / 3.0;
@@ -107,7 +117,7 @@ impl Simulation {
                 let now = self.now_ms - step + dt * (frame + 1) as f64;
                 let lines = if frame == 0 { &finished[..] } else { &[] };
                 self.show
-                    .advance(dt, now, &mut self.engine, &self.model, lines, policy);
+                    .advance(dt, now, &mut self.engine, &self.voices, lines, policy);
             }
         }
     }
@@ -123,7 +133,11 @@ impl Simulation {
     ) {
         let scores = self.engine.live_scores();
         let attainable = self.engine.attainable_scores();
+        let voice = self.engine.voice_of()[0];
+        let SongVoice { song, model } = &self.voices[voice];
         let mut view = GameplayView {
+            voice,
+            voice_of: self.engine.voice_of(),
             feedback: Some(&self.engine.feedback),
             names: &names[..self.engine.num_players],
             mics: &self.engine.mics,
@@ -134,15 +148,15 @@ impl Simulation {
             difficulty: "medium",
             difficulties: self.engine.difficulties(),
             mic_delay_ms: self.engine.mic_delay_ms,
-            audio_duration_ms: Some(self.model.end_ms() + 6_000.0),
-            ..GameplayView::new(&self.model)
+            audio_duration_ms: Some(model.end_ms() + 6_000.0),
+            ..GameplayView::new(model)
         };
         adjust(&mut view);
         rsing_ui::gameplay::draw_gameplay(
             text,
             gpu,
             list,
-            &self.song,
+            song,
             self.now_ms,
             &view,
             &mut self.show,
@@ -157,7 +171,7 @@ impl Simulation {
             role: rsing_ui::stage::StageRole::Singing,
             policy: rsing_ui::motion::policy(),
             song: Some(rsing_ui::singing::stage_show(
-                &self.model,
+                &self.shown().model,
                 &self.show,
                 self.engine.num_players,
                 self.now_ms,
@@ -334,7 +348,7 @@ fn export_singing_scenes() {
                 .observe_mics(&[MicState::Muted, MicState::Failed]);
         }
         sim.run_to(now, voice);
-        let can_skip = sim.engine.skip(&sim.model, now).is_some();
+        let can_skip = sim.engine.skip(&sim.voices, now).is_some();
         for &(width, height) in &sizes {
             let (w, h) = (width as f32, height as f32);
             text.atlas.begin_frame(&gpu.device, &gpu.queue);

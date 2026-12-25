@@ -1,11 +1,11 @@
 //! Counting a song in, while workers read its chart, pictures, audio and video.
 use super::*;
-use rsing_format::Song;
+use rsing_format::{Part, Song};
 use rsing_library::{SongIndexEntry, StageView};
 use rsing_platform::mic::MicState;
 use rsing_ui::count_in::{CountIn, Singer, HANDOVER_MS};
 use rsing_ui::show::{Show, SongRecord};
-use rsing_ui::song_model::SongModel;
+use rsing_ui::SongVoice;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -15,7 +15,7 @@ use song_pictures::Pictures;
 /// A chart that can be sung, or `None`.
 type Chart = Option<Box<Song>>;
 
-enum Part {
+enum FilePart {
     Chart(Chart),
     Pictures(Pictures),
 }
@@ -28,7 +28,7 @@ pub(crate) struct SongFiles {
     chart: Option<Chart>,
     pictures: Option<Pictures>,
     jobs: mpsc::Sender<(u64, Box<SongIndexEntry>)>,
-    parts: mpsc::Receiver<(u64, Part)>,
+    parts: mpsc::Receiver<(u64, FilePart)>,
 }
 
 impl SongFiles {
@@ -50,14 +50,14 @@ impl SongFiles {
                         continue;
                     }
                     let chart = read_chart(&entry.txt_path);
-                    if done.send((epoch, Part::Chart(chart))).is_err() {
+                    if done.send((epoch, FilePart::Chart(chart))).is_err() {
                         break;
                     }
                     if superseded() {
                         continue;
                     }
                     let pictures = load(&entry);
-                    if done.send((epoch, Part::Pictures(pictures))).is_err() {
+                    if done.send((epoch, FilePart::Pictures(pictures))).is_err() {
                         break;
                     }
                 }
@@ -105,8 +105,8 @@ impl SongFiles {
         loop {
             match self.parts.try_recv() {
                 Ok((epoch, _)) if epoch != self.epoch.load(Ordering::Relaxed) => {}
-                Ok((_, Part::Chart(chart))) => self.chart = Some(chart),
-                Ok((_, Part::Pictures(pictures))) => self.pictures = Some(pictures),
+                Ok((_, FilePart::Chart(chart))) => self.chart = Some(chart),
+                Ok((_, FilePart::Pictures(pictures))) => self.pictures = Some(pictures),
                 Err(mpsc::TryRecvError::Empty) => break,
                 // Never leave a countdown waiting for a worker that is gone.
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -136,8 +136,8 @@ impl SongFiles {
 
 fn read_chart(path: &Path) -> Chart {
     let song = rsing_format::read_song(path).unwrap_or_default();
-    let playable =
-        !song.lines.is_empty() && !song.is_duet() && rsing_format::validate(&song).is_empty();
+    let sung = !song.lines.is_empty() || song.is_duet();
+    let playable = sung && rsing_format::validate(&song).is_empty();
     playable.then(|| Box::new(song))
 }
 
@@ -151,16 +151,22 @@ pub(crate) struct Range {
 /// What the singing screen keeps about a song. It is made as soon as the chart
 /// is known, draws the stage of the count-in, and goes on with the song.
 pub(crate) struct Stage {
-    pub model: SongModel,
+    pub voices: Vec<SongVoice>,
     pub show: Show,
 }
 
 impl Stage {
     pub(crate) fn new(song: &Song, view: StageView) -> Self {
         Self {
-            model: SongModel::new(song),
+            voices: SongVoice::all(song),
             show: Show::new(view),
         }
+    }
+
+    /// Which voice every singer of these parts has.
+    pub(crate) fn voice_of(&self, parts: &[Part]) -> Vec<usize> {
+        let voice = |part: &Part| rsing_ui::voice_index(*part, &self.voices);
+        parts.iter().map(voice).collect()
     }
 
     /// The stage to count in. Without notes there would be nothing to see, so
@@ -178,7 +184,9 @@ impl Stage {
 
 /// Everything besides the count-in that its stage needs.
 pub(super) struct StageLook<'a> {
-    pub song: &'a Song,
+    /// Which voice every player sings. The stage has room for one, that of the
+    /// first singer.
+    pub voice_of: &'a [usize],
     pub range: Range,
     pub age_ms: f64,
     pub difficulties: &'a [rsing_scoring::Difficulty],
@@ -353,12 +361,22 @@ impl App {
             self.refuse_song("This song can't be played. Choose another song.");
             return false;
         }
-        let levels = self.round_difficulties(self.game.session.num_players.max(1));
+        let parts = self.game.session.parts();
+        let levels = self.round_difficulties(parts.len());
         if let Some(song) = self.song_files.chart() {
+            if self.challenge.is_some() && song.is_duet() {
+                // Two parts are no duel. The list knew another version of the
+                // chart, or it would not have been drawn.
+                self.refuse_song("This song can't be played. Choose another song.");
+                return false;
+            }
             if !std::mem::replace(&mut self.counting.asked_record, true) {
-                // Singers of different levels have no record in common.
-                let common = levels.iter().all(|level| *level == levels[0]);
-                let common = common.then(|| (0, levels[0].as_str()));
+                let part = |part: &Part| stats::part_number(song.is_duet().then_some(*part));
+                let mut singers = parts.iter().map(part).zip(&levels);
+                // Singers of different voices or levels have no record in common.
+                let first = singers.next().expect("at least one singer");
+                let common = singers.all(|other| other == first);
+                let common = common.then(|| (first.0, first.1.as_str()));
                 self.statistics.request_holder(song, common);
             }
         }
@@ -419,7 +437,11 @@ pub(super) fn draw(
         let names: Vec<String> = scene.singers.iter().map(|s| s.name.to_string()).collect();
         let mics: Vec<MicState> = scene.singers.iter().map(|s| s.mic).collect();
         let players = names.len();
+        let voice = look.voice_of[0];
+        let SongVoice { song, model } = &stage.voices[voice];
         let view = rsing_ui::gameplay::GameplayView {
+            voice,
+            voice_of: look.voice_of,
             names: &names,
             mics: &mics,
             scores: &vec![0; players],
@@ -434,7 +456,7 @@ pub(super) fn draw(
             has_video: over_picture,
             large_lyrics: look.settings.lyrics_large,
             count_in_ms: Some(scene.remaining_ms),
-            ..rsing_ui::gameplay::GameplayView::new(&stage.model)
+            ..rsing_ui::gameplay::GameplayView::new(model)
         };
         let clock_ms = rsing_ui::mic_test::picture_time_ms(
             look.range.start_ms - scene.remaining_ms.min(3_000.0),
@@ -445,7 +467,7 @@ pub(super) fn draw(
             text,
             gpu,
             list,
-            look.song,
+            song,
             clock_ms,
             &view,
             &mut stage.show,
@@ -549,12 +571,10 @@ mod tests {
 
     #[test]
     fn a_chart_that_cannot_be_sung_ends_the_countdown_at_once() {
-        let duet = CHART.replace(": 0 4 0 la", "P1\n: 0 4 0 la\nP2\n: 0 4 0 la");
         let trio = CHART.replace(": 0 4 0 la", ": 0 4 0 la\nP4\n: 0 4 0 la");
         for (name, text) in [
             ("missing", None),
             ("empty", Some("")),
-            ("duet", Some(&*duet)),
             ("third voice", Some(&*trio)),
         ] {
             let mut app = counting(name, text);

@@ -16,6 +16,8 @@ mod challenge;
 mod collage;
 mod covers;
 #[cfg(test)]
+mod duet_rounds;
+#[cfg(test)]
 mod flow_scenes;
 mod frame_pacing;
 mod frame_stats;
@@ -254,7 +256,12 @@ fn collage_visible(state: AppState, challenge_song_selected: bool) -> bool {
 
 /// Per-gameplay media + engine state (created on countdown end).
 struct GameplaySession {
+    /// The whole chart: its range, its records and its fingerprint belong to
+    /// all voices together.
     song: rsing_format::Song,
+    /// The voices of the song, for the points, notes and lyrics of its singers.
+    /// The engine knows who sings which one.
+    voices: Vec<rsing_ui::SongVoice>,
     engine: rsing_ui::GameplayEngine,
     audio: AudioPlayer,
     video: Option<song_video::Slot>,
@@ -262,8 +269,6 @@ struct GameplaySession {
     num_players: usize,
     names: Vec<String>,
     recording: Option<stats::Recording>,
-    /// Everything the screen knows about the chart in advance.
-    model: rsing_ui::song_model::SongModel,
     show: rsing_ui::show::Show,
     audio_duration_ms: Option<f64>,
     /// True once the audio stream actually started (drives the clock).
@@ -297,33 +302,54 @@ struct Playback {
 }
 
 impl GameplaySession {
+    /// The voice that a player sings.
+    fn voice(&self, player: usize) -> &rsing_ui::SongVoice {
+        &self.voices[self.engine.voice_of()[player]]
+    }
+
+    /// What everybody has sung, one row per player.
+    fn result_rows(&self) -> Vec<rsing_ui::ResultRow> {
+        let results = self.engine.results(&self.voices);
+        let row = |(player, result)| {
+            let name = self.names.get(player).cloned();
+            let name = name.unwrap_or_else(|| numbered("Player {n}", player + 1));
+            self.result_row(player, name, result)
+        };
+        results.iter().enumerate().map(row).collect()
+    }
+
     fn result_row(
         &self,
         player: usize,
         name: String,
         result: &rsing_scoring::PlayerResult<'_>,
     ) -> rsing_ui::ResultRow {
-        let mut row = rsing_ui::ResultRow::new(name, &self.song, result);
+        let mut row = rsing_ui::ResultRow::new(name, &self.voice(player).song, result);
         row.mic_failed = self.engine.uncounted[player];
         row.mic_muted = self.engine.mics[player] == rsing_platform::mic::MicState::Muted;
         row.difficulty = self.engine.difficulties().get(player).copied();
+        row.part = self.engine.part(player);
         row
     }
 
     fn skip_target(&self) -> Option<rsing_ui::Skip> {
         (self.playback.skippable && !self.paused && self.audio_started)
-            .then(|| self.engine.skip(&self.model, self.audio.position_ms()))
+            .then(|| self.engine.skip(&self.voices, self.audio.position_ms()))
             .flatten()
     }
 
-    /// What Canti notices of the song.
+    /// What Canti notices of the song. He has a solo only while all voices
+    /// rest that somebody sings.
     fn mood(&self) -> rsing_ui::mascot::SongMood {
         let now_ms = self.audio.display_ms();
-        let rest = self.model.long_rest(now_ms);
-        let lively = rest.is_some() || self.model.chorus_level(now_ms) > 0.5;
+        let sung = || self.engine.sung(&self.voices).map(|voice| &voice.model);
+        let rests: Option<Vec<_>> = sung().map(|voice| voice.long_rest(now_ms)).collect();
+        let rests = rests.into_iter().flatten();
+        let rest = rests.min_by(|a, b| a.to_ms.total_cmp(&b.to_ms));
+        let lively = rest.is_some() || sung().any(|voice| voice.chorus_level(now_ms) > 0.5);
         rsing_ui::mascot::SongMood {
             beat: lively
-                .then(|| self.model.beat(now_ms))
+                .then(|| sung().next()?.beat(now_ms))
                 .flatten()
                 .map(|(phase, _)| phase),
             rest_left: rest.map(|rest| ((rest.to_ms - now_ms) / 1000.0) as f32),
@@ -336,7 +362,7 @@ impl GameplaySession {
     /// window takes over the results without the effects nobody saw.
     fn present(&mut self, dt_ms: f64, scores: &[i64], hidden: bool) {
         let policy = rsing_ui::motion::policy();
-        let finished = self.engine.update(&self.model);
+        let finished = self.engine.update(&self.voices);
         if hidden {
             self.engine.feedback.settle(scores);
         } else {
@@ -350,7 +376,7 @@ impl GameplaySession {
         let now_ms = self.audio.display_ms();
         let engine = &mut self.engine;
         self.show
-            .advance(dt_ms, now_ms, engine, &self.model, &finished, policy);
+            .advance(dt_ms, now_ms, engine, &self.voices, &finished, policy);
     }
 
     fn skip(&mut self, videos: &song_video::Worker) {
@@ -1220,8 +1246,7 @@ impl App {
                 .unwrap_or_else(|| rsing_audio::decode_song(&path).map(Arc::new))
             {
                 Ok(mut decoded) => {
-                    let notes = rsing_ui::sheet::note_timings(&song);
-                    let last_note_ms = notes.iter().map(|n| n.end_ms).fold(0.0, f64::max);
+                    let last_note_ms = rsing_ui::gameplay::last_note_ms(&song);
                     let delay_ms = self.settings.mic_delay_ms as f64;
                     song_audio::sing_out(&mut decoded, last_note_ms, delay_ms);
                     audio.load_decoded(decoded);
@@ -1254,9 +1279,18 @@ impl App {
         let num_players = self.game.session.num_players.max(1);
         let mut mic = self.take_mic(num_players);
         phases.mark("mic");
+        let view = self.stage_view();
+        let song_start::Stage { voices, show } = self.counting.take_stage(&song, view);
         let difficulties = self.round_difficulties(num_players);
-        let mut engine =
-            rsing_ui::GameplayEngine::new(&song, num_players, 44100, 2048, clock, difficulties[0]);
+        let mut engine = rsing_ui::GameplayEngine::with_voices(
+            &song,
+            &voices,
+            &self.game.session.parts(),
+            44100,
+            2048,
+            clock,
+            difficulties[0],
+        );
         self.configure_engine(&mut engine);
         phases.mark("engine");
         let audio_duration_ms = if audio.duration_ms() > 0.0 {
@@ -1278,11 +1312,10 @@ impl App {
             return;
         }
         self.ui_motion.start_revision = self.ui_motion.start_revision.wrapping_add(1);
-        let view = self.stage_view();
-        let song_start::Stage { model, show } = self.counting.take_stage(&song, view);
-        let recording = self.record_start(&song, &entry.category, engine.difficulties());
+        let recording = self.record_start(&song, &entry.category, &engine);
         self.screen = Screen::Gameplay(Box::new(GameplaySession {
             song,
+            voices,
             engine,
             audio,
             video,
@@ -1290,7 +1323,6 @@ impl App {
             num_players,
             names,
             recording,
-            model,
             show,
             audio_duration_ms,
             audio_started,
@@ -1339,23 +1371,7 @@ impl App {
                 self.settings.collage_volume as f32 / 100.0,
             )
         });
-        let names = session.names.clone();
-        let results = session.engine.results(&session.song);
-        self.results = (0..session.num_players)
-            .map(|i| {
-                let name = names
-                    .get(i)
-                    .cloned()
-                    .unwrap_or_else(|| numbered("Player {n}", i + 1));
-                let Some(result) = results.get(i) else {
-                    return rsing_ui::ResultRow {
-                        name,
-                        ..Default::default()
-                    };
-                };
-                session.result_row(i, name, result)
-            })
-            .collect();
+        self.results = session.result_rows();
         self.game.finish_song();
         if self.challenge.is_some() {
             if completed {
@@ -1490,9 +1506,10 @@ impl App {
     /// Start the paused song again. The interrupted attempt is recorded like a
     /// cancelled song.
     fn restart_song(&mut self) {
-        let Some(index) = self.game.session.song_index else {
+        let Some(entry) = self.game.selected_song() else {
             return;
         };
+        let path = entry.txt_path.clone();
         let (decoded, song) = match &self.screen {
             Screen::Gameplay(session) if session.playback.restartable => {
                 (session.audio.decoded(), session.song.clone())
@@ -1501,11 +1518,10 @@ impl App {
         };
         self.reset_dialog_focus();
         self.abort_song();
-        self.game.select_song(index);
+        self.game.sing_again();
         if let (Some(path), Some(decoded)) = (self.selected_audio_path(), decoded) {
             self.song_audio.provide(path, decoded);
         }
-        let path = self.game.library[index].txt_path.clone();
         self.song_files.provide(path, song);
     }
 
@@ -1769,7 +1785,7 @@ impl App {
             song: match (phase, clock_ms, &self.screen) {
                 (Some(_), Some(ms), Screen::Gameplay(session)) => {
                     Some(rsing_ui::singing::stage_show(
-                        &session.model,
+                        &session.voice(0).model,
                         &session.show,
                         session.num_players,
                         ms,
@@ -2294,18 +2310,19 @@ impl App {
             }
             AppState::Countdown => {
                 let medley = self.medley.enabled;
-                let chart = if medley {
-                    let ready = self.medley.ready.as_ref();
-                    ready.map(|ready| (&ready.song, ready.range()))
+                let range = if medley {
+                    self.medley.ready.as_ref().map(medley::Prepared::range)
                 } else {
                     song_files.chart().map(|song| {
                         let delay_ms = self.settings.mic_delay_ms as f64;
                         let (start_ms, end_ms) = rsing_ui::playback_range(song, delay_ms);
                         let end_ms = end_ms.or(self.song_audio.duration_ms());
-                        (song, song_start::Range { start_ms, end_ms })
+                        song_start::Range { start_ms, end_ms }
                     })
                 };
                 let mut stage = counting.stage.take();
+                let voice_of = stage.as_ref().map(|s| s.voice_of(&game.session.parts()));
+                let voice_of = voice_of.unwrap_or_default();
                 let song = song_start::CountedSong::new(
                     game.selected_song(),
                     medley.then_some((self.medley.played, self.medley.total)),
@@ -2328,9 +2345,9 @@ impl App {
                 ));
                 song_start::draw(
                     &scene,
-                    stage.as_mut().zip(chart).map(|(stage, (song, range))| {
+                    stage.as_mut().zip(range).map(|(stage, range)| {
                         let look = song_start::StageLook {
-                            song,
+                            voice_of: &voice_of,
                             range,
                             age_ms: counting.stage_ms(),
                             difficulties: &count_in_levels,
@@ -2354,16 +2371,20 @@ impl App {
                     let singing = game.state == AppState::Gameplay && !session.paused;
                     let run_up = session.run_up().filter(|_| singing);
                     let GameplaySession {
-                        song,
+                        voices,
                         engine,
                         names,
-                        model,
                         show,
                         audio_duration_ms,
                         playback,
                         ..
                     } = &mut **session;
+                    // One sheet has room for one voice: that of the first singer.
+                    let voice = engine.voice_of()[0];
+                    let rsing_ui::SongVoice { song, model } = &voices[voice];
                     let view = rsing_ui::gameplay::GameplayView {
+                        voice,
+                        voice_of: engine.voice_of(),
                         feedback: Some(&engine.feedback),
                         mics: &engine.mics,
                         names,
@@ -3174,8 +3195,8 @@ mod tests {
             "#TITLE:Pause\n#ARTIST:Synthetic\n#BPM:120\n#AUDIO:test.wav\n: 0 4 0 la\n- 4\nE\n",
         );
         let clock = Arc::new(SongClock::new());
-        let model = rsing_ui::song_model::SongModel::new(&song);
         GameplaySession {
+            voices: rsing_ui::SongVoice::all(&song),
             engine: rsing_ui::GameplayEngine::new(
                 &song,
                 1,
@@ -3191,7 +3212,6 @@ mod tests {
             num_players: 1,
             names: vec!["Singer".into()],
             recording: None,
-            model,
             show: Default::default(),
             audio_duration_ms: None,
             audio_started: false,
@@ -3232,7 +3252,7 @@ mod tests {
         session.song = rsing_format::parse_song(
             "#TITLE:Break\n#ARTIST:Synthetic\n#BPM:240\n#GAP:20000\n#AUDIO:song.wav\n: 0 16 0 la\n- 16\n: 320 16 0 lo\nE\n",
         );
-        session.model = rsing_ui::song_model::SongModel::new(&session.song);
+        session.voices = rsing_ui::SongVoice::all(&session.song);
         let clock = session.audio.clock().clone();
         session.engine = rsing_ui::GameplayEngine::new(
             &session.song,

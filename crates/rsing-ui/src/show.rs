@@ -6,6 +6,7 @@ use crate::gameplay::{FinishedLine, GameplayEngine};
 use crate::motion::MotionPolicy;
 use crate::sheet::{fold_to_target, nearest_pitch, Sparks};
 use crate::song_model::SongModel;
+use crate::voices::SongVoice;
 use rsing_library::StageView;
 use rsing_scoring::PitchSample;
 
@@ -97,10 +98,12 @@ pub struct Singer {
 pub struct Show {
     pub singers: [Singer; 4],
     pub sparks: Sparks,
-    pub lyrics: crate::lyrics::LyricsCache,
+    /// One per voice, because the cache tells songs apart by their number of
+    /// lines only.
+    pub lyrics: [crate::lyrics::LyricsCache; 2],
     pub crown: Option<Crown>,
-    /// Sum and number of the line coverages of all singers.
-    lines: Vec<(f32, u8)>,
+    /// Per voice and line: sum and number of the coverages of its singers.
+    lines: [Vec<(f32, u8)>; 2],
     record: Option<SongRecord>,
     record_age_ms: f64,
     view: StageView,
@@ -121,7 +124,7 @@ impl Default for Show {
             sparks: Sparks::default(),
             lyrics: Default::default(),
             crown: None,
-            lines: Vec::new(),
+            lines: Default::default(),
             record: None,
             record_age_ms: 0.0,
             view: StageView::Full,
@@ -187,9 +190,10 @@ impl Show {
         self.controls
     }
 
-    /// Average coverage of a line over all singers who finished it.
-    pub fn line_result(&self, line: usize) -> Option<f32> {
-        let (sum, count) = *self.lines.get(line)?;
+    /// Average coverage of a line of one voice over all singers who finished
+    /// it.
+    pub fn line_result(&self, voice: usize, line: usize) -> Option<f32> {
+        let (sum, count) = *self.lines.get(voice)?.get(line)?;
         (count > 0).then(|| sum / count as f32)
     }
 
@@ -200,12 +204,13 @@ impl Show {
     }
 
     /// Follow the engine by one frame. `now_ms` is the time that is drawn.
+    /// Everybody is shown on the notes of their own voice.
     pub fn advance(
         &mut self,
         dt_ms: f64,
         now_ms: f64,
         engine: &mut GameplayEngine,
-        model: &SongModel,
+        voices: &[SongVoice],
         finished: &[FinishedLine],
         policy: MotionPolicy,
     ) {
@@ -214,13 +219,16 @@ impl Show {
         } else {
             0.0
         };
-        self.lines.resize(model.lines.len(), (0.0, 0));
+        for (lines, voice) in self.lines.iter_mut().zip(voices) {
+            lines.resize(voice.model.lines.len(), (0.0, 0));
+        }
         for line in finished {
-            self.line_finished(line);
+            self.line_finished(line, engine.voice_of()[line.player]);
         }
         let scores = engine.live_scores();
         let players = engine.num_players.min(4);
         for (player, singer) in self.singers.iter_mut().enumerate().take(players) {
+            let model = &voices[engine.voice_of()[player]].model;
             let tolerance = engine.difficulties()[player].pitch_tolerance();
             let level = engine.levels().get(player).copied().unwrap_or(0.0);
             // After a pause the song goes back, but the newest sample is still
@@ -290,7 +298,7 @@ impl Show {
         players > 1 && self.singers[..players.min(4)].iter().all(|s| s.lines > 0)
     }
 
-    fn line_finished(&mut self, line: &FinishedLine) {
+    fn line_finished(&mut self, line: &FinishedLine, voice: usize) {
         let singer = &mut self.singers[line.player];
         singer.lines += 1;
         // Good lines lift the stage quickly, weak ones only calm it down.
@@ -302,14 +310,14 @@ impl Show {
             LineGrade::Quiet => -0.10,
         };
         singer.heat_target = (singer.heat_target + change).clamp(0.0, 1.0);
-        if let Some((sum, count)) = self.lines.get_mut(line.line) {
+        if let Some((sum, count)) = self.lines[voice].get_mut(line.line) {
             *sum += line.result.earned as f32;
             *count += 1;
         }
     }
 
     /// The crown moves only between lines that everybody has finished, and
-    /// not back and forth in a close race.
+    /// not back and forth in a close race. The parts of a duet are no contest.
     fn advance_crown(&mut self, dt: f64, scores: &[i64], engine: &GameplayEngine) {
         const LEAD: i64 = 100;
         const KEEP_MS: f64 = 3_000.0;
@@ -318,7 +326,8 @@ impl Show {
         }
         let players = engine.num_players.min(4);
         let lines = self.singers[0].lines;
-        if players < 2 || lines == 0 || self.singers[..players].iter().any(|s| s.lines != lines) {
+        let together = self.singers[..players].iter().all(|s| s.lines == lines);
+        if players < 2 || lines == 0 || !together || !engine.one_voice() {
             return;
         }
         let Some(best) = (0..players).max_by_key(|&p| scores[p]) else {
@@ -672,7 +681,7 @@ mod tests {
     fn nobody_is_heard_before_the_place_of_the_newest_sample() {
         let mut show = Show::new(StageView::Full);
         let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 400 0 a\nE");
-        let model = SongModel::new(&song);
+        let voices = SongVoice::all(&song);
         let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
         let easy = rsing_scoring::Difficulty::Easy;
         let mut engine = GameplayEngine::new(&song, 1, 44100, 2048, clock.clone(), easy);
@@ -681,7 +690,7 @@ mod tests {
         let last = engine.samples[0].last().unwrap().time_ms;
         let mut heard = |at: f64| {
             clock.set_position_ms(at);
-            show.advance(10.0, at, &mut engine, &model, &[], MotionPolicy::default());
+            show.advance(10.0, at, &mut engine, &voices, &[], MotionPolicy::default());
             show.singers[0].voice.note.is_some()
         };
         assert!(heard(last + 20.0));
@@ -694,13 +703,20 @@ mod tests {
     fn views_cross_over_and_controls_rest() {
         let mut show = Show::new(StageView::Full);
         let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 4 0 a\nE");
-        let model = SongModel::new(&song);
+        let voices = SongVoice::all(&song);
         let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
         let easy = rsing_scoring::Difficulty::Easy;
         let mut engine = GameplayEngine::new(&song, 1, 44100, 2048, clock, easy);
         let mut run = |show: &mut Show, ms: f64| {
             for _ in 0..(ms / 10.0) as usize {
-                show.advance(10.0, 0.0, &mut engine, &model, &[], MotionPolicy::default());
+                show.advance(
+                    10.0,
+                    0.0,
+                    &mut engine,
+                    &voices,
+                    &[],
+                    MotionPolicy::default(),
+                );
             }
         };
         run(&mut show, 3_900.0);

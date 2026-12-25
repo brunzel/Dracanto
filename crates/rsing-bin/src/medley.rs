@@ -410,12 +410,13 @@ impl App {
         let video_gap_ms = self.video_gap_ms(&ready.song.metadata);
         self.ui_motion.start_revision = self.ui_motion.start_revision.wrapping_add(1);
         self.medley.end_ms = Some(ready.end_ms.min(audio.duration_ms()));
-        let song_start::Stage { model, show } = {
+        let song_start::Stage { voices, show } = {
             let view = self.stage_view();
             self.counting.take_stage(&ready.song, view)
         };
         self.screen = Screen::Gameplay(Box::new(GameplaySession {
             song: ready.song,
+            voices,
             engine,
             audio,
             video: ready.video.map(|video| self.song_videos.adopt(video)),
@@ -423,7 +424,6 @@ impl App {
             num_players,
             names: self.game.players.names.clone(),
             recording: None,
-            model,
             show,
             audio_duration_ms: Some(ready.end_ms),
             audio_started: true,
@@ -441,15 +441,7 @@ impl App {
             .medley
             .end_ms
             .is_some_and(|end| session.audio.position_ms() + 1.0 >= end);
-        self.results = session
-            .engine
-            .results(&session.song)
-            .iter()
-            .enumerate()
-            .map(|(i, r)| {
-                session.result_row(i, session.names.get(i).cloned().unwrap_or_default(), r)
-            })
-            .collect();
+        self.results = session.result_rows();
         session.mic.stop();
         if !completed {
             self.medley.cancel();
@@ -1022,8 +1014,8 @@ mod tests {
             engine.record_pitch(0, score.then_some(0.0));
         }
         audio.seek(6500.0);
-        let model = rsing_ui::song_model::SongModel::new(&song);
         Box::new(GameplaySession {
+            voices: rsing_ui::SongVoice::all(&song),
             song,
             engine,
             audio,
@@ -1032,7 +1024,6 @@ mod tests {
             num_players: 1,
             names: vec!["Guest".into()],
             recording: None,
-            model,
             show: Default::default(),
             audio_duration_ms: Some(6500.0),
             audio_started: true,

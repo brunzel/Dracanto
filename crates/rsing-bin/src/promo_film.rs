@@ -51,10 +51,9 @@ pub(super) fn sung(session: &GameplaySession) -> Option<Vec<Vec<f32>>> {
     SUNG_MS.set(now);
     let heard = now - session.engine.mic_delay_ms;
     let is_heard = |note: &&NoteTiming| note.start_ms <= heard && heard < note.end_ms;
-    let note = session.model.notes.iter().find(is_heard);
-    let block = |player| match sing(player, heard, note) {
-        Some(pitch) => tone(pitch),
-        None => vec![0.0; 2048],
+    let block = |player| {
+        let note = session.voice(player).model.notes.iter().find(is_heard);
+        sing(player, heard, note).map_or_else(|| vec![0.0; 2048], tone)
     };
     Some((0..session.num_players).map(block).collect())
 }

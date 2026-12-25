@@ -26,7 +26,12 @@ const CLEAR_LEAD: f32 = 1_500.0;
 /// Borrowed per-frame view data for the gameplay scene renderer.
 #[derive(Clone, Copy)]
 pub struct GameplayView<'a> {
+    /// The voice on the sheet. There is one sheet so far: singers of the other
+    /// voice of a duet have their cards, but no notes.
     pub model: &'a SongModel,
+    pub voice: usize,
+    /// Voice of every player; empty if all of them are on the sheet.
+    pub voice_of: &'a [usize],
     pub feedback: Option<&'a PerformanceFeedback>,
     pub names: &'a [String],
     pub mics: &'a [MicState],
@@ -34,7 +39,7 @@ pub struct GameplayView<'a> {
     /// Best score each player can still reach.
     pub attainable: &'a [i64],
     pub samples: &'a [Vec<PitchSample>],
-    /// Per player, per flattened `song.lines` note: evaluated hit state.
+    /// Per player, per flattened note of their own voice: evaluated hit state.
     pub note_hits: &'a [Vec<Option<bool>>],
     /// Caption of the difficulty button.
     pub difficulty: &'static str,
@@ -65,6 +70,8 @@ impl<'a> GameplayView<'a> {
     pub fn new(model: &'a SongModel) -> Self {
         Self {
             model,
+            voice: 0,
+            voice_of: &[],
             feedback: None,
             names: &[],
             mics: &[],
@@ -83,6 +90,11 @@ impl<'a> GameplayView<'a> {
             count_in_ms: None,
             continues_at_ms: None,
         }
+    }
+
+    /// Whether this player sings the voice on the sheet.
+    fn on_sheet(&self, player: usize) -> bool {
+        self.voice_of.get(player).is_none_or(|v| *v == self.voice)
     }
 
     fn tolerance(&self, player: usize) -> f64 {
@@ -142,8 +154,9 @@ pub fn stage_show(model: &SongModel, show: &Show, players: usize, ms: f64) -> cr
 }
 
 /// Draw the gameplay scene: background light, lyrics, the shared note sheet
-/// with all voices, score cards, time bar and messages. The caller draws the
-/// video beneath this and passes `width`/`height` as the render target size.
+/// with all voices, score cards, time bar and messages. `song` is the voice on
+/// the sheet, like the model of the view. The caller draws the video beneath
+/// this and passes `width`/`height` as the render target size.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_gameplay(
     text: &mut TextRenderer,
@@ -193,7 +206,7 @@ pub fn draw_gameplay(
         over_video: view.has_video,
         alpha: presence * (1.0 - 2.0 * alone).abs(),
     };
-    draw_lyrics(text, gpu, list, &mut show.lyrics, &scene);
+    draw_lyrics(text, gpu, list, &mut show.lyrics[view.voice], &scene);
 
     let still = crate::motion::policy().reduced();
     let (lo, hi) = view.model.pitch_range(clock_ms, still);
@@ -378,10 +391,10 @@ fn draw_sheet(
     if full > 0.0 {
         let effects = list.items.len();
         draw_events(list, sheet, view);
-        draw_sparks(list, sheet, show, sparks);
+        draw_sparks(list, sheet, view, show, sparks);
         list.present_since(effects, [0.0, 0.0], full);
     }
-    for player in 0..layout.players {
+    for player in (0..layout.players).filter(|&p| view.on_sheet(p)) {
         draw_meter(list, layout, &show.singers[player], player);
     }
     list.clip_since(start, panel);
@@ -416,7 +429,9 @@ fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>
             continue;
         }
         // Hit by any player (merged shared sheet).
-        let results = view.note_hits.iter().filter_map(|p| p.get(i).copied());
+        let hits = view.note_hits.iter().enumerate();
+        let hits = hits.filter(|(player, _)| view.on_sheet(*player));
+        let results = hits.filter_map(|(_, p)| p.get(i).copied());
         let result = results.fold(None, |best: Option<bool>, hit| match (best, hit) {
             (Some(true), _) | (_, Some(true)) => Some(true),
             (one, other) => one.or(other),
@@ -543,7 +558,7 @@ fn player_color(player: usize) -> Color {
 /// playhead follows the voice at once.
 fn draw_voices(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>, show: &Show) {
     let players = view.samples.len().min(4);
-    for player in 0..players {
+    for player in (0..players).filter(|&p| view.on_sheet(p)) {
         draw_voice(list, sheet, view, &show.singers[player], player, players);
     }
     // Orbs lie above all fills.
@@ -703,7 +718,7 @@ fn orb_y(
     players: usize,
 ) -> Option<f32> {
     let pitch = singer.voice.pitch?;
-    if !singing_now(view.model, sheet.now_ms) {
+    if !view.on_sheet(player) || !singing_now(view.model, sheet.now_ms) {
         return None;
     }
     let s = sheet.layout.scale;
@@ -820,7 +835,7 @@ fn draw_streaks(
     };
     let places = orb_places(sheet, view, show, players).map(|place| place.map(|(_, y)| y));
     let still = crate::motion::policy().reduced();
-    for player in 0..players {
+    for player in (0..players).filter(|&p| view.on_sheet(p)) {
         let streak = &show.singers[player].streak;
         // Beside what has been sung: the notes ahead stay free.
         let right = sheet.layout.playhead_x - 30.0 * s;
@@ -929,7 +944,8 @@ fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
     let policy = crate::motion::policy();
     for (event, count) in feedback.events().iter().zip(event_particles(feedback)) {
         let style = effect_style(event, policy);
-        if count == 0 || event.age_ms >= style.duration_ms {
+        let shown = view.on_sheet(event.player);
+        if !shown || count == 0 || event.age_ms >= style.duration_ms {
             continue;
         }
         let c = event_color(event.kind);
@@ -960,12 +976,19 @@ fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
 }
 
 /// Sparks that stream from a voice on a golden note.
-fn draw_sparks(list: &mut DrawList, sheet: &Sheet, show: &Show, limit: usize) {
+fn draw_sparks(
+    list: &mut DrawList,
+    sheet: &Sheet,
+    view: &GameplayView<'_>,
+    show: &Show,
+    limit: usize,
+) {
     let s = sheet.layout.scale;
     if crate::motion::policy().reduced() {
         return;
     }
-    for spark in show.sparks.sparks().iter().take(limit) {
+    let sparks = show.sparks.sparks().iter();
+    for spark in sparks.filter(|s| view.on_sheet(s.player)).take(limit) {
         let d = spark.size * (0.4 + 0.6 * spark.fade()) * s;
         let x = sheet.layout.playhead_x + spark.x * s;
         let y = sheet.y(spark.pitch) + spark.y * s;
@@ -1388,7 +1411,8 @@ fn draw_duel(
     view: &GameplayView<'_>,
     show: &Show,
 ) {
-    let Some(r) = layout.duel().filter(|_| show.compared(2)) else {
+    let rivals = view.on_sheet(0) == view.on_sheet(1) && show.compared(2);
+    let Some(r) = layout.duel().filter(|_| rivals) else {
         return;
     };
     let s = layout.scale;
@@ -1489,7 +1513,7 @@ fn draw_time_bar(
         stretch(from, to, ON_SCRIM.with_alpha(0.30));
     }
     for (index, line) in model.lines.iter().enumerate() {
-        if let Some(result) = show.line_result(index) {
+        if let Some(result) = show.line_result(view.voice, index) {
             stretch(line.start_ms, line.end_ms, line_color(f64::from(result)));
         }
     }
