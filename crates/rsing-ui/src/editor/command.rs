@@ -124,8 +124,8 @@ commands! {
     PlayRestBoth "play-rest-both" Playing "From this line to the end: song, tones and clicks" "" ["Ctrl+Alt+Shift+P"];
     PlayVideo "play-video" Playing "From this line to the end: song and video" "" ["V"];
     PlayVideoClicks "play-video-clicks" Playing "From this line to the end: song, video and clicks" "" ["Shift+V"];
-    VolumeUp "volume-up" Playing "Song volume {n}" "+5 %" ["PageUp"];
-    VolumeDown "volume-down" Playing "Song volume {n}" "−5 %" ["PageDown"];
+    VolumeUp "volume-up" Playing "Song volume {n} %" "+5" ["PageUp"];
+    VolumeDown "volume-down" Playing "Song volume {n} %" "−5" ["PageDown"];
 
     Golden "golden" NoteTypes "Golden note on or off" "" ["G"];
     Freestyle "freestyle" NoteTypes "Freestyle note on or off" "" ["F"];

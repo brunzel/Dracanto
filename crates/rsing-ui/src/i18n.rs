@@ -64,6 +64,12 @@ pub fn message(source: &str, args: &[(&str, String)]) -> String {
     out.push_str(rest);
     out
 }
+/// Two translated sentences behind each other. After a full stop of Chinese and
+/// Japanese there is no space, because it is as wide as a letter.
+pub fn sentences(first: &str, second: &str) -> String {
+    let space = if first.ends_with('。') { "" } else { " " };
+    format!("{first}{space}{second}")
+}
 pub fn numbered(source: &str, n: usize) -> String {
     message(source, &[("n", n.to_string())])
 }
@@ -668,7 +674,7 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Part", "Stimme", "Voz", "Voix", "Voce"],
     ["General", "Allgemein", "General", "Général", "Generale"],
     ["Saving", "Speichern", "Guardar", "Sauvegarde", "Salvataggio"],
-    ["Moving around", "Bewegen", "Navegación", "Navigation", "Navigazione"],
+    ["Moving around", "Navigation", "Navegación", "Navigation", "Navigazione"],
     ["Listening", "Anhören", "Escuchar", "Écoute", "Ascolto"],
     ["Kinds of notes", "Notentypen", "Tipos de notas", "Types de notes", "Tipi di note"],
     ["Pitch", "Tonhöhe", "Tono", "Hauteur", "Altezza"],
@@ -693,17 +699,17 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Previous note", "Vorherige Note", "Nota anterior", "Note précédente", "Nota precedente"],
     ["Next note", "Nächste Note", "Nota siguiente", "Note suivante", "Nota successiva"],
     ["Note: song", "Note: Song", "Nota: canción", "Note : chanson", "Nota: brano"],
-    ["Note: tone", "Note: Ton", "Nota: tono", "Note : synthé", "Nota: tono"],
-    ["Note: song and tone", "Note: Song und Ton", "Nota: canción y tono", "Note : chanson et synthé", "Nota: brano e tono"],
+    ["Note: tone", "Note: Ton", "Nota: sintetizador", "Note : synthé", "Nota: tono"],
+    ["Note: song and tone", "Note: Song und Ton", "Nota: canción y sintetizador", "Note : chanson et synthé", "Nota: brano e tono"],
     ["Line: song and clicks", "Zeile: Song und Klicks", "Frase: canción y clics", "Phrase : chanson et clics", "Frase: brano e clic"],
-    ["Line: tones and clicks", "Zeile: Töne und Klicks", "Frase: tonos y clics", "Phrase : synthé et clics", "Frase: toni e clic"],
-    ["Line: song, tones and clicks", "Zeile: Song, Töne und Klicks", "Frase: canción, tonos y clics", "Phrase : chanson, synthé et clics", "Frase: brano, toni e clic"],
+    ["Line: tones and clicks", "Zeile: Töne und Klicks", "Frase: sintetizador y clics", "Phrase : synthé et clics", "Frase: toni e clic"],
+    ["Line: song, tones and clicks", "Zeile: Song, Töne und Klicks", "Frase: canción, sintetizador y clics", "Phrase : chanson, synthé et clics", "Frase: brano, toni e clic"],
     ["From this line to the end: song and clicks", "Ab dieser Zeile bis zum Ende: Song und Klicks", "Desde esta frase hasta el final: canción y clics", "De cette phrase à la fin : chanson et clics", "Da questa frase fino alla fine: brano e clic"],
-    ["From this line to the end: tones and clicks", "Ab dieser Zeile bis zum Ende: Töne und Klicks", "Desde esta frase hasta el final: tonos y clics", "De cette phrase à la fin : synthé et clics", "Da questa frase fino alla fine: toni e clic"],
-    ["From this line to the end: song, tones and clicks", "Ab dieser Zeile bis zum Ende: Song, Töne und Klicks", "Desde esta frase hasta el final: canción, tonos y clics", "De cette phrase à la fin : chanson, synthé et clics", "Da questa frase fino alla fine: brano, toni e clic"],
+    ["From this line to the end: tones and clicks", "Ab dieser Zeile bis zum Ende: Töne und Klicks", "Desde esta frase hasta el final: sintetizador y clics", "De cette phrase à la fin : synthé et clics", "Da questa frase fino alla fine: toni e clic"],
+    ["From this line to the end: song, tones and clicks", "Ab dieser Zeile bis zum Ende: Song, Töne und Klicks", "Desde esta frase hasta el final: canción, sintetizador y clics", "De cette phrase à la fin : chanson, synthé et clics", "Da questa frase fino alla fine: brano, toni e clic"],
     ["From this line to the end: song and video", "Ab dieser Zeile bis zum Ende: Song und Video", "Desde esta frase hasta el final: canción y vídeo", "De cette phrase à la fin : chanson et vidéo", "Da questa frase fino alla fine: brano e video"],
     ["From this line to the end: song, video and clicks", "Ab dieser Zeile bis zum Ende: Song, Video und Klicks", "Desde esta frase hasta el final: canción, vídeo y clics", "De cette phrase à la fin : chanson, vidéo et clics", "Da questa frase fino alla fine: brano, video e clic"],
-    ["Song volume {n}", "Songlautstärke {n}", "Volumen de la canción {n}", "Volume de la chanson {n}", "Volume del brano {n}"],
+    ["Song volume {n} %", "Songlautstärke {n} %", "Volumen de la canción {n} %", "Volume de la chanson {n} %", "Volume del brano {n}%"],
     ["Golden note on or off", "Goldene Note setzen oder aufheben", "Activar o desactivar la nota dorada", "Activer ou désactiver la note dorée", "Attiva o disattiva la nota dorata"],
     ["Freestyle note on or off", "Freestyle-Note setzen oder aufheben", "Activar o desactivar la nota freestyle", "Activer ou désactiver la note freestyle", "Attiva o disattiva la nota freestyle"],
     ["Pitch of the note {n}", "Tonhöhe der Note {n}", "Tono de la nota {n}", "Hauteur de la note {n}", "Altezza della nota {n}"],
@@ -752,8 +758,8 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Paste only the text of the marked line", "Nur den Text der markierten Zeile einfügen", "Pegar solo el texto de la frase marcada", "Coller seulement le texte de la phrase marquée", "Incolla solo il testo della frase segnata"],
     ["Paste text and notes of the marked line", "Text und Noten der markierten Zeile einfügen", "Pegar el texto y las notas de la frase marcada", "Coller le texte et les notes de la phrase marquée", "Incolla testo e note della frase segnata"],
     ["Paste only the notes of the marked line", "Nur die Noten der markierten Zeile einfügen", "Pegar solo las notas de la frase marcada", "Coller seulement les notes de la phrase marquée", "Incolla solo le note della frase segnata"],
-    ["Paste {n} lines from the marked one on: they replace this line and the next ones", "{n} Zeilen ab der markierten einfügen: Sie ersetzen die Zeilen ab hier", "Pegar {n} frases desde la marcada: sustituyen a esta y a las siguientes", "Coller {n} phrases depuis la phrase marquée : elles remplacent celle-ci et les suivantes", "Incolla {n} frasi a partire da quella segnata: sostituiscono questa e le successive"],
-    ["Paste {n} lines from the marked one on: the first replaces this line, the others follow as new ones", "{n} Zeilen ab der markierten einfügen: Die erste ersetzt diese, der Rest kommt neu dahinter", "Pegar {n} frases desde la marcada: la primera sustituye a esta y las demás se insertan detrás", "Coller {n} phrases depuis la phrase marquée : la 1re remplace celle-ci, les autres s’ajoutent après", "Incolla {n} frasi a partire da quella segnata: la prima sostituisce questa, le altre la seguono"],
+    ["Paste {n} lines from the marked one on: they replace this line and the next ones", "{n} Zeilen ab der markierten einfügen: Sie ersetzen die Zeilen ab hier", "Pegar {n} frases desde la marcada: sustituyen a la frase actual y a las siguientes", "Coller {n} phrases depuis la phrase marquée : elles remplacent la phrase actuelle et les suivantes", "Incolla {n} frasi a partire da quella segnata: sostituiscono questa e le successive"],
+    ["Paste {n} lines from the marked one on: the first replaces this line, the others follow as new ones", "{n} Zeilen ab der markierten einfügen: Die erste ersetzt diese, der Rest kommt neu dahinter", "Pegar {n} frases desde la marcada: la primera sustituye a la frase actual y las demás se insertan detrás", "Coller {n} phrases depuis la phrase marquée : la 1re remplace la phrase actuelle, les autres s’ajoutent après", "Incolla {n} frasi a partire da quella segnata: la prima sostituisce questa, le altre la seguono"],
     ["Saved. Mistakes in the notes: {n}. {first}", "Gespeichert. Fehler in den Noten: {n}. {first}", "Guardado. Errores en las notas: {n}. {first}", "Enregistré. Erreurs dans les notes : {n}. {first}", "Salvato. Errori nelle note: {n}. {first}"],
     ["Saved without the medley. Mistakes in the notes: {n}. {first}", "Ohne das Medley gespeichert. Fehler in den Noten: {n}. {first}", "Guardado sin el medley. Errores en las notas: {n}. {first}", "Enregistré sans le medley. Erreurs dans les notes : {n}. {first}", "Salvato senza il medley. Errori nelle note: {n}. {first}"],
     ["Song volume: {n} %", "Songlautstärke: {n} %", "Volumen de la canción: {n} %", "Volume de la chanson : {n} %", "Volume del brano: {n}%"],
@@ -927,12 +933,13 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Duets", "Duette", "Duetos", "Duos", "Duetti"],
     ["Your voice is being recorded   ←/→ = stop", "Deine Stimme wird aufgenommen   ←/→ = Stopp", "Grabando tu voz   ←/→ = parar", "Enregistrement de ta voix en cours   ←/→ = arrêter", "Registrazione della tua voce in corso   ←/→ = ferma"],
     ["{key} edit", "{key} bearbeiten", "{key} editar", "{key} modifier", "{key} modifica"],
-    ["File saved. As a duet the song no longer appears in Challenge and Medley.", "Datei gespeichert. Als Duett erscheint der Song nicht mehr in Challenge und Medley.", "Archivo guardado. Al ser un dueto, la canción ya no aparece en Challenge ni en Medley.", "Fichier enregistré. Comme c’est un duo, la chanson n’apparaît plus dans Challenge ni dans Medley.", "File salvato. Essendo un duetto, il brano non compare più in Challenge e Medley."],
+    ["File saved. As a duet the song no longer appears in Challenge and Medley.", "Datei gespeichert. Als Duett erscheint der Song nicht mehr in Challenge und Medley.", "Archivo guardado. Al ser un dueto, la canción ya no aparece en Challenge ni en Medley.", "Fichier enregistré. Devenue un duo, la chanson n’apparaît plus dans Challenge ni Medley.", "File salvato. Essendo un duetto, il brano non compare più in Challenge e Medley."],
     ["File saved. The song is no longer a duet.", "Datei gespeichert. Der Song ist kein Duett mehr.", "Archivo guardado. La canción ya no es un dueto.", "Fichier enregistré. La chanson n’est plus un duo.", "File salvato. Il brano non è più un duetto."],
-    ["Saved. As a duet the song no longer appears in Challenge and Medley. Mistakes in the notes: {n}. {first}", "Gespeichert. Als Duett erscheint der Song nicht mehr in Challenge und Medley. Fehler in den Noten: {n}. {first}", "Guardado. Al ser un dueto, la canción ya no aparece en Challenge ni en Medley. Errores en las notas: {n}. {first}", "Enregistré. Comme c’est un duo, la chanson n’apparaît plus dans Challenge ni dans Medley. Erreurs dans les notes : {n}. {first}", "Salvato. Essendo un duetto, il brano non compare più in Challenge e Medley. Errori nelle note: {n}. {first}"],
-    ["The folder has more than one duet now. From the next start on, the song list shows only {file} of them.", "Der Ordner enthält jetzt mehrere Duette. Ab dem nächsten Start zeigt die Songliste davon nur noch {file}.", "Ahora la carpeta contiene varios duetos. Cuando reinicies el juego, la lista de canciones solo mostrará uno: {file}.", "Le dossier contient maintenant plusieurs duos. À partir du prochain démarrage, la liste des chansons n’en affichera qu’un : {file}.", "Ora la cartella contiene più di un duetto. Dal prossimo avvio l’elenco dei brani ne mostrerà solo uno: {file}."],
-    ["The folder has more than one solo song now. From the next start on, the song list shows only {file} of them.", "Der Ordner enthält jetzt mehrere Solosongs. Ab dem nächsten Start zeigt die Songliste davon nur noch {file}.", "Ahora la carpeta contiene varias canciones a una voz. Cuando reinicies el juego, la lista de canciones solo mostrará una: {file}.", "Le dossier contient maintenant plusieurs chansons à une voix. À partir du prochain démarrage, la liste des chansons n’en affichera qu’une : {file}.", "Ora la cartella contiene più di un brano a una voce. Dal prossimo avvio l’elenco dei brani ne mostrerà solo uno: {file}."],
+    ["Saved. As a duet the song no longer appears in Challenge and Medley. Mistakes in the notes: {n}. {first}", "Gespeichert. Als Duett erscheint der Song nicht mehr in Challenge und Medley. Fehler in den Noten: {n}. {first}", "Guardado. Al ser un dueto, la canción ya no aparece en Challenge ni en Medley. Errores en las notas: {n}. {first}", "Enregistré. Devenue un duo, la chanson n’apparaît plus dans Challenge ni Medley. Erreurs dans les notes : {n}. {first}", "Salvato. Essendo un duetto, il brano non compare più in Challenge e Medley. Errori nelle note: {n}. {first}"],
+    ["The folder has more than one duet now. From the next start on, the song list shows only {file} of them.", "Der Ordner enthält jetzt mehrere Duette. Ab dem nächsten Start zeigt die Songliste davon nur noch {file}.", "Ahora la carpeta contiene varios duetos. Cuando reinicies el juego, la lista de canciones solo mostrará uno: {file}.", "Le dossier contient plusieurs duos. Au prochain démarrage, la liste n’en affichera qu’un : {file}.", "Ora la cartella contiene più di un duetto. Dal prossimo avvio l’elenco dei brani ne mostrerà solo uno: {file}."],
+    ["The folder has more than one solo song now. From the next start on, the song list shows only {file} of them.", "Der Ordner enthält jetzt mehrere Solosongs. Ab dem nächsten Start zeigt die Songliste davon nur noch {file}.", "Ahora la carpeta contiene varias canciones a una voz. Cuando reinicies el juego, la lista de canciones solo mostrará una: {file}.", "Le dossier contient plusieurs chansons à une voix. Au prochain démarrage, la liste n’en affichera qu’une : {file}.", "Ora la cartella contiene più di un brano a una voce. Dal prossimo avvio l’elenco dei brani ne mostrerà solo uno: {file}."],
     ["The video cannot be played.", "Das Video lässt sich nicht abspielen.", "El vídeo no se puede reproducir.", "La vidéo ne peut pas être lue.", "Il video non può essere riprodotto."],
+    ["{part}: {name}", "{part}: {name}", "{part}: {name}", "{part} : {name}", "{part}: {name}"],
 ];
 
 /// Keys and translations of one language.
@@ -1182,6 +1189,11 @@ mod tests {
         set_language(Language::default());
     }
 
+    #[test]
+    fn a_space_stands_only_behind_a_narrow_full_stop() {
+        assert_eq!(sentences("Saved.", "More."), "Saved. More.");
+        assert_eq!(sentences("保存しました。", "次。"), "保存しました。次。");
+    }
     #[test]
     fn placeholder_audit_counts_repetitions_and_formatting_preserves_values() {
         assert_ne!(placeholders("{item} then {item}"), placeholders("{item}"));

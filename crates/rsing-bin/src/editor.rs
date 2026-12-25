@@ -23,6 +23,7 @@ use rsing_ui::editor::{
     draw, Command as Edit, Editor, EditorView, Effect, Grip, Hold, Key, Keymap, Level, Mode,
     Notice, Place, Press, SongState, Target,
 };
+use rsing_ui::i18n::sentences;
 use rsing_ui::pointer::{Clicks, DOUBLE_CLICK};
 use rsing_ui::ConfirmChoice;
 use singer::Singer;
@@ -280,7 +281,7 @@ impl Session {
         let others = message(text, &[("file", short_name(file))]);
         // What the save changed is still news.
         let saved = editor.notice().map(Notice::text).unwrap_or_default();
-        editor.say(format!("{saved} {others}"), Level::Warning);
+        editor.say(sentences(&saved, &others), Level::Warning);
     }
 
     /// Stop what plays, whoever asks for it.

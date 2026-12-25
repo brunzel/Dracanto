@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::keymap::original;
 use super::{Command, Group, Key, Keymap, Level, Press, Reach, Refusal, Shortcut};
-use crate::i18n::{message, tr};
+use crate::i18n::{message, sentences, tr};
 
 pub use draw::{draw, HelpView};
 
@@ -515,17 +515,17 @@ impl Help {
             }
         }
         if let Some(news) = &self.news {
-            let taken_from = |losers: &[Command]| match losers {
-                [] => String::new(),
+            let taken_from = |text: &str, losers: &[Command]| match losers {
+                [] => text.to_string(),
                 losers => {
                     let args = [("command", names(losers))];
-                    format!(" {}", message("Taken from: {command}", &args))
+                    sentences(text, &message("Taken from: {command}", &args))
                 }
             };
             let (level, text) = match news {
                 News::Assigned { shortcut, losers } => {
                     let text = message("New shortcut: {key}.", &[("key", name(shortcut))]);
-                    (Level::Done, text + &taken_from(losers))
+                    (Level::Done, taken_from(&text, losers))
                 }
                 News::Removed(shortcut) => {
                     let args = [("key", name(shortcut))];
@@ -538,7 +538,7 @@ impl Help {
                 News::Refused(refusal) => (Level::Warning, tr(refusal.text()).to_string()),
                 News::Reset { losers } => {
                     let text = tr("The command has its original shortcut.");
-                    (Level::Done, text.to_string() + &taken_from(losers))
+                    (Level::Done, taken_from(text, losers))
                 }
                 News::ResetAll => {
                     let text = tr("All commands have their original shortcuts.");

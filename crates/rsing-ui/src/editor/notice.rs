@@ -4,7 +4,7 @@
 use rsing_format::{Problem, ProblemKind};
 use rsing_platform::mic::MicState;
 
-use crate::i18n::{message, numbered, tr};
+use crate::i18n::{message, numbered, sentences, tr};
 use crate::mic_test::{mic_notice, MUTED_HELP};
 
 /// How the status line shows a notice.
@@ -263,7 +263,7 @@ impl Notice {
 
 /// What else there is to say about a save, and that the second part is gone.
 fn dissolved(text: &str) -> String {
-    format!("{text} {}", Notice::DuetDissolved.text())
+    sentences(text, &Notice::DuetDissolved.text())
 }
 
 /// A mistake and where it is, counted from 1.

@@ -552,6 +552,11 @@ fn a_double_click_in_a_long_row_of_the_other_voice_hits_one_syllable() {
             let hits = targets(&home.app, now, &gpu, &mut text);
             let second = rsing_ui::pointer::hit_test(&hits, point).unwrap();
             assert_eq!(second.action, hit.action);
+            // Drawing takes long on a busy computer.
+            let now = home.app.pointer_epoch.elapsed();
+            let clicks = &mut home.app.editor.as_mut().unwrap().clicks;
+            clicks.forget();
+            clicks.click(hit.action, now);
             home.app.mouse_action(second.action);
             assert_eq!(*home.editor().mode(), Mode::Text);
             assert_eq!(

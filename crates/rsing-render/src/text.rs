@@ -52,6 +52,12 @@ fn borrowed_letters(
         .chain('\u{2190}'..='\u{21ff}')
         .collect();
     let mut missing = select(family.family_name(), letters, false);
+    // Arrows stand side by side, so all of them come from one font.
+    let arrows = '\u{2190}'..='\u{2193}';
+    if missing.iter().any(|letter| arrows.contains(letter)) {
+        missing.retain(|letter| !arrows.contains(letter));
+        missing.extend(arrows);
+    }
     let mut borrowed = HashMap::new();
     for lender in ["Noto Sans", "Noto Sans CJK JP"] {
         let found = select(lender, missing.clone(), true);
