@@ -1275,6 +1275,31 @@ fn edits_of_an_earlier_session_wait_until_they_are_fetched() {
 }
 
 #[test]
+fn rescued_edits_are_known_until_they_are_saved() {
+    let mut editor = editor(SOLO);
+    let doc = ChartDoc::parse(SOLO.replace("one", "won").as_bytes()).unwrap();
+    editor.offer(doc, "Ctrl+Y".to_string());
+    keys(&mut editor, "G");
+    assert!(!editor.rescued());
+    // What is saved now are not they.
+    keys(&mut editor, "S Ctrl+Y");
+    editor.saved();
+    assert!(editor.rescued());
+    keys(&mut editor, "Ctrl+Z");
+    assert!(!editor.rescued());
+    keys(&mut editor, "Ctrl+Y Right G");
+    assert!(editor.rescued());
+    // A save that fails changes nothing.
+    keys(&mut editor, "S");
+    editor.save_failed();
+    assert!(editor.rescued());
+    keys(&mut editor, "S");
+    editor.saved();
+    keys(&mut editor, "G");
+    assert!(!editor.rescued() && editor.unsaved());
+}
+
+#[test]
 fn a_notice_lasts_until_the_next_key() {
     let mut editor = editor(SOLO);
     keys(&mut editor, "C");

@@ -70,6 +70,17 @@ impl Home {
         self.dir.path().join("recovery")
     }
 
+    /// Whether the song is in memory after its decoding, if there was one.
+    fn keeps_the_sound_of(&mut self, song: &str) -> bool {
+        let file = self.chart(song).with_file_name("a.wav");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.app.song_audio.settled(&file) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.app.song_audio.duration_ms().is_some()
+    }
+
     fn copy_count(&self) -> usize {
         fs::read_dir(self.copies()).map_or(0, |files| files.count())
     }
@@ -142,6 +153,26 @@ impl Home {
         self.editor().doc().voices[0].lines[line].notes[note].pitch
     }
 
+    /// The syllable at the cursor.
+    fn text(&self) -> &str {
+        let (line, note) = self.cursor();
+        &self.editor().doc().voices[0].lines[line].notes[note].text
+    }
+
+    /// What the window reports for a press and its release.
+    fn event(&mut self, code: KeyCode, meaning: winit::keyboard::Key, text: &str) {
+        let key = PhysicalKey::Code(code);
+        self.app.key_event(key, &meaning, text, false);
+        self.app.key_up(code);
+    }
+
+    /// Bring the offered edits back, whatever else is there to redo.
+    fn fetch(&mut self) {
+        self.ctrl(KeyCode::KeyY);
+        assert_eq!(self.editor().notice(), Some(&Notice::Recovered));
+        self.app.update_editor();
+    }
+
     fn message(&self) -> String {
         let notice = self.editor().notice();
         notice.map_or_else(String::new, |notice| notice.text())
@@ -191,8 +222,11 @@ fn command_e_opens_only_on_a_mac() {
 fn only_the_plain_song_list_opens_songs() {
     let mut home = home(&[("one", CHART)]);
     home.app.medley.enabled = true;
-    home.ctrl(KeyCode::KeyE);
-    assert_eq!(home.app.game.state, AppState::SongSelect);
+    for held in [ModifiersState::CONTROL, ModifiersState::SUPER] {
+        home.press(held, KeyCode::KeyE, Some('e'));
+        assert_eq!(home.app.game.state, AppState::SongSelect);
+        assert_eq!(home.app.song_select.filter, "", "{held:?}");
+    }
     home.app.medley.enabled = false;
     for state in [AppState::MainMenu, AppState::ChallengeRound] {
         home.app.game.state = state;
@@ -246,6 +280,7 @@ fn songs_that_cannot_be_edited_say_why() {
             panic!("{index} is open");
         };
         assert!(why.starts_with(reason), "{why}");
+        assert!(!home.keeps_the_sound_of(["duet", "fraction", "gone"][index]));
         home.key(KeyCode::ArrowDown);
         assert_eq!(home.app.game.state, AppState::Editor);
         home.key(KeyCode::Enter);
@@ -280,7 +315,37 @@ fn the_song_is_decoded_in_the_background() {
     assert_eq!(home.pitch(), 1);
 }
 
+#[test]
+fn a_song_that_was_left_early_is_not_kept_in_memory() {
+    let mut home = home(&[("one", CHART)]);
+    home.ctrl(KeyCode::KeyE);
+    home.key(KeyCode::Escape);
+    assert_eq!(home.app.game.state, AppState::SongSelect);
+    assert!(!home.keeps_the_sound_of("one"));
+}
+
 // Keys and mouse
+
+/// macOS uses Ctrl with the arrows itself, so Command is the only way there.
+#[cfg(target_os = "macos")]
+#[test]
+fn command_works_in_the_editor() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    let command = ModifiersState::SUPER;
+    home.press(command, KeyCode::ArrowUp, None);
+    assert_eq!(home.pitch(), 1);
+    home.press(command, KeyCode::KeyZ, Some('z'));
+    assert_eq!(home.pitch(), 0);
+    // This one belongs to the system.
+    home.press(command, KeyCode::KeyQ, Some('q'));
+    assert_eq!(home.app.game.state, AppState::Editor);
+    // It writes nothing while text is typed.
+    home.key(KeyCode::F4);
+    home.press(command, KeyCode::KeyB, Some('b'));
+    home.press(command, KeyCode::IntlYen, Some('|'));
+    assert_eq!(home.text(), "Drag");
+}
 
 #[test]
 fn the_keys_of_the_game_are_free() {
@@ -366,6 +431,123 @@ fn text_is_typed_with_accents_and_erased() {
     assert_eq!(home.editor().doc().voices[0].lines[0].notes.len(), 2);
 }
 
+/// Windows reports every key although the input method has it.
+#[test]
+fn an_input_method_has_the_keys_to_itself() {
+    use winit::keyboard::{Key, NamedKey};
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.key(KeyCode::F4);
+    let preedit = |text: &str| Ime::Preedit(text.to_string(), None);
+    for (code, text) in [
+        (KeyCode::KeyK, "k"),
+        (KeyCode::KeyI, "き"),
+        (KeyCode::Backspace, "k"),
+        (KeyCode::KeyA, "か"),
+        // In the list of candidates the text can stay the same.
+        (KeyCode::ArrowRight, "か"),
+        (KeyCode::Enter, ""),
+    ] {
+        (0..2).for_each(|_| home.event(code, Key::Named(NamedKey::Process), ""));
+        home.app.editor_ime(preedit(text));
+    }
+    home.app.editor_ime(Ime::Commit("か".into()));
+    assert_eq!((home.text(), home.editor().mode()), ("Dragか", &Mode::Text));
+    // Some hand a key back before their text is finished. It is not meant for
+    // the editor, but nobody is caught there.
+    home.app.editor_ime(preedit("´"));
+    home.event(KeyCode::Backspace, Key::Named(NamedKey::Backspace), "");
+    assert_eq!(home.text(), "Dragか");
+    home.event(KeyCode::Backspace, Key::Named(NamedKey::Backspace), "");
+    assert_eq!(home.text(), "Drag");
+    home.app.editor_ime(preedit("´"));
+    home.app.editor_ime(Ime::Disabled);
+    home.event(KeyCode::Enter, Key::Named(NamedKey::Enter), "\r");
+    assert_eq!(home.editor().mode(), &Mode::Normal);
+}
+
+/// macOS does not report the release of a key while an accent waits for its
+/// letter.
+#[test]
+fn a_held_arrow_ends_with_a_dead_key() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.key(KeyCode::F4);
+    home.app.keyboard(KeyCode::ArrowRight, None);
+    home.app.editor_ime(Ime::Enabled);
+    home.app.editor_ime(Ime::Preedit("´".into(), Some((0, 2))));
+    let later = home.app.pointer_epoch.elapsed() + Duration::from_secs(2);
+    home.app.repeat_editor_key(later);
+    home.app.editor_ime(Ime::Preedit(String::new(), None));
+    home.app.editor_ime(Ime::Commit("é".into()));
+    assert_eq!((home.cursor(), home.text()), ((0, 1), "oné"));
+}
+
+/// Brazilian keyboards have the question mark on a key that no US keyboard has,
+/// and macOS has no name for it at all.
+#[test]
+fn every_key_with_a_sign_writes_it() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.key(KeyCode::F4);
+    for (code, sign) in [
+        (KeyCode::IntlRo, "?"),
+        (KeyCode::IntlYen, "|"),
+        (KeyCode::NumpadEqual, "="),
+        (KeyCode::NumpadComma, ","),
+        (KeyCode::ContextMenu, "\u{f735}"),
+        (KeyCode::KeyA, "´a"),
+    ] {
+        home.event(code, winit::keyboard::Key::Character(sign.into()), sign);
+    }
+    assert_eq!(home.text(), "Drag?|=,´a");
+    let unnamed = PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::MacOS(0x5e));
+    let sign = winit::keyboard::Key::Character("_".into());
+    home.app.key_event(unnamed, &sign, "_", false);
+    home.app.modifiers = ModifiersState::CONTROL;
+    home.app.key_event(unnamed, &sign, "_", false);
+    home.event(KeyCode::IntlRo, sign.clone(), "?");
+    assert_eq!(home.text(), "Drag?|=,´a_");
+    // Without the text mode they mean nothing.
+    home.app.modifiers = ModifiersState::empty();
+    home.key(KeyCode::Enter);
+    home.app.key_event(unnamed, &sign, "_", false);
+    assert_eq!(home.text(), "Drag?|=,´a_");
+}
+
+#[test]
+fn a_message_outlives_the_key_that_caused_it() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.key(KeyCode::F5);
+    (0..8).for_each(|_| home.key(KeyCode::Backspace));
+    home.app.keyboard(KeyCode::Enter, Some('\r'));
+    let start = home.app.pointer_epoch.elapsed();
+    home.app
+        .repeat_editor_key(start + Duration::from_millis(130));
+    assert_eq!(home.message(), "This BPM value does not work.");
+}
+
+#[test]
+fn keys_that_were_lost_are_said_after_more_important_news() {
+    let text = "Your changed keys could not be read. The usual ones work.";
+    let mut home = home(&[("one", CHART)]);
+    home.app.editor_setup.keys_lost = true;
+    home.open();
+    assert_eq!(home.message(), text);
+    home.ctrl(KeyCode::ArrowUp);
+    home.leave();
+    home.app.editor_setup.keys_lost = true;
+    home.open();
+    assert!(home.message().starts_with("There are unsaved changes"));
+    home.key(KeyCode::ArrowRight);
+    home.app.update_editor();
+    assert_eq!(home.message(), text);
+    home.key(KeyCode::ArrowRight);
+    home.app.update_editor();
+    assert_eq!(home.message(), "");
+}
+
 #[test]
 fn clicks_select_and_the_wheel_turns_lines() {
     let mut home = home(&[("one", CHART)]);
@@ -390,6 +572,71 @@ fn clicks_select_and_the_wheel_turns_lines() {
     // A third one does not close it.
     home.app.mouse_action(syllable(1));
     assert_eq!(*home.editor().mode(), Mode::Text);
+}
+
+/// A row that is too long for its field follows the cursor, but not between
+/// two clicks at the same point.
+#[test]
+fn a_double_click_works_in_a_line_that_is_too_long() {
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("no GPU adapter - skipping");
+        return;
+    };
+    let notes: String = (0..40)
+        .map(|i| format!(": {} 3 0  syllable{i}\n", 4 * i))
+        .collect();
+    let chart = CHART.split(": 0 4").next().unwrap().to_string() + &notes + "E\n";
+    let mut home = home(&[("long", &chart)]);
+    home.open();
+    let mut text = TextRenderer::new();
+    let mut syllables = |app: &App, now: Duration| {
+        text.atlas.begin_frame(&gpu.device, &gpu.queue);
+        let (mut list, mut hits) = (DrawList::new(), Vec::new());
+        let session = app.editor.as_deref().unwrap();
+        let (setup, focus) = (&app.editor_setup, app.dialog_focus);
+        let (text, w, h) = (&mut text, 1280.0, 720.0);
+        draw(
+            session, setup, focus, now, &gpu, text, &mut list, w, h, &mut hits,
+        );
+        hits.retain(|hit| matches!(hit.action, Action::Editor(Target::Syllable(_))));
+        hits
+    };
+    let long_ago = Duration::from_secs(9);
+    let mut clicked = 0;
+    for start in [0, 20, 39] {
+        let place = Action::Editor(Target::Note(at(0, start)));
+        home.app.mouse_action(place);
+        let now = home.app.pointer_epoch.elapsed();
+        let row = syllables(&home.app, now);
+        assert!(row.len() < 40, "it fits");
+        for hit in row {
+            home.app.mouse_action(place);
+            let point = [hit.rect.centerx(), hit.rect.centery()];
+            home.app.mouse_action(hit.action);
+            assert_eq!(*home.editor().mode(), Mode::Normal);
+            // A slow computer must not turn this into two single clicks.
+            let now = home.app.pointer_epoch.elapsed();
+            let session = home.app.editor.as_mut().unwrap();
+            session.clicked.as_mut().unwrap().1 = now;
+            session.still.as_mut().unwrap().1 = now + DOUBLE_CLICK;
+            let row = syllables(&home.app, now);
+            let second = rsing_ui::pointer::hit_test(&row, point).unwrap();
+            assert_eq!(second.action, hit.action);
+            home.app.mouse_action(second.action);
+            assert_eq!(*home.editor().mode(), Mode::Text);
+            assert_eq!(
+                Action::Editor(Target::Syllable(home.editor().place())),
+                hit.action
+            );
+            home.key(KeyCode::Enter);
+            clicked += 1;
+        }
+        // Then the selected one goes to the middle.
+        let after = syllables(&home.app, long_ago);
+        let place = Action::Editor(Target::Syllable(home.editor().place()));
+        assert!(after.iter().any(|hit| hit.action == place));
+    }
+    assert!(clicked > 12, "{clicked}");
 }
 
 #[test]
@@ -471,6 +718,64 @@ fn a_saved_song_takes_its_past_along() {
     assert_eq!(home.app.game.library[index].facts.key, new);
     home.leave();
     assert_eq!(home.copy_count(), 0);
+}
+
+#[test]
+fn the_search_finds_what_was_saved_in_the_editor() {
+    let mut home = home(&[("one", CHART), ("two", &CHART.replace("Dragon", "Moon"))]);
+    home.app.update_song_select(16.0);
+    let search = |home: &mut Home, words: &str| {
+        let songs = &home.app.game.library;
+        home.app.song_select.set_filter(words.into(), songs);
+        let found = home.app.song_select.visible_indices().len();
+        home.app.song_select.set_filter(String::new(), songs);
+        found
+    };
+    assert_eq!(
+        [search(&mut home, "xylo"), search(&mut home, "zebra")],
+        [0, 0]
+    );
+    home.open();
+    // The title comes from another program.
+    let title = CHART.replace("#TITLE:", "#TITLE:Zebra ");
+    fs::write(home.chart("one"), title).unwrap();
+    home.press(ModifiersState::empty(), KeyCode::KeyR, Some('r'));
+    home.wait("reload", |app| !app.editor.as_ref().unwrap().reloading);
+    home.key(KeyCode::F4);
+    for sign in "xylo".chars() {
+        home.press(ModifiersState::empty(), KeyCode::KeyX, Some(sign));
+    }
+    home.key(KeyCode::Enter);
+    home.save();
+    home.leave();
+    home.app.update_song_select(16.0);
+    assert_eq!(
+        [search(&mut home, "xylo"), search(&mut home, "zebra")],
+        [1, 1]
+    );
+}
+
+#[test]
+fn the_collage_gets_the_new_start_of_the_preview() {
+    let chart = CHART.replace("#AUDIO", "#VIDEO:v.mp4\n#AUDIO");
+    let mut home = home(&[("one", &chart)]);
+    let video = home.chart("one").with_file_name("v.mp4");
+    fs::write(&video, "no video").unwrap();
+    home.app.game.library[0].video = Some("v.mp4".into());
+    let starts = |home: &mut Home| {
+        let songs = &home.app.game.library;
+        let collage = &mut home.app.background_collage;
+        collage.update(songs, true, 1, 0.0, 1e4, false, 0.0, 16.0, 640.0, 360.0);
+        collage.preview_starts()
+    };
+    assert_eq!(starts(&mut home), [None]);
+    home.open();
+    home.key(KeyCode::ArrowRight);
+    home.key(KeyCode::KeyK);
+    home.save();
+    let new = home.app.game.library[0].metadata.preview_start;
+    assert!(new.is_some());
+    assert_eq!(starts(&mut home), [new]);
 }
 
 #[test]
@@ -578,6 +883,66 @@ fn a_file_that_somebody_else_changed_is_asked_about() {
     home.key(KeyCode::KeyY);
     home.wait("save", |app| app.editor.as_ref().unwrap().saves.is_empty());
     assert!(home.read("one").contains(": 0 4 2 Drag"));
+}
+
+/// The question comes some time after the save. Who works on has not seen it.
+#[test]
+fn only_an_answer_overwrites_the_file() {
+    let mut home = home(&[("one", CHART)]);
+    let foreign = CHART.replace("End", "Finale");
+    home.open();
+    home.ctrl(KeyCode::ArrowUp);
+    fs::write(home.chart("one"), &foreign).unwrap();
+    let asks = |app: &App| app.game.state == AppState::ConfirmEditor;
+    home.press(ModifiersState::empty(), KeyCode::KeyS, Some('s'));
+    home.wait("question", asks);
+    // Redo, or undo on a German keyboard.
+    for held in [
+        ModifiersState::CONTROL,
+        ModifiersState::SUPER,
+        ModifiersState::ALT,
+    ] {
+        home.press(held, KeyCode::KeyY, Some('y'));
+        assert_eq!(home.app.game.state, AppState::ConfirmEditor, "{held:?}");
+    }
+    assert_eq!(home.session().saves.len(), 1);
+    home.press(ModifiersState::empty(), KeyCode::KeyN, Some('n'));
+    assert_eq!(home.read("one"), foreign);
+}
+
+#[test]
+fn the_file_is_read_again_after_all_saves() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    let save = |home: &mut Home| {
+        home.ctrl(KeyCode::ArrowUp);
+        home.press(ModifiersState::empty(), KeyCode::KeyS, Some('s'));
+    };
+    save(&mut home);
+    save(&mut home);
+    home.press(ModifiersState::empty(), KeyCode::KeyR, Some('r'));
+    // What comes now would be gone a moment later, or in the wrong file.
+    save(&mut home);
+    let place = Action::Editor(Target::Note(at(0, 1)));
+    home.app.mouse_action(place);
+    assert_eq!((home.pitch(), home.session().saves.len()), (2, 2));
+    home.wait("reload", |app| !app.editor.as_ref().unwrap().reloading);
+    assert_eq!(home.message(), "Song loaded again");
+    assert_eq!((home.pitch(), home.editor().unsaved()), (2, false));
+    assert!(home.read("one").contains(": 0 4 2 Drag"));
+
+    // It also comes after a save that the player gave up.
+    fs::write(home.chart("one"), CHART.replace("End", "Finale")).unwrap();
+    save(&mut home);
+    home.press(ModifiersState::empty(), KeyCode::KeyR, Some('r'));
+    home.wait("question", |app| app.game.state == AppState::ConfirmEditor);
+    home.key(KeyCode::Escape);
+    home.wait("reload", |app| !app.editor.as_ref().unwrap().reloading);
+    assert_eq!((home.pitch(), home.editor().unsaved()), (0, false));
+
+    // Nobody has to wait for it to leave.
+    home.app.editor.as_mut().unwrap().reloading = true;
+    home.leave();
 }
 
 /// Leaving right after a save waits for it, and an error keeps the editor open.
@@ -704,6 +1069,128 @@ fn an_offer_outlives_edits_that_were_undone() {
     home.ctrl(KeyCode::KeyZ);
     home.leave();
     assert_eq!(home.copy_count(), 0);
+}
+
+#[test]
+fn an_offer_that_is_fetched_after_an_edit_is_kept() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    (0..5).for_each(|_| home.ctrl(KeyCode::ArrowUp));
+    home.leave();
+    home.open();
+    // This edit takes the place of the copy, so the offer has to be written.
+    home.ctrl(KeyCode::ArrowDown);
+    home.app.update_editor();
+    home.fetch();
+    // At once: until then these edits are nowhere else.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    home.session().worker.wait(deadline);
+    let copies = fs::read_dir(home.copies()).unwrap();
+    let copies: Vec<_> = copies.map(|file| file.unwrap().path()).collect();
+    assert_eq!(copies.len(), 1);
+    assert!(fs::read_to_string(&copies[0])
+        .unwrap()
+        .contains(": 0 4 5 Drag"));
+    home.leave();
+    home.open();
+    home.fetch();
+    assert_eq!(home.pitch(), 5);
+}
+
+/// The copy can be written after the save, but before the editor knows of it.
+#[test]
+fn an_edit_that_was_undone_during_a_save_is_not_offered() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.ctrl(KeyCode::ArrowUp);
+    home.press(ModifiersState::empty(), KeyCode::KeyS, Some('s'));
+    home.ctrl(KeyCode::ArrowUp);
+    let now = home.app.pointer_epoch.elapsed();
+    home.app.editor.as_mut().unwrap().keep_unsaved(now);
+    home.ctrl(KeyCode::KeyZ);
+    home.wait("save", |app| app.editor.as_ref().unwrap().saves.is_empty());
+    assert_eq!((home.pitch(), home.editor().unsaved()), (1, false));
+    home.leave();
+    home.open();
+    assert_eq!(home.editor().notice(), None);
+}
+
+/// The next time the player has to know it too, whatever happened meanwhile.
+#[test]
+fn an_old_copy_keeps_the_mark_that_the_file_has_changed() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.ctrl(KeyCode::ArrowUp);
+    home.leave();
+    fs::write(home.chart("one"), CHART.replace("End", "Finale")).unwrap();
+    let open = |home: &mut Home| {
+        home.open();
+        let message = home.message();
+        assert!(message.contains("the file has changed"), "{message}");
+    };
+    // An edit that was undone.
+    open(&mut home);
+    home.ctrl(KeyCode::ArrowDown);
+    home.app.update_editor();
+    home.ctrl(KeyCode::KeyZ);
+    home.app.update_editor();
+    home.leave();
+    // The old edits were fetched after another one, and then edited further.
+    open(&mut home);
+    home.ctrl(KeyCode::ArrowDown);
+    home.app.update_editor();
+    home.fetch();
+    home.ctrl(KeyCode::ArrowUp);
+    home.leave();
+    // They were taken back and brought again.
+    open(&mut home);
+    home.fetch();
+    assert_eq!(home.pitch(), 2);
+    home.ctrl(KeyCode::KeyZ);
+    home.app.update_editor();
+    assert_eq!(
+        home.editor().doc().voices[0].lines[2].notes[0].text,
+        "Finale"
+    );
+    home.ctrl(KeyCode::KeyY);
+    home.leave();
+    open(&mut home);
+    home.fetch();
+    assert_eq!(home.pitch(), 2);
+    // Once they are saved, what comes next belongs to the new file.
+    home.press(ModifiersState::empty(), KeyCode::KeyS, Some('s'));
+    home.wait("save", |app| app.editor.as_ref().unwrap().saves.is_empty());
+    home.ctrl(KeyCode::ArrowUp);
+    home.leave();
+    home.open();
+    assert!(matches!(
+        home.editor().notice(),
+        Some(Notice::Recovery { .. })
+    ));
+}
+
+#[test]
+fn an_old_copy_is_back_right_after_a_save_and_is_older_than_it() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    home.ctrl(KeyCode::ArrowUp);
+    home.leave();
+    home.open();
+    home.key(KeyCode::ArrowRight);
+    home.ctrl(KeyCode::ArrowDown);
+    home.save();
+    assert!(home.read("one").contains(": 4 4 1 on"));
+    // It does not wait until the editor closes: the program may crash.
+    home.app.update_editor();
+    let worker = &home.session().worker;
+    worker.wait(Instant::now() + Duration::from_secs(10));
+    assert_eq!(home.copy_count(), 1);
+    home.leave();
+    home.open();
+    let message = home.message();
+    assert!(message.contains("the file has changed"), "{message}");
+    home.fetch();
+    assert_eq!(home.pitch(), 1);
 }
 
 #[test]

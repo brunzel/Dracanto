@@ -43,6 +43,8 @@ pub(super) struct Work {
     /// Where the start of the preview was set last. The tag is only a time, and
     /// several notes may start then.
     preview: Place,
+    /// It goes on from edits that an earlier session left behind.
+    pub rescued: bool,
 }
 
 /// What still has to be done to the line breaks after a command.
@@ -61,6 +63,7 @@ impl Work {
             voice: 0,
             mark: None,
             preview: Place::default(),
+            rescued: false,
         }
     }
 

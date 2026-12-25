@@ -55,6 +55,7 @@ struct Saving {
     doc: ChartDoc,
     layout: Layout,
     without_medley: bool,
+    rescued: bool,
 }
 
 /// The song editor without window, sound and files.
@@ -177,6 +178,12 @@ impl Editor {
         self.work.doc != self.saved
     }
 
+    /// Whether the chart goes on from edits that were offered. They belong to
+    /// the file as it was then, until they are saved.
+    pub fn rescued(&self) -> bool {
+        self.work.rescued
+    }
+
     /// The chart as a file, for the copy that survives a crash.
     pub fn bytes(&self) -> Vec<u8> {
         let layout = if self.relative {
@@ -226,6 +233,8 @@ impl Editor {
         });
         self.relative = saving.layout == Layout::Relative;
         self.saved = saving.doc;
+        // They may have been fetched while something else was saved.
+        self.work.rescued &= !saving.rescued;
     }
 
     /// The oldest save did not work. The caller says why.
@@ -251,7 +260,9 @@ impl Editor {
     /// Offer edits that an earlier session could not save. Redo brings them, now
     /// or after other edits; `key` is what is printed on its keys.
     pub fn offer(&mut self, doc: ChartDoc, key: String) {
-        self.history.offer(Work::new(doc));
+        let mut work = Work::new(doc);
+        work.rescued = true;
+        self.history.offer(work);
         self.notice = Some(Notice::Recovery { key });
     }
 
@@ -315,6 +326,8 @@ impl Editor {
         };
         match command {
             Some(command) => self.command(command, press.repeat),
+            // A key that ended a mode is still down. Its message stays.
+            None if press.repeat => Vec::new(),
             None => {
                 self.notice = None;
                 let mut effects = Vec::new();
@@ -647,12 +660,20 @@ impl Editor {
             doc,
             layout,
             without_medley,
+            rescued: self.work.rescued,
         });
     }
 }
 
 /// The BPM without needless digits, as the player types it.
 fn bpm_text(doc: &ChartDoc) -> String {
-    let text = format!("{:.6}", doc.bpm());
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
+    number(doc.bpm())
+}
+
+/// A number of the header as it is shown and typed: with all digits that
+/// matter, or two different values would look the same.
+pub(super) fn number(value: f64) -> String {
+    let text = format!("{value:.6}");
+    let short = text.trim_end_matches('0').trim_end_matches('.');
+    if short == "-0" { "0" } else { short }.to_string()
 }

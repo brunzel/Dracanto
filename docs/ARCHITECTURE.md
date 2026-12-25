@@ -483,13 +483,17 @@ no sound yet, and duets are refused.
   the same one when others come or go before it, and the cursor returns to it.
 - **One worker per open song does everything with its files,** in order: open, save, read again,
   keep unsaved work. A save is confirmed or refused before the next one starts, because each one
-  compares the file with the content of the one before. The next song waits for the worker of the
-  last one, which may still write its copy.
+  compares the file with the content of the one before. Reading the file again waits for all saves
+  that came first, and no edit is taken until then: it would be lost. The next song waits for the
+  worker of the last one, which may still write its copy.
 - **What cannot be saved is said first.** Opening a song tries out whether its folder can be
   written, with a temporary file and without touching the chart. Nobody edits for an hour in vain.
 - **The copy of unsaved work** is written right after the first edit and then every five seconds,
   when something has changed, and when the editor or the program is closed. An offer from last time
-  that the player has not looked at survives edits that were saved or undone.
+  that the player has not looked at is put back as soon as other edits are saved or undone.
+- **Rescued work belongs to the file from which it came.** The copy holds a hash of that file, and
+  whatever goes on from it keeps the hash. So the player hears every time that the file has changed
+  since, not only the first time.
 - **A saved chart changes its place in the library, not its position.** All screens refer to songs
   by their index, so the new entry replaces the old one, in every folder that links to the file. If
   the scan would skip the chart now, the old entry stays and the editor says why. Results, favorite
@@ -503,6 +507,12 @@ no sound yet, and duets are refused.
 - **Accents are composed only while text is typed.** Everywhere else a dead key is a key like all
   others, because the original has commands on such places. On macOS the program turns off the menu
   with accents that a held letter opens, for itself only: it would swallow the repeated letters.
+- **While an input method composes, the keys are its own.** Windows reports them all the same,
+  marked as taken. macOS and X11 keep the release of a key to themselves, so a held key ends there.
+  A key that is handed back before the text is finished does nothing.
+- **Typed text does not need a known key.** Shortcuts only know the keys that every keyboard has,
+  but a sign is written by whatever key the system reports, as Brazilian and Japanese keyboards have
+  more of them.
 - **The kind of a note never depends on its color alone.** Golden notes have a star, freestyle
   notes are slim outlines and rap notes are blocks, on the staff and under the syllables. Accents
   of the light themes are mixed with the color for dark fields there, or the selection would

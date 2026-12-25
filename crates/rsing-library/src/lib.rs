@@ -12,8 +12,8 @@ pub mod shortcuts;
 pub mod timed_lyrics;
 
 pub use chart_files::{
-    backup_of, drop_recovery, find_recovery, open_chart, overwrite_chart, save_chart, try_saving,
-    write_recovery, ChartFile, Recovery, SaveError, Saved, Stamp,
+    backup_of, continue_recovery, drop_recovery, find_recovery, open_chart, overwrite_chart,
+    save_chart, try_saving, write_recovery, ChartFile, Recovery, SaveError, Saved, Stamp,
 };
 pub use facts::SongFacts;
 pub use files::real_path;

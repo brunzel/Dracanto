@@ -13,13 +13,13 @@ use keys::{Held, Labels};
 use rsing_audio::DecodedAudio;
 use rsing_library::{SaveError, SongIndexEntry};
 use rsing_ui::editor::{
-    draw, Command as Edit, Editor, EditorView, Effect, Keymap, Level, Mode, Notice, Press,
-    SongState, Target,
+    draw, Command as Edit, Editor, EditorView, Effect, Key, Keymap, Level, Mode, Notice, Place,
+    Press, SongState, Target,
 };
 use rsing_ui::ConfirmChoice;
 use std::collections::{HashSet, VecDeque};
-
 use std::time::Duration;
+use winit::event::Ime;
 
 /// Two clicks on the same thing within this time are a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -121,10 +121,15 @@ pub(super) struct Session {
     pressed: Option<(KeyCode, Press)>,
     held: Option<Held>,
     clicked: Option<(Target, Duration)>,
+    /// A long row of syllables stays around this note until then, so that a
+    /// second click hits the same one as the first.
+    still: Option<(Place, Duration)>,
     /// The last key, for a caret that does not blink away under it.
     typed: Duration,
     /// Contents that are not in the file yet. The first one is on its way.
     saves: VecDeque<Vec<u8>>,
+    /// The file is read again as soon as they are written.
+    reloading: bool,
     copies: Copies,
     /// The player knows that there is no copy.
     unkept: bool,
@@ -132,7 +137,9 @@ pub(super) struct Session {
     song: Option<PathBuf>,
     audio: Option<Arc<DecodedAudio>>,
     video: bool,
-    /// The window composes accents now.
+    /// The window lets an input method compose accents now.
+    ime_allowed: bool,
+    /// It has a text that is not finished, and with it the keyboard.
     composing: bool,
 }
 
@@ -151,15 +158,23 @@ impl Session {
             pressed: None,
             held: None,
             clicked: None,
+            still: None,
             typed: Duration::ZERO,
             saves: VecDeque::new(),
+            reloading: false,
             copies: Copies::default(),
             unkept: false,
             song: None,
             audio: None,
             video: false,
+            ime_allowed: false,
             composing: false,
         }
+    }
+
+    /// The chart is about to be closed or replaced, so nothing changes it now.
+    fn busy(&self) -> bool {
+        self.leaving || self.reloading
     }
 
     fn editor(&self) -> Option<&Editor> {
@@ -182,11 +197,21 @@ impl Session {
         }
     }
 
-    /// Write the content whose turn it is.
+    /// Write the content whose turn it is. After the last one the file can be
+    /// read again.
     fn write(&mut self, overwrite: bool) {
         if let Some(bytes) = self.saves.front().cloned() {
             self.worker.send(Job::Save { bytes, overwrite });
+        } else if self.reloading {
+            self.worker.send(Job::Reload);
         }
+    }
+
+    /// The note that a long row of syllables has in its middle as long as it
+    /// must not move.
+    fn still(&self, now: Duration) -> Option<Place> {
+        let (place, until) = self.still?;
+        (now <= until).then_some(place)
     }
 
     /// Nothing more comes from the player: keep what is not saved.
@@ -203,10 +228,11 @@ impl App {
     pub(super) fn editor_key(&mut self, code: KeyCode, typed: Option<char>) -> bool {
         let now = self.pointer_epoch.elapsed();
         match self.game.state {
-            AppState::SongSelect if !self.medley.enabled => {
+            AppState::SongSelect => {
                 let press = keys::press(code, self.modifiers, typed, &self.editor_setup.labels);
                 let opens = press.is_some_and(|press| self.editor_setup.keymap.opens(press));
-                if opens {
+                // In a medley the keys do nothing, but they are no search either.
+                if opens && !self.medley.enabled {
                     self.open_editor(now);
                 }
                 opens
@@ -218,6 +244,7 @@ impl App {
                     return true;
                 };
                 session.typed = now;
+                session.still = None;
                 if !matches!(session.stage, Stage::Ready(_)) {
                     if matches!(
                         code,
@@ -228,13 +255,27 @@ impl App {
                     ) {
                         self.close_editor(now);
                     }
-                } else if let Some(press) = press.filter(|_| !session.leaving) {
-                    session.pressed = Some((code, press));
-                    self.editor_press(press);
+                } else if let Some(press) = press {
+                    // Leaving does not have to wait for a slow disk.
+                    let leaves = press.chord.key == Key::Escape && !session.leaving;
+                    // The input method gives the keyboard back with a press that
+                    // it does not want. That one still belongs to its text.
+                    if !std::mem::take(&mut session.composing) && (leaves || !session.busy()) {
+                        session.pressed = Some((code, press));
+                        self.editor_press(press);
+                    }
+                } else {
+                    self.editor_text(keys::written(self.modifiers, typed).into_iter());
                 }
                 true
             }
             AppState::ConfirmEditor => {
+                // The question about the file comes some time after the save.
+                // Whoever works on then has not answered it: Ctrl+Y is no yes.
+                let held = self.modifiers;
+                if held.control_key() || held.alt_key() || held.super_key() {
+                    return true;
+                }
                 if let Some(choice) = self.confirm_choice(code) {
                     self.answer_editor(choice == ConfirmChoice::Abort, now);
                 }
@@ -251,8 +292,29 @@ impl App {
         let press = press.filter(|_| cfg!(target_os = "macos"));
         press.is_some_and(|press| match self.game.state {
             AppState::SongSelect => setup.keymap.opens(press),
-            state => state.is_editor(),
+            state => state == AppState::Editor,
         })
+    }
+
+    /// A key without a name. macOS has some with signs on them.
+    pub(super) fn unnamed_key(&mut self, text: impl Iterator<Item = char>) {
+        let held = self.modifiers;
+        self.editor_text(text.filter_map(|sign| keys::written(held, Some(sign))));
+    }
+
+    /// News from the input method.
+    pub(super) fn editor_ime(&mut self, news: Ime) {
+        let Some(session) = &mut self.editor else {
+            return;
+        };
+        session.composing = matches!(&news, Ime::Preedit(text, _) if !text.is_empty());
+        if session.composing {
+            // The release of a key that is still down may never come.
+            session.held = None;
+        }
+        if let Ime::Commit(text) = news {
+            self.editor_text(text.chars());
+        }
     }
 
     /// Text that belongs to no single key: composed accents and other writing
@@ -264,8 +326,9 @@ impl App {
         }
         let now = self.pointer_epoch.elapsed();
         let session = self.editor.as_mut();
-        if let Some(session) = session.filter(|session| !session.leaving) {
+        if let Some(session) = session.filter(|session| !session.busy()) {
             session.held = None;
+            session.still = None;
             session.typed = now;
             if let Some(editor) = session.editor_mut() {
                 text.for_each(|typed| editor.text(typed));
@@ -298,15 +361,20 @@ impl App {
     pub(super) fn release_editor_keys(&mut self) {
         if let Some(session) = &mut self.editor {
             session.held = None;
+            session.composing = false;
         }
     }
 
     /// A click on a note, a syllable or a line.
     pub(super) fn editor_click(&mut self, target: Target) {
         let now = self.pointer_epoch.elapsed();
-        let Some(session) = self.editor.as_mut().filter(|session| !session.leaving) else {
+        let Some(session) = self.editor.as_mut().filter(|session| !session.busy()) else {
             return;
         };
+        let middle = session.still(now);
+        let middle = middle.or(session.editor().map(|editor| editor.place()));
+        let middle = middle.filter(|_| matches!(target, Target::Syllable(_)));
+        session.still = middle.map(|place| (place, now + DOUBLE_CLICK));
         let last = session.clicked.replace((target, now));
         let double = last.is_some_and(|(before, at)| before == target && now - at <= DOUBLE_CLICK);
         if double {
@@ -338,7 +406,7 @@ impl App {
             Edit::PreviousLine
         };
         for _ in 0..steps.unsigned_abs() {
-            let session = self.editor.as_mut().filter(|session| !session.leaving);
+            let session = self.editor.as_mut().filter(|session| !session.busy());
             let Some(editor) = session.and_then(|session| session.editor_mut()) else {
                 return;
             };
@@ -382,7 +450,13 @@ impl App {
                         session.write(false);
                     }
                 }
-                Effect::Reload => session.worker.send(Job::Reload),
+                Effect::Reload => {
+                    session.reloading = true;
+                    // Saves that wait come first, as they were asked for first.
+                    if session.saves.is_empty() {
+                        session.write(false);
+                    }
+                }
                 Effect::AskToLeave { .. } => self.ask_in_editor(Question::Leave),
                 // The sound comes with the next step. Until then nothing plays,
                 // so the cursor must not wait for it.
@@ -438,13 +512,16 @@ impl App {
             pressed: None,
             held: None,
             clicked: None,
+            still: None,
             typed: now,
             saves: VecDeque::new(),
+            reloading: false,
             copies: Copies::default(),
             unkept: false,
             song: audio,
             audio: None,
             video: song.video.is_some(),
+            ime_allowed: false,
             composing: false,
         }));
         self.game.state = AppState::Editor;
@@ -455,7 +532,7 @@ impl App {
             session.keep_unsaved(now);
             session.worker.finish();
             self.editor_setup.closing = Some(session.worker);
-            if session.composing {
+            if session.ime_allowed {
                 self.compose_accents(false);
             }
         }
@@ -519,6 +596,7 @@ impl App {
                     (0..refused).for_each(|_| editor.save_failed());
                 }
                 session.say(tr("The song was not saved.").to_string(), Level::Warning);
+                session.write(false);
             }
             _ => {}
         }
@@ -552,12 +630,18 @@ impl App {
                     None => SongState::Missing,
                 });
             }
+            // It gives way to news of the song itself, but it does not get lost.
+            let quiet = editor.notice().is_none() && *editor.mode() == Mode::Normal;
+            if quiet && std::mem::take(&mut self.editor_setup.keys_lost) {
+                let text = tr("Your changed keys could not be read. The usual ones work.");
+                editor.say(text.to_string(), Level::Warning);
+            }
         }
         // Dead keys compose only while text is typed. Everywhere else they are
         // keys like all others.
         let typing = session.editor().is_some_and(|e| *e.mode() == Mode::Text);
         let compose = typing && state == AppState::Editor;
-        if std::mem::replace(&mut session.composing, compose) != compose {
+        if std::mem::replace(&mut session.ime_allowed, compose) != compose {
             self.compose_accents(compose);
         }
     }
@@ -624,10 +708,6 @@ impl App {
                 if session.song.is_none() {
                     editor.set_song(SongState::Missing);
                 }
-                if std::mem::take(&mut self.editor_setup.keys_lost) {
-                    let text = tr("Your changed keys could not be read. The usual ones work.");
-                    editor.say(text.to_string(), Level::Warning);
-                }
                 if let Some(error) = &opened.locked {
                     session.locked = true;
                     let args = [("reason", reason(error))];
@@ -636,7 +716,7 @@ impl App {
                 }
                 if let Some(found) = opened.found {
                     let key = redo.unwrap_or_else(|| tr("Redo").to_string());
-                    session.copies.found(found.bytes);
+                    session.copies.found();
                     editor.offer(found.doc, key.clone());
                     if found.changed_elsewhere {
                         let text = "There are unsaved changes from last time, but the file has \
@@ -646,12 +726,14 @@ impl App {
                 }
                 session.stage = Stage::Ready(Box::new(editor));
             }
-            Answer::Reloaded(Ok(doc)) => {
-                if let Some(editor) = session.editor_mut() {
-                    editor.reloaded(*doc);
+            Answer::Reloaded(read) => {
+                session.reloading = false;
+                match (read, session.editor_mut()) {
+                    (Ok(doc), Some(editor)) => editor.reloaded(*doc),
+                    (Err(reason), _) => session.say(reason, Level::Error),
+                    (Ok(_), None) => {}
                 }
             }
-            Answer::Reloaded(Err(reason)) => session.say(reason, Level::Error),
             Answer::Saved(Ok(songs)) => {
                 session.saves.pop_front();
                 session.locked = false;
@@ -863,6 +945,7 @@ pub(super) fn draw(
         locked: session.locked,
         hint: &setup.hint(editor.mode()),
         caret: caret(now.saturating_sub(session.typed)),
+        still: session.still(now),
     };
     draw::draw(&view, gpu, text, list, w, h, hits);
     if let Some(question) = &session.question {

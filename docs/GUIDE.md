@@ -440,12 +440,14 @@ Mod*, with the same keys. It cannot play the song yet, and it does not open duet
 **What you see**
 
 - At the top: the song with BPM, GAP and VideoGap, and the numbers of the selected
-  note. The sign **Not saved** shows that there are unsaved changes.
+  note. **Line break** is the beat at which its line appears. The sign **Not saved**
+  shows that there are unsaved changes.
 - In the middle: the notes of the current line on a grid of beats and semitones.
   Golden notes have a star, freestyle notes are a slim outline, and rap notes are cut
-  into blocks. Flags show where the preview and the medley begin and end.
-- Below: a bar with all lines of the song, and the syllables of the line. The lines
-  under the syllables show the kind of note again.
+  into blocks. A note without a length is a slim, high mark. Flags show where the
+  preview begins, and where the medley begins and ends.
+- Below: a bar with all lines of the song, in which the selected note is dark, and the
+  syllables of the line. The lines under the syllables show the kind of note again.
 - At the bottom: messages, or the keys that you need most.
 
 **Move around.** `←` and `→` go to the next note, `↑` and `↓` to the next line. Hold
@@ -477,8 +479,9 @@ All keys are in [Controls](#song-editor).
 **Leave.** `Esc` or a right-click asks whether you want to leave, and `Enter` says yes.
 Changes that you have not saved are not lost: the editor offers them the next time you
 open the song, and `Ctrl+Y` brings them back. This also works after a crash; at most
-the last five seconds are missing. New unsaved changes of the same song replace older
-ones.
+the last five seconds are missing. If the file has changed since, the message says so.
+New unsaved changes of the same song replace older ones. If you save or take back the new
+ones, the older ones are offered again, until you have brought them back once.
 
 ## Settings
 

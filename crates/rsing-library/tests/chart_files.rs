@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use rsing_library::{
-    backup_of, drop_recovery, find_recovery, open_chart, overwrite_chart, save_chart, scan_library,
-    try_saving, write_recovery, ChartFile, Recovery, SaveError, Saved,
+    backup_of, continue_recovery, drop_recovery, find_recovery, open_chart, overwrite_chart,
+    save_chart, scan_library, try_saving, write_recovery, ChartFile, Recovery, SaveError, Saved,
 };
 use tempfile::TempDir;
 
@@ -441,6 +441,31 @@ fn unsaved_work_on_a_chart_that_changed_since_is_marked() {
     overwrite_chart(&mut chart, NEW.to_vec()).unwrap();
     write_recovery(&chart, b"unsaved", &folder).unwrap();
     assert_eq!(marked(again(&chart)), Some(false));
+}
+
+#[test]
+fn work_that_goes_on_from_a_copy_keeps_its_mark() {
+    let (root, mut chart) = song();
+    let folder = root.path().join("recovery");
+    write_recovery(&chart, b"unsaved", &folder).unwrap();
+    let old = find_recovery(&chart, &folder).unwrap().unwrap();
+    // Nothing has changed until now, however often the copy is written.
+    continue_recovery(&chart, &old, b"unsaved", &folder).unwrap();
+    let again = find_recovery(&chart, &folder).unwrap().unwrap();
+    assert_eq!(
+        (again.bytes.as_slice(), again.changed_elsewhere),
+        (b"unsaved".as_slice(), false)
+    );
+    // A save makes the copy an old one, no matter who writes it again.
+    save_chart(&mut chart, NEW.to_vec()).unwrap();
+    for bytes in [b"unsaved".as_slice(), b"and more"] {
+        continue_recovery(&chart, &again, bytes, &folder).unwrap();
+        let found = find_recovery(&chart, &folder).unwrap().unwrap();
+        assert_eq!(
+            (found.bytes.as_slice(), found.changed_elsewhere),
+            (bytes, true)
+        );
+    }
 }
 
 #[test]

@@ -66,7 +66,7 @@ use rsing_video::VideoRenderer;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 fn library_root() -> PathBuf {
@@ -711,6 +711,27 @@ impl App {
             return Some(winit::dpi::PhysicalSize::new(size.width, size.height));
         }
         self.window.as_ref().map(|window| window.inner_size())
+    }
+
+    /// The window reports a press and the text that it writes.
+    fn key_event(&mut self, key: PhysicalKey, meaning: &Key, text: &str, repeat: bool) {
+        // An input method has taken it already. Windows reports it all the same.
+        if *meaning == Key::Named(NamedKey::Process) {
+            return;
+        }
+        let mut text = text.chars();
+        match key {
+            PhysicalKey::Code(code) if !repeat || self.repeats(code) => {
+                // One printable char per event.
+                let typed = text.next();
+                self.with_sound(sounds::Input::key(code), |app| app.keyboard(code, typed));
+                // An accent that fits no letter comes together with it.
+                self.editor_text(text);
+                self.hold_key(code);
+            }
+            PhysicalKey::Unidentified(_) if !repeat => self.unnamed_key(text),
+            _ => {}
+        }
     }
 
     /// A key press on the keyboard. Combinations with Command or the Windows
@@ -3036,19 +3057,15 @@ impl ApplicationHandler for AppHolder {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     app.editor_setup.labels.learn(code, &event);
-                    if event.state == winit::event::ElementState::Released {
-                        app.key_up(code);
-                    } else if !event.repeat || app.repeats(code) {
-                        // One printable char per event.
-                        let typed = event.text.as_ref().and_then(|t| t.chars().next());
-                        app.with_sound(sounds::Input::key(code), |app| app.keyboard(code, typed));
-                        // An accent that fits no letter comes together with it.
-                        app.editor_text(event.text.iter().flat_map(|t| t.chars().skip(1)));
-                        app.hold_key(code);
-                        if app.quit_requested {
-                            event_loop.exit();
-                        }
+                }
+                if event.state == winit::event::ElementState::Pressed {
+                    let text = event.text.as_deref().unwrap_or_default();
+                    app.key_event(event.physical_key, &event.logical_key, text, event.repeat);
+                    if app.quit_requested {
+                        event_loop.exit();
                     }
+                } else if let PhysicalKey::Code(code) = event.physical_key {
+                    app.key_up(code);
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -3091,7 +3108,7 @@ impl ApplicationHandler for AppHolder {
                 app.with_sound(sounds::Input::Hover, |app| app.mouse_wheel(delta))
             }
             WindowEvent::ModifiersChanged(m) => app.modifiers = m.state(),
-            WindowEvent::Ime(winit::event::Ime::Commit(text)) => app.editor_text(text.chars()),
+            WindowEvent::Ime(news) => app.editor_ime(news),
             WindowEvent::RedrawRequested => {
                 if self.1.begin_frame(std::time::Instant::now()) {
                     let draw_started = std::time::Instant::now();

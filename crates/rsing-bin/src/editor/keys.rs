@@ -103,15 +103,28 @@ fn press_on(
     labels: &Labels,
 ) -> Option<Press> {
     let key = key_of(code)?;
-    // On macOS Ctrl with Alt is not AltGr, so it never writes.
-    let command = mac && (held.super_key() || held.control_key());
     let press = Press {
         label: labels.of(key),
-        typed: typed.filter(|_| !command),
+        typed: written_on(mac, held, typed),
         ..Press::new(chord(key, held, mac))
     };
     let system = mac && held.super_key() && !held.control_key() && press.kept_by_macos();
     (!system).then_some(press)
+}
+
+/// The sign that a press writes, also on a key that [`press`] does not know:
+/// Brazilian and Japanese keyboards have signs there. A shortcut writes nothing.
+pub(super) fn written(held: ModifiersState, typed: Option<char>) -> Option<char> {
+    written_on(cfg!(target_os = "macos"), held, typed)
+}
+
+fn written_on(mac: bool, held: ModifiersState, typed: Option<char>) -> Option<char> {
+    // Ctrl with Alt is AltGr, but not on macOS.
+    let alt_gr = !mac && held.alt_key();
+    let shortcut = held.super_key() || (held.control_key() && !alt_gr);
+    // macOS has signs for function keys, which are no letters.
+    let function = |sign: &char| ('\u{f700}'..='\u{f7ff}').contains(sign);
+    typed.filter(|sign| !shortcut && !function(sign))
 }
 
 /// What is printed on the keys.
@@ -261,6 +274,10 @@ mod tests {
         assert_eq!(typed(true, alt | ctrl), None);
         assert_eq!(typed(true, alt | ModifiersState::SUPER), None);
         assert_eq!(typed(false, alt | ctrl), Some('@'));
+        assert_eq!(typed(false, ctrl), None);
+        // The menu key of a PC on a Mac is no letter.
+        assert_eq!(written_on(true, NONE, Some('\u{f735}')), None);
+        assert_eq!(written_on(true, NONE, Some('?')), Some('?'));
     }
 
     #[test]

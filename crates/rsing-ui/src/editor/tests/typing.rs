@@ -265,6 +265,52 @@ fn a_bpm_can_be_given_up_or_be_wrong() {
     }
 }
 
+/// The key that ends a mode is still down when the message appears.
+#[test]
+fn a_held_key_that_means_nothing_changes_nothing() {
+    let mut editor = editor(SOLO);
+    keys(&mut editor, "F5 0 0 Enter");
+    hold(&mut editor, "Backspace", 12);
+    keys(&mut editor, "F5");
+    hold(&mut editor, "Backspace", 12);
+    keys(&mut editor, "Enter");
+    assert_eq!(editor.notice(), Some(&Notice::BadBpm));
+    hold(&mut editor, "Enter", 9);
+    assert_eq!(editor.notice(), Some(&Notice::BadBpm));
+    keys(&mut editor, "Enter");
+    assert_eq!(editor.notice(), None);
+}
+
+/// With fewer digits a small step of the BPM would not show.
+#[test]
+fn the_screen_shows_the_bpm_that_is_typed() {
+    let mut editor = editor(&SOLO.replace("#BPM:120", "#BPM:294.75"));
+    for (chord, shown) in [("Shift+D", "147.375"), ("Ctrl+Equal", "147.38")] {
+        keys(&mut editor, chord);
+        let number = super::state::number(editor.doc().bpm());
+        assert_eq!(number, shown);
+        keys(&mut editor, "F5");
+        assert_eq!(editor.mode(), &Mode::Bpm(number));
+        keys(&mut editor, "Escape");
+    }
+}
+
+#[test]
+fn numbers_have_no_needless_zeros() {
+    let number = super::state::number;
+    for (value, shown) in [
+        (300.0, "300"),
+        (294.756, "294.756"),
+        (12_340.25, "12340.25"),
+        (-0.5, "-0.5"),
+        (1.0 / 3.0, "0.333333"),
+        (-0.000_000_1, "0"),
+        (0.0, "0"),
+    ] {
+        assert_eq!(number(value), shown);
+    }
+}
+
 #[test]
 fn the_mouse_ends_the_modes() {
     let mut editor = editor(SOLO);

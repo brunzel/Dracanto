@@ -280,8 +280,10 @@ pub struct Recovery {
     /// When it was written, in seconds since 1970.
     pub time: i64,
     /// The chart is no longer the one that was edited. Saving the recovered text
-    /// would undo what another program changed since then.
+    /// would undo what was changed since then.
     pub changed_elsewhere: bool,
+    /// The content of the chart that was edited, as a hash.
+    opened: String,
 }
 
 const RECOVERY_VERSION: u64 = 1;
@@ -294,13 +296,29 @@ const RECOVERY_VERSION: u64 = 1;
 /// The first line describes the copy, the rest is the chart. So a player can
 /// get at the text without the game, even if the chart itself is gone.
 pub fn write_recovery(chart: &ChartFile, bytes: &[u8], folder: &Path) -> io::Result<()> {
+    write_copy(chart, bytes, &hash(&chart.bytes), folder)
+}
+
+/// Keep unsaved work that goes on from the copy `from`, or `from` itself. It
+/// still belongs to the chart that was edited then: if that one has changed
+/// since, the next [`find_recovery`] has to say so again.
+pub fn continue_recovery(
+    chart: &ChartFile,
+    from: &Recovery,
+    bytes: &[u8],
+    folder: &Path,
+) -> io::Result<()> {
+    write_copy(chart, bytes, &from.opened, folder)
+}
+
+fn write_copy(chart: &ChartFile, bytes: &[u8], opened: &str, folder: &Path) -> io::Result<()> {
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |age| age.as_secs());
     let about = serde_json::json!({
         "version": RECOVERY_VERSION,
         "path": chart.real_path.to_string_lossy(),
-        "opened": hash(&chart.bytes),
+        "opened": opened,
         "time": time,
     });
     let mut content = about.to_string().into_bytes();
@@ -328,10 +346,12 @@ fn parse_recovery(content: &[u8], now: &str) -> Option<Recovery> {
     if about["version"].as_u64()? != RECOVERY_VERSION {
         return None;
     }
+    let opened = about["opened"].as_str()?;
     Some(Recovery {
         bytes: content[end + 1..].to_vec(),
         time: about["time"].as_i64()?,
-        changed_elsewhere: about["opened"].as_str()? != now,
+        changed_elsewhere: opened != now,
+        opened: opened.to_string(),
     })
 }
 

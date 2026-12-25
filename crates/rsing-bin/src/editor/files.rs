@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use rsing_format::{ChartDoc, DocError};
-use rsing_library::{chart_files as charts, ChartFile, SaveError, SongIndexEntry};
+use rsing_library::{chart_files as charts, ChartFile, Recovery, SaveError, SongIndexEntry};
 use rsing_ui::editor::Editor;
 use rsing_ui::i18n::{message, tr};
 
@@ -22,8 +22,14 @@ pub(super) enum Job {
     },
     Reload,
     /// Write the copy of unsaved work.
-    Keep(Vec<u8>),
-    /// Remove it.
+    Keep {
+        bytes: Vec<u8>,
+        /// It goes on from the copy that was found.
+        rescued: bool,
+    },
+    /// Put the copy back that was found.
+    Restore,
+    /// Remove the copy.
     Forget,
     /// Tell that everything before is done.
     Done(mpsc::Sender<()>),
@@ -52,8 +58,7 @@ pub(super) struct Opened {
 
 pub(super) struct Found {
     pub doc: ChartDoc,
-    pub bytes: Vec<u8>,
-    /// Another program has changed the chart since.
+    /// The chart was changed since.
     pub changed_elsewhere: bool,
 }
 
@@ -144,9 +149,12 @@ fn work(
         Ok(read) => read,
         Err(reason) => return done.send(Answer::Opened(Err(reason))),
     };
+    let (found, offer) = recovery
+        .and_then(|folder| find_copy(&chart, folder))
+        .unzip();
     let opened = Opened {
         doc,
-        found: recovery.and_then(|folder| find_copy(&chart, folder)),
+        found: offer,
         locked: charts::try_saving(&chart).err(),
     };
     done.send(Answer::Opened(Ok(Box::new(opened))))?;
@@ -189,11 +197,13 @@ fn work(
                 chart = file;
                 Box::new(doc)
             })))?,
-            Job::Keep(bytes) => {
-                if let Some(folder) = recovery {
-                    if let Err(error) = charts::write_recovery(&chart, &bytes, folder) {
-                        done.send(Answer::NotKept(error.to_string()))?;
-                    }
+            Job::Keep { bytes, rescued } => {
+                let from = found.as_ref().filter(|_| rescued);
+                keep(&chart, from, &bytes, recovery, done)?;
+            }
+            Job::Restore => {
+                if let Some(found) = &found {
+                    keep(&chart, Some(found), &found.bytes, recovery, done)?;
                 }
             }
             Job::Forget => tidy(&chart, unconfirmed, recovery),
@@ -203,6 +213,28 @@ fn work(
         }
     }
     Ok(())
+}
+
+/// Write the copy of unsaved work. What goes on `from` a copy that was found
+/// belongs to the chart as it was then, so it stays known if that has changed.
+fn keep(
+    chart: &ChartFile,
+    from: Option<&Recovery>,
+    bytes: &[u8],
+    recovery: Option<&Path>,
+    done: &mpsc::Sender<Answer>,
+) -> Result<(), mpsc::SendError<Answer>> {
+    let Some(folder) = recovery else {
+        return Ok(());
+    };
+    let kept = match from {
+        Some(from) => charts::continue_recovery(chart, from, bytes, folder),
+        None => charts::write_recovery(chart, bytes, folder),
+    };
+    match kept {
+        Err(error) => done.send(Answer::NotKept(error.to_string())),
+        Ok(()) => Ok(()),
+    }
 }
 
 /// Nothing is unsaved. The copy goes, but only when the chart is safe.
@@ -249,19 +281,19 @@ fn refusal(error: &DocError) -> String {
     message(text, &[("line", line.to_string())])
 }
 
-fn find_copy(chart: &ChartFile, folder: &Path) -> Option<Found> {
+fn find_copy(chart: &ChartFile, folder: &Path) -> Option<(Recovery, Found)> {
     let found = charts::find_recovery(chart, folder).unwrap_or_else(|error| {
         eprintln!("[rsing] editor: {error}");
         None
     })?;
     let doc = ChartDoc::parse(&found.bytes);
     let doc = doc.map_err(|error| eprintln!("[rsing] editor: unsaved work: {error}"));
-    Some(Found {
+    let offer = Found {
         // It was made with the same limits.
         doc: doc.ok().filter(|doc| !doc.is_duet())?,
-        bytes: found.bytes,
         changed_elsewhere: found.changed_elsewhere,
-    })
+    };
+    Some((found, offer))
 }
 
 /// The problem of the scan without the folder, which the player knows.
@@ -275,75 +307,78 @@ fn short(chart: &Path, problem: &str) -> String {
 /// The copy of unsaved work in the data folder. There is one per chart.
 #[derive(Default)]
 pub(super) struct Copies {
-    /// What this session wrote there last.
-    written: Option<Vec<u8>>,
+    there: Kept,
+    /// When ours was written last.
     at: Option<Duration>,
-    /// The copy of an earlier session, until the player has seen it.
-    found: Option<Vec<u8>>,
-    /// Ours took its place, or a save removed it.
-    replaced: bool,
+    /// The player has not looked at the copy of an earlier session yet.
+    offered: bool,
+}
+
+/// What is in the folder.
+#[derive(Default, PartialEq)]
+enum Kept {
+    #[default]
+    Nothing,
+    /// Nothing, or ours that was sent before the worker told of its save.
+    Unknown,
+    /// The one of an earlier session.
+    Found,
+    Ours {
+        bytes: Vec<u8>,
+        rescued: bool,
+    },
 }
 
 impl Copies {
-    pub fn found(&mut self, bytes: Vec<u8>) {
-        self.found = Some(bytes);
+    pub fn found(&mut self) {
+        self.there = Kept::Found;
+        self.offered = true;
     }
 
-    /// The player has brought the old copy back. From now on it is ours.
+    /// The player has brought the old copy back. From now on it is unsaved work
+    /// like any other, and ours may have taken its place in the meantime.
     pub fn fetched(&mut self) {
-        self.written = self.found.take().or(self.written.take());
+        self.offered = false;
+        self.at = None;
     }
 
     /// The worker has removed the copy after a save.
     pub fn saved(&mut self) {
-        self.written = None;
+        self.there = Kept::Unknown;
         self.at = None;
-        self.replaced = true;
     }
 
     /// Call it every frame.
     pub fn follow(&mut self, editor: &Editor, now: Duration, worker: &Worker) {
-        if editor.unsaved() {
-            if self
-                .at
-                .is_none_or(|at| now.saturating_sub(at) >= KEEP_EVERY)
-            {
-                self.write(editor, now, worker);
-            }
-        } else if self.written.is_some() {
-            self.restore(worker);
+        let waits = |at| now.saturating_sub(at) < KEEP_EVERY;
+        if !editor.unsaved() || !self.at.is_some_and(waits) {
+            self.leave(editor, now, worker);
         }
     }
 
     /// The editor closes, or the whole program.
     pub fn leave(&mut self, editor: &Editor, now: Duration, worker: &Worker) {
-        if editor.unsaved() {
-            self.write(editor, now, worker);
-        } else if self.written.is_some() || (self.replaced && self.found.is_some()) {
-            self.restore(worker);
+        let (next, job) = if editor.unsaved() {
+            self.at = Some(now);
+            let (bytes, rescued) = (editor.bytes(), editor.rescued());
+            let job = Job::Keep {
+                bytes: bytes.clone(),
+                rescued,
+            };
+            (Kept::Ours { bytes, rescued }, job)
+        } else {
+            self.at = None;
+            // Nobody has looked at the old one yet, so it comes back.
+            if self.offered {
+                (Kept::Found, Job::Restore)
+            } else {
+                (Kept::Nothing, Job::Forget)
+            }
+        };
+        if self.there != next {
+            worker.send(job);
+            self.there = next;
         }
-    }
-
-    fn write(&mut self, editor: &Editor, now: Duration, worker: &Worker) {
-        self.at = Some(now);
-        let bytes = editor.bytes();
-        if self.written.as_ref() != Some(&bytes) {
-            worker.send(Job::Keep(bytes.clone()));
-            self.written = Some(bytes);
-            self.replaced = true;
-        }
-    }
-
-    /// Nothing is unsaved: put the old copy back that nobody has looked at, or
-    /// none.
-    fn restore(&mut self, worker: &Worker) {
-        self.written = None;
-        self.at = None;
-        self.replaced = false;
-        worker.send(match &self.found {
-            Some(bytes) => Job::Keep(bytes.clone()),
-            None => Job::Forget,
-        });
     }
 }
 

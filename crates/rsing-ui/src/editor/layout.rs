@@ -101,6 +101,14 @@ impl EditorLayout {
     }
 }
 
+/// A small sign at the start or the end of a note.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flag {
+    pub rect: Rect,
+    /// Its pole.
+    pub x: f32,
+}
+
 /// The notes of one line over the full width: beats and pitches to pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Staff {
@@ -156,14 +164,26 @@ impl Staff {
         (1.7 * self.semitone()).clamp(8.0 * self.scale, 26.0 * self.scale)
     }
 
-    /// The bar of a note. One without a length can still be seen.
+    /// The bar of a note. One without a length is a slim mark that is higher
+    /// than a bar, because the next note may begin at the same place.
     pub fn note(&self, note: &EditNote) -> Rect {
         let (x, end) = (self.x(note.start), self.x(last_beat(note)));
-        let height = self.note_height();
+        let more = if note.length > 0 { 0.0 } else { 12.0 };
+        let height = self.note_height() + more * self.scale;
         // Between notes that follow at once a slit stays.
         let width = (end - x - 1.5 * self.scale).max(5.0 * self.scale);
         let y = self.y(note.pitch as f32) - height / 2.0;
         Rect::new(x, y, width, height)
+    }
+
+    /// The notes from the lowest to the topmost one. Those without a length lie
+    /// above the others and get the click there.
+    pub fn order(line: &EditLine) -> impl Iterator<Item = usize> + '_ {
+        let of = |empty: bool| {
+            let notes = line.notes.iter().enumerate();
+            notes.filter_map(move |(i, note)| ((note.length <= 0) == empty).then_some(i))
+        };
+        of(false).chain(of(true))
     }
 
     /// Where a click takes a note. Short ones take over some room beside them,
@@ -183,6 +203,43 @@ impl Staff {
                 Rect::new(left, bar.y - reach, right - left, bar.h + 2.0 * reach)
             })
             .collect()
+    }
+
+    /// Places for flags, each with its pole, its width and whether it would
+    /// rather be on the left of the pole. `taken` are the notes and what else has
+    /// to stay visible. A flag stands as low as it can. If there is no free
+    /// place, it lies below the notes, but never on another flag.
+    pub fn flags(&self, taken: &[Rect], flags: &[(f32, bool, f32)]) -> Vec<Flag> {
+        let s = self.scale;
+        // Beside the names of the octaves.
+        let (first, last) = (self.inner().x - 0.5 * s, self.rect.right() - 4.0 * s);
+        let (height, step) = (18.0 * s, 4.0 * s);
+        let lowest = self.rect.bottom() - 5.0 * s - height;
+        let rows = ((lowest - self.rect.y) / step).max(0.0) as usize;
+        // The frame of the selected note needs some room too.
+        let taken: Vec<Rect> = taken.iter().map(|rect| grown(*rect, 6.0 * s)).collect();
+        let mut placed: Vec<Flag> = Vec::new();
+        for (x, left, width) in flags {
+            let at = |row: usize, left: bool| {
+                let from = if left { x - width } else { *x };
+                let y = lowest - row as f32 * step;
+                let rect = Rect::new(from, y, *width, height);
+                Flag { rect, x: *x }
+            };
+            let free = |flag: &Flag, taken: &[Rect]| {
+                let inside = flag.rect.x >= first && flag.rect.right() <= last;
+                let others = placed.iter().map(|other| &other.rect);
+                inside && !others.chain(taken).any(|rect| touch(*rect, flag.rect))
+            };
+            let places = || {
+                let sides = [*left, !left].into_iter();
+                sides.flat_map(|left| (0..=rows).map(move |row| at(row, left)))
+            };
+            let flag = places().find(|flag| free(flag, &taken));
+            let flag = flag.or_else(|| places().find(|flag| free(flag, &[])));
+            placed.push(flag.unwrap_or(at(0, *left)));
+        }
+        placed
     }
 
     /// The lines between the beats of the shown line and whether they are
@@ -215,6 +272,15 @@ impl Staff {
 /// The end of a note, or its start if a broken file gives it a negative length.
 fn last_beat(note: &EditNote) -> i64 {
     note.end().max(note.start)
+}
+
+fn grown(rect: Rect, by: f32) -> Rect {
+    let Rect { x, y, w, h } = rect;
+    Rect::new(x - by, y - by, w + 2.0 * by, h + 2.0 * by)
+}
+
+fn touch(a: Rect, b: Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
 }
 
 /// At least [`SEMITONES`] around the notes.
@@ -274,6 +340,15 @@ impl Overview {
         })
     }
 
+    /// A note inside `bar`, the one of its line. Even the shortest can be seen.
+    pub fn note(&self, bar: Rect, note: &EditNote) -> Rect {
+        let least = 2.0 * self.scale;
+        let x = self.x(note.start).min(bar.right() - least).max(bar.x);
+        let width = (self.x(last_beat(note)) - x).max(least);
+        let w = width.min(bar.right() - x);
+        Rect { x, w, ..bar }
+    }
+
     /// Where a click goes to a line: the whole bar belongs to some line, and
     /// the gap between two lines belongs to the nearer one.
     pub fn targets(&self, voice: &Voice) -> Vec<(usize, Rect)> {
@@ -307,14 +382,14 @@ pub struct Syllables {
 
 impl Syllables {
     /// From the widths of all syllables. A line that is wider than `room` goes
-    /// on beyond its edges and shows the part around the selected syllable.
-    pub fn new(widths: &[f32], room: Rect, selected: usize) -> Self {
+    /// on beyond its edges and shows the part around the syllable `middle`.
+    pub fn new(widths: &[f32], room: Rect, middle: usize) -> Self {
         let total: f32 = widths.iter().sum();
-        let before: f32 = widths.iter().take(selected).sum();
+        let before: f32 = widths.iter().take(middle).sum();
         let x = if total <= room.w {
             room.x + (room.w - total) / 2.0
         } else {
-            let middle = before + widths.get(selected).copied().unwrap_or(0.0) / 2.0;
+            let middle = before + widths.get(middle).copied().unwrap_or(0.0) / 2.0;
             let shift = (middle - room.w / 2.0).clamp(0.0, total - room.w);
             room.x - shift
         };
@@ -528,6 +603,102 @@ mod tests {
         assert!(targets[3].w >= 21.9, "{targets:?}");
     }
 
+    /// Splitting a note of one beat leaves such a note directly in front of the
+    /// next one.
+    #[test]
+    fn a_note_without_a_length_is_seen_and_hit_before_the_next_one() {
+        let line = line(&[(0, 1, 4), (1, 0, 4), (1, 6, 4), (8, 9, 2)]);
+        for (w, h) in SIZES {
+            let layout = EditorLayout::new(w, h, false);
+            let rect = layout.voices().next().unwrap().staff;
+            let staff = Staff::new(&line, rect, layout.scale);
+            let order: Vec<usize> = Staff::order(&line).collect();
+            assert_eq!(order, [0, 2, 3, 1]);
+            let bars: Vec<Rect> = line.notes.iter().map(|note| staff.note(note)).collect();
+            let (mark, next) = (bars[1], bars[2]);
+            assert_eq!(mark.x, next.x);
+            assert!(mark.y < next.y && mark.bottom() > next.bottom());
+            assert!(mark.w < next.w / 4.0);
+            // The last one that is hit counts.
+            let targets = staff.targets(&line);
+            let hit = |x: f32| {
+                let hit = |i: &&usize| (targets[**i].x..targets[**i].right()).contains(&x);
+                order.iter().rev().find(hit).copied()
+            };
+            assert_eq!(hit(mark.centerx()), Some(1));
+            assert_eq!(hit(mark.right() + 1.0), Some(2));
+            assert_eq!(hit(bars[0].centerx()), Some(0));
+        }
+    }
+
+    #[test]
+    fn flags_are_inside_the_staff_and_cover_no_note() {
+        let lines = [
+            line(&[(0, 8, 4), (8, 8, 2), (20, 10, 0)]),
+            // Low and high ones over the whole width.
+            line(&[(0, 60, -20), (60, 2, 30), (62, 58, -20), (120, 40, 30)]),
+            line(&[(0, 100, 0)]),
+            line(&[(0, 1, 5), (1, 0, 5), (1, 90, 5)]),
+            line(&[(0, 3, 0), (4, 80, 12), (84, 3, 0)]),
+        ];
+        for (w, h) in SIZES {
+            for duet in [false, true] {
+                let layout = EditorLayout::new(w, h, duet);
+                let s = layout.scale;
+                let rect = layout.voices().next().unwrap().staff;
+                for line in &lines {
+                    let staff = Staff::new(line, rect, s);
+                    let bars: Vec<Rect> = line.notes.iter().map(|n| staff.note(n)).collect();
+                    for bar in &bars {
+                        // Preview and medley begin here, and it ends here too.
+                        let flags = [
+                            (bar.x, false, 80.0 * s),
+                            (bar.x, false, 75.0 * s),
+                            (bar.right(), true, 75.0 * s),
+                        ];
+                        let flags = staff.flags(&bars, &flags);
+                        assert_eq!(flags.len(), 3);
+                        for (i, flag) in flags.iter().enumerate() {
+                            assert!(inside(rect, flag.rect), "{flag:?} {rect:?}");
+                            // It stands at its pole.
+                            let sides = [flag.rect.x, flag.rect.right()];
+                            assert!(sides.iter().any(|x| (x - flag.x).abs() < 0.01));
+                            let hides = bars.iter().any(|bar| touch(*bar, flag.rect));
+                            assert!(!hides, "{w}x{h} {duet}: {flag:?} {bars:?}");
+                            let others = flags[..i].iter();
+                            let hides = others.clone().any(|other| touch(other.rect, flag.rect));
+                            assert!(!hides, "{w}x{h} {duet}: {flags:?} {rect:?} {bars:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flags_stand_in_the_part_that_they_mean_where_there_is_room() {
+        let rect = Rect::new(0.0, 0.0, 1200.0, 360.0);
+        let line = line(&[(0, 4, 0), (4, 100, 2), (104, 2, 4)]);
+        let staff = Staff::new(&line, rect, 1.0);
+        let bars: Vec<Rect> = line.notes.iter().map(|note| staff.note(note)).collect();
+        let place = |x: f32, left| staff.flags(&bars, &[(x, left, 70.0)])[0];
+        let start = place(bars[1].x, false).rect;
+        assert_eq!((start.x, start.bottom()), (bars[1].x, 355.0));
+        let end = place(bars[1].right(), true).rect;
+        assert_eq!((end.right(), end.bottom()), (bars[1].right(), 355.0));
+        // They turn round at the edges instead of being cut off.
+        assert_eq!(place(bars[0].right(), true).rect.x, bars[0].right());
+        assert_eq!(place(bars[2].x, false).rect.right(), bars[2].x);
+        // Under a low note there is no room, so it goes above.
+        let low = Rect::new(0.0, 340.0, 1200.0, 12.0);
+        let above = staff.flags(&[low], &[(300.0, false, 70.0)])[0].rect;
+        assert!(above.bottom() < low.y && above.bottom() > low.y - 12.0);
+        // Without any room it stays inside; the notes are drawn over it.
+        let flags = staff.flags(&[rect], &[(300.0, false, 70.0); 2]);
+        assert!(flags.iter().all(|flag| inside(rect, flag.rect)));
+        assert!(!touch(flags[0].rect, flags[1].rect));
+    }
+
     fn doc(voices: Vec<Vec<EditLine>>) -> ChartDoc {
         let mut doc = ChartDoc::parse(b"#BPM:100\n: 0 1 0 a\nE\n").unwrap();
         doc.voices = voices.into_iter().map(Voice::new).collect();
@@ -559,6 +730,30 @@ mod tests {
         for (i, target) in &targets {
             let bar = overview.line(&doc.voices[0].lines[*i]).unwrap();
             assert!(target.x <= bar.x && target.right() >= bar.right() - 0.01);
+        }
+    }
+
+    #[test]
+    fn every_note_is_inside_its_line_in_the_overview() {
+        let doc = doc(vec![vec![
+            line(&[(0, 10, 0), (10, 0, 0), (12, 30, 0), (42, 1, 0), (43, 0, 0)]),
+            line(&[(10_000, 1, 0)]),
+        ]]);
+        let overview = Overview::new(&doc, Rect::new(40.0, 500.0, 1200.0, 20.0), 1.0);
+        for line in &doc.voices[0].lines {
+            // The current line has a least width of its own.
+            let bar = overview.line(line).unwrap();
+            let bar = Rect {
+                w: bar.w.max(4.0),
+                ..bar
+            };
+            let mut before = bar.x;
+            for note in &line.notes {
+                let note = overview.note(bar, note);
+                assert!(inside(bar, note) && note.w >= 2.0, "{note:?} {bar:?}");
+                assert!(note.x >= before, "{note:?} {before}");
+                before = note.x;
+            }
         }
     }
 

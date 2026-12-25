@@ -147,6 +147,23 @@ fn scene(name: &str) -> Session {
             );
             session(editor)
         }
+        // Low notes, one without a length, and a medley that ends at the edge.
+        "editor-edges" => {
+            let line = |i| {
+                let notes = "* 960 5 -9 One\n: 966 0 -9 ~\n: 966 9 -9  low\n: 978 2 4  and\n\
+                             : 982 30 -9  deep\n: 1014 6 -9 er\n";
+                (i == 6).then(|| notes.to_string())
+            };
+            let mut editor = self::editor(&chart(12, line));
+            editor.select(at(0, 5, 0));
+            run(&mut editor, &[Edit::MedleyStart]);
+            editor.select(at(0, 6, 0));
+            run(&mut editor, &[Edit::MedleyEnd]);
+            editor.select(at(0, 6, 5));
+            run(&mut editor, &[Edit::Preview]);
+            editor.select(at(0, 6, 1));
+            session(editor)
+        }
         "editor-text" | "editor-text-space" => {
             run(&mut editor, &[Edit::EditText]);
             if name == "editor-text-space" {
@@ -235,12 +252,13 @@ fn scene(name: &str) -> Session {
     }
 }
 
-pub(super) const SCENES: [&str; 23] = [
+pub(super) const SCENES: [&str; 24] = [
     "editor",
     "editor-kinds",
     "editor-long",
     "editor-one-note",
     "editor-marks",
+    "editor-edges",
     "editor-text",
     "editor-text-space",
     "editor-bpm",
