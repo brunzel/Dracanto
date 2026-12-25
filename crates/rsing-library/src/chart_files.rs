@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(read("song.txt.bak"), b"old");
         assert_eq!(names(folder.path()), ["song.txt", "song.txt.bak"]);
         // An error of the disk is something else: the content may be lost.
-        let sync = Some(Err(5));
+        let sync = Some(Err(ErrorKind::Other));
         let (folder, saves) = save_twice(Refused {
             sync,
             ..Default::default()

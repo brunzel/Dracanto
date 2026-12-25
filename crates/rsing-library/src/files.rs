@@ -198,7 +198,7 @@ pub(crate) mod tests {
             pub copy: bool,
             pub permissions: bool,
             /// Whether it leaves the request open, or its error.
-            pub sync: Option<Result<bool, i32>>,
+            pub sync: Option<Result<bool, io::ErrorKind>>,
         }
 
         thread_local!(static REFUSED: Cell<Refused> = const { Cell::new(Refused {
@@ -235,7 +235,7 @@ pub(crate) mod tests {
 
         pub fn sync(file: &File) -> io::Result<bool> {
             match REFUSED.get().sync {
-                Some(answer) => answer.map_err(io::Error::from_raw_os_error),
+                Some(answer) => answer.map_err(io::Error::from),
                 None => rsing_platform::disk::sync(file),
             }
         }
