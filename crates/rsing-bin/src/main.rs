@@ -3040,9 +3040,7 @@ impl ApplicationHandler for AppHolder {
                 }
             }
             WindowEvent::Resized(size) => {
-                app.hit_screen = None;
-                app.pointer.cancel();
-                app.let_note_go(false);
+                app.window_resized();
                 if let (Some(window), Some(renderer), Some(surface)) =
                     (&app.window, &app.renderer, &app.surface)
                 {
@@ -3093,10 +3091,7 @@ impl ApplicationHandler for AppHolder {
                 }
                 app.update_pointer_cursor();
             }
-            WindowEvent::CursorLeft { .. } => {
-                app.pointer.leave();
-                app.update_pointer_cursor();
-            }
+            WindowEvent::CursorLeft { .. } => app.pointer_left(),
             WindowEvent::MouseInput { state, button, .. } => {
                 let pressed = state == winit::event::ElementState::Pressed;
                 app.with_sound(sounds::Input::Press, |app| {

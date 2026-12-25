@@ -441,6 +441,12 @@ impl App {
         let Some(session) = self.editor.as_mut().filter(|session| !session.busy()) else {
             return;
         };
+        if !session
+            .editor()
+            .is_some_and(|editor| editor.offers(command))
+        {
+            return;
+        }
         (session.held, session.still) = (None, None);
         let double = session.clicks.click(Action::EditorCommand(command), now);
         if double && command == Edit::EditBpm {

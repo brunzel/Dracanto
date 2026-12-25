@@ -499,7 +499,12 @@ not show the video yet, and duets are refused.
   without a window.
 - **The picture stands still during a drag.** The line would otherwise get a new scale with every
   beat, and the note would run away from the pointer. Only a note that leaves the field takes the
-  picture along.
+  picture along. The beats that go by while the pointer waits at the edge of the screen count for
+  the note and for the picture alike, so the pointer still holds the same place of the note when it
+  comes back.
+- **A button does not drop a number.** What is typed into a syllable is in the chart with every
+  letter, but a BPM is there only after `Enter`. Until then the buttons whose keys do nothing are
+  dimmed and do nothing either (`Editor::offers`).
 - **The selected note can always be taken.** It offers two ends and a middle, each at least 8 pixels
   wide, and for that it may lie over its neighbors. This is the only way to the ends of a note
   without a length. All other notes share their own bar, and a short one is taken as a whole. A

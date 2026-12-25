@@ -408,12 +408,26 @@ impl Editor {
             Key::Down => return Some(if shift { GoToVoice2 } else { NextLine }),
             _ => {}
         }
-        keymap.command(press).filter(|command| match command {
+        let command = keymap.command(press);
+        command.filter(|command| self.works_while_typing(*command))
+    }
+
+    fn works_while_typing(&self, command: Command) -> bool {
+        use Command::*;
+        let text = self.mode == Mode::Text;
+        match command {
             Leave | Help => true,
             EditText | Save | SaveRelative | Undo | Redo => text,
             EditBpm => !text,
             _ => false,
-        })
+        }
+    }
+
+    /// Whether a button does anything now. A number that is being typed is not
+    /// in the chart yet, so no button may drop it, as no key does. What is typed
+    /// into a syllable is there already, and a button may end that.
+    pub fn offers(&self, command: Command) -> bool {
+        !matches!(self.mode, Mode::Bpm(_)) || self.works_while_typing(command)
     }
 
     /// Something was typed or composed. Outside the typing modes it means

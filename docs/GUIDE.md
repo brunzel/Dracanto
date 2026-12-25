@@ -463,7 +463,8 @@ counts, and the note goes by whole beats and semitones.
   back the whole drag.
 - The ends of a short note are easier to take when it is selected: click it first. Then
   you can also take them a little beside the note.
-- At the left or right edge of the screen, the note goes on by itself.
+- At the left or right edge of the screen, the note goes on by itself. An end that has gone
+  too far comes back in the same way at the other edge.
 
 **Listen.** `P` plays the current line from its first note, with a click where each note
 begins. Press it as often as you like: the line starts again at once. The space bar or a double click plays only the selected note. With
@@ -753,7 +754,7 @@ Everything that the mouse does has a key as well:
 | wheel | previous or next line; it never changes a value |
 | drag a note, or one of its ends | like `Shift`, `Ctrl` or `Alt` with `←` `→`, and like `Ctrl+↑` `Ctrl+↓` |
 | − and + beside BPM, GAP and VideoGap | like the keys, also with `Shift` and `Ctrl` |
-| click the BPM | type it |
+| click the BPM | type it; until `Enter` or `Esc`, only the help button works |
 | right-click | leave |
 
 #### Your own keys

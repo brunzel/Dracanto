@@ -65,7 +65,8 @@ impl Handle {
 pub struct Hold {
     handle: Handle,
     drag: Drag,
-    /// Beats that came while the pointer waited at the edge of the screen.
+    /// Beats that came while the pointer waited at the edge of the screen. The
+    /// note and the picture have gone on by them.
     beyond: i64,
     next: Option<Duration>,
 }
@@ -122,12 +123,15 @@ impl Hold {
     }
 
     fn go_on(&mut self, now: Duration) {
-        // An end that is pulled towards the other one never leaves the screen.
-        let by = match (self.handle.staff.beyond(self.drag.at()[0]), self.grip()) {
-            (-1, Grip::End) | (1, Grip::Start) => 0,
-            (by, _) => by,
+        let by = self.handle.staff.beyond(self.drag.at()[0]);
+        // An end that is pulled towards the other one goes on only to where the
+        // picture came from. Further there is nothing for it.
+        let goes = match self.grip() {
+            Grip::Whole => true,
+            Grip::Start => by < 0 || self.beyond < 0,
+            Grip::End => by > 0 || self.beyond > 0,
         };
-        if by == 0 {
+        if by == 0 || !goes {
             self.next = None;
             return;
         }
@@ -139,11 +143,14 @@ impl Hold {
 
     /// The picture of the line while the note is dragged. The other notes keep
     /// their places, or the pointer would lose the one that it holds. Only when
-    /// that one leaves the field, everything moves along with it.
+    /// that one leaves the field, everything moves along with it. What went by
+    /// at the edge of the screen stays away until the pointer brings it back.
     pub fn staff(&self, editor: &Editor) -> Option<Staff> {
         self.drag.axis()?;
         let Place { voice, cursor } = self.handle.place;
         let line = editor.doc().voices.get(voice)?.lines.get(cursor.line)?;
-        Some(self.handle.staff.showing(line.notes.get(cursor.note)?))
+        let note = line.notes.get(cursor.note)?;
+        let picture = self.handle.staff.moved(self.beyond);
+        Some(picture.showing(note, self.grip()))
     }
 }
