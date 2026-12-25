@@ -69,6 +69,12 @@ impl Setup {
         Some(shortcut.shown(|key| self.labels.of(key), cfg!(target_os = "macos")))
     }
 
+    /// For the keys of the song list: which one opens the song here.
+    pub fn song_list_hint(&self) -> Option<String> {
+        let key = self.keys_of(Edit::Open)?;
+        Some(message("{key} edit", &[("key", key)]))
+    }
+
     /// The keys that help in this mode. Later steps add theirs.
     fn hint(&self, mode: &Mode, playing: bool) -> String {
         let commands: &[(Edit, &str)] = match mode {
@@ -145,6 +151,8 @@ pub(super) struct Session {
     video: bool,
     /// The window lets an input method compose accents now.
     ime_allowed: bool,
+    /// Where the window shows what is composed.
+    ime_area: Option<Rect>,
     /// It has a text that is not finished, and with it the keyboard.
     composing: bool,
 }
@@ -174,6 +182,7 @@ impl Session {
             sound: Sound::new(&Setup::default()),
             video: false,
             ime_allowed: false,
+            ime_area: None,
             composing: false,
         }
     }
@@ -208,6 +217,25 @@ impl Session {
         if let Some(editor) = self.editor_mut() {
             editor.say(text, level);
         }
+    }
+
+    /// The chart is a duet or a solo song since this save, and its folder has
+    /// others of this kind. The next scan takes only `file`.
+    pub(super) fn warn_of_others(&mut self, duet: bool, file: &str) {
+        let Some(editor) = self.editor_mut() else {
+            return;
+        };
+        let text = if duet {
+            "The folder has more than one duet now. From the next start on, the song list \
+             shows only {file}."
+        } else {
+            "The folder has more than one solo song now. From the next start on, the song list \
+             shows only {file}."
+        };
+        let others = message(text, &[("file", short_name(file))]);
+        // What the save changed is still news.
+        let saved = editor.notice().map(Notice::text).unwrap_or_default();
+        editor.say(format!("{saved} {others}"), Level::Warning);
     }
 
     /// Write the content whose turn it is. After the last one the file can be
@@ -384,8 +412,14 @@ impl App {
         let Some(session) = self.editor.as_mut().filter(|session| !session.busy()) else {
             return;
         };
-        let middle = session.still(now);
-        let middle = middle.or(session.editor().map(|editor| editor.place()));
+        // The row of the other voice stays around its own note.
+        let voice = target.place().voice;
+        let middle = session.still(now).filter(|place| place.voice == voice);
+        let selected = |editor: &Editor| Place {
+            voice,
+            cursor: editor.cursor(voice),
+        };
+        let middle = middle.or(session.editor().map(selected));
         let middle = middle.filter(|_| matches!(target, Target::Syllable(_)));
         session.still = middle.map(|place| (place, now + DOUBLE_CLICK));
         let last = session.clicked.replace((target, now));
@@ -413,11 +447,34 @@ impl App {
 
     /// A button does what its key does, but nothing holds it down.
     pub(super) fn editor_button(&mut self, command: Edit) {
+        if self.game.state == AppState::SongSelect {
+            if command == Edit::Open && !self.medley.enabled {
+                self.open_editor(self.pointer_epoch.elapsed());
+            }
+            return;
+        }
         let Some(session) = self.editor.as_mut().filter(|session| !session.busy()) else {
             return;
         };
         (session.held, session.still, session.clicked) = (None, None, None);
         self.run_editor_command(|editor, _| editor.command(command, false));
+    }
+
+    /// The mouse works in the voice under it. Below it may be a note, or the
+    /// free part of a field, where a click changes the voice.
+    pub(super) fn editor_voice_at(&mut self, action: Option<Action>) {
+        let Some(session) = self.editor.as_ref().filter(|session| !session.busy()) else {
+            return;
+        };
+        let voice = match action {
+            Some(Action::Editor(target)) => target.place().voice,
+            Some(Action::EditorCommand(Edit::GoToVoice1)) => 0,
+            Some(Action::EditorCommand(Edit::GoToVoice2)) => 1,
+            _ => return,
+        };
+        if session.editor().is_some_and(|e| e.voice() != voice) {
+            self.editor_button([Edit::GoToVoice1, Edit::GoToVoice2][voice]);
+        }
     }
 
     /// The wheel only turns pages; it never changes a value.
@@ -438,21 +495,6 @@ impl App {
     }
 
     fn editor_press(&mut self, press: Press) {
-        let Some(session) = &mut self.editor else {
-            return;
-        };
-        let Stage::Ready(editor) = &mut session.stage else {
-            return;
-        };
-        let keymap = &self.editor_setup.keymap;
-        let command = keymap.command(press);
-        if command == Some(Edit::ToggleDuet) && *editor.mode() == Mode::Normal {
-            // DUETS: together with the check in `files::read_chart` this is all
-            // that keeps them out until both voices can be edited.
-            let text = tr("Duets cannot be made here yet.");
-            editor.say(text.to_string(), Level::Warning);
-            return;
-        }
         self.run_editor_command(|editor, keymap| editor.key(keymap, press));
     }
 
@@ -549,6 +591,7 @@ impl App {
             sound: Sound::new(&self.editor_setup),
             video: song.video.is_some(),
             ime_allowed: false,
+            ime_area: None,
             composing: false,
         }));
         self.game.state = AppState::Editor;
@@ -666,24 +709,35 @@ impl App {
         let typing = session.editor().is_some_and(|e| *e.mode() == Mode::Text);
         let compose = typing && state == AppState::Editor;
         if std::mem::replace(&mut session.ime_allowed, compose) != compose {
+            session.ime_area = None;
             self.compose_accents(compose);
+        }
+        if compose {
+            self.place_accents();
         }
     }
 
     fn compose_accents(&self, compose: bool) {
-        let Some(window) = &self.window else { return };
-        window.set_ime_allowed(compose);
-        if compose {
-            let size = window.inner_size();
-            let (w, h) = (size.width as f32, size.height as f32);
-            let layout = rsing_ui::editor::layout::EditorLayout::new(w, h, false);
-            let lyrics = layout.voices().next().map(|voice| voice.lyrics);
-            if let Some(lyrics) = lyrics {
-                window.set_ime_cursor_area(
-                    winit::dpi::PhysicalPosition::new(lyrics.centerx(), lyrics.y),
-                    winit::dpi::PhysicalSize::new(1.0, lyrics.h),
-                );
-            }
+        if let Some(window) = &self.window {
+            window.set_ime_allowed(compose);
+        }
+    }
+
+    /// Typing can go on in the other voice, and the window can get another size.
+    fn place_accents(&mut self) {
+        let (Some(window), Some(session)) = (&self.window, &mut self.editor) else {
+            return;
+        };
+        let size = window.inner_size();
+        let (w, h) = (size.width as f32, size.height as f32);
+        let Some(area) = session.editor().and_then(|editor| typed_at(editor, w, h)) else {
+            return;
+        };
+        if session.ime_area.replace(area) != Some(area) {
+            window.set_ime_cursor_area(
+                winit::dpi::PhysicalPosition::new(area.x, area.y),
+                winit::dpi::PhysicalSize::new(area.w, area.h),
+            );
         }
     }
 
@@ -765,7 +819,7 @@ impl App {
                     (Ok(_), None) => {}
                 }
             }
-            Answer::Saved(Ok(songs)) => {
+            Answer::Saved(Ok(files::Saved { songs, chosen })) => {
                 session.saves.pop_front();
                 session.locked = false;
                 if let Some(editor) = session.editor_mut() {
@@ -773,12 +827,20 @@ impl App {
                 }
                 session.copies.saved();
                 session.write(false);
-                if let Some(problem) = self.renew_songs(songs) {
+                let is_duet = |song: &SongIndexEntry| song.facts.duet;
+                let duet = songs
+                    .iter()
+                    .any(|(_, song)| song.as_ref().is_ok_and(is_duet));
+                let problem = self.renew_songs(songs);
+                let Some(session) = &mut self.editor else {
+                    return;
+                };
+                if let Some(problem) = problem {
                     let args = [("reason", problem)];
                     let text = "Saved, but the song list cannot use the song any more: {reason}";
-                    if let Some(session) = &mut self.editor {
-                        session.say(message(text, &args), Level::Warning);
-                    }
+                    session.say(message(text, &args), Level::Warning);
+                } else if let Some(file) = chosen {
+                    session.warn_of_others(duet, &file);
                 }
             }
             Answer::Saved(Err((error, backup))) => {
@@ -866,7 +928,7 @@ impl App {
         }
         self.settings.move_song(&change.old, &change.new);
         if let Some(history) = &mut self.statistics.songs {
-            history.move_song(&change.old, &change.new);
+            history.move_song(&change);
         }
         self.statistics.write(Write::MoveSong(change));
     }
@@ -934,6 +996,14 @@ fn short_name(name: &str) -> String {
     }
     let (start, end) = (&letters[..ENDS], &letters[letters.len() - ENDS..]);
     start.iter().chain(&['…']).chain(end).collect()
+}
+
+/// Where the text is that is typed: in the middle of the syllables.
+fn typed_at(editor: &Editor, w: f32, h: f32) -> Option<Rect> {
+    let duet = editor.doc().is_duet();
+    let layout = rsing_ui::editor::layout::EditorLayout::new(w, h, duet);
+    let lyrics = layout.voices().nth(editor.voice())?.lyrics;
+    Some(Rect::new(lyrics.centerx(), lyrics.y, 1.0, lyrics.h))
 }
 
 /// Whether the caret of typed text is visible.

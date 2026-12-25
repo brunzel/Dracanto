@@ -1190,6 +1190,32 @@ fn saving_names_the_first_mistake_and_leaves_the_cursor() {
 }
 
 #[test]
+fn a_save_tells_once_that_the_song_is_a_duet_now_or_no_longer() {
+    let mut editor = editor(SOLO);
+    let mut saved = |chords: &str| {
+        keys(&mut editor, chords);
+        editor.saved();
+        editor.notice().cloned().unwrap()
+    };
+    assert_eq!(saved("Ctrl+Shift+D S"), Notice::SavedAsDuet);
+    assert_eq!(saved("Down G S"), Notice::Saved);
+    assert_eq!(saved("Ctrl+Shift+D S"), Notice::SavedAsSolo);
+    assert_eq!(saved("G S"), Notice::Saved);
+    // Made and dissolved before the file knew of it.
+    assert_eq!(saved("Ctrl+Shift+D Ctrl+Shift+D S"), Notice::Saved);
+    // Mistakes in the notes do not hide it. Voice 2 has one of its own.
+    let both = saved("Ctrl+Shift+D Shift+Down Alt+Right S");
+    let text = both.text();
+    assert!(text.contains("no longer appears in Challenge"), "{text}");
+    assert!(text.contains(" 2, line 1, note 1: "), "{text}");
+    let text = saved("Down S").text();
+    assert!(
+        text.starts_with("Saved. Mistakes in the notes: 1."),
+        "{text}"
+    );
+}
+
+#[test]
 fn relative_beats_have_no_medley() {
     let mut editor = editor(SOLO);
     let effects = keys(&mut editor, "A Down Shift+A Shift+S");

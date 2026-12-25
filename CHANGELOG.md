@@ -14,7 +14,9 @@
 
 - `Ctrl+E` in the song selection opens a song in the new editor. It changes notes,
   lyrics, line breaks, BPM, GAP, preview and medley with the keys of the UltraStar
-  Deluxe Challenge, Medley & Duet Mod. It does not open duets yet.
+  Deluxe Challenge, Medley & Duet Mod.
+- It edits duets with both parts on the screen. `Ctrl+Shift+D` makes a duet out of a song,
+  or a normal song out of a duet. Records go along, and those of part 2 end with the duet.
 - It plays a note, a line, the rest of the song or the medley: the song, the notes as
   tones, or both, with a click on every note. The cursor goes along, and what you mark
   or change meanwhile is heard at once.

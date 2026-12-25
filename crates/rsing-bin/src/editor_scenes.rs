@@ -248,6 +248,27 @@ fn scene(name: &str) -> Session {
             }
             session(editor)
         }
+        // A song that has just become a duet: both parts are the same.
+        "editor-duet-new" | "editor-duet-saved" | "editor-duet-other" => {
+            run(&mut editor, &[Edit::ToggleDuet]);
+            if name != "editor-duet-new" {
+                run(&mut editor, &[Edit::GoToVoice2, Edit::NoteUp, Edit::Save]);
+                editor.saved();
+            }
+            if name == "editor-duet-other" {
+                let mut session = session(editor);
+                session.warn_of_others(true, "Canti & the Embers - Dragonlight.txt");
+                return session;
+            }
+            session(editor)
+        }
+        "editor-duet-text" => {
+            let mut editor = self::editor(DUET);
+            editor.select(at(0, 1, 2));
+            editor.select(at(1, 1, 2));
+            run(&mut editor, &[Edit::EditText]);
+            session(editor)
+        }
         "editor-playing" => {
             play(&mut editor, Edit::PlayLineSong, 854);
             session(editor)
@@ -277,7 +298,7 @@ fn play(editor: &mut Editor, command: Edit, beat: i64) {
     editor.tick(ms, false);
 }
 
-pub(super) const SCENES: [&str; 27] = [
+pub(super) const SCENES: [&str; 31] = [
     "editor",
     "editor-kinds",
     "editor-long",
@@ -301,6 +322,10 @@ pub(super) const SCENES: [&str; 27] = [
     "editor-refused-long",
     "editor-duet",
     "editor-duet-second",
+    "editor-duet-new",
+    "editor-duet-saved",
+    "editor-duet-other",
+    "editor-duet-text",
     "editor-playing",
     "editor-playing-waits",
     "editor-playing-duet",

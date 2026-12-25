@@ -79,6 +79,8 @@ pub struct Editor {
     /// The last pitch that was sung.
     pitch: Option<f64>,
     track: Track,
+    /// The voice for which the track was sung.
+    track_voice: usize,
 }
 
 impl Editor {
@@ -98,6 +100,7 @@ impl Editor {
             dragging: false,
             pitch: None,
             track: Track::default(),
+            track_voice: 0,
         }
     }
 
@@ -169,8 +172,11 @@ impl Editor {
     }
 
     /// What the last recording has at the beats of a line, in the octave of the
-    /// notes there.
+    /// notes there. It belongs to the voice for which it was sung.
     pub fn recorded(&self, voice: usize, line: usize) -> Vec<(i64, f64)> {
+        if voice != self.track_voice {
+            return Vec::new();
+        }
         let doc = self.doc();
         let line = doc
             .voices
@@ -227,14 +233,18 @@ impl Editor {
             return;
         };
         let mistakes = saving.doc.check(saving.layout);
+        let (was_duet, is_duet) = (self.saved.is_duet(), saving.doc.is_duet());
         self.notice = Some(match mistakes.first() {
             None if saving.without_medley => Notice::SavedWithoutMedley,
+            None if is_duet && !was_duet => Notice::SavedAsDuet,
+            None if was_duet && !is_duet => Notice::SavedAsSolo,
             None => Notice::Saved,
             Some(first) => Notice::SavedWithMistakes {
                 first: *first,
                 count: mistakes.len(),
-                duet: saving.doc.is_duet(),
+                duet: is_duet,
                 without_medley: saving.without_medley,
+                new_duet: is_duet && !was_duet,
             },
         });
         self.relative = saving.layout == Layout::Relative;
@@ -568,6 +578,7 @@ impl Editor {
                 let playing = Playing::start(work, command, before, self.media, self.relative)?;
                 if playing.records() {
                     self.track.clear();
+                    self.track_voice = self.work.voice;
                 }
                 if playing.lacks_video() {
                     self.notice = Some(Notice::NoVideo);
@@ -577,6 +588,10 @@ impl Editor {
             }
             _ => {
                 let (after, notice) = edit::run(&self.work, command, self.relative)?;
+                if after.voice != self.work.voice {
+                    // The voice that plays is gone with its duet.
+                    self.stop(Stop::Here, effects);
+                }
                 self.notice = notice;
                 self.take_over(after, effects);
             }

@@ -425,6 +425,19 @@ fn what_leads_elsewhere_stops_and_marks_do_not() {
 }
 
 #[test]
+fn dissolving_a_duet_silences_the_voice_that_goes() {
+    for (chords, goes_on) in [("P", true), ("Shift+Down P", false)] {
+        let mut editor = editor(DUET);
+        keys(&mut editor, chords);
+        let effects = keys(&mut editor, "Ctrl+Shift+D");
+        assert_eq!(effects.contains(&Effect::Stop), !goes_on, "{chords}");
+        assert_eq!(editor.playing().is_some(), goes_on, "{chords}");
+        assert_eq!(editor.notice(), Some(&Notice::DuetDissolved));
+        assert_eq!(editor.place(), at(0, 0, 0));
+    }
+}
+
+#[test]
 fn marks_go_to_the_note_that_is_heard() {
     let mut editor = editor(SOLO);
     editor.select(at(0, 0, 2));
@@ -693,4 +706,22 @@ fn the_recording_is_as_late_as_the_microphone() {
     // The next one starts with an empty track.
     keys(&mut editor, "Shift+N");
     assert!(editor.recorded(0, 0).is_empty());
+}
+
+#[test]
+fn a_recording_belongs_to_the_voice_for_which_it_was_sung() {
+    let mut editor = editor(DUET);
+    let mut sing = |chords: &str| {
+        keys(&mut editor, chords);
+        for beat in 0..20 {
+            editor.hear(Some(2.0), ms(f64::from(beat)));
+        }
+        let has_track = |voice| !editor.recorded(voice, 0).is_empty();
+        [0, 1].map(has_track)
+    };
+    // Both voices have notes at these beats.
+    assert_eq!(sing("Alt+N"), [true, false]);
+    assert_eq!(sing("Shift+Down"), [true, false], "only a look at it");
+    assert_eq!(sing("Alt+N"), [false, true]);
+    assert_eq!(sing("Shift+Up"), [false, true]);
 }

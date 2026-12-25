@@ -18,7 +18,8 @@ pub use chart_files::{
 pub use facts::SongFacts;
 pub use files::real_path;
 pub use scanner::{
-    read_song_entry, resolve_name, scan_library, Library, SongIndexEntry, UNCATEGORIZED,
+    chosen_of_its_kind, read_song_entry, resolve_name, scan_library, Library, SongIndexEntry,
+    UNCATEGORIZED,
 };
 pub use settings::{
     load_settings, load_settings_reported, save_settings, Settings, BACKGROUND_MODES,

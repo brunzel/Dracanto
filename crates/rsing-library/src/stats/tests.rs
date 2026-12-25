@@ -1459,6 +1459,46 @@ fn a_conversion_moves_part_one_and_leaves_part_two_in_the_history() {
     assert_eq!(table(&db, View::Highscores, "").len(), 2);
 }
 
+/// The song list shows what is in memory until the database has answered.
+#[test]
+fn the_history_in_memory_changes_like_the_database() {
+    let mut db = Store::memory().unwrap();
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let solo = start("solo", vec![alex.clone()]);
+    let both = duet("both", &[(&alex, 1), (&sam, 2)]);
+    let (key, duet_key) = (
+        fingerprint(&solo.song).unwrap(),
+        fingerprint(&both.song).unwrap(),
+    );
+    sing(&mut db, &solo, &[7000]);
+    let own = sam.id.as_deref();
+    let mut memory = db.song_history(own).unwrap();
+    let step = |db: &mut Store, memory: &mut SongHistory, old: &str, new: &str, conversion| {
+        let change = edit(old, new, conversion);
+        db.move_song(&change).unwrap();
+        memory.move_song(&change);
+        assert_eq!(*memory, db.song_history(own).unwrap(), "{conversion:?}");
+    };
+    step(
+        &mut db,
+        &mut memory,
+        &key,
+        &duet_key,
+        Conversion::SoloToDuet,
+    );
+    sing(&mut db, &both, &[6000, 9000]);
+    memory = db.song_history(own).unwrap();
+    assert_eq!(memory.get(&duet_key).unwrap().top(0).unwrap().score, 9000);
+    step(&mut db, &mut memory, &duet_key, "v1:x", Conversion::Same);
+    step(&mut db, &mut memory, "v1:x", &key, Conversion::DuetToSolo);
+    assert_eq!(memory.get(&key).unwrap().top(0).unwrap().score, 7000);
+    // Two pasts can be joined only by the database.
+    let before = memory.clone();
+    memory.insert("v1:y".into(), SongPast::default());
+    memory.move_song(&edit(&key, "v1:y", Conversion::Same));
+    assert_eq!(memory.get(&key), before.get(&key));
+}
+
 #[test]
 fn a_dissolved_duet_without_results_of_part_one_has_no_record() {
     let mut db = Store::memory().unwrap();

@@ -109,6 +109,7 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   apart: a second usable chart, because one of the two cannot be reached, and the first problem if
   no chart of this kind is usable. The message names the chart, since the folder may still have a
   song. The video collage takes one entry of each folder, because both show the same video.
+  `chosen_of_its_kind` gives the same answer for one chart, before the next scan.
 - **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
   point to a wrong song that way. New folders need a restart.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
@@ -456,6 +457,8 @@ Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it
   to the song before.
 - **Esc ends the search first** and leaves the screen with the next press.
 - **Tab picks a random song** from a shuffled bag, so songs do not repeat until all had a turn.
+- **The key line names the key of the editor,** the one that the player assigned. Medley and
+  Challenge have no such hint, because they cannot open the editor.
 - **F6 changes the order.** While a statistics error is shown, the key means "continue without
   recording" instead; the button on the screen always changes the order.
 
@@ -506,7 +509,7 @@ commands with the same keys, and the cursor goes to the same place afterwards. I
 taken over, not its code, see [Credits](#credits). The logic and the picture are in
 `rsing-ui/src/editor` and know no window, no sound and no files. The live part is in
 `rsing-bin/src/editor`: it turns presses into commands and does what the commands ask for. It does
-not show the video or record yet, and duets are refused.
+not show the video or record yet.
 
 - **Commands go in, effects come out.** `Editor` holds the chart, the cursors, the mode and what
   is playing. A command changes them and returns what is left for the live part: play this take,
@@ -530,6 +533,14 @@ not show the video or record yet, and duets are refused.
   the cursor stands on a note that exists. The original sets all breaks and cleans all texts of the
   song each time, which would change lines that nobody touched. A line is cleaned when it is edited,
   and one where something was typed as soon as the syllable is finished.
+- **A duet has two cursors and one active voice.** Commands, clicks, tones and recordings belong to
+  the active voice only. Everything of the other voice is one large target below its notes, so
+  that no click there is lost, and the wheel turns the lines of the voice below the pointer. If the
+  active voice plays when its duet is dissolved, the sound stops: its notes are gone.
+- **The first save of another kind is announced,** not the command, because undo takes the command
+  back. The worker of the song compares each save with the one before. If the folder already has a
+  chart of the new kind, it asks the library which one the next scan takes. Until then both stay in
+  the list, since no index may move, and the message says which one will be left.
 - **Undo keeps whole charts,** 200 of them, with the cursor. A held key, a drag and the typing of
   one syllable are one step each. Reloading is a step as well, so it cannot lose anything. The line
   that is marked for pasting is no part of the chart: it does not go back, it follows its line.
@@ -616,7 +627,8 @@ SQLite, bundled with the program, in the folder of the settings.
 - **Results follow an edited chart.** A change of notes or timing gives a chart a new key, and one
   transaction moves all results to it. If a solo song becomes a duet, they belong to part 1. If a
   duet becomes a solo song, the results of part 1 go along. Those of part 2 stay in the history and
-  in the personal statistics but hold no record; the table `dissolved_duets` names such songs. The
+  in the personal statistics but hold no record; the table `dissolved_duets` names such songs. What
+  is already in memory for the song list changes by the same rule, before the database answers. The
   start record keeps the key of the chart that was really sung.
 - **Profiles are chosen, never guessed from a name:** two people may share one. Guests belong to
   their round only. A deleted profile disappears from the choice, but its results stay.

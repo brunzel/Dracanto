@@ -342,7 +342,10 @@ impl App {
                     }
                 }
             }
-            AppState::Editor => self.editor_wheel(steps),
+            AppState::Editor => {
+                self.editor_voice_at(self.pointer_hit().map(|hit| hit.action));
+                self.editor_wheel(steps);
+            }
             _ => {}
         }
         self.hit_screen = None;

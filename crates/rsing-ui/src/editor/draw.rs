@@ -97,6 +97,9 @@ pub fn draw(
     draw_song(c, view, layout.song);
     draw_note(c, view, layout.note);
     for (voice, fields) in layout.voices().enumerate() {
+        if voice != editor.voice() {
+            hits.push(other_voice(voice, fields, layout.scale));
+        }
         draw_staff(c, view, voice, fields, hits);
         draw_syllables(c, view, voice, fields, hits);
         draw_overview(c, view, voice, fields, hits);
@@ -310,6 +313,17 @@ fn draw_field_back(c: &mut Canvas, rect: Rect, radius: f32, border: Option<Color
     if let Some(color) = border {
         c.list.rrect_stroke(x, y, w, h, radius, 2.0 * c.s, color);
     }
+}
+
+/// Where nothing else is, a click into the fields of the other voice changes to
+/// it. What comes later lies above this and gets its clicks.
+fn other_voice(voice: usize, fields: &VoiceLayout, s: f32) -> HitRegion {
+    let (staff, lyrics) = (fields.staff, fields.lyrics);
+    let y = staff.y.min(lyrics.y);
+    let h = staff.bottom().max(lyrics.bottom()) - y;
+    let command = [Command::GoToVoice1, Command::GoToVoice2][voice.min(1)];
+    let action = Action::EditorCommand(command);
+    HitRegion::new(Rect { y, h, ..staff }, action).rounded(16.0 * s)
 }
 
 fn voice_color(editor: &Editor, voice: usize) -> Option<Color> {

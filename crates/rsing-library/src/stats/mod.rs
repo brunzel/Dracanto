@@ -181,6 +181,22 @@ pub enum Conversion {
     DuetToSolo,
 }
 
+impl Conversion {
+    fn convert(self, records: &mut PartRecords) {
+        let (from, to) = match self {
+            Self::Same => return,
+            Self::SoloToDuet => (0, 1),
+            Self::DuetToSolo => (1, 0),
+        };
+        let mut kept = std::mem::take(&mut records[from]);
+        for best in kept.iter_mut().flatten() {
+            best.part = to as u8;
+        }
+        *records = PartRecords::default();
+        records[to] = kept;
+    }
+}
+
 /// Results that follow their chart after an edit gave it another key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SongMove {

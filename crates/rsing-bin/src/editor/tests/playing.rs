@@ -190,6 +190,74 @@ fn the_song_plays_to_its_end_and_leaves_the_cursor_there() {
     assert_eq!(studio.clock().position_ms(), SONG_MS as f64);
 }
 
+/// Both voices sing during the first 400 ms, on different pitches. The next line
+/// begins at 900 ms in part 1 and at 1400 ms in part 2.
+const DUET: &str = "#TITLE:Two\n#ARTIST:Synthetic\n#BPM:300\n#GAP:0\n#AUDIO:a.wav\n\
+    P1\n: 0 4 0 La\n: 4 4 2  li\n- 18\n: 20 4 0 Lo\n\
+    P2\n: 2 6 9 Hey\n- 28\n: 30 4 11 Ho\nE\n";
+
+#[test]
+fn only_the_active_voice_is_heard_and_both_cursors_follow_the_song() {
+    let mut studio = ready(DUET);
+    let line = |studio: &Studio, voice: usize| studio.editor().cursor(voice).line;
+    for (voice, key, own, other, from_ms) in [
+        (0, KeyCode::ArrowUp, 0, 9, 0.0),
+        (1, KeyCode::ArrowDown, 9, 0, 100.0),
+    ] {
+        studio.chord(&[SHIFT], key);
+        assert_eq!(studio.editor().voice(), voice);
+        // One line: its clicks and tones begin with its own first note.
+        studio.chord(&[CTRL, SHIFT], KeyCode::KeyP);
+        let take = studio.editor().playing().unwrap().take();
+        assert_eq!(take.from_ms, from_ms);
+        assert!(strength(&studio.render(10.0), CLICK_HZ) > 0.05);
+        let heard = studio.render(80.0);
+        assert!(sounds(&heard, SONG_HZ));
+        assert!(sounds(&heard, hz(own)) && !sounds(&heard, hz(other)));
+        studio.hear(400.0);
+        assert!(!studio.plays());
+        assert_eq!([line(&studio, 0), line(&studio, 1)], [0, 0]);
+
+        // To the end of the song: the other voice goes along without a sound.
+        studio.chord(&[ALT, SHIFT], KeyCode::KeyP);
+        for (until_ms, lines) in [(700.0, [0, 0]), (1_100.0, [1, 0]), (1_600.0, [1, 1])] {
+            let position = studio.clock().position_ms();
+            studio.hear(until_ms - position);
+            assert_eq!([line(&studio, 0), line(&studio, 1)], lines, "{until_ms}");
+            assert_eq!(studio.editor().voice(), voice);
+        }
+        let heard = studio.render(50.0);
+        assert_eq!(sounds(&heard, hz(11)), voice == 1);
+        studio.hear(SONG_MS as f64);
+        assert!(!studio.plays());
+        // Back to the beginning in both of them.
+        studio.app.editor_click(Target::Line {
+            voice: 1 - voice,
+            line: 0,
+        });
+        studio.app.editor_click(Target::Line { voice, line: 0 });
+    }
+}
+
+/// A new duet and one that is dissolved are heard at once.
+#[test]
+fn the_voice_of_a_new_duet_can_be_played() {
+    let mut studio = ready(CHART);
+    let both = ModifiersState::CONTROL | SHIFT;
+    studio.press(both, KeyCode::KeyD, None);
+    studio.chord(&[SHIFT], KeyCode::ArrowDown);
+    (0..7).for_each(|_| studio.ctrl(KeyCode::ArrowUp));
+    studio.chord(&[SHIFT], KeyCode::Space);
+    studio.render(10.0);
+    assert!(sounds(&studio.render(80.0), hz(7)));
+    studio.press(both, KeyCode::KeyD, None);
+    assert!(!studio.plays());
+    studio.chord(&[SHIFT], KeyCode::Space);
+    studio.render(10.0);
+    let heard = studio.render(80.0);
+    assert!(strength(&heard, hz(0)) > 10.0 * strength(&heard, hz(7)));
+}
+
 #[test]
 fn every_way_to_play_reaches_the_loudspeaker() {
     let medley = "#MEDLEYSTARTBEAT:26\n#MEDLEYENDBEAT:40\n#AUDIO";

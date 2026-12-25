@@ -32,7 +32,7 @@ fn counting_in(chart: &str, name: &str, singers: &[&str]) -> App {
     app
 }
 
-fn silence(ms: usize) -> Arc<rsing_audio::DecodedAudio> {
+pub(super) fn silence(ms: usize) -> Arc<rsing_audio::DecodedAudio> {
     Arc::new(rsing_audio::DecodedAudio {
         samples: vec![0.0; ms],
         channels: 1,
@@ -40,7 +40,7 @@ fn silence(ms: usize) -> Arc<rsing_audio::DecodedAudio> {
     })
 }
 
-fn until(app: &mut App, done: impl Fn(&App) -> bool) {
+pub(super) fn until(app: &mut App, done: impl Fn(&App) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !done(app) {
         assert!(Instant::now() < deadline);
@@ -61,7 +61,7 @@ fn read_chart(app: &mut App) {
 }
 
 /// Wait until everything that was sung is stored.
-fn save(app: &mut App) {
+pub(super) fn save(app: &mut App) {
     until(app, |app| app.statistics.worker.as_ref().unwrap().saved());
 }
 
@@ -74,7 +74,7 @@ fn begin(app: &mut App) {
     assert_eq!(app.game.state, AppState::Gameplay);
 }
 
-fn start(app: &mut App) {
+pub(super) fn start(app: &mut App) {
     begin(app);
     // A minute of silence instead of a file with sound.
     let session = singing(app);
@@ -84,7 +84,7 @@ fn start(app: &mut App) {
     session.playback.restartable = true;
 }
 
-fn singing(app: &mut App) -> &mut GameplaySession {
+pub(super) fn singing(app: &mut App) -> &mut GameplaySession {
     match &mut app.screen {
         Screen::Gameplay(session) => session,
         Screen::None => panic!("no song"),
@@ -93,7 +93,7 @@ fn singing(app: &mut App) -> &mut GameplaySession {
 
 /// Everybody sings their own voice up to this moment of the song, except for
 /// those who are `silent`.
-fn sing(app: &mut App, until_ms: f64, silent: &[usize]) {
+pub(super) fn sing(app: &mut App, until_ms: f64, silent: &[usize]) {
     use rsing_ui::sheet::active_pitch;
     let session = singing(app);
     let clock = session.audio.clock().clone();
@@ -272,7 +272,7 @@ fn starting_again_keeps_the_parts_and_the_list_does_not() {
 /// Wait for the answer of the statistics about the records of the singers. The
 /// worker answers in the order of the questions: once it has answered the next
 /// one, a missing record is an answer too.
-fn records(app: &mut App) -> Vec<Option<i64>> {
+pub(super) fn records(app: &mut App) -> Vec<Option<i64>> {
     app.statistics.songs = None;
     app.statistics.request_songs(None);
     until(app, |app| app.statistics.songs.is_some());
@@ -521,7 +521,7 @@ fn two_voices_do_not_mix() {
 }
 
 /// Keep the countdown busy until its chart is known and its stage stands.
-fn choosing(app: &mut App) {
+pub(super) fn choosing(app: &mut App) {
     read_chart(app);
     app.tick_start(1.0);
     assert_eq!(app.game.state, AppState::Countdown);

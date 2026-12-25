@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use rsing_format::{ChartDoc, DocError};
 use rsing_library::{chart_files as charts, ChartFile, Recovery, SaveError, SongIndexEntry};
 use rsing_ui::editor::Editor;
-use rsing_ui::i18n::{message, tr};
+use rsing_ui::i18n::message;
 
 /// At most so much work is lost in a crash.
 const KEEP_EVERY: Duration = Duration::from_secs(5);
@@ -38,14 +38,21 @@ pub(super) enum Job {
 /// A chart of the library and what it is after a save.
 pub(super) type Renewed = (PathBuf, Result<SongIndexEntry, String>);
 
+pub(super) struct Saved {
+    /// All entries of the library that are this file.
+    pub songs: Vec<Renewed>,
+    /// The save made a duet or a solo song of the chart, and its folder has more
+    /// than one of this kind now. The next scan takes only this file.
+    pub chosen: Option<String>,
+}
+
 pub(super) enum Answer {
     /// Or why the song cannot be edited, for the player.
     Opened(Result<Box<Opened>, String>),
     /// Channels and sample rate of the song, as far as its file tells.
     Sound(Option<(usize, u32)>),
-    /// All entries of the library that are this file. With an error comes the
-    /// name of the backup, if there is one.
-    Saved(Result<Vec<Renewed>, (SaveError, Option<String>)>),
+    /// With an error comes the name of the backup, if there is one.
+    Saved(Result<Saved, (SaveError, Option<String>)>),
     Reloaded(Result<Box<ChartDoc>, String>),
     NotKept(String),
 }
@@ -155,6 +162,7 @@ fn work(
         Ok(read) => read,
         Err(reason) => return done.send(Answer::Opened(Err(reason))),
     };
+    let mut duet = doc.is_duet();
     let (found, offer) = recovery
         .and_then(|folder| find_copy(&chart, folder))
         .unzip();
@@ -186,11 +194,19 @@ fn work(
                     Ok(saved) => {
                         unconfirmed = saved.unconfirmed;
                         tidy(&chart, unconfirmed, recovery);
+                        let before = std::mem::replace(&mut duet, is_duet(&chart));
+                        let chosen = (duet != before).then(|| {
+                            let chosen = rsing_library::chosen_of_its_kind(&chart.path)?;
+                            Some(chosen.file_name()?.to_string_lossy().into_owned())
+                        });
                         let read = |(path, category): &&(PathBuf, String)| {
                             let song = rsing_library::read_song_entry(path, category);
-                            (path.clone(), song.map_err(|error| short(path, &error)))
+                            (path.clone(), song)
                         };
-                        Ok(same.iter().map(read).collect())
+                        Ok(Saved {
+                            songs: same.iter().map(read).collect(),
+                            chosen: chosen.flatten(),
+                        })
                     }
                     Err(error) => {
                         let backup = charts::backup_of(&chart);
@@ -202,6 +218,7 @@ fn work(
             }
             Job::Reload => done.send(Answer::Reloaded(read_chart(path).map(|(file, doc)| {
                 chart = file;
+                duet = doc.is_duet();
                 Box::new(doc)
             })))?,
             Job::Keep { bytes, rescued } => {
@@ -264,12 +281,11 @@ fn read_chart(path: &Path) -> Result<(ChartFile, ChartDoc), String> {
         message("The file cannot be read: {reason}", &args)
     })?;
     let doc = ChartDoc::parse(&chart.bytes).map_err(|error| refusal(&error))?;
-    // DUETS: together with the key in `App::editor_press` this is all that
-    // keeps them out until both voices can be edited.
-    if doc.is_duet() {
-        return Err(tr("Duets cannot be edited yet.").to_string());
-    }
     Ok((chart, doc))
+}
+
+fn is_duet(chart: &ChartFile) -> bool {
+    ChartDoc::parse(&chart.bytes).is_ok_and(|doc| doc.is_duet())
 }
 
 fn refusal(error: &DocError) -> String {
@@ -296,19 +312,10 @@ fn find_copy(chart: &ChartFile, folder: &Path) -> Option<(Recovery, Found)> {
     let doc = ChartDoc::parse(&found.bytes);
     let doc = doc.map_err(|error| eprintln!("[rsing] editor: unsaved work: {error}"));
     let offer = Found {
-        // It was made with the same limits.
-        doc: doc.ok().filter(|doc| !doc.is_duet())?,
+        doc: doc.ok()?,
         changed_elsewhere: found.changed_elsewhere,
     };
     Some((found, offer))
-}
-
-/// The problem of the scan without the folder, which the player knows.
-fn short(chart: &Path, problem: &str) -> String {
-    let folder = chart.parent().unwrap_or(Path::new("")).display();
-    let rest = problem.strip_prefix(&format!("skipped {folder} ("));
-    let rest = rest.and_then(|rest| rest.strip_suffix(')'));
-    rest.unwrap_or(problem).to_string()
 }
 
 /// The copy of unsaved work in the data folder. There is one per chart.
@@ -392,14 +399,6 @@ impl Copies {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_problem_of_the_scan_is_told_without_its_folder() {
-        let chart = Path::new("/songs/A - B/a.txt");
-        let told = short(chart, "skipped /songs/A - B (audio file missing: a.mp3)");
-        assert_eq!(told, "audio file missing: a.mp3");
-        assert_eq!(short(chart, "something else"), "something else");
-    }
 
     #[test]
     fn every_refusal_names_its_line() {

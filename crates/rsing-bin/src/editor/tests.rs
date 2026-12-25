@@ -1,6 +1,7 @@
 //! The editor through the keys and clicks of the whole program, with invented
 //! songs in temporary folders.
 
+mod duets;
 mod playing;
 
 use super::*;
@@ -15,8 +16,6 @@ use std::time::Instant;
 const CHART: &str = "#TITLE:Dragonlight\n#ARTIST:Canti & the Embers\n#BPM:300\n#GAP:0\n\
     #AUDIO:a.wav\n: 0 4 0 Drag\n: 4 4 2 on\n* 8 6 4 light\n- 16\n: 20 4 0 Fills\n\
     : 26 4 2  the\n: 32 8 5  air\n- 44\n: 48 6 7 End\nE\n";
-const DUET: &str = "#TITLE:Two\n#ARTIST:Canti & the Embers\n#BPM:300\n#AUDIO:a.wav\n\
-    P1\n: 0 4 0 One\nP2\n: 8 4 0 Two\nE\n";
 
 /// A program with a library and a data folder of its own.
 struct Home {
@@ -233,6 +232,9 @@ fn only_the_plain_song_list_opens_songs() {
         assert_eq!(home.app.game.state, AppState::SongSelect);
         assert_eq!(home.app.song_select.filter, "", "{held:?}");
     }
+    let button = Action::EditorCommand(Edit::Open);
+    home.app.mouse_action(button);
+    assert_eq!(home.app.game.state, AppState::SongSelect);
     home.app.medley.enabled = false;
     for state in [AppState::MainMenu, AppState::ChallengeRound] {
         home.app.game.state = state;
@@ -269,13 +271,9 @@ fn leaving_is_asked_and_yes_is_chosen() {
 #[test]
 fn songs_that_cannot_be_edited_say_why() {
     let fraction = CHART.replace(": 4 4 2", ": 4.5 4 2");
-    let mut home = home(&[("duet", DUET), ("fraction", &fraction), ("gone", CHART)]);
+    let mut home = home(&[("fraction", &fraction), ("gone", CHART)]);
     fs::remove_file(home.chart("gone")).unwrap();
-    let reasons = [
-        "Duets cannot",
-        "Line 7 of the file",
-        "The file cannot be read",
-    ];
+    let reasons = ["Line 7 of the file", "The file cannot be read"];
     for (index, reason) in reasons.iter().enumerate() {
         let (list, songs) = (&mut home.app.song_select, &home.app.game.library);
         while list.selected(songs) != Some(index) {
@@ -286,22 +284,12 @@ fn songs_that_cannot_be_edited_say_why() {
             panic!("{index} is open");
         };
         assert!(why.starts_with(reason), "{why}");
-        assert!(!home.keeps_the_sound_of(["duet", "fraction", "gone"][index]));
+        assert!(!home.keeps_the_sound_of(["fraction", "gone"][index]));
         home.key(KeyCode::ArrowDown);
         assert_eq!(home.app.game.state, AppState::Editor);
         home.key(KeyCode::Enter);
         assert_eq!(home.app.game.state, AppState::SongSelect);
     }
-}
-
-#[test]
-fn a_solo_song_does_not_become_a_duet_yet() {
-    let mut home = home(&[("one", CHART)]);
-    home.open();
-    let both = ModifiersState::CONTROL | ModifiersState::SHIFT;
-    home.press(both, KeyCode::KeyD, None);
-    assert!(!home.editor().doc().is_duet());
-    assert_eq!(home.message(), "Duets cannot be made here yet.");
 }
 
 #[test]
@@ -582,6 +570,23 @@ fn clicks_select_and_the_wheel_turns_lines() {
     assert_eq!(*home.editor().mode(), Mode::Text);
 }
 
+/// Everything that can be clicked in the editor at 1280x720.
+fn targets(
+    app: &App,
+    now: Duration,
+    gpu: &rsing_render::Gpu,
+    text: &mut TextRenderer,
+) -> Vec<rsing_ui::pointer::HitRegion> {
+    text.atlas.begin_frame(&gpu.device, &gpu.queue);
+    let (mut list, mut hits) = (DrawList::new(), Vec::new());
+    let session = app.editor.as_deref().unwrap();
+    let (setup, focus, w, h) = (&app.editor_setup, app.dialog_focus, 1280.0, 720.0);
+    draw(
+        session, setup, focus, now, gpu, text, &mut list, w, h, &mut hits,
+    );
+    hits
+}
+
 /// A row that is too long for its field follows the cursor, but not between
 /// two clicks at the same point.
 #[test]
@@ -597,15 +602,8 @@ fn a_double_click_works_in_a_line_that_is_too_long() {
     let mut home = home(&[("long", &chart)]);
     home.open();
     let mut text = TextRenderer::new();
-    let mut syllables = |app: &App, now: Duration| {
-        text.atlas.begin_frame(&gpu.device, &gpu.queue);
-        let (mut list, mut hits) = (DrawList::new(), Vec::new());
-        let session = app.editor.as_deref().unwrap();
-        let (setup, focus) = (&app.editor_setup, app.dialog_focus);
-        let (text, w, h) = (&mut text, 1280.0, 720.0);
-        draw(
-            session, setup, focus, now, &gpu, text, &mut list, w, h, &mut hits,
-        );
+    let mut syllables = |app: &App, now| {
+        let mut hits = targets(app, now, &gpu, &mut text);
         hits.retain(|hit| matches!(hit.action, Action::Editor(Target::Syllable(_))));
         hits
     };
@@ -1344,8 +1342,9 @@ fn the_program_shows_the_editor() {
         winit::event::MouseButton::Left,
         winit::event::MouseButton::Right,
     );
-    hit(&mut home.app, Action::Command(Command::Confirm));
-    home.open();
+    // The keys below the songs name the one of the editor.
+    click(&mut home.app, Action::EditorCommand(Edit::Open), left);
+    home.await_open();
     let note = Action::Editor(Target::Note(at(0, 1)));
     click(&mut home.app, note, left);
     assert_eq!(home.cursor(), (0, 1));

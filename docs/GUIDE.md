@@ -471,12 +471,12 @@ statistics open with a warning. `Q` then quits without saving them.
 ## Edit a song
 
 The editor corrects the notes and the lyrics of a song. Choose the song in the
-song selection and press `Ctrl+E`, on macOS also `Cmd+E`. This does not work in
-the lists of Medley and Challenge.
+song selection and press `Ctrl+E`, on macOS also `Cmd+E`, or click **Ctrl+E edit** at
+the bottom. This does not work in the lists of Medley and Challenge.
 
 The editor works like the one of the *UltraStar Deluxe Challenge, Medley & Duet
-Mod*, with the same keys. It does not open duets yet, does not show the video, and
-does not record your voice.
+Mod*, with the same keys. It does not show the video yet, and does not record your
+voice.
 
 **What you see**
 
@@ -518,6 +518,26 @@ tones.
 **Type lyrics.** `F4` lets you type the text of the selected note; `F4` or `Enter`
 ends this. A space before or after a syllable separates words. Dots show the spaces
 while you type.
+
+**Duets.** A duet shows the notes and lyrics of both parts, part 1 at the top and part 2
+at the bottom. All keys work in the bright part, and the other one is darker. `Shift+↑` and
+`Shift+↓` change the part, and so does a click into the other one. Each part has its own
+selected note. Clicks and tones come from the bright part only. If you play to the end of
+the song, the selection moves in both parts.
+
+- `Ctrl+Shift+D` makes a duet out of a song. Both parts sing the same at first. Then
+  change them, or delete lines in one of them. `Ctrl+Shift+↓` copies the current line to
+  part 2, and `Ctrl+Alt+Shift+↓` moves it there. The same keys with `↑` go to part 1.
+- `Ctrl+Shift+D` in a duet makes a normal song again. Only part 1 stays. `Ctrl+Z` brings
+  part 2 back.
+- After saving, a new duet has the sign **Duet** in the song selection and is in the group
+  **Duets**. Challenge and Medley leave it out, so its medley marks are gone. Records from
+  before belong to part 1.
+- When you save a duet as a normal song, it keeps the records of part 1. Results of part 2
+  stay in the history and in the personal statistics, but are no records any more.
+- Dracanto uses one normal song and one duet from each folder. If the folder has another
+  duet already, the editor tells you which one the song list will show after the next
+  start. To keep both, move one of them into a folder of its own.
 
 **Undo.** `Ctrl+Z` takes back the last changes, `Ctrl+Y` brings them back.
 
@@ -740,6 +760,13 @@ On a keyboard without `Delete`, use `Backspace`.
 | `K` / `Shift+K` | start of the preview: set or remove / go there |
 | `A` / `Shift+A` | start / end of the medley: set or remove |
 | `J` / `Shift+J` | go to the start / the end of the medley |
+
+| Duet | Effect |
+|---|---|
+| `Ctrl+Shift+D` | make a duet, or a normal song out of a duet |
+| `Shift+↑` / `Shift+↓` | go to part 1 / part 2 |
+| `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | copy the line to part 1 / part 2 |
+| `Ctrl+Alt+Shift+↑` / `Ctrl+Alt+Shift+↓` | move the line to part 1 / part 2 |
 
 ### Singing
 

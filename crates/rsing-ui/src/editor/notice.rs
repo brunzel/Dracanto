@@ -22,14 +22,19 @@ pub enum Notice {
     Saved,
     /// Saved, and the medley tags are not in the file.
     SavedWithoutMedley,
+    /// Saved, and the file was a solo song before.
+    SavedAsDuet,
+    /// Saved, and the file was a duet before.
+    SavedAsSolo,
     /// Saved, but the chart has mistakes: the first one, how many there are,
-    /// whether the voice has to be named, and whether the medley tags are not in
-    /// the file.
+    /// whether the voice has to be named, whether the medley tags are not in the
+    /// file, and whether the file was a solo song before.
     SavedWithMistakes {
         first: Problem,
         count: usize,
         duet: bool,
         without_medley: bool,
+        new_duet: bool,
     },
     Reloaded,
     Volume(u8),
@@ -105,6 +110,7 @@ impl Notice {
         use Notice::*;
         match self {
             Saved
+            | SavedAsSolo
             | Reloaded
             | Volume(_)
             | NoteDeleted
@@ -138,10 +144,14 @@ impl Notice {
                 count,
                 duet,
                 without_medley,
+                new_duet,
             } => {
                 let first = place(first, *duet);
                 let args = [("n", count.to_string()), ("first", first)];
-                let text = if *without_medley {
+                let text = if *new_duet {
+                    "Saved. As a duet the song no longer appears in Challenge and Medley. \
+                     Mistakes in the notes: {n}. {first}"
+                } else if *without_medley {
                     "Saved without the medley. Mistakes in the notes: {n}. {first}"
                 } else {
                     "Saved. Mistakes in the notes: {n}. {first}"
@@ -168,6 +178,10 @@ impl Notice {
             SavedWithoutMedley => {
                 "File saved, but without the medley: it does not work with #RELATIVE."
             }
+            SavedAsDuet => {
+                "File saved. As a duet the song no longer appears in Challenge and Medley."
+            }
+            SavedAsSolo => "File saved. The song is no duet any more.",
             Reloaded => "Song loaded again",
             Recovered => "These are the unsaved changes from last time.",
             NoteDeleted => "Note deleted",
@@ -260,6 +274,7 @@ mod tests {
             count: 4,
             duet: false,
             without_medley: false,
+            new_duet: false,
         };
         assert_eq!(
             notice.text(),

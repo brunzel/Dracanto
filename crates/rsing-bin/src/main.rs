@@ -550,6 +550,8 @@ impl App {
         rsing_platform::mic::refresh_input_devices();
         let mut app = Self::from_library(Vec::new(), settings, theme_catalog);
         app.editor_setup = editor::Setup::load();
+        // macOS needs 60 ms for the first answer, which nobody sees here.
+        app.editor_setup.labels.read_keyboard();
         app.library_root = root;
         app.library_reading = Some(reading);
         app.statistics.notice = settings_problem.map(|_| stats::SETTINGS_RESET);
@@ -2250,6 +2252,7 @@ impl App {
                 {
                     self.ui_motion.captions.previous = None;
                 }
+                let edit_hint = self.editor_setup.song_list_hint();
                 let mut card_layers = song_select::draw_song_select(
                     &song_select::SongSelectView {
                         library: &game.library,
@@ -2259,6 +2262,7 @@ impl App {
                         browsing: &self.browsing,
                         root: &self.library_root,
                         reading: self.library_reading.is_some(),
+                        edit_hint: edit_hint.as_deref(),
                         eq_levels: &equalizer.levels,
                         motion: Some((&self.ui_motion.captions, &self.ui_motion.carousel)),
                     },

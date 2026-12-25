@@ -1,7 +1,7 @@
 //! Recursive song folder scanner.
 //!
-//! Public interface: [`scan_library`], [`read_song_entry`], [`Library`],
-//! [`SongIndexEntry`].
+//! Public interface: [`scan_library`], [`read_song_entry`],
+//! [`chosen_of_its_kind`], [`Library`], [`SongIndexEntry`].
 //!
 //! Skips and logs invalid/unparseable song folders rather than failing.
 
@@ -104,13 +104,15 @@ fn collect_txts(dir: &Path, open: &mut Vec<PathBuf>, out: &mut Vec<PathBuf>) {
                 collect_txts(&path, open, out);
                 open.pop();
             }
-        } else if path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
-        {
+        } else if is_txt(&path) {
             out.push(path);
         }
     }
+}
+
+fn is_txt(path: &Path) -> bool {
+    let extension = path.extension();
+    extension.is_some_and(|extension| extension.eq_ignore_ascii_case("txt"))
 }
 
 /// Scan `root` recursively for song folders (folders containing .txt).
@@ -243,6 +245,28 @@ pub fn read_song_entry(txt_path: &Path, category: &str) -> Result<SongIndexEntry
     read_chart(txt_path, category).1
 }
 
+/// Which chart a scan takes from the folder of this one, if the folder has more
+/// than one usable chart of its kind, solo or duet. The others do not get into
+/// the list, and that can be this one.
+pub fn chosen_of_its_kind(txt_path: &Path) -> Option<PathBuf> {
+    let folder = txt_path.parent()?;
+    let (duet, _) = read_chart(txt_path, "");
+    let files = std::fs::read_dir(folder).ok()?.flatten();
+    let hidden = |path: &PathBuf| {
+        let name = path.file_name().unwrap_or_default();
+        name.to_string_lossy().starts_with("._")
+    };
+    let mut txts: Vec<PathBuf> = files
+        .map(|entry| entry.path())
+        .filter(|path| is_txt(path) && !hidden(path) && path.is_file())
+        .collect();
+    txts.sort();
+    let usable = |path: &PathBuf| matches!(read_chart(path, ""), (kind, Ok(_)) if kind == duet);
+    let mut charts = candidates(folder, txts).into_iter().filter(usable);
+    let first = charts.next()?;
+    charts.next().map(|_| first)
+}
+
 /// Whether a chart is a duet, which is also known of one with a problem, and
 /// its entry.
 fn read_chart(txt_path: &Path, category: &str) -> (bool, Result<SongIndexEntry, String>) {
@@ -355,6 +379,38 @@ mod tests {
         assert_eq!(titles, ["Solo", "Duet a"]);
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].ends_with("multiple .txt files; using a.txt"));
+    }
+
+    #[test]
+    fn a_chart_knows_which_one_of_its_kind_the_scan_takes() {
+        let lost = SOLO.replace(": 0", "#AUDIO:gone.mp3\n: 0");
+        let root = folder(&[
+            ("b.txt", "Duet b", DUET),
+            ("a.txt", "Solo", SOLO),
+            ("c.TXT", "Duet c", DUET),
+            ("lost.txt", "Lost", &lost),
+            ("._a.txt", "Shadow", SOLO),
+            ("notes.md", "Text", SOLO),
+        ]);
+        let folder = root.path().join("Pop/A - Song");
+        let chosen = |name: &str| {
+            let chart = chosen_of_its_kind(&folder.join(name))?;
+            Some(chart.file_name()?.to_string_lossy().into_owned())
+        };
+        assert_eq!(chosen("c.TXT").as_deref(), Some("b.txt"));
+        assert_eq!(chosen("b.txt").as_deref(), Some("b.txt"));
+        // Nothing usable competes with the solo chart, not even below.
+        assert_eq!(chosen("a.txt"), None);
+        std::fs::create_dir(folder.join("more")).unwrap();
+        std::fs::copy(folder.join("a.txt"), folder.join("more/a.txt")).unwrap();
+        assert_eq!(chosen("a.txt"), None);
+        // The name of the folder comes first, as in the scan.
+        std::fs::copy(folder.join("c.TXT"), folder.join("A - Song.txt")).unwrap();
+        assert_eq!(chosen("b.txt").as_deref(), Some("A - Song.txt"));
+        let library = scan_library(root.path());
+        let duet = library.songs.iter().find(|song| song.facts.duet).unwrap();
+        assert_eq!(duet.title, "Duet c");
+        assert_eq!(chosen_of_its_kind(&folder.join("gone.txt")), None);
     }
 
     #[test]

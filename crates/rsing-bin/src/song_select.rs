@@ -138,6 +138,8 @@ impl App {
     }
 
     fn open_song_select(&mut self) {
+        // The key of the editor is named here.
+        self.editor_setup.labels.read_keyboard();
         let profile = self.settings.player_ids.first().cloned().flatten();
         self.statistics.request_songs(profile);
         self.enter_song_list();
@@ -332,6 +334,8 @@ pub(super) struct SongSelectView<'a> {
     /// Where songs are looked for, and whether that still goes on.
     pub root: &'a Path,
     pub reading: bool,
+    /// The keys that open the song editor, and what they do.
+    pub edit_hint: Option<&'a str>,
     pub eq_levels: &'a [f32],
     pub motion: Option<(
         &'a ui_motion::CaptionDeck,
@@ -448,7 +452,7 @@ pub(super) fn draw_song_select<'a>(
     if !view.state.medley_only {
         draw_facts(&mut pen, view, &view.library[selected]);
     }
-    draw_keys(&mut pen, view.state);
+    draw_keys(&mut pen, view);
     let mut layers = draw_cards(&mut pen, view, covers);
     let heading_alpha = view.browsing.held.heading_alpha();
     if heading_alpha > 0.0 {
@@ -949,8 +953,13 @@ fn draw_equalizer(pen: &mut Pen, levels: &[f32]) {
     }
 }
 
+/// Letters of the keys, as a part of the height.
+const KEY_SIZE: f32 = 0.024;
+const OPEN_EDITOR: Action = Action::EditorCommand(rsing_ui::editor::Command::Open);
+
 /// The keys of the screen, each of them clickable.
-fn draw_keys(pen: &mut Pen, state: &SongSelectState) {
+fn draw_keys(pen: &mut Pen, view: &SongSelectView) {
+    let state = view.state;
     enum Run<'a> {
         Icon(&'a str),
         Text(&'a str),
@@ -965,19 +974,26 @@ fn draw_keys(pen: &mut Pen, state: &SongSelectState) {
     } else {
         "Esc clears the search"
     });
-    let runs = [
-        (Run::Icon("arrow_left"), Some(Command::Previous)),
-        (Run::Icon("arrow_right"), Some(Command::Next)),
+    // The editor works on one song, not on a medley or a Challenge.
+    let single = !state.medley_only && !state.challenge_only;
+    let edit = view.edit_hint.filter(|_| single);
+    let command = |command| Some(Action::Command(command));
+    let mut runs = vec![
+        (Run::Icon("arrow_left"), command(Command::Previous)),
+        (Run::Icon("arrow_right"), command(Command::Next)),
         (Run::Text(tr("browse")), None),
-        (Run::Icon("arrow_up"), Some(Command::PreviousCategory)),
-        (Run::Icon("arrow_down"), Some(Command::NextCategory)),
+        (Run::Icon("arrow_up"), command(Command::PreviousCategory)),
+        (Run::Icon("arrow_down"), command(Command::NextCategory)),
         (Run::Text(tr("category")), None),
-        (Run::Text(tr("Tab random")), Some(Command::Random)),
-        (Run::Text("F3"), Some(Command::Favourite)),
-        (Run::Icon("heart"), Some(Command::Favourite)),
-        (Run::Text(enter), Some(Command::Confirm)),
-        (Run::Text(escape), Some(Command::Back)),
+        (Run::Text(tr("Tab random")), command(Command::Random)),
+        (Run::Text("F3"), command(Command::Favourite)),
+        (Run::Icon("heart"), command(Command::Favourite)),
+        (Run::Text(enter), command(Command::Confirm)),
+        (Run::Text(escape), command(Command::Back)),
     ];
+    if let Some(edit) = edit {
+        runs.insert(runs.len() - 1, (Run::Text(edit), Some(OPEN_EDITOR)));
+    }
     let (w, h) = (pen.w, pen.h);
     let layout = |pen: &mut Pen, size: f32| {
         let font = FontSpec::body(size);
@@ -1001,17 +1017,16 @@ fn draw_keys(pen: &mut Pen, state: &SongSelectState) {
         let total = widths.iter().sum::<f32>() + gaps[..gaps.len() - 1].iter().sum::<f32>();
         (widths, gaps, total)
     };
-    let mut size = ui_height(w, h, 0.024);
+    let mut size = ui_height(w, h, KEY_SIZE);
     let (_, _, total) = layout(pen, size);
     size *= (w * 0.94 / total).min(1.0);
     let (widths, gaps, total) = layout(pen, size);
     let mut x = (w - total) / 2.0;
     let y = h * 0.94;
-    for (i, (run, command)) in runs.iter().enumerate() {
-        if let Some(command) = command {
+    for (i, (run, action)) in runs.iter().enumerate() {
+        if let Some(action) = action {
             let rect = Rect::new(x, y - size * 0.85, widths[i], size * 1.7);
-            pen.hits
-                .push(HitRegion::new(rect, Action::Command(*command)));
+            pen.hits.push(HitRegion::new(rect, *action));
         }
         match run {
             Run::Icon(name) => {
@@ -1831,6 +1846,10 @@ mod tests {
                 let action = Action::Command(command);
                 assert!(hits.iter().any(|hit| hit.action == action), "{command:?}");
             }
+            // The line of keys has room for all of them.
+            let edit = hits.iter().find(|hit| hit.action == OPEN_EDITOR).unwrap();
+            let full = 1.7 * ui_height(w, h, KEY_SIZE);
+            assert!((edit.rect.h - full).abs() < 0.01, "{language:?}");
             for hit in &hits {
                 let Rect { x, y, .. } = hit.rect;
                 if !matches!(hit.action, Action::Song(_)) {
@@ -1843,6 +1862,45 @@ mod tests {
             }
         }
         rsing_ui::i18n::set_language(rsing_library::Language::English);
+    }
+
+    #[test]
+    fn only_the_list_of_single_songs_names_the_key_of_the_editor() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut fixture = song_scenes::Fixture::new(&gpu, 7);
+        for song in &mut fixture.library {
+            song.audio = Some("a.mp3".into());
+        }
+        let mut text = TextRenderer::new();
+        let mut keys = |state: &SongSelectState, keys: Option<&str>| {
+            let (mut list, mut hits) = (DrawList::new(), Vec::new());
+            let mut pen = Pen {
+                gpu: &gpu,
+                text: &mut text,
+                list: &mut list,
+                hits: &mut hits,
+                w: 1280.0,
+                h: 720.0,
+                scale: 1.0,
+            };
+            let browsing = Browsing::default();
+            let mut view = fixture.view(state, &browsing);
+            view.edit_hint = keys;
+            draw_keys(&mut pen, &view);
+            let edit = hits.iter().find(|hit| hit.action == OPEN_EDITOR);
+            edit.map(|hit| hit.rect.w)
+        };
+        let list = SongSelectState::new(&fixture.library);
+        let usual = keys(&list, Some("Ctrl+E edit")).unwrap();
+        assert!(keys(&list, Some("Ctrl+Shift+F2 edit")).unwrap() > usual);
+        assert_eq!(keys(&list, None), None, "no key opens it");
+        let medley = SongSelectState::for_medley(&fixture.library);
+        assert_eq!(keys(&medley, Some("Ctrl+E edit")), None);
+        let challenge = SongSelectState::for_challenge(&fixture.library);
+        assert_eq!(keys(&challenge, Some("Ctrl+E edit")), None);
     }
 
     #[test]
