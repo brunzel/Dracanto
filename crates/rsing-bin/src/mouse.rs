@@ -265,6 +265,7 @@ impl App {
             Action::PauseSetting(row, delta) => self.change_pause_setting(row, delta),
             Action::Editor(target) => self.editor_click(target),
             Action::EditorHelp(target) => self.help_click(target),
+            Action::EditorCommand(command) => self.editor_button(command),
             Action::Search => self.medley.browser_focus = None,
             Action::SetupCount(delta) | Action::ChallengeCount(delta) => {
                 self.change_setup_count(delta)

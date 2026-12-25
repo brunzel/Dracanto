@@ -127,15 +127,19 @@ impl Voice {
         self.end_ms + if self.legato { ATTACK_MS } else { 0.0 }
     }
 
-    /// Harmonics that the sample rate cannot carry would come out as wrong notes.
-    fn sample(&self, ms: f64, sample_rate: u32) -> f64 {
-        let since = ms - self.start_ms;
+    /// 1 until it fades out.
+    fn release(&self, ms: f64) -> f64 {
         let left = self.end_ms - ms;
-        let release = if self.legato {
+        if self.legato {
             1.0 - swell(-left / ATTACK_MS)
         } else {
             swell(left / RELEASE_MS)
-        };
+        }
+    }
+
+    /// Harmonics that the sample rate cannot carry would come out as wrong notes.
+    fn sample(&self, ms: f64, sample_rate: u32) -> f64 {
+        let since = ms - self.start_ms;
         let ring = SUSTAIN + (1.0 - SUSTAIN) * (-since / DECAY_MS).exp();
         let phase = TAU * self.phase_at(ms);
         let wave: f64 = (1..)
@@ -143,13 +147,60 @@ impl Voice {
             .take_while(|(n, _)| self.hz * *n as f64 <= 0.45 * sample_rate as f64)
             .map(|(n, strength)| strength * (n as f64 * phase).sin())
             .sum();
-        TONE_LEVEL / HARMONICS_PEAK * wave * ring * swell(since / ATTACK_MS) * release
+        TONE_LEVEL / HARMONICS_PEAK * wave * ring * swell(since / ATTACK_MS) * self.release(ms)
+    }
+
+    /// What sounds at `at` goes on in `new` if it is still there: the same tone,
+    /// however much its beginning and end have moved. Another one begins at `at`.
+    /// Returns the tones that break off.
+    fn take_over(old: impl Iterator<Item = Voice>, new: &mut Vec<Voice>, at: f64) -> Vec<Voice> {
+        let mut old: Vec<Voice> = old
+            .filter(|voice| voice.start_ms <= at && voice.silent_ms() > at)
+            .collect();
+        new.retain(|voice| voice.silent_ms() > at);
+        // The tone that has begun, and before it one that dies away.
+        let mut begun = 0;
+        while let Some(voice) = new.get_mut(begun).filter(|voice| voice.start_ms <= at) {
+            let same = |old: &Voice| old.hz == voice.hz && old.release(at) == voice.release(at);
+            if let Some(known) = old.iter().position(same) {
+                let known = old.remove(known);
+                (voice.start_ms, voice.phase) = (known.start_ms, known.phase);
+            } else if voice.end_ms <= at {
+                new.remove(begun);
+                continue;
+            } else {
+                let before = old.last().unwrap_or(voice);
+                voice.phase = before.phase_at(at).fract();
+                voice.start_ms = at;
+            }
+            begun += 1;
+        }
+        for next in 1..new.len() {
+            let before = &new[next - 1];
+            if !before.legato {
+                break;
+            }
+            new[next].phase = before.phase_at(before.end_ms).fract();
+        }
+        old.retain(|voice| voice.start_ms < at);
+        old
     }
 }
 
 fn click(since_ms: f64) -> f64 {
     let fade = 1.0 - since_ms / CLICK_MS;
     CLICK_LEVEL * (TAU * CLICK_HZ * since_ms / 1000.0).sin() * fade * fade
+}
+
+fn in_order(mut clicks_ms: Vec<f64>) -> Vec<f64> {
+    clicks_ms.retain(|ms| ms.is_finite());
+    clicks_ms.sort_by(f64::total_cmp);
+    clicks_ms
+}
+
+/// The frame of a take at `ms` after its beginning, 0 before it.
+fn frame_at(ms: f64, sample_rate: u32) -> u64 {
+    (ms * (sample_rate as f64 / 1000.0)).round() as u64
 }
 
 /// A gain on its way to `target`.
@@ -188,14 +239,12 @@ struct Running {
 }
 
 impl Running {
-    fn new(mut take: Take) -> Self {
-        take.clicks_ms.retain(|ms| ms.is_finite());
-        take.clicks_ms.sort_by(f64::total_cmp);
+    fn new(take: Take) -> Self {
         let mut running = Self {
             from_ms: take.from_ms,
             until_ms: take.until_ms.max(take.from_ms),
             song: take.song,
-            clicks_ms: take.clicks_ms,
+            clicks_ms: in_order(take.clicks_ms),
             voices: Voice::melody(take.tones),
             frame: 0,
             click: 0,
@@ -220,6 +269,43 @@ impl Running {
         }
     }
 
+    /// Exchange the clicks, in order, and the tones that are still to come.
+    /// Returns the tones that break off, to be faded out.
+    fn change(
+        &mut self,
+        mut clicks_ms: Vec<f64>,
+        mut voices: Vec<Voice>,
+        sample_rate: u32,
+    ) -> Option<Running> {
+        if self.frame == 0 {
+            (self.clicks_ms, self.voices) = (clicks_ms, voices);
+            self.begin_at(self.from_ms);
+            return None;
+        }
+        let at = self.position_ms(sample_rate);
+        let begun = |ms: &f64| frame_at(ms - self.from_ms, sample_rate) < self.frame;
+        // A click that has begun rings out, wherever its note is now.
+        let ringing = self.clicks_ms.get(self.click).copied().filter(begun);
+        clicks_ms.retain(|ms| !begun(ms));
+        clicks_ms.splice(0..0, ringing);
+        let old = self.voices.drain(self.voice..);
+        let broken = Voice::take_over(old, &mut voices, at);
+        (self.clicks_ms, self.voices) = (clicks_ms, voices);
+        (self.click, self.voice) = (0, 0);
+        (!broken.is_empty()).then(|| Running {
+            from_ms: at,
+            until_ms: at + 2.0 * RELEASE_MS,
+            song: false,
+            clicks_ms: Vec::new(),
+            voices: broken,
+            frame: 0,
+            click: 0,
+            voice: 0,
+            left_at: Some(0),
+            done: false,
+        })
+    }
+
     /// Add the next frames to `out`. Returns how many belong to the take.
     fn mix(
         &mut self,
@@ -234,7 +320,7 @@ impl Running {
         }
         let per_ms = sample_rate as f64 / 1000.0;
         let release = (RELEASE_MS * per_ms).round() as u64;
-        let frame_of = |ms: f64| ((ms - self.from_ms) * per_ms).round() as u64;
+        let frame_of = |ms: f64| frame_at(ms - self.from_ms, sample_rate);
         let ms_of = |frame: u64| self.from_ms + frame as f64 / per_ms;
         let end = frame_of(self.until_ms);
         let silent = self.left_at.map_or(end, |left| end.min(left + release));
@@ -349,6 +435,8 @@ impl Queue {
 /// are built and freed by the callers of [`Audition`].
 struct Desk {
     song: Arc<DecodedAudio>,
+    /// Of the device, once it has asked for samples.
+    sample_rate: u32,
     queue: Queue,
     volume: Volume,
     take: Option<Running>,
@@ -362,6 +450,7 @@ impl Desk {
     fn new(song: Arc<DecodedAudio>, volume: f32) -> Self {
         Self {
             song,
+            sample_rate: 0,
             queue: Queue::default(),
             volume: Volume {
                 now: volume,
@@ -392,6 +481,14 @@ impl Desk {
         self.take = Some(take);
     }
 
+    fn change(&mut self, clicks_ms: Vec<f64>, voices: Vec<Voice>) {
+        let rate = self.sample_rate;
+        let take = self.take.as_mut().filter(|take| !take.done);
+        let broken = take.and_then(|take| take.change(clicks_ms, voices, rate));
+        self.leaving.retain(|old| !old.done);
+        self.leaving.extend(broken);
+    }
+
     /// Fill one block, asked for at `now_ms` of the clock's own time.
     fn render(
         &mut self,
@@ -402,6 +499,7 @@ impl Desk {
         now_ms: f64,
     ) {
         out.fill(0.0);
+        self.sample_rate = sample_rate;
         let frames = out.len() / channels;
         let queued_ms = self.queue.push(frames, sample_rate, now_ms);
         for old in &mut self.leaving {
@@ -450,6 +548,16 @@ pub struct Audition {
     recoveries: u8,
 }
 
+/// Sample rate and channels to ask the device for. A song that could not be
+/// decoded has none; tones still play.
+fn output_format(song: &DecodedAudio) -> (u32, usize) {
+    if song.sample_rate > 0 && song.channels > 0 {
+        (song.sample_rate, song.channels)
+    } else {
+        (48_000, 2)
+    }
+}
+
 impl Audition {
     pub fn new(song: Arc<DecodedAudio>, clock: Arc<SongClock>) -> Self {
         Self::with_output(song, clock, Output::system())
@@ -495,11 +603,10 @@ impl Audition {
         };
         self.desk = Arc::new(Mutex::new(Desk::new(self.song.clone(), volume)));
         let (desk, clock) = (self.desk.clone(), self.clock.clone());
-        // A song that could not be decoded has no format; tones still play.
-        let known = self.song.sample_rate > 0 && self.song.channels > 0;
+        let (sample_rate, channels) = output_format(&self.song);
         self.stream = Some(self.output.open(Source {
-            sample_rate: if known { self.song.sample_rate } else { 48_000 },
-            channels: if known { self.song.channels } else { 2 },
+            sample_rate,
+            channels,
             render: Box::new(move |out, sample_rate, channels| {
                 let mut desk = desk.lock().expect("audition desk");
                 desk.render(out, sample_rate, channels, &clock, clock.elapsed_ms());
@@ -522,6 +629,38 @@ impl Audition {
         // Under the lock, or the old take could still move the clock.
         self.clock.set_position_ms(take.from_ms);
         desk.begin(take);
+    }
+
+    /// Exchange the clicks and tones of the take that is playing, while it goes
+    /// on: the song, the clock and the end stay as they are. A tone that sounds
+    /// now sounds on if it is still there, and another one takes its place
+    /// without a gap. Between takes this does nothing.
+    pub fn change(&mut self, clicks_ms: Vec<f64>, tones: Vec<Tone>) {
+        let (clicks_ms, voices) = (in_order(clicks_ms), Voice::melody(tones));
+        self.desk().change(clicks_ms, voices);
+    }
+
+    /// Exchange the song, for example because it is decoded only now. A take
+    /// that plays it has to be stopped before; clicks and tones go on.
+    pub fn set_song(&mut self, song: Arc<DecodedAudio>) {
+        let other = output_format(&song) != output_format(&self.song);
+        self.song = song.clone();
+        self.desk().song = song;
+        // An open output keeps its format, and the song is converted. If nobody
+        // hears it, one with the format of the song can take its place.
+        if other && self.stream.is_some() && !self.is_playing() {
+            self.close();
+            self.wake();
+        }
+    }
+
+    /// Give the output up, after a fade if something was heard.
+    fn close(&mut self) {
+        self.stop();
+        let heard = self.desk().heard;
+        if let Some(stream) = self.stream.take().filter(|_| heard) {
+            stream.close_after_fade();
+        }
     }
 
     /// Fade out at once. The clock moves no further than the device has taken
@@ -599,11 +738,23 @@ impl Audition {
 
 impl Drop for Audition {
     fn drop(&mut self) {
-        self.stop();
-        let heard = self.desk().heard;
-        if let Some(stream) = self.stream.take().filter(|_| heard) {
-            stream.close_after_fade();
-        }
+        self.close();
+    }
+}
+
+#[cfg(any(test, feature = "bench"))]
+impl crate::Bench {
+    /// One that plays on this bench.
+    pub fn audition(&self, song: Arc<DecodedAudio>, clock: Arc<SongClock>) -> Audition {
+        Audition::with_output(song, clock, self.output())
+    }
+}
+
+#[cfg(any(test, feature = "bench"))]
+impl Audition {
+    /// As if nothing had been played for long enough to rest.
+    pub fn idle(&mut self) {
+        self.used = Instant::now().checked_sub(REST_AFTER * 2).unwrap();
     }
 }
 
@@ -1323,6 +1474,211 @@ mod tests {
         assert!(heard[200 * 48..].iter().all(|s| *s == 0.0));
     }
 
+    /// Play for `before_ms`, exchange the clicks and tones, and hear on.
+    fn changed(room: &mut Room, take: &Take, before_ms: f64, other: &Take) -> Vec<f32> {
+        let mut heard = room.play(take.clone(), before_ms);
+        let (clicks_ms, tones) = (other.clicks_ms.clone(), other.tones.clone());
+        room.audition.change(clicks_ms, tones);
+        let whole_ms = take.until_ms - take.from_ms;
+        heard.extend(room.hear(whole_ms - before_ms));
+        heard.truncate(room.frames(whole_ms));
+        heard
+    }
+
+    #[test]
+    fn exchanging_clicks_and_tones_for_the_same_ones_changes_no_sample() {
+        for rate in RATES {
+            let mut room = Room::new(constant(0.5), rate);
+            let tones = [
+                (20.0, 60.0, 57.0),
+                (60.0, 90.0, 57.0),
+                (90.0, 120.3, 64.0),
+                (130.0, 180.0, 60.0),
+            ];
+            let mut take = melody(10.0, 200.0, &tones);
+            (take.song, take.clicks_ms) = (true, vec![10.0, 60.0, 68.0, 130.0]);
+            let whole = room.play(take.clone(), 190.0);
+            // Before the first block, in attacks, joints, fades and pauses.
+            for before_ms in [
+                0.0, 0.02, 11.0, 30.0, 50.1, 51.2, 61.0, 82.0, 113.0, 125.0, 180.0,
+            ] {
+                let heard = changed(&mut room, &take, before_ms, &take);
+                let apart = heard.iter().zip(&whole).map(|(a, b)| (a - b).abs());
+                let apart = apart.fold(0.0, f32::max);
+                assert!(apart < 1e-6, "{rate} Hz, {before_ms} ms: {apart}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tone_that_gets_another_pitch_goes_over_into_it_without_a_gap() {
+        for rate in RATES {
+            let mut room = Room::new(no_song(), rate);
+            let (low, high) = (57.0, 64.0);
+            let take = |midi| melody(0.0, 400.0, &[(0.0, 400.0, midi)]);
+            let own = steepest(&room.play(take(high), 400.0));
+            for i in 0..8 {
+                let before_ms = 100.0 + i as f64 * 0.6;
+                let heard = changed(&mut room, &take(low), before_ms, &take(high));
+                assert!(steepest(&heard) < 1.5 * own, "{rate} Hz, {before_ms} ms");
+                let levels = loudness(&heard, rate);
+                assert!(levels[1..79].iter().all(|level| *level > 0.1), "{levels:?}");
+                let after = &heard[room.frames(before_ms + RELEASE_MS) + 1..room.frames(390.0)];
+                let hz = |midi: f64| 440.0 * 2f64.powf((midi - 69.0) / 12.0);
+                let (old, new) = (hz(low), hz(high));
+                assert!(strength(after, old, rate) < 0.05 * strength(after, new, rate));
+            }
+            assert!(room.audition.desk().leaving.len() <= 1);
+        }
+    }
+
+    #[test]
+    fn a_sounding_tone_keeps_its_beginning_and_gets_its_new_end() {
+        let mut room = Room::new(no_song(), 48_000);
+        let take = |end_ms| melody(0.0, 300.0, &[(0.0, end_ms, 57.0)]);
+        for (old, new) in [(200.0, 150.0), (200.0, 260.0), (101.0, 260.0)] {
+            let whole = room.play(take(new), 300.0);
+            let heard = changed(&mut room, &take(old), 90.0, &take(new));
+            for (i, (a, b)) in heard.iter().zip(&whole).enumerate() {
+                assert!((a - b).abs() < 1e-6, "{old} to {new}, frame {i}");
+            }
+        }
+        // Cut off or taken away: it fades out where it is.
+        for other in [take(40.0), melody(0.0, 300.0, &[])] {
+            let whole = room.play(take(200.0), 300.0);
+            let heard = changed(&mut room, &take(200.0), 91.1, &other);
+            assert!(steepest(&heard) < 1.1 * steepest(&whole));
+            assert!(heard[room.frames(91.1 + RELEASE_MS) + 1..]
+                .iter()
+                .all(|s| *s == 0.0));
+        }
+        // A tone that is put under the place begins there.
+        let heard = changed(&mut room, &melody(0.0, 300.0, &[]), 90.0, &take(200.0));
+        assert!(heard[..room.frames(90.0)].iter().all(|s| *s == 0.0));
+        assert!(peak(&heard[room.frames(93.0)..room.frames(98.0)]) > 0.15);
+        assert!(steepest(&heard) < 0.03);
+    }
+
+    #[test]
+    fn exchanged_clicks_are_heard_once_each_and_a_begun_one_rings_out() {
+        for rate in RATES {
+            let mut room = Room::new(no_song(), rate);
+            let take = |times: &[f64]| clicks(0.0, 200.0, times);
+            // The click at 50 ms rings. The one at 100 moves to 120, one behind
+            // the place and one long over come too late.
+            let heard = changed(
+                &mut room,
+                &take(&[10.0, 50.0, 100.0]),
+                55.0,
+                &take(&[5.0, 45.0, 120.0]),
+            );
+            assert!(heard == room.play(take(&[10.0, 50.0, 120.0]), 200.0));
+            // Whoever comes next ends it, as always.
+            let heard = changed(&mut room, &take(&[50.0]), 55.0, &take(&[58.0]));
+            assert!(heard == room.play(take(&[50.0, 58.0]), 200.0));
+        }
+    }
+
+    #[test]
+    fn an_exchange_leaves_the_song_the_clock_and_the_end_alone() {
+        let mut room = Room::new(constant(0.8), 48_000);
+        let whole = room.play(song(100.0, 300.0), 200.0);
+        room.await_heard();
+        room.audition.play(song(100.0, 300.0));
+        let mut heard = Vec::new();
+        for _ in 0..40 {
+            room.audition.change(vec![1.0, 900.0], Vec::new());
+            heard.extend(room.block(240));
+            let at = 100.0 + heard.len() as f64 / 48.0;
+            assert!((room.clock.position_ms() - at).abs() < 1e-6);
+        }
+        assert!(heard == whole);
+        room.await_heard();
+        assert!(room.audition.finished());
+        // Whether it ran out or was stopped: nothing begins again.
+        for stop in [false, true] {
+            if stop {
+                room.audition.stop();
+            }
+            room.audition
+                .change(vec![301.0], melody(0.0, 0.0, &[(0.0, 900.0, 60.0)]).tones);
+            assert!(!room.audition.is_playing());
+            assert!(room.block(4_800).iter().all(|s| *s == 0.0));
+        }
+        assert_eq!(room.clock.position_ms(), 300.0);
+    }
+
+    #[test]
+    fn many_exchanges_neither_click_nor_pile_up() {
+        let mut room = Room::new(no_song(), 48_000);
+        let take = |midi| melody(0.0, 5_000.0, &[(0.0, 5_000.0, midi)]);
+        let own = steepest(&room.play(take(69.0), 100.0));
+        let mut heard = room.play(take(57.0), 10.0);
+        for i in 0..200 {
+            let tones = take(57.0 + f64::from(i % 13)).tones;
+            room.audition.change(Vec::new(), tones);
+            heard.extend(room.hear(0.5));
+        }
+        // Some of them sound together, and still there is no step.
+        let step = steepest(&heard);
+        assert!(step < 3.0 * own, "{step} of {own}");
+        assert!(room.audition.desk().leaving.len() <= 11);
+    }
+
+    #[test]
+    fn an_exchange_reaches_a_device_that_took_over() {
+        let mut room = Room::new(no_song(), 48_000);
+        let take = |midi| melody(0.0, 500.0, &[(0.0, 500.0, midi)]);
+        room.play(take(57.0), 100.0);
+        room.bench.lose(0);
+        assert!(room.audition.recover());
+        room.bench.await_event("open 1");
+        (room.stream, room.rate) = (1, 96_000);
+        room.audition.change(vec![50.0, 110.0], take(69.0).tones);
+        let heard = room.hear(400.0);
+        let hz = |midi: f64| 440.0 * 2f64.powf((midi - 69.0) / 12.0);
+        assert!(strength(&heard, hz(57.0), 96_000) < 0.05 * strength(&heard, hz(69.0), 96_000));
+        room.await_heard();
+        assert_eq!(room.clock.position_ms(), 500.0);
+        assert!(room.audition.finished());
+    }
+
+    #[test]
+    fn a_song_that_comes_later_gets_an_output_of_its_own_format() {
+        let mut room = Room::new(no_song(), 44_100);
+        room.audition.set_song_volume(0.5);
+        // The tone that sounds goes on, on the output that is there.
+        room.play(melody(0.0, 300.0, &[(0.0, 300.0, 57.0)]), 100.0);
+        room.audition.set_song(audio(vec![0.8; 44_100], 1, 44_100));
+        assert!(room.audition.is_playing());
+        assert!(peak(&room.hear(100.0)) > 0.15);
+        let heard = room.play(song(0.0, 200.0), 100.0);
+        assert_eq!(*heard.last().unwrap(), 0.5 * 0.8 * SONG_LEVEL);
+        room.audition.stop();
+        room.hear(10.0);
+        // Between takes the output is exchanged as well.
+        room.audition.set_song(audio(vec![0.6; 96_000], 1, 96_000));
+        room.bench.await_event("open 1");
+        room.stream = 1;
+        let heard = room.play(song(0.0, 200.0), 100.0);
+        assert_eq!(*heard.last().unwrap(), 0.5 * 0.6 * SONG_LEVEL);
+        // The same format needs no other one, and most songs have the one that
+        // is opened without a song.
+        let mut other = Room::new(no_song(), 48_000);
+        for (room, rate, channels, streams) in
+            [(&mut room, 96_000, 1, 2), (&mut other, 48_000, 2, 1)]
+        {
+            room.audition.stop();
+            room.audition
+                .set_song(audio(vec![0.6; 96_000], channels, rate));
+            room.audition.play(song(0.0, 200.0));
+            assert!(peak(&room.hear(100.0)) > 0.1);
+            let opened = |event: &String| event.starts_with("open");
+            let events = room.bench.events();
+            assert_eq!(events.into_iter().filter(opened).count(), streams);
+        }
+    }
+
     #[test]
     fn broken_times_and_pitches_do_no_harm() {
         let mut room = Room::new(constant(0.5), 48_000);
@@ -1525,14 +1881,13 @@ mod tests {
     #[test]
     fn the_device_rests_only_when_nothing_was_played_for_a_while() {
         let mut room = Room::new(constant(0.5), 48_000);
-        let long_ago = || Instant::now().checked_sub(REST_AFTER * 2).unwrap();
         room.play(song(0.0, 1_000.0), 100.0);
-        room.audition.used = long_ago();
+        room.audition.idle();
         room.audition.rest(); // A long take is no rest.
         room.audition.stop();
         room.audition.rest();
         assert!(!room.audition.resting);
-        room.audition.used = long_ago();
+        room.audition.idle();
         room.audition.rest();
         room.audition.rest();
         room.bench.await_event("pause 0");

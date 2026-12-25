@@ -25,7 +25,7 @@ impl SongAudio {
         Self::with_decoder(|path| rsing_audio::decode_song(path).map(Arc::new))
     }
 
-    fn with_decoder(decode: impl Fn(&Path) -> Decoded + Send + 'static) -> Self {
+    pub(crate) fn with_decoder(decode: impl Fn(&Path) -> Decoded + Send + 'static) -> Self {
         let (jobs, requests) = mpsc::channel::<(u64, PathBuf)>();
         let (done, results) = mpsc::channel();
         std::thread::Builder::new()

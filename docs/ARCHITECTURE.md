@@ -242,6 +242,12 @@ readable, but nothing writes them. Other rules need version 3.
     which can swallow a short note.
   - **The output stays open between takes,** so a key press is heard with the next block. A new
     take begins while the old one fades out. The output rests like the one of the effects.
+  - **Clicks and tones can be exchanged while the take goes on.** The song does not jump, and the
+    clock and the end stay. A tone that sounds keeps its phase if it is still there. Otherwise it
+    fades out under the one that takes its place. A click that has begun rings out.
+  - **The output is opened with the format of the song before the song is decoded.** The header of
+    the file tells it within a millisecond. Some devices need two seconds to open, and opening them
+    a second time for the decoded song would double that.
   - **The picture waits for the queue of the device.** An open output is full of silence or of the
     old take: ALSA holds 75 ms, as much as a short note. ALSA and WASAPI ask for their whole buffer
     at first and later for what they have played, so the size of a request tells what is left.
@@ -448,8 +454,8 @@ The editor follows the one of the UltraStar Deluxe Challenge, Medley & Duet Edit
 commands with the same keys, and the cursor goes to the same place afterwards. Its behavior was
 taken over, not its code, see [Credits](#credits). The logic and the picture are in
 `rsing-ui/src/editor` and know no window, no sound and no files. The live part is in
-`rsing-bin/src/editor`: it turns presses into commands and does what the commands ask for. It has
-no sound yet, and duets are refused.
+`rsing-bin/src/editor`: it turns presses into commands and does what the commands ask for. It does
+not show the video or record yet, and duets are refused.
 
 - **Commands go in, effects come out.** `Editor` holds the chart, the cursors, the mode and what
   is playing. A command changes them and returns what is left for the live part: play this take,
@@ -497,6 +503,19 @@ no sound yet, and duets are refused.
 - **An edit while playing** changes the clicks and tones that are still to come. The take keeps its
   beginning and its end, because the sound of the song goes on. The note where playing started stays
   the same one when others come or go before it, and the cursor returns to it.
+- **The picture follows the sound.** The editor has a clock of its own, which only its sound moves.
+  Every frame gives the state what is heard now, plus the picture offset of the settings. The
+  shifted time stays inside the take: at its beginning the cursor would otherwise jump to the note
+  before, and at its end into the next line. When the take is over, the time without the offset
+  counts, so the last note is reached. After a stop the clock says nothing any more.
+- **Commands follow the sound, not the picture.** For a late television the cursor runs up to
+  300 ms ahead, which is often another note. So right before every command the cursor goes to the
+  note that is heard, and with the next frame back to the picture. A new command from the live part
+  has to go through `App::run_editor_command`, which does this. What plays also ends as soon as
+  another screen is open, because no key would stop it there.
+- **Editing never waits for the sound.** The song is decoded and the output opened in the
+  background. Without a song the tones still play. Without an output device the editor says so and
+  stops, since the cursor would wait for a clock that stands.
 - **One worker per open song does everything with its files,** in order: open, save, read again,
   keep unsaved work. A save is confirmed or refused before the next one starts, because each one
   compares the file with the content of the one before. Reading the file again waits for all saves

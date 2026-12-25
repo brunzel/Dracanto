@@ -6,8 +6,10 @@
 
 - `Ctrl+E` in the song selection opens a song in the new editor. It changes notes,
   lyrics, line breaks, BPM, GAP, preview and medley with the keys of the UltraStar
-  Deluxe Challenge, Medley & Duet Mod. It cannot play the song and does not open duets
-  yet.
+  Deluxe Challenge, Medley & Duet Mod. It does not open duets yet.
+- It plays a note, a line, the rest of the song or the medley: the song, the notes as
+  tones, or both, with a click on every note. The cursor goes along, and what you mark
+  or change meanwhile is heard at once.
 - `Tab` in the editor shows all commands with the keys of your keyboard. You can give
   every command other keys.
 - Saving is safe: the first save keeps the old file as `.txt.bak`, unsaved work

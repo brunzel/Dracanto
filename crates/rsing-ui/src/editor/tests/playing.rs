@@ -125,6 +125,113 @@ fn the_cursor_follows_the_line_and_comes_back() {
     assert_eq!(editor.place(), at(0, 0, 1));
 }
 
+/// Beginning of a note and the break of its line, in beats.
+struct Sung {
+    place: Place,
+    start: i64,
+    line: i64,
+}
+
+fn notes(doc: &ChartDoc, voice: usize) -> Vec<Sung> {
+    let lines = doc.voices[voice].lines.iter().enumerate();
+    let notes = lines.flat_map(|(l, line)| {
+        let notes = line.notes.iter().enumerate();
+        notes.map(move |(n, note)| Sung {
+            place: at(voice, l, n),
+            start: note.start,
+            line: line.start,
+        })
+    });
+    notes.collect()
+}
+
+/// Play the take that a key starts frame by frame, as the clock of the sound
+/// goes, and compare every picture with the chart.
+fn play_through(editor: &mut Editor, chord: &str, frame_ms: f64) -> usize {
+    let take = plan(keys(editor, chord)).take;
+    let notes = notes(editor.doc(), editor.voice());
+    let beat_of = |ms: f64| (ms - 1000.0) / 125.0;
+    let first = editor.place().cursor.line;
+    let one_line = editor.playing().unwrap().range() == Range::Line;
+    let frames = ((take.until_ms - take.from_ms) / frame_ms).ceil() as usize;
+    for frame in 0..frames {
+        let clock_ms = take.from_ms + frame as f64 * frame_ms;
+        editor.tick(clock_ms, false);
+        let beat = beat_of(clock_ms);
+        assert!((editor.heard_beat().unwrap() - beat).abs() < 0.01);
+        // The line whose break is over, and in it the note that has begun.
+        let heard = notes.iter().filter(|note| match one_line {
+            true => note.place.cursor.line == first,
+            false => note.place.cursor.line >= first && note.line as f64 <= beat + 1e-6,
+        });
+        let line = heard.map(|note| note.place.cursor.line).max();
+        let line = line.unwrap_or(first);
+        let mut inside = notes.iter().filter(|note| note.place.cursor.line == line);
+        let begun = |note: &&Sung| note.start as f64 <= beat + 1e-6;
+        let sung = inside.clone().take_while(begun).last();
+        let expected = sung.or(inside.next()).unwrap().place;
+        assert_eq!(editor.place(), expected, "{chord} at beat {beat}");
+        let waits = editor.playing().unwrap().waits();
+        assert_eq!(waits, sung.is_none(), "{chord} at beat {beat}");
+    }
+    editor.tick(take.until_ms, true);
+    assert!(editor.playing().is_none() && editor.heard_beat().is_none());
+    frames
+}
+
+#[test]
+fn whole_lines_and_the_whole_song_run_with_the_clock() {
+    // 60 pictures a second, a slow computer, and hardly any.
+    for frame_ms in [1000.0 / 60.0, 71.3, 480.0] {
+        let mut editor = editor(SOLO);
+        for chord in ["P", "Shift+P", "Ctrl+Shift+P"] {
+            for line in 0..4 {
+                editor.select(at(0, line, 0));
+                keys(&mut editor, "Left Right");
+                let home = editor.place();
+                assert!(play_through(&mut editor, chord, frame_ms) > 0);
+                assert_eq!(editor.place(), home, "{chord} {frame_ms}");
+            }
+        }
+        for chord in ["Alt+P", "Ctrl+Alt+Shift+P", "V", "Shift+V"] {
+            editor.select(at(0, 0, 1));
+            // From the first note on to the end of the song, after 59 seconds.
+            let frames = play_through(&mut editor, chord, frame_ms);
+            assert_eq!(frames, (59_000.0 / frame_ms).ceil() as usize);
+            assert_eq!(editor.place(), at(0, 3, 0), "{chord}");
+        }
+        assert_eq!(file(&editor), SOLO);
+    }
+}
+
+#[test]
+fn a_picture_that_runs_ahead_or_behind_does_not_leave_the_take() {
+    for offset in [-300.0, 300.0] {
+        // From the second line: before it is the first one.
+        let mut editor = editor(SOLO);
+        editor.select(at(0, 1, 0));
+        let take = plan(keys(&mut editor, "Alt+P")).take;
+        editor.tick(take.from_ms + offset, false);
+        assert_eq!(editor.place(), at(0, 1, 0));
+        assert!(!editor.playing().unwrap().waits());
+        assert!(editor.playing().unwrap().at_ms() >= take.from_ms);
+        editor.tick(ms(45.0) + offset, false);
+        let line = if offset < 0.0 { 2 } else { 3 };
+        assert_eq!(editor.place().cursor.line, line);
+        // A medley ends in its own line, also if the next one follows at once.
+        let chart = SOLO.replace("- 27\n", "- 25\n");
+        let mut editor = self::editor(&chart);
+        keys(&mut editor, "A Down Right Shift+A");
+        let take = plan(keys(&mut editor, "Alt+J")).take;
+        assert_eq!(take.until_ms, ms(25.0));
+        for (clock_ms, finished) in [(ms(24.9) + offset, false), (ms(25.0), true)] {
+            editor.tick(clock_ms, finished);
+            assert_eq!(editor.place().cursor.line, 1);
+        }
+        assert_eq!(editor.place(), at(0, 1, 1));
+    }
+}
+
 #[test]
 fn a_line_does_not_go_on_to_the_next_one() {
     // The next line begins before this one ends.

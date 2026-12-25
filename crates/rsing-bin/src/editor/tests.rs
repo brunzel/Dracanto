@@ -2,6 +2,7 @@
 //! songs in temporary folders.
 
 mod help;
+mod playing;
 
 use super::*;
 use rsing_library::stats::{BestResult, SongHistory, SongPast};
@@ -115,6 +116,10 @@ impl Home {
     /// Open the selected song and wait until it is there.
     fn open(&mut self) {
         self.ctrl(KeyCode::KeyE);
+        self.await_open();
+    }
+
+    fn await_open(&mut self) {
         assert_eq!(self.app.game.state, AppState::Editor);
         self.wait("open", |app| {
             let session = app.editor.as_ref().unwrap();
@@ -305,14 +310,16 @@ fn the_song_is_decoded_in_the_background() {
     let mut home = home(&[("one", CHART)]);
     home.open();
     home.wait("audio", |app| app.editor.as_ref().unwrap().song.is_none());
-    let length = home.session().audio.as_ref().unwrap().duration_ms();
-    assert!((length - 500.0).abs() < 1.0, "{length}");
+    home.key(KeyCode::KeyP);
+    assert!(home.editor().playing().is_some(), "{}", home.message());
     home.leave();
     // Without music everything else still works.
     fs::remove_file(home.chart("one").with_file_name("a.wav")).unwrap();
     home.open();
     home.wait("audio", |app| app.editor.as_ref().unwrap().song.is_none());
-    assert!(home.session().audio.is_none());
+    home.key(KeyCode::KeyP);
+    assert_eq!(home.message(), "The song cannot be played.");
+    assert!(home.editor().playing().is_none());
     home.ctrl(KeyCode::ArrowUp);
     assert_eq!(home.pitch(), 1);
 }
@@ -1295,6 +1302,11 @@ fn everything_can_be_clicked_in_every_language() {
                 if asks {
                     assert_eq!(hits.len(), 2, "{name}: only the buttons");
                 }
+                let play = Action::EditorCommand(Edit::PlayLineSong);
+                let plays = hits.iter().filter(|hit| hit.action == play).count();
+                // The help lies over the buttons of the editor.
+                let covered = name.starts_with("editor-help");
+                assert_eq!(plays, usize::from(!asks && !waits && !covered), "{name}");
             }
         }
     }
@@ -1340,9 +1352,20 @@ fn the_program_shows_the_editor() {
     let note = Action::Editor(Target::Note(at(0, 1)));
     click(&mut home.app, note, left);
     assert_eq!(home.cursor(), (0, 1));
+    home.wait("audio", |app| app.editor.as_ref().unwrap().song.is_none());
+    let play = Action::EditorCommand(Edit::PlayLineSong);
+    click(&mut home.app, play, left);
+    assert_eq!(home.cursor(), (0, 0), "it plays from the first note");
+    hit(&mut home.app, play);
+    assert!(home.session().plays());
+    // The player only listens now; the display stays on.
+    assert!(home.app.display_awake.wanted());
     let line = Action::Editor(Target::Line { voice: 0, line: 1 });
     click(&mut home.app, line, left);
+    assert!(!home.session().plays());
     assert_eq!(home.cursor(), (1, 0));
+    hit(&mut home.app, play);
+    assert!(!home.app.display_awake.wanted());
     home.ctrl(KeyCode::ArrowUp);
     click(&mut home.app, line, right);
     assert_eq!(home.app.game.state, AppState::ConfirmEditor);
@@ -1358,7 +1381,7 @@ fn the_program_shows_the_editor() {
 #[test]
 fn the_hints_name_the_printed_keys() {
     let setup = Setup::default();
-    let hint = setup.hint(&Mode::Normal);
+    let hint = setup.hint(&Mode::Normal, false);
     let undo = if cfg!(target_os = "macos") {
         "Cmd+Z = undo"
     } else {
@@ -1369,4 +1392,6 @@ fn the_hints_name_the_printed_keys() {
         hint.contains("F4 = text") && hint.contains("Esc = back"),
         "{hint}"
     );
+    // While something plays, only one thing matters.
+    assert_eq!(setup.hint(&Mode::Normal, true), "←/→ = stop");
 }

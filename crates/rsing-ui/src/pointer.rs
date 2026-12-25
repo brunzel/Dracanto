@@ -56,6 +56,8 @@ pub enum Action {
     Editor(crate::editor::Target),
     /// A command, its keys or a button of the editor's help.
     EditorHelp(crate::editor::help::Target),
+    /// A button of the song editor. It does what a key does.
+    EditorCommand(crate::editor::Command),
 }
 
 #[derive(Clone, Copy, Debug)]

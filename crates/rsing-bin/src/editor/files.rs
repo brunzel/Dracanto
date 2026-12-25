@@ -41,6 +41,8 @@ pub(super) type Renewed = (PathBuf, Result<SongIndexEntry, String>);
 pub(super) enum Answer {
     /// Or why the song cannot be edited, for the player.
     Opened(Result<Box<Opened>, String>),
+    /// Channels and sample rate of the song, as far as its file tells.
+    Sound(Option<(usize, u32)>),
     /// All entries of the library that are this file. With an error comes the
     /// name of the backup, if there is one.
     Saved(Result<Vec<Renewed>, (SaveError, Option<String>)>),
@@ -69,10 +71,12 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    /// Open `chart`. `library` names all charts with their categories. The
-    /// worker `before` this one may still write a copy for the same song.
+    /// Open `chart`, which has this `song`. `library` names all charts with
+    /// their categories. The worker `before` this one may still write a copy for
+    /// the same song.
     pub fn start(
         chart: PathBuf,
+        song: Option<PathBuf>,
         library: Vec<(PathBuf, String)>,
         recovery: Option<PathBuf>,
         before: Option<Worker>,
@@ -86,7 +90,8 @@ impl Worker {
                 if let Some(before) = before {
                     let _ = before.join();
                 }
-                let _ = work(&chart, &library, recovery.as_deref(), &todo, &done);
+                let (song, recovery) = (song.as_deref(), recovery.as_deref());
+                let _ = work(&chart, song, &library, recovery, &todo, &done);
             })
             .expect("spawn editor worker");
         Self {
@@ -140,6 +145,7 @@ impl Worker {
 /// Ends when the editor is gone or the song cannot be edited.
 fn work(
     path: &Path,
+    song: Option<&Path>,
     library: &[(PathBuf, String)],
     recovery: Option<&Path>,
     jobs: &mpsc::Receiver<Job>,
@@ -158,6 +164,7 @@ fn work(
         locked: charts::try_saving(&chart).err(),
     };
     done.send(Answer::Opened(Ok(Box::new(opened))))?;
+    done.send(Answer::Sound(song.and_then(rsing_audio::audio_format)))?;
 
     let real = &chart.real_path.clone();
     // Links can put one file into the library more than once.

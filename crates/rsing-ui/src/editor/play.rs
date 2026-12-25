@@ -10,6 +10,8 @@ use super::{Command, Cursor, Key, Notice, Place};
 const C4: i32 = 60;
 /// Beats computed from the clock miss whole ones by less than this.
 const ROUNDING: f64 = 1e-6;
+/// The end of a take is not part of it: what begins there is not heard.
+const END_MS: f64 = 1e-3;
 /// A recorded line plays on for this long after the last sound has arrived, so
 /// that no half beat is missing at its end.
 const RECORD_TAIL_MS: f64 = 50.0;
@@ -115,6 +117,8 @@ pub struct Playing {
     /// The song has a video to show with it.
     video: bool,
     take: Take,
+    /// What is heard now, in song time.
+    at_ms: f64,
     /// The note where it was started. The cursor comes back to it if the take
     /// ends in its line.
     home: Place,
@@ -196,6 +200,7 @@ impl Playing {
         Ok(Self {
             kind,
             video: kind.video && media.video,
+            at_ms: take.from_ms,
             take,
             home,
             waiting: false,
@@ -223,6 +228,11 @@ impl Playing {
 
     pub fn take(&self) -> &Take {
         &self.take
+    }
+
+    /// Where the song is now, always inside the take.
+    pub fn at_ms(&self) -> f64 {
+        self.at_ms
     }
 
     pub(super) fn end_record(&mut self) {
@@ -271,8 +281,14 @@ impl Playing {
         changed
     }
 
-    /// Move the cursor to what is heard now.
+    /// Move the cursor to what is heard now. A picture that runs ahead of the
+    /// sound or behind it does not leave the take.
     pub(super) fn follow(&mut self, work: &mut Work, clock_ms: f64) {
+        let Take {
+            from_ms, until_ms, ..
+        } = self.take;
+        let clock_ms = clock_ms.min(until_ms - END_MS).max(from_ms);
+        self.at_ms = clock_ms;
         let beat_at = |doc: &ChartDoc, ms| ms_to_beat(ms, doc.bpm(), doc.gap_ms()) + ROUNDING;
         let beat = beat_at(&work.doc, clock_ms);
         let mut cursor = work.cursor();

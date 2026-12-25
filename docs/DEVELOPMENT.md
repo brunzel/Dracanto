@@ -137,6 +137,10 @@ Songs in tests are synthetic: either written in the test or stored in `fixtures/
 detection. `crates/rsing-library/tests/fingerprints.rs` holds the fingerprints that Dracanto 1.0
 gives to solo charts. Do not adjust them to a new parser: players would lose their scores.
 
+No test that runs by itself opens an audio device. Its place takes `rsing_audio::Bench`,
+from which a test fetches the samples itself. The feature `bench` turns it on for the tests
+of other crates.
+
 Tests that find no GPU, no hardware decoder or no `ffmpeg` command return early and count
 as passed. This shows them:
 
