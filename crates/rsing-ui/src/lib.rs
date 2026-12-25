@@ -12,6 +12,7 @@ pub mod challenge_screen;
 pub mod collage;
 pub mod count_in;
 pub mod difficulty;
+pub mod editor;
 pub mod equalizer;
 pub mod feedback;
 pub mod gameplay;

@@ -38,7 +38,7 @@ graph TD
 | `rsing-pitch` | Pitch detection (YIN) in pure Rust |
 | `rsing-scoring` | Matching of voice and notes, points, estimate of the microphone delay |
 | `rsing-render` | 2D renderer on wgpu, text, icons, images, themes, 3D scene of the mascot |
-| `rsing-ui` | State and layout of all screens, texts, motion; writes draw lists only |
+| `rsing-ui` | State and layout of all screens, logic of the song editor, texts, motion; writes draw lists only |
 | `rsing-platform` | System differences: paths, microphones, hardware choice, display |
 | `rsing-bin` | The program `rsing`: window, input, and ownership of all live media and devices |
 
@@ -398,6 +398,36 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
 - **A failed excerpt** does not interrupt the singing. The message appears when it is due.
 - **Results are not stored.** Averages of random excerpts would not be comparable with songs.
 
+## Song editor
+
+The editor follows the one of the UltraStar Deluxe Challenge, Medley & Duet Edition: the same
+commands with the same keys, and the cursor goes to the same place afterwards. Its behavior was
+taken over, not its code, see [Credits](#credits). The logic is in `rsing-ui/src/editor` and knows
+no window, no sound and no files; no screen uses it yet.
+
+- **Commands go in, effects come out.** `Editor` holds the chart, the cursors, the mode and what
+  is playing. A command changes them and returns what is left for the live part: play this take,
+  write these bytes, ask before leaving. So every command is tested with a chart and a key press,
+  and the live part needs no rules.
+- **One table has all commands** with their name, their help text and their first keys. Keyboard,
+  mouse, help and the shortcut file use it, so none of them can lack a command.
+- **Keys are places, except for undo and redo.** The original names the keys of a US keyboard. On
+  another layout a shortcut keeps its place, but undo and redo go to the printed Z and Y, as in
+  every other program.
+- **The shortcut file holds only what the player changed.** An entry that makes no sense is
+  skipped and does not spoil the others, and a chord never belongs to two commands. The editor
+  always keeps one key that opens it, and that is none that the song list needs.
+- **An edit makes a new chart from the old one.** Afterwards the same rules hold for every
+  command: line breaks move only beside a changed note, the medley tags stay with their notes, and
+  the cursor stands on a note that exists. The original sets all breaks and cleans all texts of the
+  song each time, which would change lines that nobody touched.
+- **Undo keeps whole charts,** 200 of them, with the cursor. A held key, a drag and the typing of
+  one syllable are one step each. Reloading is a step as well, so it cannot lose anything.
+- **An edit while playing** changes the clicks and tones that are still to come. The take keeps its
+  beginning and its end, because the sound of the song goes on.
+- **A sung pitch has no octave.** The recording takes the octave next to the note, as the scoring
+  does. Each beat gets the median of its samples, since single measurements jump.
+
 ## Statistics database
 
 SQLite, bundled with the program, in the folder of the settings.
@@ -485,6 +515,8 @@ other contributors too, so Dracanto took over rules, not code.
   [options](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenPartyOptionsM2.pas),
   [song choice](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenSong.pas).
   The schedule of the duels is a different one.
+- **Song editor.** Commands, keys and what they do to the notes follow the editor of the same mod:
+  [edit screen](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenEditSub.pas).
 - **Scoring.** The distribution of the points, the curve of the line bonus and the tolerances
   follow `UpdatePoints` in
   [CGame.cs](https://github.com/Vocaluxe/Vocaluxe/blob/develop/Vocaluxe/Base/CGame.cs) of

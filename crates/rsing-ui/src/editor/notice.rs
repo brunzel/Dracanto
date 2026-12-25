@@ -1,0 +1,268 @@
+//! What the status line says. The text is made when it is drawn, so it is in
+//! the language of the player.
+
+use rsing_format::{Problem, ProblemKind};
+
+use crate::i18n::{message, numbered, tr};
+
+/// How the status line shows a notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// Something was done.
+    Done,
+    /// Something could not be done, or needs attention.
+    Warning,
+}
+
+/// The result of a command, or the reason why it did nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Notice {
+    Saved,
+    /// Saved, and the medley tags are not in the file.
+    SavedWithoutMedley,
+    /// Saved, but the chart has mistakes: the first one, how many there are and
+    /// whether the voice has to be named.
+    SavedWithMistakes {
+        first: Problem,
+        count: usize,
+        duet: bool,
+    },
+    Reloaded,
+    Volume(u8),
+    NoteDeleted,
+    LineDeleted,
+    BreaksSet,
+    Capitalized,
+    SpacesCleaned,
+    LineMarked,
+    TextPasted,
+    LinePasted,
+    NotesPasted,
+    LinesPasted(usize),
+    BpmDoubled,
+    BpmHalved,
+    DuetMade,
+    DuetDissolved,
+    LineCopied {
+        voice: usize,
+    },
+    LineMoved {
+        voice: usize,
+    },
+    MedleyLength(f64),
+    /// Edits that an earlier session could not save. The key brings them back.
+    Recovery {
+        key: String,
+    },
+    /// A text from outside this module, already translated.
+    Other {
+        text: String,
+        level: Level,
+    },
+
+    NothingToUndo,
+    NothingToRedo,
+    /// The first note of a line already starts one.
+    AlreadyFirst,
+    NoNextLine,
+    NoNextNote,
+    OnlyNote,
+    OnlyLine,
+    NothingMarked,
+    TooFewNotes,
+    TooFewLines,
+    MedleyInDuet,
+    MedleyWithRelative,
+    RelativeInDuet,
+    NoMedleyStart,
+    NoMedleyEnd,
+    MedleyReversed,
+    NoPreview,
+    OnlyInDuet,
+    NotInDuet,
+    /// The command starts from the other voice; this is the right one.
+    WrongVoice(usize),
+    PartlyCovered,
+    /// A beat that no chart could hold.
+    TooFar,
+    BadBpm,
+    SongLoading,
+    SongMissing,
+    BehindSong,
+    NoVideo,
+    NothingSung,
+}
+
+impl Notice {
+    pub fn level(&self) -> Level {
+        use Notice::*;
+        match self {
+            Saved
+            | Reloaded
+            | Volume(_)
+            | NoteDeleted
+            | LineDeleted
+            | BreaksSet
+            | Capitalized
+            | SpacesCleaned
+            | LineMarked
+            | TextPasted
+            | LinePasted
+            | NotesPasted
+            | LinesPasted(_)
+            | BpmDoubled
+            | BpmHalved
+            | DuetMade
+            | DuetDissolved
+            | LineCopied { .. }
+            | LineMoved { .. }
+            | MedleyLength(_) => Level::Done,
+            Other { level, .. } => *level,
+            _ => Level::Warning,
+        }
+    }
+
+    pub fn text(&self) -> String {
+        use Notice::*;
+        let plain = match self {
+            SavedWithMistakes { first, count, duet } => {
+                let first = place(first, *duet);
+                let args = [("n", count.to_string()), ("first", first)];
+                return message("Saved. Mistakes in the notes: {n}. {first}", &args);
+            }
+            Volume(percent) => return numbered("Song volume: {n} %", usize::from(*percent)),
+            LinesPasted(n) => return numbered("Lines pasted: {n}", *n),
+            LineCopied { voice } => return numbered("Line copied to voice {n}", voice + 1),
+            LineMoved { voice } => return numbered("Line moved to voice {n}", voice + 1),
+            MedleyLength(seconds) => {
+                let seconds = format!("{seconds:.2}");
+                return message("Length of the medley: {seconds} s", &[("seconds", seconds)]);
+            }
+            Recovery { key } => {
+                let text = "There are unsaved changes from last time. {key} brings them back.";
+                return message(text, &[("key", key.clone())]);
+            }
+            Other { text, .. } => return text.clone(),
+            WrongVoice(voice) => {
+                return numbered("This works only from voice {n}.", voice + 1);
+            }
+            Saved => "File saved",
+            SavedWithoutMedley => {
+                "File saved, but without the medley: it does not work with #RELATIVE."
+            }
+            Reloaded => "Song loaded again",
+            NoteDeleted => "Note deleted",
+            LineDeleted => "Line deleted",
+            BreaksSet => "Line breaks set anew",
+            Capitalized => "Capital letters set at the start of the lines",
+            SpacesCleaned => "Needless spaces removed",
+            LineMarked => "Line marked",
+            TextPasted => "Text pasted",
+            LinePasted => "Line pasted",
+            NotesPasted => "Notes pasted",
+            BpmDoubled => "BPM and note lengths doubled",
+            BpmHalved => "BPM and note lengths halved",
+            DuetMade => "The song is a duet now. Both voices sing the same.",
+            DuetDissolved => "The song is no duet any more. Voice 1 is left.",
+            NothingToUndo => "There is nothing to undo.",
+            NothingToRedo => "There is nothing to redo.",
+            AlreadyFirst => "The line already starts at this note.",
+            NoNextLine => "There is no line behind this one.",
+            NoNextNote => "The line has no note behind this one.",
+            OnlyNote => "The last note cannot be deleted.",
+            OnlyLine => "The last line cannot be deleted.",
+            NothingMarked => "Mark a line first.",
+            TooFewNotes => "The marked line has more notes than this one.",
+            TooFewLines => "There are not enough lines from here on or from the marked line on.",
+            MedleyInDuet => "A duet cannot have a medley.",
+            MedleyWithRelative => "A song with #RELATIVE cannot have a medley.",
+            RelativeInDuet => "A duet cannot be saved with #RELATIVE.",
+            NoMedleyStart => "The medley has no start yet.",
+            NoMedleyEnd => "The medley has no end yet.",
+            MedleyReversed => "The medley ends before it starts.",
+            NoPreview => "The song has no start of the preview.",
+            OnlyInDuet => "This works only in a duet.",
+            NotInDuet => "This does not work in a duet.",
+            PartlyCovered => "The line overlaps a line of the other voice only in part.",
+            TooFar => "The notes cannot be moved that far.",
+            BadBpm => "This BPM value does not work.",
+            SongLoading => "The song is still loading.",
+            SongMissing => "The song cannot be played.",
+            BehindSong => "The song is over before this note.",
+            NoVideo => "The song has no video.",
+            NothingSung => "Nothing was sung yet.",
+        };
+        tr(plain).to_string()
+    }
+}
+
+/// A mistake and where it is, counted from 1.
+fn place(problem: &Problem, duet: bool) -> String {
+    let what = match problem.kind {
+        ProblemKind::NoLines => "There are no notes.",
+        ProblemKind::EmptyLine => "The line has no notes.",
+        ProblemKind::LineStart => "The line starts before the line before it ends.",
+        ProblemKind::NoteStart => "The note starts too early.",
+        ProblemKind::NegativeLength => "The length is negative.",
+        ProblemKind::ZeroLength => "The note has no length.",
+        ProblemKind::NoteEnd => "The note lasts into the next one.",
+        ProblemKind::MedleyStart => "No note starts where the medley starts.",
+        ProblemKind::MedleyEnd => "No note ends where the medley ends.",
+    };
+    let source = match (duet, problem.note) {
+        (false, None) => "Line {line}: {problem}",
+        (false, Some(_)) => "Line {line}, note {note}: {problem}",
+        (true, None) => "Voice {voice}, line {line}: {problem}",
+        (true, Some(_)) => "Voice {voice}, line {line}, note {note}: {problem}",
+    };
+    let args = [
+        ("voice", (problem.voice + 1).to_string()),
+        ("line", (problem.line + 1).to_string()),
+        ("note", problem.note.map_or(0, |note| note + 1).to_string()),
+        ("problem", tr(what).to_string()),
+    ];
+    message(source, &args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mistake_is_named_with_its_place() {
+        let first = Problem {
+            kind: ProblemKind::NoteEnd,
+            voice: 1,
+            line: 2,
+            note: Some(0),
+        };
+        let mut notice = Notice::SavedWithMistakes {
+            first,
+            count: 4,
+            duet: false,
+        };
+        assert_eq!(
+            notice.text(),
+            "Saved. Mistakes in the notes: 4. Line 3, note 1: The note lasts into the next one."
+        );
+        if let Notice::SavedWithMistakes { duet, .. } = &mut notice {
+            *duet = true;
+        }
+        assert!(notice.text().contains("Voice 2, line 3, note 1: "));
+        assert_eq!(notice.level(), Level::Warning);
+    }
+
+    #[test]
+    fn numbers_are_filled_in() {
+        assert_eq!(Notice::Volume(55).text(), "Song volume: 55 %");
+        assert_eq!(
+            Notice::MedleyLength(12.345).text(),
+            "Length of the medley: 12.35 s"
+        );
+        assert_eq!(
+            Notice::WrongVoice(0).text(),
+            "This works only from voice 1."
+        );
+        assert_eq!(Notice::LineDeleted.level(), Level::Done);
+    }
+}
