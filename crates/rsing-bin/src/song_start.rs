@@ -371,17 +371,17 @@ impl App {
             stage.get_or_insert_with(|| Stage::counted(song, view));
         }
         let left = self.game.countdown_ms;
-        if self.counting.paused {
-            // Files are read on, only the time stands still.
-            self.counting.waiting_ms = None;
-        } else if ready {
-            self.counting.waiting_ms = None;
-            self.game.tick_countdown(dt_ms);
-        } else if left - dt_ms > HANDOVER_MS {
-            self.game.tick_countdown(dt_ms);
-        } else {
+        // Files are read on in a pause, only the time stands still.
+        let paused = self.counting.paused;
+        if !paused && !ready && left - dt_ms <= HANDOVER_MS {
             self.game.countdown_ms = left.min(HANDOVER_MS);
             *self.counting.waiting_ms.get_or_insert(0.0) += dt_ms;
+        } else {
+            // Another choice of parts can start the count again while it waits.
+            self.counting.waiting_ms = None;
+            if !paused {
+                self.game.tick_countdown(dt_ms);
+            }
         }
         if self.game.state == AppState::Gameplay && matches!(self.screen, Screen::None) {
             self.begin_gameplay();
@@ -444,8 +444,9 @@ impl App {
             self.song_audio.settled(&path)
         });
         if audio_read && self.song_audio.failed() {
-            // Says why, and leaves the countdown.
+            // Says why, and leaves the countdown, also one that is stopped.
             self.game.countdown_ms = 0.0;
+            self.counting.paused = false;
         }
         chart_read && audio_read
     }
@@ -688,6 +689,62 @@ mod tests {
             app.statistics.notice,
             Some("This song's audio can't be played. Choose another song.")
         );
+    }
+
+    /// A duet that is counted in, and the end of whose decoding is up to the test.
+    fn counting_duet(name: &str) -> (App, mpsc::Sender<song_audio::Decoded>) {
+        let chart = CHART.replace(": 0 4 0 la", "P1\n: 0 4 0 la\nP2\n: 0 4 0 li");
+        let mut app = counting(name, Some(&chart));
+        let (decoded, gate) = mpsc::channel();
+        let decode = move |_: &Path| gate.recv().unwrap_or_else(|_| Err("no test".into()));
+        app.song_audio = song_audio::SongAudio::with_decoder(decode);
+        app.game.library[0].audio = Some("a.wav".into());
+        app.tick_start(10.0);
+        wait_for_chart(&mut app);
+        app.tick_start(10.0);
+        assert!(app.counts_duet());
+        (app, decoded)
+    }
+
+    #[test]
+    fn a_stopped_count_ends_too_when_the_sound_cannot_be_played() {
+        let (mut app, decoded) = counting_duet("stopped-sound");
+        app.key_down(KeyCode::Space, None);
+        app.tick_start(5_000.0);
+        assert!(app.counting.paused && app.game.state == AppState::Countdown);
+        decoded.send(Err("not a sound".into())).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.game.state == AppState::Countdown {
+            assert!(Instant::now() < deadline, "nobody can sing this song");
+            app.tick_start(1.0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(app.game.state, AppState::SongSelect);
+        assert_eq!(
+            app.statistics.notice,
+            Some("This song's audio can't be played. Choose another song.")
+        );
+    }
+
+    #[test]
+    fn a_choice_while_the_song_is_loaded_ends_the_waiting() {
+        let (mut app, decoded) = counting_duet("waiting-choice");
+        app.tick_start(2_900.0);
+        app.tick_start(700.0);
+        assert_eq!(app.game.countdown_ms, HANDOVER_MS);
+        assert_eq!(app.counting.waiting_ms, Some(3_600.0));
+        // The count begins again, and its ring starts with a full second.
+        app.key_down(KeyCode::Tab, None);
+        app.tick_start(100.0);
+        assert_eq!(app.game.countdown_ms, 2_900.0);
+        assert_eq!(app.counting.waiting_ms, None);
+        // The next waiting is counted from its own beginning.
+        app.tick_start(2_800.0);
+        assert_eq!(app.counting.waiting_ms, Some(2_800.0));
+        app.key_down(KeyCode::Space, None);
+        app.tick_start(100.0);
+        assert_eq!(app.counting.waiting_ms, None);
+        drop(decoded);
     }
 
     #[test]
