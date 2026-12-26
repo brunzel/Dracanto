@@ -246,7 +246,22 @@ pub fn audio_format(path: impl AsRef<Path>) -> Option<(usize, u32)> {
 }
 
 fn decode_file(path: &Path, max_bytes: usize) -> Result<DecodedAudio, String> {
-    let mut format = open_format(path)?;
+    decode_format(open_format(path)?, path, max_bytes)
+}
+
+/// Decode an MP3 file that is part of the program.
+pub(crate) fn decode_built_in_mp3(data: &'static [u8]) -> Result<DecodedAudio, String> {
+    let source = Box::new(std::io::Cursor::new(data));
+    let format = probe(source, Some("mp3")).map_err(|error| error.to_string())?;
+    decode_format(format, Path::new(""), usize::MAX)
+}
+
+/// `path` only names the file in errors and finds its edit list.
+fn decode_format(
+    mut format: Box<dyn FormatReader>,
+    path: &Path,
+    max_bytes: usize,
+) -> Result<DecodedAudio, String> {
     let track =
         audio_track(&*format).ok_or_else(|| format!("{}: no audio track", path.display()))?;
     let track_id = track.id;

@@ -259,12 +259,14 @@ readable, but nothing writes them. Other rules need version 3.
 - **Loudness.** Songs, previews and videos are brought to −16 LUFS (BS.1770) with −12 to +6 dB and
   a peak of at most −1 dBFS. The gain is constant within a song and measured on the worker that
   decodes it.
-- **Effects** for menus, count-in and results are synthesized in code, so no recordings need a
+- **Effects** for menus, count-in and results are synthesized in code, so they need no
   license. They are silent while a song exists, because the microphones would hear them. The
   output rests after 30 seconds, since an open one keeps some computers awake.
-- **The applause of a [medley](#medley)** is synthesized too: 260 people whose claps are short
-  bursts of filtered noise, once per run, on the worker that prepares the excerpts. It is the only
-  effect that starts while a song exists, and it starts behind the last note.
+- **The applause of a [medley](#medley)** is the only recording. It is the file of the mod named in
+  the [credits](#credits), brought to a peak of −9 dBFS because it is quiet. Its origin and
+  license are not known, see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). The worker that
+  prepares the excerpts decodes it once per run. It is also the only effect that starts while a
+  song exists, and it starts behind the last note.
 - **The song editor has a source of its own** (`Audition`). It plays a take: a stretch of song
   time with any mix of the song, clicks and tones. One callback mixes all three and counts the
   frames it gives to the device. That counter places every click and tone, ends the take on its
@@ -813,7 +815,7 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 ## Credits
 
 The author of Dracanto also wrote the mod named below and developed Vocaluxe. Both projects have
-other contributors too, so Dracanto took over rules, not code.
+other contributors too, so Dracanto took over rules and one sound, not code.
 
 - **Challenge.** The rules follow the Challenge mode of the *UltraStar Deluxe Challenge, Medley &
   Duet Mod r9.22* by brunzel(chen):
@@ -821,7 +823,7 @@ other contributors too, so Dracanto took over rules, not code.
   [options](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenPartyOptionsM2.pas),
   [song choice](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenSong.pas).
   The schedule of the duels is a different one.
-- **Medley.** The fading between two excerpts, with applause, follows the same mod.
+- **Medley.** The fading between two excerpts follows the same mod, and the applause is its file.
 - **Song editor.** Commands, keys and what they do to the notes follow the editor of the same mod:
   [edit screen](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenEditSub.pas).
 - **Scoring.** The distribution of the points, the curve of the line bonus and the tolerances

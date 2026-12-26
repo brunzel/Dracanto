@@ -1,7 +1,7 @@
 //! Short sounds for menus, countdown and results.
 //!
-//! All of them are synthesized, so there are no files to load or license. They
-//! have an output of their own and never touch the song or its clock.
+//! All but the applause are synthesized, so there are no files to load or
+//! license. They have an output of their own and never touch the song or its clock.
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};

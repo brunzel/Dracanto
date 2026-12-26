@@ -12,6 +12,7 @@ following work of others.
 | [Noto Sans](https://github.com/notofonts) and its Bengali, Devanagari, Tamil and Telugu fonts, © The Noto Project Authors | other scripts | SIL Open Font License 1.1, texts in [assets/fonts/noto](crates/rsing-render/assets/fonts/noto) |
 | [Noto Sans CJK](https://github.com/notofonts/noto-cjk), © 2014-2021 Adobe | Chinese, Japanese, Korean | SIL Open Font License 1.1, [text](crates/rsing-render/assets/fonts/noto/CJK-LICENSE.txt) |
 | [UltraStar format specification](https://github.com/UltraStar-Deluxe/format), © 2023 UltraStar Karaoke | sections 1 to 7 of [docs/SONG-FORMAT.md](docs/SONG-FORMAT.md) | MIT, [text](packaging/licenses/UltraStar-format-MIT.txt) |
+| Applause of the UltraStar Deluxe Challenge, Medley & Duet Mod r9.22 ([applause.mp3](crates/rsing-audio/assets/applause.mp3), unchanged) | applause after the songs of a medley | not known: brunzel(chen) added the file to the mod in 2009, and [USDX](https://github.com/UltraStar-Deluxe/USDX) lists its origin and license as unknown. The MIT License of Dracanto does not cover it |
 | [Distance functions](https://iquilezles.org/articles/distfunctions/) by Inigo Quilez | rounded boxes and ellipses in the shaders | short published formulas, credited here |
 
 ## In the packages only

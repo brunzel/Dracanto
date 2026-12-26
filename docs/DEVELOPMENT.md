@@ -262,15 +262,6 @@ Without the script, the exporter reads `RSING_MOTION_CASE`, `RSING_MOTION_MODE`,
 `RSING_MOTION_SIZES`, `RSING_MOTION_THEME`, `RSING_SCENE_LANGUAGE` and
 `RSING_SCENE_PLAYERS`.
 
-### Applause
-
-This writes the synthesized applause of a medley to a WAV file, to listen to it:
-
-```sh
-RSING_APPLAUSE_OUTPUT="$PWD/target/applause.wav" \
-    cargo test --release -p rsing-audio export_applause -- --ignored
-```
-
 ### All languages
 
 `python3 tools/localization-scenes.py` exports 123 screens in 21 languages and three sizes
