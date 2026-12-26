@@ -172,8 +172,9 @@ ein, es gilt sofort.
 
 Canti singt bei den Vorschauen mit, zählt dich ein, springt bei deinen Serien und
 verbeugt sich am Ende. Lässt du ihn eine Weile allein, setzt er sich hin und hält
-ein Nickerchen. In jedem eingebauten Theme trägt er etwas anderes. Alle 17
-Animationen siehst du unter **Einstellungen → Lerne Canti kennen**.
+ein Nickerchen. In jedem eingebauten Theme trägt er etwas anderes. Alle 18
+Animationen siehst du unter **Einstellungen → Lerne Canti kennen**. Wer lieber
+ohne ihn singt, schickt ihn in den Einstellungen weg. Er fragt aber vorher nach.
 
 ## Community
 

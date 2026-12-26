@@ -36,12 +36,12 @@ graphics hardware.
 
 | | Model | Limit |
 |---|---:|---:|
-| File size | 1.56 MB | 5 MiB |
+| File size | 1.60 MB | 5 MiB |
 | Triangles | 21,890 | 24,000 |
 | Vertices | 11,320 | 60,000 |
 | Nodes | 22 | 48 |
 | Mesh parts | 21 | 32 |
-| Clips | 17 | 24 |
+| Clips | 18 | 24 |
 | Tracks per clip | 49 | 144 |
 | Fire particles | | 128 |
 
@@ -68,6 +68,7 @@ of clip blends for 200 ms from the pose that is visible.
 | `guitar` | 2.4 L | Long rests while singing, visits |
 | `sleep`, `wake` | 4.0, 2.0 | 45 seconds without input in a menu, and the next input |
 | `lap` | 4.0 L | The end of a Challenge |
+| `sad` | 5.0 L | He asks whether he really has to go |
 
 - **Beat.** `bob` takes its phase from the audio position, BPM and `#GAP`, never from a timer.
 - **Singing.** With one or two singers he stands on the upper edge of the note sheet. With three
@@ -76,6 +77,9 @@ of clip blends for 200 ms from the pose that is visible.
 - **Visits** happen on screens without a fixed place, 16 to 38 seconds apart. On the pages for
   singers he stays where no control is.
 - **Reduced motion** shows one still pose on his fixed places and no visits.
+- **He can be switched off** (`CantiPlace` in the settings), while singing or everywhere. `frame()`
+  then returns nothing, so he costs no GPU time. Switched off everywhere, he is not named in any
+  sentence either, except in the settings. In his own dialog he stands on its edge, in front of it.
 
 ## Nodes
 
@@ -93,7 +97,8 @@ body
 - **Eyes** are three nodes of which one is visible. A hidden node has the scale 0.001, since the
   loader refuses 0, and switches with STEP tracks.
 - **`costume_<theme>`** is drawn only while that theme is active.
-- **`prop_mic`** is hidden while both paws are busy or resting: `chase`, `guitar`, `sleep`, `wake`.
+- **`prop_mic`** is hidden while both paws are busy or resting: `chase`, `guitar`, `sleep`, `wake`,
+  `sad`.
 - **`mouth_socket`** is where fire starts.
 - **Vertex alpha is a marker** for the shader, not transparency: 2 is the shining star, 0.5 keeps
   the rim light away from eyes and costumes, 1 is everything else. The exporter sets it from the

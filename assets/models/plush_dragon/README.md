@@ -8,7 +8,7 @@ pictures or other media. They are under the [license of the game](../../../LICEN
 
 | File | Content |
 |---|---|
-| `dragon.glb` | Geometry, colors and 17 animation clips |
+| `dragon.glb` | Geometry, colors and 18 animation clips |
 | `clips.json` | Name of the mouth socket and the interval of the `fire` clip, in seconds, in which he breathes fire |
 
 Both files are embedded in the program. They are generated; do not edit them by

@@ -168,8 +168,9 @@ The mouse works on every screen. The guide lists
 
 Canti sings along to the previews, counts you in, jumps for your streaks and
 takes a bow at the end. Leave him alone for a while and he sits down for a nap.
-Every built-in theme gives him an accessory of its own. See all 17 animations
-under **Settings → Meet Canti**.
+Every built-in theme gives him an accessory of its own. See all 18 animations
+under **Settings → Meet Canti**. If you prefer to sing without him, the settings can
+send him away, but he will ask you first.
 
 ## Community
 

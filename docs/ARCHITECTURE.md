@@ -262,6 +262,9 @@ readable, but nothing writes them. Other rules need version 3.
 - **Effects** for menus, count-in and results are synthesized in code, so no recordings need a
   license. They are silent while a song exists, because the microphones would hear them. The
   output rests after 30 seconds, since an open one keeps some computers awake.
+- **The applause of a [medley](#medley)** is synthesized too: 260 people whose claps are short
+  bursts of filtered noise, once per run, on the worker that prepares the excerpts. It is the only
+  effect that starts while a song exists, and it starts behind the last note.
 - **The song editor has a source of its own** (`Audition`). It plays a take: a stretch of song
   time with any mix of the song, clicks and tones. One callback mixes all three and counts the
   frames it gives to the device. That counter places every click and tone, ends the take on its
@@ -525,7 +528,17 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
   a duet are ignored.
 - **Every excerpt has its own 0 to 10,000 points,** and the round shows the average. Notes are cut
   at the borders of the excerpt.
-- **Excerpts follow each other without a count-in,** except for the first. While one is sung, a
+- **The sound fades as in the mod.** From the end of the last note, the song falls to a tenth in
+  2 seconds while people clap, and then the next one begins. It rises from a tenth to its full
+  volume at its first note. `Swell` in `rsing-audio` computes the volume from the position in the
+  song, so a pause or a jump cannot shift it.
+- **The time to the first note** is a setting, 3 to 15 seconds. The mod always takes 8 and then
+  moves to the beginning of a line. Here the seconds are exact, unless the song itself starts
+  later. The applause ends at least one second before the shortest of them is over.
+- **The end of an excerpt is fixed,** 2 seconds behind the last note. That is longer than any
+  microphone delay, so the last note is always scored.
+- **Excerpts follow each other without a count-in,** except for the first. The title of the next
+  song appears, and then the ring counts the seconds to the first note. While one is sung, a
   worker prepares the next, and only that one. This limits the memory to two excerpts: 256 MiB of
   sound and 64 MiB of video for each.
 - **A failed excerpt** does not interrupt the singing. The message appears when it is due.
@@ -794,7 +807,6 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 |---|---|
 | Practicing a passage | Needs its own scoring for every repetition |
 | Party games | Need rules, layouts and scoring of their own |
-| Applause | Synthesized applause needs a listening test |
 | Automatic microphone delay | A late singer looks like a late microphone |
 | Preventing display sleep on Linux | Needs another dependency, and every desktop has its own way |
 
@@ -809,6 +821,7 @@ other contributors too, so Dracanto took over rules, not code.
   [options](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenPartyOptionsM2.pas),
   [song choice](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenSong.pas).
   The schedule of the duels is a different one.
+- **Medley.** The fading between two excerpts, with applause, follows the same mod.
 - **Song editor.** Commands, keys and what they do to the notes follow the editor of the same mod:
   [edit screen](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenEditSub.pas).
 - **Scoring.** The distribution of the points, the curve of the line bonus and the tolerances

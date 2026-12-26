@@ -434,8 +434,15 @@ If it has none, the game looks for a part with repeated lyrics and without long
 breaks. Songs without a suitable part do not appear, and neither do duets.
 
 Each excerpt gives up to 10,000 points, and the result is their average. There
-is a countdown only before the first excerpt. Medleys do not count for records
+is a 3-2-1 only before the first excerpt. Medleys do not count for records
 and statistics.
+
+One song fades out behind its last note, and the next one fades in. Two settings on
+the medley page change what happens in between:
+
+- **Time to the first note**: 3–15 seconds, 8 at first. So long the next song plays before
+  you sing. You see its title, and then a ring counts the seconds.
+- **Applause between songs**: On or Off. Its volume follows **Sound effects**.
 
 ## Statistics
 
@@ -630,13 +637,14 @@ ones, the older ones are offered again, until you have brought them back once.
 | **Microphones** | opens the [microphone page](#microphones) |
 | **Language** | 21 [languages](#languages) |
 | **Lyrics size** | Normal or Large |
-| **Sound effects** | volume of the menu sounds, 0–100 %; silent during songs |
+| **Sound effects** | volume of the menu sounds, 0–100 %; silent during songs, except for the applause of a [medley](#medley) |
 | **Motion** | Reduced, Normal or Vivid; Reduced avoids large movements |
 | **Theme** | colors of the game, see [Themes](#themes) |
 | **Background** | Animation, or Video collage with videos of your songs |
 | **Collage count** | 1–6 videos at the same time |
 | **Collage volume** | 0–100 %; also the volume of the song behind the results |
 | **Collage song length** | 5–60 seconds until the next song |
+| **Canti** | Everywhere, Not while singing or Off; he asks before he goes, see [Canti](#canti) |
 | **Meet Canti** | shows all animations of [Canti](#canti) |
 
 ## Themes
@@ -712,7 +720,16 @@ Canti is the plush dragon who hosts the show. He sings along with previews,
 jumps for your streaks and bows after the song. If nothing happens for a while,
 he takes a nap. Each built-in theme gives him his own accessory.
 
-**Settings → Meet Canti** shows all of his 17 animations. You can turn him, zoom
+You would rather sing without him? Change **Settings → Canti**. He asks sadly whether
+he really has to go, and you choose:
+
+- **Stay!** keeps him.
+- **Only while singing** hides him from the countdown to the end of the song.
+- **Completely** hides him everywhere. Only **Meet Canti** still shows him.
+
+Change the row again and he comes back at once.
+
+**Settings → Meet Canti** shows all of his 18 animations. You can turn him, zoom
 in and slow him down. With **Motion: Reduced** he keeps still.
 
 ## Controls

@@ -6,13 +6,14 @@ use rsing_render::image::ImageData;
 use rsing_ui::count_in::Singer;
 use rsing_ui::{motion::*, stage::*};
 
-pub(super) const CASES: [&str; 15] = [
+pub(super) const CASES: [&str; 16] = [
     "countdown",
     "countdown-long",
     "countdown-bare",
     "medley-countdown",
     "medley-loading",
     "medley-next",
+    "medley-lead",
     "pause",
     "pause-long",
     "pause-medley",
@@ -141,6 +142,7 @@ impl Scene<'_> {
             "countdown-long" => &[1_200.0, 3_400.0],
             "medley-loading" => &[600.0],
             "medley-next" => &[60.0, 800.0, 1_650.0],
+            "medley-lead" => &[100.0, 2_000.0, 3_800.0, 4_600.0, 6_500.0],
             "run-up" => &[0.0, 60.0, 700.0, 1_500.0, 2_600.0],
             // The panel comes, a setting is chosen, and the panel leaves.
             "pause" => &[40.0, 400.0, 1_400.0, 2_040.0],
@@ -263,15 +265,25 @@ impl Scene<'_> {
                 self.gameplay(5_600.0, 5_600.0, over_picture, text, list, w, h);
                 None
             }
-            "medley-next" => {
-                self.gameplay(time - 1_200.0, 0.0, over_picture, text, list, w, h);
+            "medley-next" | "medley-lead" => {
+                // The excerpt lies late in its song, 8 s before its first note.
+                let shown_ms = if self.case == "medley-lead" {
+                    let first_note_ms = self.song.metadata.gap_ms as f64;
+                    let clock = first_note_ms - 8_000.0 + time;
+                    let goal = if time < 4_000.0 { 0.0 } else { first_note_ms };
+                    self.gameplay(clock, goal, over_picture, text, list, w, h);
+                    4_000.0
+                } else {
+                    self.gameplay(time - 1_200.0, 0.0, over_picture, text, list, w, h);
+                    1_800.0
+                };
                 let (title, artist) = (&self.entry.title, &self.entry.artist);
                 let gpu = &self.gpu;
                 rsing_ui::count_in::draw_next_title(
                     title,
                     artist,
                     cover,
-                    (time, 1_800.0),
+                    (time, shown_ms),
                     text,
                     gpu,
                     list,
@@ -387,7 +399,11 @@ pub(super) fn export(settings: Export<'_>) {
             song: if case.starts_with("duet") {
                 duet(case == "duet-named")
             } else {
-                song()
+                let mut song = song();
+                if case == "medley-lead" {
+                    song.metadata.gap_ms += 40_000;
+                }
+                song
             },
             entry: entry(case),
             names: names[..settings.players]
