@@ -265,8 +265,8 @@ readable, but nothing writes them. Other rules need version 3.
 - **The applause of a [medley](#medley)** is the only recording. It is the file of the mod named in
   the [credits](#credits), brought to a peak of −9 dBFS because it is quiet. Its origin and
   license are not known, see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). The worker that
-  prepares the excerpts decodes it once per run. It is also the only effect that starts while a
-  song exists, and it starts behind the last note.
+  prepares the excerpts decodes it once per run. It is also the only effect that starts in the
+  middle of a song, behind the last note.
 - **The song editor has a source of its own** (`Audition`). It plays a take: a stretch of song
   time with any mix of the song, clicks and tones. One callback mixes all three and counts the
   frames it gives to the device. That counter places every click and tone, ends the take on its
@@ -536,11 +536,14 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
   song, so a pause or a jump cannot shift it.
 - **The time to the first note** is a setting, 3 to 15 seconds. The mod always takes 8 and then
   moves to the beginning of a line. Here the seconds are exact, unless the song itself starts
-  later. The applause ends at least one second before the shortest of them is over.
+  later. The applause ends at least one second before the shortest of them is over. If a song
+  begins with singing, the applause fades early, one second before the first note. It also fades
+  in a pause and for players who leave.
 - **The end of an excerpt is fixed,** 2 seconds behind the last note. That is longer than any
   microphone delay, so the last note is always scored.
 - **Excerpts follow each other without a count-in,** except for the first. The title of the next
-  song appears, and then the ring counts the seconds to the first note. While one is sung, a
+  song appears, and then the seconds to the first note. The note sheet stays away
+  as in any break and comes back with its ring 4 seconds before the note. While one is sung, a
   worker prepares the next, and only that one. This limits the memory to two excerpts: 256 MiB of
   sound and 64 MiB of video for each.
 - **A failed excerpt** does not interrupt the singing. The message appears when it is due.

@@ -1562,6 +1562,12 @@ mod tests {
     #[test]
     fn a_broken_output_is_reopened_a_few_times_only() {
         let (mut player, bench) = playing(constant(0.5, 48_000));
+        player.set_swell(Swell {
+            start_ms: 0.0,
+            full_ms: 1.0,
+            leave_ms: 900.0,
+            end_ms: 1_000.0,
+        });
         assert!(!player.recover());
         for lost in 0..MAX_RECOVERIES as usize {
             bench.render(lost, 480, 48_000, 1);
@@ -1573,6 +1579,8 @@ mod tests {
             // It goes on where it was, from silence.
             assert!((player.position_ms() - 10.0 * (lost + 1) as f64).abs() < 1e-6);
             assert_eq!(player.core().lock().unwrap().gain(), 0.0);
+            // A medley still fades at its end.
+            assert!(player.core().lock().unwrap().swell.is_some());
         }
         bench.lose(MAX_RECOVERIES as usize);
         assert!(!player.recover() && !player.is_playing() && !player.reached_eof());

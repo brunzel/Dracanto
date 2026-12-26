@@ -441,7 +441,8 @@ One song fades out behind its last note, and the next one fades in. Two settings
 the medley page change what happens in between:
 
 - **Time to the first note**: 3–15 seconds, 8 at first. So long the next song plays before
-  you sing. You see its title, and then a ring counts the seconds.
+  you sing. You see its title, then the seconds that are left, and at the end a ring around
+  them. If a song begins with singing, it may be less.
 - **Applause between songs**: On or Off. Its volume follows **Sound effects**.
 
 ## Statistics

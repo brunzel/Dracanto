@@ -299,7 +299,8 @@ struct Playback {
     video_path: Option<PathBuf>,
     video_gap_ms: f64,
     picture: song_video::Picture,
-    /// Where singing goes on after the run-up that follows a pause.
+    /// Where singing begins after the lead-in of a medley excerpt, or goes on
+    /// after the run-up that follows a pause.
     continues_at_ms: Option<f64>,
     /// The microphone delay was changed during the song, so its samples do not
     /// tell anything about the new value.
@@ -3335,6 +3336,23 @@ mod tests {
                     }
                     assert!(buttons[0].right() < buttons[1].x);
                 }
+                // Canti asks with three buttons and no hint.
+                let (question, hint) = super::confirmation_copy(AppState::ConfirmCanti);
+                assert!(hint.is_empty());
+                let layout = super::confirmation_layout(&mut text, hint, w, h);
+                let s = rsing_ui::viewport_scale(w, h);
+                let buttons: Vec<_> = layout.buttons(3, s).collect();
+                assert!(buttons[2].right() < layout.panel.right());
+                let labels = ["Stay!", "Only while singing", "Completely"].map(super::tr);
+                for (label, rect) in labels.into_iter().zip(&buttons) {
+                    // `button_content` makes long labels smaller, down to 65 %.
+                    let font = rsing_render::FontSpec::body(20.0 * s * 0.65);
+                    let width = text.measure(label, font, None).0;
+                    assert!(width <= rect.w - 20.0 * s, "{language:?}: {label}");
+                }
+                let font = rsing_render::FontSpec::heading(36.0 * s * 0.65);
+                let width = text.measure(question, font, None).0;
+                assert!(width <= layout.title.w, "{language:?}: {question}");
             }
         }
         assert!(

@@ -45,6 +45,9 @@ pub enum Sound {
 
 const STARS: usize = 5;
 
+/// How long the applause fades when it has to end early.
+pub(crate) const HUSH_MS: f32 = 250.0;
+
 /// Ramp from 0 to 1 without corners, for `x` from 0 to 1. Corners click.
 pub(crate) fn swell(x: f64) -> f64 {
     if x >= 1.0 {
@@ -159,6 +162,8 @@ struct Voice {
     /// Next position in `samples`; the device may use another sample rate.
     position: f64,
     gain: f32,
+    /// What is left of the gain, from 1 to 0, while the sound is taken away.
+    leaving: Option<f32>,
     /// When it was asked for, until it is first heard.
     waiting_since: Option<Instant>,
 }
@@ -186,11 +191,19 @@ impl Mixer {
                 if index * sides >= voice.samples.len() {
                     return false;
                 }
+                let mut gain = voice.gain;
+                if let Some(left) = &mut voice.leaving {
+                    *left -= 1000.0 / (HUSH_MS * sample_rate as f32);
+                    if *left <= 0.0 {
+                        return false;
+                    }
+                    gain *= *left;
+                }
                 let between = (voice.position - index as f64) as f32;
                 let value = |side: usize| {
                     let at = |index: usize| voice.samples.get(index * sides + side).copied();
                     let (sample, next) = (at(index).unwrap_or(0.0), at(index + 1).unwrap_or(0.0));
-                    (sample + (next - sample) * between) * voice.gain
+                    (sample + (next - sample) * between) * gain
                 };
                 // More than two channels are a stereo pair and silence.
                 match frame {
@@ -310,6 +323,14 @@ impl Effects {
         }
     }
 
+    /// The applause fades away quickly, if there is one. Other sounds go on.
+    pub fn hush(&mut self) {
+        let mut mixer = self.mixer.lock().expect("effects");
+        for voice in mixer.voices.iter_mut().filter(|voice| voice.sides == 2) {
+            voice.leaving.get_or_insert(1.0);
+        }
+    }
+
     fn start(&mut self, samples: &'static [f32], sides: usize) {
         self.wake();
         let now = Instant::now();
@@ -326,6 +347,7 @@ impl Effects {
                 sides,
                 position: 0.0,
                 gain: self.volume,
+                leaving: None,
                 waiting_since: Some(now),
             });
         }
@@ -466,6 +488,14 @@ mod tests {
         assert_eq!(&bench.render(0, 1_000, 48_000, 2)[..], &own[..2_000]);
         let mono = bench.render(0, 1_000, 48_000, 1);
         assert_eq!(mono[0], (own[2_000] + own[2_001]) / 2.0);
+        // It can be taken away early, without a click and without the others.
+        effects.play(Sound::Record);
+        effects.hush();
+        let away = bench.render(0, 12_100, 48_000, 2);
+        assert_eq!(effects.mixer.lock().unwrap().voices.len(), 1);
+        let steps = away.chunks(2).zip(away.chunks(2).skip(1));
+        let step = steps.fold(0.0f32, |step, (a, b)| step.max((a[0] - b[0]).abs()));
+        assert!(step < 0.2, "{step}");
         // Turned off, it does not come back with the volume.
         effects.set_volume(0.0);
         effects.set_volume(1.0);

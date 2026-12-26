@@ -6,7 +6,7 @@
 
 - Songs fade into each other instead of changing abruptly.
 - You choose how long the next song plays before its first note, from 3 to 15 seconds.
-  A ring counts them down. Until now it was always 2 seconds.
+  They are counted down. Until now it was always 2 seconds.
 - People applaud after every song. The medley page switches that off.
 
 **Canti**

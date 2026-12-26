@@ -545,11 +545,7 @@ pub fn menu(
             text,
             gpu,
             list,
-            tr(if crate::mascot::gone() {
-                "The microphone is ready. Are you?"
-            } else {
-                "Canti is ready. Are you?"
-            }),
+            crate::mascot::greeting(),
             x,
             343.0 * s,
             FontSpec::body(23.0 * s),

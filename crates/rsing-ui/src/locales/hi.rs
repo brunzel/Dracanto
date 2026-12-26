@@ -594,7 +594,7 @@
     ("Everywhere", "हर जगह"),
     ("Not while singing", "गाते समय नहीं"),
     ("Do you really want me to go?", "क्या मैं सच में चला जाऊँ?"),
-    ("Stay!", "रुको!"),
+    ("Stay!", "मत जाओ!"),
     ("Only while singing", "सिर्फ़ गाते समय"),
     ("Completely", "पूरी तरह"),
     ("The song brings the fire. You bring the voice.", "गाना लाए आग। तुम लाओ आवाज़।"),

@@ -26,7 +26,7 @@ pub const COLLAGE_TENURE_MAX: i64 = 60;
 pub const COLLAGE_TENURE_STEP: i64 = 5;
 
 /// Bounds of [`Settings::medley_lead`] in seconds. The shortest one still lets
-/// the applause for the song before end in time.
+/// the applause for the song before end in time, unless the intro is shorter.
 pub const MEDLEY_LEAD_MIN: i64 = 3;
 pub const MEDLEY_LEAD_MAX: i64 = 15;
 

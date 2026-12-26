@@ -41,7 +41,7 @@ pub mod voices;
 pub use background::{advance_bubble, resolve_collisions, BackgroundLayers, Bubble};
 pub use collage::{CollageAction, CollageModel, CollageSlot};
 pub use equalizer::{compute_bands, EqualizerBars};
-pub use gameplay::{playback_range, GameplayEngine, Skip, MIC_DELAY_MS};
+pub use gameplay::{note_spans, playback_range, GameplayEngine, Skip, MIC_DELAY_MS};
 pub use lyrics::{build_line_lyric, current_line_index, entry_cue};
 pub use menu::{
     main_menu, ConfirmChoice, MenuList, SettingsMenu, SplashState, SPLASH_DURATION_MS,

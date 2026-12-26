@@ -144,6 +144,15 @@ pub fn tagline() -> &'static str {
     })
 }
 
+/// The line above the main menu.
+pub fn greeting() -> &'static str {
+    crate::i18n::tr(if gone() {
+        "The microphone is ready. Are you?"
+    } else {
+        "Canti is ready. Are you?"
+    })
+}
+
 /// Screens where Canti has a permanent place instead of only visiting.
 /// Visits there stay on his spot (no entrances from the screen edge).
 /// Gameplay is not one of them: one or two singers leave him room at
@@ -166,6 +175,8 @@ fn setup_spot(screen: AppState, w: f32, h: f32) -> Option<[f32; 3]> {
         // Between the singers and the button row.
         AppState::PlayerSelect => Some([230. * s, 600. * s, x(1060.)]),
         AppState::ChallengeSetup => Some([138. * s, 611. * s, x(1100.)]),
+        // Below the options, beside the button back.
+        AppState::Medley => Some([112. * s, 704. * s, x(1100.)]),
         // On the edge of the pitch card, beside the four players.
         AppState::PitchTest => Some([150. * s, h * 0.2, x(1120.)]),
         _ => None,
@@ -302,12 +313,12 @@ impl Mascot {
                 self.reaction_cooldown = 0.;
                 (self.rested, self.glowing) = (false, false);
             }
-            if waking && screen != AppState::Gameplay {
+            if screen == AppState::ConfirmCanti {
+                self.start(Antic::Sad);
+            } else if waking && screen != AppState::Gameplay {
                 self.start(Antic::Wake);
             } else if screen == AppState::MainMenu {
                 self.start(Antic::Peek);
-            } else if screen == AppState::ConfirmCanti {
-                self.start(Antic::Sad);
             }
         }
         if glad {
@@ -1227,12 +1238,32 @@ mod tests {
                 );
             }
         }
+        // Woken up a moment ago, he asks all the same.
+        let mut m = Mascot::new(3);
+        m.tick(AppState::Settings, 0.1, false);
+        m.start(Antic::Wake);
+        m.tick(AppState::ConfirmCanti, 0.1, false);
+        assert_eq!(m.visit.unwrap().antic, Antic::Sad);
         // He may stay after all.
         let mut m = Mascot::new(3);
         m.tick(AppState::ConfirmCanti, 0.1, false);
         m.rejoice();
         m.tick(AppState::Settings, 0.1, false);
         assert_eq!(m.frame(1280., 720.).unwrap().clip, "jump");
+    }
+
+    #[test]
+    fn no_sentence_names_him_while_he_is_gone() {
+        for language in rsing_library::Language::ALL {
+            crate::i18n::set_language(language);
+            for here in [true, false] {
+                set_gone(!here);
+                assert_eq!(tagline().contains("Canti"), here, "{language:?}");
+                assert_eq!(greeting().contains("Canti"), here, "{language:?}");
+            }
+        }
+        set_gone(false);
+        crate::i18n::set_language(rsing_library::Language::default());
     }
 
     #[test]

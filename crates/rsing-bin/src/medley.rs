@@ -13,6 +13,9 @@ const LEAVE_MS: f64 = 2_000.0;
 const _: () = assert!(rsing_library::MIC_DELAY_MAX_MS as f64 + 300.0 <= LEAVE_MS);
 /// The output needs up to a second to wake up for the applause.
 const WAKE_MS: f64 = 2_000.0;
+/// The applause is gone this long before somebody sings. A short intro leaves
+/// it less time than the setting.
+const QUIET_MS: f64 = 1_000.0;
 
 /// Rows of the page below the four ways to start.
 const LEAD: usize = 4;
@@ -62,8 +65,13 @@ pub(super) struct MedleyMode {
     totals: Vec<rsing_ui::ResultRow>,
     pub error: Option<&'static str>,
     pub end_ms: Option<f64>,
-    /// End of the last note, until people clap there.
-    pub applause_ms: Option<f64>,
+    /// The first note of the running excerpt and the end of its last one, where
+    /// people clap.
+    sung_ms: Option<[f64; 2]>,
+    /// They have done so in this excerpt.
+    applauded: bool,
+    /// They may still be heard, maybe into the next excerpt.
+    clapping: bool,
     epoch: u64,
     pending: bool,
     pub(super) ready: Option<Prepared>,
@@ -110,7 +118,9 @@ impl MedleyMode {
             totals: Vec::new(),
             error: None,
             end_ms: None,
-            applause_ms: None,
+            sung_ms: None,
+            applauded: false,
+            clapping: false,
             epoch: 0,
             pending: false,
             ready: None,
@@ -122,18 +132,24 @@ impl MedleyMode {
         self.epoch = self.epoch.wrapping_add(1);
         self.remaining.clear();
         self.end_ms = None;
-        self.applause_ms = None;
+        self.sung_ms = None;
         if let Some(mut ready) = self.ready.take() {
             self.retire_video(ready.video.take());
         }
     }
     /// How long the title of the running excerpt stands at its start: half of the
-    /// time to the first note. The first excerpt had a count-in with a title.
+    /// time to the first note. The first excerpt had a count-in with a title, and
+    /// after a pause in the singing nobody needs it again.
     pub(super) fn title_ms(&self, playback: &Playback) -> f64 {
         if !self.enabled || self.played == 0 {
             return 0.0;
         }
-        let first_note_ms = playback.continues_at_ms.unwrap_or(playback.start_ms);
+        let Some([first_note_ms, _]) = self.sung_ms else {
+            return 0.0;
+        };
+        if playback.continues_at_ms != Some(first_note_ms) {
+            return 0.0;
+        }
         ((first_note_ms - playback.start_ms) / 2.0).clamp(1_800.0, 4_000.0)
     }
     fn retire_video(&self, video: Option<rsing_video::VideoPlayer>) {
@@ -171,7 +187,15 @@ fn prepare(
     }
     let section: Medley =
         rsing_format::medley::select(&source).ok_or("No usable medley section")?;
-    let sung_ms = [section.start_ms(&source), section.end_ms(&source)];
+    let song = section.excerpt(&source);
+    // The tags may stand beside the notes.
+    let sung_ms = rsing_ui::note_spans(&song)
+        .fold([f64::INFINITY, 0.0], |[first, last], (start, end)| {
+            [first.min(start), last.max(end)]
+        });
+    if sung_ms[0] >= sung_ms[1] {
+        return Err("No notes in the medley section".into());
+    }
     let start_ms = (sung_ms[0] - lead_ms)
         .max(source.metadata.start_sec.unwrap_or(0.0) * 1000.0)
         .max(0.0);
@@ -214,7 +238,7 @@ fn prepare(
         .ok()
     });
     Ok(Prepared {
-        song: section.excerpt(&source),
+        song,
         audio,
         video,
         video_path,
@@ -376,7 +400,7 @@ impl App {
     }
     fn next_medley(&mut self) {
         self.medley.end_ms = None;
-        self.medley.applause_ms = None;
+        self.medley.sung_ms = None;
         if let Some(index) = self.medley.remaining.pop_front() {
             self.game.select_song(index);
             if self.medley.played > 0 {
@@ -472,7 +496,8 @@ impl App {
         let video_gap_ms = self.video_gap_ms(&ready.song.metadata);
         self.ui_motion.start_revision = self.ui_motion.start_revision.wrapping_add(1);
         self.medley.end_ms = Some(ready.end_ms.min(audio.duration_ms()));
-        self.medley.applause_ms = self.settings.medley_applause.then_some(last_note_ms);
+        self.medley.sung_ms = Some([first_note_ms, last_note_ms]);
+        self.medley.applauded = false;
         let song_start::Stage { voices, show } = {
             let view = self.stage_view();
             self.counting.take_stage(&ready.song, view)
@@ -501,22 +526,39 @@ impl App {
             },
         }));
     }
-    /// People clap where the last note ends, and never into a pause. Called once
-    /// per frame.
+    /// People clap where the last note ends, but never into a pause, into the
+    /// next singing or for somebody who leaves. Called once per frame.
     pub(super) fn applaud_medley(&mut self) {
-        let (Some(at_ms), Screen::Gameplay(session)) = (self.medley.applause_ms, &self.screen)
-        else {
-            return;
+        let sounding = match &self.screen {
+            Screen::Gameplay(session) if !session.paused => Some(session.audio.position_ms()),
+            _ => None,
         };
-        let now_ms = session.audio.position_ms();
-        if self.game.state != AppState::Gameplay || session.paused || now_ms < at_ms - WAKE_MS {
-            return;
+        let mut may_go_on = match self.game.state {
+            AppState::Gameplay => sounding.is_some() || matches!(self.screen, Screen::None),
+            AppState::Countdown | AppState::Results => true,
+            _ => false,
+        };
+        let medley = &mut self.medley;
+        if let (AppState::Gameplay, Some(now_ms), Some([first_ms, last_ms])) =
+            (self.game.state, sounding, medley.sung_ms)
+        {
+            let wanted = self.settings.medley_applause;
+            if now_ms < last_ms {
+                // After a pause the end may be sung once more.
+                medley.applauded = false;
+                may_go_on &= now_ms < first_ms - QUIET_MS;
+                if wanted && now_ms >= last_ms - WAKE_MS {
+                    self.sounds.wake();
+                }
+            } else if wanted && !medley.applauded {
+                medley.applauded = true;
+                medley.clapping = true;
+                self.sounds.applaud();
+            }
         }
-        if now_ms < at_ms {
-            self.sounds.wake();
-        } else {
-            self.medley.applause_ms = None;
-            self.sounds.applaud();
+        if medley.clapping && !may_go_on {
+            medley.clapping = false;
+            self.sounds.hush();
         }
     }
     pub(super) fn finish_medley(&mut self, mut session: Box<GameplaySession>) {
@@ -1289,37 +1331,97 @@ mod tests {
         app.open_medley();
         app.start_medley_round(vec![0, 1]);
         app.medley.played = 1;
-        app.medley.applause_ms = Some(6000.0);
+        app.medley.sung_ms = Some([2000.0, 6000.0]);
         app.game.state = AppState::Gameplay;
         let mut playing = session(true);
         playing.playback.start_ms = 0.0;
         playing.playback.continues_at_ms = Some(2000.0);
         assert_eq!(app.medley.title_ms(&playing.playback), 1_800.0);
+        // Paused a moment after that note: the number is worth more than the title.
+        playing.playback.continues_at_ms = Some(2500.0);
+        assert_eq!(app.medley.title_ms(&playing.playback), 0.0);
+        app.medley.sung_ms = Some([6000.0, 8000.0]);
         playing.playback.continues_at_ms = Some(6000.0);
         assert_eq!(app.medley.title_ms(&playing.playback), 3_000.0);
         playing.audio.seek(5_990.0);
         assert_eq!(playing.run_up(), Some(6000.0));
+        app.medley.sung_ms = Some([2000.0, 6000.0]);
         app.screen = Screen::Gameplay(playing);
-        let applauded = |app: &mut App, ms: f64, paused: bool| {
+        // How often people began to clap, and how often they had to stop.
+        let heard = |app: &mut App, ms: f64, paused: bool| {
             if let Screen::Gameplay(session) = &mut app.screen {
                 session.audio.seek(ms);
                 session.paused = paused;
             }
             app.applaud_medley();
-            app.sounds.applauded()
+            (app.sounds.applauded(), app.sounds.hushed())
         };
-        assert_eq!(applauded(&mut app, 5_990.0, false), 0);
-        assert_eq!(applauded(&mut app, 6_010.0, true), 0, "not into a pause");
-        assert_eq!(applauded(&mut app, 6_010.0, false), 1);
-        assert_eq!(applauded(&mut app, 6_030.0, false), 1, "only once");
-        // Whoever leaves gets no applause.
-        app.medley.applause_ms = Some(6000.0);
+        assert_eq!(heard(&mut app, 5_990.0, false), (0, 0));
+        assert_eq!(heard(&mut app, 6_010.0, true), (0, 0), "not into a pause");
+        assert_eq!(heard(&mut app, 6_010.0, false), (1, 0));
+        assert_eq!(heard(&mut app, 6_030.0, false), (1, 0), "only once");
+        assert_eq!(heard(&mut app, 6_050.0, true), (1, 1), "a pause ends it");
+        assert_eq!(heard(&mut app, 6_050.0, true), (1, 1));
+        // The song went back a little, and its end was sung again.
+        assert_eq!(heard(&mut app, 4_000.0, false), (1, 1));
+        assert_eq!(heard(&mut app, 6_010.0, false), (2, 1));
+        // Between two excerpts people go on, until somebody has to sing.
+        let screen = std::mem::replace(&mut app.screen, Screen::None);
+        assert_eq!(heard(&mut app, 0.0, false), (2, 1));
+        app.screen = screen;
+        app.medley.sung_ms = Some([2000.0, 6000.0]);
+        assert_eq!(heard(&mut app, 990.0, false), (2, 1));
+        assert_eq!(heard(&mut app, 1_010.0, false), (2, 2));
+        // The question whether to leave ends it, and so does leaving.
+        assert_eq!(heard(&mut app, 6_010.0, false), (3, 2));
+        app.game.state = AppState::ConfirmExit;
+        assert_eq!(heard(&mut app, 6_020.0, false), (3, 3));
+        app.game.state = AppState::Gameplay;
+        assert_eq!(heard(&mut app, 5_000.0, false), (3, 3));
+        assert_eq!(heard(&mut app, 6_010.0, false), (4, 3));
         app.abort_song();
         app.applaud_medley();
-        assert_eq!((app.sounds.applauded(), app.medley.applause_ms), (1, None));
-        // It is over before anybody can sing again.
+        assert_eq!((app.sounds.applauded(), app.sounds.hushed()), (4, 4));
+        // Nobody claps where it is switched off.
+        app.settings.medley_applause = false;
+        app.game.state = AppState::Gameplay;
+        app.screen = Screen::Gameplay(session(true));
+        app.medley.sung_ms = Some([2000.0, 6000.0]);
+        app.medley.applauded = false;
+        assert_eq!(heard(&mut app, 6_010.0, false), (4, 4));
+        // With the shortest setting it normally ends by itself.
         let rest_ms = LEAVE_MS + rsing_library::MEDLEY_LEAD_MIN as f64 * 1000.0;
-        assert!(rsing_audio::APPLAUSE_MS + 1_000.0 <= rest_ms);
+        assert!(rsing_audio::APPLAUSE_MS + QUIET_MS <= rest_ms);
+    }
+    #[test]
+    fn canti_never_stands_on_a_control_of_the_page() {
+        use rsing_render::scene3d::MASCOT_FLOOR;
+        for (w, h) in [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1080.0)] {
+            let s = rsing_ui::viewport_scale(w, h);
+            let left = (w - 1280.0 * s) / 2.0;
+            let mut canti = rsing_ui::mascot::Mascot::new(11);
+            let mut seen = 0;
+            for _ in 0..18_000 {
+                canti.activity();
+                canti.tick(AppState::Medley, 1.0 / 30.0, false);
+                let Some(frame) = canti.frame(w, h) else {
+                    continue;
+                };
+                seen += 1;
+                // The figure without the free space around it.
+                let size = frame.rect.h;
+                let floor = frame.rect.y + size * MASCOT_FLOOR;
+                let x = frame.rect.centerx() - size * 0.5;
+                for [bx, by, bw, bh] in (0..=BACK).map(bounds) {
+                    let apart = x >= left + (bx + bw) * s
+                        || x + size <= left + bx * s
+                        || floor - size * 0.75 >= (by + bh) * s
+                        || floor <= by * s;
+                    assert!(apart, "{} at {x}, {floor}", frame.clip);
+                }
+            }
+            assert!(seen > 1_000);
+        }
     }
     #[test]
     fn keys_and_arrows_change_lead_time_and_applause() {
@@ -1433,6 +1535,10 @@ mod tests {
         assert_eq!((early.clock.position_ms(), early.sung_ms[0]), (0.0, 4000.0));
         assert_eq!(ready.song.lines[0].start_beat(), 32.0);
         assert_eq!(ready.song.lines.len(), 1);
+        // Tags beside the notes: the notes count.
+        std::fs::write(&e.txt_path, "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n#AUDIO:audio.wav\n#MEDLEYSTARTBEAT:24\n#MEDLEYENDBEAT:60\n: 0 16 0 Intro\n- 16\n: 32 16 0 Chorus\n- 48\n: 80 16 0 Outro\nE\n").unwrap();
+        let loose = prepare(&e, LEAD_MS, 0.0).unwrap();
+        assert_eq!((loose.sung_ms, loose.end_ms), ([4000.0, 6000.0], 8000.0));
         std::fs::remove_dir_all(folder).unwrap();
     }
     #[test]

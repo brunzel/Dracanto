@@ -596,7 +596,7 @@
     ("Do you really want me to go?", "本当に行かなきゃだめ？"),
     ("Stay!", "ここにいて！"),
     ("Only while singing", "歌うときだけ"),
-    ("Completely", "ずっと"),
+    ("Completely", "完全に非表示"),
     ("The song brings the fire. You bring the voice.", "歌は炎を。君は歌声を。"),
     ("The microphone is ready. Are you?", "マイクは準備万端。君は？"),
     ("Sad", "しょんぼり"),

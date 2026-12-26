@@ -20,6 +20,8 @@ pub(super) struct Sounds {
     played: Vec<Sound>,
     #[cfg(test)]
     applauded: usize,
+    #[cfg(test)]
+    hushed: usize,
 }
 
 impl Sounds {
@@ -46,6 +48,19 @@ impl Sounds {
             self.applauded += 1;
         }
         self.effects.applaud();
+    }
+
+    pub(super) fn hush(&mut self) {
+        #[cfg(test)]
+        {
+            self.hushed += 1;
+        }
+        self.effects.hush();
+    }
+
+    #[cfg(test)]
+    pub(super) fn hushed(&self) -> usize {
+        self.hushed
     }
 
     #[cfg(test)]
