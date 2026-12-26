@@ -30,6 +30,8 @@ pub enum AppState {
     ConfirmExit,
     /// Quit confirmation over the main menu.
     ConfirmQuit,
+    /// Canti asks whether he shall really go, on the settings page.
+    ConfirmCanti,
     Results,
     /// The song editor, opened from the song selection.
     Editor,

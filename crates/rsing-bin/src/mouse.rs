@@ -220,6 +220,7 @@ impl App {
                 AppState::Settings => {
                     self.settings_menu.list.cursor = i;
                     if i == rsing_ui::SettingsMenu::ROW_MICROPHONES
+                        || i == rsing_ui::SettingsMenu::ROW_CANTI
                         || i == rsing_ui::SettingsMenu::ROW_MODEL_TEST
                     {
                         self.key_down(KeyCode::Enter, None);
@@ -544,6 +545,22 @@ pub(super) fn draw_controls(
         }
         // The pause screen and the editor have their own controls.
         AppState::Gameplay | AppState::Editor | AppState::ConfirmEditor => return,
+        AppState::ConfirmCanti => {
+            hits.clear();
+            let buttons = [
+                (tr("Stay!"), Command::Back, ConfirmChoice::Resume),
+                (
+                    tr("Only while singing"),
+                    Command::Restart,
+                    ConfirmChoice::Restart,
+                ),
+                (tr("Completely"), Command::Confirm, ConfirmChoice::Abort),
+            ];
+            let rects = confirmation_layout(text, "", w, h).buttons(buttons.len(), s);
+            let focus = Some(dialog_focus);
+            draw_buttons(rects, &buttons, focus, gpu, text, list, w, h, hits);
+            return;
+        }
         AppState::ConfirmExit | AppState::ConfirmQuit | AppState::ConfirmChallengeExit => {
             hits.clear();
             let confirm = tr(if state == AppState::ConfirmQuit {
@@ -679,6 +696,57 @@ mod tests {
                 AppState::ConfirmQuit => assert!(app.quit_requested),
                 AppState::ConfirmExit => assert_eq!(app.game.state, AppState::ChallengeRound),
                 _ => assert_eq!(app.game.state, AppState::MainMenu),
+            }
+        }
+    }
+
+    #[test]
+    fn canti_asks_before_he_goes_and_comes_back_without_a_question() {
+        use rsing_library::CantiPlace::{Everywhere, NotSinging, Nowhere};
+        const ROW: usize = rsing_ui::SettingsMenu::ROW_CANTI;
+        let ask = |app: &mut App| {
+            app.game.state = AppState::Settings;
+            app.settings.canti = Everywhere;
+            app.settings_menu.list.cursor = ROW;
+        };
+        let mut app = app();
+        for (keys, place) in [
+            (&[KeyCode::Enter][..], Everywhere),
+            (&[KeyCode::Escape], Everywhere),
+            (&[KeyCode::ArrowRight, KeyCode::Enter], NotSinging),
+            (
+                &[KeyCode::ArrowRight, KeyCode::Tab, KeyCode::Enter],
+                Nowhere,
+            ),
+        ] {
+            for open in [KeyCode::ArrowLeft, KeyCode::ArrowRight, KeyCode::Enter] {
+                ask(&mut app);
+                app.key_down(open, None);
+                assert_eq!(app.game.state, AppState::ConfirmCanti);
+                assert_eq!(app.settings.canti, Everywhere, "nothing before the answer");
+                for key in keys {
+                    app.key_down(*key, None);
+                }
+                assert_eq!(app.game.state, AppState::Settings);
+                assert_eq!(app.settings.canti, place, "{keys:?}");
+            }
+            if place != Everywhere {
+                app.key_down(KeyCode::ArrowLeft, None);
+                assert_eq!(app.game.state, AppState::Settings, "no question");
+                assert_eq!(app.settings.canti, Everywhere);
+            }
+        }
+        for (command, place) in [
+            (Command::Back, Everywhere),
+            (Command::Restart, NotSinging),
+            (Command::Confirm, Nowhere),
+        ] {
+            for open in [Action::Menu(ROW), Action::Setting(ROW, 1)] {
+                ask(&mut app);
+                app.mouse_action(open);
+                app.mouse_action(Action::Command(command));
+                assert_eq!(app.game.state, AppState::Settings);
+                assert_eq!(app.settings.canti, place);
             }
         }
     }

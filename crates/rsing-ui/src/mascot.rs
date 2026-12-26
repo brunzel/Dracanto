@@ -42,6 +42,8 @@ pub enum Antic {
     Wake,
     Guitar,
     Lap,
+    /// He hangs his head and asks to stay.
+    Sad,
 }
 
 impl Antic {
@@ -53,7 +55,7 @@ impl Antic {
             Self::Bow => 3.4,
             Self::Nod | Self::Wake => 2.4,
             Self::Peek | Self::Sneeze | Self::Chase | Self::Guitar => 6.,
-            Self::Sleep => f32::INFINITY,
+            Self::Sleep | Self::Sad => f32::INFINITY,
             Self::Stumble => 9.,
             _ => 10.,
         }
@@ -74,6 +76,8 @@ pub struct Context {
     /// Singers of the song that is counted in or sung (0 on other screens).
     pub players: usize,
     pub song: SongMood,
+    /// Where he may be.
+    pub place: rsing_library::CantiPlace,
 }
 
 /// What the running song offers the mascot.
@@ -115,6 +119,29 @@ pub struct Mascot {
     reduced: bool,
     preview_phase: Option<f32>,
     players: usize,
+    place: rsing_library::CantiPlace,
+    glad: bool,
+}
+
+thread_local! { static GONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// Whether he is switched off altogether: then no sentence names him either.
+pub fn gone() -> bool {
+    GONE.with(|gone| gone.get())
+}
+
+/// Published once per frame, before the screen is drawn.
+pub fn set_gone(gone: bool) {
+    GONE.with(|cell| cell.set(gone));
+}
+
+/// The line under the name of the game.
+pub fn tagline() -> &'static str {
+    crate::i18n::tr(if gone() {
+        "The song brings the fire. You bring the voice."
+    } else {
+        "Canti brings the fire. You bring the voice."
+    })
 }
 
 /// Screens where Canti has a permanent place instead of only visiting.
@@ -198,6 +225,8 @@ impl Mascot {
             reduced: false,
             preview_phase: None,
             players: 0,
+            place: Default::default(),
+            glad: false,
         }
     }
 
@@ -213,12 +242,36 @@ impl Mascot {
         }
     }
 
+    /// He may stay or come back: on the next frame he jumps for joy.
+    pub fn rejoice(&mut self) {
+        self.glad = true;
+    }
+
     fn start(&mut self, antic: Antic) {
         self.visit = Some(Visit {
             antic,
             time: 0.,
             from_right: true,
         });
+    }
+
+    /// On the edge of his own dialog, a little turned to its buttons. Reduced
+    /// motion holds the moment in which he looks up.
+    fn asking(&self, w: f32, h: f32) -> MascotFrame {
+        let time = self.visit.map_or(1., |v| (v.time / 0.35).min(1.));
+        let s = crate::viewport_scale(w, h);
+        let size = 270. * s * (1. - (1. - time).powi(3)).max(0.01);
+        let mut frame = Visit {
+            antic: Antic::Sad,
+            time: 0.,
+            from_right: true,
+        }
+        .expression_frame(AppState::ConfirmCanti, w, h);
+        let edge = h / 2. - crate::menu::DIALOG_HEIGHT / 2. * s;
+        frame.rect = standing(w / 2., edge, size);
+        frame.yaw = facing(0.35, PERFORMING);
+        frame.sample_time = self.reduced.then_some(2.6);
+        frame
     }
 
     pub fn tick(&mut self, screen: AppState, dt: f32, suspended: bool) {
@@ -230,6 +283,8 @@ impl Mascot {
         self.preview_phase = context.preview_phase;
         self.players = context.players;
         self.song = context.song;
+        self.place = context.place;
+        let glad = std::mem::take(&mut self.glad);
         let entered = self.screen != Some(screen);
         if entered {
             let same_session = matches!(
@@ -251,7 +306,12 @@ impl Mascot {
                 self.start(Antic::Wake);
             } else if screen == AppState::MainMenu {
                 self.start(Antic::Peek);
+            } else if screen == AppState::ConfirmCanti {
+                self.start(Antic::Sad);
             }
+        }
+        if glad {
+            self.start(Antic::Jump);
         }
         if context.motion_mode == rsing_library::MotionMode::Reduced
             && screen != AppState::ModelTest
@@ -446,7 +506,18 @@ impl Mascot {
     }
 
     pub fn frame(&self, w: f32, h: f32) -> Option<MascotFrame> {
+        use rsing_library::CantiPlace;
         let screen = self.screen?;
+        let singing = matches!(
+            screen,
+            AppState::Countdown | AppState::Gameplay | AppState::ConfirmExit
+        );
+        if self.place == CantiPlace::Nowhere || self.place == CantiPlace::NotSinging && singing {
+            return None;
+        }
+        if screen == AppState::ConfirmCanti {
+            return Some(self.asking(w, h));
+        }
         if screen == AppState::Gameplay && self.song.hidden {
             return None;
         }
@@ -693,6 +764,7 @@ impl Visit {
             Antic::Wake => "wake",
             Antic::Guitar => "guitar",
             Antic::Lap => "lap",
+            Antic::Sad => "sad",
             _ => unreachable!(),
         };
         let t = self.time;
@@ -1110,6 +1182,57 @@ mod tests {
             m.tick(AppState::Stats, 0.1, false);
             assert!(m.frame(w, h).is_none());
         }
+    }
+
+    #[test]
+    fn he_stays_away_from_the_places_that_were_taken_from_him() {
+        use rsing_library::{CantiPlace, MotionMode};
+        let at = |place| Context {
+            place,
+            players: 1,
+            ..Context::default()
+        };
+        let singing = [
+            AppState::Countdown,
+            AppState::Gameplay,
+            AppState::ConfirmExit,
+        ];
+        let mut m = Mascot::new(3);
+        for screen in singing.into_iter().chain([AppState::MainMenu]) {
+            m.tick_context(screen, 0.1, false, at(CantiPlace::NotSinging));
+            let shown = m.frame(1280., 720.).is_some();
+            assert_eq!(shown, screen == AppState::MainMenu, "{screen:?}");
+            m.tick_context(screen, 0.1, false, at(CantiPlace::Nowhere));
+            assert!(m.frame(1280., 720.).is_none(), "{screen:?}");
+        }
+        // Before he goes, he asks. He stands on the dialog and fits the screen.
+        for motion_mode in [MotionMode::Normal, MotionMode::Reduced] {
+            let context = Context {
+                motion_mode,
+                ..Context::default()
+            };
+            for (w, h) in [(1280., 720.), (1024., 768.), (2560., 1080.)] {
+                let mut m = Mascot::new(3);
+                for _ in 0..700 {
+                    m.tick_context(AppState::ConfirmCanti, 0.1, false, context);
+                }
+                let frame = m.frame(w, h).unwrap();
+                assert_eq!(frame.clip, "sad");
+                let s = crate::viewport_scale(w, h);
+                let feet = frame.rect.y + frame.rect.h * MASCOT_FLOOR;
+                assert!((feet - (h / 2. - 86. * s)).abs() < 0.1 && frame.rect.y >= 0.);
+                assert_eq!(
+                    frame.sample_time.is_some(),
+                    motion_mode == MotionMode::Reduced
+                );
+            }
+        }
+        // He may stay after all.
+        let mut m = Mascot::new(3);
+        m.tick(AppState::ConfirmCanti, 0.1, false);
+        m.rejoice();
+        m.tick(AppState::Settings, 0.1, false);
+        assert_eq!(m.frame(1280., 720.).unwrap().clip, "jump");
     }
 
     #[test]

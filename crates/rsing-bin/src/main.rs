@@ -233,7 +233,7 @@ fn theme_screen(state: AppState) -> &'static str {
         AppState::MainMenu | AppState::Medley | AppState::ConfirmQuit => "main_menu",
         AppState::Stats => "stats",
         AppState::Profiles => "player_select",
-        AppState::Settings => "settings",
+        AppState::Settings | AppState::ConfirmCanti => "settings",
         AppState::PitchTest => "pitch_test",
         AppState::ModelTest => "settings",
         AppState::PlayerSelect => "player_select",
@@ -252,6 +252,7 @@ fn collage_visible(state: AppState, challenge_song_selected: bool) -> bool {
         state,
         AppState::MainMenu
             | AppState::Settings
+            | AppState::ConfirmCanti
             | AppState::PlayerSelect
             | AppState::ConfirmQuit
             | AppState::ChallengeSetup
@@ -951,6 +952,8 @@ impl App {
                 KeyCode::Enter | KeyCode::NumpadEnter => {
                     if self.settings_menu.selected() == Some("microphones") {
                         self.start_pitch_test();
+                    } else if self.settings_menu.list.cursor == rsing_ui::SettingsMenu::ROW_CANTI {
+                        self.change_setting(1);
                     } else if self.settings_menu.selected() == Some("Meet Canti") {
                         self.model_test.enter();
                         self.game.state = AppState::ModelTest;
@@ -1045,6 +1048,18 @@ impl App {
                     }
                 }
             }
+            AppState::ConfirmCanti => {
+                use rsing_library::CantiPlace;
+                if let Some(choice) = self.confirm_choice(key) {
+                    self.game.state = AppState::Settings;
+                    self.settings.canti = match choice {
+                        rsing_ui::ConfirmChoice::Resume => return self.mascot.rejoice(),
+                        rsing_ui::ConfirmChoice::Restart => CantiPlace::NotSinging,
+                        rsing_ui::ConfirmChoice::Abort => CantiPlace::Nowhere,
+                    };
+                    self.save_settings();
+                }
+            }
             AppState::Results => self.results_key(key),
             // It has taken its keys already.
             AppState::Editor | AppState::ConfirmEditor => {}
@@ -1087,6 +1102,7 @@ impl App {
             self.game.state,
             AppState::ConfirmExit
                 | AppState::ConfirmQuit
+                | AppState::ConfirmCanti
                 | AppState::ConfirmChallengeExit
                 | AppState::ConfirmEditor
         ) || (self.game.state == AppState::Gameplay && self.user_paused())
@@ -1122,8 +1138,8 @@ impl App {
             KeyCode::KeyR => rsing_ui::menu::KeyCode::KeyR,
             _ => return None,
         };
-        let can_restart = self.gameplay_controls().restart;
-        self.dialog_focus.pause_key(k, can_restart)
+        let third = self.game.state == AppState::ConfirmCanti || self.gameplay_controls().restart;
+        self.dialog_focus.pause_key(k, third)
     }
 
     /// The buttons over a running song rest until somebody reaches for them.
@@ -1156,6 +1172,15 @@ impl App {
         let changed = match row {
             rsing_ui::SettingsMenu::ROW_MOTION => {
                 self.settings.motion_mode = self.settings.motion_mode.cycle(delta);
+                true
+            }
+            rsing_ui::SettingsMenu::ROW_CANTI => {
+                if self.settings.canti == rsing_library::CantiPlace::Everywhere {
+                    self.pointer.cancel();
+                    return self.open_confirmation(AppState::ConfirmCanti);
+                }
+                self.settings.canti = rsing_library::CantiPlace::Everywhere;
+                self.mascot.rejoice();
                 true
             }
             rsing_ui::SettingsMenu::ROW_LYRICS_SIZE => {
@@ -1842,6 +1867,7 @@ impl App {
             AppState::Results => rsing_ui::stage::StageRole::Results,
             AppState::Stats
             | AppState::Settings
+            | AppState::ConfirmCanti
             | AppState::Profiles
             | AppState::PitchTest
             | AppState::Editor
@@ -2194,7 +2220,7 @@ impl App {
             AppState::ModelTest => {
                 model_test.draw_ui(gpu, text, &mut list, wf, hf, &mut self.hit_regions);
             }
-            AppState::Settings => {
+            AppState::Settings | AppState::ConfirmCanti => {
                 draw_menu(
                     &settings_menu.list,
                     tr("Settings"),
@@ -2207,6 +2233,9 @@ impl App {
                     hf,
                     &mut self.hit_regions,
                 );
+                if game.state == AppState::ConfirmCanti {
+                    draw_confirmation(game.state, gpu, text, &mut list, wf, hf);
+                }
             }
             AppState::PitchTest => {
                 if let Some(session) = pitch_test {
@@ -2695,6 +2724,11 @@ impl App {
                 images.draw(&target, None, &[cover]);
             }
         }
+        // Only in his own dialog Canti stands in front of it.
+        let asking = game.state == AppState::ConfirmCanti;
+        if asking {
+            renderer.render(&mut text.atlas, &target, None, &dialog);
+        }
         if game.state != AppState::ModelTest && !game.state.is_editor() {
             if let Some(ambient) = self.mascot.frame(wf, hf) {
                 let mut props = DrawList::new();
@@ -2703,7 +2737,7 @@ impl App {
                 model_test.draw_ambient(renderer.gpu(), &target, &ambient);
             }
         }
-        if !dialog.items.is_empty() {
+        if !dialog.items.is_empty() && !asking {
             renderer.render(&mut text.atlas, &target, None, &dialog);
         }
         if let (Some((mut place, alpha)), Some(images)) = (pause_cover, image_renderer.as_mut()) {
@@ -2738,6 +2772,12 @@ impl App {
                     rsing_library::MotionMode::Reduced => "Reduced",
                     rsing_library::MotionMode::Normal => "Normal",
                     rsing_library::MotionMode::Vivid => "Vivid",
+                })
+                .to_string(),
+                Menu::ROW_CANTI => tr(match settings.canti {
+                    rsing_library::CantiPlace::Everywhere => "Everywhere",
+                    rsing_library::CantiPlace::NotSinging => "Not while singing",
+                    rsing_library::CantiPlace::Nowhere => "Off",
                 })
                 .to_string(),
                 Menu::ROW_THEME => title_case(&settings.theme),
@@ -2836,7 +2876,7 @@ fn draw_splash(
         rule_h / 2.0,
         tint(ACCENT),
     );
-    let tagline = tr("Canti brings the fire. You bring the voice.");
+    let tagline = rsing_ui::mascot::tagline();
     let tag_font = FontSpec::body(ui_height(w, h, 0.035));
     let (gw, _) = text.measure(tagline, tag_font, None);
     text_draw(
@@ -2891,6 +2931,7 @@ fn confirmation_copy(state: AppState) -> (&'static str, &'static str) {
             tr("Completed rounds stay in statistics. This tournament cannot be resumed."),
         ),
         AppState::ConfirmQuit => (tr("Quit Dracanto?"), ""),
+        AppState::ConfirmCanti => (tr("Do you really want me to go?"), ""),
         _ => (tr("Leave this song?"), ""),
     }
 }
@@ -2914,7 +2955,7 @@ fn confirmation_layout(text: &mut TextRenderer, hint: &str, w: f32, h: f32) -> C
         text.measure(hint, body_font, Some(body_width)).1
     };
     let height = if hint.is_empty() {
-        172.0 * s
+        rsing_ui::menu::DIALOG_HEIGHT * s
     } else {
         204.0 * s + body_height
     };

@@ -90,8 +90,9 @@ impl SettingsMenu {
     pub const ROW_COLLAGE_COUNT: usize = 7;
     pub const ROW_COLLAGE_VOLUME: usize = 8;
     pub const ROW_COLLAGE_TENURE: usize = 9;
-    pub const ROW_MODEL_TEST: usize = 10;
-    pub const ROWS: usize = 11;
+    pub const ROW_CANTI: usize = 10;
+    pub const ROW_MODEL_TEST: usize = 11;
+    pub const ROWS: usize = 12;
 
     pub fn new() -> Self {
         SettingsMenu {
@@ -106,6 +107,7 @@ impl SettingsMenu {
                 ("Collage count", "users"),
                 ("Collage volume", "waveform"),
                 ("Collage song length", "waveform"),
+                ("Canti", "star"),
                 ("Meet Canti", "star"),
             ]),
         }
@@ -127,18 +129,22 @@ impl Default for SettingsMenu {
     }
 }
 
+/// Height of a dialog that has nothing but a title and buttons, at scale 1.
+pub const DIALOG_HEIGHT: f32 = 172.0;
+
 /// Focus for dialogs. Cancel/resume is selected whenever one opens.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmChoice {
     Abort,
     #[default]
     Resume,
-    /// Only the pause menu of a single song offers this.
+    /// The button between the others: the pause menu of a single song has it,
+    /// and Canti may go "only while singing".
     Restart,
 }
 
 impl ConfirmChoice {
-    /// Keys of the pause menu, whose third button sits between the others.
+    /// Keys of a dialog that may have a third button between the others.
     pub fn pause_key(&mut self, key: KeyCode, can_restart: bool) -> Option<Self> {
         if !can_restart {
             return self.key(key);
@@ -255,6 +261,7 @@ mod tests {
             (SettingsMenu::ROW_COLLAGE_COUNT, "Collage count"),
             (SettingsMenu::ROW_COLLAGE_VOLUME, "Collage volume"),
             (SettingsMenu::ROW_COLLAGE_TENURE, "Collage song length"),
+            (SettingsMenu::ROW_CANTI, "Canti"),
             (SettingsMenu::ROW_MODEL_TEST, "Meet Canti"),
         ] {
             assert_eq!(sm.list.items[row].0, label);

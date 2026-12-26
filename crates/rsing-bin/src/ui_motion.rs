@@ -85,6 +85,7 @@ impl UiMotion {
                 state,
                 AppState::ConfirmExit
                     | AppState::ConfirmQuit
+                    | AppState::ConfirmCanti
                     | AppState::ConfirmChallengeExit
                     | AppState::ConfirmEditor
             );

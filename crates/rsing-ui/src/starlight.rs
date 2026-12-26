@@ -512,7 +512,7 @@ pub fn menu(
             text,
             gpu,
             list,
-            tr("Canti brings the fire. You bring the voice."),
+            crate::mascot::tagline(),
             x,
             137.0 * s,
             FontSpec::body(15.0 * s),
@@ -545,7 +545,11 @@ pub fn menu(
             text,
             gpu,
             list,
-            tr("Canti is ready. Are you?"),
+            tr(if crate::mascot::gone() {
+                "The microphone is ready. Are you?"
+            } else {
+                "Canti is ready. Are you?"
+            }),
             x,
             343.0 * s,
             FontSpec::body(23.0 * s),

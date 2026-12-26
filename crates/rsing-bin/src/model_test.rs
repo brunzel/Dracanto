@@ -429,8 +429,11 @@ impl App {
             },
             _ => Default::default(),
         };
+        let place = self.settings.canti;
+        rsing_ui::mascot::set_gone(place == rsing_library::CantiPlace::Nowhere);
         let context = rsing_ui::mascot::Context {
             song,
+            place,
             preview_phase: phase,
             // Nothing is counted while the next excerpt of a Medley loads.
             countdown_elapsed: (self.game.state == AppState::Countdown).then(|| {

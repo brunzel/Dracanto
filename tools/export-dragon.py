@@ -70,7 +70,7 @@ turned={name:n for name,o in parts.items() if (n:=orient_outward(o.data))}
 durations={'idle':2.4,'walk':1.2,'fly':1.4,'fire':2.8,
            'bob':1.,'count':3.,'jump':2.,'bow':3.,'nod':2.,'peek':4.,
            'stumble':3.,'sneeze':2.8,'chase':4.,'sleep':4.,'wake':2.,
-           'guitar':2.4,'lap':4.}
+           'guitar':2.4,'lap':4.,'sad':5.}
 base={n:tuple(o['export_base']) for n,o in objects.items()}
 for o in objects.values():
     o.animation_data_clear()
@@ -191,6 +191,13 @@ def rig(clip,t):
         r.update(lean=-.14+.05*math.sin(2*p), y=-.05*(1-math.cos(4*p))/2, nod=.14*math.sin(4*p), tilt=.10*math.sin(p),
                  arm_left=(1.05+.06*math.sin(2*p),.85), arm_right=(.95+.22*math.sin(8*p),-.60),
                  jaw=.24+.14*math.sin(2*p), wing=.10*math.sin(2*p), tail=-2.10+.05*math.sin(2*p), tail_lift=.10)
+    elif clip=='sad':
+        # Everything hangs; once per loop he looks up, tilts his head and asks.
+        plea=hold(t,1.3,2.0,3.6,4.4); breath=(1-math.cos(2*p))/2
+        r.update(y=-.05-.015*breath, lean=.17-.06*plea, nod=.40-.30*plea, tilt=.06+.26*plea, roll=.03*math.sin(p),
+                 arm_left=mix((.30,.30),(1.05,-.12),plea), arm_right=mix((.24,.34),(1.05,-.12),plea),
+                 jaw=.10*pulse(t,2.1,2.7)+.12*pulse(t,2.7,3.4), wing=-.24+.06*plea, sweep=-.12,
+                 tail=.10*math.sin(p), tail_lift=-.10)
     return r
 
 
@@ -250,6 +257,7 @@ def face_of(clip, t):
         'sneeze': [(0.45, 1.22, 'face_closed')],
         'sleep': [(1.15, 99, 'face_closed')],
         'wake': [(0, 1.0, 'face_closed')],
+        'sad': [(0, 1.35, 'face_closed'), (4.2, 99, 'face_closed')],
     }
     if clip in ('bob', 'jump', 'nod', 'guitar', 'lap'):
         return 'face_happy'
@@ -260,7 +268,7 @@ def face_of(clip, t):
 
 
 # The left paw carries the microphone, except while both paws are busy or resting.
-MIC_CLIPS = tuple(c for c in durations if c not in ('chase', 'sleep', 'wake', 'guitar'))
+MIC_CLIPS = tuple(c for c in durations if c not in ('chase', 'sleep', 'wake', 'guitar', 'sad'))
 
 
 def scale_of(name, clip, t):
@@ -269,8 +277,8 @@ def scale_of(name, clip, t):
     if name in FACES:
         if face_of(clip, t) != name:
             return HIDDEN
-        # Wide-eyed surprise right after a sneeze or a stumble.
-        surprised = (clip == 'sneeze' and 1.25 <= t <= 2.3) or (clip == 'stumble' and 1.5 <= t <= 2.2)
+        # Wide-eyed right after a sneeze or a stumble, and when he pleads.
+        surprised = (clip == 'sneeze' and 1.25 <= t <= 2.3) or (clip == 'stumble' and 1.5 <= t <= 2.2) or clip == 'sad'
         return 1.18 if surprised and name == 'face_open' else 1.0
     if name == 'tail_star':  # twinkles about once a second
         cycles = max(1, round(durations[clip]))

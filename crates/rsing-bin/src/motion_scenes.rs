@@ -86,8 +86,18 @@ fn export_motion_scenes() {
     let case = std::env::var("RSING_MOTION_CASE").unwrap_or_else(|_| "results4".into());
     assert!(
         [
-            "focus", "buttons", "modal", "covers", "carousel", "browse", "stage", "gameplay",
-            "profile", "settings"
+            "focus",
+            "buttons",
+            "modal",
+            "covers",
+            "carousel",
+            "browse",
+            "stage",
+            "gameplay",
+            "profile",
+            "settings",
+            "canti-ask",
+            "alone"
         ]
         .contains(&case.as_str())
             || RESULTS.contains(&case.as_str())
@@ -146,7 +156,8 @@ fn export_motion_scenes() {
         case if RESULTS.contains(&case) => vec![
             0., 240., 700., 1500., 2200., 2700., 3000., 3400., 3760., 3900., 4300., 6000.,
         ],
-        "settings" => vec![0.],
+        "settings" | "alone" => vec![0.],
+        "canti-ask" => vec![120., 500., 2900.],
         // The arrow key goes down at 0 ms and up at 3000 ms.
         "browse" => vec![0., 280., 500., 900., 1600., 2600., 3000., 3300., 3700.],
         // Pointer to the second row, then a click held from 250 to 320 ms.
@@ -173,6 +184,7 @@ fn export_motion_scenes() {
             case if RESULTS.contains(&case) => AppState::Results,
             "profile" => AppState::PlayerSelect,
             "settings" => AppState::Settings,
+            "canti-ask" => AppState::ConfirmCanti,
             _ => AppState::MainMenu,
         };
         motion.update(state, false, 0, 0., false, policy);
@@ -180,6 +192,7 @@ fn export_motion_scenes() {
             motion.entry.settle();
         }
         let mut mascot = rsing_ui::mascot::Mascot::new(7);
+        rsing_ui::mascot::set_gone(case == "alone");
         let mut model = model_test::ModelTest::ambient_fixture();
         let mut last = 0.;
         // Three songs lie side by side, many of them form a ring.
@@ -217,6 +230,11 @@ fn export_motion_scenes() {
                             result_score: Some(9000),
                             profile_confirmation: (case == "profile").then_some(1),
                             motion_mode: policy.mode,
+                            place: if case == "alone" {
+                                rsing_library::CantiPlace::Nowhere
+                            } else {
+                                Default::default()
+                            },
                             players: if state == AppState::Gameplay {
                                 players
                             } else {
@@ -235,7 +253,7 @@ fn export_motion_scenes() {
             let role = match state {
                 AppState::Gameplay => StageRole::Singing,
                 AppState::Results => StageRole::Results,
-                AppState::Settings => StageRole::Data,
+                AppState::Settings | AppState::ConfirmCanti => StageRole::Data,
                 _ => StageRole::Menu,
             };
             publish(StageFrame {
@@ -258,7 +276,7 @@ fn export_motion_scenes() {
             rsing_ui::starlight::screen_decoration(&mut background, state, 1, wf, hf);
             let mut layers = Vec::new();
             match case.as_str() {
-                "focus" | "buttons" | "stage" | "modal" => {
+                "focus" | "buttons" | "stage" | "modal" | "alone" => {
                     let mut menu = rsing_ui::main_menu();
                     if case == "buttons" {
                         menu.cursor = usize::from(time > 0.);
@@ -289,12 +307,17 @@ fn export_motion_scenes() {
                         );
                     }
                 }
-                "settings" => {
+                "settings" | "canti-ask" => {
                     let mut settings = rsing_ui::SettingsMenu::new();
-                    settings.list.cursor = rsing_ui::SettingsMenu::ROW_MOTION;
+                    settings.list.cursor = if case == "canti-ask" {
+                        rsing_ui::SettingsMenu::ROW_CANTI
+                    } else {
+                        rsing_ui::SettingsMenu::ROW_MOTION
+                    };
                     let mut values = vec![String::new(); settings.list.items.len()];
                     values[rsing_ui::SettingsMenu::ROW_THEME] = theme.clone();
                     values[rsing_ui::SettingsMenu::ROW_LANGUAGE] = language.native_name().into();
+                    values[rsing_ui::SettingsMenu::ROW_CANTI] = tr("Everywhere").into();
                     values[rsing_ui::SettingsMenu::ROW_MOTION] = tr(match policy.mode {
                         rsing_library::MotionMode::Reduced => "Reduced",
                         rsing_library::MotionMode::Normal => "Normal",
@@ -313,6 +336,9 @@ fn export_motion_scenes() {
                         hf,
                         &mut hits,
                     );
+                    if case == "canti-ask" {
+                        draw_confirmation(state, &gpu, &mut text, &mut list, wf, hf);
+                    }
                 }
                 "covers" | "carousel" | "browse" => {
                     if case != "browse" {
@@ -438,6 +464,9 @@ fn export_motion_scenes() {
             let submit_us = submit.elapsed().as_micros();
             {
                 let frame = mascot.frame(wf, hf);
+                if case == "canti-ask" {
+                    renderer.render(&mut text.atlas, &target, None, &dialog);
+                }
                 model.tick(Some(&gpu), wgpu::TextureFormat::Rgba8Unorm, 0.);
                 if let Some(frame) = frame {
                     let mut props = DrawList::new();
@@ -445,7 +474,9 @@ fn export_motion_scenes() {
                     renderer.render(&mut text.atlas, &target, None, &props);
                     model.draw_ambient(&gpu, &target, &frame);
                 }
-                renderer.render(&mut text.atlas, &target, None, &dialog);
+                if case != "canti-ask" {
+                    renderer.render(&mut text.atlas, &target, None, &dialog);
+                }
             }
             let rgba = rsing_render::readback_rgba8(&gpu, &texture, w, h);
             let filename = format!(

@@ -3,7 +3,7 @@ use rsing_render::{
     scene3d::{Asset, Playback},
     Rect,
 };
-pub const CLIP_LABELS: [&str; 17] = [
+pub const CLIP_LABELS: [&str; 18] = [
     "Idle",
     "Walk",
     "Fly",
@@ -21,10 +21,11 @@ pub const CLIP_LABELS: [&str; 17] = [
     "Wake up",
     "Air guitar",
     "Victory lap",
+    "Sad",
 ];
 pub const PAUSE: usize = CLIP_LABELS.len();
 pub const RESTART: usize = PAUSE + 1;
-pub const LABELS: [&str; 27] = [
+pub const LABELS: [&str; 28] = [
     "Idle",
     "Walk",
     "Fly",
@@ -42,6 +43,7 @@ pub const LABELS: [&str; 27] = [
     "Wake up",
     "Air guitar",
     "Victory lap",
+    "Sad",
     "Pause",
     "Restart",
     "0.25x",

@@ -940,6 +940,20 @@ const MESSAGES: &[[&str; 5]] = &[
     ["The folder has more than one solo song now. From the next start on, the song list shows only {file} of them.", "Der Ordner enthält jetzt mehrere Solosongs. Ab dem nächsten Start zeigt die Songliste davon nur noch {file}.", "Ahora la carpeta contiene varias canciones a una voz. Cuando reinicies el juego, la lista de canciones solo mostrará una: {file}.", "Le dossier contient plusieurs chansons à une voix. Au prochain démarrage, la liste n’en affichera qu’une : {file}.", "Ora la cartella contiene più di un brano a una voce. Dal prossimo avvio l’elenco dei brani ne mostrerà solo uno: {file}."],
     ["The video cannot be played.", "Das Video lässt sich nicht abspielen.", "El vídeo no se puede reproducir.", "La vidéo ne peut pas être lue.", "Il video non può essere riprodotto."],
     ["{part}: {name}", "{part}: {name}", "{part}: {name}", "{part} : {name}", "{part}: {name}"],
+    ["Time to the first note", "Zeit bis zur ersten Note", "Tiempo hasta la primera nota", "Temps avant la première note", "Tempo fino alla prima nota"],
+    ["Applause between songs", "Applaus zwischen den Songs", "Aplausos entre canciones", "Applaudissements entre les chansons", "Applausi tra i brani"],
+    ["On", "An", "Sí", "Oui", "Sì"],
+    ["Off", "Aus", "No", "Non", "No"],
+    ["Canti", "Canti", "Canti", "Canti", "Canti"],
+    ["Everywhere", "Überall", "En todas partes", "Partout", "Ovunque"],
+    ["Not while singing", "Nicht beim Singen", "No al cantar", "Pas pendant le chant", "Non mentre si canta"],
+    ["Do you really want me to go?", "Soll ich wirklich gehen?", "¿De verdad quieres que me vaya?", "Tu veux vraiment que je parte ?", "Vuoi davvero che me ne vada?"],
+    ["Stay!", "Bleib hier!", "¡Quédate!", "Reste !", "Resta!"],
+    ["Only while singing", "Nur beim Singen", "Solo al cantar", "Pendant le chant", "Solo mentre si canta"],
+    ["Completely", "Ganz weg", "Del todo", "Complètement", "Del tutto"],
+    ["The song brings the fire. You bring the voice.", "Das Lied bringt das Feuer. Du die Stimme.", "La canción pone el fuego. Tú, la voz.", "La chanson apporte le feu. Toi, la voix.", "Il brano porta il fuoco. Tu, la voce."],
+    ["The microphone is ready. Are you?", "Das Mikrofon ist bereit. Du auch?", "El micrófono está listo. ¿Y tú?", "Le micro est prêt. Et toi ?", "Il microfono è pronto. E tu?"],
+    ["Sad", "Traurig", "Triste", "Triste", "Triste"],
 ];
 
 /// Keys and translations of one language.

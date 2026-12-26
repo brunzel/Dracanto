@@ -386,14 +386,16 @@ fn draw_header(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32) {
     }
     let start = c.list.items.len();
     let (headline, note) = crate::verdict(view.rows);
-    c.line(
-        tr(note),
-        [w / 2.0, 26.0 * s],
-        c.body(16.0),
-        dim,
-        w * 0.8,
-        Align::Center,
-    );
+    if !crate::mascot::gone() {
+        c.line(
+            tr(note),
+            [w / 2.0, 26.0 * s],
+            c.body(16.0),
+            dim,
+            w * 0.8,
+            Align::Center,
+        );
+    }
     c.line(
         tr(headline),
         [w / 2.0, 53.0 * s],
