@@ -10,7 +10,7 @@ A karaoke game for your UltraStar songs, for one to four singers. Your host is
 **Canti**, a plush dragon who sings along, cheers your streaks, bows after every
 song and now and then sets a stage ornament on fire.
 
-![Version](https://img.shields.io/badge/version-1.0.0-FF82BD)
+![Version](https://img.shields.io/badge/version-1.1.0-FF82BD)
 ![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Languages](https://img.shields.io/badge/languages-21-71E9CF)
 ![License](https://img.shields.io/badge/license-MIT-FFC857)
@@ -71,12 +71,12 @@ install: unpack it and start the game.
 
 | Your computer | File |
 |---|---|
-| Mac with Apple Silicon, macOS 11 or later | `Dracanto-1.0.0-macos-arm64.zip` |
-| Mac with Intel processor, macOS 11 or later | `Dracanto-1.0.0-macos-x64.zip` |
-| PC with Intel or AMD processor, Windows 10 or later | `Dracanto-1.0.0-windows-x64.zip` |
-| Windows 11 on ARM | `Dracanto-1.0.0-windows-arm64.zip` |
-| Linux PC with Intel or AMD processor | `Dracanto-1.0.0-linux-x64.tar.gz` |
-| Linux on 64-bit ARM | `Dracanto-1.0.0-linux-arm64.tar.gz` |
+| Mac with Apple Silicon, macOS 11 or later | `Dracanto-1.1.0-macos-arm64.zip` |
+| Mac with Intel processor, macOS 11 or later | `Dracanto-1.1.0-macos-x64.zip` |
+| PC with Intel or AMD processor, Windows 10 or later | `Dracanto-1.1.0-windows-x64.zip` |
+| Windows 11 on ARM | `Dracanto-1.1.0-windows-arm64.zip` |
+| Linux PC with Intel or AMD processor | `Dracanto-1.1.0-linux-x64.tar.gz` |
+| Linux on 64-bit ARM | `Dracanto-1.1.0-linux-arm64.tar.gz` |
 
 The programs are not signed by a registered developer, so the system asks
 before the first start:
@@ -237,7 +237,7 @@ the game that suits your evening.
 | **Known for** | Canti, the dragon host; a lively stage; the race in the results | long history, song editor, party plugins | six singers, guests choose songs on their phones | phones as microphones, online play, mods | singing, guitar, drums and dance in one band | tournaments, many song menus |
 | **License** | MIT | GPL 2+ | GPL 3 | MIT | GPL 2+ | GPL 3 |
 | **Systems** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; nightly builds also Linux and macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
-| **Latest release** | 1.0 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
+| **Latest release** | 1.1 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
 | **Singers at the same time** | 4 | 6 | 6 | no fixed limit | 11 | 6 |
 | **Duet songs** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Party modes** | Challenge: a tournament for 2 to 9 | teams and knockout, 22 kinds of rounds | 6, for example Tic-Tac-Toe and Rule Roulette ¹ | teams and knockout, 7 round modifiers | – | teams and knockout, 18 kinds of rounds |
