@@ -4,6 +4,13 @@
 //! normalized to interleaved f32 in [-1, 1]. Corrupt packets become silence, so
 //! a single bad frame neither fails the whole file nor moves what follows: the
 //! song clock counts samples.
+//!
+//! Sample 0 is the zero of the file's own time stamps. UltraStar Deluxe counts
+//! `#GAP` and the notes from there, so charts made for it fit. This has an
+//! effect that looks like a mistake: an MP3 begins with the delay of its encoder
+//! (25 ms with LAME), even if its header states that delay. Symphonia can cut it
+//! off (`enable_gapless`), but then the song would run ahead of its notes, and
+//! files without a header would lose their end to an estimated length.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -17,6 +24,8 @@ use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use symphonia::core::units::TimeBase;
+
+use crate::edit_list;
 
 /// Decoded audio: interleaved f32 samples (`frames * channels`), native rate.
 #[derive(Clone, Debug, PartialEq)]
@@ -196,9 +205,23 @@ impl Pcm {
         self.samples.resize(self.samples.len() + count, 0.0);
         Ok(())
     }
+
+    /// Replace the first `skip` samples by silence of another length. Leaving
+    /// out everything cannot be meant.
+    fn start_with(&mut self, silence: usize, skip: usize) -> Result<(), String> {
+        if skip >= self.samples.len() {
+            return Ok(());
+        }
+        self.reserve(silence.saturating_sub(skip))?;
+        self.samples
+            .splice(..skip, std::iter::repeat_n(0.0, silence));
+        Ok(())
+    }
 }
 
 const LONGEST_PACKET_S: u64 = 2;
+/// Sound that begins later than this has a damaged edit list.
+const LATEST_START_S: u64 = 60;
 
 fn audio_track(format: &dyn FormatReader) -> Option<&Track> {
     let mut tracks = format.tracks().iter();
@@ -299,6 +322,14 @@ fn decode_file(path: &Path, max_bytes: usize) -> Result<DecodedAudio, String> {
         }
         let frames = duration_frames(missing, time_base, sample_rate);
         pcm.append_silence(frames.saturating_mul(channels))?;
+    }
+    if let Some(start) = edit_list::read(path, track_id as usize) {
+        let movie = Some(TimeBase::new(1, start.movie_timescale));
+        let silence = duration_frames(start.silence, movie, sample_rate);
+        let skip = duration_frames(start.skip, time_base, sample_rate);
+        if silence as u64 <= LATEST_START_S * sample_rate as u64 {
+            pcm.start_with(silence * channels, skip.saturating_mul(channels))?;
+        }
     }
 
     Ok(DecodedAudio {

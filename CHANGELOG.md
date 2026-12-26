@@ -54,6 +54,9 @@
 
 **Corrections**
 
+- M4A and MP4 files play in time with their notes. They were 21 to 48 ms late,
+  because the delay of the encoder was played too. Nothing changes for MP3, Ogg,
+  FLAC and WAV.
 - On Windows and Linux, a key that is still down when the window comes back to the
   front, such as the `Tab` of `Alt+Tab`, does nothing in the game any more.
 - On a Mac, the settings are also saved when their folder is on a network drive that

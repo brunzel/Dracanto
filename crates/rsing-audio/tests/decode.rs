@@ -1,5 +1,5 @@
 //! Decoder tests with synthetic files.
-//! MP3 cases use the `ffmpeg` CLI to generate synthetic files and are
+//! Encoded cases use the `ffmpeg` CLI to generate synthetic files and are
 //! skipped when it is unavailable (keeps CI green without FFmpeg).
 
 mod common;
@@ -220,6 +220,112 @@ fn undecodable_packets_keep_the_time_of_the_rest() {
     assert!(limited(&damaged, limit - 4).is_err());
 }
 
+/// Three seconds of silence with a click that starts at exactly 1 s.
+fn click_wav(name: &str, rate: u32) -> PathBuf {
+    let mut samples = vec![0.0; rate as usize * 3];
+    for (i, sample) in samples[rate as usize..].iter_mut().take(200).enumerate() {
+        *sample = (i as f32 * 0.9).cos() * 0.8;
+    }
+    let path = dir_join(name);
+    write_wav(&path, &samples, 1, rate);
+    path
+}
+
+/// Song time is the time stamp in the file, where UltraStar Deluxe has it too.
+/// The delay of an MP3 encoder therefore counts, with and without the header
+/// that states it; MP4 and Ogg files put the music itself at zero.
+#[test]
+fn a_click_is_at_the_same_time_as_in_ultrastar() {
+    const MP3: [&str; 4] = ["-codec:a", "libmp3lame", "-b:a", "192k"];
+    const AAC: [&str; 4] = ["-codec:a", "aac", "-b:a", "160k"];
+    let vbr = ["-codec:a", "libmp3lame", "-q:a", "2"];
+    let no_header = [&MP3[..], &["-write_xing", "0"]].concat();
+    let vorbis = ["-codec:a", "vorbis", "-strict", "-2", "-ac", "2"];
+    let streamed = [&AAC[..], &["-movflags", "empty_moov+delay_moov"]].concat();
+    let no_edits = [&AAC[..], &["-use_editlist", "0"]].concat();
+    let late = [&["-af", "asetpts=PTS+0.5/TB"], &AAC[..]].concat();
+    for rate in [44_100, 48_000] {
+        let ms = |samples: f64| samples * 1000.0 / rate as f64;
+        // The delay of LAME (576 samples) and of every MP3 decoder (529).
+        let mp3_delay = ms(576.0 + 529.0);
+        let cases: [(&str, &[&str], f64); 10] = [
+            ("flac", &[], 0.0),
+            ("ogg", &vorbis, 0.0),
+            ("mp3", &MP3, mp3_delay),
+            ("mp3", &vbr, mp3_delay),
+            ("mp3", &no_header, mp3_delay),
+            ("m4a", &AAC, 0.0),
+            ("mp4", &AAC, 0.0),
+            ("m4a", &streamed, 0.0),
+            // Without an edit list nothing tells the delay of the encoder.
+            ("m4a", &no_edits, ms(1024.0)),
+            // The sound of a video may begin after its picture.
+            ("m4a", &late, 500.0),
+        ];
+        let wav = click_wav(&format!("click-{rate}.wav"), rate);
+        let at = onset_ms(&decode_audio(&wav).unwrap(), 0.0);
+        assert!((at - 1000.0).abs() < 0.01, "WAV: {at}");
+        for (i, (extension, options, delay)) in cases.iter().enumerate() {
+            let name = format!("click-{rate}-{i}.{extension}");
+            let Some(path) = encode(&wav, &name, options) else {
+                eprintln!("ffmpeg CLI not available — skipping click position test");
+                return;
+            };
+            let at = onset_ms(&decode_audio(&path).unwrap(), 0.0);
+            let expected = 1000.0 + delay;
+            let case = format!("{extension} {options:?} at {rate} Hz");
+            assert!((at - expected).abs() < 0.1, "{case}: {at}, not {expected}");
+        }
+    }
+}
+
+/// Offset and length of the packets of an MP4 file with a single track.
+fn mp4_packets(bytes: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let find = |name: &[u8]| bytes.windows(4).position(|w| w == name).unwrap() + 4;
+    let number = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let (sizes, mut at) = (find(b"stsz"), find(b"mdat"));
+    (0..number(sizes + 8))
+        .map(|i| {
+            let start = at;
+            at += number(sizes + 12 + i * 4);
+            start..at
+        })
+        .collect()
+}
+
+#[test]
+fn undecodable_aac_packets_keep_the_time_of_the_rest() {
+    let options = ["-codec:a", "aac", "-b:a", "160k"];
+    let wav = click_wav("click-aac.wav", 44_100);
+    let Some(path) = encode(&wav, "click-aac.m4a", &options) else {
+        eprintln!("ffmpeg CLI not available — skipping undecodable-AAC test");
+        return;
+    };
+    let clean = decode_audio(&path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let packets = mp4_packets(&bytes);
+    let spoiled = |range: std::ops::Range<usize>| {
+        let mut bytes = bytes.clone();
+        for packet in &packets[range] {
+            // The reserved bit of a single channel element.
+            bytes[packet.start + 1] |= 1;
+        }
+        let path = dir_join("click-aac-spoiled.m4a");
+        std::fs::write(&path, bytes).unwrap();
+        decode_audio(&path).unwrap()
+    };
+    // The first packet stays, because it tells the format, and so does the last,
+    // because the file states a shorter length for it. The click is gone, so the
+    // spoiled packets really are undecodable.
+    let silent = spoiled(1..packets.len() - 1);
+    assert_eq!(silent.frames(), clean.frames());
+    assert!(silent.samples.iter().all(|sample| sample.abs() < 0.01));
+    let audio = spoiled(5..30);
+    assert_eq!(audio.frames(), clean.frames());
+    assert_eq!(onset_ms(&audio, 0.0), onset_ms(&clean, 0.0));
+    assert!((onset_ms(&audio, 0.0) - 1000.0).abs() < 0.1);
+}
+
 #[test]
 fn a_file_without_any_decodable_packet_is_an_error() {
     let Some(path) = gen_mp3("hopeless.mp3") else {
@@ -323,11 +429,15 @@ fn gen_tone(name: &str, seconds: f64, channels: u32, codec: &[&str]) -> Option<P
 }
 
 fn encode_mp3(wav: &std::path::Path, name: &str) -> Option<PathBuf> {
+    encode(wav, name, &["-codec:a", "libmp3lame", "-b:a", "64k"])
+}
+
+fn encode(wav: &std::path::Path, name: &str, options: &[&str]) -> Option<PathBuf> {
     let out = dir_join(name);
     let status = std::process::Command::new("ffmpeg")
         .args(["-y", "-loglevel", "error", "-i"])
         .arg(wav)
-        .args(["-codec:a", "libmp3lame", "-b:a", "64k"])
+        .args(options)
         .arg(&out)
         .status();
     match status {

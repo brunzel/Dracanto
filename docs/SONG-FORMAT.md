@@ -154,6 +154,10 @@ The FORMAT project is a collaboration effort within the open-source karaoke scen
   deprecated tags are skipped with a warning; `#ENCODING` only selects CP1250.
 - `#VOCALS` and `#INSTRUMENTAL` are read, but the game plays only the full mix.
 
+One thing is the same on purpose: `#GAP` counts from the zero of the audio file's own time stamps.
+An MP3 therefore starts with the short delay of its encoder, as in UltraStar Deluxe. The table in
+[ARCHITECTURE.md](ARCHITECTURE.md#audio) lists all formats.
+
 ### How duets are read
 
 - `P1` and `P2` start a section of the first or the second part. `P 1` with a space or a tab
