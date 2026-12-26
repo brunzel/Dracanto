@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- M4A and MP4 files play in time with their notes. They were 21 to 48 ms late,
+  because the delay of the encoder was played too. Nothing changes for MP3, Ogg,
+  FLAC and WAV.
+
 ## 1.0.0
 
 The first release.

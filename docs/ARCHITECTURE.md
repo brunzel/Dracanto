@@ -151,6 +151,22 @@ readable, but nothing writes them. Other rules need version 3.
   returning after a pause are then exact and immediate.
 - **Damaged packets become silence of the same length.** The clock counts samples; leaving a
   packet out would move the rest of the song.
+- **Song time is the time stamp in the file,** as in UltraStar Deluxe, whose charts are played
+  here. `#GAP` and the notes count from there, and every path that plays a song (song, preview,
+  medley, also with an MP4 as `#AUDIO`) uses the same decoder.
+
+  | File | The music starts at |
+  |---|---|
+  | WAV, FLAC, Ogg Vorbis | 0 |
+  | MP3, with or without a LAME header | the delay of encoder and decoder, with LAME 1105 samples (25 ms) |
+  | M4A and MP4 with an edit list | 0, or later if the list says so |
+  | M4A without an edit list | the delay of the encoder (23 to 48 ms) |
+
+  The delay of an MP3 stays even though its header states it. UltraStar Deluxe skips those
+  samples but counts them, so a chart that fits there would be 25 ms late here without them, and
+  the same MP3 would play differently after a tag editor removed the header. `enable_gapless` of
+  Symphonia is off for a second reason: for files without a header it cuts the end at a length
+  that it only estimated. Symphonia ignores the edit list of MP4 files; `edit_list.rs` reads it.
 - **One thread owns every output stream.** `cpal::Stream` cannot change threads, and opening or
   closing one takes 10 ms to a second, which would stop the picture.
 - **Volume changes are ramps** per sample, and a stream closes only after its fade. Both avoid

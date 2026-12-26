@@ -2,6 +2,7 @@
 
 pub mod clock;
 pub mod decode;
+mod edit_list;
 mod effects;
 pub mod loudness;
 mod output;
