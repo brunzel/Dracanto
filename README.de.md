@@ -225,8 +225,8 @@ ausprobiert. KI macht Fehler, auch beim Übersetzen. Wenn du einen findest,
 [sag uns bitte Bescheid](https://github.com/brunzel/Dracanto/issues).
 
 Im Spiel selbst steckt keine KI: Es misst deine Stimme mit gewöhnlicher Mathematik
-auf deinem Computer und schickt nichts weg. Die Schriften, FFmpeg und die
-Bibliotheken sind das Werk [anderer Menschen](THIRD-PARTY-NOTICES.md).
+auf deinem Computer und schickt nichts weg. Die Schriften, der Applaus, FFmpeg
+und die Bibliotheken sind das Werk [anderer Menschen](THIRD-PARTY-NOTICES.md).
 
 ## Lizenz
 

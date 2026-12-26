@@ -220,8 +220,8 @@ makes mistakes, in translations too. If you find one, please
 [tell us](https://github.com/brunzel/Dracanto/issues).
 
 The game itself contains no AI: it measures your voice with ordinary mathematics,
-on your computer, and sends nothing anywhere. The fonts, FFmpeg and the libraries
-are the work of [other people](THIRD-PARTY-NOTICES.md).
+on your computer, and sends nothing anywhere. The fonts, the applause, FFmpeg and
+the libraries are the work of [other people](THIRD-PARTY-NOTICES.md).
 
 ## License
 
