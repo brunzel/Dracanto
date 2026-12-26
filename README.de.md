@@ -19,9 +19,13 @@ jedem Song verbeugt und ab und zu die Deko in Brand setzt.
 
 https://github.com/user-attachments/assets/d19dc5fc-79ae-46f9-a87d-590e397c7089
 
-<sub>Das Promo-Video. GitHub spielt es zuerst ohne Ton ab: Schalte ihn im Player ein. Auch
-[in voller Qualität](promo/Dracanto-de.mp4). Ein [zweites Video](promo/Dracanto-editor-de.mp4)
-zeigt den Song-Editor und Duette. Programm, Texte, Bilder, Musik und Videos wurden
+**Neu in 1.1: Song-Editor und Duette**
+
+https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
+
+<sub>GitHub spielt die Videos zuerst ohne Ton ab: Schalte ihn im Player ein. Beide gibt es
+hier auch in voller Qualität: [das Spiel](promo/Dracanto-de.mp4), [Song-Editor und
+Duette](promo/Dracanto-editor-de.mp4). Programm, Texte, Bilder, Musik und Videos wurden
 [mit KI erstellt](#mit-ki-erstellt).</sub>
 
 </div>

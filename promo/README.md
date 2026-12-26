@@ -59,7 +59,7 @@ VideoGap, so that there is something to correct.
 ## The players in the READMEs
 
 GitHub plays a video in a README only when it was attached to an issue or a comment, and on the free
-plan it may have 10 MB at most. The two players therefore show the first film in smaller versions
+plan it may have 10 MB at most. The players therefore show the films in smaller versions
 (1280 × 720) that are attached to the [first issue](https://github.com/brunzel/Dracanto/issues/1). For
 a new film, make small versions, attach them there and put their addresses into both READMEs. The
 bitrate depends on the length: 1080k fits the film of 61 seconds, 860k the one of 78 seconds.
