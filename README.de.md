@@ -10,6 +10,9 @@ Ein Karaokespiel für deine UltraStar-Songs, für eine bis vier Stimmen. Gastgeb
 ist **Canti**, ein Plüschdrache, der mitsingt, deine Serien bejubelt, sich nach
 jedem Song verbeugt und ab und zu die Deko in Brand setzt.
 
+Vom Entwickler von [Vocaluxe](https://vocaluxe.org) und der Challenge-Mod für
+[UltraStar Deluxe](https://usdx.eu).
+
 ![Version](https://img.shields.io/badge/Version-1.1.1-FF82BD)
 ![Systeme](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Sprachen](https://img.shields.io/badge/Sprachen-21-71E9CF)
@@ -236,18 +239,17 @@ Dritter behalten ihre eigenen Lizenzen, siehe
 
 ## Dracanto und andere Karaokespiele
 
-**Das ist kein Wettbewerb.** Der Autor von Dracanto hat die Challenge-Mod für
-UltraStar Deluxe geschrieben und Vocaluxe entwickelt, und Dracanto verdankt beiden
+**Das ist kein Wettbewerb.** Dracanto verdankt UltraStar Deluxe und Vocaluxe
 viel. Alle diese Spiele sind frei und quelloffen, und sie lesen dieselbe Art von
 Songs, du kannst also mehrere nebeneinander benutzen. Die Tabelle soll dir helfen,
 das Spiel zu finden, das zu deinem Abend passt.
 
 |  | Dracanto | [UltraStar Deluxe](https://usdx.eu) | [Vocaluxe](https://vocaluxe.org) | [UltraStar Play](https://ultrastar-play.com) | [Performous](https://performous.org) | [UltraStar WorldParty](https://github.com/ultrastares/ultrastar-worldparty) |
 |---|---|---|---|---|---|---|
-| **Bekannt für** | Canti, den Drachen; eine lebendige Bühne; das Rennen in den Ergebnissen | lange Geschichte, Song-Editor, Party-Plugins | sechs Stimmen, Gäste wählen Songs am Handy | Handys als Mikrofon, Spiel übers Netz, Mods | Gesang, Gitarre, Schlagzeug und Tanz in einer Band | Turniere, viele Songmenüs |
+| **Highlights** | Canti, ein Drache, der mitsingt; eine Bühne, die auf deinen Gesang reagiert; Ergebnisse, die zeigen, wie sich die Punkte im Lauf des Songs entwickelt haben | lange Geschichte, Song-Editor, Party-Plugins | sechs Stimmen, Gäste wählen Songs am Handy | Handys als Mikrofon, Spiel übers Netz, Mods | Gesang, Gitarre, Schlagzeug und Tanz in einer Band | Turniere, viele Songmenüs |
 | **Lizenz** | MIT | GPL 2+ | GPL 3 | MIT | GPL 2+ | GPL 3 |
 | **Systeme** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; Nightly-Versionen auch Linux und macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
-| **Neueste Version** | 1.1 | 2026.12.1 (Dez. 2026) | 0.4.1 (März 2020), Nightly-Versionen (Dez. 2026) | 1.7.1 Beta (Sept. 2026) | 1.3.1 (Feb. 2024) | 21.02 (Feb. 2021) |
+| **Neueste Version** | 1.1.1 | 2026.12.1 (Dez. 2026) | 0.4.1 (März 2020), Nightly-Versionen (Dez. 2026) | 1.7.1 Beta (Sept. 2026) | 1.3.1 (Feb. 2024) | 21.02 (Feb. 2021) |
 | **Gleichzeitig singen** | 4 | 6 | 6 | keine feste Grenze | 11 | 6 |
 | **Duette** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Partymodi** | Challenge: ein Turnier für 2 bis 9 | Teams und K.-o., 22 Arten von Runden | 6, zum Beispiel Tic-Tac-Toe und Rule Roulette ¹ | Teams und K.-o., 7 Sonderregeln für Runden | – | Teams und K.-o., 18 Arten von Runden |

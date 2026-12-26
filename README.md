@@ -10,6 +10,9 @@ A karaoke game for your UltraStar songs, for one to four singers. Your host is
 **Canti**, a plush dragon who sings along, cheers your streaks, bows after every
 song and now and then sets a stage ornament on fire.
 
+From the developer of [Vocaluxe](https://vocaluxe.org) and of the Challenge mod for
+[UltraStar Deluxe](https://usdx.eu).
+
 ![Version](https://img.shields.io/badge/version-1.1.1-FF82BD)
 ![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Languages](https://img.shields.io/badge/languages-21-71E9CF)
@@ -231,18 +234,17 @@ work of others keep their own licenses, see
 
 ## Dracanto and other karaoke games
 
-**This is not a competition.** The author of Dracanto wrote the Challenge mod for
-UltraStar Deluxe and developed Vocaluxe, and Dracanto owes a lot to both. All
-of these games are free and open source, and they read the same kind of songs,
-so you can use several of them side by side. The table is meant to help you find
-the game that suits your evening.
+**This is not a competition.** Dracanto owes a lot to UltraStar Deluxe and
+Vocaluxe. All of these games are free and open source, and they read the same
+kind of songs, so you can use several of them side by side. The table is meant to
+help you find the game that suits your evening.
 
 |  | Dracanto | [UltraStar Deluxe](https://usdx.eu) | [Vocaluxe](https://vocaluxe.org) | [UltraStar Play](https://ultrastar-play.com) | [Performous](https://performous.org) | [UltraStar WorldParty](https://github.com/ultrastares/ultrastar-worldparty) |
 |---|---|---|---|---|---|---|
-| **Known for** | Canti, the dragon host; a lively stage; the race in the results | long history, song editor, party plugins | six singers, guests choose songs on their phones | phones as microphones, online play, mods | singing, guitar, drums and dance in one band | tournaments, many song menus |
+| **Highlights** | Canti, a dragon who sings along; a stage that reacts to your singing; results that show how the scores changed during the song | long history, song editor, party plugins | six singers, guests choose songs on their phones | phones as microphones, online play, mods | singing, guitar, drums and dance in one band | tournaments, many song menus |
 | **License** | MIT | GPL 2+ | GPL 3 | MIT | GPL 2+ | GPL 3 |
 | **Systems** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; nightly builds also Linux and macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
-| **Latest release** | 1.1 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
+| **Latest release** | 1.1.1 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
 | **Singers at the same time** | 4 | 6 | 6 | no fixed limit | 11 | 6 |
 | **Duet songs** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Party modes** | Challenge: a tournament for 2 to 9 | teams and knockout, 22 kinds of rounds | 6, for example Tic-Tac-Toe and Rule Roulette ¹ | teams and knockout, 7 round modifiers | – | teams and knockout, 18 kinds of rounds |

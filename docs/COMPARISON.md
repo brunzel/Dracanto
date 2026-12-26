@@ -29,10 +29,10 @@ does not have it or that we found no sign of it. If something is wrong or out of
 
 |  | Dracanto | [UltraStar Deluxe](https://usdx.eu) | [Vocaluxe](https://vocaluxe.org) | [UltraStar Play](https://ultrastar-play.com) | [Performous](https://performous.org) | [UltraStar WorldParty](https://github.com/ultrastares/ultrastar-worldparty) |
 |---|---|---|---|---|---|---|
-| **Known for** | Canti, the dragon host; a lively stage; the race in the results | long history, song editor, party plugins | six singers, guests choose songs on their phones | phones as microphones, online play, mods | singing, guitar, drums and dance in one band | tournaments, many song menus |
+| **Highlights** | Canti, a dragon who sings along; a stage that reacts to your singing; results that show how the scores changed during the song | long history, song editor, party plugins | six singers, guests choose songs on their phones | phones as microphones, online play, mods | singing, guitar, drums and dance in one band | tournaments, many song menus |
 | **License** | MIT | GPL 2+ | GPL 3 | MIT | GPL 2+ | GPL 3 |
 | **Systems** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; nightly builds also Linux and macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
-| **Latest release** | 1.0 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
+| **Latest release** | 1.1.1 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
 | **Singers at the same time** | 4 | 6 | 6 | no fixed limit | 11 | 6 |
 | **Duet songs** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Party modes** | Challenge: a tournament for 2 to 9 | teams and knockout, 22 kinds of rounds | 6, for example Tic-Tac-Toe and Rule Roulette ¹ | teams and knockout, 7 round modifiers | – | teams and knockout, 18 kinds of rounds |
@@ -65,7 +65,7 @@ and an older theme.
 
 |  | [Melody Mania](https://store.steampowered.com/app/2394070/Melody_Mania) | [AllKaraoke](https://allkaraoke.party) | [Tune Perfect](https://tuneperfect.org) |
 |---|---|---|---|
-| **Known for** | song editor with AI tools, Steam Workshop | runs in the browser, brings its own songs | songs from USDB inside the program |
+| **Highlights** | song editor with AI tools, Steam Workshop | runs in the browser, brings its own songs | songs from USDB inside the program |
 | **License** | commercial, once 18.49 EUR; sister project of UltraStar Play | MIT | MIT |
 | **Systems** | Windows, macOS (Apple Silicon) | web browser on a computer | Windows, macOS, Linux |
 | **Latest release** | 1.7.1 (Nov 2026) | website, no versions | 0.6.0 (Dec 2026) |
