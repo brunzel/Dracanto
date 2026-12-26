@@ -21,8 +21,9 @@
 - Duets: two parts above each other, each with its own notes, lyrics and singers.
   The countdown shows who sings which part and lets you change it with `Tab`, `1`
   to `4` or the mouse. `Space` stops it.
-- Results of a duet name the part of every singer. Different parts have no winner
-  and no race. Instead you see the average that you reached together.
+- Results of a duet name the part of every singer. If you sing different parts, there
+  is no winner, because the notes differ. Instead you see the average that you reached
+  together.
 
 **Song editor**
 
@@ -89,11 +90,16 @@ The first release.
 
 **Singing**
 
-- 1 to 4 singers with live pitch detection, golden notes, streaks and up to
-  10,000 points each. Every singer has their own difficulty.
-- Notes that follow the melody, an answer to every line, stars and records to
-  chase, and a stage that reacts to the chorus and to the singers.
-- Results with points, stars, a map of all lines and the course of the round.
+- 1 to 4 singers at once, each with their own difficulty: *Easy* accepts notes that
+  are up to two semitones off, *Hard* only the right one. The octave does not matter.
+  Every song gives up to 10,000 points, long or short.
+- Arrows tell you to sing higher or lower, and a meter shows how close you are to the
+  full bonus for the line. A trophy appears when you beat the record of the song.
+- The stage gets brighter in the chorus and when you sing well. The game takes repeated
+  lyrics as the chorus, and the medley part if the song file marks one. This is only
+  for the eye and gives no extra points.
+- Results with your points for notes, golden notes and line bonus, how well you sang
+  each line, and with several singers, who was ahead at which time.
 - A notice when a microphone is muted, before, during and after a song.
 - A page that explains and checks each microphone and its delay.
 
@@ -101,19 +107,26 @@ The first release.
 
 - UltraStar songs with audio, video, covers and backgrounds. Song files are
   never changed.
-- Favorites, never sung, most sung, sorting, and search in titles, artists and
-  lyrics.
+- Search in titles, artists and lyrics, sorting, and groups for favorites, new songs,
+  the 50 most sung and those that nobody has sung yet.
 
 **More ways to play**
 
-- Challenge, a tournament for 2 to 9 people on two microphones.
-- Medley, a row of short excerpts, drawn at random or chosen by you.
-- Statistics and profiles, stored on your computer only.
+- Challenge, a tournament for 2 to 9 people who share two microphones. In every round
+  two of them sing the same song against each other, then the next pair takes over. By
+  default everybody meets everybody twice. The songs are drawn, from a group that one
+  of the two chooses, and five jokers per round let you draw again. A win gives 2
+  points, a draw 1. The rules come from the Challenge mod for UltraStar Deluxe.
+- Medley, parts of about a minute from several songs in a row. The game draws 5, 10 or
+  20, or you choose up to ten yourself.
+- Records for every song, a history for every player and the wins in Challenge, stored
+  on your computer only.
 
 **Look**
 
 - Canti, a 3D plush dragon with 17 animations.
-- Six themes, themes of your own, and three levels of motion.
+- Six color themes, or your own in a small text file. The settings can reduce the
+  animations.
 - 21 languages.
 
 **Platforms**
