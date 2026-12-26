@@ -2141,6 +2141,7 @@ impl App {
             AppState::Splash => draw_splash(splash, gpu, text, &mut list, wf, hf),
             AppState::Medley => medley::draw(
                 &self.medley,
+                &self.settings,
                 &game.library,
                 gpu,
                 text,
@@ -2462,7 +2463,11 @@ impl App {
             AppState::Gameplay | AppState::ConfirmExit => {
                 if let Screen::Gameplay(session) = screen {
                     let singing = game.state == AppState::Gameplay && !session.paused;
-                    let run_up = session.run_up().filter(|_| singing);
+                    let title_ms = self.medley.title_ms(&session.playback);
+                    let age_ms = clock_ms.unwrap_or(0.0) - session.playback.start_ms;
+                    // Number and title of a new excerpt would share one place.
+                    let titled = singing && age_ms < title_ms;
+                    let run_up = session.run_up().filter(|_| singing && !titled);
                     let GameplaySession {
                         voices,
                         engine,
@@ -2504,15 +2509,13 @@ impl App {
                         wf,
                         hf,
                     );
-                    let running = singing && run_up.is_none();
-                    if self.medley.played > 0 && self.medley.enabled && running {
-                        // Only the first excerpt has a count-in with a title.
+                    if titled {
                         let song = &voices[0].song;
                         song_cover = rsing_ui::count_in::draw_next_title(
                             &song.metadata.title,
                             &song.metadata.artist,
                             song_pictures.has_cover(),
-                            clock_ms.unwrap_or(0.0) - view.playback_start_ms.unwrap_or(0.0),
+                            (age_ms, title_ms),
                             text,
                             gpu,
                             &mut list,
@@ -3946,6 +3949,7 @@ mod starlight_visual_tests {
                         mode.cursor = if scene == "medley-full" { 3 } else { 0 };
                         medley::draw(
                             &mode,
+                            &rsing_library::Settings::default(),
                             &entries,
                             &gpu,
                             &mut text,

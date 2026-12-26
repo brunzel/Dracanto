@@ -268,7 +268,15 @@ impl Scene<'_> {
                 let (title, artist) = (&self.entry.title, &self.entry.artist);
                 let gpu = &self.gpu;
                 rsing_ui::count_in::draw_next_title(
-                    title, artist, cover, time, text, gpu, list, w, h,
+                    title,
+                    artist,
+                    cover,
+                    (time, 1_800.0),
+                    text,
+                    gpu,
+                    list,
+                    w,
+                    h,
                 )
             }
             _ => {

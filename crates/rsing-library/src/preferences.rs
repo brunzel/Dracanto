@@ -33,6 +33,33 @@ impl StageView {
     }
 }
 
+/// Where the dragon Canti appears.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CantiPlace {
+    #[default]
+    Everywhere,
+    /// Not from the count-in to the last note.
+    NotSinging,
+    Nowhere,
+}
+
+impl CantiPlace {
+    const ALL: [Self; 3] = [Self::Everywhere, Self::NotSinging, Self::Nowhere];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Everywhere => "everywhere",
+            Self::NotSinging => "not_singing",
+            Self::Nowhere => "nowhere",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        let known = Self::ALL.into_iter().find(|place| place.code() == code);
+        known.unwrap_or_default()
+    }
+}
+
 /// Order of the songs inside a category.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SongSort {

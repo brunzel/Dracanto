@@ -93,10 +93,8 @@ impl App {
         let delay_ms = self.settings.mic_delay_ms as f64;
         session.engine.mic_delay_ms = delay_ms;
         session.playback.delay_changed |= change_ms != 0.0;
-        if let (true, Some(end)) = (self.medley.enabled, &mut self.medley.end_ms) {
-            // The decoded excerpt has no more than its own tail.
-            *end = (*end + change_ms).min(session.audio.duration_ms());
-        } else {
+        // The end of a Medley excerpt leaves room for every delay.
+        if !self.medley.enabled {
             session.playback.end_ms = rsing_ui::playback_range(&session.song, delay_ms).1;
         }
     }
@@ -286,14 +284,11 @@ mod tests {
         assert_eq!(session(&app).playback.end_ms, Some(end + 50.0));
         assert_eq!(session(&app).playback.continues_at_ms, place);
 
-        // A Medley excerpt never ends behind its decoded tail.
+        // A Medley excerpt fades away for longer than any delay.
         app.medley.enabled = true;
         app.medley.end_ms = Some(30_000.0);
         app.change_pause_setting(PauseRow::MicDelay, -2);
-        assert_eq!(app.medley.end_ms, Some(29_980.0));
-        app.medley.end_ms = Some(session(&app).audio.duration_ms() - 5.0);
-        app.change_pause_setting(PauseRow::MicDelay, 2);
-        assert_eq!(app.medley.end_ms, Some(session(&app).audio.duration_ms()));
+        assert_eq!(app.medley.end_ms, Some(30_000.0));
     }
 
     #[test]

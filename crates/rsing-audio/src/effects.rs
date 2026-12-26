@@ -12,6 +12,8 @@ const SAMPLE_RATE: u32 = 48_000;
 /// Voices that may sound together. Each peaks below a sixth of full scale, so
 /// even all of them at once cannot clip.
 const VOICES: usize = 6;
+/// The applause peaks at the level of two others and a little.
+const APPLAUSE_VOICES: usize = 2;
 /// Running along a list ticks at most this often.
 const MOVE_EVERY: Duration = Duration::from_millis(60);
 /// A sound whose device woke up too late belongs to nothing on the screen.
@@ -152,6 +154,8 @@ impl Sound {
 
 struct Voice {
     samples: &'static [f32],
+    /// 1, or 2 for left and right in turn.
+    sides: usize,
     /// Next position in `samples`; the device may use another sample rate.
     position: f64,
     gain: f32,
@@ -178,15 +182,24 @@ impl Mixer {
             }
             for frame in out.chunks_exact_mut(channels) {
                 let index = voice.position as usize;
-                let Some(&sample) = voice.samples.get(index) else {
+                let sides = voice.sides;
+                if index * sides >= voice.samples.len() {
                     return false;
-                };
-                let next = voice.samples.get(index + 1).copied().unwrap_or(0.0);
+                }
                 let between = (voice.position - index as f64) as f32;
-                let value = (sample + (next - sample) * between) * voice.gain;
+                let value = |side: usize| {
+                    let at = |index: usize| voice.samples.get(index * sides + side).copied();
+                    let (sample, next) = (at(index).unwrap_or(0.0), at(index + 1).unwrap_or(0.0));
+                    (sample + (next - sample) * between) * voice.gain
+                };
                 // More than two channels are a stereo pair and silence.
-                for out in frame.iter_mut().take(2) {
-                    *out += value;
+                match frame {
+                    [only] if sides == 2 => *only += (value(0) + value(1)) / 2.0,
+                    _ => {
+                        for (side, out) in frame.iter_mut().take(2).enumerate() {
+                            *out += value(side % sides);
+                        }
+                    }
                 }
                 voice.position += step;
             }
@@ -228,6 +241,8 @@ impl Effects {
         self.volume = volume.clamp(0.0, 1.0);
         if self.volume == 0.0 {
             self.stream = None;
+            // Nothing goes on when it is turned up again.
+            self.mixer.lock().expect("effects").voices.clear();
         }
     }
 
@@ -284,15 +299,31 @@ impl Effects {
             }
             self.last_move = Some(now);
         }
+        self.start(sound.samples(), 1);
+    }
+
+    /// People clap for a few seconds. Whoever may not wait has called
+    /// [`crate::prepare_applause`] on another thread before.
+    pub fn applaud(&mut self) {
+        if self.volume > 0.0 {
+            self.start(crate::applause::samples(), 2);
+        }
+    }
+
+    fn start(&mut self, samples: &'static [f32], sides: usize) {
         self.wake();
+        let now = Instant::now();
         let mut mixer = self.mixer.lock().expect("effects");
         // Without a device nobody would ever play what waits.
         mixer
             .voices
             .retain(|v| v.waiting_since.is_none_or(|t| now - t <= STALE));
-        if mixer.voices.len() < VOICES {
+        let weight = |sides: usize| if sides == 2 { APPLAUSE_VOICES } else { 1 };
+        let taken: usize = mixer.voices.iter().map(|v| weight(v.sides)).sum();
+        if taken + weight(sides) <= VOICES {
             mixer.voices.push(Voice {
-                samples: sound.samples(),
+                samples,
+                sides,
                 position: 0.0,
                 gain: self.volume,
                 waiting_since: Some(now),
@@ -412,6 +443,36 @@ mod tests {
             "six voices at most"
         );
         assert!(peak(&heard) < 1.0);
+    }
+
+    #[test]
+    fn the_applause_is_wide_and_leaves_room_for_the_results() {
+        let bench = Bench::default();
+        let mut effects = effects(&bench);
+        effects.applaud();
+        for _ in 0..20 {
+            effects.play(Sound::Go);
+        }
+        effects.applaud();
+        assert_eq!(effects.mixer.lock().unwrap().voices.len(), 5);
+        bench.await_event("open 0");
+        let heard = bench.render(0, 4 * 48_000, 48_000, 2);
+        assert!(peak(&heard) < 1.0, "{}", peak(&heard));
+        assert!(heard.chunks(2).any(|frame| frame[0] != frame[1]));
+        assert!(effects.mixer.lock().unwrap().voices.is_empty());
+        // Alone it is exactly what was made, and one loudspeaker gets both sides.
+        effects.applaud();
+        let own = crate::applause::samples();
+        assert_eq!(&bench.render(0, 1_000, 48_000, 2)[..], &own[..2_000]);
+        let mono = bench.render(0, 1_000, 48_000, 1);
+        assert_eq!(mono[0], (own[2_000] + own[2_001]) / 2.0);
+        // Turned off, it does not come back with the volume.
+        effects.set_volume(0.0);
+        effects.set_volume(1.0);
+        assert!(effects.mixer.lock().unwrap().voices.is_empty());
+        effects.set_volume(0.0);
+        effects.applaud();
+        assert!(effects.mixer.lock().unwrap().voices.is_empty());
     }
 
     #[test]

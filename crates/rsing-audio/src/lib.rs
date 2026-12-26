@@ -1,5 +1,6 @@
 //! Audio: master song clock, decoding (Symphonia), playback (cpal).
 
+mod applause;
 mod audition;
 pub mod clock;
 pub mod decode;
@@ -10,6 +11,7 @@ mod output;
 pub mod player;
 pub mod resample;
 
+pub use applause::{prepare_applause, APPLAUSE_MS};
 pub use audition::{Audition, Take, Tone};
 pub use clock::SongClock;
 pub use decode::{audio_format, decode_audio, DecodedAudio};
@@ -18,4 +20,4 @@ pub use loudness::{decode_song, decode_song_limited};
 #[cfg(any(test, feature = "bench"))]
 pub use output::bench::Bench;
 pub use output::finish_output;
-pub use player::{AudioPlayer, PlayerCore, FADE_OUT_MS};
+pub use player::{AudioPlayer, PlayerCore, Swell, FADE_OUT_MS};

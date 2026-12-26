@@ -19,6 +19,42 @@ use crate::output::{Output, Source, Stream};
 /// to silence instead of cutting mid-waveform (which would click).
 pub const FADE_OUT_MS: f32 = 80.0;
 
+/// How loud an excerpt is where it begins and where it ends, as in the medley of
+/// the UltraStar Deluxe mod: never silent, so the change has no hole.
+const SWELL_FLOOR: f64 = 0.1;
+
+/// An excerpt out of the middle of a song: it rises until `full_ms` and falls
+/// from `leave_ms`, both evenly. The loudness belongs to the place in the song,
+/// so a pause or a jump changes nothing about it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swell {
+    pub start_ms: f64,
+    pub full_ms: f64,
+    pub leave_ms: f64,
+    pub end_ms: f64,
+}
+
+impl Swell {
+    /// The gain at this place of the song, 0.1 to 1.
+    pub fn gain(&self, ms: f64) -> f32 {
+        let share = |from: f64, to: f64| {
+            let reached = if to > from {
+                (ms - from) / (to - from)
+            } else {
+                1.0
+            };
+            reached.clamp(0.0, 1.0)
+        };
+        let up = share(self.start_ms, self.full_ms);
+        let down = if ms > self.leave_ms {
+            1.0 - share(self.leave_ms, self.end_ms)
+        } else {
+            1.0
+        };
+        (SWELL_FLOOR + (1.0 - SWELL_FLOOR) * up.min(down)) as f32
+    }
+}
+
 /// Visualizer ring length in frames (~93 ms @ 44.1 kHz).
 const VIZ_LEN: usize = 4096;
 
@@ -33,6 +69,8 @@ pub struct PlayerCore {
     done: bool,
     /// Output gain target (0.0..1.0), applied in the callback.
     pub volume: f32,
+    /// How the loudness follows the place in the song, for an excerpt.
+    swell: Option<Swell>,
     /// Currently applied gain; `consume` ramps this toward `volume` per
     /// sample so volume changes are continuous (no block staircase).
     gain: f32,
@@ -68,6 +106,7 @@ impl Default for PlayerCore {
             revision: 0,
             done: false,
             volume: 1.0,
+            swell: None,
             gain: 0.0,
             fade_start: 0,
             fade_frames: 0.0,
@@ -109,6 +148,7 @@ impl PlayerCore {
         self.frame_pos = 0;
         self.revision = self.revision.wrapping_add(1);
         self.done = false;
+        self.swell = None;
         self.gain = self.volume;
         self.fade_start = 0;
         self.fade_frames = 0.0;
@@ -186,6 +226,11 @@ impl PlayerCore {
         let end = (self.frame_pos + frames).min(n);
         let chunk_frames = end - self.frame_pos;
         let chunk = &audio.samples[self.frame_pos * channels..end * channels];
+        // The ramp of a block ends where its last frame ends.
+        let volume = self.volume
+            * self.swell.map_or(1.0, |swell| {
+                swell.gain(end as f64 / audio.sample_rate as f64 * 1000.0)
+            });
 
         if self.fade_frames > 0.0 {
             // Ramp to silence across the fade window.
@@ -197,7 +242,7 @@ impl PlayerCore {
                 chunk,
                 chunk_frames,
                 channels,
-                self.volume * gain as f32,
+                volume * gain as f32,
                 &mut self.gain,
             );
             self.viz_push(chunk, chunk_frames, channels);
@@ -209,14 +254,7 @@ impl PlayerCore {
                 return true;
             }
         } else {
-            apply_gain(
-                out,
-                chunk,
-                chunk_frames,
-                channels,
-                self.volume,
-                &mut self.gain,
-            );
+            apply_gain(out, chunk, chunk_frames, channels, volume, &mut self.gain);
             self.viz_push(chunk, chunk_frames, channels);
             self.frame_pos = end;
         }
@@ -550,6 +588,11 @@ impl AudioPlayer {
         self.clock.reset();
     }
 
+    /// Let the loaded song rise and fall as an excerpt, until another is loaded.
+    pub fn set_swell(&self, swell: Swell) {
+        self.core.lock().expect("audio core").swell = Some(swell);
+    }
+
     /// Start playback on the default output device. Without a usable device
     /// the player stops playing again as soon as that is known; the game still
     /// runs, just without sound.
@@ -653,6 +696,7 @@ impl AudioPlayer {
                 audio: core.audio.clone(),
                 frame_pos: core.frame_pos,
                 volume: core.volume,
+                swell: core.swell,
                 ..PlayerCore::default()
             };
             match fade_ms.filter(|fade| *fade > 0.0 && core.audible()) {
@@ -688,6 +732,73 @@ mod tests {
             channels,
             sample_rate,
         })
+    }
+
+    #[test]
+    fn an_excerpt_rises_to_its_first_note_and_falls_after_its_last() {
+        let swell = Swell {
+            start_ms: 1_000.0,
+            full_ms: 9_000.0,
+            leave_ms: 20_000.0,
+            end_ms: 22_000.0,
+        };
+        for (ms, gain) in [
+            (0.0, 0.1),
+            (1_000.0, 0.1),
+            (5_000.0, 0.55),
+            (9_000.0, 1.0),
+            (20_000.0, 1.0),
+            (21_000.0, 0.55),
+            (22_000.0, 0.1),
+            (30_000.0, 0.1),
+        ] {
+            assert!((swell.gain(ms) - gain).abs() < 1e-6, "{ms}");
+        }
+        // A song that begins with its first note has no time to rise.
+        let sudden = Swell {
+            full_ms: 1_000.0,
+            ..swell
+        };
+        assert_eq!(sudden.gain(1_000.0), 1.0);
+    }
+
+    #[test]
+    fn a_swell_is_heard_without_steps_and_leaves_the_clock_alone() {
+        let player = AudioPlayer::new(None);
+        let audio = DecodedAudio {
+            samples: vec![1.0; 4_000],
+            channels: 1,
+            sample_rate: 1000,
+        };
+        let core = player.core();
+        core.lock().unwrap().load(Arc::new(audio));
+        player.set_swell(Swell {
+            start_ms: 0.0,
+            full_ms: 1_000.0,
+            leave_ms: 3_000.0,
+            end_ms: 4_000.0,
+        });
+        player.seek_softly(0.0);
+        let mut heard = Vec::new();
+        let mut callback = CallbackState::default();
+        for block in 1..=40 {
+            let mut data = [0.0; 100];
+            let clock = player.clock();
+            callback.render(&mut core.lock().unwrap(), &mut data, 1000, 1, clock);
+            assert_eq!(clock.position_ms(), block as f64 * 100.0);
+            heard.extend(data);
+        }
+        // The first block comes out of silence, as after every jump.
+        assert!(heard[0] < 0.01);
+        for ms in [500, 999, 1_500, 2_900, 3_500, 3_999] {
+            let wanted = player.core.lock().unwrap().swell.unwrap().gain(ms as f64);
+            assert!((heard[ms] - wanted).abs() < 0.01, "{ms}: {}", heard[ms]);
+        }
+        let step = |pair: &[f32]| (pair[1] - pair[0]).abs();
+        assert!(heard.windows(2).map(step).fold(0.0, f32::max) < 0.003);
+        // Another song starts without it.
+        core.lock().unwrap().load(ramp_audio(10, 1, 1000));
+        assert!(core.lock().unwrap().swell.is_none());
     }
 
     #[test]

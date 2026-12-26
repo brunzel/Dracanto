@@ -583,22 +583,21 @@ fn draw_count_in(
 
 /// A Medley goes from song to song without a count-in. The title of the new
 /// one stands for a moment in the part of the sheet that no note has reached
-/// yet. Returns the place of the cover and how visible it is.
+/// yet, for `shown_ms`. Returns the place of the cover and how visible it is.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_next_title(
     title: &str,
     artist: &str,
     has_cover: bool,
-    age_ms: f64,
+    (age_ms, shown_ms): (f64, f64),
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
     w: f32,
     h: f32,
 ) -> Option<(Rect, f32)> {
-    const SHOWN_MS: f64 = 1_800.0;
     const COVER: f32 = 84.0;
-    if !(0.0..SHOWN_MS).contains(&age_ms) {
+    if !(0.0..shown_ms).contains(&age_ms) {
         return None;
     }
     let sheet = StageLayout::new(1, false, w, h).sheet;
@@ -610,7 +609,7 @@ pub fn draw_next_title(
         sheet.height,
     );
     let entry = motion::ease(age_ms / 220.0);
-    let alpha = entry * (((SHOWN_MS - age_ms) / HANDOVER_MS) as f32).min(1.0);
+    let alpha = entry * (((shown_ms - age_ms) / HANDOVER_MS) as f32).min(1.0);
     let start = list.items.len();
     list.rrect(
         area.x,

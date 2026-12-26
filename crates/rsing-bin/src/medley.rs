@@ -7,6 +7,18 @@ use std::{collections::VecDeque, sync::mpsc};
 pub(super) const QUEUE_LIMIT: usize = 10;
 pub(super) const BROWSER_FRACTION: f32 = 0.72;
 
+/// The song fades away behind the last note of an excerpt, and people clap. The
+/// microphones, however late, have heard that note long before the end.
+const LEAVE_MS: f64 = 2_000.0;
+const _: () = assert!(rsing_library::MIC_DELAY_MAX_MS as f64 + 300.0 <= LEAVE_MS);
+/// The output needs up to a second to wake up for the applause.
+const WAKE_MS: f64 = 2_000.0;
+
+/// Rows of the page below the four ways to start.
+const LEAD: usize = 4;
+const APPLAUSE: usize = 5;
+const BACK: usize = 6;
+
 pub(super) struct Prepared {
     pub(super) song: Song,
     audio: Arc<DecodedAudio>,
@@ -14,6 +26,8 @@ pub(super) struct Prepared {
     /// For opening the video again at another position.
     video_path: Option<PathBuf>,
     clock: Arc<SongClock>,
+    /// The first note of the excerpt and the end of its last one.
+    sung_ms: [f64; 2],
     end_ms: f64,
     pub(super) pictures: Option<song_pictures::Pictures>,
 }
@@ -29,8 +43,8 @@ enum Job {
     Prepare {
         epoch: u64,
         entry: Box<rsing_library::SongIndexEntry>,
-        /// How long the excerpt runs on after its last note.
-        tail_ms: f64,
+        /// How long the excerpt plays before its first note.
+        lead_ms: f64,
         /// How far the video runs ahead, see [`App::video_gap_ms`].
         ahead_ms: f64,
     },
@@ -48,6 +62,8 @@ pub(super) struct MedleyMode {
     totals: Vec<rsing_ui::ResultRow>,
     pub error: Option<&'static str>,
     pub end_ms: Option<f64>,
+    /// End of the last note, until people clap there.
+    pub applause_ms: Option<f64>,
     epoch: u64,
     pending: bool,
     pub(super) ready: Option<Prepared>,
@@ -61,17 +77,21 @@ impl MedleyMode {
         std::thread::Builder::new()
             .name("rsing-medley".into())
             .spawn(move || {
+                let mut quiet = true;
                 while let Ok(job) = jobs.recv() {
                     match job {
                         Job::Prepare {
                             epoch,
                             entry,
-                            tail_ms,
+                            lead_ms,
                             ahead_ms,
                         } => {
-                            let excerpt = prepare(&entry, tail_ms, ahead_ms);
+                            let excerpt = prepare(&entry, lead_ms, ahead_ms);
                             if ready.send((epoch, excerpt)).is_err() {
                                 break;
+                            }
+                            if std::mem::take(&mut quiet) {
+                                rsing_audio::prepare_applause();
                             }
                         }
                         Job::Retire(video) => drop(video),
@@ -90,6 +110,7 @@ impl MedleyMode {
             totals: Vec::new(),
             error: None,
             end_ms: None,
+            applause_ms: None,
             epoch: 0,
             pending: false,
             ready: None,
@@ -101,9 +122,19 @@ impl MedleyMode {
         self.epoch = self.epoch.wrapping_add(1);
         self.remaining.clear();
         self.end_ms = None;
+        self.applause_ms = None;
         if let Some(mut ready) = self.ready.take() {
             self.retire_video(ready.video.take());
         }
+    }
+    /// How long the title of the running excerpt stands at its start: half of the
+    /// time to the first note. The first excerpt had a count-in with a title.
+    pub(super) fn title_ms(&self, playback: &Playback) -> f64 {
+        if !self.enabled || self.played == 0 {
+            return 0.0;
+        }
+        let first_note_ms = playback.continues_at_ms.unwrap_or(playback.start_ms);
+        ((first_note_ms - playback.start_ms) / 2.0).clamp(1_800.0, 4_000.0)
     }
     fn retire_video(&self, video: Option<rsing_video::VideoPlayer>) {
         if let Some(video) = video {
@@ -131,7 +162,7 @@ impl MedleyMode {
 
 fn prepare(
     entry: &rsing_library::SongIndexEntry,
-    tail_ms: f64,
+    lead_ms: f64,
     ahead_ms: f64,
 ) -> Result<Prepared, String> {
     let source = rsing_format::read_song(&entry.txt_path).map_err(|e| e.to_string())?;
@@ -140,11 +171,11 @@ fn prepare(
     }
     let section: Medley =
         rsing_format::medley::select(&source).ok_or("No usable medley section")?;
-    let start_ms = (section.start_ms(&source) - 2000.0)
+    let sung_ms = [section.start_ms(&source), section.end_ms(&source)];
+    let start_ms = (sung_ms[0] - lead_ms)
         .max(source.metadata.start_sec.unwrap_or(0.0) * 1000.0)
         .max(0.0);
-    // Let the delayed microphone blocks finalize the last note before ending.
-    let end_ms = section.end_ms(&source) + tail_ms;
+    let end_ms = sung_ms[1] + LEAVE_MS;
     let mut audio = rsing_audio::decode_song_limited(
         entry.folder.join(
             rsing_library::resolve_name(&entry.folder, source.metadata.audio.as_ref())
@@ -152,11 +183,11 @@ fn prepare(
         ),
         256 * 1024 * 1024,
     )?;
-    if audio.duration_ms() < section.end_ms(&source) {
+    if audio.duration_ms() < sung_ms[1] {
         return Err("Audio ends before medley section".into());
     }
     // A chart ending exactly at physical EOF still needs microphone latency
-    // compensation. Output silence supplies those final samples on the same clock.
+    // compensation. Silence supplies those final samples on the same clock.
     let tail_frames = (end_ms * audio.sample_rate as f64 / 1000.0).ceil() as usize;
     let tail_samples = tail_frames.saturating_mul(audio.channels);
     if tail_samples > 256 * 1024 * 1024 / std::mem::size_of::<f32>() {
@@ -188,6 +219,7 @@ fn prepare(
         video,
         video_path,
         clock,
+        sung_ms,
         end_ms,
         pictures: Some(song_pictures::load(entry)),
     })
@@ -202,12 +234,34 @@ impl App {
         self.medley.error = None;
         self.medley.cursor = 0;
     }
+    /// Another value for one of the rows below the ways to start.
+    pub(super) fn change_medley_option(&mut self, row: usize, delta: i64) {
+        use rsing_library::{MEDLEY_LEAD_MAX, MEDLEY_LEAD_MIN};
+        self.medley.cursor = row;
+        let settings = &mut self.settings;
+        match row {
+            LEAD => {
+                let count = MEDLEY_LEAD_MAX - MEDLEY_LEAD_MIN + 1;
+                let place = settings.medley_lead - MEDLEY_LEAD_MIN + delta;
+                settings.medley_lead = MEDLEY_LEAD_MIN + place.rem_euclid(count);
+            }
+            APPLAUSE => settings.medley_applause = !settings.medley_applause,
+            _ => return,
+        }
+        self.save_settings();
+    }
     pub(super) fn medley_key(&mut self, key: KeyCode) {
-        let count = 5;
+        let count = BACK + 1;
         match key {
             KeyCode::Escape => {
                 self.medley.cancel();
                 self.game.state = AppState::PlayerSelect;
+            }
+            KeyCode::ArrowLeft | KeyCode::ArrowRight
+                if matches!(self.medley.cursor, LEAD | APPLAUSE) =>
+            {
+                let delta = if key == KeyCode::ArrowLeft { -1 } else { 1 };
+                self.change_medley_option(self.medley.cursor, delta);
             }
             KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::ArrowLeft | KeyCode::ArrowRight => {
                 use rsing_ui::navigation::{neighbor, Direction};
@@ -272,8 +326,8 @@ impl App {
                         self.start_medley_round(songs);
                     }
                 }
-                4 => self.game.state = AppState::PlayerSelect,
-                _ => {}
+                BACK => self.game.state = AppState::PlayerSelect,
+                row => self.change_medley_option(row, 1),
             },
             _ => {}
         }
@@ -322,6 +376,7 @@ impl App {
     }
     fn next_medley(&mut self) {
         self.medley.end_ms = None;
+        self.medley.applause_ms = None;
         if let Some(index) = self.medley.remaining.pop_front() {
             self.game.select_song(index);
             if self.medley.played > 0 {
@@ -360,14 +415,14 @@ impl App {
         };
         if !self.medley.pending && self.medley.ready.is_none() {
             if let Some(entry) = entry {
-                let tail_ms = self.settings.mic_delay_ms as f64 + 300.0;
+                let lead_ms = self.settings.medley_lead as f64 * 1000.0;
                 self.medley.pending = self
                     .medley
                     .tx
                     .send(Job::Prepare {
                         epoch: self.medley.epoch,
                         entry: Box::new(entry.clone()),
-                        tail_ms,
+                        lead_ms,
                         ahead_ms: self.settings.picture_offset_ms as f64,
                     })
                     .is_ok();
@@ -385,6 +440,13 @@ impl App {
         let mut audio = AudioPlayer::new(Some(ready.clock.clone()));
         let start = ready.clock.position_ms();
         audio.load_decoded(ready.audio);
+        let [first_note_ms, last_note_ms] = ready.sung_ms;
+        audio.set_swell(rsing_audio::Swell {
+            start_ms: start,
+            full_ms: first_note_ms,
+            leave_ms: last_note_ms,
+            end_ms: ready.end_ms,
+        });
         audio.seek_softly(start);
         let num_players = self.game.session.num_players.max(1);
         let mut mic = self.take_mic(num_players);
@@ -410,6 +472,7 @@ impl App {
         let video_gap_ms = self.video_gap_ms(&ready.song.metadata);
         self.ui_motion.start_revision = self.ui_motion.start_revision.wrapping_add(1);
         self.medley.end_ms = Some(ready.end_ms.min(audio.duration_ms()));
+        self.medley.applause_ms = self.settings.medley_applause.then_some(last_note_ms);
         let song_start::Stage { voices, show } = {
             let view = self.stage_view();
             self.counting.take_stage(&ready.song, view)
@@ -430,11 +493,31 @@ impl App {
             paused: false,
             playback: Playback {
                 start_ms: start,
+                // The seconds before the first note are counted down.
+                continues_at_ms: Some(first_note_ms),
                 video_path: ready.video_path,
                 video_gap_ms,
                 ..Default::default()
             },
         }));
+    }
+    /// People clap where the last note ends, and never into a pause. Called once
+    /// per frame.
+    pub(super) fn applaud_medley(&mut self) {
+        let (Some(at_ms), Screen::Gameplay(session)) = (self.medley.applause_ms, &self.screen)
+        else {
+            return;
+        };
+        let now_ms = session.audio.position_ms();
+        if self.game.state != AppState::Gameplay || session.paused || now_ms < at_ms - WAKE_MS {
+            return;
+        }
+        if now_ms < at_ms {
+            self.sounds.wake();
+        } else {
+            self.medley.applause_ms = None;
+            self.sounds.applaud();
+        }
     }
     pub(super) fn finish_medley(&mut self, mut session: Box<GameplaySession>) {
         let completed = self
@@ -491,8 +574,10 @@ impl App {
 
 fn bounds(index: usize) -> [f32; 4] {
     match index {
-        0 => [80.0, 184.0, 1120.0, 164.0],
-        1..=3 => [80.0 + (index - 1) as f32 * 384.0, 376.0, 352.0, 222.0],
+        0 => [80.0, 170.0, 1120.0, 158.0],
+        1..=3 => [80.0 + (index - 1) as f32 * 384.0, 350.0, 352.0, 196.0],
+        LEAD => [80.0, 570.0, 544.0, 44.0],
+        APPLAUSE => [656.0, 570.0, 544.0, 44.0],
         _ => [80.0, 640.0, 180.0, 44.0],
     }
 }
@@ -500,6 +585,7 @@ fn bounds(index: usize) -> [f32; 4] {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     mode: &MedleyMode,
+    settings: &rsing_library::Settings,
     library: &[rsing_library::SongIndexEntry],
     gpu: &Gpu,
     text: &mut TextRenderer,
@@ -615,7 +701,7 @@ pub(super) fn draw(
                 list,
                 ["", "5", "10", "20"][i],
                 r.x + 28.0 * scale,
-                r.y + 18.0 * scale,
+                r.y + 8.0 * scale,
                 FontSpec::heading(76.0 * scale),
                 accent,
                 r.w - 56.0 * scale,
@@ -626,7 +712,7 @@ pub(super) fn draw(
                 list,
                 tr("Random medleys"),
                 r.x + 28.0 * scale,
-                r.y + 134.0 * scale,
+                r.y + 116.0 * scale,
                 FontSpec::body(25.0 * scale),
                 rsing_render::TEXT,
                 r.w - 56.0 * scale,
@@ -637,7 +723,7 @@ pub(super) fn draw(
                 list,
                 tr("Let the music surprise you"),
                 r.x + 28.0 * scale,
-                r.y + 176.0 * scale,
+                r.y + 155.0 * scale,
                 FontSpec::body(18.0 * scale),
                 rsing_render::TEXT_DIM,
                 r.w - 56.0 * scale,
@@ -652,7 +738,40 @@ pub(super) fn draw(
         scale,
         left,
     };
-    c.button(tr("Back"), bounds(4), Action::Menu(4), mode.cursor == 4);
+    let applause = if settings.medley_applause {
+        "On"
+    } else {
+        "Off"
+    };
+    for (row, name, value) in [
+        (
+            LEAD,
+            "Time to the first note",
+            format!("{} s", settings.medley_lead),
+        ),
+        (APPLAUSE, "Applause between songs", tr(applause).into()),
+    ] {
+        let [x, y, w, h] = bounds(row);
+        let color = rsing_render::TEXT;
+        c.label(tr(name), x, y + 10.0, 20.0, w - 224.0, color);
+        c.stepper(
+            &value,
+            [x + w - 212.0, y, 212.0, h],
+            [
+                Action::Setting(row, -1),
+                Action::Menu(row),
+                Action::Setting(row, 1),
+            ],
+            mode.cursor == row,
+            false,
+        );
+    }
+    c.button(
+        tr("Back"),
+        bounds(BACK),
+        Action::Menu(BACK),
+        mode.cursor == BACK,
+    );
     let hint = mode
         .error
         .unwrap_or(if library.iter().any(|e| e.medley.is_some()) {
@@ -806,7 +925,7 @@ pub(super) fn draw_queue(
 mod tests {
     use super::*;
     use std::time::Instant;
-    const TAIL: f64 = 500.0;
+    const LEAD_MS: f64 = 2_000.0;
 
     fn entry(index: usize) -> rsing_library::SongIndexEntry {
         rsing_library::SongIndexEntry {
@@ -1140,6 +1259,7 @@ mod tests {
             video: None,
             video_path: None,
             clock: Arc::new(SongClock::new()),
+            sung_ms: [2.0, 8.0],
             end_ms: 10.0,
             pictures: Some(Default::default()),
         };
@@ -1161,6 +1281,68 @@ mod tests {
         let ready = app.medley.ready.as_ref().unwrap();
         assert!(ready.pictures.is_none());
         assert_eq!(ready.range().end_ms, Some(10.0));
+    }
+    #[test]
+    fn an_excerpt_is_counted_down_to_its_first_note_and_applauded_after_its_last() {
+        let mut app = app();
+        app.settings.medley_lead = 6;
+        app.open_medley();
+        app.start_medley_round(vec![0, 1]);
+        app.medley.played = 1;
+        app.medley.applause_ms = Some(6000.0);
+        app.game.state = AppState::Gameplay;
+        let mut playing = session(true);
+        playing.playback.start_ms = 0.0;
+        playing.playback.continues_at_ms = Some(2000.0);
+        assert_eq!(app.medley.title_ms(&playing.playback), 1_800.0);
+        playing.playback.continues_at_ms = Some(6000.0);
+        assert_eq!(app.medley.title_ms(&playing.playback), 3_000.0);
+        playing.audio.seek(5_990.0);
+        assert_eq!(playing.run_up(), Some(6000.0));
+        app.screen = Screen::Gameplay(playing);
+        let applauded = |app: &mut App, ms: f64, paused: bool| {
+            if let Screen::Gameplay(session) = &mut app.screen {
+                session.audio.seek(ms);
+                session.paused = paused;
+            }
+            app.applaud_medley();
+            app.sounds.applauded()
+        };
+        assert_eq!(applauded(&mut app, 5_990.0, false), 0);
+        assert_eq!(applauded(&mut app, 6_010.0, true), 0, "not into a pause");
+        assert_eq!(applauded(&mut app, 6_010.0, false), 1);
+        assert_eq!(applauded(&mut app, 6_030.0, false), 1, "only once");
+        // Whoever leaves gets no applause.
+        app.medley.applause_ms = Some(6000.0);
+        app.abort_song();
+        app.applaud_medley();
+        assert_eq!((app.sounds.applauded(), app.medley.applause_ms), (1, None));
+        // It is over before anybody can sing again.
+        let rest_ms = LEAVE_MS + rsing_library::MEDLEY_LEAD_MIN as f64 * 1000.0;
+        assert!(rsing_audio::APPLAUSE_MS + 1_000.0 <= rest_ms);
+    }
+    #[test]
+    fn keys_and_arrows_change_lead_time_and_applause() {
+        let mut app = app();
+        app.open_medley();
+        app.medley.cursor = LEAD;
+        app.medley_key(KeyCode::ArrowRight);
+        assert_eq!((app.settings.medley_lead, app.medley.cursor), (9, LEAD));
+        app.medley_key(KeyCode::ArrowLeft);
+        app.medley_key(KeyCode::Enter);
+        assert_eq!(app.settings.medley_lead, 9);
+        app.settings.medley_lead = 15;
+        app.medley_key(KeyCode::ArrowRight);
+        assert_eq!(app.settings.medley_lead, 3);
+        app.medley_key(KeyCode::ArrowLeft);
+        assert_eq!(app.settings.medley_lead, 15);
+        app.medley.cursor = APPLAUSE;
+        app.medley_key(KeyCode::Enter);
+        assert!(!app.settings.medley_applause);
+        app.medley_key(KeyCode::ArrowDown);
+        assert_eq!(app.medley.cursor, BACK);
+        app.medley_key(KeyCode::Enter);
+        assert_eq!(app.game.state, AppState::PlayerSelect);
     }
     #[test]
     fn nothing_is_prefetched_during_the_last_excerpt() {
@@ -1225,27 +1407,30 @@ mod tests {
         std::fs::write(&e.txt_path, "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n#AUDIO:audio.wav\n#MEDLEYSTARTBEAT:32\n#MEDLEYENDBEAT:48\n: 0 16 0 Intro\n- 16\n: 32 16 0 Chorus\nE\n").unwrap();
         let path = folder.join("audio.wav");
         let _ = std::fs::remove_file(&path);
-        assert!(prepare(&e, TAIL, 0.0).is_err());
+        assert!(prepare(&e, LEAD_MS, 0.0).is_err());
         std::fs::write(&path, b"corrupt audio").unwrap();
-        assert!(prepare(&e, TAIL, 0.0).is_err());
+        assert!(prepare(&e, LEAD_MS, 0.0).is_err());
         let write_audio = |frames: u32| {
             std::fs::write(&path, crate::tests::silent_wav(frames)).unwrap();
         };
         write_audio(5000);
         assert!(
-            prepare(&e, TAIL, 0.0).is_err(),
+            prepare(&e, LEAD_MS, 0.0).is_err(),
             "truncated media must not count as completed"
         );
         write_audio(6000);
         e.audio = Some("stale-index.wav".into());
-        let ready = prepare(&e, TAIL, 0.0).unwrap();
+        let ready = prepare(&e, LEAD_MS, 0.0).unwrap();
         assert_eq!(ready.clock.position_ms(), 2000.0);
-        assert_eq!(ready.end_ms, 6500.0);
+        assert_eq!((ready.sung_ms, ready.end_ms), ([4000.0, 6000.0], 8000.0));
         assert_eq!(
             ready.audio.duration_ms(),
-            6500.0,
+            8000.0,
             "EOF has an audio-clock-driven latency tail"
         );
+        // More time than the song has before that note: from the beginning.
+        let early = prepare(&e, 9_000.0, 0.0).unwrap();
+        assert_eq!((early.clock.position_ms(), early.sung_ms[0]), (0.0, 4000.0));
         assert_eq!(ready.song.lines[0].start_beat(), 32.0);
         assert_eq!(ready.song.lines.len(), 1);
         std::fs::remove_dir_all(folder).unwrap();
@@ -1261,11 +1446,11 @@ mod tests {
         app.medley_key(KeyCode::ArrowUp);
         assert_eq!(app.medley.cursor, 0);
         let mut seen = std::collections::HashSet::new();
-        for _ in 0..5 {
+        for _ in 0..7 {
             seen.insert(app.medley.cursor);
             app.medley_key(KeyCode::Tab);
         }
-        assert_eq!(seen.len(), 5);
+        assert_eq!(seen.len(), 7);
         app.game.state = AppState::Medley;
         app.medley.cursor = 0;
         app.medley_key(KeyCode::Enter);

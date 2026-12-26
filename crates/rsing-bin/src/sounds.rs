@@ -3,7 +3,8 @@
 //! No screen plays sounds itself. An input is answered by what it changed, and
 //! countdown and results are watched while they run, so sounds cannot disagree
 //! with the picture. While a song is on, everything is silent: microphones
-//! would hear it.
+//! would hear it. Only the applause of a medley begins in it, behind the last
+//! note.
 
 use super::*;
 use rsing_audio::{Effects, Sound};
@@ -17,6 +18,8 @@ pub(super) struct Sounds {
     reveal: Option<Reveal>,
     #[cfg(test)]
     played: Vec<Sound>,
+    #[cfg(test)]
+    applauded: usize,
 }
 
 impl Sounds {
@@ -30,6 +33,24 @@ impl Sounds {
         #[cfg(test)]
         self.played.push(sound);
         self.effects.play(sound);
+    }
+
+    /// Get the output ready for [`Self::applaud`].
+    pub(super) fn wake(&mut self) {
+        self.effects.wake();
+    }
+
+    pub(super) fn applaud(&mut self) {
+        #[cfg(test)]
+        {
+            self.applauded += 1;
+        }
+        self.effects.applaud();
+    }
+
+    #[cfg(test)]
+    pub(super) fn applauded(&self) -> usize {
+        self.applauded
     }
 
     #[cfg(test)]
@@ -228,6 +249,8 @@ impl App {
         } else {
             self.sounds.effects.rest();
         }
+
+        self.applaud_medley();
 
         let number = (state == AppState::Countdown && self.game.countdown_ms > 0.0)
             .then(|| (self.game.countdown_ms / 1000.0).ceil().clamp(1.0, 3.0) as u8);

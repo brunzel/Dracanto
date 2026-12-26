@@ -40,7 +40,9 @@ impl App {
             self.wake_controls();
             // Hover may select a menu row but never steals text or song focus.
             match self.pointer_hit().map(|h| h.action) {
-                Some(Action::Menu(i)) if self.game.state == AppState::Medley => {
+                Some(Action::Menu(i) | Action::Setting(i, _))
+                    if self.game.state == AppState::Medley =>
+                {
                     self.medley.cursor = i;
                 }
                 Some(Action::Menu(i)) if self.game.state == AppState::MainMenu => {
@@ -229,6 +231,9 @@ impl App {
                 if self.game.state == AppState::ModelTest {
                     self.model_test.activate(i);
                 }
+            }
+            Action::Setting(i, delta) if self.game.state == AppState::Medley => {
+                self.change_medley_option(i, delta.into());
             }
             Action::Setting(i, delta) => {
                 self.settings_menu.list.cursor = i;

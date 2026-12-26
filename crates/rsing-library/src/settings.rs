@@ -25,6 +25,11 @@ pub const COLLAGE_TENURE_MIN: i64 = 5;
 pub const COLLAGE_TENURE_MAX: i64 = 60;
 pub const COLLAGE_TENURE_STEP: i64 = 5;
 
+/// Bounds of [`Settings::medley_lead`] in seconds. The shortest one still lets
+/// the applause for the song before end in time.
+pub const MEDLEY_LEAD_MIN: i64 = 3;
+pub const MEDLEY_LEAD_MAX: i64 = 15;
+
 /// Bounds and step of [`Settings::mic_delay_ms`].
 pub const MIC_DELAY_MAX_MS: i64 = 500;
 pub const MIC_DELAY_STEP_MS: i64 = 10;
@@ -84,6 +89,11 @@ pub struct Settings {
     pub lyrics_large: bool,
     /// Volume (0..100) of the short menu, countdown and result sounds.
     pub sound_volume: i64,
+    /// Seconds from the beginning of a medley excerpt to its first note.
+    pub medley_lead: i64,
+    /// People clap after every excerpt of a medley.
+    pub medley_applause: bool,
+    pub canti: crate::CantiPlace,
     /// How much later (or earlier) the television shows the picture than the
     /// loudspeaker plays the sound. It moves drawings and the song video, never
     /// the scoring.
@@ -164,6 +174,9 @@ impl Default for Settings {
             theme: DEFAULT_THEME.to_string(),
             lyrics_large: false,
             sound_volume: 60,
+            medley_lead: 8,
+            medley_applause: true,
+            canti: crate::CantiPlace::Everywhere,
             picture_offset_ms: 0,
             stage_view: crate::StageView::Full,
             player_difficulties: Vec::new(),
@@ -280,6 +293,15 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
     if let Some(volume) = int_field(data, "sound_volume") {
         settings.sound_volume = volume.clamp(0, 100);
     }
+    if let Some(lead) = int_field(data, "medley_lead") {
+        settings.medley_lead = lead.clamp(MEDLEY_LEAD_MIN, MEDLEY_LEAD_MAX);
+    }
+    if let Some(applause) = data.get("medley_applause").and_then(|v| v.as_bool()) {
+        settings.medley_applause = applause;
+    }
+    if let Some(place) = data.get("canti").and_then(|v| v.as_str()) {
+        settings.canti = crate::CantiPlace::from_code(place);
+    }
     if let Some(offset) = int_field(data, "picture_offset_ms") {
         settings.picture_offset_ms = offset.clamp(PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_MAX_MS);
     }
@@ -367,6 +389,9 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
         "theme": settings.theme,
         "lyrics_size": if settings.lyrics_large { "large" } else { "normal" },
         "sound_volume": settings.sound_volume,
+        "medley_lead": settings.medley_lead,
+        "medley_applause": settings.medley_applause,
+        "canti": settings.canti.code(),
         "picture_offset_ms": settings.picture_offset_ms,
         "stage_view": settings.stage_view.code(),
         "player_difficulties": settings.player_difficulties,
