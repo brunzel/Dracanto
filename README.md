@@ -10,7 +10,7 @@ A karaoke game for your UltraStar songs, for one to four singers. Your host is
 **Canti**, a plush dragon who sings along, cheers your streaks, bows after every
 song and now and then sets a stage ornament on fire.
 
-![Version](https://img.shields.io/badge/version-1.1.0-FF82BD)
+![Version](https://img.shields.io/badge/version-1.1.1-FF82BD)
 ![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Languages](https://img.shields.io/badge/languages-21-71E9CF)
 ![License](https://img.shields.io/badge/license-MIT-FFC857)
@@ -75,12 +75,12 @@ install: unpack it and start the game.
 
 | Your computer | File |
 |---|---|
-| Mac with Apple Silicon, macOS 11 or later | `Dracanto-1.1.0-macos-arm64.zip` |
-| Mac with Intel processor, macOS 11 or later | `Dracanto-1.1.0-macos-x64.zip` |
-| PC with Intel or AMD processor, Windows 10 or later | `Dracanto-1.1.0-windows-x64.zip` |
-| Windows 11 on ARM | `Dracanto-1.1.0-windows-arm64.zip` |
-| Linux PC with Intel or AMD processor | `Dracanto-1.1.0-linux-x64.tar.gz` |
-| Linux on 64-bit ARM | `Dracanto-1.1.0-linux-arm64.tar.gz` |
+| Mac with Apple Silicon, macOS 11 or later | `Dracanto-1.1.1-macos-arm64.zip` |
+| Mac with Intel processor, macOS 11 or later | `Dracanto-1.1.1-macos-x64.zip` |
+| PC with Intel or AMD processor, Windows 10 or later | `Dracanto-1.1.1-windows-x64.zip` |
+| Windows 11 on ARM | `Dracanto-1.1.1-windows-arm64.zip` |
+| Linux PC with Intel or AMD processor | `Dracanto-1.1.1-linux-x64.tar.gz` |
+| Linux on 64-bit ARM | `Dracanto-1.1.1-linux-arm64.tar.gz` |
 
 The programs are not signed by a registered developer, so the system asks
 before the first start:
