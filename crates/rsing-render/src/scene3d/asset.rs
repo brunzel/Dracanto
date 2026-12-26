@@ -606,7 +606,7 @@ mod tests {
             let shown = a.sample(clip, c.duration * 0.5)[mic].scale.x > 0.5;
             assert_eq!(
                 shown,
-                !["chase", "sleep", "wake", "guitar"].contains(&c.name.as_str()),
+                !["chase", "sleep", "wake", "guitar", "sad"].contains(&c.name.as_str()),
                 "{}",
                 c.name
             );
@@ -617,6 +617,13 @@ mod tests {
             a.sample(sleep, 3.9)[faces[2]].scale.x > 0.5,
             "eyes shut while asleep"
         );
+        let sad = a.clips.iter().position(|c| c.name == "sad").unwrap();
+        for (seconds, face) in [(0.5, faces[2]), (2.6, faces[0]), (4.8, faces[2])] {
+            assert!(
+                a.sample(sad, seconds)[face].scale.x > 0.5,
+                "he looks up only while he asks: {seconds}"
+            );
+        }
         // Only the active theme's costume is drawn; other meshes always are.
         let costume_meshes: Vec<_> = (0..a.meshes.len())
             .filter(|&i| a.nodes[a.meshes[i].node].name.starts_with("costume_"))
