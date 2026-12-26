@@ -35,27 +35,41 @@ Duette](promo/Dracanto-editor-de.mp4). Programm, Texte, Bilder, Musik und Videos
 
 ## Funktionen
 
-- **Zusammen singen.** 1 bis 4 Leute mit Tonhöhenerkennung in Echtzeit, goldenen
-  Noten, Serien und bis zu 10.000 Punkten für jeden. Alle wählen ihre eigene
-  Schwierigkeit.
-- **Duette.** Zwei Stimmen, jede mit eigenen Noten und eigenem Text. Ihr wählt, wer
-  welche singt.
-- **Eine Bühne, die reagiert.** Die Noten folgen der Melodie, jede Zeile bekommt
-  eine Antwort, Sterne und Rekorde warten auf dich, und im Refrain geht das Licht
-  auf.
-- **Ergebnisse, die etwas erzählen.** Punkte, Sterne, eine Übersicht aller Zeilen
-  und das Rennen von der ersten bis zur letzten Note.
-- **Den passenden Song finden.** Favoriten, nie gesungen, meistgesungen, Duette,
-  Sortierung und eine Suche in Titeln, Interpreten und Songtexten.
-- **Challenge.** Ein Turnier für 2 bis 9 Leute an zwei Mikrofonen, mit ausgelosten
-  Songs, Jokern und Tabelle.
-- **Medley.** Kurze Ausschnitte hintereinander, ausgelost oder selbst gewählt.
-- **Song-Editor.** Verbessere Noten, Text und Timing beim Hören, singe die richtige
-  Tonhöhe ein oder mach aus einem Song ein Duett.
-- **Statistiken und Profile.** Dein Verlauf und deine Rekorde, gespeichert nur auf
-  deinem Computer.
-- **Dein Stil.** Sechs Themes, eigene Themes, drei Bewegungsstufen und 21
-  Sprachen, von Deutsch und Español bis 日本語, हिन्दी und Kiswahili.
+- **Zusammen singen.** 1 bis 4 Leute gleichzeitig, und alle wählen ihre eigene
+  Schwierigkeit: *Leicht* lässt Töne gelten, die bis zu zwei Halbtöne danebenliegen,
+  *Schwer* nur den richtigen. Die Oktave ist egal. Jeder Song bringt bis zu 10.000
+  Punkte, ob lang oder kurz.
+- **Hilfe beim Singen.** Pfeile zeigen dir, ob du höher oder tiefer singen musst. Eine
+  Anzeige verrät, wie viel dir noch zum vollen Bonus für die Zeile fehlt. Ein Pokal
+  erscheint, wenn du den Rekord des Songs schlägst.
+- **Duette.** Zwei Stimmen, jede mit eigenen Noten und eigenem Text, übereinander auf
+  dem Bildschirm. Wer welche singt, wählt ihr, während der Countdown läuft.
+- **Licht, das dem Song folgt.** Die Bühne wird heller, wenn der Refrain kommt und wenn
+  du gut singst. Als Refrain gelten Zeilen, deren Text sich wiederholt, und der
+  Medley-Teil, falls die Songdatei einen markiert. Das ist nur fürs Auge und bringt
+  keine Extrapunkte.
+- **Ergebnisse.** Deine Punkte für Noten, goldene Noten und Zeilenbonus, wie gut du jede
+  Zeile gesungen hast, und bei mehreren Leuten, wer wann vorne lag.
+- **Den passenden Song finden.** Tippe einfach los, um in Titeln, Interpreten und
+  Songtexten zu suchen. Es gibt Gruppen für Favoriten, neue Songs, Duette, die 50
+  meistgesungenen und alle, die noch niemand gesungen hat. `Tab` wählt einen
+  zufälligen Song.
+- **Challenge.** Ein Turnier für 2 bis 9 Leute, die sich zwei Mikrofone teilen. In jeder
+  Runde singen zwei von ihnen denselben Song gegeneinander, dann ist das nächste Paar
+  dran. Die Paare sind kein Zufall: Normalerweise trifft jeder zweimal auf jeden. Die
+  Songs werden ausgelost, aus einer Gruppe, die einer der beiden aussucht, und mit fünf
+  Jokern pro Runde könnt ihr neu ziehen. Ein Sieg bringt 2 Punkte, ein Unentschieden 1.
+  Die Regeln stammen aus der Challenge-Mod für UltraStar Deluxe.
+- **Medley.** Ausschnitte von etwa einer Minute aus mehreren Songs hintereinander. Das
+  Spiel lost 5, 10 oder 20 aus, oder du suchst dir bis zu zehn selbst aus.
+- **Song-Editor.** Verbessere Noten, Text und Timing, während der Song läuft. Sing einen
+  Ton, und der Editor übernimmt deine Tonhöhe. Du kannst aus einem Song auch ein Duett
+  machen. Beim ersten Speichern bleibt eine Kopie der alten Datei erhalten.
+- **Statistiken.** Rekorde für jeden Song, ein Verlauf für alle, die mitsingen, und die
+  Siege in der Challenge. Alles bleibt auf deinem Computer.
+- **Einstellungen nach Geschmack.** Sechs Farbthemes oder ein eigenes in einer kleinen
+  Textdatei. 21 Sprachen, von Deutsch und Español bis 日本語, हिन्दी und Kiswahili. Sind
+  dir die Animationen zu viel, verringere sie; ist es Canti, schick ihn weg.
 
 <table>
   <tr>
@@ -236,40 +250,3 @@ und die Bibliotheken sind das Werk [anderer Menschen](THIRD-PARTY-NOTICES.md).
 Dracanto steht unter der [MIT-Lizenz](LICENSE). Schriften, FFmpeg und andere Werke
 Dritter behalten ihre eigenen Lizenzen, siehe
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-
-## Dracanto und andere Karaokespiele
-
-**Das ist kein Wettbewerb.** Dracanto verdankt UltraStar Deluxe und Vocaluxe
-viel. Alle diese Spiele sind frei und quelloffen, und sie lesen dieselbe Art von
-Songs, du kannst also mehrere nebeneinander benutzen. Die Tabelle soll dir helfen,
-das Spiel zu finden, das zu deinem Abend passt.
-
-|  | Dracanto | [UltraStar Deluxe](https://usdx.eu) | [Vocaluxe](https://vocaluxe.org) | [UltraStar Play](https://ultrastar-play.com) | [Performous](https://performous.org) | [UltraStar WorldParty](https://github.com/ultrastares/ultrastar-worldparty) |
-|---|---|---|---|---|---|---|
-| **Highlights** | Canti, ein Drache, der mitsingt; eine Bühne, die auf deinen Gesang reagiert; Ergebnisse, die zeigen, wie sich die Punkte im Lauf des Songs entwickelt haben | lange Geschichte, Song-Editor, Party-Plugins | sechs Stimmen, Gäste wählen Songs am Handy | Handys als Mikrofon, Spiel übers Netz, Mods | Gesang, Gitarre, Schlagzeug und Tanz in einer Band | Turniere, viele Songmenüs |
-| **Lizenz** | MIT | GPL 2+ | GPL 3 | MIT | GPL 2+ | GPL 3 |
-| **Systeme** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; Nightly-Versionen auch Linux und macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
-| **Neueste Version** | 1.1.1 | 2026.12.1 (Dez. 2026) | 0.4.1 (März 2020), Nightly-Versionen (Dez. 2026) | 1.7.1 Beta (Sept. 2026) | 1.3.1 (Feb. 2024) | 21.02 (Feb. 2021) |
-| **Gleichzeitig singen** | 4 | 6 | 6 | keine feste Grenze | 11 | 6 |
-| **Duette** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| **Partymodi** | Challenge: ein Turnier für 2 bis 9 | Teams und K.-o., 22 Arten von Runden | 6, zum Beispiel Tic-Tac-Toe und Rule Roulette ¹ | Teams und K.-o., 7 Sonderregeln für Runden | – | Teams und K.-o., 18 Arten von Runden |
-| **Medley** | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| **Eigene Schwierigkeit für jeden** | ✓ | ✓ | ✓ | eine für alle | eine für alle | ✓ |
-| **Statistikseiten** | ✓ | ✓ | ✓ ¹ | Highscores | Highscores | ✓ |
-| **Online-Highscores** | – | mit Plugins von Websites | – | – | – | mit Plugins von Websites |
-| **Handy als Mikrofon** | – | – | – | ✓ | – | – |
-| **Handy als Fernbedienung** | – | – | ✓ | ✓ | ✓ | – |
-| **Song-Editor** | ✓ ² | ✓ | – | ✓ | eigenes Programm | – |
-| **Webcam** | – | ✓ | ✓ | ✓ | ✓ | ✓ |
-| **Andere Songformate** | – | MIDI und KAR, im Editor | – | MIDI und KAR | SingStar, Frets on Fire, StepMania | – |
-| **Themes** | 6 | 2 mit 8 Skins | 1 mit 6 Skins ¹ | 6 | 4 | 2 mit 14 Skins |
-| **Sprachen** | 21 | 30 | 13 ¹ | 11 | 17 | 31 |
-
-¹ In den Nightly-Versionen. Die stabile Version 0.4.1 hat 3 Partymodi, 11 Sprachen
-und ein älteres Theme.
-
-² Für Songs, die du schon hast. Einen neuen kann er nicht beginnen.
-
-Stand: Dezember 2026. [Weitere Spiele, Quellen und Anmerkungen](docs/COMPARISON.md)
-(Englisch). Etwas stimmt nicht oder ist veraltet?
-[Sag uns bitte Bescheid](https://github.com/brunzel/Dracanto/issues).

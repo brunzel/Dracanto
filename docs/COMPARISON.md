@@ -29,7 +29,7 @@ does not have it or that we found no sign of it. If something is wrong or out of
 
 |  | Dracanto | [UltraStar Deluxe](https://usdx.eu) | [Vocaluxe](https://vocaluxe.org) | [UltraStar Play](https://ultrastar-play.com) | [Performous](https://performous.org) | [UltraStar WorldParty](https://github.com/ultrastares/ultrastar-worldparty) |
 |---|---|---|---|---|---|---|
-| **Highlights** | Canti, a dragon who sings along; a stage that reacts to your singing; results that show how the scores changed during the song | long history, song editor, party plugins | six singers, guests choose songs on their phones | phones as microphones, online play, mods | singing, guitar, drums and dance in one band | tournaments, many song menus |
+| **Highlights** | Canti, a dragon who sings along; a stage that reacts to your singing; results that show who was ahead at which time | long history, song editor, party plugins | six singers, guests choose songs on their phones | phones as microphones, online play, mods | singing, guitar, drums and dance in one band | tournaments, many song menus |
 | **License** | MIT | GPL 2+ | GPL 3 | MIT | GPL 2+ | GPL 3 |
 | **Systems** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; nightly builds also Linux and macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
 | **Latest release** | 1.1.1 | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
