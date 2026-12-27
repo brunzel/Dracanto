@@ -5,12 +5,13 @@
 use crate::i18n::{message, tr};
 use crate::lyric_look::LyricLook;
 use crate::starlight::{fit_width, label, score_label, Fitted};
-use rsing_library::{ExtraDisplay, SingingPrefs};
+use rsing_library::{ExtraDisplay, SingScreen, SingingPrefs};
 use rsing_render::*;
 
 /// The choices of the player for the picture of a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StageOptions {
+    pub screen: SingScreen,
     pub extra: ExtraDisplay,
     /// Sparks, rings, flying points and the pulse of the light.
     pub effects: bool,
@@ -30,6 +31,7 @@ impl Default for StageOptions {
 impl From<&SingingPrefs> for StageOptions {
     fn from(prefs: &SingingPrefs) -> Self {
         Self {
+            screen: prefs.screen,
             extra: prefs.extra_display,
             effects: prefs.effects,
             time_remaining: prefs.time_remaining,
@@ -80,6 +82,11 @@ impl Extras {
         self.rating
     }
 
+    /// The same between two ratings, from 0 to 1.
+    pub(crate) fn share(&self) -> f32 {
+        (self.needle / 99.0).clamp(0.0, 1.0)
+    }
+
     pub(crate) fn line_finished(&mut self, share: f64) {
         self.rating = next_rating(self.rating, share);
     }
@@ -112,7 +119,7 @@ pub(crate) fn draw_extra(
 ) {
     match display {
         ExtraDisplay::Off => {}
-        ExtraDisplay::Rating => draw_rating(list, extras.needle / 99.0, place, s),
+        ExtraDisplay::Rating => draw_rating(list, extras.share(), place, s),
         ExtraDisplay::Microphone => draw_signal(list, &extras.signal, color, place),
         ExtraDisplay::Reachable => {
             let Some(attainable) = attainable else {

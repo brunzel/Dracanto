@@ -204,6 +204,7 @@ The keys that you need most often:
 | | `F5` / `Shift+F5` | song into the playlist or out / choose the playlist |
 | | `F7` | playback without singing |
 | | `F8` | menu of the song |
+| | `F2` / `F9` | medley of 5 random songs / with this song |
 | Singing | `P` or `Space` | pause |
 | | `S` | skip a long break |
 | | `V` | view: everything, notes and lyrics, or lyrics only |

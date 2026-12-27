@@ -54,9 +54,10 @@ impl MenuList {
         }
     }
 
-    /// Up and down stay in the rows. From the button, they do nothing.
+    /// Up and down go around the rows and never reach the button that quits.
     pub fn move_cursor(&mut self, delta: i32) {
-        if self.items.is_empty() || self.quits {
+        // From the button they lead back to the row that was selected before.
+        if std::mem::take(&mut self.quits) || self.items.is_empty() {
             return;
         }
         self.cursor =

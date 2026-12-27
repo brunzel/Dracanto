@@ -158,11 +158,23 @@ Opens a list of the song files that are not in the song selection, each with the
 <!-- id: Category-Singing -->
 ## Singing
 
+<!-- id: SingScreen -->
+### Singing screen
+
+- **Normal:** the notes run to the line.
+- **Retro:** as in the CMD version of UltraStar Deluxe. The line stands still and fills the
+  whole width, and every player has their own notes, whatever **Note sheets** says.
+
+You choose the view independently of it.
+
 <!-- id: StageView -->
 ### View
 
-What you see while you sing: **Everything**, **Notes and lyrics** or **Lyrics only**. During
-a song, `V` changes it. A Challenge and a party do not have **Lyrics only**.
+What you see while you sing. During a song, `V` changes it.
+
+- **Everything:** notes, lyrics and all displays
+- **Notes and lyrics**
+- **Lyrics only:** not in a Challenge or a party
 
 <!-- id: Streaks -->
 ### Streak
@@ -191,7 +203,7 @@ Which lines get a word when they are over: **Good lines**, **All lines** or none
 <!-- id: Effects -->
 ### Effects
 
-Sparks, rings, flying points and the light in the beat while you sing. Without them, notes,
+Stars, rings, flying points and the light in the beat while you sing. Without them, notes,
 points and comments stay.
 
 <!-- id: TimeDisplay -->

@@ -68,6 +68,8 @@ pub struct CountIn<'a> {
     /// How many singers of each voice have an own note sheet; zeros if they
     /// share one.
     pub own_sheets: [usize; 2],
+    /// How many singers each voice has in the screen "Retro"; zeros in the others.
+    pub retro: [usize; 2],
     pub large_lyrics: bool,
     pub has_cover: bool,
     pub remaining_ms: f64,
@@ -95,6 +97,12 @@ pub fn display_alpha(before_start_ms: f64) -> f32 {
 /// Opacity of what gives way to them.
 fn leaving_alpha(remaining_ms: f64) -> f32 {
     (1.0 - 2.0 * handover(remaining_ms)).max(0.0)
+}
+
+/// Above this height stand the title and the singers.
+pub(crate) fn covered(w: f32, h: f32) -> f32 {
+    let layout = Layout::new(1, w, h);
+    layout.card.bottom() + 4.0 * layout.scale
 }
 
 struct Layout {
@@ -221,7 +229,9 @@ pub fn draw(
         let start = list.items.len();
         draw_keys(&key_hints(duet, scene.singers.len()), text, gpu, list, w, h);
         let alpha = entry(5) * leaving_alpha(scene.remaining_ms);
-        list.present_since(start, [0.0; 2], alpha);
+        // The words of the screen "Retro" reach further down.
+        let down = if scene.retro == [0; 2] { 0.0 } else { 17.0 };
+        list.present_since(start, [0.0, down * layout.scale], alpha);
     }
     draw_count(scene, text, gpu, list, w, h);
 
@@ -514,6 +524,17 @@ fn draw_count(
     w: f32,
     h: f32,
 ) {
+    if scene.status.is_none() && scene.retro != [0; 2] {
+        let start = list.items.len();
+        let s = crate::viewport_scale(w, h);
+        let places = crate::singing::retro_places(scene.retro, w, h);
+        let lines: Vec<_> = places.iter().map(|place| place.lines).collect();
+        let (center, size) = crate::singing::retro_dial(&lines, covered(w, h), s);
+        draw_number(scene, center, size, s, text, gpu, list);
+        let left = 1.0 - handover(scene.remaining_ms);
+        list.present_since(start, [0.0; 2], left * motion::ease(scene.age_ms / 160.0));
+        return;
+    }
     let sung = scene.duet.map_or(1, |duet| duet.sung);
     // As long as nothing is known about the song, there are no sheets.
     let own = scene.status.map_or(scene.own_sheets, |_| [0; 2]);
@@ -569,9 +590,23 @@ fn draw_count_in(
             tw + 1.0,
         );
     }
+    draw_number(scene, center, d, s, text, gpu, list);
+}
+
+/// The number itself, `d` wide.
+fn draw_number(
+    scene: &CountIn<'_>,
+    center: [f32; 2],
+    d: f32,
+    s: f32,
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+) {
+    let share = d / (DIAL * s);
     if let Some((age, strength)) = scene.wave.filter(|_| !motion::policy().reduced()) {
         let t = (age / 420.0) as f32;
-        let wide = d + 90.0 * t * s * (size / DIAL);
+        let wide = d + 90.0 * t * s * share;
         list.circle_stroke(
             center[0] - wide / 2.0,
             center[1] - wide / 2.0,
@@ -584,7 +619,7 @@ fn draw_count_in(
     let dial = Dial {
         center,
         size: d,
-        font: 104.0 * s * (size / DIAL),
+        font: 104.0 * s * share,
         remaining_ms: scene.remaining_ms.max(1.0),
         counted,
         // The ring goes on turning when the last second takes longer.
@@ -603,24 +638,30 @@ pub fn draw_next_title(
     artist: &str,
     has_cover: bool,
     (age_ms, shown_ms): (f64, f64),
+    retro: bool,
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
     w: f32,
     h: f32,
 ) -> Option<(Rect, f32)> {
-    const COVER: f32 = 84.0;
+    let side = if retro { 56.0 } else { 84.0 };
     if !(0.0..shown_ms).contains(&age_ms) {
         return None;
     }
     let sheet = StageLayout::new(1, false, w, h).sheet;
     let s = sheet.scale;
-    let area = Rect::new(
-        sheet.left + 14.0 * s,
-        sheet.top,
-        sheet.playhead_x - sheet.left - 28.0 * s,
-        sheet.height,
-    );
+    // The lines of the screen "Retro" have notes everywhere, so it stands above.
+    let area = if retro {
+        Rect::new(w / 2.0 - 250.0 * s, 4.0 * s, 380.0 * s, 66.0 * s)
+    } else {
+        Rect::new(
+            sheet.left + 14.0 * s,
+            sheet.top,
+            sheet.playhead_x - sheet.left - 28.0 * s,
+            sheet.height,
+        )
+    };
     let entry = motion::ease(age_ms / 220.0);
     let alpha = entry * (((shown_ms - age_ms) / HANDOVER_MS) as f32).min(1.0);
     let start = list.items.len();
@@ -632,12 +673,18 @@ pub fn draw_next_title(
         14.0 * s,
         SCRIM.with_alpha(0.72),
     );
-    let room = area.w - 28.0 * s;
+    let beside = if retro && has_cover {
+        (side + 10.0) * s
+    } else {
+        0.0
+    };
+    let room = area.w - 28.0 * s - beside;
     let title = fit(text, title, FontSpec::heading(26.0 * s), room);
     let artist = fit(text, artist, FontSpec::body(18.0 * s), room);
-    let cover_h = if has_cover { (COVER + 10.0) * s } else { 0.0 };
+    let above = has_cover && !retro;
+    let cover_h = if above { (side + 10.0) * s } else { 0.0 };
     let y = area.y + (area.h - cover_h - 60.0 * s) / 2.0;
-    let center = area.x + area.w / 2.0;
+    let center = area.x + (area.w + beside) / 2.0;
     let lines = [
         (title, y + cover_h, ON_SCRIM),
         (artist, y + cover_h + 34.0 * s, ON_SCRIM.with_alpha(0.8)),
@@ -657,8 +704,13 @@ pub fn draw_next_title(
     }
     let offset = -18.0 * s * (1.0 - entry) * motion::policy().amplitude();
     list.present_since(start, [offset, 0.0], alpha);
-    let side = COVER * s;
-    let cover = Rect::new(center - side / 2.0 + offset, y, side, side);
+    let side = side * s;
+    let (x, y) = if retro {
+        (area.x + 5.0 * s, area.centery() - side / 2.0)
+    } else {
+        (center - side / 2.0, y)
+    };
+    let cover = Rect::new(x + offset, y, side, side);
     Some((cover, if has_cover { alpha } else { 0.0 }))
 }
 

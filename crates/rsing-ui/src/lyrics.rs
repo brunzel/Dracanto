@@ -7,8 +7,8 @@ use crate::stage_layout::StageLayout;
 use rsing_format::{beat_to_ms, Line};
 use rsing_library::{LyricEffect, NoteNames};
 use rsing_render::{
-    Color, DrawList, FontFamily, FontSpec, Gpu, TextRenderer, Weight, ACCENT, GOLD, LYRICS_NEXT,
-    ON_SCRIM, SCRIM,
+    Color, DrawList, FontFamily, FontSpec, Gpu, Rect, TextRenderer, Weight, ACCENT, GOLD,
+    LYRICS_NEXT, ON_SCRIM, SCRIM,
 };
 
 /// Per-syllable char range + timing window.
@@ -246,6 +246,30 @@ impl Metrics {
             // Windows are never this narrow, but a size must stay a size.
             max_width: (area.w - 56.0 * s).max(40.0 * s),
             center_x: layout.width / 2.0,
+            scale: s,
+        }
+    }
+
+    /// The words inside a fixed bar: as small as those of two voices.
+    fn in_bar(bar: Rect, large: bool, s: f32) -> Self {
+        let sizes = match large {
+            true => (46.0, 34.0, 38.0, 30.0, 34.0, 26.0),
+            false => (40.0, 30.0, 33.0, 28.0, 27.0, 21.0),
+        };
+        Self {
+            cap: sizes.0 * s,
+            one_row: sizes.1 * s,
+            two_rows: sizes.2 * s,
+            floor: sizes.3 * s,
+            next_cap: sizes.4 * s,
+            next_floor: sizes.5 * s,
+            current_y: bar.y + bar.h * 0.31,
+            next_y: bar.y + bar.h * if large { 0.79 } else { 0.76 },
+            middle_y: Some(bar.centery()),
+            pads: [0.0; 3],
+            whole_pixels: true,
+            max_width: (bar.w - 56.0 * s).max(40.0 * s),
+            center_x: bar.centerx(),
             scale: s,
         }
     }
@@ -509,6 +533,9 @@ pub struct LyricsScene<'a> {
     pub layout: &'a StageLayout,
     /// Which of the two voices on the stage this is.
     pub storey: usize,
+    /// A fixed bar that the caller has drawn takes the place of the panel
+    /// that follows the words.
+    pub bar: Option<Rect>,
     pub large: bool,
     /// Nothing but the lyrics is shown: they take the middle of the screen.
     pub alone: bool,
@@ -613,7 +640,10 @@ pub fn draw_lyrics(
     }
     let still = crate::motion::policy().reduced();
     let look = cache.look;
-    let m = Metrics::new(scene.layout, scene.storey, scene.large, scene.alone);
+    let m = match scene.bar {
+        Some(bar) => Metrics::in_bar(bar, scene.large, scene.layout.scale),
+        None => Metrics::new(scene.layout, scene.storey, scene.large, scene.alone),
+    };
     let s = m.scale;
     let Some(current) = cache.line(text, scene, &m, index) else {
         return;
@@ -691,14 +721,10 @@ pub fn draw_lyrics(
         let more = (panel_x - dots).max(0.0) * if still { 1.0 } else { room };
         (panel_x, panel_w) = (panel_x - more, panel_w + more);
     }
-    list.rrect(
-        panel_x,
-        top,
-        panel_w,
-        bottom - top,
-        18.0 * s,
-        SCRIM.with_alpha(scene.panel_alpha()),
-    );
+    if scene.bar.is_none() {
+        let shade = SCRIM.with_alpha(scene.panel_alpha());
+        list.rrect(panel_x, top, panel_w, bottom - top, 18.0 * s, shade);
+    }
     let words_start = list.items.len();
 
     if let Some(previous) = previous.as_deref() {
@@ -1048,6 +1074,10 @@ fn draw_entry(
     let place = m.center_y(line);
     let y = row_centers(line, place).next().unwrap_or(place);
     let x = m.center_x - row.width / 2.0;
+    if let Some(bar) = scene.bar {
+        draw_entry_bar(list, scene, bar, x, y, line.size);
+        return;
+    }
     if let Some((left, remaining)) = scene.cue(line, m) {
         draw_entry_cue(list, remaining, left, y, line.size);
     }
@@ -1078,6 +1108,39 @@ fn draw_entry(
     );
     list.circle_glow(at - d / 2.0, y - d / 2.0, d, ACCENT, alpha);
     list.circle(at - d / 2.0, y - d / 2.0, d, ON_SCRIM.with_alpha(alpha));
+}
+
+/// In a fixed bar a light runs from its left end to the first word and arrives
+/// with the entry.
+fn draw_entry_bar(
+    list: &mut DrawList,
+    scene: &LyricsScene<'_>,
+    bar: Rect,
+    text_x: f32,
+    y: f32,
+    size: f32,
+) {
+    const RUN_MS: f64 = 3_000.0;
+    let Some(remaining) = entry_cue(scene.lines, scene.bpm, scene.gap_ms, scene.now_ms) else {
+        return;
+    };
+    let share = (remaining / RUN_MS).clamp(0.0, 1.0) as f32;
+    let goal = (text_x - size * 0.3).max(bar.x + size * 0.5);
+    let left = bar.x + size * 0.25;
+    let right = left + (goal - left) * (1.0 - share);
+    let tail = (right - left).min(3.2 * size);
+    let h = size * 0.5;
+    let (clear, light) = (ACCENT.with_alpha(0.0), ACCENT.with_alpha(0.85));
+    list.gradient(
+        right - tail,
+        y - h / 2.0,
+        tail,
+        h,
+        h / 2.0,
+        clear,
+        light,
+        true,
+    );
 }
 
 fn cue_left(text_x: f32, size: f32) -> f32 {
@@ -1169,6 +1232,7 @@ mod tests {
             now_ms,
             layout,
             storey: 0,
+            bar: None,
             large: false,
             alone: false,
             over_video: false,
@@ -1298,6 +1362,7 @@ mod tests {
                         now_ms: 10_000.0,
                         layout: &layout,
                         storey: 1,
+                        bar: None,
                         large: false,
                         alone,
                         over_video,

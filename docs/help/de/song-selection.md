@@ -22,6 +22,7 @@
   wiederholt. `Umschalt+Tab` wählt einen aus allen Gruppen.
 - Bleibst du auf einem Song, spielt eine Vorschau.
 - Mit [Zufallswiedergabe](settings.md#zufallswiedergabe) geht die Songauswahl von selbst weiter.
+- `F2` singt ein [Medley aus 5 zufälligen Songs](medley.md#aus-der-songauswahl) der Gruppe oder der Suche.
 - `F7` [spielt Songs nur ab](#playback-ohne-singen), ohne Singen.
 - Ein Zeichen mit zwei Personen auf dem Cover steht für ein [Duett](duets.md). Dort siehst du den
   Rekord jeder Stimme.
@@ -44,7 +45,8 @@ gefunden, steht die Zeile unter dem Cover. `Esc` löscht die Suche.
 |---|---|
 | **Singen** | startet den Song, wie `Enter` |
 | **Gemeinsam singen** | erst wählt ihr, wer singt, dann startet dieser Song |
-| **Medley mit diesem Song** | beginnt ein [Medley](medley.md) mit diesem Song |
+| **Medley mit diesem Song** | beginnt eine Liste für ein [Medley](medley.md) mit diesem Song, wie `F9` |
+| **Medley aus 5 zufälligen Songs** | singt sofort [fünf Songs der Gruppe](medley.md#aus-der-songauswahl), wie `F2` |
 | **Medley aus dieser Gruppe** | singt bis zu 90 Songs der Gruppe in zufälliger Reihenfolge, eine Playlist in ihrer eigenen |
 | **Playlists** | zeigt alle [Playlists](playlists.md), wie `Umschalt+F5` |
 | **Zu den Favoriten** | merkt den Song, wie `F3` |

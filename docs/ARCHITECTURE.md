@@ -505,6 +505,13 @@ The camera takes the place of the song video. The rest of the game knows a `Came
 - **One sheet per singer** is a setting. `StageLayout::with_own_sheets` divides the storey of a voice
   into fields, and `field` gives the place of a singer; for a shared sheet it is the storey itself, so
   drawing needs no case of its own. Lyrics and time bar still belong to the voice.
+- **The screen "Retro" is a stage of its own** (`singing/retro.rs`), after the CMD version and drawn
+  anew. A line stands still over the whole width, every singer has own lines, and the picture
+  stays free behind them. `retro_places` tells the count-in and the contest news where
+  everybody stands.
+- **Stars say what was hit** (`star_effects.rs`): a flash for 95% of a note, an explosion when all
+  scored notes of the line had one. They are pure functions of age and seed, so a frame needs no
+  state from the one before.
 - **Feedback comes from decided notes only,** so nothing shown is ever taken back. Every singer has
   one reserved place for messages. A more important message replaces another, the rest is dropped:
   a queue would praise a line that is long over.
@@ -728,6 +735,11 @@ Two or three teams of one to four singers, 2 to 32 rounds.
   later. The applause ends at least one second before the shortest of them is over. If a song
   begins with singing, the applause fades early, one second before the first note. It also fades
   in a pause and for players who leave.
+- **`F2` in the song selection** is the `D` of the mod: five songs of the visible ones, all of them drawn,
+  and the selected one has no advantage. Such a medley ends in the song selection, where group and
+  search are still the same, and an error is told there. `F9` is its `F`: it
+  begins a list, and there it sings the list. macOS may keep `Shift+F9` for itself. The
+  mod had a key for tagged songs and one for all; here the setting below decides.
 - **Only songs with medley tags** is a setting for groups that do not trust the automatic choice. It
   holds for random medleys, for the list, for whole groups and for the medley rounds of a contest,
   which keep the choice of their start.

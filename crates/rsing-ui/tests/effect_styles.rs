@@ -4,8 +4,8 @@ fn tiers_and_four_player_budget() {
     let mut events = Vec::new();
     for (kind, streak, count, duration) in [
         (HitKind::Hit, 1, 6, 240.),
-        (HitKind::Perfect, 2, 16, 420.),
-        (HitKind::Golden, 3, 24, 650.),
+        (HitKind::Perfect, 2, 0, 420.),
+        (HitKind::Golden, 3, 0, 420.),
         (HitKind::Streak, 10, 24, 750.),
         (HitKind::Streak, 30, 32, 900.),
         (HitKind::Streak, 50, 40, 1000.),

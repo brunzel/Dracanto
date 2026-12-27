@@ -88,6 +88,7 @@ type Picture = (&'static str, &'static [u8], &'static [u8]);
 const PICTURES: &[Picture] = pictures! {
     "song-selection"
     "singing"
+    "retro"
     "results"
     "song-menu"
     "playlists"

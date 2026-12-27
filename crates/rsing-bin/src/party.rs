@@ -770,6 +770,12 @@ impl App {
         self.medley.cancel();
         if !self.in_contest() {
             self.game.state = AppState::Medley;
+            if self.medley.end_quick() {
+                self.game.state = AppState::SongSelect;
+                if let Some(error) = self.medley.error.take().filter(|_| failed) {
+                    self.tools.say(rsing_ui::i18n::tr(error).into(), true);
+                }
+            }
             return;
         }
         self.medley.enabled = false;

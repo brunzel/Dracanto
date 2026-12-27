@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1
+
+- Medley of 5 random songs of the group or the search (`F2`)
+- Medley with the selected song (`F9`)
+- Singing screen **Retro**, as in the CMD version
+- A flash for every full note, an explosion of stars for a line of them, twinkling golden notes
+
 ## 1.2.0
 
 Feature sync with the CMD version of UltraStar Deluxe.

@@ -33,6 +33,7 @@
 | `A–Z` | In Titeln, Interpreten und Liedtexten suchen |
 | `Tab` | Zufälliger Song |
 | `Umschalt+Tab` | Zufälliger Song aus allen Gruppen |
+| `F2` | Medley aus 5 zufälligen Songs |
 | `F3` | Favorit ein oder aus |
 | `F4` | Ändern, wofür die Gruppen stehen |
 | `F5` | Den Song in die Playlist aufnehmen oder herausnehmen |
@@ -40,6 +41,7 @@
 | `F6` | Reihenfolge ändern |
 | `F7` | Playback ohne Singen |
 | `F8` | Songmenü |
+| `F9` | Medley mit diesem Song |
 | `Enter` | Singen |
 | `Strg+E` | Song bearbeiten |
 | `Strg+M` | Song aus einer MIDI-Datei |

@@ -33,6 +33,7 @@
 | `A–Z` | Search in titles, artists and lyrics |
 | `Tab` | Random song |
 | `Shift+Tab` | Random song from all groups |
+| `F2` | Medley of 5 random songs |
 | `F3` | Favorite on or off |
 | `F4` | Change what the groups stand for |
 | `F5` | Put the song into the playlist or take it out |
@@ -40,6 +41,7 @@
 | `F6` | Change the order |
 | `F7` | Playback without singing |
 | `F8` | Song menu |
+| `F9` | Medley with this song |
 | `Enter` | Sing |
 | `Ctrl+E` | Edit the song |
 | `Ctrl+M` | Song from a MIDI file |

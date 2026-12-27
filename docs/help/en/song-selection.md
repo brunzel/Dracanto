@@ -22,6 +22,7 @@
   `Shift+Tab` picks one from all groups.
 - A preview plays when you stay on a song.
 - With [Shuffle](settings.md#shuffle), the song selection goes on by itself.
+- `F2` sings a [medley of 5 random songs](medley.md#from-the-song-selection) of the group or the search.
 - `F7` only [plays songs](#playback-without-singing), without singing.
 - A sign with two people on the cover marks a [duet](duets.md). It shows the record of
   each part.
@@ -44,7 +45,8 @@ lyrics, the line appears below the cover. `Esc` clears the search.
 |---|---|
 | **Sing** | starts the song, like `Enter` |
 | **Sing together** | first choose who sings, then this song starts |
-| **Medley with this song** | begins a [medley](medley.md) with this song |
+| **Medley with this song** | begins a list for a [medley](medley.md) with this song, like `F9` |
+| **Medley of 5 random songs** | sings [five songs of the group](medley.md#from-the-song-selection) at once, like `F2` |
 | **Medley from this group** | sings up to 90 songs of the group in random order, a playlist in its own order |
 | **Playlists** | shows all [playlists](playlists.md), like `Shift+F5` |
 | **Add to favorites** | marks the song, like `F3` |

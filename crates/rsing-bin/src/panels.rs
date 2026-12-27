@@ -442,6 +442,7 @@ impl App {
                 self.game.state = AppState::PlayerSelect;
             }
             Entry::Medley => self.medley_with(vec![index]),
+            Entry::QuickMedley => self.quick_medley(),
             Entry::GroupMedley => {
                 let mut group = self.song_select.visible_indices().to_vec();
                 // A playlist has an order on purpose.
@@ -460,7 +461,7 @@ impl App {
         }
     }
 
-    fn shuffle_songs(&mut self, songs: &mut [usize]) {
+    pub(super) fn shuffle_songs(&mut self, songs: &mut [usize]) {
         for at in (1..songs.len()).rev() {
             let other = (self.next_random() * (at + 1) as f64) as usize;
             songs.swap(at, other.min(at));
@@ -1395,6 +1396,113 @@ pub(super) mod tests {
         assert!(!app.medley.enabled && !app.song_select.medley_only);
         assert_eq!(app.game.state, AppState::SongSelect);
         assert_eq!(group(&app), "Rock", "where the medley began");
+    }
+
+    #[test]
+    fn f2_sings_five_random_songs_of_those_that_are_shown() {
+        let mut first = std::collections::HashSet::new();
+        let mut app = app();
+        while group(&app) != "Rock" {
+            press(&mut app, &[KeyCode::ArrowDown]);
+        }
+        let selected_song = selected(&app);
+        for _ in 0..40 {
+            press(&mut app, &[KeyCode::F2]);
+            assert_eq!(app.game.state, AppState::Countdown);
+            assert_eq!(app.medley.total, 5);
+            let song = app.game.session.song_index.unwrap();
+            let mut songs = vec![song];
+            songs.extend(&app.medley.remaining);
+            songs.sort();
+            assert_eq!(songs, [1, 3, 5, 7, 9], "each of them once");
+            first.insert(song);
+            // Leaving it leads back to the same place in the list.
+            press(&mut app, &[KeyCode::Escape]);
+            assert_eq!(app.game.state, AppState::SongSelect);
+            app.update_song_select(16.0);
+            assert!(!app.medley.enabled && !app.song_select.medley_only);
+            assert_eq!((group(&app), selected(&app)), ("Rock", selected_song));
+        }
+        assert_eq!(first.len(), 5, "the selected song has no advantage");
+    }
+
+    #[test]
+    fn a_quick_medley_follows_the_search_and_the_wish_for_tags() {
+        let mut app = app();
+        while app.song_select.visible_indices().len() < 10 {
+            press(&mut app, &[KeyCode::ArrowDown]);
+        }
+        let mut drawn = std::collections::HashSet::new();
+        for _ in 0..30 {
+            press(&mut app, &[KeyCode::F2]);
+            assert_eq!(app.medley.total, 5, "of nine songs that suit it");
+            drawn.insert(app.game.session.song_index.unwrap());
+            drawn.extend(&app.medley.remaining);
+            press(&mut app, &[KeyCode::Escape]);
+        }
+        assert_eq!(drawn.len(), 9, "never the one without an excerpt");
+        write(&mut app, "Song 7");
+        press(&mut app, &[KeyCode::F2]);
+        assert_eq!(
+            (app.medley.total, app.game.session.song_index),
+            (1, Some(7))
+        );
+        press(&mut app, &[KeyCode::Escape]);
+        app.update_song_select(16.0);
+        assert_eq!(app.song_select.filter, "Song 7", "for another five");
+        // The excerpt of this song was found by the game.
+        press(&mut app, &[KeyCode::Escape]);
+        write(&mut app, "Song 4");
+        app.settings.medley_tagged = true;
+        for key in [KeyCode::F2, KeyCode::F9] {
+            press(&mut app, &[key]);
+            assert!(app.tools.toast.take().is_some() && !app.medley.enabled);
+            assert_eq!(app.game.state, AppState::SongSelect);
+        }
+    }
+
+    #[test]
+    fn a_quick_medley_that_ends_or_fails_leads_back_to_the_songs() {
+        let mut app = app();
+        choose(&mut app, Entry::QuickMedley);
+        assert!(app.medley.enabled);
+        app.medley.error = Some("Medley unavailable. Choose another song or retry.");
+        app.prepare_medley();
+        assert_eq!(app.game.state, AppState::SongSelect);
+        assert!(!app.medley.enabled && app.medley.error.is_none());
+        assert!(app.tools.toast.take().is_some(), "it says why");
+        press(&mut app, &[KeyCode::F2]);
+        app.leave_medley(None, false);
+        assert!(app.tools.toast.is_none(), "nobody asks who leaves");
+        press(&mut app, &[KeyCode::F2]);
+        app.game.state = AppState::Results;
+        app.leave_results(rsing_ui::results::NextStep::Songs);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        assert!(!app.medley.enabled);
+        // A medley of the medley page still ends there.
+        app.open_medley();
+        app.start_medley_round(vec![1, 3]);
+        app.game.state = AppState::Results;
+        app.leave_results(rsing_ui::results::NextStep::Songs);
+        assert_eq!(app.game.state, AppState::Medley);
+    }
+
+    #[test]
+    fn f9_begins_a_list_and_then_sings_it() {
+        let mut app = app();
+        while group(&app) != "Rock" {
+            press(&mut app, &[KeyCode::ArrowDown]);
+        }
+        let song = selected(&app).unwrap();
+        press(&mut app, &[KeyCode::F9]);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        assert_eq!(app.medley.queue, [song]);
+        app.update_song_select(16.0);
+        let next = selected(&app).unwrap();
+        press(&mut app, &[KeyCode::Enter, KeyCode::F2]);
+        assert_eq!(app.medley.queue, [song, next], "nothing is drawn here");
+        press(&mut app, &[KeyCode::F9]);
+        assert_eq!(app.game.state, AppState::Countdown);
     }
 
     #[test]

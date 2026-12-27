@@ -418,6 +418,7 @@ impl App {
                 self.browsing.held.show_heading();
             }
             KeyCode::Home | KeyCode::End => self.song_select.go_to_end(key == KeyCode::End),
+            KeyCode::F2 => self.quick_medley(),
             KeyCode::F3 => self.toggle_favourite(),
             KeyCode::F4 => self.change_grouping(1),
             KeyCode::F5 => self.toggle_in_playlist(self.modifiers.shift_key()),
@@ -431,6 +432,7 @@ impl App {
             KeyCode::F6 => self.change_song_order(),
             KeyCode::F7 => self.start_jukebox(),
             KeyCode::F8 => self.open_song_menu(),
+            KeyCode::F9 => self.medley_with_selected(),
             KeyCode::Tab if self.modifiers.shift_key() => self.random_song_anywhere(),
             KeyCode::Tab => self.random_song(),
             KeyCode::Backspace => {

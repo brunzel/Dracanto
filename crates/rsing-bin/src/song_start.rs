@@ -1,7 +1,7 @@
 //! Counting a song in, while workers read its chart, pictures, audio and video.
 use super::*;
 use rsing_format::{Part, Song};
-use rsing_library::{SongIndexEntry, StageView};
+use rsing_library::{SingScreen, SongIndexEntry, StageView};
 use rsing_platform::mic::MicState;
 use rsing_ui::count_in::{CountIn, Duet, Singer, HANDOVER_MS};
 use rsing_ui::show::{Show, SongRecord};
@@ -323,6 +323,7 @@ impl Counting {
             singers,
             duet: None,
             own_sheets: [0; 2],
+            retro: [0; 2],
             large_lyrics,
             has_cover,
             remaining_ms: if nothing_counted {
@@ -521,6 +522,16 @@ pub(super) fn own_sheets(mode: rsing_library::SheetMode, voice_of: &[usize]) -> 
     let singers = |voice| voice_of.iter().filter(|v| **v == voice).count();
     let sung = [singers(0), singers(1)].into_iter().filter(|n| *n > 0);
     rsing_ui::singing::own_sheets(mode, sung)
+}
+
+/// How many singers every voice has in the screen "Retro"; zeros in the others.
+/// Nobody knows the voices before the chart is read.
+pub(super) fn retro(screen: SingScreen, singers: usize, voice_of: &[usize]) -> [usize; 2] {
+    match (screen, voice_of) {
+        (SingScreen::Retro, []) => [singers, 0],
+        (SingScreen::Retro, _) => own_sheets(rsing_library::SheetMode::Own, voice_of),
+        _ => [0; 2],
+    }
 }
 
 /// Draw the count-in: the stage as it will stand at the start, and over it

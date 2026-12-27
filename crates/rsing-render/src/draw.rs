@@ -83,7 +83,7 @@ pub const KIND_TRI: f32 = 6.0; // filled triangle (p0/p1 in `aux`, p2 in `params
 pub const KIND_ELLIPSE: f32 = 7.0; // filled ellipse (bbox in `pos_size`)
 pub const KIND_GRADIENT: f32 = 8.0; // rounded gradient (end color in `aux`)
 pub const KIND_SOFT_LIGHT: f32 = 9.0; // elliptical light, transparent at its bounds
-pub const KIND_STAR: f32 = 10.0; // star (inner radius = params.y, points = params.w)
+pub const KIND_STAR: f32 = 10.0; // star (inner radius = params.y, points = params.w, turn = aux.x, every other ray = aux.y)
 pub const KIND_GLOW: f32 = 11.0; // smooth rounded-box distance falloff
 pub const KIND_SOFT_BEAM: f32 = 12.0; // analytic feathered cone
 
@@ -426,10 +426,30 @@ impl DrawList {
                 KIND_STAR,
                 inner.clamp(0.05, 0.9),
                 stroke,
-                points.clamp(4, 5) as f32,
+                points.clamp(4, 8) as f32,
             ],
-            aux: [0.0; 4],
+            aux: [0.0, 1.0, 0.0, 0.0],
         });
+    }
+
+    /// A filled star around its center, turned by `turn` radians. `inner`: how
+    /// far the corners between the rays reach, and `short`: how far every other
+    /// ray does, both as a share of the radius.
+    #[allow(clippy::too_many_arguments)]
+    pub fn turned_star(
+        &mut self,
+        [x, y]: [f32; 2],
+        radius: f32,
+        points: u32,
+        [inner, short]: [f32; 2],
+        turn: f32,
+        color: Color,
+    ) {
+        let d = 2.0 * radius;
+        self.star(x - radius, y - radius, d, points, inner, 0.0, color);
+        if let Some(star) = self.items.last_mut() {
+            star.aux = [turn, short, 0.0, 0.0];
+        }
     }
 
     /// Filled triangle through the three given points.

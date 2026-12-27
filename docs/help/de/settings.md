@@ -153,11 +153,23 @@ Song und ein Duett stehen für den Ordner.
 <!-- id: Category-Singing -->
 ## Singen
 
+<!-- id: SingScreen -->
+### Singbildschirm
+
+- **Normal:** Die Noten laufen auf die Linie zu.
+- **Retro:** wie in der CMD-Version von UltraStar Deluxe. Die Zeile steht still und füllt die ganze Breite,
+  und jeder Spieler hat eigene Noten, was auch immer bei **Notenblatt** steht.
+
+Die Ansicht wählst du unabhängig davon.
+
 <!-- id: StageView -->
 ### Ansicht
 
-Was du beim Singen siehst: **Alles**, **Noten und Text** oder **Nur Text**. Während eines Songs ändert es
-`V`. In einer Challenge und einer Party gibt es **Nur Text** nicht.
+Was du beim Singen siehst. Während eines Songs ändert es `V`.
+
+- **Alles:** Noten, Text und alle Anzeigen
+- **Noten und Text**
+- **Nur Text:** nicht in einer Challenge und einer Party
 
 <!-- id: Streaks -->
 ### Trefferserie
@@ -186,7 +198,7 @@ Welche Zeilen am Ende einen Kommentar bekommen: **Nur gute**, **Alle** oder kein
 <!-- id: Effects -->
 ### Effekte
 
-Funken, Ringe, fliegende Punkte und das Licht im Takt, während du singst. Schaltest du sie aus, bleiben
+Sterne, Ringe, fliegende Punkte und das Licht im Takt, während du singst. Schaltest du sie aus, bleiben
 Noten, Punkte und Kommentare.
 
 <!-- id: TimeDisplay -->

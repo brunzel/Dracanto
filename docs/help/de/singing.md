@@ -17,6 +17,9 @@ erreichen.
 
 ## Was du sonst noch siehst
 
+- **Ein Lichtblitz** am Ende einer Note heißt: ganz getroffen.
+- **Eine Sternenexplosion** folgt, wenn du jede Note der Zeile ganz getroffen hast.
+- **Goldene Noten** funkeln.
 - **Pfeile** zeigen, ob du höher oder tiefer singen musst.
 - **Lob** kommt nach einer Zeile, von *Fast* bis *Makellos*. Du bestimmst,
   [welche Zeilen](settings.md#zeilenlob) es bekommen.
@@ -32,13 +35,20 @@ erreichen.
 In den [Einstellungen](settings.md#singen) gibt es außerdem einen Balken für deine letzten Zeilen,
 Notennamen statt Silben, andere Effekte für den Text und eigene Noten für jeden Sänger.
 
+## Retro
+
+Auf dem [Singbildschirm](settings.md#singbildschirm) **Retro** steht jede Zeile still, wie in der CMD-Version von
+UltraStar Deluxe. Der Text hat einen festen Balken, und bei einem Duett hat jede Stimme ihren eigenen.
+
+![Zwei Spieler auf dem Singbildschirm Retro: jeder hat eigene Notenlinien, unten steht der Text](pictures/retro.jpg)
+
 ## Tasten
 
 | Taste | Wirkung |
 |---|---|
 | `P` oder `Leertaste` | Pause |
 | `S` | eine lange Pause überspringen, nach der letzten Note zu den Ergebnissen |
-| `V` | Ansicht: alles, Noten und Text oder nur Text |
+| `V` | [Ansicht](settings.md#ansicht): alles, Noten und Text oder nur Text |
 | `N` | die Noten ausblenden; noch einmal: auch die Punkte, dann den Text, dann die Zeit, dann alles wieder zeigen |
 | `L` | nur den Text ausblenden oder zeigen |
 | `K` | den Gesang aus dem Song nehmen oder zurückholen |

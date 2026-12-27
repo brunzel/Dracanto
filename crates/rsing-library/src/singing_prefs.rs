@@ -68,6 +68,17 @@ choices! {
 }
 
 choices! {
+    /// How the singing screen is built.
+    SingScreen {
+        /// The notes run to a line.
+        Normal = "normal",
+        /// As in the UltraStar Deluxe CMD Mod: one line of the song at a time
+        /// stands still, and every singer has own note lines.
+        Retro = "retro",
+    }
+}
+
+choices! {
     /// Which finished lines get a comment.
     LinePraise {
         Good = "good",
@@ -160,6 +171,7 @@ choices! {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SingingPrefs {
+    pub screen: SingScreen,
     pub extra_display: ExtraDisplay,
     pub line_praise: LinePraise,
     /// Sparks, rings, flying points and the pulse of the light.
@@ -198,6 +210,7 @@ pub struct SingingPrefs {
 impl Default for SingingPrefs {
     fn default() -> Self {
         Self {
+            screen: SingScreen::default(),
             extra_display: ExtraDisplay::default(),
             line_praise: LinePraise::default(),
             effects: true,
@@ -261,6 +274,7 @@ impl SingingPrefs {
             }
         };
         let code = |key: &str| text(key).unwrap_or_default();
+        prefs.screen = SingScreen::from_code(code("sing_screen"));
         prefs.extra_display = ExtraDisplay::from_code(code("extra_display"));
         prefs.line_praise = LinePraise::from_code(code("line_praise"));
         switch("effects", &mut prefs.effects);
@@ -296,7 +310,8 @@ impl SingingPrefs {
             .iter()
             .map(|(song, fit)| (song.clone(), fit.code().into()))
             .collect();
-        let values: [(&str, Value); 20] = [
+        let values: [(&str, Value); 21] = [
+            ("sing_screen", self.screen.code().into()),
             ("extra_display", self.extra_display.code().into()),
             ("line_praise", self.line_praise.code().into()),
             ("effects", self.effects.into()),
@@ -328,6 +343,7 @@ mod tests {
 
     fn changed() -> SingingPrefs {
         SingingPrefs {
+            screen: SingScreen::Retro,
             extra_display: ExtraDisplay::Microphone,
             line_praise: LinePraise::All,
             effects: false,

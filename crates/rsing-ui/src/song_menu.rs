@@ -12,6 +12,8 @@ pub enum Entry {
     Medley,
     /// Put the song into the queue of the medley.
     Queue,
+    /// Sing random songs of the group at once.
+    QuickMedley,
     /// Fill the queue with the whole group.
     GroupMedley,
     Playlist,
@@ -24,11 +26,12 @@ pub enum Entry {
 }
 
 impl Entry {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Sing,
         Self::Together,
         Self::Medley,
         Self::Queue,
+        Self::QuickMedley,
         Self::GroupMedley,
         Self::Playlist,
         Self::Favourite,
@@ -76,6 +79,7 @@ impl SongMenu {
             Entry::Editor => !offers.queueing && !offers.gamepad,
             Entry::Medley => offers.medley && !offers.queueing,
             Entry::Queue => offers.medley && offers.queueing,
+            Entry::QuickMedley => offers.group_songs > 1 && !offers.queueing,
             Entry::GroupMedley => offers.group_songs > 1,
             Entry::Playlist | Entry::Favourite | Entry::RandomSong | Entry::CheckFile => true,
         };
@@ -109,6 +113,7 @@ impl SongMenu {
                 Entry::Together => ("users", "Sing together"),
                 Entry::Medley => ("music_note", "Medley with this song"),
                 Entry::Queue => ("music_note", "Add to the queue"),
+                Entry::QuickMedley => ("dice", "Medley of 5 random songs"),
                 Entry::GroupMedley if offers.queueing => ("disc", "Add the whole group"),
                 Entry::GroupMedley => ("disc", "Medley from this group"),
                 Entry::Playlist => ("playlist_add", "Playlists"),
@@ -129,6 +134,8 @@ impl SongMenu {
                 Entry::Playlist => crate::pad::key_name("Shift+F5"),
                 Entry::RandomSong => crate::pad::key_name("Shift+Tab"),
                 Entry::Playback => "F7".into(),
+                Entry::QuickMedley => "F2".into(),
+                Entry::Medley => "F9".into(),
                 _ => String::new(),
             };
             Line::new(icon, tr(text)).detail(detail)
@@ -164,7 +171,12 @@ mod tests {
         assert!(all.entries().contains(&Entry::GroupMedley));
         assert!(!all.entries().contains(&Entry::Queue));
         let plain = menu(false, false, 1);
-        for entry in [Entry::Medley, Entry::Queue, Entry::GroupMedley] {
+        for entry in [
+            Entry::Medley,
+            Entry::Queue,
+            Entry::QuickMedley,
+            Entry::GroupMedley,
+        ] {
             assert!(!plain.entries().contains(&entry));
         }
         // While a medley is put together nothing else can begin.
@@ -174,6 +186,7 @@ mod tests {
             Entry::Sing,
             Entry::Together,
             Entry::Medley,
+            Entry::QuickMedley,
             Entry::Playback,
             Entry::Editor,
         ] {

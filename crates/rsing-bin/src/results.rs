@@ -179,6 +179,7 @@ impl App {
         self.stage_extras.voices = super::voice_recording::Voices::None;
         self.game.back_to_song_select();
         match step {
+            _ if self.medley.end_quick() => {}
             _ if self.medley.enabled => self.game.state = AppState::Medley,
             NextStep::Restart => {
                 self.game.sing_again();

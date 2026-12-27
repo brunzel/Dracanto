@@ -731,9 +731,12 @@ mod tests {
         assert_eq!(app.main_menu.cursor, 2, "around the rows");
         app.key_down(KeyCode::ArrowRight, None);
         assert!(app.main_menu.quits() && app.main_menu.selected().is_none());
-        for key in [KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowRight] {
+        app.key_down(KeyCode::ArrowRight, None);
+        assert!(app.main_menu.quits());
+        for key in [KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowLeft] {
             app.key_down(key, None);
-            assert!(app.main_menu.quits(), "{key:?}");
+            assert_eq!(app.main_menu.selected().unwrap().0, "Party", "{key:?}");
+            app.key_down(KeyCode::ArrowRight, None);
         }
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ConfirmQuit);

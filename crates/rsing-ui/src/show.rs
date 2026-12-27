@@ -3,12 +3,11 @@
 
 use crate::feedback::LineGrade;
 use crate::gameplay::{FinishedLine, GameplayEngine};
-use crate::motion::MotionPolicy;
-use crate::sheet::{fold_to_target, nearest_pitch, Sparks};
+use crate::sheet::{fold_to_target, nearest_pitch};
 use crate::song_model::SongModel;
 use crate::stage_extras::{Extras, StageOptions};
 use crate::voices::SongVoice;
-use rsing_library::StageView;
+use rsing_library::{SingScreen, StageView};
 use rsing_platform::mic::MAX_PLAYERS;
 use rsing_scoring::PitchSample;
 
@@ -32,13 +31,24 @@ pub struct Voice {
     pub note: Option<usize>,
     /// +1: the note is higher than the voice, -1: lower, 0: no help needed.
     pub guide: i8,
-    /// Within a quarter of a semitone.
-    pub centered: bool,
+    /// The note whose bar shows the voice. It stays for a moment when a single
+    /// block of the microphone misses, so that the bar does not flicker.
+    pub shown: Option<usize>,
+    /// How brightly the bar of that note is lit, 0 to 1.
+    pub shine: f32,
+    /// The same for the core that says "right in the middle", within a quarter
+    /// of a semitone. It follows the average, not every wobble.
+    pub core: f32,
+    /// Grows from 0 to 1 while a long note is held.
+    pub warmth: f32,
     /// Loudness, 0 to 1, for the ring around the marker.
     pub level: f32,
     /// How long the current note has been hit without a break.
     pub held_ms: f64,
     pub vibrato: bool,
+    /// Average distance to the note in semitones.
+    lean: f32,
+    lost_ms: f64,
     beside_ms: f64,
     silent_ms: f64,
     seen: usize,
@@ -94,7 +104,6 @@ pub struct Singer {
     /// Time since the record was beaten.
     pub record_ms: Option<f64>,
     pub extras: Extras,
-    stream: f64,
 }
 
 /// What is missing on the singing screen, for singing by heart.
@@ -144,7 +153,6 @@ pub enum Shown {
 #[derive(Debug)]
 pub struct Show {
     pub singers: [Singer; MAX_PLAYERS],
-    pub sparks: Sparks,
     /// One per voice, because the cache tells songs apart by their number of
     /// lines only.
     pub lyrics: [crate::lyrics::LyricsCache; 2],
@@ -158,7 +166,11 @@ pub struct Show {
     records: [Option<SongRecord>; MAX_PLAYERS],
     record_age_ms: f64,
     view: StageView,
-    views: [f32; 3],
+    views: [f32; StageView::ALL.len()],
+    /// Share of the screen "Retro" in the picture.
+    retro: f32,
+    /// Nothing has been seen yet, so nothing has to change slowly.
+    fresh: bool,
     hidden: Hidden,
     /// How much of notes, scores, lyrics and time is there.
     shown: [f32; 4],
@@ -182,7 +194,6 @@ impl Default for Show {
         };
         Self {
             singers: [singer; MAX_PLAYERS],
-            sparks: Sparks::default(),
             lyrics: Default::default(),
             crown: None,
             points: None,
@@ -191,6 +202,8 @@ impl Default for Show {
             record_age_ms: 0.0,
             view: StageView::Full,
             views: [1.0, 0.0, 0.0],
+            retro: 0.0,
+            fresh: true,
             hidden: Hidden::default(),
             shown: [1.0; 4],
             streaks: true,
@@ -246,6 +259,9 @@ impl Show {
 
     pub fn set_options(&mut self, options: StageOptions) {
         self.options = options;
+        if self.fresh {
+            self.retro = self.retro_target();
+        }
         for lyrics in &mut self.lyrics {
             lyrics.set_look(options.look);
         }
@@ -270,8 +286,8 @@ impl Show {
         self.shown[part as usize]
     }
 
-    fn targets(&self) -> [f32; 3] {
-        let mut targets = [0.0; 3];
+    fn targets(&self) -> [f32; StageView::ALL.len()] {
+        let mut targets = [0.0; StageView::ALL.len()];
         targets[self.view as usize] = 1.0;
         targets
     }
@@ -279,6 +295,15 @@ impl Show {
     /// Share of a view in the picture, during a change of several ones.
     pub fn view(&self, view: StageView) -> f32 {
         self.views[view as usize]
+    }
+
+    fn retro_target(&self) -> f32 {
+        f32::from(self.options.screen == SingScreen::Retro)
+    }
+
+    /// Share of the screen "Retro", during a change to it or away from it.
+    pub fn retro(&self) -> f32 {
+        self.retro
     }
 
     /// Any key or mouse movement brings the buttons back.
@@ -312,7 +337,6 @@ impl Show {
         engine: &mut GameplayEngine,
         voices: &[SongVoice],
         finished: &[FinishedLine],
-        policy: MotionPolicy,
     ) {
         let dt = if dt_ms.is_finite() {
             dt_ms.clamp(0.0, 100.0)
@@ -349,18 +373,6 @@ impl Show {
             singer.meter.advance(dt, engine, player, model, now_ms);
             singer.advance_stars(dt, engine.feedback.displayed_scores[player]);
             follow(&mut singer.heat, singer.heat_target, 1.0 / 0.6, dt);
-            // A held golden note throws 24 sparks per second.
-            let golden = singer.voice.note.filter(|&n| model.notes[n].golden);
-            match golden.filter(|_| !policy.reduced() && self.options.effects) {
-                Some(note) => {
-                    singer.stream += dt * 24.0 / 1000.0;
-                    while singer.stream >= 1.0 {
-                        singer.stream -= 1.0;
-                        self.sparks.emit(player, model.notes[note].pitch);
-                    }
-                }
-                None => singer.stream = 0.0,
-            }
             if singer.voice.praise(model) {
                 engine.feedback.observe_vibrato(player);
             }
@@ -379,6 +391,9 @@ impl Show {
         let points = self.points.take().filter(|points| points.len() >= players);
         self.advance_crown(dt, points.as_deref().unwrap_or(&scores), engine);
         self.record_age_ms += dt;
+        self.fresh = false;
+        let step = (dt / 500.0) as f32;
+        self.retro += (self.retro_target() - self.retro).clamp(-step, step);
         let targets = self.targets();
         for (view, target) in self.views.iter_mut().zip(targets) {
             let step = (dt / 250.0) as f32;
@@ -396,7 +411,6 @@ impl Show {
         };
         let step = step as f32;
         self.controls += (goal - self.controls).clamp(-step, step);
-        self.sparks.advance(dt as f32);
     }
 
     /// Whether every one of these singers has finished a line.
@@ -483,7 +497,7 @@ impl Voice {
             self.held_ms = 0.0;
             self.beside_ms = 0.0;
             self.guide = 0;
-            self.centered = false;
+            self.light(dt, None);
             if self.silent_ms > SILENCE_MS {
                 self.pitch = None;
             }
@@ -511,8 +525,12 @@ impl Voice {
             0.0
         };
         self.note = hit;
-        self.centered = hit
-            .is_some_and(|i| !model.notes[i].rap && (folded - model.notes[i].pitch).abs() <= 0.25);
+        let lean = hit.map(|i| {
+            let note = &model.notes[i];
+            let lean = (folded - note.pitch) as f32;
+            (i, (!note.rap).then_some(lean))
+        });
+        self.light(dt, lean);
         match active.filter(|&i| hit.is_none() && model.notes[i].scored) {
             Some(i) => {
                 self.beside_ms += dt;
@@ -538,6 +556,38 @@ impl Voice {
         }
         if hit.is_none() {
             self.vibrato = false;
+        }
+    }
+
+    /// The light on the bar follows the voice, but slowly: pitch detection is
+    /// never quite steady. `hit`: the note and how far the voice is beside it.
+    fn light(&mut self, dt: f64, hit: Option<(usize, Option<f32>)>) {
+        /// A gap in the voice that nobody shall see.
+        const GAP_MS: f64 = 150.0;
+        const CENTER: f32 = 0.25;
+        if let Some((note, lean)) = hit {
+            if self.shown != Some(note) {
+                self.shown = Some(note);
+                (self.core, self.warmth) = (0.0, 0.0);
+                self.lean = lean.unwrap_or_default();
+            }
+            self.lost_ms = 0.0;
+            follow(&mut self.lean, lean.unwrap_or_default(), 8.0, dt);
+            let center = lean.is_some() && self.lean.abs() <= CENTER;
+            follow(&mut self.core, f32::from(center), 6.0, dt);
+            follow(&mut self.shine, 1.0, 20.0, dt);
+            self.warmth = (self.warmth + (dt / 1_500.0) as f32).min(1.0);
+            return;
+        }
+        self.lost_ms += dt;
+        if self.lost_ms > GAP_MS {
+            for light in [&mut self.shine, &mut self.core, &mut self.warmth] {
+                follow(light, 0.0, 12.0, dt);
+            }
+            if self.shine < 0.02 {
+                self.shown = None;
+                (self.shine, self.core, self.warmth) = (0.0, 0.0, 0.0);
+            }
         }
     }
 
@@ -831,13 +881,59 @@ mod tests {
         let last = engine.samples[0].last().unwrap().time_ms;
         let mut heard = |at: f64| {
             clock.set_position_ms(at);
-            show.advance(10.0, at, &mut engine, &voices, &[], MotionPolicy::default());
+            show.advance(10.0, at, &mut engine, &voices, &[]);
             show.singers[0].voice.note.is_some()
         };
         assert!(heard(last + 20.0));
         // The run-up after a pause starts three seconds earlier.
         assert!(!heard(last - 500.0));
         assert!(heard(last + 20.0));
+    }
+
+    /// Pitch detection wobbles and misses single blocks. The bar must not
+    /// flicker with it, but it goes out when the voice stops.
+    #[test]
+    fn the_light_on_a_sung_note_is_steady() {
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 400 0 a\nE");
+        let voices = SongVoice::all(&song);
+        let mut voice = Voice::default();
+        let mut frame = |at: f64, pitch: Option<f64>| {
+            let samples = [PitchSample { time_ms: at, pitch }];
+            let heard = Heard {
+                samples: &samples,
+                now_ms: at,
+                tolerance: 1.0,
+                level: 0.7,
+            };
+            let before = voice;
+            voice.advance(16.0, &heard, &voices[0].model);
+            let steps = [
+                voice.shine - before.shine,
+                voice.core - before.core,
+                voice.warmth - before.warmth,
+            ];
+            (voice, steps.into_iter().map(f32::abs).fold(0.0, f32::max))
+        };
+        for i in 0..300 {
+            // A new block every three frames, now and then without a pitch.
+            let block = i / 3;
+            let wobble = [0.35, -0.3, 0.1, -0.35, 0.3][block % 5];
+            let pitch = (block % 11 != 0).then_some(wobble);
+            let (voice, step) = frame(1_000.0 + 16.0 * i as f64, pitch);
+            if i > 60 {
+                assert_eq!(voice.shown, Some(0), "frame {i}");
+                assert!(
+                    voice.shine > 0.9 && voice.core > 0.7,
+                    "frame {i}: {voice:?}"
+                );
+                assert!(step < 0.06, "frame {i} jumps by {step}");
+            }
+        }
+        let mut last = 1.0;
+        for i in 300..360 {
+            last = frame(1_000.0 + 16.0 * i as f64, None).0.shine;
+        }
+        assert_eq!(last, 0.0, "silence");
     }
 
     #[test]
@@ -868,14 +964,46 @@ mod tests {
             show.singers[0].lines = 1;
             show.singers[1].lines = 1;
             show.points = points;
-            let policy = MotionPolicy::default();
-            show.advance(10.0, 0.0, &mut engine, &voices, &[], policy);
+            show.advance(10.0, 0.0, &mut engine, &voices, &[]);
             show.crown.map(|crown| crown.player)
         };
         // Nobody has sung anything, so the engine knows no leader.
         assert_eq!(leader(None), None);
         assert_eq!(leader(Some(vec![1_000, 3_000])), Some(1));
         assert_eq!(leader(Some(vec![3_000, 1_000])), Some(0));
+    }
+
+    #[test]
+    fn a_song_begins_on_its_screen_and_changes_slowly_later() {
+        let on = |screen| StageOptions {
+            screen,
+            ..Default::default()
+        };
+        let mut show = Show::new(StageView::Full);
+        show.set_options(on(SingScreen::Retro));
+        assert_eq!(show.retro(), 1.0, "the first picture is right at once");
+        assert_eq!(
+            show.view(StageView::Full),
+            1.0,
+            "the view is another choice"
+        );
+
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 4 0 a\nE");
+        let voices = SongVoice::all(&song);
+        let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
+        let easy = rsing_scoring::Difficulty::Easy;
+        let mut engine = GameplayEngine::new(&song, 1, 44100, 2048, clock, easy);
+        show.advance(10.0, 0.0, &mut engine, &voices, &[]);
+        show.set_options(on(SingScreen::Normal));
+        assert_eq!(show.retro(), 1.0);
+        for _ in 0..5 {
+            show.advance(50.0, 0.0, &mut engine, &voices, &[]);
+        }
+        assert!((show.retro() - 0.5).abs() < 0.01);
+        for _ in 0..6 {
+            show.advance(50.0, 0.0, &mut engine, &voices, &[]);
+        }
+        assert_eq!(show.retro(), 0.0);
     }
 
     #[test]
@@ -888,14 +1016,7 @@ mod tests {
         let mut engine = GameplayEngine::new(&song, 1, 44100, 2048, clock, easy);
         let mut run = |show: &mut Show, ms: f64| {
             for _ in 0..(ms / 10.0) as usize {
-                show.advance(
-                    10.0,
-                    0.0,
-                    &mut engine,
-                    &voices,
-                    &[],
-                    MotionPolicy::default(),
-                );
+                show.advance(10.0, 0.0, &mut engine, &voices, &[]);
             }
         };
         run(&mut show, 3_900.0);

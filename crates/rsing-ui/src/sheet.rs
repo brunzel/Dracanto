@@ -1,8 +1,7 @@
-//! Pure note-sheet math: lane scale, sheet rect, pitch folding, the player
-//! pitch trace, and the hit sparkles. No GPU/rendering here — the parent draws
-//! the returned geometry with `rsing-render` draw lists.
+//! Pure note-sheet math: lane scale, sheet rect, pitch folding and the player
+//! pitch trace. No GPU/rendering here — the parent draws the returned geometry
+//! with `rsing-render` draw lists.
 
-use crate::rng::Lcg;
 use rsing_format::{beat_to_ms, Song};
 use rsing_scoring::PitchSample;
 
@@ -363,84 +362,89 @@ fn extend_fill(
     }
 }
 
-/// One spark that left a voice marker. Its place is measured in authored pixels
-/// from the marker, so it survives a change of the window size.
+/// What a singer sang on one note without a break: the note itself, or another
+/// pitch in its octave.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Spark {
-    pub player: usize,
-    /// Height of the marker in semitones when the spark left it.
+pub struct SungRun {
+    /// Index into the notes that were asked for.
+    pub note: usize,
+    pub hit: bool,
     pub pitch: f64,
-    pub x: f32,
-    pub y: f32,
-    pub vx: f32,
-    pub vy: f32,
-    pub age_ms: f32,
-    pub life_ms: f32,
-    pub size: f32,
+    pub start_ms: f64,
+    pub end_ms: f64,
 }
 
-impl Spark {
-    pub fn fade(&self) -> f32 {
-        (1.0 - self.age_ms / self.life_ms).clamp(0.0, 1.0)
-    }
-}
-
-/// Sparks that stream from a voice while it holds a golden note.
-#[derive(Debug, Default)]
-pub struct Sparks {
-    sparks: Vec<Spark>,
-    count: u64,
-}
-
-impl Sparks {
-    /// Most living sparks of one player.
-    pub const MAX_PER_PLAYER: usize = 48;
-
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// One spark flies off to the left, where the sung notes go.
-    pub fn emit(&mut self, player: usize, pitch: f64) {
-        if self.sparks.iter().filter(|s| s.player == player).count() >= Self::MAX_PER_PLAYER {
-            return;
+/// Everything that was sung on `notes` between two moments, in the order of
+/// time. A sample speaks for the time before it, as in [`build_trace`]. Beside
+/// the notes nothing is recorded; freestyle has no right and wrong.
+pub fn sung_runs(
+    samples: &[PitchSample],
+    notes: &[NoteTiming],
+    from_ms: f64,
+    now_ms: f64,
+    tolerance: f64,
+) -> Vec<SungRun> {
+    /// A wrong pitch moves less than this without beginning a new run.
+    const STEADY: f64 = 0.75;
+    /// The voice slides through shorter ones on its way.
+    const SHORTEST_MS: f64 = 50.0;
+    let mut runs: Vec<SungRun> = Vec::new();
+    // Time and note of the previous sample if it was voiced.
+    let mut previous: Option<(f64, Option<usize>)> = None;
+    let (mut interval, mut last_time) = (0.0, None);
+    let from = samples.partition_point(|s| s.time_ms < from_ms);
+    let to = samples.partition_point(|s| s.time_ms <= now_ms);
+    for s in &samples[from..to.max(from)] {
+        let step = last_time.map_or(0.0, |last| s.time_ms - last);
+        last_time = Some(s.time_ms);
+        if step > 0.0 && step <= PITCH_HOLD_MS {
+            interval = step;
         }
-        self.count += 1;
-        let mut rng = Lcg(self.count.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ player as u64);
-        let _ = rng.next_u64();
-        let mut uniform = |lo, hi| rng.uniform(lo, hi) as f32;
-        let angle = std::f32::consts::PI + uniform(-1.1, 1.1);
-        let speed = uniform(60.0, 170.0);
-        self.sparks.push(Spark {
-            player,
-            pitch,
-            x: 0.0,
-            y: 0.0,
-            vx: angle.cos() * speed,
-            vy: angle.sin() * speed - 30.0,
-            age_ms: 0.0,
-            life_ms: uniform(450.0, 850.0),
-            size: uniform(4.0, 9.0),
-        });
-    }
-
-    /// Advance particles by `dt_ms` and drop expired ones.
-    pub fn advance(&mut self, dt_ms: f32) {
-        for s in &mut self.sparks {
-            s.age_ms += dt_ms;
-            s.x += s.vx * dt_ms / 1000.0;
-            s.y += s.vy * dt_ms / 1000.0;
+        let Some(pitch) = s.pitch else {
+            previous = None;
+            continue;
+        };
+        let connected = previous.filter(|(time, _)| s.time_ms - time <= PITCH_HOLD_MS);
+        let since = connected.map_or(s.time_ms - interval, |(time, _)| time);
+        let on = active_note(s.time_ms, notes);
+        // The voice held on while the previous note ended.
+        if let (Some((_, Some(before))), Some(last)) = (connected, runs.last_mut()) {
+            if on != Some(before) && last.note == before {
+                last.end_ms = last.end_ms.max(s.time_ms.min(notes[before].end_ms));
+            }
         }
-        self.sparks.retain(|s| s.age_ms < s.life_ms);
+        previous = Some((s.time_ms, on));
+        let Some(note) = on.filter(|&i| notes[i].scored) else {
+            continue;
+        };
+        let target = &notes[note];
+        let hit = target.hit_by(pitch, tolerance);
+        let pitch = if hit {
+            target.pitch
+        } else {
+            fold_to_target(pitch, Some(target.pitch)).round()
+        };
+        let (start_ms, end_ms) = (since.max(target.start_ms), s.time_ms.min(target.end_ms));
+        let goes_on = |last: &&mut SungRun| {
+            last.note == note
+                && last.hit == hit
+                && (last.pitch - pitch).abs() < STEADY
+                && start_ms <= last.end_ms + 1.0
+        };
+        match runs.last_mut().filter(goes_on) {
+            Some(last) => last.end_ms = last.end_ms.max(end_ms),
+            None => runs.push(SungRun {
+                note,
+                hit,
+                pitch,
+                start_ms,
+                end_ms,
+            }),
+        }
     }
-
-    pub fn sparks(&self) -> &[Spark] {
-        &self.sparks
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.sparks.is_empty()
-    }
+    let newest = runs.last().copied();
+    runs.retain(|run| run.hit || run.end_ms - run.start_ms >= SHORTEST_MS || Some(*run) == newest);
+    runs
 }
 
 #[cfg(test)]
@@ -781,24 +785,43 @@ mod tests {
     }
 
     #[test]
-    fn sparks_leave_to_the_left_expire_and_stay_bounded() {
-        let mut sparks = Sparks::new();
-        for _ in 0..500 {
-            sparks.emit(0, 3.0);
-            sparks.emit(2, -1.0);
-        }
-        assert_eq!(sparks.sparks().len(), 2 * Sparks::MAX_PER_PLAYER);
-        for s in sparks.sparks() {
-            assert!(s.vx < 0.0, "sung notes move to the left");
-            assert_eq!(s.pitch, if s.player == 0 { 3.0 } else { -1.0 });
-            assert_eq!(s.fade(), 1.0);
-        }
-        let first = sparks.sparks()[0];
-        sparks.advance(100.0);
-        let moved = sparks.sparks()[0];
-        assert!((moved.x - first.vx * 0.1).abs() < 1e-4);
-        assert!(moved.fade() < 1.0);
-        sparks.advance(1000.0);
-        assert!(sparks.is_empty());
+    fn runs_tell_hits_from_wrong_notes_and_ignore_the_rests() {
+        let note = |start_ms, end_ms, pitch| NoteTiming {
+            start_ms,
+            end_ms,
+            pitch,
+            golden: false,
+            melisma: false,
+            scored: true,
+            rap: false,
+        };
+        let free = NoteTiming {
+            scored: false,
+            ..note(3_000.0, 4_000.0, 0.0)
+        };
+        let notes = [
+            note(1_000.0, 2_000.0, 5.0),
+            note(2_200.0, 2_800.0, 7.0),
+            free,
+        ];
+        // Right for half of the first note, an octave higher; then four
+        // semitones too low until the end of the freestyle note.
+        let samples: Vec<_> = (0..200)
+            .map(|i| i as f64 * 20.0)
+            .map(|time_ms| PitchSample {
+                time_ms,
+                pitch: Some(if time_ms <= 1_500.0 { 17.2 } else { 1.1 }),
+            })
+            .collect();
+        let runs = sung_runs(&samples, &notes, 0.0, 4_000.0, 1.0);
+        let seen: Vec<_> = runs.iter().map(|r| (r.note, r.hit, r.pitch)).collect();
+        assert_eq!(seen, [(0, true, 5.0), (0, false, 1.0), (1, false, 1.0)]);
+        assert_eq!((runs[0].start_ms, runs[0].end_ms), (1_000.0, 1_500.0));
+        assert_eq!((runs[1].start_ms, runs[1].end_ms), (1_500.0, 2_000.0));
+        assert_eq!((runs[2].start_ms, runs[2].end_ms), (2_200.0, 2_800.0));
+        // Nothing of what is still to come.
+        let early = sung_runs(&samples, &notes, 0.0, 1_200.0, 1.0);
+        assert_eq!((early.len(), early[0].end_ms), (1, 1_200.0));
+        assert!(sung_runs(&[], &notes, 0.0, 4_000.0, 1.0).is_empty());
     }
 }

@@ -13,7 +13,7 @@ pub enum StageView {
 }
 
 impl StageView {
-    const ALL: [Self; 3] = [Self::Full, Self::Focus, Self::Lyrics];
+    pub const ALL: [Self; 3] = [Self::Full, Self::Focus, Self::Lyrics];
 
     pub fn code(self) -> &'static str {
         match self {

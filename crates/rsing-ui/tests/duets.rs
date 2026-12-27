@@ -4,7 +4,6 @@
 use rsing_audio::SongClock;
 use rsing_format::{beat_to_ms, parse_song, Part, Song};
 use rsing_scoring::Difficulty;
-use rsing_ui::motion::MotionPolicy;
 use rsing_ui::performance::Review;
 use rsing_ui::show::Show;
 use rsing_ui::{playback_range, usual_part, GameplayEngine, ResultRow, Skip, SongVoice};
@@ -74,9 +73,8 @@ impl Round {
             self.engine.record_pitch(player, pitch);
             let finished = self.engine.update(&self.voices);
             lines.extend(finished.iter().map(|line| (line.player, line.line)));
-            let policy = MotionPolicy::default();
             let (engine, show) = (&mut self.engine, &mut self.show);
-            show.advance(10.0, now, engine, &self.voices, &finished, policy);
+            show.advance(10.0, now, engine, &self.voices, &finished);
         }
         lines
     }
@@ -162,29 +160,24 @@ fn four_singers_share_the_parts_and_miss_only_their_own_notes() {
 
 #[test]
 fn everybody_is_shown_on_the_notes_of_their_own_voice() {
-    // Per singer the note that is hit, the line of the meter and the sparks.
+    // Per singer the note that is hit and the line of the meter.
     let at = |ms: f64| {
         let mut round = duet(&[One, Two]);
         round.sing_until(ms, |_, _| true);
-        let sparks = |player| {
-            let mut sparks = round.show.sparks.sparks().iter();
-            sparks.any(|spark| spark.player == player)
-        };
         [0, 1].map(|player| {
             let singer = &round.show.singers[player];
-            (singer.voice.note, singer.meter.line, sparks(player))
+            (singer.voice.note, singer.meter.line)
         })
     };
-    // Together, with a golden note in part 1 only.
-    let together = [(Some(1), Some(0), true), (Some(0), Some(0), false)];
+    let together = [(Some(1), Some(0)), (Some(0), Some(0))];
     assert_eq!(at(21_000.0), together);
     // Then each part alone. The partner has no note there.
     let second = at(31_000.0);
-    assert_eq!(second.map(|(note, ..)| note), [None, Some(2)]);
-    assert_eq!(second.map(|(_, line, _)| line), [Some(0), Some(1)]);
+    assert_eq!(second.map(|(note, _)| note), [None, Some(2)]);
+    assert_eq!(second.map(|(_, line)| line), [Some(0), Some(1)]);
     let first = at(45_000.0);
-    assert_eq!(first.map(|(note, ..)| note), [Some(2), None]);
-    assert_eq!(first.map(|(_, line, _)| line), [Some(1), Some(1)]);
+    assert_eq!(first.map(|(note, _)| note), [Some(2), None]);
+    assert_eq!(first.map(|(_, line)| line), [Some(1), Some(1)]);
 }
 
 #[test]
@@ -201,9 +194,8 @@ fn everybody_on_one_part_is_a_normal_contest_and_two_parts_are_none() {
         let mut round = duet(&parts);
         round.sing(late);
         // Give the crown the time to settle.
-        let policy = MotionPolicy::default();
         let (engine, show) = (&mut round.engine, &mut round.show);
-        show.advance(100.0, 70_000.0, engine, &round.voices, &[], policy);
+        show.advance(100.0, 70_000.0, engine, &round.voices, &[]);
         assert_eq!(round.engine.one_voice(), contest);
         let crown = round.show.crown.map(|crown| crown.player);
         assert_eq!(crown, contest.then_some(0), "{parts:?}");

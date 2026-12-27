@@ -1,17 +1,23 @@
 //! Drawing of the singing screen. All decisions come from the song model, the
 //! show state and the engine; this module only turns them into shapes.
 
-use crate::feedback::{effect_style, HitKind, LineGrade, Message, PerformanceFeedback};
+mod retro;
+pub use retro::{dial as retro_dial, places as retro_places, RetroPlace};
+
+use crate::feedback::{
+    effect_style, HitEvent, HitKind, LineGrade, Message, PerformanceFeedback, FULL_NOTE,
+};
 use crate::i18n::{numbered, tr};
 use crate::lyrics::{draw_aside, draw_lyrics, LyricsScene};
 use crate::mic_test::mic_notice;
 use crate::performance::grade_color;
 use crate::shapes::player_mark;
-use crate::sheet::{self, NoteTiming, NoteVisual, SheetLayout};
+use crate::sheet::{self, NoteTiming, NoteVisual, SheetLayout, SungRun};
 use crate::show::{Show, Shown, Singer, SongRecord, LONG_NOTE_MS, STREAK_SHOWN};
 use crate::song_model::{common_presence, common_rest, Rest, SongModel};
 use crate::stage_extras::{draw_extra, draw_recording};
 use crate::stage_layout::{Field, StageLayout};
+use crate::star_effects::{self, Boom, Held};
 use crate::starlight::{fit_width, label, name_and_part, panel, score_label, Fitted};
 use crate::voices::SongVoice;
 use crate::STAR_POINTS;
@@ -21,7 +27,7 @@ use rsing_platform::mic::{MicState, MAX_PLAYERS};
 use rsing_render::*;
 use rsing_scoring::{Difficulty, PitchSample};
 
-/// Most sparks on the screen at the same time.
+/// Most small stars of events and of the chorus on the screen together.
 const MAX_PARTICLES: usize = 192;
 /// Lead at which the bar between two singers is full.
 const CLEAR_LEAD: f32 = 1_500.0;
@@ -259,6 +265,13 @@ impl<'a> Sheet<'a> {
         (x0, (self.x(note.end_ms) - x0).max(3.0 * self.layout.scale))
     }
 
+    /// Stars are smaller where several sheets share the screen.
+    fn star_size(&self) -> f32 {
+        let s = self.layout.scale;
+        let room = (self.panel.w / (1_200.0 * s)).min(self.panel.h / (290.0 * s));
+        room.clamp(0.4, 1.0)
+    }
+
     /// The left and right edge of the sheet.
     fn seen(&self) -> (f32, f32) {
         (self.layout.left, self.layout.left + self.layout.width)
@@ -346,16 +359,26 @@ pub fn draw_gameplay(
         [Shown::Notes, Shown::Scores, Shown::Lyrics, Shown::Time].map(|part| show.shown(part));
     let sheet_alpha = presence * (1.0 - alone) * notes;
 
-    draw_backdrop(list, view, clock_ms, presence, alone, width, height);
+    let old = show.retro();
+    draw_backdrop(list, view, clock_ms, presence, alone, old, width, height);
+    let scene = list.items.len();
+    // The old stage is built quite differently, so one goes before the other
+    // comes.
+    let retro = 2.0 * old - 1.0;
+    if retro > 0.0 {
+        retro::draw(
+            text, gpu, list, clock_ms, view, show, &sheets, &layout, presence, entered,
+        );
+        list.present_since(scene, [0.0, 0.0], retro);
+        return;
+    }
     let sparks = MAX_PARTICLES
         .saturating_sub(view.feedback.map_or(0, |f| event_particles(f).iter().sum()))
         .min(MAX_PARTICLES);
     let start = list.items.len();
-    let burst = if full > 0.0 && show.options().effects {
-        draw_chorus_burst(list, models(), clock_ms, sparks, width, height)
-    } else {
-        0
-    };
+    if full > 0.0 && show.options().effects {
+        draw_chorus_burst(list, models(), clock_ms, sparks, width, height);
+    }
     list.present_since(start, [0.0, 0.0], full);
 
     // The lyrics change their place while they are invisible.
@@ -366,6 +389,7 @@ pub fn draw_gameplay(
         now_ms: clock_ms,
         layout: &layout,
         storey: sheet.storey,
+        bar: None,
         large: view.large_lyrics,
         alone: alone > 0.5,
         over_video: view.has_video,
@@ -379,10 +403,9 @@ pub fn draw_gameplay(
         draw_lyrics(text, gpu, list, cache, &scene);
     }
 
-    let sparks = (sparks - burst) / fields.len();
     for sheet in fields.iter().filter(|_| sheet_alpha > 0.0) {
         let start = list.items.len();
-        draw_sheet(list, &layout, sheet, view, show, sparks, full);
+        draw_sheet(list, &layout, sheet, view, show, full);
         list.present_since(start, [0.0, 0.0], sheet_alpha);
         // Text is not clipped with the notes.
         let start = list.items.len();
@@ -391,6 +414,11 @@ pub fn draw_gameplay(
         }
         list.present_since(start, [0.0, 0.0], sheet_alpha * full);
     }
+    let start = list.items.len();
+    if let Some(feedback) = view.feedback.filter(|_| full > 0.0) {
+        draw_bursts(list, fields, feedback);
+    }
+    list.present_since(start, [0.0, 0.0], sheet_alpha * full);
     if sheets.len() > 1 {
         for sheet in &sheets {
             let start = list.items.len();
@@ -438,7 +466,8 @@ pub fn draw_gameplay(
         text,
         gpu,
         list,
-        &layout,
+        layout.countdown(),
+        layout.scale,
         view,
         rest,
         clock_ms,
@@ -507,15 +536,20 @@ pub fn draw_gameplay(
         draw_flights(list, &layout, feedback);
         list.present_since(start, [0.0, 0.0], full * scores);
     }
+    if retro > -1.0 {
+        list.present_since(scene, [0.0, 0.0], -retro);
+    }
 }
 
 /// Background, stage light and the dark layers that keep text readable.
+#[allow(clippy::too_many_arguments)]
 fn draw_backdrop(
     list: &mut DrawList,
     view: &GameplayView<'_>,
     clock_ms: f64,
     presence: f32,
     alone: f32,
+    retro: f32,
     w: f32,
     h: f32,
 ) {
@@ -532,16 +566,18 @@ fn draw_backdrop(
         // Breaks belong to the video.
         let singing = 0.08 + 0.16 * presence;
         let dark = singing + (0.15 - singing) * alone;
+        let dark = dark * (1.0 - retro);
         list.rrect(0.0, 0.0, w, h, 0.0, SCRIM.with_alpha(dark));
     }
     // Top/bottom scrims for HUD and lyric legibility.
     let clear = SCRIM.with_alpha(0.0);
     list.vfade_up(0.0, 0.0, w, h * 0.2, clear, 0.80);
-    let bottom = 0.25 + 0.45 * presence;
+    // In "Retro" the words have their own bar, and the picture stays free.
+    let bottom = (0.25 + 0.45 * presence) * (1.0 - retro);
     list.vfade(0.0, h * 0.55, w, h * 0.45, clear, bottom);
 }
 
-/// Sparks from both sides when a chorus begins. Returns their number.
+/// Sparks from both sides when a chorus begins.
 fn draw_chorus_burst<'a>(
     list: &mut DrawList,
     voices: impl Iterator<Item = &'a SongModel>,
@@ -549,7 +585,7 @@ fn draw_chorus_burst<'a>(
     limit: usize,
     w: f32,
     h: f32,
-) -> usize {
+) {
     const DURATION_MS: f64 = 900.0;
     const PER_SIDE: usize = 24;
     let policy = crate::motion::policy();
@@ -557,7 +593,7 @@ fn draw_chorus_burst<'a>(
     let age = voices.filter_map(|voice| voice.chorus_age_ms(now_ms));
     let age = age.reduce(f64::max).filter(|age| *age < DURATION_MS);
     let Some(age) = age.filter(|_| !policy.reduced()) else {
-        return 0;
+        return;
     };
     let s = sheet::viewport_scale(w, h);
     let t = (age / DURATION_MS) as f32;
@@ -579,7 +615,6 @@ fn draw_chorus_burst<'a>(
         let color = [ACCENT, ACCENT2, ON_SCRIM][i % 3].with_alpha(1.0 - own);
         list.star(x - d / 2.0, y - d / 2.0, d, 4, 0.35, 0.0, color);
     }
-    count
 }
 
 // ------------------------------------------------------------ note sheet
@@ -591,7 +626,6 @@ fn draw_sheet(
     sheet: &Sheet,
     view: &GameplayView<'_>,
     show: &Show,
-    sparks: usize,
     full: f32,
 ) {
     let (r, s) = (&sheet.layout, layout.scale);
@@ -615,7 +649,8 @@ fn draw_sheet(
         let color = ON_SCRIM.with_alpha(alpha);
         list.line(x, y, r.left + r.width - 2.0 * s, y, s.max(1.0), color);
     }
-    draw_target_notes(list, sheet, view.note_hits);
+    let lively = full > 0.5 && show.options().effects && !crate::motion::policy().reduced();
+    draw_target_notes(list, sheet, view.note_hits, lively);
     list.line(
         r.playhead_x,
         r.top + 2.0 * s,
@@ -628,7 +663,9 @@ fn draw_sheet(
     if full > 0.0 {
         let effects = list.items.len();
         draw_events(list, sheet, view);
-        draw_sparks(list, sheet, show, sparks);
+        if lively {
+            draw_twinkles(list, sheet, view, show);
+        }
         list.present_since(effects, [0.0, 0.0], full);
     }
     for (place, player) in sheet.places() {
@@ -685,8 +722,13 @@ fn note_blocks(
     (first as usize..last as usize).map(move |i| (x + i as f32 * block, block - gap))
 }
 
-/// `note_hits`: per player, per note of the own voice.
-fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, note_hits: &[Vec<Option<bool>>]) {
+/// `note_hits`: per player, per note of the own voice. `lively`: with stars.
+fn draw_target_notes(
+    list: &mut DrawList,
+    sheet: &Sheet,
+    note_hits: &[Vec<Option<bool>>],
+    lively: bool,
+) {
     let still = crate::motion::policy().reduced();
     let scale = sheet.layout.scale;
     let height = sheet.note_height;
@@ -756,7 +798,14 @@ fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, note_hits: &[Vec<Option
                 list.glow_rrect(x0, y, bw, height, radius, color, 0.8);
                 Some((color, 0.6))
             }
-            NoteVisual::Pending => Some((base, 0.35)),
+            NoteVisual::Pending => {
+                // The microphone answers late. Until then the note keeps its
+                // light, or it would go dark and bright again. Only without an
+                // answer it goes out.
+                let waited = ((now_ms - n.end_ms - 700.0) / 300.0).clamp(0.0, 1.0) as f32;
+                let lit = if n.golden { GOLD } else { SUCCESS };
+                Some((lit.lerp(base, waited), 0.45 - 0.1 * waited))
+            }
             NoteVisual::ElapsedHit => Some((if n.golden { GOLD } else { SUCCESS }, 0.45)),
             NoteVisual::ElapsedMiss => Some((DANGER.with_alpha(0.75), 0.28)),
         };
@@ -777,26 +826,33 @@ fn draw_target_notes(list: &mut DrawList, sheet: &Sheet, note_hits: &[Vec<Option
             }
         }
         if n.golden && matches!(visual, NoteVisual::Upcoming | NoteVisual::Active) {
-            draw_gold(list, sheet, n, (x0, y, bw, height), radius);
+            draw_gold(list, sheet, n, (x0, y, bw, height), radius, lively);
+        }
+        if n.golden && lively && visual != NoteVisual::ElapsedMiss {
+            let seed = (i as u64) << 8 | sheet.singers[0] as u64;
+            let share = if sheet.own.is_some() { 0.6 } else { 1.0 };
+            let bar = Rect::new(x0, y, bw, height);
+            star_effects::golden(list, bar, seen, seed, now_ms, share, scale);
         }
         list.present_since(start, [0.0, 0.0], edge);
     }
 }
 
-/// Golden notes announce themselves: a calm band of light runs over them, a
-/// star marks them without color.
+/// Golden notes announce themselves: a star marks them without color. Where no
+/// stars glitter on them, a calm band of light runs over them.
 fn draw_gold(
     list: &mut DrawList,
     sheet: &Sheet,
     note: &NoteTiming,
     (x, y, w, h): (f32, f32, f32, f32),
     radius: f32,
+    lively: bool,
 ) {
     const PERIOD_MS: f64 = 1_200.0;
     let s = sheet.layout.scale;
     if crate::motion::policy().reduced() {
         list.rrect_stroke(x, y, w, h, radius, 2.0 * s, Color::WHITE.with_alpha(0.8));
-    } else {
+    } else if !lively {
         let close = note.start_ms - sheet.now_ms;
         let near = close > 0.0 && close < sheet.model.visible_beat_ms();
         let light = Color::WHITE.with_alpha(if near { 0.57 } else { 0.38 });
@@ -870,7 +926,7 @@ fn draw_voice(
     let newest = trace.fills.len().wrapping_sub(1);
     // The microphone answers late. Until then the held voice goes on in a
     // paler color that cannot be mistaken for earned points.
-    let assumed = voice.note.map(|note| sheet::Fill {
+    let assumed = voice.shown.map(|note| sheet::Fill {
         note,
         x0: trace
             .fills
@@ -881,8 +937,8 @@ fn draw_voice(
     });
     let seen = sheet.seen();
     let fills = trace.fills.iter().enumerate();
-    let fills = fills.map(|(i, fill)| (*fill, 1.0, i == newest && voice.note == Some(fill.note)));
-    for (fill, alpha, live) in fills.chain(assumed.map(|fill| (fill, 0.4, false))) {
+    let fills = fills.map(|(i, fill)| (*fill, 1.0, i == newest && voice.shown == Some(fill.note)));
+    for (fill, alpha, live) in fills.chain(assumed.map(|fill| (fill, 0.4 * voice.shine, false))) {
         let note = &notes[fill.note];
         let (x0, bar) = sheet.bar(note);
         let edge = sheet::edge_alpha(x0, x0 + bar, r);
@@ -890,10 +946,10 @@ fn draw_voice(
         let radius = if note.rap { 0.0 } else { band / 2.0 }.min(3.0 * s);
         if live && fill.x1 > fill.x0 {
             let w = fill.x1 - fill.x0;
-            list.glow_rrect(fill.x0, y, w, band, radius, off, 0.6 * edge);
+            list.glow_rrect(fill.x0, y, w, band, radius, off, 0.6 * edge * voice.shine);
             if !still && note.end_ms - note.start_ms >= LONG_NOTE_MS {
                 // A held note grows brighter for a second and a half.
-                let grown = (voice.held_ms / 1_500.0).clamp(0.0, 1.0) as f32;
+                let grown = voice.warmth;
                 let d = 8.0 * s * grown;
                 let glow = color.with_alpha(0.20 * grown * edge);
                 list.soft_light(fill.x0 - d, y - d, w + 2.0 * d, band + 2.0 * d, glow);
@@ -908,10 +964,10 @@ fn draw_voice(
             }
             let shade = color.with_alpha(alpha * edge);
             list.rrect(left, y, right - left, band, radius, shade);
-            if live && voice.centered {
+            if live && voice.core > 0.01 {
                 // Right in the middle of the note: a bright core.
                 let core = band / 3.0;
-                let light = Color::WHITE.with_alpha(0.55 * edge);
+                let light = Color::WHITE.with_alpha(0.55 * edge * voice.core);
                 list.rrect(left, y + core, right - left, core, core / 2.0, light);
             }
         }
@@ -1219,20 +1275,31 @@ fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
     let (r, s) = (&sheet.layout, sheet.layout.scale);
     let policy = crate::motion::policy();
     for (event, count) in feedback.events().iter().zip(event_particles(feedback)) {
+        if !sheet.sings(event.player) {
+            continue;
+        }
+        if let Some(note) = flashing(event).and_then(|note| sheet.model.notes.get(note)) {
+            let (x, w) = sheet.bar(note);
+            let h = sheet.note_height;
+            let bar = Rect::new(x, sheet.y(note.pitch) - h / 2.0, w, h);
+            let color = flash_color(note, event.player);
+            star_effects::flash(list, bar, color, event.age_ms, s);
+        }
         let style = effect_style(event, policy);
-        let shown = sheet.sings(event.player);
-        if !shown || count == 0 || event.age_ms >= style.duration_ms {
+        // The stars of a perfect line say more.
+        let burst = matches!(event.kind, HitKind::Line(_))
+            && feedback.bursts().iter().any(|b| b.player == event.player);
+        if burst || count == 0 || event.age_ms >= style.duration_ms {
             continue;
         }
         let c = event_color(event.kind);
         let y = sheet.y(event.pitch);
         let t = (event.age_ms / style.duration_ms) as f32;
         let a = (1. - t).powi(2);
-        let golden = event.kind == HitKind::Golden;
-        let fan = golden || (event.kind == HitKind::Streak && event.streak >= 30);
+        let fan = event.kind == HitKind::Streak && event.streak >= 30;
         for i in 0..count {
             let angle = if fan {
-                let spread = std::f32::consts::PI * if golden { 0.8 } else { 1.2 };
+                let spread = std::f32::consts::PI * 1.2;
                 (i as f32 / count as f32 - 0.5) * spread - std::f32::consts::FRAC_PI_2
             } else {
                 i as f32 * 2.399963 + event.player as f32
@@ -1251,20 +1318,123 @@ fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
     }
 }
 
-/// Sparks that stream from a voice on a golden note.
-fn draw_sparks(list: &mut DrawList, sheet: &Sheet, show: &Show, limit: usize) {
-    let s = sheet.layout.scale;
-    if crate::motion::policy().reduced() {
+/// The note that lights up, if this event is about one that was hit in full.
+fn flashing(event: &HitEvent) -> Option<usize> {
+    let of_note = matches!(
+        event.kind,
+        HitKind::Perfect | HitKind::Golden | HitKind::Streak
+    );
+    let full = event.animated && event.coverage >= FULL_NOTE;
+    (of_note && full && event.age_ms < star_effects::FLASH_MS).then_some(event.note)
+}
+
+fn flash_color(note: &NoteTiming, player: usize) -> Color {
+    if note.golden {
+        GOLD
+    } else {
+        player_color(player)
+    }
+}
+
+/// Stars at the golden notes that somebody holds or has just held.
+fn twinkles_per_slot(singers: usize) -> usize {
+    match singers {
+        0..=1 => 6,
+        2 => 4,
+        _ => 3,
+    }
+}
+
+fn draw_twinkles(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>, show: &Show) {
+    let (s, now_ms) = (sheet.layout.scale, sheet.now_ms);
+    let notes = &sheet.model.notes;
+    let from_ms = now_ms - star_effects::TWINKLE_MS - sheet::PITCH_HOLD_MS;
+    let golden = |n: &NoteTiming| n.golden && n.start_ms <= now_ms && n.end_ms >= from_ms;
+    if !notes.iter().any(golden) {
         return;
     }
-    let sparks = show.sparks.sparks().iter();
-    for spark in sparks.filter(|s| sheet.sings(s.player)).take(limit) {
-        let d = spark.size * (0.4 + 0.6 * spark.fade()) * s;
-        let x = sheet.layout.playhead_x + spark.x * s;
-        let y = sheet.y(spark.pitch) + spark.y * s;
-        let color = GOLD.lerp(player_color(spark.player), 0.25);
-        let color = color.with_alpha(spark.fade());
-        list.star(x - d / 2.0, y - d / 2.0, d, 4, 0.35, 0.0, color);
+    let per_slot = twinkles_per_slot(view.samples.len());
+    for (place, player) in sheet.places() {
+        let samples = &view.samples[player];
+        let tolerance = view.tolerance(player);
+        let mut runs = sheet::sung_runs(samples, notes, from_ms, now_ms, tolerance);
+        hold_on(&mut runs, notes, show.singers[player].voice.note, now_ms);
+        let (top, band) =
+            sheet::player_band(place, sheet.singers.len(), sheet.note_height, 2.0 * s);
+        for run in runs.iter().filter(|run| run.hit && notes[run.note].golden) {
+            let held = Held {
+                from_ms: run.start_ms,
+                to_ms: run.end_ms,
+                y: sheet.y(run.pitch) - sheet.note_height / 2.0 + top + band / 2.0,
+                height: band,
+                color: player_color(player),
+                seed: player as u64,
+            };
+            star_effects::twinkle(list, &held, now_ms, per_slot, s, |ms| sheet.x(ms));
+        }
+    }
+}
+
+/// The microphone answers late. Until then a held voice goes on.
+fn hold_on(runs: &mut Vec<SungRun>, notes: &[NoteTiming], held: Option<usize>, now_ms: f64) {
+    let Some((index, note)) = held.and_then(|index| Some((index, notes.get(index)?))) else {
+        return;
+    };
+    let end_ms = now_ms.min(note.end_ms);
+    match runs.last_mut().filter(|run| run.hit && run.note == index) {
+        Some(run) => run.end_ms = run.end_ms.max(end_ms),
+        None if end_ms > note.start_ms => runs.push(SungRun {
+            note: index,
+            hit: true,
+            pitch: note.pitch,
+            start_ms: note.start_ms,
+            end_ms,
+        }),
+        None => {}
+    }
+}
+
+/// The stars that fly apart after a perfect line, above everything but the
+/// cards.
+fn draw_bursts(list: &mut DrawList, sheets: &[Sheet], feedback: &PerformanceFeedback) {
+    let bursts = feedback.bursts();
+    let stars = star_effects::BOOM_STARS / bursts.len().max(1);
+    for (sheet, burst) in sheets
+        .iter()
+        .flat_map(|sheet| bursts.iter().map(move |burst| (sheet, burst)))
+        .filter(|(sheet, burst)| sheet.sings(burst.player))
+    {
+        let Some(line) = sheet.model.lines.get(burst.line) else {
+            continue;
+        };
+        let (left, right) = sheet.seen();
+        let place = |note: &NoteTiming| {
+            let x = sheet.x((note.start_ms + note.end_ms) / 2.0);
+            [x.clamp(left, right), sheet.y(note.pitch)]
+        };
+        let notes = &sheet.model.notes[line.first..line.last];
+        let places: Vec<_> = notes.iter().map(place).collect();
+        let y = notes
+            .last()
+            .map_or(sheet.panel.centery(), |n| sheet.y(n.pitch));
+        let boom = Boom {
+            center: [sheet.layout.playhead_x, y],
+            share: 0.55,
+            notes: &places,
+            color: player_color(burst.player),
+            stars,
+            seed: (burst.line << 8 | burst.player) as u64,
+            age_ms: burst.age_ms,
+            size: sheet.star_size(),
+            scale: sheet.layout.scale,
+            words: &[Rect::new(
+                left,
+                sheet.panel.bottom(),
+                right - left,
+                f32::MAX,
+            )],
+        };
+        star_effects::boom(list, &boom);
     }
 }
 
@@ -1949,7 +2119,8 @@ fn draw_break(
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
-    layout: &StageLayout,
+    r: Rect,
+    s: f32,
     view: &GameplayView<'_>,
     rest: Option<Rest>,
     now_ms: f64,
@@ -1958,8 +2129,6 @@ fn draw_break(
     let Some(rest) = rest.filter(|r| r.to_ms.is_finite() && alpha > 0.0) else {
         return;
     };
-    let s = layout.scale;
-    let r = layout.countdown();
     let from = rest.from_ms.max(view.playback_start_ms.unwrap_or(0.0));
     let remaining = (rest.to_ms - now_ms).max(0.0);
     let share = (remaining / (rest.to_ms - from).max(1.0)).clamp(0.0, 1.0) as f32;
@@ -2463,7 +2632,7 @@ mod tests {
             for now in [0.0, 1_200.0, 90_000.0, 1e9] {
                 let sheet = Sheet::new(&view, 0, 0, &stage, now, None);
                 let mut list = DrawList::new();
-                draw_target_notes(&mut list, &sheet, view.note_hits);
+                draw_target_notes(&mut list, &sheet, view.note_hits, true);
                 let lines = pitch_lines(sheet.lo, sheet.hi, sheet.layout.height).count();
                 let items = list.items.len() + lines;
                 assert!(items < 900, "{damage} at {now}: {items}");
@@ -2498,7 +2667,7 @@ mod tests {
                     ..Sheet::new(&view, 0, 0, &stage, now, None)
                 };
                 let mut list = DrawList::new();
-                draw_target_notes(&mut list, &sheet, view.note_hits);
+                draw_target_notes(&mut list, &sheet, view.note_hits, true);
                 for (i, (start, end)) in intervals.into_iter().enumerate() {
                     let note = &model.notes[i];
                     assert_eq!((note.start_ms, note.end_ms), (start, end));
@@ -2578,8 +2747,7 @@ mod tests {
                 }
                 let lines = engine.update(&voices);
                 engine.feedback.advance(40.0, &engine.live_scores());
-                let policy = crate::motion::MotionPolicy::default();
-                show.advance(40.0, now_ms, &mut engine, &voices, &lines, policy);
+                show.advance(40.0, now_ms, &mut engine, &voices, &lines);
             }
             let view = GameplayView {
                 voice_of: engine.voice_of(),
@@ -2593,7 +2761,7 @@ mod tests {
             let layout = StageLayout::with_voices(2, sung, false, 1280.0, 720.0);
             let sheet = Sheet::new(&view, 0, 0, &layout, now_ms, None);
             let mut list = DrawList::new();
-            draw_sheet(&mut list, &layout, &sheet, &view, &show, 48, 1.0);
+            draw_sheet(&mut list, &layout, &sheet, &view, &show, 1.0);
             format!("{:?}", list.items)
         };
         // While the golden note is held, and just after its line.
@@ -2654,7 +2822,7 @@ mod tests {
                     let singers = if place.is_some() { 1 } else { 3 };
                     assert_eq!(sheet.singers.len(), singers);
                     let mut list = DrawList::new();
-                    draw_target_notes(&mut list, &sheet, view.note_hits);
+                    draw_target_notes(&mut list, &sheet, view.note_hits, true);
                     draw_voices(&mut list, &sheet, &view, &show);
                     draw_streaks(&mut text, &gpu, &mut list, &sheet, &show);
                     assert!(list.items.len() > 10);
@@ -2933,6 +3101,7 @@ mod tests {
         let mut show = Show::default();
         for singer in &mut show.singers {
             (singer.voice.pitch, singer.voice.note) = (Some(0.0), Some(0));
+            (singer.voice.shown, singer.voice.shine) = (Some(0), 1.0);
             singer.meter.line = Some(0);
             (singer.meter.earned, singer.meter.open) = (0.5, 0.5);
         }

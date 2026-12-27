@@ -133,6 +133,21 @@ impl Flight {
     }
 }
 
+/// A line of which every note was hit in full: its stars fly apart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineBurst {
+    pub player: usize,
+    /// Counted in the voice of the player.
+    pub line: usize,
+    pub age_ms: f64,
+}
+
+impl LineBurst {
+    pub const DURATION_MS: f64 = 1_900.0;
+}
+
+/// A note counts as hit in full from this share of its length on.
+pub const FULL_NOTE: f64 = 0.95;
 pub const EVENT_LIFETIME_MS: f64 = 1100.0;
 pub const MAX_EVENTS: usize = 4 * MAX_PLAYERS;
 const MAX_FLIGHTS: usize = 16;
@@ -148,6 +163,9 @@ pub struct PerformanceFeedback {
     events: Vec<HitEvent>,
     messages: [Option<Message>; MAX_PLAYERS],
     flights: Vec<Flight>,
+    bursts: Vec<LineBurst>,
+    /// A note of the running line was not hit in full.
+    flawed: [bool; MAX_PLAYERS],
     reduced: bool,
     /// Which finished lines get a word.
     pub praise: LinePraise,
@@ -166,6 +184,8 @@ impl Default for PerformanceFeedback {
             events: Vec::new(),
             messages: [None; MAX_PLAYERS],
             flights: Vec::new(),
+            bursts: Vec::new(),
+            flawed: [false; MAX_PLAYERS],
             reduced: false,
             praise: LinePraise::Good,
             say_streaks: true,
@@ -179,6 +199,7 @@ impl PerformanceFeedback {
         if player >= MAX_PLAYERS || !self.seen.insert((player, sung.note)) {
             return;
         }
+        self.flawed[player] |= sung.coverage < FULL_NOTE;
         if !sung.hit {
             self.streaks[player] = 0;
             return;
@@ -186,7 +207,7 @@ impl PerformanceFeedback {
         self.streaks[player] += 1;
         let plain = if sung.golden {
             HitKind::Golden
-        } else if sung.coverage >= 0.95 {
+        } else if sung.coverage >= FULL_NOTE {
             HitKind::Perfect
         } else {
             HitKind::Hit
@@ -205,6 +226,15 @@ impl PerformanceFeedback {
     pub fn observe_line(&mut self, player: usize, line: usize, pitch: f64, result: LineProgress) {
         if player >= MAX_PLAYERS || !self.seen_lines.insert((player, line)) {
             return;
+        }
+        if !std::mem::take(&mut self.flawed[player]) {
+            // The next line may be over before the stars of this one are gone.
+            self.bursts.retain(|burst| burst.player != player);
+            self.bursts.push(LineBurst {
+                player,
+                line,
+                age_ms: 0.0,
+            });
         }
         let grade = LineGrade::from_coverage(result.earned);
         self.push(player, line, pitch, HitKind::Line(grade), result.earned);
@@ -333,6 +363,11 @@ impl PerformanceFeedback {
             event.age_ms += dt;
         }
         self.events.retain(|event| event.age_ms < EVENT_LIFETIME_MS);
+        for burst in &mut self.bursts {
+            burst.age_ms += dt;
+        }
+        self.bursts
+            .retain(|burst| burst.age_ms < LineBurst::DURATION_MS);
         for message in &mut self.messages {
             if let Some(shown) = message {
                 shown.age_ms += dt;
@@ -356,6 +391,7 @@ impl PerformanceFeedback {
     /// Suppress stale decorative events while keeping finalized observations and scores.
     pub fn settle(&mut self, scores: &[i64]) {
         self.events.clear();
+        self.bursts.clear();
         self.messages = [None; MAX_PLAYERS];
         self.land(scores);
     }
@@ -366,6 +402,7 @@ impl PerformanceFeedback {
         for event in &mut self.events {
             event.animated = false;
         }
+        self.bursts.clear();
         self.land(scores);
     }
 
@@ -374,6 +411,7 @@ impl PerformanceFeedback {
         for event in &mut self.events {
             event.animated = false;
         }
+        self.bursts.clear();
         self.flights.clear();
         self.landed_ms = [f64::INFINITY; MAX_PLAYERS];
     }
@@ -389,6 +427,11 @@ impl PerformanceFeedback {
     pub fn events(&self) -> &[HitEvent] {
         &self.events
     }
+
+    /// At most one per player.
+    pub fn bursts(&self) -> &[LineBurst] {
+        &self.bursts
+    }
 }
 
 /// Particle geometry is independent of score finalization.
@@ -402,12 +445,9 @@ pub struct EffectStyle {
 pub fn effect_style(event: &HitEvent, policy: crate::motion::MotionPolicy) -> EffectStyle {
     let (duration_ms, particles, travel, ring) = match event.kind {
         HitKind::Hit => (240., 6, 0.35, false),
-        HitKind::Perfect => (420., 16, 0.7, true),
-        // More of the note, more gold.
-        HitKind::Golden => {
-            let share = ((event.coverage - 0.5) * 2.).clamp(0., 1.);
-            (650., 8 + (16. * share).round() as usize, 0.9, true)
-        }
+        // Notes hit in full and golden notes have stars of their own, see
+        // `star_effects`.
+        HitKind::Perfect | HitKind::Golden => (420., 0, 0., false),
         HitKind::Line(LineGrade::Flawless) => (900., 32, 1.25, true),
         HitKind::Line(LineGrade::Perfect) => (750., 24, 1.1, true),
         HitKind::Line(_) => (420., 0, 0., false),
@@ -665,6 +705,36 @@ mod tests {
         }
         assert!(shown[0] > 0.0);
         assert!(shown.iter().all(|s| *s == shown[0]), "{shown:?}");
+    }
+
+    #[test]
+    fn the_stars_fly_only_after_a_line_of_full_notes() {
+        let mut f = PerformanceFeedback::default();
+        for (line_index, coverages, flies) in [
+            (0, [1.0, 0.95], true),
+            // One weak note is enough, however good the line is as a whole.
+            (1, [0.94, 1.0], false),
+            (2, [1.0, 1.0], true),
+        ] {
+            for (i, coverage) in coverages.into_iter().enumerate() {
+                f.observe(1, sung(line_index * 2 + i, coverage));
+            }
+            f.observe_line(1, line_index, 0.0, line(0.99, 100.0, 10.0));
+            let mut burst = f.bursts().iter().map(|b| (b.player, b.line));
+            let expected = flies.then_some((1, line_index));
+            assert_eq!(burst.next_back(), expected, "line {line_index}");
+            f.advance(LineBurst::DURATION_MS, &[0]);
+            assert!(f.bursts().is_empty());
+        }
+        for drop in [PerformanceFeedback::drop_effects, |f: &mut _| {
+            PerformanceFeedback::reduce_motion(f, &[0])
+        }] {
+            let mut f = PerformanceFeedback::default();
+            f.observe_line(0, 0, 0.0, line(1.0, 100.0, 10.0));
+            assert_eq!(f.bursts().len(), 1);
+            drop(&mut f);
+            assert!(f.bursts().is_empty());
+        }
     }
 
     #[test]

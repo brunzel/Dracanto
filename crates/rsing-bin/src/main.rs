@@ -388,7 +388,7 @@ impl GameplaySession {
                 .map(|(phase, _)| phase),
             rest_left: rest.map(|rest| ((rest.to_ms - now_ms) / 1000.0) as f32),
             heat: self.show.stage_heat(self.num_players),
-            hidden: self.show.view(rsing_library::StageView::Full) < 0.5,
+            hidden: self.show.view(rsing_library::StageView::Full) < 0.5 || self.show.retro() > 0.5,
         }
     }
 
@@ -413,7 +413,7 @@ impl GameplaySession {
         let engine = &mut self.engine;
         self.show.points = Some(scores.to_vec());
         self.show
-            .advance(dt_ms, now_ms, engine, &self.voices, &finished, policy);
+            .advance(dt_ms, now_ms, engine, &self.voices, &finished);
     }
 
     fn skip(&mut self, videos: &song_video::Worker) {
@@ -1098,6 +1098,7 @@ impl App {
                 // Cancel the start immediately — no confirm dialog mid-countdown.
                 if key == KeyCode::Escape {
                     self.medley.cancel();
+                    self.medley.end_quick();
                     self.song_audio.cancel();
                     self.game.state = self.song_selection_state();
                 } else {
@@ -2088,6 +2089,7 @@ impl App {
             _ => "",
         };
         let count_in_levels = self.round_difficulties(self.game.session.num_players.max(1));
+        let retro = self.settings.singing.screen == rsing_library::SingScreen::Retro;
         let pause = self.update_pause(dt_ms);
         let written = self.letters_text();
         self.song_pictures.look = self.video_look();
@@ -2710,6 +2712,11 @@ impl App {
                 let scene = rsing_ui::count_in::CountIn {
                     duet,
                     own_sheets: song_start::own_sheets(self.settings.sheet_mode, &voice_of),
+                    retro: song_start::retro(
+                        self.settings.singing.screen,
+                        singers.len(),
+                        &voice_of,
+                    ),
                     ..scene
                 };
                 song_cover = Some(rsing_ui::count_in::cover(
@@ -2798,6 +2805,7 @@ impl App {
                             referee,
                             names,
                             next: &self.contest.next_singers(),
+                            retro,
                         };
                         let large = self.settings.lyrics_large;
                         rsing_ui::rules_screen::draw_overlay(
@@ -2811,6 +2819,7 @@ impl App {
                             &song.metadata.artist,
                             song_pictures.has_cover(),
                             (age_ms, title_ms),
+                            retro,
                             text,
                             gpu,
                             &mut list,

@@ -215,67 +215,67 @@ fn gameplay_draw_produces_pixels() {
     assert!(lyric_pixels > 100, "visible lyric pixels: {lyric_pixels}");
 }
 
-/// Sparks of a held golden note must be visible left of the playhead.
+/// Stars of a held golden note are left of the playhead, or on the note in the
+/// screen "Retro", and the setting switches all of them off.
 #[test]
-fn sparks_are_drawn_beside_the_voice() {
+fn stars_spray_where_a_golden_note_is_sung() {
+    use rsing_library::{SingScreen, StageView};
     let Some(gpu) = rsing_render::create_gpu() else {
         eprintln!("no GPU adapter — skipping");
         return;
     };
-    let song = parse_song(SONG);
+    // One golden note from 0 to 2,000 ms.
+    let song = parse_song("#TITLE:T\n#ARTIST:A\n#BPM:120\n#GAP:0\n* 0 16 4 Shine\n- 16\nE\n");
     let voices = SongVoice::all(&song);
     let mut text = rsing_render::TextRenderer::new();
-    let (width, height) = (1280u32, 720u32);
-    let mut renderer = rsing_render::Renderer::new(rsing_render::Gpu {
-        instance: gpu.instance.clone(),
-        adapter: gpu.adapter.clone(),
-        device: gpu.device.clone(),
-        queue: gpu.queue.clone(),
-    });
-    let mut picture = |show: &mut Show| {
-        let mut list = rsing_render::DrawList::new();
-        rsing_ui::gameplay::draw_gameplay(
-            &mut text,
-            &gpu,
-            &mut list,
-            600.0,
-            &GameplayView {
-                // One singer, who is silent.
-                samples: &[Vec::new()],
-                ..GameplayView::new(&voices)
-            },
-            show,
-            1280.0,
-            720.0,
-        );
-        let (texture, view) = rsing_render::offscreen_target(&gpu.device, width, height);
-        let target = rsing_render::Target {
-            view: &view,
-            width,
-            height,
+    let sung: Vec<_> = (0..45)
+        .map(|i| rsing_scoring::PitchSample {
+            time_ms: f64::from(i) * 23.0,
+            pitch: Some(4.0),
+        })
+        .collect();
+    for screen in [SingScreen::Normal, SingScreen::Retro] {
+        let mut stars = |samples: &[rsing_scoring::PitchSample], effects: bool| {
+            let mut show = Show::new(StageView::Full);
+            let options = rsing_ui::stage_extras::StageOptions {
+                screen,
+                effects,
+                ..*show.options()
+            };
+            show.set_options(options);
+            let mut list = rsing_render::DrawList::new();
+            rsing_ui::gameplay::draw_gameplay(
+                &mut text,
+                &gpu,
+                &mut list,
+                1_000.0,
+                &GameplayView {
+                    samples: &[samples.to_vec()],
+                    ..GameplayView::new(&voices)
+                },
+                &mut show,
+                1280.0,
+                720.0,
+            );
+            let stars = list.items.iter().filter(|item| {
+                let [x, y, d, _] = item.pos_size;
+                let sheet = (214.0..590.0).contains(&(y + d / 2.0));
+                // The dust of the background and the mark on the note have
+                // thicker rays.
+                let needles = item.params[1] < 0.12;
+                let star = item.params[0] == rsing_render::draw::KIND_STAR;
+                star && needles && sheet && x < 1_000.0
+            });
+            stars.count()
         };
-        text.atlas.prepare(&gpu.device, &gpu.queue);
-        renderer.render(&mut text.atlas, &target, Some(rsing_render::BG), &list);
-        rsing_render::readback_rgba8(&gpu, &texture, width, height)
-    };
-    let mut show = Show::default();
-    for _ in 0..12 {
-        show.sparks.emit(0, 2.0);
+        let (silent, held) = (stars(&[], true), stars(&sung, true));
+        assert!(
+            silent > 0,
+            "{screen:?}: golden notes glitter before they are sung"
+        );
+        assert!(held > silent + 30, "{screen:?}: {held} and {silent} stars");
+        assert_eq!(stars(&sung, false), 0, "{screen:?}: without effects");
     }
-    show.sparks.advance(200.0);
-    let with = picture(&mut show);
-    // The same scene after all particles are gone.
-    show.sparks.advance(2000.0);
-    let without = picture(&mut show);
-    let mut changed = 0;
-    for y in 200..485u32 {
-        for x in 290..352u32 {
-            let i = ((y * width + x) * 4) as usize;
-            let pair = with[i..i + 3].iter().zip(&without[i..i + 3]);
-            changed += u32::from(pair.into_iter().any(|(a, b)| a.abs_diff(*b) > 16));
-        }
-    }
-    assert!(changed >= 60, "visible spark pixels: {changed}");
 }
 
 /// On-pitch samples draw a player-colored trace inside the sheet, hit

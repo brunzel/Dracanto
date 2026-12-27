@@ -18,6 +18,9 @@ line.
 
 ## What else you see
 
+- **A flash** at the end of a note means that you hit all of it.
+- **An explosion of stars** follows when you hit all of every note in the line.
+- **Golden notes** twinkle.
 - **Arrows** show whether you need to sing higher or lower.
 - **Praise** follows a line, from *Almost* to *Flawless*. You choose
   [which lines](settings.md#praise-for-lines) get it.
@@ -33,13 +36,20 @@ line.
 The [settings](settings.md#singing) also have a bar for your last lines, note names instead of
 words, other effects for the lyrics, and notes of their own for every singer.
 
+## Retro
+
+On the [singing screen](settings.md#singing-screen) **Retro** every line stands still, as in the CMD version of
+UltraStar Deluxe. The lyrics have a fixed bar, and in a duet each part has its own.
+
+![Two players on the singing screen Retro, each with their own note lines, and the lyrics below](pictures/retro.jpg)
+
 ## Keys
 
 | Key | Effect |
 |---|---|
 | `P` or `Space` | pause |
 | `S` | skip a long break, or go to the results after the last note |
-| `V` | view: everything, notes and lyrics, or lyrics only |
+| `V` | [view](settings.md#view): everything, notes and lyrics, or lyrics only |
 | `N` | hide the notes; again: also the points, then the lyrics, then the time, then show everything |
 | `L` | hide or show only the lyrics |
 | `K` | take the voice out of the song, or bring it back |

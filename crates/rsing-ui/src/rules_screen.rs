@@ -3,6 +3,7 @@
 use crate::i18n::{message, tr};
 use crate::pointer::{Action, HitRegion};
 use crate::rules::{Bar, Mode, ModeGroup, Moment, Referee};
+use crate::singing::{retro_places, RetroPlace};
 use crate::stage_layout::StageLayout;
 use crate::starlight;
 use crate::stats::Canvas;
@@ -15,6 +16,46 @@ pub struct Overlay<'a> {
     pub names: &'a [String],
     /// Team Singing: who gets the microphone next, and in how many lines.
     pub next: &'a [Option<(String, usize)>],
+    /// The screen "Retro" has other places.
+    pub retro: bool,
+}
+
+/// Where the news of one singer stand.
+struct Spot {
+    /// What gets dark when the singer is out.
+    field: Rect,
+    news: [f32; 2],
+    room: f32,
+    bar: Rect,
+    marks: [f32; 2],
+}
+
+impl Spot {
+    fn at_card(card: Rect, s: f32) -> Self {
+        Self {
+            field: card,
+            news: [card.centerx(), card.centery() + 6.0 * s],
+            room: card.w,
+            bar: Rect::new(
+                card.x + 8.0 * s,
+                card.bottom() + 3.0 * s,
+                card.w - 16.0 * s,
+                8.0 * s,
+            ),
+            marks: [card.right() - 62.0 * s, card.y + 34.0 * s],
+        }
+    }
+
+    fn in_retro(place: RetroPlace, s: f32) -> Self {
+        let (lines, score) = (place.lines, place.score);
+        Self {
+            field: lines,
+            news: [lines.centerx(), lines.centery()],
+            room: lines.w * 0.7,
+            bar: place.rating,
+            marks: [score.x - 66.0 * s, score.centery() - 10.0 * s],
+        }
+    }
 }
 
 /// English text of a moment, for `tr`; without a name if everybody is meant.
@@ -87,34 +128,48 @@ pub fn draw_overlay(
     let layout = StageLayout::new(singers.len(), large_lyrics, w, h);
     let s = layout.scale;
     let mut pen = Pen { gpu, text, list, s };
-    // Below title and artist.
-    starlight::label(
-        pen.text,
-        gpu,
-        pen.list,
-        tr(mode.name()),
-        40.0 * s,
-        76.0 * s,
-        FontSpec::body(18.0 * s),
-        ACCENT,
-        (layout.cards_left() - 60.0 * s).clamp(80.0 * s, 300.0 * s),
-    );
+    let places = if scene.retro {
+        retro_places([singers.len(), 0], w, h)
+    } else {
+        Vec::new()
+    };
+    let name = tr(mode.name());
+    if places.first().is_some_and(|p| p.strip.y < 110.0 * s) {
+        // Below the title are the names already.
+        let center = [w / 2.0 - 80.0 * s, 28.0 * s];
+        pen.plate(name, center, 300.0 * s, 18.0, ACCENT);
+    } else {
+        // Below title and artist.
+        starlight::label(
+            pen.text,
+            gpu,
+            pen.list,
+            name,
+            40.0 * s,
+            76.0 * s,
+            FontSpec::body(18.0 * s),
+            ACCENT,
+            (layout.cards_left() - 60.0 * s).clamp(80.0 * s, 300.0 * s),
+        );
+    }
     for (i, singer) in singers.iter().enumerate() {
+        let retro = places.get(i).map(|&place| Spot::in_retro(place, s));
+        let in_retro = retro.is_some();
         let card = layout.card(i);
+        let spot = retro.unwrap_or_else(|| Spot::at_card(card, s));
         let color = PLAYER_COLORS[i % PLAYER_COLORS.len()];
-        if !sight.scores {
+        if !sight.scores && !in_retro {
             // The cards are gone, but everybody has to find their bar and color.
             let name = scene.names.get(i).map_or("", String::as_str);
             let center = [card.centerx(), card.y + 24.0 * s];
             pen.plate(name, center, card.w, 20.0, color);
         }
         if sight.bar {
-            draw_bar(&mut pen, &card, singer.bar, referee.limit(), color);
+            draw_bar(&mut pen, spot.bar, singer.bar, referee.limit(), color);
         }
         if singer.marks > 0 || matches!(mode, Mode::PitchPerfect | Mode::ThousandMarks) {
             let d = 20.0 * s;
-            let x = card.right() - 62.0 * s;
-            let y = card.y + 34.0 * s;
+            let [x, y] = spot.marks;
             draw_icon(pen.list, "sparkle", Rect::new(x, y, d, d), GOLD);
             starlight::label(
                 pen.text,
@@ -128,7 +183,7 @@ pub fn draw_overlay(
                 34.0 * s,
             );
         }
-        let center = [card.centerx(), card.centery() + 6.0 * s];
+        let (center, room, field) = (spot.news, spot.room, spot.field);
         let newest = referee
             .moments()
             .map(moment_text)
@@ -136,38 +191,33 @@ pub fn draw_overlay(
             .last();
         if singer.out {
             pen.list.rrect(
-                card.x,
-                card.y,
-                card.w,
-                card.h,
+                field.x,
+                field.y,
+                field.w,
+                field.h,
                 20.0 * s,
                 SCRIM.with_alpha(0.6),
             );
-            pen.plate(tr("Out"), center, card.w, 26.0, DANGER);
+            pen.plate(tr("Out"), center, room, 26.0, DANGER);
         } else if let Some((text, _, ink)) = newest {
-            pen.plate(tr(text), center, card.w, 23.0, ink);
+            pen.plate(tr(text), center, room, 23.0, ink);
         } else if let Some(Some((name, lines))) = scene.next.get(i) {
             let values = [("name", name.clone()), ("n", lines.to_string())];
             let text = message("Next: {name} · {n}", &values);
-            pen.plate(&text, center, card.w, 21.0, ACCENT2);
+            pen.plate(&text, center, room, 21.0, ACCENT2);
         }
     }
     let common = referee.moments().map(moment_text);
     if let Some((text, _, ink)) = common.filter(|(_, whose, _)| whose.is_none()).last() {
-        let center = [w / 2.0, layout.sheet_panel().y + 28.0 * s];
+        let normal = [w / 2.0, layout.sheet_panel().y + 28.0 * s];
+        let center = places.first().map_or(normal, |_| [w / 2.0, 28.0 * s]);
         pen.plate(tr(text), center, 620.0 * s, 25.0, ink);
     }
 }
 
-/// The rating bar below a score card, with the mark that it has to stay above.
-fn draw_bar(pen: &mut Pen<'_>, card: &Rect, bar: Bar, limit: Option<i32>, color: Color) {
+/// The rating bar of a singer, with the mark that it has to stay above.
+fn draw_bar(pen: &mut Pen<'_>, track: Rect, bar: Bar, limit: Option<i32>, color: Color) {
     let s = pen.s;
-    let track = Rect::new(
-        card.x + 8.0 * s,
-        card.bottom() + 3.0 * s,
-        card.w - 16.0 * s,
-        8.0 * s,
-    );
     let radius = track.h / 2.0;
     let share = |value: i32| track.w * value as f32 / Bar::FULL as f32;
     pen.list.rrect(

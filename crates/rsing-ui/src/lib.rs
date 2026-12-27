@@ -58,6 +58,7 @@ pub mod song_menu;
 pub mod song_model;
 pub mod song_reports;
 pub mod stage_extras;
+pub mod star_effects;
 pub mod starlight;
 pub mod state;
 pub mod voices;

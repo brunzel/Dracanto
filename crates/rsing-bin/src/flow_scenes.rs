@@ -6,7 +6,7 @@ use rsing_render::image::ImageData;
 use rsing_ui::count_in::Singer;
 use rsing_ui::{motion::*, stage::*, MAX_PLAYERS};
 
-pub(super) const CASES: [&str; 16] = [
+pub(super) const CASES: [&str; 20] = [
     "countdown",
     "countdown-long",
     "countdown-bare",
@@ -23,6 +23,10 @@ pub(super) const CASES: [&str; 16] = [
     "duet-named",
     "duet-paused",
     "duet-run-up",
+    "countdown-retro",
+    "duet-countdown-retro",
+    "medley-next-retro",
+    "pause-retro",
 ];
 
 /// Notes and words from 0.8 to 11.3 s; nothing real is quoted.
@@ -131,6 +135,10 @@ struct Scene<'a> {
 }
 
 impl Scene<'_> {
+    fn retro(&self) -> bool {
+        self.case.ends_with("-retro")
+    }
+
     /// Milliseconds after the beginning of the case.
     fn times(&self) -> &'static [f64] {
         match self.case {
@@ -141,12 +149,14 @@ impl Scene<'_> {
             // Its files take longer than the countdown.
             "countdown-long" => &[1_200.0, 3_400.0],
             "medley-loading" => &[600.0],
+            "countdown-retro" | "duet-countdown-retro" => &[700.0, 1_700.0, 2_800.0, 3_010.0],
+            "medley-next-retro" => &[800.0],
             "medley-next" => &[60.0, 800.0, 1_650.0],
             "medley-lead" => &[100.0, 2_000.0, 3_800.0, 4_600.0, 6_500.0],
             "run-up" => &[0.0, 60.0, 700.0, 1_500.0, 2_600.0],
             // The panel comes, a setting is chosen, and the panel leaves.
             "pause" => &[40.0, 400.0, 1_400.0, 2_040.0],
-            "pause-long" | "pause-medley" | "pause-muted" => &[1_400.0],
+            "pause-long" | "pause-medley" | "pause-muted" | "pause-retro" => &[1_400.0],
             _ => &[1_700.0],
         }
     }
@@ -206,6 +216,7 @@ impl Scene<'_> {
         if self.state(time) == AppState::Countdown {
             let view = rsing_library::StageView::Full;
             let mut stage = song_start::Stage::new(&self.song, view);
+            stage.show = sing_scenes::show(view, self.retro());
             let parts = parts(self.names.len());
             let part_names = stage.part_names(&parts);
             let voice_of = stage.voice_of(&parts);
@@ -240,6 +251,7 @@ impl Scene<'_> {
             let scene = rsing_ui::count_in::CountIn {
                 duet,
                 own_sheets: song_start::own_sheets(settings.sheet_mode, &voice_of),
+                retro: song_start::retro(stage.show.options().screen, singers.len(), &voice_of),
                 ..scene
             };
             let levels = [rsing_scoring::Difficulty::Medium; MAX_PLAYERS];
@@ -270,11 +282,11 @@ impl Scene<'_> {
                 self.gameplay(clock, GOAL_MS, over_picture, text, list, w, h);
                 None
             }
-            "pause" | "pause-long" | "pause-medley" | "pause-muted" => {
+            "pause" | "pause-long" | "pause-medley" | "pause-muted" | "pause-retro" => {
                 self.gameplay(5_600.0, 5_600.0, over_picture, text, list, w, h);
                 None
             }
-            "medley-next" | "medley-lead" => {
+            "medley-next" | "medley-next-retro" | "medley-lead" => {
                 // The excerpt lies late in its song, 8 s before its first note.
                 let shown_ms = if self.case == "medley-lead" {
                     let first_note_ms = self.song.metadata.gap_ms as f64;
@@ -293,6 +305,7 @@ impl Scene<'_> {
                     artist,
                     cover,
                     (time, shown_ms),
+                    self.retro(),
                     text,
                     gpu,
                     list,
@@ -360,6 +373,7 @@ impl Scene<'_> {
         let players = self.names.len();
         let song = self.song.clone();
         let mut round = sing_scenes::Simulation::with_parts(song, &parts(players));
+        round.show = sing_scenes::show(rsing_library::StageView::Full, self.retro());
         round.run_to(sung_ms, sing_scenes::voice);
         round.now_ms = clock;
         round.draw(text, &self.gpu, list, &self.names, (w, h), |view| {

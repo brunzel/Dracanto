@@ -19,6 +19,14 @@
       "marks": [[352, 498], [568, 272], [628, 90], [244, 206], [352, 560], [144, 657]]
     },
     {
+      "name": "retro",
+      "exporter": "export_singing_scenes",
+      "variable": "RSING_SING_OUTPUT",
+      "scene": "retro-duel",
+      "file": "retro-duel-1080.png",
+      "marks": []
+    },
+    {
       "name": "results",
       "exporter": "export_starlight_scenes",
       "variable": "RSING_SCENE_OUTPUT",

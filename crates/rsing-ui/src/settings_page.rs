@@ -14,8 +14,8 @@ use rsing_library::settings::{
 };
 use rsing_library::{
     BestList, CantiPlace, Clicks, ExtraDisplay, GroupBy, LinePraise, LyricEffect, MotionMode,
-    NoteNames, NoteSize, PadSigns, Settings, SheetMode, ShuffleTime, SongSort, StageView, VideoFit,
-    VideoShow, MIC_GAIN_MAX_DB, MIC_GAIN_STEP_DB, SONG_VOLUME_STEP,
+    NoteNames, NoteSize, PadSigns, Settings, SheetMode, ShuffleTime, SingScreen, SongSort,
+    StageView, VideoFit, VideoShow, MIC_GAIN_MAX_DB, MIC_GAIN_STEP_DB, SONG_VOLUME_STEP,
 };
 use rsing_platform::config::display_path;
 use rsing_platform::folders::{DESKTOP, DOCUMENTS, PICTURES};
@@ -125,6 +125,7 @@ pub enum Row {
     SkippedSongs,
     SongCounter,
     SongFolders,
+    SingScreen,
     StageView,
     Streaks,
     Effects,
@@ -225,6 +226,7 @@ fields! {
     PreviewFade => preview_fade_ms,
     PreviewVideo => preview_video,
     EveryVersion => every_version,
+    SingScreen => singing.screen,
     StageView => stage_view,
     Streaks => show_streaks,
     NoteSheets => sheet_mode,
@@ -286,7 +288,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 77] = [
+    pub const ALL: [Self; 78] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -305,6 +307,7 @@ impl Row {
         Self::SongFolders,
         Self::EveryVersion,
         Self::SkippedSongs,
+        Self::SingScreen,
         Self::StageView,
         Self::Streaks,
         Self::ExtraDisplay,
@@ -386,7 +389,8 @@ impl Row {
             | Self::SongFolders
             | Self::EveryVersion
             | Self::SkippedSongs => Category::Songs,
-            Self::StageView
+            Self::SingScreen
+            | Self::StageView
             | Self::Streaks
             | Self::ExtraDisplay
             | Self::LinePraise
@@ -462,6 +466,7 @@ impl Row {
             Self::SongFolders => "Song folders",
             Self::EveryVersion => "All versions of a song",
             Self::SkippedSongs => "Skipped songs",
+            Self::SingScreen => "Singing screen",
             Self::StageView => "View",
             Self::Streaks => "Streak",
             Self::NoteSheets => "Note sheets",
@@ -545,6 +550,7 @@ impl Row {
             Self::SongFolders => "Use songs from more than one folder, for example from another disk.",
             Self::EveryVersion => "If a folder has several charts of one song, list all of them. Otherwise one solo chart and one duet stand for the folder.",
             Self::SkippedSongs => "Which files in your song folders are not in the list, and why.",
+            Self::SingScreen => "Retro shows one line at a time, as in the CMD version of UltraStar Deluxe.",
             Self::StageView => "What is shown while you sing. The key V changes it during a song.",
             Self::Streaks => "Show how many notes in a row were hit, beside the notes and on the score cards.",
             Self::NoteSheets => "All singers share one sheet with notes, or everyone gets an own sheet.",
@@ -677,6 +683,10 @@ impl Row {
                 CantiPlace::Everywhere => "Everywhere",
                 CantiPlace::NotSinging => "Not while singing",
                 CantiPlace::Nowhere => "Off",
+            },
+            Self::SingScreen => match singing.screen {
+                SingScreen::Normal => "Normal",
+                SingScreen::Retro => "Retro",
             },
             Self::StageView => match settings.stage_view {
                 StageView::Full => "Everything",
@@ -855,6 +865,7 @@ impl Row {
             }
             Self::GroupBy => settings.group_by = settings.group_by.cycle(delta),
             Self::SongSort => settings.song_sort = settings.song_sort.cycle(delta),
+            Self::SingScreen => singing.screen = singing.screen.step(delta.into()),
             Self::StageView => settings.stage_view = settings.stage_view.cycle(delta),
             Self::Streaks => settings.show_streaks ^= true,
             Self::NoteSheets => settings.sheet_mode = settings.sheet_mode.cycle(delta),

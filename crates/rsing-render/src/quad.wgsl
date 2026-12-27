@@ -132,10 +132,13 @@ fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
         var distance = 1e8;
         for (var i = 0u; i < count; i += 1u) {
             let j = (i + 1u) % count;
-            let ai = -1.57079633 + f32(i) * 6.2831853 / f32(count);
-            let aj = -1.57079633 + f32(j) * 6.2831853 / f32(count);
-            let a = vec2(cos(ai),sin(ai)) * radius * select(inst.params.y,1.0,i % 2u == 0u);
-            let b = vec2(cos(aj),sin(aj)) * radius * select(inst.params.y,1.0,j % 2u == 0u);
+            let ai = inst.aux.x - 1.57079633 + f32(i) * 6.2831853 / f32(count);
+            let aj = inst.aux.x - 1.57079633 + f32(j) * 6.2831853 / f32(count);
+            // Every other ray may be shorter.
+            let ri = select(1.0,inst.aux.y,i % 4u == 2u);
+            let rj = select(1.0,inst.aux.y,j % 4u == 2u);
+            let a = vec2(cos(ai),sin(ai)) * radius * select(inst.params.y,ri,i % 2u == 0u);
+            let b = vec2(cos(aj),sin(aj)) * radius * select(inst.params.y,rj,j % 2u == 0u);
             let ab = b-a;
             let q = a + ab * clamp(dot(p-a,ab)/max(dot(ab,ab),1e-6),0.0,1.0);
             distance = min(distance,length(p-q));

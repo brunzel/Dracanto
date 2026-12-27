@@ -18,6 +18,8 @@ const WAKE_MS: f64 = 2_000.0;
 /// The applause is gone this long before somebody sings. A short intro leaves
 /// it less time than the setting.
 const QUIET_MS: f64 = 1_000.0;
+/// Songs that F2 draws in the song selection.
+const QUICK_SONGS: usize = 5;
 
 /// Rows of the page below the four ways to start.
 const LEAD: usize = 4;
@@ -76,6 +78,8 @@ pub(super) struct MedleyMode {
     pub queue_top: Option<usize>,
     /// The song list was open before, and Esc leads back to it.
     from_songs: bool,
+    /// F2 has drawn the songs. The song list is where it ends.
+    quick: bool,
     pub remaining: VecDeque<usize>,
     pub total: usize,
     pub played: usize,
@@ -133,6 +137,7 @@ impl MedleyMode {
             queue: Vec::new(),
             queue_top: None,
             from_songs: false,
+            quick: false,
             remaining: VecDeque::new(),
             total: 0,
             played: 0,
@@ -149,6 +154,12 @@ impl MedleyMode {
             tx,
             rx,
         }
+    }
+    /// A medley of random songs is over. Returns whether there was one.
+    pub fn end_quick(&mut self) -> bool {
+        let quick = std::mem::take(&mut self.quick) && self.enabled;
+        self.enabled &= !quick;
+        quick
     }
     /// Show other rows of a long queue.
     pub fn turn_queue(&mut self, pages: i32) {
@@ -310,6 +321,49 @@ impl App {
         self.medley.error = None;
         self.medley.cursor = 0;
         self.open_medley_browser();
+    }
+    /// F2 in the song selection: sing five random songs of those that are shown,
+    /// or all if there are fewer. The selected one has no advantage.
+    pub(super) fn quick_medley(&mut self) {
+        if !self.may_begin_medley() {
+            return;
+        }
+        let mut shown = self.song_select.visible_indices().to_vec();
+        self.shuffle_songs(&mut shown);
+        let tagged = self.settings.medley_tagged;
+        let mut songs = rsing_ui::medley_queue::medley_songs(shown, &self.game.library, tagged);
+        songs.truncate(QUICK_SONGS);
+        if songs.is_empty() {
+            return self.no_medley_songs();
+        }
+        self.remember_song();
+        self.medley.enabled = true;
+        self.start_medley_round(songs);
+        self.medley.quick = true;
+    }
+    /// F9 in the song selection: begin a list with the selected
+    /// song. There the key sings the list.
+    pub(super) fn medley_with_selected(&mut self) {
+        if !self.may_begin_medley() {
+            return;
+        }
+        let library = &self.game.library;
+        let song = self.song_select.selected(library);
+        let tagged = self.settings.medley_tagged;
+        match song.filter(|&song| rsing_ui::song_list::suits_medley(&library[song], tagged)) {
+            Some(song) => self.medley_with(vec![song]),
+            None => self.no_medley_songs(),
+        }
+    }
+    fn may_begin_medley(&self) -> bool {
+        self.game.state == AppState::SongSelect
+            && !self.medley.enabled
+            && !self.in_contest()
+            && !self.song_select.challenge_only
+    }
+    fn no_medley_songs(&mut self) {
+        let text = tr("No suitable medley songs found");
+        self.tools.say(text.into(), true);
     }
     fn open_medley_browser(&mut self) {
         self.medley.browser_focus = None;
@@ -490,6 +544,7 @@ impl App {
         self.medley.cancel();
         self.medley.error = None;
         self.medley.from_songs = false;
+        self.medley.quick = false;
         self.medley.total = songs.len();
         self.medley.played = 0;
         self.medley.totals.clear();

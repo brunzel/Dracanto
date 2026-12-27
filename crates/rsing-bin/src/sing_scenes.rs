@@ -144,7 +144,7 @@ impl Simulation {
                 let now = self.now_ms - step + dt * (frame + 1) as f64;
                 let lines = if frame == 0 { &finished[..] } else { &[] };
                 self.show
-                    .advance(dt, now, &mut self.engine, &self.voices, lines, policy);
+                    .advance(dt, now, &mut self.engine, &self.voices, lines);
             }
         }
     }
@@ -206,6 +206,17 @@ impl Simulation {
     }
 }
 
+/// The show of a song in this view, on the normal screen or on "Retro".
+pub(super) fn show(view: rsing_library::StageView, retro: bool) -> Show {
+    let mut show = Show::new(view);
+    let mut options = *show.options();
+    if retro {
+        options.screen = rsing_library::SingScreen::Retro;
+    }
+    show.set_options(options);
+    show
+}
+
 fn names() -> [String; MAX_PLAYERS] {
     ["Alex", "Samantha", "Kim", "Robin", "Nele", "Charlotte"].map(String::from)
 }
@@ -252,16 +263,19 @@ fn the_stage_is_drawn_in_windows_of_every_shape() {
         return;
     };
     let mut text = TextRenderer::new();
-    for (players, view) in [
+    for (players, view, retro) in [
         (1, StageView::Full),
         (2, StageView::Focus),
         (4, StageView::Full),
         (6, StageView::Full),
         (6, StageView::Focus),
         (1, StageView::Lyrics),
-    ] {
+    ]
+    .into_iter()
+    .flat_map(|(players, view)| [(players, view, false), (players, view, true)])
+    {
         let mut sim = Simulation::new(rsing_format::parse_song(CHART), players);
-        sim.show = Show::new(view);
+        sim.show = show(view, retro);
         sim.run_to(21_600.0, voice);
         for size in [
             (1280.0, 230.0),
@@ -428,6 +442,12 @@ fn export_singing_scenes() {
         ),
         ("duet-own-aside", "111", 36_500.0, StageView::Full, false),
         ("duet-own-large", "121212", 28_500.0, StageView::Full, false),
+        ("duet-retro", "12", 13_400.0, StageView::Full, false),
+        ("duet-retro-rest", "12", 28_500.0, StageView::Full, true),
+        ("duet-retro-break", "12", 43_000.0, StageView::Full, false),
+        ("duet-retro-three", "121", 15_300.0, StageView::Full, true),
+        ("duet-retro-four", "1212", 21_600.0, StageView::Full, false),
+        ("duet-retro-six", "121212", 15_300.0, StageView::Full, false),
     ];
     // Name, players, moment, view, bright video.
     let scenes = [
@@ -474,6 +494,31 @@ fn export_singing_scenes() {
         ("notes-small", 2, 21_600.0, StageView::Full, false),
         ("notes-large", 2, 21_600.0, StageView::Full, false),
         ("notes-large-six", 6, 21_600.0, StageView::Full, false),
+        ("stars-flash", 1, 17_030.0, StageView::Full, false),
+        ("stars-golden", 1, 16_300.0, StageView::Full, true),
+        ("stars-line", 1, 19_250.0, StageView::Full, false),
+        ("stars-line-late", 1, 19_600.0, StageView::Full, true),
+        ("stars-duel", 2, 19_400.0, StageView::Full, false),
+        ("stars-own-four", 4, 19_400.0, StageView::Full, false),
+        ("retro-intro", 1, 5_500.0, StageView::Full, false),
+        ("retro-entry", 1, 8_000.0, StageView::Full, true),
+        ("retro-solo", 1, 10_900.0, StageView::Full, false),
+        ("retro-stars-golden", 1, 16_300.0, StageView::Full, true),
+        ("retro-stars-flash", 1, 17_030.0, StageView::Full, false),
+        ("retro-stars-line", 1, 19_250.0, StageView::Full, false),
+        ("retro-rap", 1, 23_900.0, StageView::Full, true),
+        ("retro-long", 1, 28_500.0, StageView::Full, false),
+        ("retro-break", 1, 38_000.0, StageView::Full, true),
+        ("retro-duel", 2, 21_600.0, StageView::Full, false),
+        ("retro-three", 3, 15_300.0, StageView::Full, true),
+        ("retro-stars-four", 4, 19_400.0, StageView::Full, false),
+        ("retro-five", 5, 21_600.0, StageView::Full, true),
+        ("retro-six", 6, 15_300.0, StageView::Full, false),
+        ("retro-large-six", 6, 28_500.0, StageView::Full, true),
+        ("retro-failed", 2, 15_300.0, StageView::Full, false),
+        ("retro-focus", 2, 21_600.0, StageView::Focus, false),
+        ("retro-lyrics", 2, 21_600.0, StageView::Lyrics, true),
+        ("retro-run-up", 2, 15_300.0, StageView::Full, false),
     ];
     let solos = scenes.map(|(name, players, ..)| (name, &"111111"[..players]));
     let solos = solos.into_iter().zip(scenes);
@@ -506,7 +551,7 @@ fn export_singing_scenes() {
         }
         let song = rsing_format::parse_song(&chart);
         let mut sim = Simulation::with_parts(song, &parts(digits));
-        sim.show = Show::new(stage_view);
+        sim.show = show(stage_view, name.contains("retro"));
         let record = |score, holder: &str| {
             let holder = holder.to_string();
             Some(SongRecord { score, holder })
@@ -529,7 +574,18 @@ fn export_singing_scenes() {
             sim.engine
                 .observe_mics(&[MicState::Muted, MicState::Failed]);
         }
-        sim.run_to(now, voice);
+        if name.contains("stars") {
+            // Somebody who hits every note and never breathes.
+            let model = |player: usize| &sim.voices[sim.engine.voice_of()[player]].model;
+            let notes: Vec<_> = (0..sim.engine.num_players)
+                .map(|player| model(player).notes.clone())
+                .collect();
+            sim.run_to(now, |player, ms, _| {
+                rsing_ui::sheet::nearest_pitch(ms, &notes[player])
+            });
+        } else {
+            sim.run_to(now, voice);
+        }
         let can_skip = sim.engine.skip(&sim.voices, now).is_some();
         for &(width, height) in &sizes {
             let (w, h) = (width as f32, height as f32);
@@ -619,8 +675,12 @@ fn measure_gameplay_draw_time() {
             parts("1212"),
         ),
         ("six singers", format!("{header}{notes}"), parts("111111")),
+        ("six in Retro", format!("{header}{notes}"), parts("111111")),
     ] {
         let mut sim = Simulation::with_parts(rsing_format::parse_song(&chart), &parts);
+        if name.ends_with("Retro") {
+            sim.show = show(rsing_library::StageView::Full, true);
+        }
         for until in [10_000.0, 180_000.0, 350_000.0] {
             sim.run_to(until, voice);
             sim.publish();
