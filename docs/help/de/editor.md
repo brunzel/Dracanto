@@ -42,8 +42,9 @@ und Halbtönen.
 ## Anhören
 
 `P` spielt die aktuelle Zeile ab ihrer ersten Note, mit einem Klick am Anfang jeder Note. Die Leertaste oder ein
-Doppelklick spielt nur die gewählte Note. Mit `Umschalt` hörst du Töne statt des Songs, mit `Strg+Umschalt` beides.
-`Alt+P` spielt von dieser Zeile bis zum Ende des Songs, `Alt+J` spielt das Medley.
+Doppelklick spielt nur die gewählte Note. Mit `Umschalt` hörst du die Noten als [Klavier](settings.md#noten-im-editor)
+statt des Songs, mit `Strg+Umschalt` beides. `Alt+P` spielt von dieser Zeile bis zum Ende des Songs, `Alt+J` spielt
+das Medley.
 
 Eine weiße Linie zeigt, wo der Song ist, und der Cursor geht mit:
 
@@ -97,7 +98,7 @@ Ein Duett zeigt beide Stimmen, Stimme 1 oben und Stimme 2 unten. Die Tasten wirk
 ganzen Song gehört, wie BPM und GAP, ändert sich für beide.
 
 - `Strg+Umschalt+D` macht aus einem Song ein Duett. Beide Stimmen singen zuerst dasselbe. Ändere sie dann, oder lösche Zeilen
-  in einer von ihnen.
+  in einer von ihnen. Als Duett kommt der Song in Challenge, Party und Medley nicht mehr vor.
 - `Strg+Umschalt+D` macht aus einem Duett wieder einen normalen Song. Nur Stimme 1 bleibt. `Strg+Z` holt Stimme 2 zurück.
 - Rekorde aus der Zeit vor dem Duett gehören zu Stimme 1. Speicherst du ein Duett als normalen Song, behält er
   die Rekorde von
@@ -139,12 +140,11 @@ Aus einer MIDI-Datei mit einer Melodie kann ein Song werden. `Strg+M` in der Son
 das Fenster ziehen.
 
 1. **Datei wählen.** Die Pfeiltasten bewegen die Auswahl, `Enter` öffnet eine Datei oder einen Ordner, `Rücktaste` geht zum
-   Ordner darüber.
+   Ordner darüber. Über dem obersten Ordner findest du deine eigenen Ordner und die Laufwerke.
 2. **Interpret und Titel prüfen.** Du kannst beide ändern. Ein Song braucht beides.
-3. **Die Stimmen markieren.** Markiere in der Spalte **Noten** die mit der Melodie und unter **Gesungener Text** die mit dem
-   Text. Das Spiel markiert, was am besten passt. **Abspielen** spielt eine einzelne Stimme, **Melodie
-   abspielen** das, was im
-   Song stehen wird.
+3. **Die Spuren markieren.** Markiere in der Spalte **Noten** die mit der Melodie und unter **Gesungener Text** die mit dem
+   Text. Das Spiel markiert, was am besten passt. **Abspielen** spielt eine einzelne Spur, **Melodie
+   abspielen** das, was im Song stehen wird.
 4. **Als Song speichern** schreibt die Textdatei neben die MIDI-Datei. Eine vorhandene Datei ersetzt das Spiel nie.
 
 Der Song braucht noch eine Aufnahme im selben Ordner, die wie die MIDI-Datei heißt, zum Beispiel als MP3. Ist
@@ -171,6 +171,7 @@ und 1 bis 16 MB.
   kennt.
 
 `↑` `↓` und `Bild ↑` `Bild ↓` blättern. `Enter` öffnet den Song im Editor, und `Esc` führt zurück zur Songliste.
+Während du ein Medley zusammenstellst oder mit einem Gamepad spielst, wird der Editor nicht angeboten.
 
 ## Alle Tasten
 

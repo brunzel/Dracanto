@@ -5,8 +5,9 @@
 1. **Gruppen** von Songs. `↑` und `↓` wechseln die Gruppe.
 2. **Suche.** Tippe einfach los, ein Klick ist nicht nötig.
 3. **Reihenfolge** der Songs in einer Gruppe. `F6` ändert sie.
-4. **Der gewählte Song.** `Enter` startet ihn, `F3` merkt ihn als Favorit.
-5. **Über den Song:** Jahr, Sprache, Genre und Länge. Wurde er schon gesungen, stehen hier auch
+4. **Der gewählte Song.** `Enter` startet ihn, `F3` merkt ihn als Favorit, und `F5` nimmt ihn in eine
+   [Playlist](playlists.md) auf.
+5. **Über den Song:** Jahr, Sprache, Genre und Länge. Wurde er schon gesungen, stehen rechts
    der Rekord mit seinem Halter und der Bestwert des ersten Spielers. Du kannst dort auch
    [andere Ergebnisse](settings.md#bestenliste-am-song) zeigen lassen.
 6. **Schwierigkeit** des Songs selbst, ein bis fünf Punkte. Das Spiel schätzt sie aus Umfang,
@@ -21,6 +22,7 @@
   wiederholt. `Umschalt+Tab` wählt einen aus allen Gruppen.
 - Bleibst du auf einem Song, spielt eine Vorschau.
 - Mit [Zufallswiedergabe](settings.md#zufallswiedergabe) geht die Songauswahl von selbst weiter.
+- `F7` [spielt Songs nur ab](#playback-ohne-singen), ohne Singen.
 - Ein Zeichen mit zwei Personen auf dem Cover steht für ein [Duett](duets.md). Dort siehst du den
   Rekord jeder Stimme.
 
@@ -44,11 +46,26 @@ gefunden, steht die Zeile unter dem Cover. `Esc` löscht die Suche.
 | **Gemeinsam singen** | erst wählt ihr, wer singt, dann startet dieser Song |
 | **Medley mit diesem Song** | beginnt ein [Medley](medley.md) mit diesem Song |
 | **Medley aus dieser Gruppe** | singt bis zu 90 Songs der Gruppe in zufälliger Reihenfolge, eine Playlist in ihrer eigenen |
-| **Playlists** | nimmt den Song in eine [Playlist](playlists.md) auf oder heraus |
+| **Playlists** | zeigt alle [Playlists](playlists.md), wie `Umschalt+F5` |
 | **Zu den Favoriten** | merkt den Song, wie `F3` |
 | **Zufälliger Song aus allen Gruppen** | geht zu einem anderen Song, wie `Umschalt+Tab` |
+| **Playback ohne Singen** | [spielt zufällige Songs](#playback-ohne-singen), wie `F7` |
 | **Songdatei prüfen** | [sucht Fehler](editor.md#eine-songdatei-prüfen) in den Noten |
 | **Song bearbeiten** | öffnet den [Song-Editor](editor.md) |
+
+<!-- id: Playback -->
+## Playback ohne Singen
+
+`F7` spielt den gewählten Song von Anfang bis Ende und danach die anderen Songs der Gruppe in zufälliger
+Reihenfolge. Jeder kommt einmal dran, bevor sich einer wiederholt. Das Video füllt den Bildschirm, ein
+Song ohne Video zeigt sein Cover. Es gilt die [Songlautstärke](settings.md#songlautstärke).
+
+- `Tab` oder `→` geht zu einem anderen zufälligen Song.
+- `Enter` singt den Song, der gerade läuft.
+- `F7` oder `Esc` führt zurück in die Songauswahl.
+
+Über einem Video verschwinden der Name des Songs und die Tasten nach ein paar Sekunden. Bewege die Maus,
+um sie wieder zu sehen.
 
 ## Gruppen
 
@@ -78,7 +95,7 @@ Songs ohne diese Angabe stehen am Ende in der Gruppe **Unbekannt**.
 ## Reihenfolge
 
 `F6` sortiert die Songs in einer Gruppe nach Interpret, Titel, Jahr, Länge oder Bestwert
-oder bringt sie in eine zufällige Reihenfolge.
+oder bringt sie in eine zufällige Reihenfolge. **Meistgesungen** und die Playlists behalten ihre eigene.
 
 ## Einen Song bearbeiten
 

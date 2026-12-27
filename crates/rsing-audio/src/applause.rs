@@ -1,5 +1,4 @@
-//! The applause between the songs of a medley: a recording, the only one in the
-//! game. It is the one of the UltraStar Deluxe Challenge, Medley & Duet mod.
+//! The applause between the songs of a medley: a recording, the one of the UltraStar Deluxe Challenge, Medley & Duet mod.
 
 use std::sync::OnceLock;
 
@@ -18,7 +17,7 @@ const PEAK_DB: f64 = -9.0;
 /// Left and right in turn. At full volume it is as loud as a song.
 fn decode() -> Vec<f32> {
     // Without it the medley goes on in silence.
-    let Ok(audio) = crate::decode::decode_built_in_mp3(RECORDING) else {
+    let Ok(audio) = crate::decode::decode_built_in(RECORDING, "mp3") else {
         return Vec::new();
     };
     let source_frames = audio.samples.len() / audio.channels.max(1);

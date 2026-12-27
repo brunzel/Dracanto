@@ -27,6 +27,6 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>Dracanto listens to your microphone to score your singing. Audio is analyzed on this Mac and never sent anywhere. It is recorded only if you turn that on in the settings.</string>
     <key>NSCameraUsageDescription</key>
-    <string>Dracanto shows your camera behind the notes when you switch it on. The picture is never recorded or sent anywhere.</string>
+    <string>Dracanto shows your camera behind the notes when you switch it on. The game does not record the picture and never sends it anywhere.</string>
 </dict>
 </plist>

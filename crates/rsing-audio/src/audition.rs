@@ -17,6 +17,7 @@ use crate::clock::SongClock;
 use crate::decode::DecodedAudio;
 use crate::effects::{swell, REST_AFTER, RETRY_AFTER};
 use crate::output::{Output, Source, Stream};
+use crate::piano::{self, Key};
 use crate::resample::add_frame;
 
 /// The song and every tone begin with this ramp. It is short and does not
@@ -86,10 +87,12 @@ struct Voice {
     phase: f64,
     /// The next tone follows at once: this one fades out under its attack.
     legato: bool,
+    /// Struck like a key of a piano. Its phase then begins at the stroke.
+    key: Option<Key>,
 }
 
 impl Voice {
-    fn melody(mut tones: Vec<Tone>) -> Vec<Voice> {
+    fn melody(mut tones: Vec<Tone>, piano: bool) -> Vec<Voice> {
         tones.retain(|tone| {
             let known = [tone.start_ms, tone.end_ms, tone.midi];
             known.iter().all(|v| v.is_finite()) && tone.start_ms < tone.end_ms
@@ -107,12 +110,14 @@ impl Voice {
             // could cancel each other out between them.
             let before = voices.last().filter(|v| v.legato);
             let phase = before.map_or(0.0, |v| v.phase_at(v.end_ms).fract());
+            let midi = tone.midi.clamp(0.0, 127.0);
             voices.push(Voice {
                 start_ms: tone.start_ms,
                 end_ms,
-                hz: 440.0 * 2f64.powf((tone.midi.clamp(0.0, 127.0) - 69.0) / 12.0),
+                hz: 440.0 * 2f64.powf((midi - 69.0) / 12.0),
                 phase,
                 legato: next.is_some(),
+                key: piano.then(|| Key::new(midi)).flatten(),
             });
         }
         voices
@@ -124,13 +129,20 @@ impl Voice {
 
     /// When the last trace of it is gone.
     fn silent_ms(&self) -> f64 {
-        self.end_ms + if self.legato { ATTACK_MS } else { 0.0 }
+        self.end_ms
+            + match (self.key, self.legato) {
+                (Some(_), _) => piano::DAMPER_MS,
+                (None, true) => ATTACK_MS,
+                (None, false) => 0.0,
+            }
     }
 
     /// 1 until it fades out.
     fn release(&self, ms: f64) -> f64 {
         let left = self.end_ms - ms;
-        if self.legato {
+        if self.key.is_some() {
+            piano::damped(-left)
+        } else if self.legato {
             1.0 - swell(-left / ATTACK_MS)
         } else {
             swell(left / RELEASE_MS)
@@ -140,6 +152,9 @@ impl Voice {
     /// Harmonics that the sample rate cannot carry would come out as wrong notes.
     fn sample(&self, ms: f64, sample_rate: u32) -> f64 {
         let since = ms - self.start_ms;
+        if let Some(key) = self.key {
+            return TONE_LEVEL * key.sample(since) * self.release(ms);
+        }
         let ring = SUSTAIN + (1.0 - SUSTAIN) * (-since / DECAY_MS).exp();
         let phase = TAU * self.phase_at(ms);
         let wave: f64 = (1..)
@@ -239,13 +254,13 @@ struct Running {
 }
 
 impl Running {
-    fn new(take: Take) -> Self {
+    fn new(take: Take, piano: bool) -> Self {
         let mut running = Self {
             from_ms: take.from_ms,
             until_ms: take.until_ms.max(take.from_ms),
             song: take.song,
             clicks_ms: in_order(take.clicks_ms),
-            voices: Voice::melody(take.tones),
+            voices: Voice::melody(take.tones, piano),
             frame: 0,
             click: 0,
             voice: 0,
@@ -374,15 +389,28 @@ impl Running {
             }
             self.click += 1;
         }
-        for voice in &self.voices[self.voice..] {
-            // The first frame at or after a time: tones begin between frames.
-            let at = |ms: f64| ((ms - self.from_ms) * per_ms).ceil() as u64;
-            let (start, over) = (at(voice.start_ms), at(voice.silent_ms()));
-            if start >= last {
-                break;
+        let sounding = &self.voices[self.voice..];
+        // The first frame at or after a time: tones begin between frames.
+        let at = |ms: f64| ((ms - self.from_ms) * per_ms).ceil() as u64;
+        let begun = sounding.partition_point(|voice| at(voice.start_ms) < last);
+        let sounding = &sounding[..begun];
+        if sounding.iter().any(|voice| voice.key.is_some()) {
+            // A key that is let go sounds under the next one.
+            for frame in first..last {
+                let ms = ms_of(frame);
+                let sum: f64 = sounding
+                    .iter()
+                    .filter(|voice| voice.start_ms <= ms && ms < voice.silent_ms())
+                    .map(|voice| voice.sample(ms, sample_rate))
+                    .sum();
+                add(frame, TONE_LEVEL * piano::bounded(sum / TONE_LEVEL));
             }
-            for frame in first.max(start)..last.min(over) {
-                add(frame, voice.sample(ms_of(frame), sample_rate));
+        } else {
+            for voice in sounding {
+                let (start, over) = (at(voice.start_ms), at(voice.silent_ms()));
+                for frame in first.max(start)..last.min(over) {
+                    add(frame, voice.sample(ms_of(frame), sample_rate));
+                }
             }
         }
         let over = |voice: &Voice| voice.silent_ms() <= ms_of(last);
@@ -546,6 +574,7 @@ pub struct Audition {
     resting: bool,
     /// How often [`Self::recover`] may still reopen the output.
     recoveries: u8,
+    piano: bool,
 }
 
 /// Sample rate and channels to ask the device for. A song that could not be
@@ -574,6 +603,17 @@ impl Audition {
             used: Instant::now(),
             resting: false,
             recoveries: MAX_RECOVERIES,
+            piano: false,
+        }
+    }
+
+    /// Whether the tones of the next takes are those of a piano, as soon as its
+    /// recordings are decoded. Its notes die away; the usual tone stays until
+    /// the end of a note.
+    pub fn set_piano(&mut self, piano: bool) {
+        self.piano = piano;
+        if piano {
+            piano::prepare_piano();
         }
     }
 
@@ -622,7 +662,7 @@ impl Audition {
         if !take.from_ms.is_finite() || !take.until_ms.is_finite() {
             return self.stop();
         }
-        let take = Running::new(take);
+        let take = Running::new(take, self.piano);
         self.wake();
         self.recoveries = MAX_RECOVERIES;
         let mut desk = self.desk();
@@ -636,7 +676,7 @@ impl Audition {
     /// now sounds on if it is still there, and another one takes its place
     /// without a gap. Between takes this does nothing.
     pub fn change(&mut self, clicks_ms: Vec<f64>, tones: Vec<Tone>) {
-        let (clicks_ms, voices) = (in_order(clicks_ms), Voice::melody(tones));
+        let (clicks_ms, voices) = (in_order(clicks_ms), Voice::melody(tones, self.piano));
         self.desk().change(clicks_ms, voices);
     }
 
@@ -752,6 +792,10 @@ impl crate::Bench {
 
 #[cfg(any(test, feature = "bench"))]
 impl Audition {
+    pub fn is_piano(&self) -> bool {
+        self.piano
+    }
+
     /// As if nothing had been played for long enough to rest.
     pub fn idle(&mut self) {
         self.used = Instant::now().checked_sub(REST_AFTER * 2).unwrap();
@@ -780,6 +824,11 @@ mod tests {
     }
 
     /// Nothing but the clock and the sounds of the editor.
+    const FULL: Volume = Volume {
+        now: 1.0,
+        target: 1.0,
+    };
+
     fn no_song() -> Arc<DecodedAudio> {
         Arc::new(DecodedAudio::silent(2, 0))
     }
@@ -1399,6 +1448,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_piano_rings_into_the_next_note_and_never_clips() {
+        piano::decode();
+        let notes = [
+            (0.0, 100.0, 60.0),
+            (100.0, 130.0, 60.0),
+            (130.0, 160.0, 72.0),
+            (160.0, 400.0, 48.0),
+            (600.0, 700.0, 90.0),
+        ];
+        let take = melody(0.0, 1_000.0, &notes);
+        let mut running = Running::new(take.clone(), true);
+        let mut whole = vec![0.0; 48_000];
+        assert_eq!(running.mix(&no_song(), FULL, &mut whole, 48_000, 1), 48_000);
+        assert!(peak(&whole) > 0.1 && peak(&whole) <= TONE_LEVEL as f32);
+        // Let go, a string is damped and not cut off.
+        assert!(peak(&whole[410 * 48..420 * 48]) > 0.01);
+        assert_eq!(peak(&whole[520 * 48..600 * 48]), 0.0);
+        // The size of the blocks changes nothing.
+        let mut running = Running::new(take, true);
+        let mut blocks = vec![0.0; 48_000];
+        for block in blocks.chunks_mut(441) {
+            running.mix(&no_song(), FULL, block, 48_000, 1);
+        }
+        assert_eq!(whole, blocks);
     }
 
     #[test]

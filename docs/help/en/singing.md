@@ -55,7 +55,7 @@ words, other effects for the lyrics, and notes of their own for every singer.
 lyrics only.
 
 `K` lowers what both channels of the recording have in common. That is usually the voice, but other
-sounds from the middle go as well. It does not work with a mono recording. The volume that you
+sounds from the middle go as well. It only works with a stereo recording. The volume that you
 set with `Page Up` and `Page Down` also holds for the next songs.
 
 ## Pause

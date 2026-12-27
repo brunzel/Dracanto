@@ -24,6 +24,7 @@ up to six microphones and shows how well each of you hits the notes.
 | **Medley** | [excerpts](medley.md) of several songs in a row |
 | **Stats** | [records, history and players](statistics.md) |
 | **Settings** | [everything that can be changed](settings.md) |
+| **Quit** | closes the game. The button stands on the right: `→` goes to it. `Esc` does the same. |
 
 The version stands beside the name of the game.
 

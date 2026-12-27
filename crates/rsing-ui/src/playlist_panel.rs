@@ -33,6 +33,10 @@ pub struct PlaylistPanel {
     places: Vec<Option<usize>>,
     /// The song of the song selection.
     song: Option<usize>,
+    /// There is no list yet: whoever does not name one wants none.
+    first: bool,
+    /// Which lists have it. Thousands of names take too long for every frame.
+    marked: Vec<bool>,
     /// Something that went wrong or was just done.
     pub notice: Option<String>,
 }
@@ -44,6 +48,8 @@ pub enum Outcome {
     Close,
     /// Save the lists and show them in the song selection.
     Changed,
+    /// The song is in this list now, or no longer. That was all: save and close.
+    Done(usize),
     /// The same, and this list has another name.
     Renamed(usize),
     Import,
@@ -54,15 +60,40 @@ pub enum Outcome {
 }
 
 impl PlaylistPanel {
-    pub fn new(song: Option<usize>) -> Self {
-        Self {
+    pub fn new(song: Option<usize>, lists: &Playlists, library: &[SongIndexEntry]) -> Self {
+        let mut panel = Self {
             page: Page::Lists,
             lists: Cursor::default(),
             songs: Cursor::default(),
             places: Vec::new(),
             song,
+            first: false,
+            marked: Vec::new(),
             notice: None,
+        };
+        panel.mark(lists, library);
+        panel
+    }
+
+    /// Ask for the name of a first list for this song, and for nothing else.
+    pub fn first(song: usize, lists: &Playlists, library: &[SongIndexEntry]) -> Self {
+        Self {
+            page: Page::Name {
+                list: None,
+                typed: String::new(),
+            },
+            first: true,
+            ..Self::new(Some(song), lists, library)
         }
+    }
+
+    /// Look up which lists have the song, after every change of them.
+    fn mark(&mut self, lists: &Playlists, library: &[SongIndexEntry]) {
+        let song = self.song.and_then(|song| library.get(song));
+        self.marked = song.map_or(Vec::new(), |song| {
+            let lists = lists.all().iter();
+            lists.map(|list| list.position(song).is_some()).collect()
+        });
     }
 
     /// Whether letters are part of a name now.
@@ -79,7 +110,12 @@ impl PlaylistPanel {
     }
 
     /// Select a list, for example one that was just imported.
-    pub fn select(&mut self, list: usize, lists: &Playlists) {
+    pub fn select(&mut self, list: usize, lists: &Playlists, library: &[SongIndexEntry]) {
+        self.mark(lists, library);
+        self.show_list(list, lists);
+    }
+
+    fn show_list(&mut self, list: usize, lists: &Playlists) {
         self.page = Page::Lists;
         self.lists.go(list, lists.all().len() + 1);
     }
@@ -100,12 +136,16 @@ impl PlaylistPanel {
         library: &[SongIndexEntry],
     ) -> Outcome {
         self.notice = None;
-        match self.page.clone() {
+        let outcome = match self.page.clone() {
             Page::Lists => self.press_lists(press, lists, library),
             Page::Songs(list) => self.press_songs(list, press, lists, library),
             Page::Name { list, typed } => self.press_name(list, typed, press, lists, library),
             Page::Delete { list, yes } => self.press_delete(list, yes, press, lists),
+        };
+        if matches!(outcome, Outcome::Changed | Outcome::Done(_)) {
+            self.mark(lists, library);
         }
+        outcome
     }
 
     fn press_lists(
@@ -135,7 +175,7 @@ impl PlaylistPanel {
                 } else {
                     lists.add(list, song);
                 }
-                return Outcome::Changed;
+                return Outcome::Done(list);
             }
             (Press::Enter | Press::Into, Some(list)) => {
                 self.page = Page::Songs(list);
@@ -200,6 +240,7 @@ impl PlaylistPanel {
         library: &[SongIndexEntry],
     ) -> Outcome {
         match press {
+            Press::Back if self.first => return Outcome::Close,
             Press::Back => {
                 self.page = Page::Lists;
                 return Outcome::Stay;
@@ -226,15 +267,16 @@ impl PlaylistPanel {
                 Outcome::Stay
             }
             (Ok(at), Some(_)) => {
-                self.select(at, lists);
+                self.show_list(at, lists);
                 Outcome::Renamed(at)
             }
             (Ok(at), None) => {
                 // Whoever makes a list while a song is selected wants it there.
                 if let Some(song) = self.song.and_then(|song| library.get(song)) {
                     lists.add(at, song);
+                    return Outcome::Done(at);
                 }
-                self.select(at, lists);
+                self.show_list(at, lists);
                 Outcome::Changed
             }
         }
@@ -250,7 +292,7 @@ impl PlaylistPanel {
         match press {
             Press::Enter if yes => {
                 lists.delete(list);
-                self.select(list, lists);
+                self.show_list(list, lists);
                 return Outcome::Changed;
             }
             Press::Enter | Press::Back | Press::Out => self.page = Page::Lists,
@@ -346,7 +388,7 @@ impl PlaylistPanel {
             let Some(list) = all.get(i) else {
                 return Line::new("sparkle", tr("New playlist"));
             };
-            let icon = match song.map(|song| list.position(song).is_some()) {
+            let icon = match self.marked.get(i) {
                 Some(true) => "check",
                 _ => "disc",
             };
@@ -362,8 +404,8 @@ impl PlaylistPanel {
         .rows(&self.lists, all.len() + 1, line);
         let view = match (all.get(self.lists.at), song) {
             (None, _) => view.button("Enter", tr("New playlist"), Press::Enter),
-            (Some(list), song) => {
-                let listed = song.map(|song| list.position(song).is_some());
+            (Some(_), song) => {
+                let listed = song.and(self.marked.get(self.lists.at));
                 let view = match listed {
                     Some(true) => view.button("Enter", tr("Take the song out"), Press::Enter),
                     Some(false) => view.button("Enter", tr("Add the song"), Press::Enter),
@@ -404,7 +446,7 @@ impl PlaylistPanel {
         let note = match missing {
             0 => counted("1 song", "{n} songs", list.songs.len()),
             missing => message(
-                "{n} songs, {missing} of them not in your library",
+                "Songs: {n}, not in your library: {missing}",
                 &[
                     ("n", list.songs.len().to_string()),
                     ("missing", missing.to_string()),
@@ -475,7 +517,7 @@ mod tests {
     #[test]
     fn a_new_list_gets_the_selected_song_and_enter_takes_it_out_again() {
         let (library, mut lists) = (library(), Playlists::default());
-        let mut panel = PlaylistPanel::new(Some(1));
+        let mut panel = PlaylistPanel::new(Some(1), &lists, &library);
         // Nobody types into the list of lists.
         write(&mut panel, "x");
         assert_eq!(panel.press(Enter, &mut lists, &library), Outcome::Stay);
@@ -484,14 +526,65 @@ mod tests {
         assert!(panel.notice.is_some(), "it needs a name");
         write(&mut panel, "Partyy");
         panel.press(Erase, &mut lists, &library);
-        assert_eq!(panel.press(Enter, &mut lists, &library), Outcome::Changed);
+        assert_eq!(panel.press(Enter, &mut lists, &library), Outcome::Done(0));
         assert_eq!(lists.all()[0].name, "Party");
         assert_eq!(titles(&lists, 0), ["Two"]);
-        assert_eq!(panel.press(Enter, &mut lists, &library), Outcome::Changed);
-        assert!(titles(&lists, 0).is_empty());
-        assert_eq!(panel.press(Enter, &mut lists, &library), Outcome::Changed);
-        assert_eq!(titles(&lists, 0), ["Two"]);
+        // The next one asks nothing: the list is selected already.
+        for (song, wanted) in [(1, vec![]), (1, vec!["Two"]), (2, vec!["Two", "Three"])] {
+            let mut panel = PlaylistPanel::new(Some(song), &lists, &library);
+            assert_eq!(panel.press(Enter, &mut lists, &library), Outcome::Done(0));
+            assert_eq!(titles(&lists, 0), wanted);
+        }
+        let mut panel = PlaylistPanel::new(Some(0), &lists, &library);
         assert_eq!(panel.press(Back, &mut lists, &library), Outcome::Close);
+    }
+
+    #[test]
+    fn without_a_list_the_song_gets_one_with_a_name_or_none() {
+        let (library, mut lists) = (library(), Playlists::default());
+        let mut panel = PlaylistPanel::first(2, &lists, &library);
+        assert!(panel.typing());
+        assert_eq!(panel.press(Back, &mut lists, &library), Outcome::Close);
+        write(&mut panel, "Party");
+        assert_eq!(panel.press(Enter, &mut lists, &library), Outcome::Done(0));
+        assert_eq!(titles(&lists, 0), ["Three"]);
+    }
+
+    #[test]
+    fn a_check_mark_follows_every_change_of_the_lists() {
+        let (library, mut lists) = (library(), Playlists::default());
+        for name in ["A", "B"] {
+            lists.create(name).unwrap();
+        }
+        lists.add(1, &library[1]);
+        let mut panel = PlaylistPanel::new(Some(1), &lists, &library);
+        let marks = |panel: &PlaylistPanel, lists: &Playlists| -> Vec<bool> {
+            let view = panel.view(lists, &library);
+            view.lines
+                .iter()
+                .map(|line| line.icon == Some("check"))
+                .collect()
+        };
+        // The last row makes a new list.
+        assert_eq!(marks(&panel, &lists), [false, true, false]);
+        panel.press(Enter, &mut lists, &library);
+        assert_eq!(marks(&panel, &lists), [true, true, false]);
+        panel.press(Enter, &mut lists, &library);
+        assert_eq!(marks(&panel, &lists), [false, true, false]);
+        for key in [Remove, Down, Enter] {
+            panel.press(key, &mut lists, &library);
+        }
+        assert_eq!(marks(&panel, &lists), [true, false]);
+        // An imported list with the name of the song.
+        let imported = rsing_library::playlists::read_upl(b"Test : Two\n", "C", &library);
+        let at = lists.insert(imported.list);
+        panel.select(at, &lists, &library);
+        assert_eq!(marks(&panel, &lists), [true, true, false]);
+        // Taken out in the list itself.
+        for key in [Into, Remove, Back] {
+            panel.press(key, &mut lists, &library);
+        }
+        assert_eq!(marks(&panel, &lists), [true, false, false]);
     }
 
     #[test]
@@ -500,7 +593,7 @@ mod tests {
         for name in ["A", "B"] {
             lists.create(name).unwrap();
         }
-        let mut panel = PlaylistPanel::new(None);
+        let mut panel = PlaylistPanel::new(None, &lists, &library);
         panel.press(Rename, &mut lists, &library);
         panel.press(Erase, &mut lists, &library);
         write(&mut panel, "b");
@@ -539,10 +632,10 @@ mod tests {
         let found = |lists: &Playlists, library: &[SongIndexEntry]| {
             rsing_library::playlist_songs(&lists.all()[list], library)
         };
-        let mut panel = PlaylistPanel::new(Some(1));
+        let mut panel = PlaylistPanel::new(Some(1), &lists, &library);
         panel.press(Enter, &mut lists, &library);
         assert_eq!(found(&lists, &library), [0, 1, 2]);
-        assert_eq!(panel.press(Enter, &mut lists, &library), Outcome::Changed);
+        assert_eq!(panel.press(Enter, &mut lists, &library), Outcome::Done(0));
         assert_eq!(found(&lists, &library), [0, 2]);
         assert_eq!(lists.all()[list].songs.len(), 2);
     }
@@ -555,7 +648,7 @@ mod tests {
             lists.add(list, song);
         }
         library.remove(1);
-        let mut panel = PlaylistPanel::new(None);
+        let mut panel = PlaylistPanel::new(None, &lists, &library);
         panel.press(Enter, &mut lists, &library);
         let view = panel.view(&lists, &library);
         assert_eq!((view.count, view.lines[1].quiet), (3, true));

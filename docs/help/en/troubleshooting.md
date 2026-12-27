@@ -78,6 +78,11 @@ If the wrong button confirms, switch on
 
 Check that the disk has free space and press `F5`.
 
+## Settings or playlists cannot be saved
+
+Check that the disk has free space and that you may write to the [data folder](data.md#where-it-is). Until
+then, your changes last only until you quit.
+
 ## The game says that damaged settings were reset
 
 It keeps the old file as `settings.json.bak` in the [data folder](data.md#where-it-is).

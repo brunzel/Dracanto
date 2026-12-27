@@ -502,6 +502,27 @@ impl Outlet {
     }
 }
 
+/// How long the thread rests when the system answers at once that there is nothing.
+/// Linux does so after every report of a controller, and a worn stick reports all
+/// the time. A button that is pressed during a rest waits for its end, so it stays
+/// short.
+#[derive(Default)]
+struct Rest(Duration);
+
+impl Rest {
+    const LONGEST: Duration = Duration::from_millis(8);
+
+    /// The rest after an answer that took this long to come.
+    fn after(&mut self, waited: Duration) -> Option<Duration> {
+        const AT_ONCE: Duration = Duration::from_millis(1);
+        if waited >= AT_ONCE {
+            return None;
+        }
+        self.0 = (self.0 * 2 + AT_ONCE).min(Self::LONGEST);
+        Some(self.0)
+    }
+}
+
 /// The buttons of a DualShock 4 or DualSense by their number in the report of
 /// the device, beginning with 1.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
@@ -531,9 +552,9 @@ fn numbers_like_sony(vendor: Option<u16>, product: Option<u16>) -> bool {
 
 /// The only place that knows the library.
 mod device {
-    use super::{Button, Outlet, PadKind, Signal};
+    use super::{Button, Outlet, PadKind, Rest, Signal};
     use gilrs::{Axis, EventType, GamepadId, Gilrs, GilrsBuilder};
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     pub(super) fn run(outlet: &Outlet) {
         // Vibration would cost a second thread that wakes up all the time.
@@ -550,19 +571,18 @@ mod device {
         if !present.into_iter().all(|id| connect(&gilrs, id, outlet)) {
             return;
         }
-        let mut pause = Duration::ZERO;
+        let mut rest = Rest::default();
         loop {
             let asked = Instant::now();
             let Some(event) = gilrs.next_event_blocking(None) else {
                 // Nothing for us, or the system has given up. The second case
                 // comes back at once and must not keep a processor busy.
-                if asked.elapsed() < Duration::from_millis(1) {
-                    pause = (pause * 2 + Duration::from_millis(1)).min(Duration::from_secs(1));
-                    std::thread::sleep(pause);
+                if let Some(rest) = rest.after(asked.elapsed()) {
+                    std::thread::sleep(rest);
                 }
                 continue;
             };
-            pause = Duration::ZERO;
+            rest = Rest::default();
             if !forward(&gilrs, event.id, event.event, outlet) {
                 return;
             }
@@ -899,6 +919,20 @@ mod tests {
         assert!(gamepads.poll(false).is_empty());
         drop(outlet);
         assert_eq!(gamepads.poll(false), [Event::Lost(0)]);
+    }
+
+    #[test]
+    fn a_stick_that_reports_all_the_time_never_delays_a_button_for_long() {
+        let mut rest = Rest::default();
+        assert_eq!(rest.after(ms(4)), None, "it has slept in the system");
+        let rests: Vec<_> = (0..100).filter_map(|_| rest.after(ms(0))).collect();
+        assert_eq!(
+            rests.len(),
+            100,
+            "a system that has given up costs no processor"
+        );
+        assert!(rests.iter().all(|rest| (ms(1)..=ms(8)).contains(rest)));
+        assert_eq!(*rests.last().unwrap(), Rest::LONGEST);
     }
 
     #[test]

@@ -295,16 +295,23 @@ impl Challenge {
         }
     }
 
+    /// Whether a song can be asked for: the first one is free, and another one
+    /// needs a joker of this round.
+    pub fn may_draw(&self) -> bool {
+        self.current()
+            .is_some_and(|round| !round.ready() || round.jokers > 0)
+    }
+
     /// First proposal is free; subsequent draws spend a joker. Played songs
     /// and already offered alternatives are exhausted before either repeats.
     pub fn draw_song(&mut self, pool: &[usize], random: f64) -> bool {
+        if !self.may_draw() {
+            return false;
+        }
         let Some(round) = self.rounds.get_mut(self.completed) else {
             return false;
         };
         let spends = round.ready();
-        if spends && round.jokers == 0 {
-            return false;
-        }
         if !round.songs.draw(round.mode, &mut self.deck, pool, random) {
             return false;
         }

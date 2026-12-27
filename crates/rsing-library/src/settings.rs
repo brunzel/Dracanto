@@ -34,8 +34,6 @@ pub const MEDLEY_LEAD_MAX: i64 = 15;
 /// Bounds and step of [`Settings::preview_fade_ms`].
 pub const PREVIEW_FADE_MAX_MS: i64 = 5000;
 pub const PREVIEW_FADE_STEP_MS: i64 = 250;
-/// Folders that [`Settings::song_folders`] keeps.
-const SONG_FOLDERS_MAX: usize = 32;
 
 /// Standard of [`Settings::applause_volume`]: about 8 dB below the song.
 pub const APPLAUSE_VOLUME: i64 = 40;
@@ -578,7 +576,7 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
     if let Some(folders) = data.get("song_folders").and_then(|v| v.as_array()) {
         let folders = folders.iter().filter_map(|v| v.as_str());
         let folders = folders.filter(|folder| !folder.is_empty());
-        settings.song_folders = folders.take(SONG_FOLDERS_MAX).map(Into::into).collect();
+        settings.song_folders = folders.map(Into::into).collect();
     }
     if let Some(time) = data.get("shuffle").and_then(|v| v.as_str()) {
         settings.shuffle = crate::ShuffleTime::from_code(time);

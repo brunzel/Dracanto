@@ -19,7 +19,7 @@ das Spiel keine Songs, zeigt die Songauswahl, in welchem Ordner es gesucht hat.
 ## Ein anderer Ordner
 
 Deine Songs können auch bleiben, wo sie sind. Öffne **Einstellungen → Songauswahl →
-Songordner** und füge ihren Ordner hinzu. Es können bis zu 32 weitere Ordner sein, auch auf anderen
+Songordner** und füge ihren Ordner hinzu. Du kannst mehrere Ordner hinzufügen, auch auf anderen
 Festplatten. Das Spiel durchsucht sie zusammen mit dem Hauptordner und liest sofort alle Songs neu
 ein.
 

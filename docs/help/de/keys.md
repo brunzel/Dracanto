@@ -35,7 +35,10 @@
 | `Umschalt+Tab` | Zufälliger Song aus allen Gruppen |
 | `F3` | Favorit ein oder aus |
 | `F4` | Ändern, wofür die Gruppen stehen |
+| `F5` | Den Song in die Playlist aufnehmen oder herausnehmen |
+| `Umschalt+F5` | Die Playlist für den Song wählen |
 | `F6` | Reihenfolge ändern |
+| `F7` | Playback ohne Singen |
 | `F8` | Songmenü |
 | `Enter` | Singen |
 | `Strg+E` | Song bearbeiten |
@@ -97,7 +100,7 @@
 | Taste | Wirkung |
 |---|---|
 | `O` | Optionen |
-| `←` `→` | Gruppe wechseln |
+| `←` `→` | Vorherige oder nächste Kategorie |
 | `R` `J` | Song ziehen oder Joker nutzen |
 | `Esc` | Rangliste |
 
@@ -114,9 +117,10 @@
 
 | Taste | Wirkung |
 |---|---|
-| `Enter` | Enter reiht den Song ein |
+| `Enter` | Zur Medley-Liste hinzufügen |
 | `F9` | Jetzt lossingen |
 | `Umschalt+Bild ↑` `Umschalt+Bild ↓` | In der Medley-Liste blättern |
+| `Entf` | Den letzten Song aus der Medley-Liste nehmen |
 
 ## Statistiken
 

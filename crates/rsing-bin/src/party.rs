@@ -11,6 +11,7 @@ use rsing_ui::rules_screen::{mode_controls, ModeTarget};
 /// How long the winners stay at least.
 const FINALE_MS: f64 = 800.0;
 const NO_SONGS: &str = "No songs available in this category.";
+const NO_OTHER_SONG: &str = "There is no other song to draw. You keep the joker.";
 const BROKEN_SONG: &str = "This song can't be played. Draw another one without a joker.";
 const BROKEN_MEDLEY: &str = "Medley unavailable. Choose another song or retry.";
 pub(super) const NO_AUDIO: &str = "Audio unavailable. Retry or use a joker.";
@@ -172,6 +173,14 @@ fn cycled<T: PartialEq + Clone>(choices: &[T], current: &T, delta: i32) -> Optio
     let at = choices.iter().position(|c| c == current).unwrap_or(0) as i32;
     let next = (at + delta).rem_euclid(choices.len().max(1) as i32) as usize;
     choices.get(next).cloned()
+}
+
+/// Why the players got no song, if somebody was allowed to ask for one.
+pub(super) fn draw_notice(pool: &[usize], refused: bool) -> Option<&'static str> {
+    if pool.is_empty() {
+        return Some(NO_SONGS);
+    }
+    refused.then_some(NO_OTHER_SONG)
 }
 
 impl App {
@@ -614,8 +623,8 @@ impl App {
         } else {
             source.pool(library, None)
         };
-        party.draw_song(&pool, random, team);
-        self.contest.notice = pool.is_empty().then_some(NO_SONGS);
+        let refused = party.may_draw(team) && !party.draw_song(&pool, random, team);
+        self.contest.notice = draw_notice(&pool, refused);
     }
 
     fn start_party_round(&mut self) {

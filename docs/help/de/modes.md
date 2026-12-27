@@ -33,6 +33,7 @@ Modi, die sich nicht spielen lassen, fallen weg:
 - **Teamsingen** braucht eine Party mit mindestens zwei Sängern in einem Team.
 - **Die Medleys** brauchen fünf Songs mit einem passenden Ausschnitt. Mit
   [Nur Songs mit Medley-Angaben](settings.md#nur-songs-mit-medley-angaben) muss ihn die Songdatei nennen.
+  Lassen sich einige davon nicht spielen und gibt es keine anderen, wird das Medley kürzer.
 - **Jokerbonus** braucht mindestens vier Joker.
 
 ## Wer gewinnt
@@ -41,7 +42,8 @@ Die Regel des Modus entscheidet. Erfüllen sie mehrere gleich gut, teilen sie si
 niemand, bekommt niemand Punkte. Mit **Einstellungen → Party und Challenge → Wer eine Runde gewinnt →
 Höhere Punktzahl** gewinnt immer die höhere Punktzahl.
 
-Runden, deren Modus das Ergebnis verändert, zählen nicht für Rekorde und Bestenlisten. Sie stehen im
+Runden, deren Modus oder Handicap das Ergebnis verändert, zählen nicht für Rekorde und Bestwerte, ebenso
+wenig das Teamsingen und Runden, die vorzeitig enden. Sie stehen im
 [Verlauf](statistics.md). Medley-Runden stehen gar nicht in den Statistiken. Kann ein Modus den Song vorzeitig
 beenden, siehst du keinen Rekord, den du
 schlagen kannst. Ein Song, den du zu Ende singst, zählt trotzdem.
@@ -89,7 +91,7 @@ beginnt bei 50.
 | Modus | Regel |
 |---|---|
 | **Pitch Perfect** | Ein voller Balken ist ein Treffer: Eine Glocke klingt, und er beginnt wieder bei 0. Die meisten Treffer gewinnen. Jeder Treffer zählt 1000 Punkte, bis 10.000. |
-| **Battle Lines** | Halte deinen Balken über der Marke, sonst bist du raus. Sie liegt erst bei 20, nach zwei Fünfteln der Zeilen bei 50 und nach zwei Dritteln bei 75. |
+| **Battle Lines** | Halte deinen Balken über der Marke, sonst bist du raus. Sie liegt erst bei 20, nach zwei Fünfteln der Zeilen bei 50 und nach zwei Dritteln bei 75. Der Song endet, wenn nur noch einer übrig ist. Wer am Ende noch dabei ist, gewinnt. |
 | **Zeilenbonus** | Der Song endet bei einer geheimen Punktzahl zwischen 4000 und 8000. Der vollere Balken gewinnt. |
 | **Zeilenpunkte** | Neue Punkte zählen nur so viel, wie dein Balken voll ist. Die höchste Punktzahl gewinnt. |
 
@@ -114,7 +116,9 @@ In diesen Modi gewinnt die höchste Punktzahl, aber nicht alle bekommen für ein
 
 ## Medley
 
-Das Spiel zieht fünf Songs, und ihr singt aus jedem einen Ausschnitt. Der höchste Durchschnitt gewinnt.
+Ihr zieht nacheinander fünf Songs und singt aus jedem einen Ausschnitt. In den beiden Überraschungsmodi
+zieht ihr nur den ersten. Das kostet nichts; danach ersetzt ein Joker den letzten Song. Eine Kategorie gibt
+es in diesen Runden einer Challenge nicht. Der höchste Durchschnitt gewinnt.
 
 | Modus | Regel |
 |---|---|

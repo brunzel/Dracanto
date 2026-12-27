@@ -102,7 +102,7 @@ impl Group {
         !self.shares_library() && !self.is_playlist()
     }
 
-    fn is_playlist(&self) -> bool {
+    pub fn is_playlist(&self) -> bool {
         matches!(self, Self::Playlist { .. })
     }
 }
@@ -466,6 +466,12 @@ impl SongSelectState {
     pub fn set_playlists(&mut self, lists: Vec<(String, Vec<usize>)>, songs: &[SongIndexEntry]) {
         self.playlists = lists;
         self.renew_groups(songs);
+    }
+
+    /// Whether this playlist shows the song, by its chart or by its name.
+    pub fn playlist_has(&self, name: &str, song: usize) -> bool {
+        let mut lists = self.playlists.iter();
+        lists.any(|(list, songs)| list == name && songs.contains(&song))
     }
 
     fn renew_groups(&mut self, songs: &[SongIndexEntry]) {

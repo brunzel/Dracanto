@@ -36,7 +36,8 @@ singer fills with their voice.
 | **Mic delay** | 0 to 500 ms, normally 200 | Your voice appears too late on the notes, for example with a wireless microphone: raise it. |
 | **Picture offset** | −300 to +300 ms, normally 0 | The picture does not fit the sound, for example on a television. |
 
-**How to set the picture offset:** watch the flashing disc and listen to the click.
+**How to set the picture offset:** press `Tab` until **Picture offset** is selected.
+Then watch the flashing disc and listen to the click.
 Raise the value if the disc flashes too late, lower it if it flashes too early. The
 offset moves notes, lyrics and video. It never changes the scoring.
 

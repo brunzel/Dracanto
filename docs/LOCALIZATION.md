@@ -48,7 +48,7 @@ The English text is the key. `crates/rsing-ui/src/i18n.rs` offers:
 | `message("{name} picks the song", &[("name", name)])` | a text with named placeholders |
 | `pad::hint("Enter = select   Esc = back")` | a line with keys, see [Hints with keys](#hints-with-keys) |
 
-Each of the 21 catalogs holds 1,129 texts. A text that is in none of them appears in
+Each of the 21 catalogs holds 1,149 texts. A text that is in none of them appears in
 English. No test reports that.
 
 What goes through the catalog:
@@ -92,7 +92,8 @@ empty text and for different placeholders.
 - Each translation contains the same placeholders, each as often as in English. Their
   place in the sentence is free.
 - The game inserts the content unchanged. It can be long, for example a name.
-- There are no plural forms. Choose words that fit every number, such as "Songs: {n}".
+- There are no plural forms. Choose words that fit every number, such as "Songs: {n}". If one
+  needs a text of its own, `counted("1 song", "{n} songs", n)` takes two.
 - Other braces are not possible in a text.
 
 ### Hints with keys

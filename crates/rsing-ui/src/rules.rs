@@ -459,27 +459,36 @@ impl Mode {
 ///
 /// Every mode comes once before one comes a second time. `duels` is the share of
 /// normal duels in percent: 0 treats the duel like every other mode, and with
-/// more a set holds several of them.
+/// more, so many of the `count` rounds are duels, anywhere between the others.
 pub fn draw_modes(selected: &[Mode], duels: i64, count: usize, seed: u64) -> Vec<Mode> {
     let mut rng = seeded(seed);
-    let duels = duels.clamp(0, 100) as f64 / 100.0;
-    let mut others: Vec<Mode> = Vec::new();
+    let share = duels.clamp(0, 100) as usize;
+    let mut set: Vec<Mode> = Vec::new();
     for &mode in selected {
-        if mode != Mode::Duel && !others.contains(&mode) {
-            others.push(mode);
+        if !set.contains(&mode) && (share == 0 || mode != Mode::Duel) {
+            set.push(mode);
         }
     }
-    if others.is_empty() || duels >= 1.0 {
+    if set.is_empty() {
         return vec![Mode::Duel; count];
     }
-    let own = usize::from(selected.contains(&Mode::Duel));
-    let wanted = (duels * others.len() as f64 / (1.0 - duels)).round() as usize;
-    let set: Vec<_> = std::iter::repeat_n(Mode::Duel, wanted.max(own))
-        .chain(others)
-        .collect();
+    let mut duels = (count * share + 50) / 100;
     let mut modes: Vec<Mode> = Vec::with_capacity(count);
     let mut bag = Vec::new();
     while modes.len() < count {
+        let rounds = count - modes.len();
+        let others = rounds - duels;
+        let duel = if set.len() == 1 && duels > 0 && others > 0 {
+            // Only duels can keep a single mode from coming twice in a row.
+            modes.last() == Some(&set[0]) || (duels >= others && rng.below(rounds) < duels)
+        } else {
+            duels > 0 && rng.below(rounds) < duels
+        };
+        if duel {
+            duels -= 1;
+            modes.push(Mode::Duel);
+            continue;
+        }
         if bag.is_empty() {
             bag.clone_from(&set);
         }

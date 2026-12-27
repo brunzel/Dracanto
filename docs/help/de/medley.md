@@ -6,7 +6,7 @@ Ein Medley reiht die besten Teile mehrerer Songs aneinander, für 1–6 Spieler.
 
 - **5, 10 oder 20 zufällige Medleys:** Das Spiel sucht die Songs aus.
 - **Freie Wahl:** Du reihst selbst bis zu 90 Songs ein. `Enter` fügt den gewählten Song hinzu, ein
-  Klick auf einen Eintrag der Liste entfernt ihn, und `F9` startet das Medley. `Umschalt+Bild ↑` und
+  Klick auf einen Eintrag der Liste entfernt ihn, `Entf` entfernt den letzten, und `F9` startet das Medley. `Umschalt+Bild ↑` und
   `Umschalt+Bild ↓` blättern in einer langen Liste.
 - **Aus der Songauswahl:** Das [Songmenü](song-selection.md#das-songmenü) beginnt ein Medley mit einem
   Song oder mit einer ganzen Gruppe, und auch eine [Playlist](playlists.md) lässt sich als Medley singen.

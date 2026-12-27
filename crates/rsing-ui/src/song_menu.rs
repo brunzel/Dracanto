@@ -17,12 +17,14 @@ pub enum Entry {
     Playlist,
     Favourite,
     RandomSong,
+    /// Listen to random songs without singing.
+    Playback,
     CheckFile,
     Editor,
 }
 
 impl Entry {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Sing,
         Self::Together,
         Self::Medley,
@@ -31,6 +33,7 @@ impl Entry {
         Self::Playlist,
         Self::Favourite,
         Self::RandomSong,
+        Self::Playback,
         Self::CheckFile,
         Self::Editor,
     ];
@@ -69,7 +72,7 @@ pub enum Outcome {
 impl SongMenu {
     pub fn new(offers: Offers) -> Self {
         let shown = |entry: &Entry| match entry {
-            Entry::Sing | Entry::Together => !offers.queueing,
+            Entry::Sing | Entry::Together | Entry::Playback => !offers.queueing,
             Entry::Editor => !offers.queueing && !offers.gamepad,
             Entry::Medley => offers.medley && !offers.queueing,
             Entry::Queue => offers.medley && offers.queueing,
@@ -108,10 +111,11 @@ impl SongMenu {
                 Entry::Queue => ("music_note", "Add to the queue"),
                 Entry::GroupMedley if offers.queueing => ("disc", "Add the whole group"),
                 Entry::GroupMedley => ("disc", "Medley from this group"),
-                Entry::Playlist => ("star", "Playlists"),
+                Entry::Playlist => ("playlist_add", "Playlists"),
                 Entry::Favourite if offers.favourite => ("heart", "Remove from favorites"),
                 Entry::Favourite => ("heart_outline", "Add to favorites"),
                 Entry::RandomSong => ("dice", "Random song from all groups"),
+                Entry::Playback => ("play", "Playback without singing"),
                 Entry::CheckFile => ("check", "Check song file"),
                 Entry::Editor => ("gear", "Edit song"),
             };
@@ -122,7 +126,9 @@ impl SongMenu {
                     crate::i18n::counted("1 song", "{n} songs", offers.group_songs)
                 }
                 Entry::Favourite => "F3".into(),
+                Entry::Playlist => crate::pad::key_name("Shift+F5"),
                 Entry::RandomSong => crate::pad::key_name("Shift+Tab"),
+                Entry::Playback => "F7".into(),
                 _ => String::new(),
             };
             Line::new(icon, tr(text)).detail(detail)
@@ -164,7 +170,13 @@ mod tests {
         // While a medley is put together nothing else can begin.
         let queue = menu(true, true, 5);
         assert_eq!(queue.entries()[0], Entry::Queue);
-        for entry in [Entry::Sing, Entry::Together, Entry::Medley, Entry::Editor] {
+        for entry in [
+            Entry::Sing,
+            Entry::Together,
+            Entry::Medley,
+            Entry::Playback,
+            Entry::Editor,
+        ] {
             assert!(!queue.entries().contains(&entry));
         }
         let gamepad = SongMenu::new(Offers {

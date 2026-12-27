@@ -1025,7 +1025,7 @@ fn draw_overview(state: &StatsState, c: &mut Canvas<'_>) {
         let parties = state.page.summary.get(4).map_or(0, |v| v.1);
         c.label(
             &message(
-                "{songs} voices on stage · {parties} Challenges completed",
+                "Voices on stage: {songs} · Challenges completed: {parties}",
                 &[
                     ("songs", total.to_string()),
                     ("parties", parties.to_string()),

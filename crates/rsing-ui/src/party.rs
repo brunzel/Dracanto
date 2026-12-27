@@ -271,7 +271,12 @@ pub struct Party {
 /// Jokers of a team: 70% of the rounds, and one for every medley.
 pub fn jokers(modes: &[Mode]) -> usize {
     let medleys = modes.iter().filter(|mode| mode.medley().is_some()).count();
-    (modes.len() * 7 + 5) / 10 + medleys
+    jokers_for(modes.len()) + medleys
+}
+
+/// What every team has at least, before the modes are drawn.
+fn jokers_for(rounds: usize) -> usize {
+    (rounds * 7 + 5) / 10
 }
 
 impl Party {
@@ -296,7 +301,7 @@ impl Party {
         let with = Conditions {
             singers: teams.len(),
             team_size: teams.iter().map(Vec::len).max().unwrap_or(1),
-            jokers: count * 7 / 10,
+            jokers: jokers_for(count),
             medley_songs,
         };
         let modes = options.draw_modes(with, count, seed);
@@ -367,16 +372,23 @@ impl Party {
         members[(at + turn) % members.len()]
     }
 
-    /// The first song is free. Another one costs a joker of `team`.
+    /// Whether a song can be asked for: the first one is free, and another one
+    /// needs a joker of `team`.
+    pub fn may_draw(&self, team: Option<usize>) -> bool {
+        let team = team.and_then(|team| self.teams.get(team));
+        !self.finished() && (!self.ready() || team.is_some_and(|team| team.jokers > 0))
+    }
+
+    /// The first song is free. Another one costs a joker of `team`. False also
+    /// if there is no other song.
     pub fn draw_song(&mut self, pool: &[usize], random: f64, team: Option<usize>) -> bool {
-        let spends = self.ready();
+        if !self.may_draw(team) {
+            return false;
+        }
+        let team = team.filter(|_| self.ready());
         let Some(round) = self.rounds.get_mut(self.completed) else {
             return false;
         };
-        let team = team.filter(|_| spends);
-        if spends && team.is_none_or(|t| self.teams.get(t).is_none_or(|t| t.jokers == 0)) {
-            return false;
-        }
         if !round.songs.draw(round.mode, &mut self.deck, pool, random) {
             return false;
         }
@@ -666,6 +678,20 @@ mod tests {
         assert_eq!((p.teams[0].jokers, p.teams[1].jokers), (1, 0));
         assert!(!p.draw_song(&pool, 0.0, Some(1)));
         assert_eq!(p.controls().len(), 3);
+        let may = [None, Some(0), Some(1), Some(2)].map(|team| p.may_draw(team));
+        assert_eq!(may, [false, true, false, false]);
+    }
+
+    #[test]
+    fn joker_bonus_comes_as_soon_as_there_are_enough_jokers() {
+        let only = Options {
+            modes: vec![Mode::Joker],
+            ..options()
+        };
+        for (rounds, jokers, mode) in [(4, 3, Mode::Duel), (5, 4, Mode::Joker)] {
+            let p = party(&[1, 1], rounds, only.clone(), 1);
+            assert_eq!((p.teams[0].jokers, p.rounds[0].mode), (jokers, mode));
+        }
     }
 
     #[test]

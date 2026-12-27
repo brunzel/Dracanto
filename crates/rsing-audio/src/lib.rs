@@ -9,6 +9,7 @@ mod effects;
 mod extras;
 pub mod loudness;
 mod output;
+mod piano;
 pub mod player;
 pub mod resample;
 mod wav;
@@ -22,5 +23,6 @@ pub use loudness::{decode_song, decode_song_limited, match_loudness};
 #[cfg(any(test, feature = "bench"))]
 pub use output::bench::Bench;
 pub use output::finish_output;
+pub use piano::prepare_piano;
 pub use player::{AudioPlayer, PlayerCore, Swell, FADE_OUT_MS};
 pub use wav::WavWriter;

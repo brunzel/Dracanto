@@ -14,7 +14,7 @@ variables (`RSING_*`) carry the technical name `rsing`.
 | [Rust](https://rustup.rs) 1.89 or newer | the lowest version that all dependencies accept |
 | C compiler | builds the bundled SQLite |
 | FFmpeg libraries with headers | video decoding; the game does not build without them |
-| `libclang` | generates the FFmpeg bindings |
+| `libclang` | generates the bindings of FFmpeg, and on Linux those of Video4Linux |
 | `pkg-config` | finds FFmpeg, ALSA and libudev on macOS and Linux |
 | ALSA headers | sound and microphones on Linux |
 | libudev headers | game controllers on Linux |
@@ -99,7 +99,8 @@ when the game starts: `LD_LIBRARY_PATH` on Linux, `PATH` on Windows.
 ### Working without FFmpeg
 
 Only `rsing-video` and `rsing-bin` need FFmpeg. The other crates build and test without
-it, which is enough for work on the song format, scoring, audio, library or interface:
+it, which is enough for work on the song format, scoring, audio, library or interface.
+On Linux they still need `libclang`, for the cameras:
 
 ```sh
 cargo test --workspace --exclude rsing-video --exclude rsing-bin
@@ -136,7 +137,8 @@ cargo run -p rsing-bin -- --data target/try "/path/to/your/songs"
 ```
 
 The first release build takes a while because it optimizes across crates. A debug build
-(`cargo run -p rsing-bin`) starts sooner, but it is no measure of speed.
+(`cargo run -p rsing-bin`) starts sooner, but it is no measure of speed. On macOS, a camera that
+refuses a setting can end a debug build; a release build shows a message instead.
 
 On macOS, the permissions for microphone and camera belong to the program that starts the
 game. From a terminal, that is the terminal.

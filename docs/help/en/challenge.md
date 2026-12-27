@@ -8,10 +8,10 @@ them sing the same song against each other. If you would rather sing in teams, c
 
 1. Choose the people and the number of rounds, from 1 to 99. Normally everybody meets
    everybody twice.
-2. The first singer of the round chooses a group of songs: `↑` goes to the group, `←` and `→`
-   change it. After the first draw the group stays fixed for this round.
-3. Draw a song with `R`.
-4. Sing. The first name uses the microphone of player 1, the second that of player 2.
+2. The first singer of the round chooses a category: all songs or one folder. `↑` goes to the
+   category, `←` and `→` change it. After the first draw it stays fixed for this round.
+3. Draw a song with `Enter` or `R`.
+4. `Enter` starts the song. The first name uses the microphone of player 1, the second that of player 2.
 5. The standings show the next pair. `Esc` opens them at any time before a song.
 
 ![A round of a Challenge: two singers and the song that was drawn](pictures/challenge-round.jpg)
@@ -29,7 +29,7 @@ jokers; the [settings](settings.md#jokers-per-round) change that.
 - **Choose modes:** which [modes](modes.md) with a rule of their own can come. None is selected at first,
   so all rounds are normal duels. A party has its own selection.
 - **Songs:** all songs, one folder or one [playlist](playlists.md). With a folder or a playlist, you
-  choose no group in the rounds. This choice holds until you close the game.
+  choose no category in the rounds. This choice holds until you close the game.
 - **Difficulty:** one level for everybody.
 - **Handicap:** whoever was better in the last 10 songs gets fewer points. It needs four results of both
   singers.
@@ -42,7 +42,8 @@ that was left early, and choose who wins a round.
 - A win gives 2 points, a draw 1. If nobody fulfills the rule of a mode, nobody gets points. With
   equal points, the difference of the song scores
   decides. If that is equal too, the players share the rank.
-- Both singers always have the same difficulty. `D` changes it during the song.
+- Both singers always have the same difficulty. `D` changes it during the song. `N` and `L` do
+  nothing, because the mode decides what you see.
 - A song that was sung does not return until all others had their turn.
 - If you leave a song early, the round keeps its pair, its song and its jokers, unless the settings let
   it count.

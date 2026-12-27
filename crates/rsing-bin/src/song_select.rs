@@ -33,6 +33,20 @@ pub(super) struct Browsing {
     pub rested_ms: f64,
     /// The song whose heart was just set, and since when.
     pub heart: Option<(usize, f64)>,
+    pub listed: Listed,
+}
+
+/// The playlist at hand, for the button on the cover.
+#[derive(Default)]
+pub(super) struct Listed {
+    /// The song, the list and the state of the lists that the rest is true for.
+    pub place: (Option<usize>, Option<usize>, u64),
+    /// The name of the list. Without one the game asks.
+    pub name: Option<String>,
+    /// The song is in it.
+    pub there: bool,
+    /// The names of all lists that have the song.
+    pub all: Vec<String>,
 }
 
 impl Browsing {
@@ -217,6 +231,7 @@ impl App {
         self.browsing.open = open;
         if !open {
             self.browsing.held.stop();
+            self.jukebox = Default::default();
             return;
         }
         let steps = self.browsing.held.advance(dt_ms);
@@ -224,7 +239,9 @@ impl App {
             self.song_select.browse(steps);
         }
         self.update_shuffle(dt_ms);
+        self.update_jukebox(dt_ms);
         self.look_up_leaders();
+        self.look_up_playlist();
     }
 
     /// The best results of a song are looked up once the selection rests.
@@ -253,17 +270,22 @@ impl App {
         if self.panel_open() || self.help.is_some() {
             return;
         }
+        let jukebox = self.jukebox.on();
         let songs = self.song_select.visible_indices().len();
+        // Playback goes on with one song, too.
+        let songs = if jukebox { songs.max(2) } else { songs };
         let sound = self.song_preview.sound();
-        if self
-            .shuffle
-            .advance(self.settings.shuffle, dt_ms, sound, songs)
-        {
-            self.random_song();
+        let time = self.jukebox.time(self.settings.shuffle);
+        if self.shuffle.advance(time, dt_ms, sound, songs) {
+            if jukebox {
+                self.next_jukebox_song();
+            } else {
+                self.random_song();
+            }
         }
     }
 
-    fn random_song(&mut self) {
+    pub(super) fn random_song(&mut self) {
         let r = self.next_random();
         self.song_select
             .random_select(&self.game.library, &mut || r);
@@ -278,11 +300,17 @@ impl App {
     /// How the settings want the song that plays while somebody chooses.
     pub(super) fn preview_wish(&self) -> preview::Wish {
         let settings = &self.settings;
+        let jukebox = self.jukebox.on();
+        let volume = if jukebox {
+            settings.singing.song_volume
+        } else {
+            settings.preview_volume
+        };
         preview::Wish {
-            volume: settings.preview_volume as f32 / 100.0,
+            volume: volume as f32 / 100.0,
             fade_ms: settings.preview_fade_ms as f64,
-            video: settings.preview_video || self.game.state != AppState::SongSelect,
-            from_start: self.shuffle.from_start(settings.shuffle),
+            video: settings.preview_video || jukebox || self.game.state != AppState::SongSelect,
+            from_start: jukebox || self.shuffle.from_start(settings.shuffle),
         }
     }
 
@@ -392,7 +420,16 @@ impl App {
             KeyCode::Home | KeyCode::End => self.song_select.go_to_end(key == KeyCode::End),
             KeyCode::F3 => self.toggle_favourite(),
             KeyCode::F4 => self.change_grouping(1),
+            KeyCode::F5 => self.toggle_in_playlist(self.modifiers.shift_key()),
+            // Only what the open playlist shows; a search shows other songs, too.
+            KeyCode::Delete => {
+                let playlist = self.song_select.group().is_some_and(Group::is_playlist);
+                if playlist && self.song_select.filter.is_empty() {
+                    self.toggle_in_playlist(false);
+                }
+            }
             KeyCode::F6 => self.change_song_order(),
+            KeyCode::F7 => self.start_jukebox(),
             KeyCode::F8 => self.open_song_menu(),
             KeyCode::Tab if self.modifiers.shift_key() => self.random_song_anywhere(),
             KeyCode::Tab => self.random_song(),
@@ -417,7 +454,8 @@ impl App {
     /// A key went down on the keyboard. Clicks run the same commands, but
     /// nothing would end the browsing that they begin.
     pub(super) fn hold_key(&mut self, key: KeyCode) {
-        if self.game.state != AppState::SongSelect || self.help.is_some() || self.panel_open() {
+        let listed = self.game.state == AppState::SongSelect && !self.jukebox.on();
+        if !listed || self.help.is_some() || self.panel_open() {
             return;
         }
         match key {
@@ -541,24 +579,45 @@ pub(super) struct SongSelectCardLayer<'a> {
 }
 
 /// The canvas of one frame, to keep the argument lists short.
-struct Pen<'a> {
+pub(super) struct Pen<'a> {
     gpu: &'a Gpu,
     text: &'a mut TextRenderer,
-    list: &'a mut DrawList,
+    pub list: &'a mut DrawList,
     hits: &'a mut Vec<HitRegion>,
-    w: f32,
-    h: f32,
-    scale: f32,
+    pub w: f32,
+    pub h: f32,
+    pub scale: f32,
+}
+
+impl<'a> Pen<'a> {
+    pub fn new(
+        gpu: &'a Gpu,
+        text: &'a mut TextRenderer,
+        list: &'a mut DrawList,
+        hits: &'a mut Vec<HitRegion>,
+        w: f32,
+        h: f32,
+    ) -> Self {
+        Self {
+            gpu,
+            text,
+            list,
+            hits,
+            w,
+            h,
+            scale: rsing_ui::viewport_scale(w, h),
+        }
+    }
 }
 
 impl Pen<'_> {
-    fn width(&mut self, content: &str, font: FontSpec) -> f32 {
+    pub fn width(&mut self, content: &str, font: FontSpec) -> f32 {
         self.text.measure(content, font, None).0
     }
 
     /// Shrink the font to `floor` of its size and then shorten the text until it
     /// fits.
-    fn fit(
+    pub fn fit(
         &mut self,
         content: &str,
         mut font: FontSpec,
@@ -581,7 +640,15 @@ impl Pen<'_> {
     }
 
     /// One line whose middle is at `cy`.
-    fn line(&mut self, content: &str, x: f32, cy: f32, font: FontSpec, color: Color, max_w: f32) {
+    pub fn line(
+        &mut self,
+        content: &str,
+        x: f32,
+        cy: f32,
+        font: FontSpec,
+        color: Color,
+        max_w: f32,
+    ) {
         let (content, font) = self.fit(content, font, max_w, 0.65);
         let y = cy - self.text.measure(&content, font, None).1 / 2.0;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
@@ -589,7 +656,7 @@ impl Pen<'_> {
             .draw(device, queue, self.list, x, y, &content, font, color, None);
     }
 
-    fn pill(&mut self, rect: Rect, fill: Color, border: Option<Color>, action: Action) {
+    pub fn pill(&mut self, rect: Rect, fill: Color, border: Option<Color>, action: Action) {
         let radius = rect.h / 2.0;
         self.hits.push(HitRegion::new(rect, action).rounded(radius));
         self.list
@@ -623,15 +690,7 @@ pub(super) fn draw_song_select<'a>(
     h: f32,
     hits: &mut Vec<HitRegion>,
 ) -> Vec<SongSelectCardLayer<'a>> {
-    let mut pen = Pen {
-        gpu,
-        text,
-        list,
-        hits,
-        w,
-        h,
-        scale: rsing_ui::viewport_scale(w, h),
-    };
+    let mut pen = Pen::new(gpu, text, list, hits, w, h);
     draw_header(&mut pen, view.state);
     draw_groups(&mut pen, view.state);
     let Some(selected) = view.state.selected(view.library) else {
@@ -646,6 +705,7 @@ pub(super) fn draw_song_select<'a>(
     if !view.state.medley_only {
         draw_facts(&mut pen, view, &view.library[selected]);
     }
+    draw_playlists(&mut pen, &view.browsing.listed.all);
     draw_keys(&mut pen, view);
     let mut layers = draw_cards(&mut pen, view, covers);
     let heading_alpha = view.browsing.held.heading_alpha();
@@ -749,12 +809,21 @@ fn draw_groups(pen: &mut Pen, state: &SongSelectState) {
     // Lines separate the groups that the game fills, the playlists and the rest.
     let kind = |i: usize| (groups[i].smart(), groups[i].shares_library());
     let divided = |i: usize| i > 0 && kind(i - 1) != kind(i);
+    // A sign tells a playlist from a folder with the same name.
+    let sign = tab_h * 0.42;
+    let sign_w = |i: usize| {
+        if groups[i].is_playlist() {
+            sign + tab_h * 0.2
+        } else {
+            0.0
+        }
+    };
     let mut x = w * 0.05;
     let (count, selected) = (groups.len(), state.group_index);
     let (window, widths) =
         rsing_ui::measured_category_window(count, selected, right - x, gap, tab_h, |i| {
             let divider = if divided(i) { gap } else { 0.0 };
-            pen.width(groups[i].label(), font) + pad * 2.0 + divider
+            pen.width(groups[i].label(), font) + sign_w(i) + pad * 2.0 + divider
         });
     let first = window.start;
     let more = |pen: &mut Pen, x: f32, icon: &str, command: Command| {
@@ -797,10 +866,14 @@ fn draw_groups(pen: &mut Pen, state: &SongSelectState) {
         pen.pill(rect, fill, border, Action::Category(i));
         let name = groups[i].label();
         // Only a name that is wider than the row leaves less than the padding.
-        let text_w = pen.width(name, font).min(pill_w - pad).max(1.0);
+        let text_w = pen.width(name, font).min(pill_w - pad - sign_w(i)).max(1.0);
+        let left = rect.centerx() - (text_w + sign_w(i)) / 2.0;
+        if groups[i].is_playlist() {
+            pen.icon("playlist", left + sign / 2.0, rect.centery(), sign, color);
+        }
         pen.line(
             name,
-            rect.centerx() - text_w / 2.0,
+            left + sign_w(i),
             rect.centery(),
             font,
             color,
@@ -1120,6 +1193,21 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
     pen.list.present_since(start, [0.0; 2], alpha);
 }
 
+/// Every playlist that has the song: the button on the cover speaks of one only.
+fn draw_playlists(pen: &mut Pen, lists: &[String]) {
+    if lists.is_empty() {
+        return;
+    }
+    let (w, h, s) = (pen.w, pen.h, pen.scale);
+    let (icon, gap) = (17.0 * s, 9.0 * s);
+    let room = w * 0.56 - icon - gap;
+    let (line, font) = pen.fit(&lists.join("  ·  "), FontSpec::body(18.0 * s), room, 0.8);
+    let width = pen.width(&line, font);
+    let (x, y) = ((w - width - icon - gap) / 2.0, h * 0.884);
+    pen.icon("playlist", x + icon / 2.0, y, icon, TEXT_MUTED);
+    pen.line(&line, x + icon + gap, y, font, TEXT_MUTED, width + 0.5);
+}
+
 /// The record of a solo song, and the best result of the first singer.
 fn draw_scores_to_beat(
     pen: &mut Pen,
@@ -1271,6 +1359,7 @@ fn draw_keys(pen: &mut Pen, view: &SongSelectView) {
     let edit = view.edit_hint.as_deref();
     let edit = edit.filter(|_| single && !pad::active());
     let menu = pad::hint("F8 menu");
+    let playlist = tr("F5 playlist");
     let (random, favourite) = (pad::hint("Tab random"), pad::key("F3").unwrap_or_default());
     let command = |command| Some(Action::Command(command));
     let mut runs = vec![
@@ -1290,6 +1379,14 @@ fn draw_keys(pen: &mut Pen, view: &SongSelectView) {
     if state.medley_only && pad::active() {
         // That button starts the medley, as the queue says.
         runs.retain(|(_, action)| *action != command(Command::SongMenu));
+    }
+    if !pad::active() {
+        // A stick does it on a controller, and has no sign of its own.
+        let after = runs
+            .iter()
+            .position(|(run, _)| matches!(run, Run::Icon("heart")));
+        let run = (Run::Text(playlist), command(Command::Playlist));
+        runs.insert(after.map_or(0, |at| at + 1), run);
     }
     if let Some(edit) = edit {
         runs.insert(runs.len() - 1, (Run::Text(edit), Some(OPEN_EDITOR)));
@@ -1379,7 +1476,7 @@ fn draw_cards<'a>(
     );
 
     let mut layers = Vec::with_capacity(items.len() * 2);
-    let mut heart_button = None;
+    let (mut heart_button, mut list_button) = (None, None);
     for item in items {
         let index = visible[item.index];
         let song = &view.library[index];
@@ -1431,6 +1528,16 @@ fn draw_cards<'a>(
             );
             heart_button = item.is_cursor.then_some(button);
         }
+        if item.is_cursor {
+            let mut pen = Pen {
+                gpu: pen.gpu,
+                text: &mut *pen.text,
+                list: &mut chrome,
+                hits: &mut *pen.hits,
+                ..*pen
+            };
+            list_button = Some(draw_playlist_sign(&mut pen, card, &view.browsing.listed));
+        }
         if song.facts.duet {
             let mut pen = Pen {
                 gpu: pen.gpu,
@@ -1461,6 +1568,11 @@ fn draw_cards<'a>(
         let favourite = Action::Command(Command::Favourite);
         pen.hits
             .push(HitRegion::new(button, favourite).rounded(button.h / 2.0));
+    }
+    if let Some(button) = list_button {
+        let playlist = Action::Command(Command::Playlist);
+        pen.hits
+            .push(HitRegion::new(button, playlist).rounded(button.h / 2.0));
     }
     layers
 }
@@ -1560,6 +1672,42 @@ fn draw_heart(
         rsing_render::draw_icon(list, "heart", place, ACCENT);
     } else {
         rsing_render::draw_icon(list, "heart_outline", place, rsing_render::ON_SCRIM);
+    }
+    rect
+}
+
+/// Beside the heart: a click puts the song into the playlist whose name stands
+/// there. A check mark says that it is in it. Without a name the game will ask.
+fn draw_playlist_sign(pen: &mut Pen, card: Rect, listed: &Listed) -> Rect {
+    let s = pen.scale;
+    let (height, icon, pad) = (38.0 * s, 22.0 * s, 8.0 * s);
+    // The heart has the corner.
+    let right = card.right() - height - 18.0 * s;
+    let word = listed.name.as_deref().map(|name| {
+        let room = right - card.x - 10.0 * s - icon - 3.5 * pad;
+        let (name, font) = pen.fit(name, FontSpec::body(17.0 * s), room, 0.8);
+        let width = pen.width(&name, font);
+        (name, font, width)
+    });
+    let width = word
+        .as_ref()
+        .map_or(height, |(.., width)| icon + width + 3.5 * pad);
+    let rect = Rect::new(right - width, card.y + 10.0 * s, width, height);
+    // A word needs more contrast than a sign.
+    let fill = SCRIM.with_alpha(if word.is_some() { 0.8 } else { 0.62 });
+    pen.list
+        .rrect(rect.x, rect.y, width, height, height / 2.0, fill);
+    let (name, color) = if listed.there {
+        ("playlist_check", ACCENT)
+    } else {
+        ("playlist_add", rsing_render::ON_SCRIM)
+    };
+    let cy = rect.centery();
+    pen.icon(name, rect.x + pad + icon / 2.0, cy, icon, color);
+    if let Some((word, font, width)) = word {
+        let x = rect.x + icon + 2.0 * pad;
+        let color = rsing_render::ON_SCRIM;
+        pen.line(&word, x, cy, font, color, width + 0.5);
     }
     rect
 }
@@ -2291,8 +2439,10 @@ mod tests {
             text.atlas = rsing_render::text::GlyphAtlas::new();
             text.atlas.begin_frame(&gpu.device, &gpu.queue);
             let (mut list, mut hits) = (DrawList::new(), Vec::new());
+            let mut browsing = Browsing::default();
+            browsing.listed.name = Some("W".repeat(rsing_library::playlists::NAME_MAX));
             draw_song_select(
-                &fixture.view(&state, &Browsing::default()),
+                &fixture.view(&state, &browsing),
                 &fixture.covers,
                 &gpu,
                 &mut text,
@@ -2303,6 +2453,7 @@ mod tests {
             );
             for command in [
                 Command::Favourite,
+                Command::Playlist,
                 Command::Sort,
                 Command::NextCategory,
                 Command::Random,

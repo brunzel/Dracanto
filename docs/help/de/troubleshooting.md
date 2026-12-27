@@ -77,6 +77,11 @@ Bestätigt die falsche Taste, schalte
 
 Prüfe, ob auf der Festplatte Platz ist, und drücke `F5`.
 
+## Einstellungen oder Playlists lassen sich nicht speichern
+
+Prüfe, ob auf der Festplatte Platz ist und ob du in den [Datenordner](data.md#wo-sie-liegen) schreiben darfst.
+Bis dahin gelten deine Änderungen nur, bis du das Spiel beendest.
+
 ## Das Spiel sagt, dass beschädigte Einstellungen zurückgesetzt wurden
 
 Die alte Datei bleibt als `settings.json.bak` im [Datenordner](data.md#wo-sie-liegen). Beschädigte Tasten des

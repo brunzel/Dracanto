@@ -4,23 +4,40 @@ Eine Playlist ist eine Liste von Songs, die du zusammenstellst. Du kannst sie al
 Songauswahl durchblättern oder eine [Challenge](challenge.md) oder [Party](party.md) ihre Songs daraus
 ziehen lassen.
 
-## Die Playlists öffnen
+## Songs in eine Playlist aufnehmen
 
-Wähle in der [Songauswahl](song-selection.md) einen Song, drücke `F8` und wähle **Playlists**.
+Wähle in der [Songauswahl](song-selection.md) einen Song und drücke `F5`, oder klicke auf den Knopf neben
+dem Herz. Schon steht der Song in der Playlist. Noch einmal `F5` nimmt ihn wieder heraus. Auf dem Knopf steht
+der Name der Playlist, die `F5` meint, und ein Häkchen, wenn der Song darin steht.
+
+- Beim ersten Mal tippst du einen Namen für deine erste Playlist ein.
+- Ein Song kann in mehreren Playlists stehen. Die Zeile unter Jahr und Genre nennt sie alle. `F5` ändert nur die
+  auf dem Knopf, `Umschalt+F5` zeigt bei jeder von ihnen ein Häkchen.
+- Steht kein Name auf dem Knopf, fragt das Spiel, welche Playlist du meinst.
+- `F5` meint die Playlist, die du zuletzt benutzt hast. Mit `Umschalt+F5` wählst du eine andere oder legst eine
+  neue an.
+- Blätterst du gerade in einer Playlist, meint `F5` diese. Auch `Entf` nimmt dort den gewählten Song
+  heraus, außer beim Zusammenstellen eines [Medleys](medley.md), wo die Taste zur Medley-Liste gehört.
+- Willst du Songs ergänzen, bleib in der Playlist und tippe eine Suche ein: `F5` nimmt den gefundenen Song auf.
+
+## Alle Playlists
+
+Zum Umbenennen, Löschen, Sortieren und Austauschen drücke `Umschalt+F5`, oder drücke `F8` und wähle
+**Playlists**.
 
 ![Das Fenster mit den Playlists über der Songauswahl](pictures/playlists.jpg)
 
 | Taste | Wirkung |
 |---|---|
-| `Enter` | den gewählten Song in die Liste aufnehmen oder herausnehmen |
+| `Enter` | den gewählten Song in die Liste aufnehmen oder herausnehmen und schließen |
 | `→` | die Songs der Liste zeigen |
 | `F2` | die Liste umbenennen |
 | `F3` | eine neue Liste anlegen |
 | `Entf` | die Liste löschen; das Spiel fragt vorher |
-| `F9` | die Liste als Medley singen |
+| `F9` | die Liste als Medley singen, ohne Duette und Songs ohne passenden Teil |
 | `F4` | eine Liste importieren |
 | `F7` | die Liste exportieren |
-| `F8` oder `Esc` | schließen |
+| `F5`, `F8` oder `Esc` | schließen |
 
 Ein Häkchen zeigt, dass der gewählte Song in der Liste steht. Eine neue Liste beginnt mit diesem Song.
 Löschst du eine Liste, bleiben ihre Songs erhalten.
@@ -39,7 +56,7 @@ die Liste wieder.
 
 ## In der Songauswahl
 
-Jede Liste mit Songs ist eine eigene Gruppe, zwischen **Alle Songs** und den Gruppen deiner Sammlung. Die
+Jede Liste mit Songs ist eine eigene Gruppe mit dem Zeichen einer Liste, zwischen **Alle Songs** und den Gruppen deiner Sammlung. Die
 Songs haben dort die Reihenfolge der Liste.
 
 ## Austausch mit anderen Spielen

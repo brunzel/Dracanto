@@ -27,6 +27,7 @@ impl App {
 
     pub(super) fn mouse_activity(&mut self) {
         self.mascot.activity();
+        self.jukebox.wake();
         self.pointer.activity(self.pointer_epoch.elapsed());
         self.update_pointer_cursor();
     }
@@ -232,6 +233,7 @@ impl App {
                     Command::View => KeyCode::KeyV,
                     Command::Joker => KeyCode::KeyJ,
                     Command::Favourite => KeyCode::F3,
+                    Command::Playlist => return self.toggle_in_playlist(false),
                     Command::Sort => return self.change_song_order(),
                     Command::GroupBy => return self.change_grouping(1),
                     Command::SongMenu => return self.open_song_menu(),
@@ -391,6 +393,7 @@ impl App {
         }
         match self.game.state {
             _ if self.panel_open() => self.scroll_panel(steps),
+            _ if self.jukebox.on() => {}
             AppState::Stats => self.statistics.ui.move_row(steps),
             AppState::Profiles => {
                 for _ in 0..steps.unsigned_abs() {

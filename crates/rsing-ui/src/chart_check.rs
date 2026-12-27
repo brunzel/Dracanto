@@ -31,6 +31,8 @@ pub struct ChartCheck {
     pub report: Option<Result<ChartReport, String>>,
     /// Why the editor cannot open the chart, already translated.
     pub refusal: Option<String>,
+    /// The song list puts a medley together, and nothing is edited meanwhile.
+    pub for_medley: bool,
     lines: Vec<String>,
     top: usize,
 }
@@ -56,6 +58,13 @@ impl ChartCheck {
         }
         self.report = Some(report);
         self.top = 0;
+    }
+
+    /// Whether the chart can be opened in the song editor from here. Like the
+    /// song menu, a controller does not offer it.
+    pub fn offers_editor(&self) -> bool {
+        let readable = matches!(&self.report, Some(Ok(_))) && self.refusal.is_none();
+        readable && !self.for_medley && !crate::pad::active()
     }
 
     pub fn scroll(&mut self, lines: i32) {
@@ -149,7 +158,7 @@ pub fn draw(
     }
     let back = Action::ChartCheck(Target::Back);
     c.button(tr("Back"), [60.0, 640.0, 200.0, 44.0], back, false);
-    if matches!(&check.report, Some(Ok(_))) && check.refusal.is_none() {
+    if check.offers_editor() {
         let edit = Action::ChartCheck(Target::Edit);
         let place = [280.0, 640.0, 340.0, 44.0];
         c.button(tr("Open the song editor"), place, edit, true);
@@ -272,6 +281,23 @@ mod tests {
         assert!(tags.contains("#AUDIO/#MP3"), "{tags}");
         assert!(tags.contains("#FOOBAR"), "{tags}");
         assert!(!tags.contains("missing audio"), "nothing from the log");
+    }
+
+    #[test]
+    fn the_editor_is_offered_only_where_it_opens() {
+        let mut check = ChartCheck::new("Song".into());
+        assert!(!check.offers_editor(), "still loading");
+        let chart = "#TITLE:A\n#BPM:240\n: 0 4 0 la\nE\n";
+        check.show(Ok(report(chart)), None, &[]);
+        assert!(check.offers_editor());
+        crate::pad::set_look(Some(crate::pad::Look::default()));
+        assert!(!check.offers_editor(), "not for controllers");
+        crate::pad::set_look(None);
+        check.for_medley = true;
+        assert!(!check.offers_editor(), "not for a medley");
+        check.for_medley = false;
+        check.show(Ok(report(chart)), Some("damaged".into()), &[]);
+        assert!(!check.offers_editor());
     }
 
     #[test]

@@ -465,6 +465,15 @@ impl App {
                 self.medley_queue_action(0);
                 return true;
             }
+            KeyCode::Delete => {
+                if !self.medley.queue.is_empty() {
+                    // Action 1 clears the queue, and the entries follow it.
+                    self.medley_queue_action(self.medley.queue.len() + 1);
+                    // Show the end, where it was taken from.
+                    self.medley.queue_top = None;
+                }
+                return true;
+            }
             KeyCode::PageUp => -1,
             KeyCode::PageDown => 1,
             _ => return false,
@@ -1723,6 +1732,22 @@ mod tests {
         let loose = prepare(&e, LEAD_MS, Some(0.0)).unwrap();
         assert_eq!((loose.sung_ms, loose.end_ms), ([4000.0, 6000.0], 8000.0));
         std::fs::remove_dir_all(folder).unwrap();
+    }
+    #[test]
+    fn delete_takes_the_last_song_out_of_the_queue() {
+        let mut app = app();
+        app.medley_with(vec![0, 1, 2]);
+        app.medley.queue_top = Some(0);
+        app.key_down(KeyCode::Delete, None);
+        assert_eq!(
+            (&app.medley.queue[..], app.medley.queue_top),
+            (&[0, 1][..], None)
+        );
+        for _ in 0..3 {
+            app.key_down(KeyCode::Delete, None);
+        }
+        assert!(app.medley.queue.is_empty());
+        assert_eq!(app.game.state, AppState::SongSelect);
     }
     #[test]
     fn arrows_follow_cards_and_browser_tab_keeps_random_selection() {

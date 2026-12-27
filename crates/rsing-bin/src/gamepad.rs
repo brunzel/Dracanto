@@ -103,6 +103,8 @@ fn meaning(place: Place, button: Button) -> Meaning {
         (AppState::SongSelect, RightShoulder) => Key(KeyCode::ArrowDown),
         (AppState::SongSelect, Start) if place.medley => Key(KeyCode::F9),
         (AppState::SongSelect, Start) => Key(KeyCode::F8),
+        // Beside the letters, which the left stick opens.
+        (AppState::SongSelect, RightStick) => Key(KeyCode::F5),
         (AppState::SongSelect | AppState::Profiles | AppState::Stats, LeftStick | RightStick) => {
             Letters
         }
@@ -115,6 +117,8 @@ fn meaning(place: Place, button: Button) -> Meaning {
         (AppState::ChartCheck, South | Start) => Nothing,
         (AppState::Results, West) => Key(KeyCode::KeyR),
         (AppState::Results, North) => Key(KeyCode::F7),
+        // Nothing is written there.
+        (AppState::Results, LeftStick | RightStick) => Key(KeyCode::KeyV),
         (AppState::PitchTest, West) => Key(KeyCode::Tab),
         (AppState::PitchTest, LeftShoulder) => Player(-1),
         (AppState::PitchTest, RightShoulder) => Player(1),
@@ -382,6 +386,7 @@ impl App {
         }
         let statistics = &self.statistics;
         match self.game.state {
+            AppState::SongSelect if self.jukebox.on() => None,
             AppState::SongSelect => Some(&self.song_select.filter),
             AppState::Stats if statistics.ui.focus == 2 => Some(&statistics.ui.query.category),
             AppState::Stats => Some(&statistics.ui.query.search),
@@ -745,6 +750,24 @@ mod tests {
     }
 
     #[test]
+    fn the_right_stick_puts_a_song_into_the_playlist() {
+        let _end = KeysAgain;
+        let mut app = app(AppState::SongSelect);
+        press(&mut app, Button::RightStick);
+        // The first list needs a name, so letters appear.
+        assert!(app.gamepad.letters().is_some() && app.panels.name().is_some());
+        press(&mut app, Button::South);
+        press(&mut app, Button::Start);
+        if app.panels.name().is_some() {
+            press(&mut app, Button::South);
+        }
+        assert_eq!(app.panels.lists.all()[0].songs.len(), 1);
+        press(&mut app, Button::RightStick);
+        assert!(app.panels.lists.all()[0].songs.is_empty());
+        assert!(app.gamepad.letters().is_none() && !app.panel_open());
+    }
+
+    #[test]
     fn the_search_is_written_with_buttons() {
         let _end = KeysAgain;
         let mut app = app(AppState::SongSelect);
@@ -767,6 +790,50 @@ mod tests {
         press(&mut app, Button::East);
         assert_eq!(app.song_select.filter, "");
         assert_eq!(app.game.state, AppState::SongSelect);
+    }
+
+    /// The recorded voices have a button of their own on the results.
+    #[test]
+    fn a_stick_plays_the_recorded_voices() {
+        let _end = KeysAgain;
+        for stick in [Button::LeftStick, Button::RightStick] {
+            let listens = meaning(place(AppState::Results), stick);
+            assert_eq!(listens, Meaning::Key(KeyCode::KeyV));
+        }
+        assert!(crate::stage_settings::voices_caption("Listen").starts_with("V "));
+        let mut app = app(AppState::Results);
+        press(&mut app, Button::Down);
+        let sign = pad::sign(rsing_render::PadSign::Stick).unwrap();
+        let shown = crate::stage_settings::voices_caption("Listen");
+        assert_eq!(shown, format!("{sign} Listen"));
+    }
+
+    #[test]
+    fn the_letters_and_messages_lie_over_the_help() {
+        let _end = KeysAgain;
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut app = app(AppState::MainMenu);
+        let (gpu, canvas) = promo_film::offscreen(&mut app, gpu);
+        let (w, h) = (canvas.width(), canvas.height());
+        let shown = |app: &mut App| {
+            app.draw();
+            rsing_render::readback_rgba8(&gpu, &canvas, w, h)
+        };
+        press(&mut app, Button::View);
+        assert!(app.help.is_some());
+        shown(&mut app);
+        let help = shown(&mut app);
+        assert!(help == shown(&mut app), "the help stands still");
+        app.tools.say("Picture saved".into(), false);
+        assert!(help != shown(&mut app), "the message is not seen");
+        app.tools.toast = None;
+        assert!(help == shown(&mut app));
+        press(&mut app, Button::LeftStick);
+        assert!(app.gamepad.letters().is_some());
+        assert!(help != shown(&mut app), "the letters are not seen");
     }
 
     #[test]

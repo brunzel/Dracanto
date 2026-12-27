@@ -7,7 +7,7 @@ notes, in place of the video of the song. This holds until the song or the medle
 
 The game never opens a camera by itself unless you switch on
 [Show without a video](settings.md#show-without-a-video). It does not store the pictures and
-sends them nowhere. The camera has no influence on the points.
+sends them nowhere. Only a picture of the screen (`F12`) shows them. The camera has no influence on the points.
 
 Which camera is used, its resolution and whether the picture is mirrored stand in the
 [settings](settings.md#camera).

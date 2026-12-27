@@ -458,6 +458,7 @@ fn export_singing_scenes() {
         ("verse-five", 5, 15_300.0, StageView::Full, true),
         ("verse-six", 6, 15_300.0, StageView::Full, false),
         ("golden-six", 6, 21_600.0, StageView::Full, true),
+        ("artist-six", 6, 21_600.0, StageView::Full, true),
         ("line-six", 6, 25_500.0, StageView::Full, false),
         ("large-six", 6, 28_500.0, StageView::Full, false),
         ("mixed-six", 6, 15_300.0, StageView::Full, false),
@@ -477,7 +478,12 @@ fn export_singing_scenes() {
     let solos = scenes.map(|(name, players, ..)| (name, &"111111"[..players]));
     let solos = solos.into_iter().zip(scenes);
     let solos = solos.map(|((name, parts), (.., now, view, bright))| {
-        (name, CHART.to_string(), parts, now, view, bright)
+        let long = "#ARTIST:The Extraordinarily Verbose Orchestra feat. Somebody Else";
+        let chart = match name {
+            "artist-six" => CHART.replace("#ARTIST:Canti & the Embers", long),
+            _ => CHART.to_string(),
+        };
+        (name, chart, parts, now, view, bright)
     });
     let duets = duets.map(|(name, parts, now, view, bright)| {
         let chart = match name {

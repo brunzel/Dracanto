@@ -87,10 +87,12 @@ pub(super) fn studio(chart: &str) -> Studio {
 }
 
 pub(super) fn studio_with(chart: &str, song_ms: usize) -> Studio {
-    let home = home(&[("one", chart)]);
+    let mut home = home(&[("one", chart)]);
     let song = song(32_000, song_ms);
     fs::write(home.chart("one").with_file_name("a.wav"), song).unwrap();
     let bench = home.app.editor_setup.bench.clone();
+    // The piano would come in whenever it is decoded.
+    home.app.settings.singing.editor_piano = false;
     Studio {
         home,
         bench,
@@ -177,6 +179,16 @@ fn a_line_is_heard_while_the_cursor_goes_along_and_comes_back() {
     assert_eq!(studio.cursor(), (1, 1));
     assert_eq!(studio.message(), "");
     assert_eq!(studio.read("one"), CHART);
+}
+
+#[test]
+fn the_settings_choose_the_piano_or_the_even_tone() {
+    for piano in [true, false] {
+        let mut studio = studio(CHART);
+        studio.app.settings.singing.editor_piano = piano;
+        studio.get_ready();
+        assert_eq!(studio.session().sound.is_piano(), piano);
+    }
 }
 
 #[test]

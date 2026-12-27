@@ -425,6 +425,31 @@ fn cross(l: &mut DrawList, r: Rect, color: Color) {
     l.line(r.right(), r.top(), r.left(), r.bottom(), w, color);
 }
 
+/// The lines of a list, with a check mark, with a plus or alone.
+fn playlist(l: &mut DrawList, r: Rect, color: Color, listed: Option<bool>) {
+    let width = (r.w * 0.1).max(1.5);
+    let mut path = |points: &[(f32, f32)]| {
+        for pair in points.windows(2) {
+            let [a, b] = [pair[0], pair[1]].map(|(x, y)| (r.x + r.w * x, r.y + r.h * y));
+            l.line(a.0, a.1, b.0, b.1, width, color);
+        }
+    };
+    path(&[(0.04, 0.18), (0.9, 0.18)]);
+    let Some(listed) = listed else {
+        path(&[(0.04, 0.48), (0.9, 0.48)]);
+        path(&[(0.04, 0.78), (0.9, 0.78)]);
+        return;
+    };
+    path(&[(0.04, 0.48), (0.42, 0.48)]);
+    path(&[(0.04, 0.78), (0.42, 0.78)]);
+    if listed {
+        path(&[(0.52, 0.66), (0.68, 0.84), (0.98, 0.44)]);
+    } else {
+        path(&[(0.52, 0.66), (0.98, 0.66)]);
+        path(&[(0.75, 0.43), (0.75, 0.89)]);
+    }
+}
+
 /// Chevron arrow with a short tail pointing `direction`.
 fn arrow(l: &mut DrawList, r: Rect, color: Color, direction: &str) {
     let (cx, cy) = r.center();
@@ -815,6 +840,9 @@ pub fn draw_icon(l: &mut DrawList, name: &str, rect: Rect, color: Color) {
         "arrow_up" => arrow(l, rect, color, "up"),
         "arrow_down" => arrow(l, rect, color, "down"),
         "disc" => disc(l, rect, color),
+        "playlist" => playlist(l, rect, color, None),
+        "playlist_add" => playlist(l, rect, color, Some(false)),
+        "playlist_check" => playlist(l, rect, color, Some(true)),
         "dice" => dice(l, rect, color),
         "waveform" => waveform(l, rect, color, 5),
         "gear" => gear(l, rect, color),
@@ -879,6 +907,9 @@ mod tests {
             "arrow_up",
             "arrow_down",
             "disc",
+            "playlist",
+            "playlist_add",
+            "playlist_check",
             "waveform",
             "gear",
             "undo",

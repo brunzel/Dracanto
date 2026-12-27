@@ -25,6 +25,8 @@ pub enum Command {
     View,
     Joker,
     Favourite,
+    /// Put the song into the playlist, or take it out.
+    Playlist,
     Sort,
     GroupBy,
     SongMenu,

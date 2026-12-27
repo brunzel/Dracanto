@@ -24,6 +24,7 @@ Mikrofone und zeigt, wie gut jeder von euch die Töne trifft.
 | **Medley** | [Ausschnitte](medley.md) aus mehreren Songs hintereinander |
 | **Statistiken** | [Rekorde, Verlauf und Spieler](statistics.md) |
 | **Einstellungen** | [alles, was sich ändern lässt](settings.md) |
+| **Beenden** | schließt das Spiel. Der Knopf steht rechts: `→` führt hin. `Esc` macht dasselbe. |
 
 Neben dem Namen des Spiels steht die Version.
 

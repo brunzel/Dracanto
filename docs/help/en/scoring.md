@@ -67,7 +67,8 @@ song.
 
 This page shows up to eight results of the song at the difficulty that you sang, with place, singer,
 points and date. If you sang at several difficulties, each has a list, and in a duet each part has one.
-The results of this round are marked. Whoever is farther behind stands below with the real place.
+The results of this round are marked. If none of them is among the eight, the best one
+stands below with its real place.
 
 With [Top 8 after the song](settings.md#top-8-after-the-song), this page appears by itself before you
 leave the results. A round that does not count for the [statistics](statistics.md#how-it-counts) has no

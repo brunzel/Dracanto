@@ -4,7 +4,7 @@ All films are 1920 × 1080 at 60 frames per second, in English and with German m
 
 | Film | German | Posters | What it shows |
 |---|---|---|---|
-| [`Dracanto.mp4`](Dracanto.mp4) | [`Dracanto-de.mp4`](Dracanto-de.mp4) | [`poster.jpg`](poster.jpg), [`poster-de.jpg`](poster-de.jpg) | the game in one minute |
+| [`Dracanto.mp4`](Dracanto.mp4) | [`Dracanto-de.mp4`](Dracanto-de.mp4) | [`poster.jpg`](poster.jpg), [`poster-de.jpg`](poster-de.jpg) | the game in version 1.0, in one minute |
 | [`Dracanto-editor.mp4`](Dracanto-editor.mp4) | [`Dracanto-editor-de.mp4`](Dracanto-editor-de.mp4) | [`poster-editor.jpg`](poster-editor.jpg), [`poster-editor-de.jpg`](poster-editor-de.jpg) | the song editor and duets in 78 seconds |
 
 Making the first film also makes the pictures in [`docs/screenshots`](../docs/screenshots).

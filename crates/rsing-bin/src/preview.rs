@@ -128,6 +128,11 @@ impl SongPreview {
         }
     }
 
+    /// Load the selected song anew, as the wish is now.
+    pub fn begin_again(&mut self) {
+        self.begin(None);
+    }
+
     pub fn update(&mut self, entry: Option<&SongIndexEntry>, dt_ms: f64) {
         let key = entry.map(|e| &e.txt_path);
         if key != self.key.as_ref() {

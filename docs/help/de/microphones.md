@@ -36,7 +36,8 @@ sich mit seiner Stimme.
 | **Mikrofonverzögerung** | 0 bis 500 ms, normal 200 | Deine Stimme erscheint zu spät auf den Noten, zum Beispiel mit einem Funkmikrofon: erhöhen. |
 | **Bildversatz** | −300 bis +300 ms, normal 0 | Das Bild passt nicht zum Ton, zum Beispiel am Fernseher. |
 
-**So stellst du den Bildversatz ein:** Sieh auf die blinkende Scheibe und höre auf den Klick.
+**So stellst du den Bildversatz ein:** Drücke `Tab`, bis **Bildversatz** gewählt ist. Sieh
+dann auf die blinkende Scheibe und höre auf den Klick.
 Erhöhe den Wert, wenn die Scheibe zu spät aufblitzt, verringere ihn, wenn sie zu früh
 aufblitzt. Der Versatz bewegt Noten, Text und Video. Die Wertung ändert er nie.
 

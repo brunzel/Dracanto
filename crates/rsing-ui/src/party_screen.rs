@@ -263,7 +263,7 @@ fn draw_setup(scene: &Scene<'_>, c: &mut Canvas<'_>) {
 fn modes_text(options: &Options) -> String {
     match options.modes.len() {
         0 => tr("Normal duels").to_string(),
-        n => message("{n} modes", &[("n", n.to_string())]),
+        n => message("Modes: {n}", &[("n", n.to_string())]),
     }
 }
 
@@ -440,7 +440,7 @@ fn draw_round(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         let text = tr("Your next song is a surprise.");
         c.label(text, 260.0, SONGS.y + 68.0, 30.0, 910.0, TEXT);
     } else {
-        let lines = medley_lines(round.mode, &songs);
+        let lines = medley_lines(round.mode, &songs, ready);
         for (i, line) in lines.iter().enumerate() {
             let y = SONGS.y + 12.0 + i as f32 * 31.0;
             c.label(line, 120.0, y, 21.0, 1_050.0, TEXT);
@@ -472,8 +472,13 @@ pub fn handicap_label(factor: f64) -> String {
     format!("−{:.0}%", (1.0 - factor) * 100.0)
 }
 
-/// One line for every song of a medley. What is not drawn yet has no name.
-pub fn medley_lines(mode: Mode, songs: &[&rsing_library::SongIndexEntry]) -> Vec<String> {
+/// One line for every song of a medley. What is not drawn yet has no name. A
+/// medley that is `ready` waits for no other song, even if it has too few.
+pub fn medley_lines(
+    mode: Mode,
+    songs: &[&rsing_library::SongIndexEntry],
+    ready: bool,
+) -> Vec<String> {
     let Some(plan) = mode.medley() else {
         return Vec::new();
     };
@@ -488,11 +493,33 @@ pub fn medley_lines(mode: Mode, songs: &[&rsing_library::SongIndexEntry]) -> Vec
         };
         format!("{}. {}", i + 1, song.unwrap_or_else(|| hidden.to_string()))
     };
-    (0..plan.songs).map(line).collect()
+    let missing = plan.chosen.saturating_sub(songs.len());
+    let count = plan.songs - if ready { missing } else { 0 };
+    (0..count).map(line).collect()
 }
 
 fn points_text(points: usize) -> String {
     counted("1 point", "{n} points", points)
+}
+
+/// The teams with the most points. Without any point, nobody leads.
+fn leaders(party: &Party) -> Vec<usize> {
+    let leads = |&t: &usize| party.rank(t) == 1 && party.teams[t].points > 0;
+    (0..party.teams.len()).filter(leads).collect()
+}
+
+fn table_title(party: &Party) -> String {
+    if !party.finished() {
+        return tr("The spotlight so far").to_string();
+    }
+    let winners = leaders(party);
+    let text = match winners.len() {
+        0 => return tr("Nobody wins!").to_string(),
+        1 => "{name} wins!",
+        _ => "{name} win!",
+    };
+    let names = winners.iter().map(|t| numbered("Team {n}", t + 1));
+    message(text, &[("name", names.collect::<Vec<_>>().join(" & "))])
 }
 
 fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
@@ -500,28 +527,14 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         return;
     };
     let finished = party.finished();
-    let winners: Vec<_> = (0..party.teams.len())
-        .filter(|&t| party.rank(t) == 1)
-        .collect();
-    let title = if finished {
-        let names = winners.iter().map(|t| numbered("Team {n}", t + 1));
-        let names = names.collect::<Vec<_>>().join(" & ");
-        let text = if winners.len() > 1 {
-            "{name} win!"
-        } else {
-            "{name} wins!"
-        };
-        message(text, &[("name", names)])
-    } else {
-        tr("The spotlight so far").to_string()
-    };
-    head(c, "Party", &title);
+    let leaders = leaders(party);
+    head(c, "Party", &table_title(party));
     progress(c, party.completed as f32 / party.rounds.len() as f32);
     for (place, team) in party.order().into_iter().enumerate() {
         let row = &party.teams[team];
         let r = Rect::new(80.0, 156.0 + place as f32 * 146.0, 520.0, 132.0);
         let rank = party.rank(team);
-        let leader = rank == 1 && party.completed > 0;
+        let leader = leaders.contains(&team);
         let color = if leader { GOLD } else { PLAYER_COLORS[team] };
         panel(c, r, color);
         if leader && finished {
@@ -571,7 +584,7 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         &crate::pad::hint("Enter: continue · Esc: leave the party"),
         scene.notice,
     );
-    if finished && !crate::motion::policy().reduced() {
+    if finished && !leaders.is_empty() && !crate::motion::policy().reduced() {
         let r = c.rect(340.0, 180.0, 0.0, 0.0);
         let size = c.scale * 0.9;
         starlight::star_burst(c.list, r.x, r.y, party.presentation_ms, size, GOLD, 28, 5);
@@ -630,11 +643,55 @@ mod tests {
 
     #[test]
     fn a_medley_names_only_what_is_drawn() {
-        assert!(medley_lines(Mode::Duel, &[]).is_empty());
-        let lines = medley_lines(Mode::MedleySurprise, &[]);
+        assert!(medley_lines(Mode::Duel, &[], false).is_empty());
+        let lines = medley_lines(Mode::MedleySurprise, &[], false);
         assert_eq!(lines.len(), 5);
         assert!(lines[0].starts_with("1. "));
         assert_ne!(lines[0][3..], lines[1][3..]);
+        // One that has to do with fewer songs does not promise the others.
+        let song = rsing_library::SongIndexEntry {
+            medley: None,
+            title: "Synthetic".into(),
+            artist: "Test".into(),
+            txt_path: "song.txt".into(),
+            folder: ".".into(),
+            category: "Test".into(),
+            metadata: Default::default(),
+            lyrics: Default::default(),
+            audio: None,
+            video: None,
+            cover: None,
+            background: None,
+            facts: Default::default(),
+        };
+        let count = |mode, ready| medley_lines(mode, &[&song; 3], ready).len();
+        assert_eq!(count(Mode::Medley, false), 5);
+        assert_eq!(count(Mode::Medley, true), 3);
+        assert_eq!(medley_lines(Mode::MedleySurprise, &[&song], true).len(), 5);
+    }
+
+    #[test]
+    fn a_party_without_a_single_point_has_no_winner() {
+        use crate::rules::Verdict;
+        let names = vec![String::new(); 2];
+        let options = Options {
+            modes: vec![Mode::Reach7000],
+            ..Default::default()
+        };
+        let sing = |scores: [i64; 2]| {
+            let teams = vec![vec![0], vec![1]];
+            let mut party = Party::new(names.clone(), teams, 2, 1, options.clone(), 0).unwrap();
+            for round in 0..2 {
+                assert!(party.draw_song(&[0, 1, 2], 0.0, None));
+                party.record(round, Verdict::of_scores(Mode::Reach7000, &scores));
+            }
+            party
+        };
+        let party = sing([5_000, 4_000]);
+        assert!(party.finished() && leaders(&party).is_empty());
+        assert_eq!(table_title(&party), "Nobody wins!");
+        assert_eq!(table_title(&sing([5_000, 8_000])), "Team 2 wins!");
+        assert_eq!(table_title(&sing([7_000, 8_000])), "Team 1 & Team 2 win!");
     }
 
     #[test]

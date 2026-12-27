@@ -122,7 +122,8 @@ pub fn opener(
 ) -> f32 {
     let (h, pad, gap) = (32.0 * s, 12.0 * s, 8.0 * s);
     let (key_font, font) = (FontSpec::body(13.0 * s), FontSpec::body(16.0 * s));
-    let key_w = text.measure("F1", key_font, None).0;
+    let key = crate::pad::key("F1").unwrap_or_default();
+    let key_w = text.measure(&key, key_font, None).0;
     let caption = tr("Help");
     let caption_w = text.measure(caption, font, None).0.min(160.0 * s);
     let width = pad * 2.0 + key_w + gap + caption_w;
@@ -133,7 +134,7 @@ pub fn opener(
         let y = r.centery() - font.size * 0.625;
         label(text, gpu, list, value, x, y, font, ink, room);
     };
-    write("F1", r.x + pad, key_font, TEXT_DIM, key_w + 1.0);
+    write(&key, r.x + pad, key_font, TEXT_DIM, key_w + 1.0);
     let x = r.x + pad + key_w + gap;
     write(caption, x, font, TEXT, caption_w + 1.0);
     let region = HitRegion::new(r, Action::Help(Target::Open));
@@ -543,5 +544,29 @@ fn enlarged(name: &str, w: f32, h: f32, s: f32, pen: &mut Pen) -> Placed {
         name: name.into(),
         rect,
         radius: 8.0 * s,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_button_of_the_help_shows_the_key_or_the_button() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let mut width = |look| {
+            crate::pad::set_look(look);
+            let (mut list, mut hits) = (DrawList::new(), Vec::new());
+            let width = opener(900.0, 0.0, &gpu, &mut text, &mut list, 1.0, &mut hits);
+            crate::pad::set_look(None);
+            width
+        };
+        let keys = width(None);
+        assert_ne!(width(Some(crate::pad::Look::default())), keys);
+        assert_eq!(width(None), keys);
     }
 }

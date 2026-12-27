@@ -309,6 +309,13 @@ geladen wird.
 Klicks, die beim Rhythmus helfen: am **Notenanfang**, im **Takt** oder beides (**Noten und Takt**). Sie
 kommen nur aus den Lautsprechern. Sind die laut, kann das Mikrofon sie hören. Normalerweise sind sie aus.
 
+<!-- id: EditorNotes -->
+### Noten im Editor
+
+So klingen die Noten, die du im [Song-Editor](editor.md) oder aus einer MIDI-Datei anhörst. **Klavier:** ein
+aufgenommener Flügel, normalerweise an. Seine Töne verklingen nach ein paar Sekunden. **Gleichmäßiger Ton:** Er
+bleibt bis zum Ende der Note gleich laut. Damit lassen sich lange Noten besser mit dem Song vergleichen.
+
 <!-- id: Category-Picture -->
 ## Bild und Video
 
@@ -470,7 +477,9 @@ Dieselbe Liste für eine [Party](party.md), mit eigener Auswahl. Am Anfang sind 
 <!-- id: DuelShare -->
 ### Anteil normaler Duelle
 
-Wie viele der Runden mit Modi trotzdem normale Duelle sind, 0–100 % in Schritten von 10, normal 0 %.
+Wie viele der Runden mit Modi trotzdem normale Duelle sind, 0–100 % in Schritten von 10, normal 0 %. Bei
+mehr als 0 % entscheidet allein dieser Wert, wie viele Duelle kommen, auch wenn du **Duell** als Modus
+ausgewählt hast.
 
 <!-- id: ChallengeJokers -->
 ### Joker pro Runde
@@ -531,7 +540,8 @@ Wohin [Bilder vom Bildschirm](camera-and-recording.md#bilder-vom-bildschirm) und
 kommen: **Bilder**, **Schreibtisch** oder **Dokumente**. Das Spiel legt dort einen Ordner `Dracanto` an. Für
 einen anderen Ordner ziehst du ihn auf das Fenster, während die Einstellungen offen sind, aber nicht die Liste
 der Songordner. Auch [aufgenommene Stimmen](camera-and-recording.md#die-stimmen-aufnehmen) kommen dorthin, bei
-**Bilder** aber in deinen Musikordner.
+**Bilder** aber in deinen Musikordner. Ein begonnenes Sitzungsprotokoll bleibt bis zum nächsten Start im
+alten Ordner.
 
 <!-- id: SessionLog -->
 ### Sitzungsprotokoll

@@ -1,8 +1,9 @@
 # Gamepad
 
 You can play with controllers of an Xbox or a PlayStation (DualShock 4, DualSense) and with
-those of other makers, by USB or Bluetooth. Only the [song editor](editor.md) needs a keyboard
-and a mouse.
+those of other makers, by USB or Bluetooth. The [song editor](editor.md) and the page for
+[MIDI files](editor.md#songs-from-midi-files) need a keyboard and a mouse, and so do a few things in the
+lists, which are named below.
 
 ## Connect a controller
 
@@ -40,12 +41,18 @@ X and Y, on a PlayStation Square and Triangle, do something else on each screen:
 If a result cannot be saved, X tries again and Y goes on without recording, on every screen that
 shows this question. Elsewhere they keep their usual meaning.
 
+On the results, pressing one of the sticks plays the recorded voices, or stops them.
+
 ## In the song selection
 
 - LB and RB change the group, LT and RT the letter.
 - **Menu** opens the song menu. While you put a medley together, it starts the medley.
   With a gamepad the song menu has no **Edit song**.
-- In the playlists, **Menu** sings the selected list as a medley.
+- Press the **right stick** to put the song into the [playlist](playlists.md) that you used last, or to take
+  it out.
+- In the playlists, **Menu** sings the selected list as a medley. Renaming, importing and exporting a
+  list and moving its songs need the keyboard or the mouse.
+- Taking a song out of the medley queue needs the keyboard or the mouse.
 
 ## While singing
 
@@ -57,15 +64,13 @@ shows this question. Elsewhere they keep their usual meaning.
 | Y | Triangle | hide notes, points, lyrics and time, one after the other |
 | View | Share, Create | this help |
 
-![The letters on the screen for writing with a gamepad](pictures/gamepad.jpg)
-
 The pause leads to the settings. All other buttons do nothing during a song. In the countdown of a [duet](duets.md), X changes
 the parts of everybody, LB, RB, LT and RT those of singers 1 to 4, and Menu stops the countdown.
 
 ## Write with the gamepad
 
-Press one of the sticks in the song selection, in the profiles, in the statistics or in this
-help. Letters appear on the screen. For the name of a new profile or playlist they open by
+Press one of the sticks in the profiles, in the statistics or in this help, and the left one in the song
+selection. Letters appear on the screen. For the name of a new profile or playlist they open by
 themselves.
 
 | Xbox | PlayStation | Effect |
@@ -78,6 +83,8 @@ themselves.
 | Menu | Options | done |
 | B | Circle | close |
 
+![The letters on the screen for writing with a gamepad](pictures/gamepad.jpg)
+
 Chinese characters and kanji need a keyboard.
 
 ## When the connection is lost
@@ -88,7 +95,7 @@ save its battery.
 
 ## Settings of the gamepad
 
-The category [Gamepad](settings.md#gamepad) of the settings has the symbols of the buttons, the
+**Settings → Gamepad → Use gamepads** switches all controllers on or off. The category [Gamepad](settings.md#gamepad) of the settings has the symbols of the buttons, the
 exchange of confirm and back, and the sensitivity of the sticks. With an unknown controller the
 buttons can be in the wrong places.
 

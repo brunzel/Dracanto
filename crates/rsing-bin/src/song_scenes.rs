@@ -4,7 +4,7 @@ use super::song_select::{draw_song_select, Browsing, SongSelectCardLayer, SongSe
 use super::*;
 use rsing_library::stats::{BestResult, SongHistory, SongPast};
 use rsing_library::{Settings, SongIndexEntry, SongSort};
-use rsing_ui::{ListContext, SongSelectState};
+use rsing_ui::{Group, ListContext, SongSelectState};
 
 pub(super) const SCENES: &[&str] = &[
     "songs",
@@ -21,6 +21,11 @@ pub(super) const SCENES: &[&str] = &[
     "songs-long-search",
     "songs-no-match",
     "songs-favourite",
+    "songs-playlist-long-name",
+    "songs-playlist-group",
+    "songs-playlists-many",
+    "songs-playback",
+    "songs-playback-video",
     "songs-first-time",
     "songs-most-sung",
     "songs-fast",
@@ -177,12 +182,20 @@ impl Fixture {
             browsing,
             root: std::path::Path::new("/srv/karaoke/Songs"),
             reading: false,
-            edit_hint: Some(editor::song_list_hint("Ctrl+E".into())),
+            // The key that most players have, wherever the picture is made.
+            edit_hint: Some(editor::song_list_hint(open_key())),
             leaders: &[],
             eq_levels: &[0.3; 16],
             motion: None,
         }
     }
+}
+
+/// The key that opens a song in the editor, by its name in this language.
+fn open_key() -> String {
+    let keys = rsing_ui::editor::Keymap::default();
+    let own = &keys.chords(rsing_ui::editor::Command::Open)[0];
+    own.shown(|_| None, false)
 }
 
 fn past(i: usize) -> SongPast {
@@ -233,21 +246,35 @@ pub(super) fn make_duet(
     fixture.history.insert(song.facts.key.clone(), past);
 }
 
-/// Two colors that differ from song to song.
+/// A bright disc on a dark ground, in two hues that differ from song to song.
 fn picture(gpu: &Gpu, i: usize) -> rsing_render::ImageTexture {
-    let shade = |k: usize| (40 + (i * 67 + k * 83) % 170) as u8;
-    let rgba = (0..64 * 64)
-        .flat_map(|pixel: usize| {
-            let (x, y) = (pixel % 64, pixel / 64);
-            let ring = (x as i32 - 32).pow(2) + (y as i32 - 32).pow(2) < 24 * 24;
-            let k = usize::from(ring) * 2;
-            let light = (y / 2) as u8;
-            [shade(k) + light, shade(k + 1) + light, shade(k + 2), 255]
+    const SIDE: usize = 512;
+    // Neighbors in the list lie far apart on the color wheel.
+    let hue = i as f32 * 0.382;
+    let color = |hue: f32, light: f32| {
+        [0.0, 1.0 / 3.0, 2.0 / 3.0].map(|shift| {
+            let wave = ((hue + shift) * std::f32::consts::TAU).cos();
+            light * (0.6 + 0.4 * wave)
+        })
+    };
+    let (ground, disc) = (color(hue, 0.35), color(hue + 0.42, 0.95));
+    let rgba = (0..SIDE * SIDE)
+        .flat_map(|pixel| {
+            let [x, y] = [pixel % SIDE, pixel / SIDE].map(|v| (v as f32 + 0.5) / SIDE as f32);
+            let edge = (x - 0.5).hypot(y - 0.5);
+            // One pixel of the edge is mixed, so that it is smooth.
+            let inside = ((0.36 - edge) * SIDE as f32 + 0.5).clamp(0.0, 1.0);
+            let light = 0.8 + 0.4 * y;
+            let [r, g, b] = std::array::from_fn(|c| {
+                let mixed = ground[c] + (disc[c] - ground[c]) * inside;
+                (mixed * light * 255.0).min(255.0) as u8
+            });
+            [r, g, b, 255]
         })
         .collect();
     let data = rsing_render::ImageData {
-        width: 64,
-        height: 64,
+        width: SIDE as u32,
+        height: SIDE as u32,
         rgba,
     };
     rsing_render::ImageTexture::from_rgba8(gpu, &data)
@@ -323,8 +350,21 @@ pub(super) fn draw<'a>(
     if scene == "songs-fast-year" {
         state.sort = SongSort::Year;
     }
+    let lists = panels::tests::playlists();
+    let songs = fixture.library.len();
+    state.playlists = lists
+        .iter()
+        .map(|(name, places)| {
+            (
+                name.to_string(),
+                places.clone().filter(|at| *at < songs).collect(),
+            )
+        })
+        .collect();
     fixture.refresh(&mut state);
+    let evening = Group::playlist(lists[1].0).code().to_string();
     let (group, song) = match scene {
+        "songs-playlist-group" => (evening.as_str(), 21),
         "songs-favourite" => ("/favourites", 0),
         "songs-first-time" => ("/never-sung", 2),
         "songs-most-sung" => ("/most-sung", 13),
@@ -340,6 +380,7 @@ pub(super) fn draw<'a>(
     }
     let search = match scene {
         "songs-lyrics" => "MIDnight",
+        "songs-letters" => "Dragon",
         "songs-title" => "tide",
         "songs-artist" => "fields",
         "songs-letter" => "i",
@@ -377,6 +418,28 @@ pub(super) fn draw<'a>(
     } else {
         w
     };
+    // The song is in the playlist at hand.
+    // The playlist on the screen, otherwise the one that was used last.
+    let shown = usize::from(scene == "songs-playlist-group");
+    let (name, songs) = &lists[shown];
+    let selected = state.selected(&fixture.library);
+    browsing.listed.name = match scene {
+        "songs-playlist-long-name" => Some("Songs for the long way home in winter".into()),
+        // None was used yet.
+        "songs-first-time" => None,
+        _ => Some(name.to_string()),
+    };
+    browsing.listed.there =
+        browsing.listed.name.is_some() && selected.is_some_and(|song| songs.contains(&song));
+    browsing.listed.all = match scene {
+        "songs-playlist-long-name" => browsing.listed.name.iter().cloned().collect(),
+        "songs-playlists-many" => (1..=12).map(|i| format!("Evening {i}")).collect(),
+        _ => lists
+            .iter()
+            .filter(|(_, songs)| selected.is_some_and(|song| songs.contains(&song)))
+            .map(|(name, _)| name.to_string())
+            .collect(),
+    };
     if scene == "songs-leaders" {
         fixture.settings.best_list = rsing_library::BestList::PerPlayer;
         fixture.settings.song_counter = true;
@@ -388,6 +451,13 @@ pub(super) fn draw<'a>(
     let mut view = fixture.view(&state, &browsing);
     view.reading = scene == "songs-scanning";
     view.leaders = &leaders;
+    if scene.starts_with("songs-playback") {
+        // Over a video the name and the keys are there for some seconds.
+        let video = f32::from(scene == "songs-playback-video");
+        let song = &fixture.library[song];
+        let (jukebox, covers) = (jukebox::playing(true), &fixture.covers);
+        return jukebox::draw(&jukebox, song, video, covers, gpu, text, list, w, h, hits);
+    }
     let layers = draw_song_select(&view, &fixture.covers, gpu, text, list, browser_w, h, hits);
     if medley {
         medley::draw_queue(&mode, &fixture.library, gpu, text, overlay, w, h, hits);

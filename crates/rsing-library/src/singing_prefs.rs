@@ -182,6 +182,8 @@ pub struct SingingPrefs {
     /// Bring all songs to a similar loudness.
     pub match_loudness: bool,
     pub clicks: Clicks,
+    /// The notes of the song editor sound like a piano.
+    pub editor_piano: bool,
     pub video: VideoShow,
     pub video_fit: VideoFit,
     /// Song key -> fit chosen for this song alone.
@@ -209,6 +211,7 @@ impl Default for SingingPrefs {
             song_volume: 100,
             match_loudness: true,
             clicks: Clicks::default(),
+            editor_piano: true,
             video: VideoShow::default(),
             video_fit: VideoFit::default(),
             song_fits: BTreeMap::new(),
@@ -271,6 +274,7 @@ impl SingingPrefs {
         number("song_volume", &mut prefs.song_volume, 100);
         switch("match_loudness", &mut prefs.match_loudness);
         prefs.clicks = Clicks::from_code(code("clicks"));
+        switch("editor_piano", &mut prefs.editor_piano);
         prefs.video = VideoShow::from_code(code("video"));
         prefs.video_fit = VideoFit::from_code(code("video_fit"));
         if let Some(songs) = data.get("song_fits").and_then(Value::as_object) {
@@ -292,7 +296,7 @@ impl SingingPrefs {
             .iter()
             .map(|(song, fit)| (song.clone(), fit.code().into()))
             .collect();
-        let values: [(&str, Value); 19] = [
+        let values: [(&str, Value); 20] = [
             ("extra_display", self.extra_display.code().into()),
             ("line_praise", self.line_praise.code().into()),
             ("effects", self.effects.into()),
@@ -306,6 +310,7 @@ impl SingingPrefs {
             ("song_volume", self.song_volume.into()),
             ("match_loudness", self.match_loudness.into()),
             ("clicks", self.clicks.code().into()),
+            ("editor_piano", self.editor_piano.into()),
             ("video", self.video.code().into()),
             ("video_fit", self.video_fit.code().into()),
             ("song_fits", fits.into()),
@@ -336,6 +341,7 @@ mod tests {
             song_volume: 35,
             match_loudness: false,
             clicks: Clicks::Both,
+            editor_piano: false,
             video: VideoShow::Preview,
             video_fit: VideoFit::Bars,
             song_fits: [("a".to_string(), VideoFit::Stretch)].into(),

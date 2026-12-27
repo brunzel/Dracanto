@@ -179,14 +179,11 @@ impl App {
             source.pool(&self.game.library, folder)
         };
         let random = self.next_random();
-        if let Some(c) = &mut self.challenge {
-            c.draw_song(&pool, random);
-        }
-        self.challenge_error = if pool.is_empty() {
-            Some("No songs available in this category.")
-        } else {
-            None
-        };
+        let refused = self
+            .challenge
+            .as_mut()
+            .is_some_and(|c| c.may_draw() && !c.draw_song(&pool, random));
+        self.challenge_error = party::draw_notice(&pool, refused);
     }
 
     /// The drawn song cannot be played: let the players draw another one.
@@ -286,6 +283,37 @@ mod tests {
             sequences.len() > 1,
             "fresh apps replay the same random stream"
         );
+    }
+
+    #[test]
+    fn the_last_new_song_says_why_a_joker_does_nothing() {
+        let mut app = app();
+        app.game.library.truncate(1);
+        app.game.state = AppState::ChallengeSetup;
+        app.challenge_setup.players.focus = app.challenge_setup.players.start_focus();
+        app.key_down(KeyCode::Enter, None);
+        app.key_down(KeyCode::KeyR, None);
+        assert_eq!(app.challenge_error, None);
+        app.key_down(KeyCode::KeyJ, None);
+        assert_eq!(app.challenge_error, party::draw_notice(&[0], true));
+        assert!(app.challenge_error.is_some());
+        let challenge = app.challenge.as_mut().unwrap();
+        assert_eq!(challenge.rounds[0].jokers, 5, "nothing was spent");
+        // Without a joker there was nothing to ask for.
+        challenge.rounds[0].jokers = 0;
+        app.key_down(KeyCode::KeyJ, None);
+        assert_eq!(app.challenge_error, None);
+
+        // The same in a party.
+        app.challenge = None;
+        app.open_party();
+        for key in [KeyCode::Enter, KeyCode::KeyR] {
+            app.key_down(key, None);
+        }
+        assert_eq!(app.contest.notice, None);
+        app.key_down(KeyCode::Digit1, None);
+        assert_eq!(app.contest.notice, party::draw_notice(&[0], true));
+        assert_eq!(app.contest.party.as_ref().unwrap().teams[0].jokers, 7);
     }
 
     #[test]

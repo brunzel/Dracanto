@@ -1,81 +1,44 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
-**What is different without changing a setting**
+Feature sync with the CMD version of UltraStar Deluxe.
 
-- The applause after the songs of a medley is quieter. It has a volume of its own,
-  40% at first, and does not follow the sound effects any more. 0% switches it off.
-- The settings are sorted into categories. All old settings are still there. `Enter` or a
-  click on a row shows all of its values in a list.
-- `E` opens the settings in the middle of a song, and so does the pause. The song waits, and
-  goes on with what you have changed.
-- Freestyle lyrics are slanted.
-- The first start makes a copy of the file `statistics.sqlite3` beside it. Dracanto 1.0
-  and 1.1 can still use the file, and show the first four singers of a round.
+**Playing together**
 
-**Sing with more people**
-
-- Up to six singers. Each has a color and a shape of their own.
-- On request, every singer has a note sheet of their own. The notes come in three sizes.
-- Party: two or three teams of one to four people sing 2 to 32 rounds. Who has sung least
-  in a team is next.
-- 35 game modes for party and Challenge, such as Blind, First to 5000, Battle Lines and
-  Pitch Perfect. You choose which of them are drawn, for party and Challenge separately: 15
-  are selected for a party at first, and none for a Challenge.
-- Challenge can use the game modes, a handicap, drawn pairs, another number of jokers, and
-  the songs of one folder or playlist. Without them it is as before.
+- Up to six singers, note sheet shared or per person
+- Party: two or three teams
+- 35 game modes for party and Challenge
+- Challenge: handicap, drawn pairs, songs of one folder or playlist
 
 **Songs**
 
-- Playlists, also from and for other games as `.upl` files. They are groups in the song
-  selection, and a source for Challenge and party.
-- `F4` groups the songs by folder, genre, decade, language, edition or first letter.
-- `F8` opens a menu with everything that you can do with a song.
-- The search finds title and artist in any order of the words, and lists those songs
-  before the ones with a hit in their lyrics.
-- Shuffle plays the songs one after another in the song selection.
-- Several song folders. You choose them in the settings, without a restart.
-- The settings list the songs that were skipped, and why. On request, every version of a
-  song in a folder is in the list.
-- A medley can have up to 90 songs, and on request only songs with medley tags.
-- `Ctrl+M` in the song selection makes a song file out of a MIDI file.
-- A check of a song names the mistakes in its file and rates it.
+- Playlists (`F5`), with `.upl` import and export
+- Groups by folder, genre, decade, language, edition or first letter (`F4`)
+- Playback without singing (`F7`)
+- Song menu (`F8`)
+- Several song folders
+- Medley: up to 90 songs
+- MIDI import (`Ctrl+M`), check of song files
 
 **Singing**
 
-- A camera can take the place of the video. `W` switches it on and off. The pictures are
-  not stored.
-- On request, your voices are recorded, one file per singer. You can listen to them after
-  the song.
-- `N` hides notes, points, lyrics and time one after the other, `L` only the lyrics.
-- `K` removes most of the voice of a song in stereo, `Page Up` and `Page Down` change its
-  volume, and `A` changes how the video fills the screen.
-- Lyrics have four effects, and can show the names of the notes instead of the words.
-- Clicks on the notes or the beat, and an extra display with a rating bar, the microphone
-  or the points that are still possible.
-- Without the line bonus, or when everybody gets the average of the group, a result does
-  not count for records.
+- Settings in the middle of a song (`E`)
+- Camera in place of the video (`W`)
+- Voice recording
+- Hide notes, points and lyrics (`N`, `L`)
+- Lower the voice in the song (`K`)
+- Rating bar on the score card
 
-**Results and statistics**
+**Other changes**
 
-- After a song, a list can show its eight best results. After a medley, every song has a
-  page.
-- The song selection can show the three best results of a song.
-- The statistics list the songs that nobody has sung, and those with a video. Changing the
-  tab no longer moves the whole page.
-
-**Gamepad, help and look**
-
-- Gamepads of Xbox, PlayStation and others work on every screen except the song editor.
-  The hints show the buttons.
-- `F1` opens a help with pictures, in English and German. Its list of keys is in all
-  languages. In the song editor, `F1` shows all commands with their keys, as `Tab` does.
-- The theme Retro Blue, with a background of its own. Canti wears headphones there.
-- `F12` saves a picture of the screen.
-- The main menu shows the version of the game, and `→` reaches **Quit**.
-- Options on the command line choose song folders, language, window and data folder.
-  `--help` lists them.
+- Settings in categories, with many new ones
+- Gamepads
+- Help with pictures (`F1`)
+- Eight best results after a song
+- Theme Retro Blue
+- Piano sound in the song editor
+- Applause quieter, with a volume of its own
 
 ## 1.1.1
 

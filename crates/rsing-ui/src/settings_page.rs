@@ -148,6 +148,7 @@ pub enum Row {
     SongVolume,
     MatchLoudness,
     Clicks,
+    EditorNotes,
     Theme,
     Motion,
     Background,
@@ -263,6 +264,7 @@ fields! {
     SongVolume => singing.song_volume,
     MatchLoudness => singing.match_loudness,
     Clicks => singing.clicks,
+    EditorNotes => singing.editor_piano,
     Video => singing.video,
     VideoFit => singing.video_fit,
     FrameRate => singing.show_frame_rate,
@@ -284,7 +286,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 76] = [
+    pub const ALL: [Self; 77] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -326,6 +328,7 @@ impl Row {
         Self::SongVolume,
         Self::MatchLoudness,
         Self::Clicks,
+        Self::EditorNotes,
         Self::Theme,
         Self::Motion,
         Self::Background,
@@ -403,7 +406,8 @@ impl Row {
             | Self::CollageVolume
             | Self::SongVolume
             | Self::MatchLoudness
-            | Self::Clicks => Category::Sound,
+            | Self::Clicks
+            | Self::EditorNotes => Category::Sound,
             Self::Theme
             | Self::Motion
             | Self::Background
@@ -498,6 +502,7 @@ impl Row {
             Self::SongVolume => "Song volume",
             Self::MatchLoudness => "Same loudness for all songs",
             Self::Clicks => "Clicks",
+            Self::EditorNotes => "Notes in the editor",
             Self::Video => "Video",
             Self::VideoFit => "Picture format",
             Self::FrameRate => "Show frame rate",
@@ -527,7 +532,7 @@ impl Row {
             Self::MeetCanti => "Look at Canti from all sides and try his moves.",
             Self::AskToLeave => "Ask again before a song is left or the game is quit. A tournament always asks.",
             Self::Fullscreen => "The game opens in full screen the next time it starts.",
-            Self::ResetAll => "Everything on these pages goes back to how it was at first. Language, players, microphones and favorites stay.",
+            Self::ResetAll => "Everything on these pages goes back to how it was at first. Language, players, microphones, song folders and favorites stay.",
             Self::GroupBy => "What the groups in the song selection stand for. A song with two genres is in both groups.",
             Self::SongSort => "Order of the songs inside a group.",
             Self::Shuffle => "Without a key press, the song selection goes on to a random song after this time or when the song has ended.",
@@ -580,6 +585,7 @@ impl Row {
             Self::SongVolume => "Volume of the song while you sing. Page Up and Page Down change it during a song.",
             Self::MatchLoudness => "Bring quiet and loud recordings to a similar volume. It applies to the next song that is loaded.",
             Self::Clicks => "Clicks help with the rhythm. They come from the loudspeakers only; with loud ones the microphone may hear them.",
+            Self::EditorNotes => "How notes sound in the song editor. A piano dies away, the even tone stays until the end of the note.",
             Self::Video => "Where videos play: full size, half size in the middle, only in the song selection, or not at all.",
             Self::VideoFit => "How a video of another shape fills the picture. The key A changes it for one song, and the game remembers that.",
             Self::FrameRate => "Show in the corner how many pictures per second are drawn.",
@@ -739,6 +745,8 @@ impl Row {
                 Clicks::Beat => "Beat",
                 Clicks::Both => "Notes and beat",
             },
+            Self::EditorNotes if singing.editor_piano => "Piano",
+            Self::EditorNotes => "Even tone",
             Self::Video => match singing.video {
                 VideoShow::Full => "Full size",
                 VideoShow::Half => "Half size",
@@ -947,6 +955,7 @@ impl Row {
             }
             Self::MatchLoudness => singing.match_loudness ^= true,
             Self::Clicks => singing.clicks = singing.clicks.step(step),
+            Self::EditorNotes => singing.editor_piano ^= true,
             Self::Video => singing.video = singing.video.step(step),
             Self::VideoFit => singing.video_fit = singing.video_fit.step(step),
             Self::FrameRate => singing.show_frame_rate ^= true,

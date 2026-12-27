@@ -722,7 +722,7 @@ impl App {
             copies: Copies::default(),
             unkept: false,
             song: audio,
-            sound: Sound::new(&self.editor_setup),
+            sound: Sound::new(&self.editor_setup).with_piano(self.settings.singing.editor_piano),
             singer: Singer::new(),
             film: Film::new(song.folder.clone()),
             ime_allowed: false,

@@ -28,8 +28,8 @@ pub(super) const FPS: f64 = 60.0;
 pub(super) const RATE: usize = 48_000;
 const SONG: &str = "Dragonlight";
 const BEAT: f64 = 0.5;
-pub(super) const NAMES: [&str; 4] = ["Mia", "Noah", "Lena", "Sam"];
-pub(super) const LEVELS: [&str; 4] = ["hard", "medium", "medium", "easy"];
+pub(super) const NAMES: [&str; 6] = ["Mia", "Noah", "Lena", "Sam", "Ida", "Theo"];
+pub(super) const LEVELS: [&str; 6] = ["hard", "medium", "medium", "easy", "medium", "easy"];
 
 /// Said at the beginning and at the end of the film.
 pub(super) const MADE_WITH_AI: (&str, &str) = (
@@ -96,7 +96,7 @@ pub(super) fn voice(player: usize, ms: f64, note: Option<&NoteTiming>) -> Option
         0.05 * (ms / 90.0).sin()
     };
     let number = (note.start_ms / 125.0) as usize + 5 * player;
-    let missed = player > 0 && number.is_multiple_of([0, 9, 7, 5][player]);
+    let missed = player > 0 && number.is_multiple_of([0, 9, 7, 5, 11, 6][player]);
     Some(note.pitch + vibrato + if missed { -2.7 } else { 0.0 })
 }
 
@@ -969,7 +969,16 @@ impl Film {
             self.wait_ms(300);
             pictures.push(self.game_pixels());
         }
-        self.save("themes.jpg", "scale=640:-1,tile=3x2", &pictures);
+        // Two, three and two pictures in rows, centered on the color between them.
+        self.save(
+            "themes.jpg",
+            "scale=640:-1,tile=7x1,split=3[a][b][c];\
+             [a]crop=1280:360:0:0,pad=1920:360:320:0:0x0E0C1C[top];\
+             [b]crop=1920:360:1280:0[middle];\
+             [c]crop=1280:360:3200:0,pad=1920:360:320:0:0x0E0C1C[bottom];\
+             [top][middle][bottom]vstack=3",
+            &pictures,
+        );
         self.app.settings.theme = themes[0].into();
         self.wait_ms(300);
     }
@@ -1081,6 +1090,23 @@ fn sing(film: &mut Film, names: &[&str], levels: &[&str], second: f64) {
     film.wait(|app| song_ms(app) >= second * 1000.0);
 }
 
+/// Which of the seven themes is on after so many seconds. The first two, known
+/// from the shots before, stay for one beat and the others for two: that fills
+/// six seconds, and the cut to the languages stays on its bar.
+fn theme_at(seconds: f64) -> usize {
+    let beats = (seconds / BEAT) as usize;
+    if beats < 2 { beats } else { beats / 2 + 1 }.min(6)
+}
+
+#[test]
+fn seven_themes_fill_three_bars_on_the_beat() {
+    let shown: Vec<_> = (0..12)
+        .map(|beat| theme_at(f64::from(beat) * BEAT))
+        .collect();
+    assert_eq!(shown, [0, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]);
+    assert_eq!(theme_at(6.01), 6);
+}
+
 #[test]
 #[ignore = "films for several minutes; run promo/make_film.sh"]
 fn the_game_films_itself() {
@@ -1163,12 +1189,12 @@ fn the_game_films_itself() {
     film.still("gameplay.jpg");
     film.app.leave_song();
 
-    // 28-36: the chorus for four.
+    // 28-36: the chorus for six.
     sing(&mut film, &NAMES, &LEVELS, 28.0);
     film.cut(Look::Framed);
     film.caption(
-        "Up to four singers at once.",
-        "Bis zu vier singen gleichzeitig.",
+        "Up to six singers at once.",
+        "Bis zu sechs singen gleichzeitig.",
     );
     film.shoot(32.0, |_, _| {});
     film.caption(
@@ -1183,11 +1209,12 @@ fn the_game_films_itself() {
     film.cut(Look::Framed);
     film.caption("Every note counts.", "Jede Note zählt.");
     film.shoot(40.0, |_, _| {});
+    // The text beside this picture in the READMEs says how many sang.
     film.still("results.jpg");
 
     // 40-44: other ways to play.
     let app = &mut film.app;
-    let roster = ["Mia", "Noah", "Lena", "Sam", "Ida", "Theo"].map(String::from);
+    let roster = NAMES.map(String::from);
     let mut challenge =
         rsing_ui::challenge::Challenge::new(roster.to_vec(), 15, 0).expect("a Challenge");
     let songs = app.game.library.len();
@@ -1217,12 +1244,15 @@ fn the_game_films_itself() {
     film.caption("Mix a medley.", "Mix dir ein Medley.");
     film.shoot(44.0, keys(&[(42.75, ArrowDown), (43.25, ArrowRight)]));
 
-    // 44-52: themes on every other beat, then languages on every beat.
+    // 44-52: the themes, then languages on every beat.
     film.app.medley.enabled = false;
     film.app.game.state = AppState::MainMenu;
     film.wait_ms(900);
     film.cut(Look::Framed);
-    film.caption("Six themes. Six outfits.", "Sechs Themes. Sechs Outfits.");
+    film.caption(
+        "Seven themes. Seven outfits.",
+        "Sieben Themes. Sieben Outfits.",
+    );
     let themes = [
         "starlight",
         "aurora",
@@ -1230,9 +1260,10 @@ fn the_game_films_itself() {
         "midnight",
         "warm_sand",
         "sage",
+        "retro_blue",
     ];
     film.shoot(50.0, |app, now| {
-        app.settings.theme = themes[((now - 44.0) as usize).min(5)].into();
+        app.settings.theme = themes[theme_at(now - 44.0)].into();
     });
     film.app.settings.theme = themes[0].into();
     film.caption("21 languages.", "21 Sprachen.");
@@ -1250,7 +1281,7 @@ fn the_game_films_itself() {
         film.portrait();
         film.wait_ms(300);
     }
-    let version = env!("CARGO_PKG_VERSION");
+    let version = rsing_ui::VERSION.trim_start_matches('v');
     let version = version.strip_suffix(".0").unwrap_or(version);
     let said = film.said("Karaoke with a dragon.", "Karaoke mit Drache.");
     let free = film.said("Free and open source", "Kostenlos und quelloffen");

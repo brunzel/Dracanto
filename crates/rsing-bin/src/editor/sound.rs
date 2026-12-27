@@ -22,9 +22,20 @@ impl Sound {
         Self { clock, audition }
     }
 
+    /// The tones are a piano or the even tone, as the settings say.
+    pub fn with_piano(mut self, piano: bool) -> Self {
+        self.audition.set_piano(piano);
+        self
+    }
+
     /// The one clock of the song, for its video.
     pub fn clock(&self) -> &Arc<SongClock> {
         &self.clock
+    }
+
+    #[cfg(test)]
+    pub fn is_piano(&self) -> bool {
+        self.audition.is_piano()
     }
 
     #[cfg(test)]

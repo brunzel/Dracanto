@@ -294,7 +294,8 @@ readable, but nothing writes them. Other rules need version 3.
   license. They are silent while a song exists, because the microphones would hear them. Only the
   bell of [Pitch Perfect](#game-modes) rings in it. The output rests after 30 seconds, since an open
   one keeps some computers awake.
-- **The applause of a [medley](#medley)** is the only recording. It is the file of the mod named in
+- **Two sounds are recordings:** the applause and the piano of the [song editor](#song-editor).
+- **The applause of a [medley](#medley)** is the file of the mod named in
   the [credits](#credits). Its origin and license are not known, see
   [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). It is measured like a song and brought to the
   same −16 LUFS, with a peak of at most −9 dBFS. A gain from the peak alone would say nothing about
@@ -323,6 +324,9 @@ readable, but nothing writes them. Other rules need version 3.
     `display_ms()` stands at the beginning of a take until it is heard, and a take is finished only
     when its end was heard. An estimate from the time alone fades within seconds, because it has to
     follow a device whose clock runs fast.
+  - **The notes are a piano or an even tone.** `piano.flac` has every third key; the callback plays
+    the keys between them faster or slower. It is decoded on a thread when the editor opens, and until
+    then the even tone is heard. A key that is let go rings for 110 ms under the next one.
   - **Clicks and tones have fixed levels.** Song, click and tone may take a half, a quarter and a
     quarter of full scale. The mix therefore cannot clip, no limiter changes the loudness of one
     sound because of another, and the song volume moves the song only. The song is 6 dB quieter
@@ -609,6 +613,10 @@ The camera takes the place of the song video. The rest of the game knows a `Came
 - **Shuffle** (`shuffle.rs`) counts only the time in which something is heard, so a slow disk does not
   skip songs. A song that cannot be heard is left after 8 seconds. Every key and click begins the time
   anew.
+- **Playback without singing** (`jukebox.rs`) is the preview of the selected song with other wishes:
+  from its beginning, with its video, as loud as a song that is sung. The shuffle goes on when a song
+  has ended. It is a mode of the song selection and not a state of the game, so the group stays, and
+  leaving it does not interrupt the song.
 - **A duet has two records,** with the name of the part below each holder. They take the place in
   which a solo song shows the best result of the first singer: three results do not fit there.
 
@@ -620,6 +628,9 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   this name can be meant, like a solo song and its duet. A song that is not found stays in the list: its
   disk may be back tomorrow. `playlists.json` is a file of its own beside the settings, so that 1.0 and
   1.1, which drop what they do not know, cannot lose it. An export never replaces a file.
+- **`F5` means the playlist at hand:** the one on the screen, otherwise the one that was used last,
+  otherwise the only one. Only if there is none does the game ask. The button on the cover names it. The list that was used last is
+  forgotten when the game ends. While statistics cannot be saved, the key tries that again first.
 - **One widget draws every list in a dialog.** `list_panel.rs` has cursor, window and drawing and knows
   no keyboard. The menu of a song, playlists, choice of files, song folders and skipped songs are built
   on it.

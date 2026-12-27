@@ -58,10 +58,14 @@ impl Source {
     }
 }
 
-/// Everything that can be chosen: the library, its folders and the playlists.
+/// Everything that can be chosen: the library, its folders with songs for a
+/// contest, and the playlists.
 pub fn sources(library: &[SongIndexEntry], playlists: Vec<(String, Vec<usize>)>) -> Vec<Source> {
     let mut sources = vec![Source::All];
-    for song in library {
+    for song in library
+        .iter()
+        .filter(|s| crate::song_list::suits_challenge(s))
+    {
         let folder = Source::Folder(crate::song_list::category_of(song).to_string());
         if !sources.contains(&folder) {
             sources.push(folder);
@@ -245,6 +249,8 @@ pub struct Songs {
     /// The rest of a medley, which nobody sees before it is sung.
     surprises: Vec<usize>,
     offered: HashSet<usize>,
+    /// What could be drawn beside the drawn ones.
+    others: Vec<usize>,
 }
 
 impl Songs {
@@ -253,8 +259,10 @@ impl Songs {
         mode.medley().map_or(1, |medley| medley.chosen)
     }
 
+    /// A medley is shorter if no other song can be played any more.
     pub fn complete(&self, mode: Mode) -> bool {
-        self.drawn.len() >= Self::wanted(mode)
+        let last = mode.medley().is_some() && !self.drawn.is_empty() && self.others.is_empty();
+        last || self.drawn.len() >= Self::wanted(mode)
     }
 
     /// Draw the next song, or another one instead of the last.
@@ -274,6 +282,8 @@ impl Songs {
             self.drawn.pop();
         }
         self.drawn.push(song);
+        let other = |i: &usize| *i != song && !deck.broken.contains(i);
+        self.others = pool.into_iter().filter(other).collect();
         self.surprises.clear();
         true
     }
@@ -315,6 +325,7 @@ impl Songs {
     pub fn remove(&mut self, song: Option<usize>) {
         self.drawn.retain(|i| Some(*i) != song);
         self.surprises.retain(|i| Some(*i) != song);
+        self.others.retain(|i| Some(*i) != song);
     }
 }
 
@@ -505,6 +516,55 @@ mod tests {
     }
 
     #[test]
+    fn a_medley_begins_with_the_songs_that_can_be_played() {
+        let (mut deck, pool) = (Deck::default(), [0, 1, 2, 3, 4]);
+        let draw = |songs: &mut Songs, deck: &mut Deck| {
+            while !songs.complete(Mode::Medley) {
+                assert!(songs.draw(Mode::Medley, deck, &pool, 0.3));
+            }
+        };
+        let mut songs = Songs::default();
+        draw(&mut songs, &mut deck);
+        assert_eq!(songs.drawn.len(), 5);
+        for left in (1..5).rev() {
+            let broken = Some(songs.drawn[0]);
+            deck.discard(broken);
+            songs.remove(broken);
+            assert!(songs.complete(Mode::Medley), "{left} songs");
+            // There is no other one, not even for a joker.
+            assert!(!songs.draw(Mode::Medley, &mut deck, &pool, 0.3));
+            let queue = songs.medley(Mode::Medley, &pool, &deck, &mut Lcg(1));
+            assert_eq!((queue.len(), queue), (left, songs.drawn.clone()));
+            // The next round knows the broken ones already.
+            let mut next = Songs::default();
+            draw(&mut next, &mut deck);
+            assert_eq!(next.drawn.len(), left);
+        }
+        // Without a single one, everything is tried again.
+        let last = songs.drawn.first().copied();
+        deck.discard(last);
+        songs.remove(last);
+        assert!(!songs.complete(Mode::Medley));
+        draw(&mut songs, &mut deck);
+        assert_eq!(songs.drawn.len(), 5);
+    }
+
+    #[test]
+    fn only_folders_with_songs_for_a_contest_can_be_chosen() {
+        let song = |folder: &str, duet| {
+            let mut song = song();
+            song.category = folder.into();
+            song.facts.duet = duet;
+            song
+        };
+        let library = [song("A", false), song("Duets", true), song("Z", true)];
+        let folder = |name: &str| Source::Folder(name.into());
+        assert_eq!(sources(&library, Vec::new()), [Source::All, folder("A")]);
+        let library = [song("Duets", true), song("Z", true), song("Z", false)];
+        assert_eq!(sources(&library, Vec::new()), [Source::All, folder("Z")]);
+    }
+
+    #[test]
     fn surprises_repeat_no_song_before_the_others_were_sung() {
         for seed in 0..20 {
             let (mut deck, mut songs) = (Deck::default(), Songs::default());
@@ -524,14 +584,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_contest_can_insist_on_medley_tags() {
-        let song = |automatic| SongIndexEntry {
-            medley: Some(rsing_format::medley::Medley {
-                start_beat: 0.0,
-                end_beat: 48.0,
-                automatic,
-            }),
+    fn song() -> SongIndexEntry {
+        SongIndexEntry {
+            medley: None,
             title: "Synthetic".into(),
             artist: "Test".into(),
             txt_path: "song.txt".into(),
@@ -544,6 +599,18 @@ mod tests {
             cover: None,
             background: None,
             facts: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_contest_can_insist_on_medley_tags() {
+        let song = |automatic| SongIndexEntry {
+            medley: Some(rsing_format::medley::Medley {
+                start_beat: 0.0,
+                end_beat: 48.0,
+                automatic,
+            }),
+            ..song()
         };
         let library = [song(true), song(false)];
         assert_eq!(Source::All.medley_pool(&library, None, false), [0, 1]);

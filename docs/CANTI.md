@@ -72,8 +72,8 @@ of clip blends for 200 ms from the pose that is visible.
 
 - **Beat.** `bob` takes its phase from the audio position, BPM and `#GAP`, never from a timer.
 - **Singing.** With one or two singers he stands on the upper edge of the note sheet. With three
-  or four he only jumps for streaks. At least 8 seconds lie between two reactions. The views
-  Focus and Lyrics only hide him.
+  or more he only jumps for streaks. At least 8 seconds lie between two reactions. The views
+  **Notes and lyrics** and **Lyrics only** hide him.
 - **Visits** happen on screens without a fixed place, 16 to 38 seconds apart. On the pages for
   singers he stays where no control is.
 - **Reduced motion** shows one still pose on his fixed places and no visits.
@@ -144,7 +144,7 @@ cargo test --release -p rsing-bin export_app_icon -- --ignored
 
 ## Looking at him in the game
 
-**Settings → Meet Canti** plays every clip, with pause, slow motion, orbit and zoom. With
+**Settings → General → Meet Canti** plays every clip, with pause, slow motion, orbit and zoom. With
 `RSING_FRAME_STATS=1`, it also shows the time of the clip, the number of triangles and the CPU time
 per frame. To open this page directly, without songs, statistics and stored settings:
 

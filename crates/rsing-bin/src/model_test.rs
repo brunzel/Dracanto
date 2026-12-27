@@ -85,6 +85,8 @@ impl ModelTest {
             };
             let ambient = visit.frame(state, target.width as f32, target.height as f32);
             let mut mascot = Self::ambient_fixture();
+            mascot.costume =
+                std::env::var("RSING_SCENE_THEME").unwrap_or_else(|_| "starlight".into());
             for i in 0..(time * 120.) as usize {
                 let step = rsing_ui::mascot::Visit {
                     time: i as f32 / 120.,
@@ -429,7 +431,11 @@ impl App {
             },
             _ => Default::default(),
         };
-        let place = self.settings.canti;
+        let place = if self.jukebox.on() {
+            rsing_library::CantiPlace::Nowhere
+        } else {
+            self.settings.canti
+        };
         rsing_ui::mascot::set_gone(place == rsing_library::CantiPlace::Nowhere);
         let context = rsing_ui::mascot::Context {
             song,

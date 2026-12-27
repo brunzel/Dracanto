@@ -35,7 +35,10 @@
 | `Shift+Tab` | Random song from all groups |
 | `F3` | Favorite on or off |
 | `F4` | Change what the groups stand for |
+| `F5` | Put the song into the playlist or take it out |
+| `Shift+F5` | Choose the playlist for the song |
 | `F6` | Change the order |
+| `F7` | Playback without singing |
 | `F8` | Song menu |
 | `Enter` | Sing |
 | `Ctrl+E` | Edit the song |
@@ -97,7 +100,7 @@
 | Key | Effect |
 |---|---|
 | `O` | Options |
-| `←` `→` | Change the group |
+| `←` `→` | Previous or next category |
 | `R` `J` | Draw a song or use a joker |
 | `Esc` | Standings |
 
@@ -114,9 +117,10 @@
 
 | Key | Effect |
 |---|---|
-| `Enter` | Enter adds the selected song |
+| `Enter` | Add to the queue |
 | `F9` | Sing now |
 | `Shift+Page Up` `Shift+Page Down` | Turn the pages of the queue |
+| `Delete` | Take the last song out of the queue |
 
 ## Stats
 

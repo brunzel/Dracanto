@@ -109,7 +109,22 @@ fn answer(job: Job) -> Answer {
     }
 }
 
+/// The folders of the user and the disks.
+fn places() -> Vec<Entry> {
+    let places = rsing_platform::places::places().into_iter();
+    let entry = |(_, path): (_, PathBuf)| Entry {
+        name: rsing_platform::config::display_path(&path),
+        path,
+        folder: true,
+    };
+    places.map(entry).collect()
+}
+
+/// What is in a folder; an empty path stands for the places to begin at.
 fn read_folder(folder: &Path) -> Option<Vec<Entry>> {
+    if folder.as_os_str().is_empty() {
+        return Some(places());
+    }
     let entries = std::fs::read_dir(folder).ok()?.flatten();
     let entry = |entry: std::fs::DirEntry| Entry {
         name: entry.file_name().to_string_lossy().into_owned(),
@@ -270,6 +285,9 @@ impl App {
                 Converter::in_folder(whole)
             }
         };
+        if self.settings.singing.editor_piano {
+            rsing_audio::prepare_piano();
+        }
         self.tools.converter = Some(Session::new(ui, parent));
         self.game.state = AppState::Converter;
         self.converter_effect(effect);
@@ -332,6 +350,7 @@ impl App {
         self.hit_screen = None;
         let library = self.song_roots();
         let every_version = self.settings.every_version;
+        let piano = self.settings.singing.editor_piano;
         let Some(session) = &mut self.tools.converter else {
             return;
         };
@@ -354,6 +373,7 @@ impl App {
                         rsing_audio::Bench::default().audition(no_song, session.clock.clone());
                     audition
                 });
+                sound.set_piano(piano);
                 sound.play(take(&tones));
             }
             Effect::Stop => session.silence(),
@@ -783,6 +803,11 @@ mod tests {
             .collect();
         assert_eq!(names, ["a.kar", "b.mid"]);
         assert!(read_folder(&home.0.join("missing")).is_none());
+        let places = read_folder(Path::new("")).unwrap();
+        assert!(places
+            .iter()
+            .all(|place| place.folder && place.path.is_dir()));
+        assert!(!rsing_ui::converter::listed(places).is_empty());
     }
 
     #[test]

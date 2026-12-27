@@ -7,7 +7,7 @@ Songvideos. Das gilt, bis der Song oder das Medley vorbei ist.
 
 Von selbst öffnet das Spiel nie eine Kamera, außer du schaltest
 [Bei Songs ohne Video zeigen](settings.md#bei-songs-ohne-video-zeigen) ein. Es speichert die Bilder nicht und
-schickt sie nirgendwohin. Auf die Punkte hat die Kamera keinen Einfluss.
+schickt sie nirgendwohin. Nur ein Bild vom Bildschirm (`F12`) zeigt sie. Auf die Punkte hat die Kamera keinen Einfluss.
 
 Welche Kamera benutzt wird, ihre Auflösung und ob das Bild gespiegelt ist, steht in den
 [Einstellungen](settings.md#kamera).

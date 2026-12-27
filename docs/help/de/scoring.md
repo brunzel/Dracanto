@@ -68,8 +68,8 @@ Song ab.
 
 Diese Seite zeigt bis zu acht Ergebnisse des Songs auf der Schwierigkeit, auf der ihr gesungen habt, mit
 Platz, Sänger, Punkten und Datum. Habt ihr auf mehreren Schwierigkeiten gesungen, hat jede eine Liste, und in
-einem Duett hat jede Stimme eine. Die Ergebnisse dieser Runde sind markiert. Wer weiter hinten liegt, steht
-darunter mit seinem echten Platz.
+einem Duett hat jede Stimme eine. Die Ergebnisse dieser Runde sind markiert. Ist keines davon unter
+den acht, steht das beste darunter mit seinem echten Platz.
 
 Mit [Top 8 nach dem Song](settings.md#top-8-nach-dem-song) erscheint diese Seite von selbst, bevor ihr die
 Ergebnisse verlasst. Eine Runde, die nicht für die [Statistiken](statistics.md#wie-gezählt-wird) zählt, hat

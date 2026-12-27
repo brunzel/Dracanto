@@ -22,6 +22,7 @@ pub enum Place {
 pub fn places() -> Vec<(Place, PathBuf)> {
     let mut places = user_places(&home_dir(), user_folder);
     if cfg!(windows) {
+        let _quiet = NoDiskQuestions::new();
         let drives = ('C'..='Z').map(|letter| format!("{letter}:"));
         let drives = drives.map(|name| (PathBuf::from(format!("{name}\\")), name));
         let found = drives.filter(|(path, _)| path.is_dir());
@@ -41,6 +42,43 @@ pub fn places() -> Vec<(Place, PathBuf)> {
     };
     places.extend(mounts.iter().flat_map(|folder| disks_in(folder)));
     places
+}
+
+/// Windows may ask for a disk when a card reader without one is looked at. While
+/// this lives, it does not do so for this thread.
+struct NoDiskQuestions {
+    #[cfg(windows)]
+    before: u32,
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn SetThreadErrorMode(new: u32, old: *mut u32) -> i32;
+}
+
+impl NoDiskQuestions {
+    fn new() -> Self {
+        #[cfg(windows)]
+        {
+            // SEM_FAILCRITICALERRORS
+            const FAIL_WITHOUT_ASKING: u32 = 1;
+            let mut before = 0;
+            // SAFETY: a flag for this thread, and a place for the old ones.
+            unsafe { SetThreadErrorMode(FAIL_WITHOUT_ASKING, &mut before) };
+            Self { before }
+        }
+        #[cfg(not(windows))]
+        Self {}
+    }
+}
+
+#[cfg(windows)]
+impl Drop for NoDiskQuestions {
+    fn drop(&mut self) {
+        // SAFETY: the flags that `new` found; nobody asks for the present ones.
+        unsafe { SetThreadErrorMode(self.before, std::ptr::null_mut()) };
+    }
 }
 
 /// `folder` finds a folder by its name in the list of Linux and by its usual one.
@@ -76,6 +114,22 @@ fn disks_in(folder: &Path) -> Vec<(Place, PathBuf)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn questions_for_a_disk_are_off_only_while_drives_are_looked_at() {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetThreadErrorMode() -> u32;
+        }
+        // SAFETY: a plain call without arguments.
+        let mode = || unsafe { GetThreadErrorMode() };
+        let before = mode();
+        let quiet = NoDiskQuestions::new();
+        assert_eq!(mode() & 1, 1);
+        drop(quiet);
+        assert_eq!(mode(), before);
+    }
 
     #[test]
     fn only_places_that_exist_are_offered() {

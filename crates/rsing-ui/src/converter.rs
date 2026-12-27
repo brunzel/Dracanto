@@ -44,6 +44,7 @@ pub enum Target {
 pub enum Effect {
     None,
     Leave,
+    /// An empty path stands for the places where one can begin.
     ReadFolder(PathBuf),
     ReadFile(PathBuf),
     /// Tones as start, end and MIDI pitch, in milliseconds.
@@ -93,6 +94,7 @@ pub fn listed(mut entries: Vec<Entry>) -> Vec<Entry> {
 
 #[derive(Default)]
 struct Files {
+    /// Empty while the places are shown: the disks and the folders of the user.
     folder: PathBuf,
     /// `None` while the folder is read.
     entries: Option<Vec<Entry>>,
@@ -349,14 +351,14 @@ impl Converter {
         Effect::None
     }
 
+    /// Above the topmost folder are the places, so that one gets to another disk.
     fn leave_folder(&mut self) -> Effect {
-        match self.files.folder.parent().map(Path::to_path_buf) {
-            Some(above) if !above.as_os_str().is_empty() => {
-                self.notice = None;
-                self.enter_folder(above)
-            }
-            _ => Effect::None,
+        if self.files.folder.as_os_str().is_empty() {
+            return Effect::None;
         }
+        let above = self.files.folder.parent().map(Path::to_path_buf);
+        self.notice = None;
+        self.enter_folder(above.unwrap_or_default())
     }
 
     /// The wheel of the mouse.
@@ -483,11 +485,13 @@ impl Parts {
             [Target::Listen, Target::Save, Target::Back][column.min(2)]
         } else {
             let part = row - 1;
+            // Without notes there is nothing to hear, and no button.
+            let last = 2 - usize::from(self.file.parts[part].notes.is_empty());
             [
                 Target::Notes(part),
                 Target::Lyrics(part),
                 Target::Hear(part),
-            ][column.min(2)]
+            ][column.min(last)]
         };
         self.follow();
     }
@@ -589,7 +593,12 @@ pub fn draw(
             draw_parts(&mut c, parts);
         }
         None => {
-            let folder = converter.files.folder.display().to_string();
+            let folder = &converter.files.folder;
+            let folder = if folder.as_os_str().is_empty() {
+                tr("Where shall we look?").to_string()
+            } else {
+                folder.display().to_string()
+            };
             heading(&mut c, title, &folder);
             draw_files(&mut c, converter);
         }
@@ -679,7 +688,7 @@ fn draw_parts(c: &mut Canvas<'_>, parts: &Parts) {
     let whole = c.rect(60.0, 180.0, 1160.0, 402.0);
     panel(c.list, whole, s, ACCENT);
     for (name, x, width) in [
-        ("Part", 80.0, 300.0),
+        ("Track", 80.0, 300.0),
         ("Notes", 390.0, 130.0),
         ("Sung lyrics", 530.0, 380.0),
         ("Listening", 1080.0, 130.0),
@@ -816,16 +825,17 @@ fn draw_chart(c: &mut Canvas<'_>, parts: &Parts) {
 mod tests {
     use super::*;
 
+    fn track(events: &[u8]) -> Vec<u8> {
+        let mut chunk = b"MTrk".to_vec();
+        chunk.extend((events.len() as u32 + 4).to_be_bytes());
+        chunk.extend(events);
+        chunk.extend([0, 0xFF, 0x2F, 0]);
+        chunk
+    }
+
     /// A file with one track: three notes with syllables, and a track without
     /// lyrics.
     fn midi() -> Vec<u8> {
-        let track = |events: &[u8]| {
-            let mut chunk = b"MTrk".to_vec();
-            chunk.extend((events.len() as u32 + 4).to_be_bytes());
-            chunk.extend(events);
-            chunk.extend([0, 0xFF, 0x2F, 0]);
-            chunk
-        };
         let mut sung = Vec::new();
         for (i, syllable) in [b"la ", b"lo ", b"lu "].iter().enumerate() {
             sung.extend([0, 0xFF, 0x05, 3]);
@@ -968,6 +978,42 @@ mod tests {
         assert_eq!(focus(&converter), Target::Save);
         converter.input(Input::Last);
         assert_eq!(focus(&converter), Target::Save);
+    }
+
+    #[test]
+    fn a_part_without_notes_has_nothing_to_hear() {
+        let mut converter = opened();
+        let words = track(&[0, 0xFF, 0x05, 2, b'l', b'a']);
+        let mut file = midi();
+        file[11] = 3;
+        file.extend(words);
+        let file = MidiFile::parse(&file).unwrap();
+        assert!(file.parts[2].notes.is_empty());
+        converter.parts.as_mut().unwrap().file = Arc::new(file);
+        let focus = |c: &Converter| c.parts.as_ref().unwrap().focus;
+        converter.parts.as_mut().unwrap().focus = Target::Hear(1);
+        converter.input(Input::Down);
+        assert_eq!(focus(&converter), Target::Lyrics(2));
+        converter.input(Input::Right);
+        assert_eq!(focus(&converter), Target::Lyrics(2));
+    }
+
+    #[test]
+    fn above_the_topmost_folder_are_the_places() {
+        let (mut converter, _) = Converter::in_folder("/music".into());
+        let root = Effect::ReadFolder("/".into());
+        assert_eq!(converter.input(Input::Backspace), root);
+        let places = Effect::ReadFolder(PathBuf::new());
+        assert_eq!(converter.input(Input::Backspace), places);
+        assert_eq!(converter.input(Input::Backspace), Effect::None);
+        let disk = Entry {
+            name: "/Volumes/Disk".into(),
+            path: "/Volumes/Disk".into(),
+            folder: true,
+        };
+        converter.show_folder(Path::new(""), Some(vec![disk]));
+        let open = Effect::ReadFolder("/Volumes/Disk".into());
+        assert_eq!(converter.input(Input::Enter), open);
     }
 
     #[test]

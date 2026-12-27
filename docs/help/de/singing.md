@@ -54,7 +54,7 @@ Notennamen statt Silben, andere Effekte für den Text und eigene Noten für jede
 die nur den Text zeigt.
 
 `K` macht leiser, was beide Kanäle der Aufnahme gemeinsam haben. Das ist meist der Gesang, aber auch
-andere Klänge aus der Mitte verschwinden. Bei einer Mono-Aufnahme geht es nicht. Die Lautstärke, die du
+andere Klänge aus der Mitte verschwinden. Das geht nur bei Stereoaufnahmen. Die Lautstärke, die du
 mit `Bild ↑` und `Bild ↓` einstellst, gilt auch für die nächsten Songs.
 
 ## Pause

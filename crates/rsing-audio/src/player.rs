@@ -618,8 +618,8 @@ impl AudioPlayer {
     }
 
     /// Take the voice out of the middle of the loaded stereo song, or bring it
-    /// back. Returns whether the song has two channels; with one, nothing can
-    /// be told apart. The choice lasts until another song is loaded.
+    /// back. Returns whether the song has two channels: with one, nothing can
+    /// be told apart, and more are not supported. The choice lasts until another song is loaded.
     pub fn set_without_voice(&self, without: bool) -> bool {
         let mut core = self.core.lock().expect("audio core");
         let stereo = core.audio.as_ref().is_some_and(|a| a.channels == 2);

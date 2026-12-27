@@ -249,10 +249,13 @@ fn decode_file(path: &Path, max_bytes: usize) -> Result<DecodedAudio, String> {
     decode_format(open_format(path)?, path, max_bytes)
 }
 
-/// Decode an MP3 file that is part of the program.
-pub(crate) fn decode_built_in_mp3(data: &'static [u8]) -> Result<DecodedAudio, String> {
+/// Decode a sound file that is part of the program.
+pub(crate) fn decode_built_in(
+    data: &'static [u8],
+    extension: &str,
+) -> Result<DecodedAudio, String> {
     let source = Box::new(std::io::Cursor::new(data));
-    let format = probe(source, Some("mp3")).map_err(|error| error.to_string())?;
+    let format = probe(source, Some(extension)).map_err(|error| error.to_string())?;
     decode_format(format, Path::new(""), usize::MAX)
 }
 

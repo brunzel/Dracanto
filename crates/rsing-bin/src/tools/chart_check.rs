@@ -62,8 +62,10 @@ impl App {
         let thread = std::thread::Builder::new().name("rsing-chart-check".into());
         // Without the thread the channel is closed, and `poll` says so.
         let _ = thread.spawn(move || done.send(check(&path, best)));
+        let mut ui = ChartCheck::new(format!("{} · {}", entry.title, entry.artist));
+        ui.for_medley = self.medley.enabled;
         self.tools.check = Some(Session {
-            ui: ChartCheck::new(format!("{} · {}", entry.title, entry.artist)),
+            ui,
             song,
             checking: Some(checking),
         });
@@ -99,8 +101,7 @@ impl App {
             Target::Scroll(lines) => session.ui.scroll(lines),
             Target::Back => self.close_chart_check(),
             Target::Edit => {
-                let readable = matches!(&session.ui.report, Some(Ok(_)));
-                let editable = readable && session.ui.refusal.is_none();
+                let editable = session.ui.offers_editor();
                 // The editor opens what the song list has selected.
                 let selected = self.song_select.selected(&self.game.library);
                 if selected == Some(session.song) && editable {
@@ -186,6 +187,10 @@ mod tests {
         let report = session.ui.report.as_ref().unwrap().as_ref().unwrap();
         assert_eq!(report.notes, 2);
         assert!(report.is_clean());
+        // The editor does not open while a medley is put together.
+        app.tools.check.as_mut().unwrap().ui.for_medley = true;
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.game.state, AppState::ChartCheck);
         app.key_down(KeyCode::Escape, None);
         assert_eq!(app.game.state, AppState::SongSelect);
         std::fs::remove_dir_all(folder).unwrap();

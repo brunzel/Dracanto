@@ -5,9 +5,10 @@
 1. **Groups** of songs. `↑` and `↓` change the group.
 2. **Search.** Just type, no click is needed.
 3. **Order** of the songs in a group. `F6` changes it.
-4. **The selected song.** `Enter` starts it, `F3` marks it as a favorite.
-5. **About the song:** year, language, genre and length. After it was sung, also the
-   record with its holder and the best result of the first singer. You can have
+4. **The selected song.** `Enter` starts it, `F3` marks it as a favorite, and `F5` puts it into a
+   [playlist](playlists.md).
+5. **About the song:** year, language, genre and length. After it was sung, the record
+   with its holder and the best result of the first singer are on the right. You can have
    [other results](settings.md#best-results-of-a-song) there.
 6. **Difficulty** of the song itself, one to five marks. The game estimates it from the
    range, the leaps, the speed, long notes and rap parts.
@@ -21,6 +22,7 @@
   `Shift+Tab` picks one from all groups.
 - A preview plays when you stay on a song.
 - With [Shuffle](settings.md#shuffle), the song selection goes on by itself.
+- `F7` only [plays songs](#playback-without-singing), without singing.
 - A sign with two people on the cover marks a [duet](duets.md). It shows the record of
   each part.
 
@@ -44,11 +46,26 @@ lyrics, the line appears below the cover. `Esc` clears the search.
 | **Sing together** | first choose who sings, then this song starts |
 | **Medley with this song** | begins a [medley](medley.md) with this song |
 | **Medley from this group** | sings up to 90 songs of the group in random order, a playlist in its own order |
-| **Playlists** | puts the song into a [playlist](playlists.md) or takes it out |
+| **Playlists** | shows all [playlists](playlists.md), like `Shift+F5` |
 | **Add to favorites** | marks the song, like `F3` |
 | **Random song from all groups** | goes to another song, like `Shift+Tab` |
+| **Playback without singing** | [plays songs at random](#playback-without-singing), like `F7` |
 | **Check song file** | [looks for mistakes](editor.md#check-a-song-file) in the notes |
 | **Edit song** | opens the [song editor](editor.md) |
+
+<!-- id: Playback -->
+## Playback without singing
+
+`F7` plays the selected song from beginning to end, and then the other songs of the group in random
+order. Every song comes once before one repeats. The video fills the screen; a song without a video
+shows its cover. The volume is that of the [song](settings.md#song-volume).
+
+- `Tab` or `→` goes to another random song.
+- `Enter` sings the song that is playing.
+- `F7` or `Esc` goes back to the song selection.
+
+The name of the song and the keys disappear over a video after a few seconds. Move the mouse to see
+them again.
 
 ## Groups
 
@@ -79,7 +96,7 @@ Songs that do not say it are in the group **Unknown** at the end.
 ## Order
 
 `F6` sorts the songs inside a group by artist, title, year, length or best result,
-or puts them in a random order.
+or puts them in a random order. **Most sung** and the playlists keep their own order.
 
 ## Edit a song
 

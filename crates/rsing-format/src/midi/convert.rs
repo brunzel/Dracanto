@@ -46,7 +46,8 @@ struct Raw {
 }
 
 impl MidiFile {
-    /// Make a chart from the chosen parts; `None` without notes.
+    /// Make a chart from the chosen parts; `None` without notes,
+    /// or if none of them lies where the parser reads it.
     ///
     /// A voice sings one note at a time: of notes that start together the highest
     /// stays, and each note ends where the next one begins. A chart has a single
@@ -105,6 +106,9 @@ impl MidiFile {
                 "",
             ));
             times.push(raw);
+        }
+        if sung.is_empty() {
+            return None;
         }
 
         let mut words: Vec<&MidiText> = (0..self.parts.len())

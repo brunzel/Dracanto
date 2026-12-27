@@ -6,7 +6,7 @@ A medley strings together the best parts of several songs, for 1–6 players.
 
 - **5, 10 or 20 random medleys:** the game picks the songs for you.
 - **Free choice:** you queue up to 90 songs yourself. `Enter` adds the selected song, a
-  click on an entry of the queue removes it, and `F9` starts the medley. `Shift+Page Up` and
+  click on an entry of the queue removes it, `Delete` removes the last one, and `F9` starts the medley. `Shift+Page Up` and
   `Shift+Page Down` turn the pages of a long queue.
 - **From the song selection:** the [song menu](song-selection.md#the-song-menu) begins a medley with
   one song or with a whole group, and a [playlist](playlists.md) can be sung as a medley, too.

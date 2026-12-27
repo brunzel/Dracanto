@@ -33,6 +33,7 @@ Modes that cannot be played are left out:
 - **Team Singing** needs a party with at least two singers in a team.
 - **The medleys** need five songs with a suitable excerpt. With
   [Only songs with medley tags](settings.md#only-songs-with-medley-tags), the song file has to name it.
+  If some of them turn out not to be playable and there is no other, the medley is shorter.
 - **Joker Bonus** needs at least four jokers.
 
 ## Who wins
@@ -41,7 +42,8 @@ The rule of the mode decides. Several who fulfill it equally share the win. If n
 fulfills it, nobody gets points. With **Settings → Party and Challenge → Who wins a round →
 Higher score**, the higher score always wins.
 
-Rounds whose mode changes the result do not count for records and best results. They are in the
+Rounds whose mode or handicap changes the result do not count for records and best results, and
+neither do Team Singing and rounds that ended early. They are in the
 [history](statistics.md). Medley rounds are not in the statistics at all. If a mode can end the
 song early, you see no record to beat, but a
 song that you sing to its end still counts.
@@ -89,7 +91,7 @@ where it is. It starts at 50.
 | Mode | Rule |
 |---|---|
 | **Pitch Perfect** | A full bar is one hit: a bell rings, and the bar starts again at 0. The most hits win. Every hit counts 1000 points, up to 10,000. |
-| **Battle Lines** | Keep your bar above the mark, or you are out. The mark is 20 at first, 50 after two fifths of the lines and 75 after two thirds. |
+| **Battle Lines** | Keep your bar above the mark, or you are out. The mark is 20 at first, 50 after two fifths of the lines and 75 after two thirds. The song ends when only one is left. Everybody who is still in at the end wins. |
 | **Line Bonus** | The song ends at a secret score between 4000 and 8000. The fuller bar wins. |
 | **Line Points** | New points count only as much as your bar is full. The highest score wins. |
 
@@ -114,7 +116,9 @@ In these modes the highest score wins, but not everybody gets the same points fo
 
 ## Medley
 
-The game draws five songs, and you sing an excerpt of each. The highest average wins.
+You draw five songs one after the other and sing an excerpt of each. In the two surprise modes you
+draw only the first one. These draws are free; after that, a joker replaces the last song. A
+Challenge has no category in these rounds. The highest average wins.
 
 | Mode | Rule |
 |---|---|

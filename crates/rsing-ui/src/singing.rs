@@ -478,7 +478,10 @@ pub fn draw_gameplay(
     }
     let start = list.items.len();
     let song = &view.voices[sung[0]].song;
-    draw_header(text, gpu, list, song, view, show, width, height);
+    // Two voices are no contest, so nobody gets the crown.
+    let crowned = sung.len() == 1 && full * scores > 0.0;
+    let artist_end = artist_end(&layout, crowned);
+    draw_header(text, gpu, list, song, view, show, artist_end, width, height);
     if show.recording {
         draw_recording(text, gpu, list, width, height);
     }
@@ -1312,6 +1315,15 @@ fn capitalized(word: &str) -> String {
     first.unwrap_or_default() + rest.as_str()
 }
 
+/// Where the artist has to end: before the crown of the first card, which may
+/// come to any player at any time.
+fn artist_end(layout: &StageLayout, crowned: bool) -> f32 {
+    match crowned && layout.players > 1 {
+        true => crown_spot(layout, 0).x - 8.0 * layout.scale,
+        false => layout.width,
+    }
+}
+
 /// Song title on the left, buttons on the right.
 #[allow(clippy::too_many_arguments)]
 fn draw_header(
@@ -1321,6 +1333,7 @@ fn draw_header(
     song: &rsing_format::Song,
     view: &GameplayView<'_>,
     show: &Show,
+    artist_end: f32,
     w: f32,
     h: f32,
 ) {
@@ -1329,23 +1342,14 @@ fn draw_header(
     let buttons = hud_controls(text, view.difficulty, view.can_skip, w, h);
     let title_w = (buttons[0].0.x - 60.0 * s).min(w * 0.5);
     let start = list.items.len();
-    let mut line = |list: &mut DrawList, value: &str, y: f32, size: f32, alpha: f32| {
+    let artist_w = title_w.min(artist_end - 40.0 * s);
+    let mut line = |list: &mut DrawList, value: &str, y: f32, size: f32, alpha: f32, room: f32| {
         let color = ON_SCRIM.with_alpha(alpha);
         let font = FontSpec::body(size * s);
-        label(
-            text,
-            gpu,
-            list,
-            value,
-            40.0 * s,
-            y * s,
-            font,
-            color,
-            title_w,
-        );
+        label(text, gpu, list, value, 40.0 * s, y * s, font, color, room);
     };
-    line(list, &song.metadata.title, 20.0, 23.0, 1.0);
-    line(list, &song.metadata.artist, 48.0, 18.0, 0.85);
+    line(list, &song.metadata.title, 20.0, 23.0, 1.0, title_w);
+    line(list, &song.metadata.artist, 48.0, 18.0, 0.85, artist_w);
     list.outline_since(start, 1.4 * s, Color::BLACK.with_alpha(0.5));
     for (rect, caption, command) in buttons {
         let skip = command == crate::pointer::Command::Skip;
@@ -1792,6 +1796,14 @@ fn draw_duel(
     }
 }
 
+/// The crown at rest, on the upper right edge of a card.
+fn crown_spot(layout: &StageLayout, player: usize) -> Rect {
+    let (s, card) = (layout.scale, layout.card(player));
+    let d = 26.0 * s;
+    let (x, y) = (card.right() - 32.0 * s, card.y - 3.0 * s);
+    Rect::new(x - d / 2.0, y - d / 2.0, d, d)
+}
+
 /// The leader wears the crown; it jumps when the lead changes.
 fn draw_crown(list: &mut DrawList, layout: &StageLayout, show: &Show) {
     const JUMP_MS: f64 = 400.0;
@@ -1800,8 +1812,8 @@ fn draw_crown(list: &mut DrawList, layout: &StageLayout, show: &Show) {
     };
     let s = layout.scale;
     let place = |player: usize| {
-        let card = layout.card(player);
-        (card.right() - 32.0 * s, card.y - 3.0 * s)
+        let spot = crown_spot(layout, player);
+        (spot.centerx(), spot.centery())
     };
     let (mut x, mut y) = place(crown.player);
     let t = (crown.age_ms / JUMP_MS) as f32;
@@ -2751,6 +2763,44 @@ mod tests {
             }
         }
         set_language(rsing_library::Language::default());
+    }
+
+    /// The crown stands in the row of the artist, above the first card.
+    #[test]
+    fn a_long_artist_ends_before_the_crown() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let artist = "The Extraordinarily Verbose Orchestra feat. Somebody Else";
+        let song = rsing_format::parse_song(&format!(
+            "#TITLE:a\n#ARTIST:{artist}\n#BPM:120\n#GAP:0\n: 0 16 0 a\n- 16\nE"
+        ));
+        let voices = SongVoice::all(&song);
+        let (view, show) = (GameplayView::new(&voices), Show::default());
+        for (w, h) in [(1280.0, 720.0), (3840.0, 2160.0)] {
+            for players in 1..=MAX_PLAYERS {
+                let layout = StageLayout::new(players, false, w, h);
+                let crown = crown_spot(&layout, 0);
+                let mut end = |crowned| {
+                    let end = artist_end(&layout, crowned);
+                    let mut list = DrawList::new();
+                    draw_header(&mut text, &gpu, &mut list, &song, &view, &show, end, w, h);
+                    let row = list.items.iter().map(|item| item.pos_size);
+                    let row = row.filter(|[x, y, ..]| *x < w * 0.5 && y + 1.0 > crown.y - 6.0);
+                    row.map(|[x, _, w, _]| x + w).fold(0.0, f32::max)
+                };
+                let (free, short) = (end(false), end(true));
+                assert!(free > 400.0 * layout.scale, "{players}: {free}");
+                if players == 1 {
+                    assert_eq!(free, short, "nobody to compare with");
+                } else {
+                    assert!(short < crown.x, "{players}: {short} {crown:?}");
+                    assert!(short > 100.0 * layout.scale, "{players}: {short}");
+                }
+            }
+        }
     }
 
     #[test]

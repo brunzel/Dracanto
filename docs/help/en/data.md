@@ -19,6 +19,8 @@ All of it stays on your computer. The game sends nothing away.
 | `statistics.sqlite3` | profiles, history and records |
 | `statistics.before-….sqlite3` | a copy from before a newer version of the game changed the statistics; you can delete it when everything works |
 | `editor-shortcuts.json` | keys that you changed in the song editor |
+| `Themes` | a folder for your own [themes](themes.md); you create it yourself |
+| `settings.json.bak` | a settings file that could not be read; the game then began with the usual settings |
 | `recovery` | a folder with unsaved work from the song editor; below its first line, each file is a complete song file; if you delete the folder, this work is lost |
 
 [Pictures of the screen](camera-and-recording.md#pictures-of-the-screen), the session log and

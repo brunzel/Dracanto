@@ -13,6 +13,7 @@ following work of others.
 | [Noto Sans CJK](https://github.com/notofonts/noto-cjk), © 2014-2021 Adobe | Chinese, Japanese, Korean | SIL Open Font License 1.1, [text](crates/rsing-render/assets/fonts/noto/CJK-LICENSE.txt) |
 | [UltraStar format specification](https://github.com/UltraStar-Deluxe/format), © 2023 UltraStar Karaoke | sections 1 to 7 of [docs/SONG-FORMAT.md](docs/SONG-FORMAT.md) | MIT, [text](packaging/licenses/UltraStar-format-MIT.txt) |
 | Applause of the UltraStar Deluxe Challenge, Medley & Duet Mod r9.22 ([applause.mp3](crates/rsing-audio/assets/applause.mp3), unchanged) | applause after the songs of a medley | not known: brunzel(chen) added the file to the mod in 2009, and [USDX](https://github.com/UltraStar-Deluxe/USDX) lists its origin and license as unknown. The MIT License of Dracanto does not cover it |
+| [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) V3 by Alexander Holm: 21 of its recordings as [piano.flac](crates/rsing-audio/assets/piano.flac), cut to five seconds, one channel, tuned, and brought to one loudness | piano notes in the song editor | CC BY 3.0, [text](packaging/licenses/Salamander-Grand-Piano-CC-BY-3.0.txt) |
 | [Distance functions](https://iquilezles.org/articles/distfunctions/) by Inigo Quilez | rounded boxes and ellipses in the shaders | short published formulas, credited here |
 
 ## In the packages only
@@ -22,7 +23,7 @@ following work of others.
 | [FFmpeg](https://ffmpeg.org) 7.1.3 | video decoding | LGPL 2.1 or later |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) 0.5 and [option-ext](https://github.com/soc/option-ext) | audio decoding, folders of the system | MPL 2.0, [text](packaging/licenses/MPL-2.0.txt) |
 | [gilrs](https://gitlab.com/gilrs-project/gilrs) | gamepads | MIT or Apache 2.0 |
-| [Button lists of SDL](https://github.com/mdqinc/SDL_GameControllerDB), © 1997-2025 Sam Lantinga, inside gilrs | which button of a gamepad is which | Zlib |
+| [Button lists of SDL](https://github.com/mdqinc/SDL_GameControllerDB), © 1997-2025 Sam Lantinga, inside gilrs | which button of a gamepad is which | Zlib, [text](packaging/licenses/SDL_GameControllerDB-Zlib.txt) |
 | [SQLite](https://sqlite.org) | statistics | public domain |
 | Parts of [nokhwa](https://github.com/l1npengtul/nokhwa) (macOS only) | pictures of a camera | Apache 2.0 |
 | Rust crates | see `Rust-crates.txt` in the `licenses` folder of a package | mostly MIT, Apache 2.0, BSD, Zlib |

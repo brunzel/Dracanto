@@ -201,7 +201,9 @@ The keys that you need most often:
 | Song selection | typing | search |
 | | `Tab` | random song |
 | | `F3` / `F4` / `F6` | favorite / other groups / other order |
-| | `F8` | menu of the song and playlists |
+| | `F5` / `Shift+F5` | song into the playlist or out / choose the playlist |
+| | `F7` | playback without singing |
+| | `F8` | menu of the song |
 | Singing | `P` or `Space` | pause |
 | | `S` | skip a long break |
 | | `V` | view: everything, notes and lyrics, or lyrics only |

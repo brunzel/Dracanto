@@ -559,6 +559,38 @@ fn normal_duels_get_their_share() {
 }
 
 #[test]
+fn a_short_contest_has_the_chosen_share_of_duels() {
+    let is_duel = |m: &&Mode| **m == Mode::Duel;
+    for modes in [Mode::standard_selection(), vec![Mode::Blind]] {
+        for (count, share) in [(10, 10), (10, 50), (10, 70), (10, 90), (20, 80), (5, 40)] {
+            let wanted = count * share / 100;
+            let mut first = HashSet::new();
+            for seed in 0..300 {
+                let drawn = draw_modes(&modes, share as i64, count, seed);
+                assert_eq!(drawn.len(), count);
+                assert_eq!(drawn.iter().filter(is_duel).count(), wanted, "{share}%");
+                // Only as many others in a row as cannot be avoided.
+                let again = drawn.windows(2).filter(|w| w[0] == w[1]);
+                let again = again.filter(|w| w[0] != Mode::Duel).count();
+                let most = match modes.len() {
+                    1 => (count - wanted).saturating_sub(wanted + 1),
+                    _ => 0,
+                };
+                assert!(again <= most, "{share}%: {drawn:?}");
+                let others: Vec<_> = drawn.iter().filter(|m| !is_duel(m)).collect();
+                let set = modes.iter().filter(|m| !is_duel(m)).count();
+                for set in others.chunks(set) {
+                    assert_eq!(set.iter().collect::<HashSet<_>>().len(), set.len());
+                }
+                first.insert(drawn[0]);
+            }
+            let mixed = modes.len() > 1 || wanted >= count - wanted;
+            assert_eq!(first.contains(&Mode::Duel), mixed, "{share}%");
+        }
+    }
+}
+
+#[test]
 fn only_modes_that_can_be_played_are_offered() {
     let usual = Conditions {
         singers: 2,

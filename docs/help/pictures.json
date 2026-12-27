@@ -8,7 +8,7 @@
       "variable": "RSING_SCENE_OUTPUT",
       "scene": "songs",
       "file": "{language}-songs-1920x1080.png",
-      "marks": [[36, 122], [732, 52], [1040, 122], [506, 188], [470, 570], [1000, 442]]
+      "marks": [[36, 122], [732, 52], [1238, 122], [506, 188], [470, 570], [1000, 442]]
     },
     {
       "name": "singing",
@@ -16,7 +16,7 @@
       "variable": "RSING_SING_OUTPUT",
       "scene": "golden-duel",
       "file": "golden-duel-1080.png",
-      "marks": [[352, 498], [640, 254], [628, 90], [244, 206], [352, 560], [144, 657]]
+      "marks": [[352, 498], [568, 272], [628, 90], [244, 206], [352, 560], [144, 657]]
     },
     {
       "name": "results",
@@ -24,7 +24,7 @@
       "variable": "RSING_SCENE_OUTPUT",
       "scene": "results4",
       "file": "{language}-results4-1920x1080.png",
-      "marks": [[88, 224], [94, 305], [38, 441], [296, 475], [38, 556], [340, 671]]
+      "marks": [[88, 224], [94, 305], [38, 432], [38, 475], [38, 556], [340, 671]]
     },
     {
       "name": "song-menu",
@@ -43,11 +43,27 @@
       "marks": []
     },
     {
+      "name": "players",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "players4-levels",
+      "file": "{language}-players4-levels-1920x1080.png",
+      "marks": []
+    },
+    {
       "name": "party-setup",
       "exporter": "export_starlight_scenes",
       "variable": "RSING_SCENE_OUTPUT",
       "scene": "party-setup-three",
       "file": "{language}-party-setup-three-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "party-options",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-options",
+      "file": "{language}-party-options-1920x1080.png",
       "marks": []
     },
     {

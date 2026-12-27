@@ -489,7 +489,8 @@ fn draw_round(
     }
     if medley {
         let songs = round.songs.drawn.iter().filter_map(|&i| library.get(i));
-        let lines = crate::party_screen::medley_lines(round.mode, &songs.collect::<Vec<_>>());
+        let songs: Vec<_> = songs.collect();
+        let lines = crate::party_screen::medley_lines(round.mode, &songs, round.ready());
         for (i, line) in lines.iter().enumerate() {
             c.label(line, 221.0, 385.0 + i as f32 * 24.0, 18.0, 941.0, TEXT);
         }

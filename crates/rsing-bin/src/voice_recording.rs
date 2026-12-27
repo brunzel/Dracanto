@@ -5,8 +5,10 @@
 use super::microphones::SAMPLE_RATE;
 use rsing_audio::{resample::resample_into, AudioPlayer, DecodedAudio, SongClock, WavWriter};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Blocks that may wait for a slow disk. What does not fit becomes silence.
 const MOST_WAITING: usize = 512;
@@ -30,6 +32,32 @@ enum Job {
     Keep,
 }
 
+/// Workers that still write or delete files.
+static WRITING: AtomicUsize = AtomicUsize::new(0);
+
+struct Writing;
+
+impl Writing {
+    fn start() -> Self {
+        WRITING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        WRITING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Before the program ends: wait for the files, but not forever.
+pub(super) fn wait_for_files(longest: Duration) {
+    let started = Instant::now();
+    while WRITING.load(Ordering::SeqCst) > 0 && started.elapsed() < longest {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// A running recording. Dropping it deletes its files.
 pub(super) struct Recording {
     jobs: SyncSender<Job>,
@@ -42,7 +70,9 @@ impl Recording {
         let (jobs, requests) = mpsc::sync_channel(MOST_WAITING);
         let (done, outcome) = mpsc::channel();
         let worker = std::thread::Builder::new().name("rsing-voices".into());
+        let writing = Writing::start();
         let spawned = worker.spawn(move || {
+            let _writing = writing;
             if let Some(outcome) = record(&base, &title, &names, &requests) {
                 let _ = done.send(outcome);
             }
@@ -161,22 +191,31 @@ impl Take {
         Ok(take)
     }
 
-    /// Finish the files of everybody who was heard.
+    /// Finish the files of everybody who was heard. One that a full disk spoils
+    /// is deleted and does not cost the others.
     fn keep(mut self) -> std::io::Result<Vec<PathBuf>> {
         let mut kept = Vec::new();
-        for track in std::mem::take(&mut self.tracks) {
-            let heard = track.file.frames() > 0;
-            track.file.finish()?;
-            if heard {
-                kept.push(track.path);
-            } else {
-                std::fs::remove_file(track.path)?;
+        let mut failed = None;
+        for Track { path, file, .. } in std::mem::take(&mut self.tracks) {
+            let heard = file.frames() > 0;
+            match file.finish() {
+                Ok(()) if heard => {
+                    kept.push(path);
+                    continue;
+                }
+                Ok(()) => {}
+                Err(error) => {
+                    eprintln!("[rsing] voice recording: {}: {error}", path.display());
+                    failed = Some(error);
+                }
             }
+            let _ = std::fs::remove_file(path);
         }
-        if kept.is_empty() {
-            self.discard();
+        if !kept.is_empty() {
+            return Ok(kept);
         }
-        Ok(kept)
+        self.discard();
+        failed.map_or(Ok(kept), Err)
     }
 
     /// Delete the own files, and the folder if nothing else is in it.
@@ -253,6 +292,8 @@ pub(super) enum Listening {
     No,
     Mixing(Receiver<Option<DecodedAudio>>, f64),
     Playing(AudioPlayer),
+    /// The files are gone or cannot be read.
+    Failed,
 }
 
 impl Voices {
@@ -281,7 +322,9 @@ impl Voices {
                         }
                         *listening = Listening::Playing(player);
                     }
-                    Ok(None) | Err(TryRecvError::Disconnected) => *self = Self::Failed,
+                    Ok(None) | Err(TryRecvError::Disconnected) => {
+                        *listening = Listening::Failed;
+                    }
                     Err(TryRecvError::Empty) => {}
                 },
                 Listening::Playing(player) => {
@@ -289,7 +332,7 @@ impl Voices {
                         *listening = Listening::No;
                     }
                 }
-                Listening::No => {}
+                Listening::No | Listening::Failed => {}
             },
             Self::None | Self::Failed => {}
         }
@@ -320,7 +363,10 @@ impl Voices {
 
     /// Something other than the replay of the song is heard, or will be soon.
     pub(super) fn listening(&self) -> bool {
-        matches!(self, Self::Saved(_, listening) if !matches!(listening, Listening::No))
+        matches!(
+            self,
+            Self::Saved(_, Listening::Mixing(..) | Listening::Playing(_))
+        )
     }
 }
 
@@ -371,7 +417,6 @@ fn mix(song: Option<&DecodedAudio>, voices: &[DecodedAudio]) -> DecodedAudio {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
 
     fn folder(name: &str) -> PathBuf {
         let folder =
@@ -460,6 +505,32 @@ mod tests {
         }
         assert!(matches!(voices, Voices::Failed));
         std::fs::remove_file(base).unwrap();
+    }
+
+    #[test]
+    fn voices_that_are_gone_are_not_called_unsaved() {
+        let gone = folder("gone").join("1 Ann.wav");
+        let mut voices = Voices::Saved(vec![gone], Listening::No);
+        voices.listen(None, 0.0);
+        assert!(voices.listening());
+        let started = Instant::now();
+        while voices.listening() && started.elapsed() < Duration::from_secs(5) {
+            voices.poll(1.0);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(matches!(voices, Voices::Saved(_, Listening::Failed)));
+    }
+
+    #[test]
+    fn a_program_that_ends_waits_for_the_files() {
+        let base = folder("ends");
+        let recording = Recording::start(base.clone(), "song".into(), vec!["Ann".into()]);
+        assert!(recording.hear(vec![seconds(20.0, 0.5)], 20_000.0));
+        let outcome = recording.keep();
+        wait_for_files(Duration::from_secs(5));
+        let files = outcome.try_recv().unwrap().unwrap();
+        assert!(rsing_audio::decode_audio(&files[0]).unwrap().duration_ms() > 19_000.0);
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

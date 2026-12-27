@@ -111,6 +111,18 @@ fn a_melody_with_words_becomes_a_chart_that_the_game_reads() {
     assert_eq!(song.lines[1].notes[1].pitch, -1);
 }
 
+/// A song without a note is no song; a damaged length can make one of these.
+#[test]
+fn a_file_whose_only_note_never_ends_makes_no_chart() {
+    let events = [
+        after(0, &[0x90, 60, 100]),
+        after(0x0FFF_FFFF, &[0x80, 60, 0]),
+    ];
+    let midi = MidiFile::parse(&file(0, 1, &[track(&events)])).unwrap();
+    assert_eq!(midi.parts[0].notes.len(), 1);
+    assert!(midi.convert(&all(&midi)).is_none());
+}
+
 #[test]
 fn format_0_is_split_by_channel() {
     let events = [

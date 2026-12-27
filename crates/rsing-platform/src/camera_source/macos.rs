@@ -1,6 +1,7 @@
 //! Cameras of macOS: AVFoundation. macOS unpacks the pictures of every camera
 //! to YUYV; the colors stay as they are. An error of the system arrives as a
-//! panic, which `quietly` stops.
+//! panic, which `quietly` stops. That holds for optimized builds: without
+//! optimization, Rust ends the program where the error passes a function of `objc`.
 // The macros of `objc` ask for a feature of old versions of clippy.
 #![allow(unexpected_cfgs)]
 

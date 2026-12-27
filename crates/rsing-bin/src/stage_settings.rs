@@ -2,7 +2,7 @@
 //! of the song, clicks, shape of the video and recordings. Also the small
 //! notes on the screen that belong to it.
 
-use super::voice_recording::{Recording, Voices};
+use super::voice_recording::{Listening, Recording, Voices};
 use super::*;
 use rsing_library::{Clicks, SingingPrefs, VideoFit, VideoShow};
 use rsing_platform::config;
@@ -229,7 +229,7 @@ impl App {
         };
         let without = !self.stage_extras.without_voice;
         let hint = if !session.audio.set_without_voice(without) {
-            "This recording is mono, its voice can't be removed"
+            "The voice can only be removed from a stereo recording"
         } else {
             self.stage_extras.without_voice = without;
             if without {
@@ -311,6 +311,15 @@ impl App {
     }
 }
 
+/// What the button of the recorded voices says. `V` has a button of a controller
+/// only here; it changes the view of a song elsewhere.
+pub(super) fn voices_caption(words: &str) -> String {
+    match rsing_ui::pad::sign(rsing_render::PadSign::Stick) {
+        Some(sign) => format!("{sign} {words}"),
+        None => format!("V · {words}"),
+    }
+}
+
 impl StageExtras {
     /// The frame rate and the answer to the last key, over every screen.
     #[allow(clippy::too_many_arguments)]
@@ -375,10 +384,13 @@ impl StageExtras {
             Voices::None => return,
             Voices::Saving(_) => (tr("Saving the voices…").to_string(), "mic", false),
             Voices::Failed => (tr("The voices could not be saved").into(), "cross", false),
-            Voices::Saved(..) if self.voices.listening() => {
-                (format!("V · {}", tr("Stop the voices")), "pause", true)
+            Voices::Saved(_, Listening::Failed) => {
+                (tr("The voices can't be played").into(), "cross", false)
             }
-            Voices::Saved(..) => (format!("V · {}", tr("Listen to the voices")), "play", true),
+            Voices::Saved(..) if self.voices.listening() => {
+                (voices_caption(tr("Stop the voices")), "pause", true)
+            }
+            Voices::Saved(..) => (voices_caption(tr("Listen to the voices")), "play", true),
         };
         let s = rsing_ui::viewport_scale(w, h);
         let font = FontSpec::body(16.0 * s);

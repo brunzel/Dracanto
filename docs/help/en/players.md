@@ -14,6 +14,8 @@ with their own color, microphone and difficulty.
 - The microphone symbol fills with the voice of its singer. If nothing moves, look at
   [Microphones](microphones.md).
 
+![Four singers with their names, levels and microphones, one muted and one not working](pictures/players.jpg)
+
 With **Settings → Notes and lyrics → Note sheets** every singer can have notes of their own.
 
 <!-- id: Profiles -->

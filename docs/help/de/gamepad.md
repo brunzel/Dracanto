@@ -1,7 +1,9 @@
 # Gamepad
 
 Du kannst mit Controllern von Xbox und PlayStation (DualShock 4, DualSense) und mit denen anderer
-Hersteller spielen, über USB oder Bluetooth. Nur der [Song-Editor](editor.md) braucht Tastatur und Maus.
+Hersteller spielen, über USB oder Bluetooth. Der [Song-Editor](editor.md) und die
+Seite für [MIDI-Dateien](editor.md#songs-aus-midi-dateien) brauchen Tastatur und Maus, ebenso ein paar Dinge
+in den Listen, die unten genannt sind.
 
 ## Einen Controller anschließen
 
@@ -39,12 +41,18 @@ X und Y, bei PlayStation Quadrat und Dreieck, machen auf jeder Seite etwas ander
 Lässt sich ein Ergebnis nicht speichern, versucht X es noch einmal, und Y macht ohne Aufzeichnung weiter. Das
 gilt auf jeder Seite, die diese Frage zeigt. Sonst behalten beide ihre übliche Wirkung.
 
+Auf der Ergebnisseite spielt ein Druck auf einen der Sticks die aufgenommenen Stimmen ab oder hält sie an.
+
 ## In der Songauswahl
 
 - LB und RB wechseln die Gruppe, LT und RT den Buchstaben.
 - **Menü** öffnet das Songmenü. Während du ein Medley zusammenstellst, startet es das Medley.
   Mit einem Gamepad fehlt im Songmenü **Song bearbeiten**.
-- In den Playlists singst du mit **Menü** die gewählte Liste als Medley.
+- Drücke auf den **rechten Stick**, um den Song in die zuletzt benutzte [Playlist](playlists.md) aufzunehmen oder
+  herauszunehmen.
+- In den Playlists singst du mit **Menü** die gewählte Liste als Medley. Zum Umbenennen, Importieren und
+  Exportieren einer Liste und zum Verschieben ihrer Songs brauchst du Tastatur oder Maus.
+- Um einen Song aus der Medley-Liste zu nehmen, brauchst du Tastatur oder Maus.
 
 ## Beim Singen
 
@@ -56,14 +64,13 @@ gilt auf jeder Seite, die diese Frage zeigt. Sonst behalten beide ihre übliche 
 | Y | Dreieck | Noten, Punkte, Text und Zeit nacheinander ausblenden |
 | Ansicht | Share, Create | diese Hilfe |
 
-![Die Buchstaben auf dem Bildschirm zum Schreiben mit dem Gamepad](pictures/gamepad.jpg)
-
 In die Einstellungen kommst du über die Pause. Alle anderen Tasten bewirken während eines Songs nichts. Im Countdown eines [Duetts](duets.md) wechselt X
 bei allen die Stimme, LB, RB, LT und RT bei den Sängern 1 bis 4, und Menü hält den Countdown an.
 
 ## Schreiben mit dem Gamepad
 
-Drücke in der Songauswahl, bei den Profilen, in den Statistiken oder in dieser Hilfe auf einen der Sticks.
+Drücke bei den Profilen, in den Statistiken oder in dieser Hilfe auf einen der Sticks, in der Songauswahl auf
+den linken.
 Dann erscheinen Buchstaben auf dem Bildschirm. Für den Namen eines neuen Profils oder einer Playlist kommen
 sie von selbst.
 
@@ -77,6 +84,8 @@ sie von selbst.
 | Menü | Options | fertig |
 | B | Kreis | schließen |
 
+![Die Buchstaben auf dem Bildschirm zum Schreiben mit dem Gamepad](pictures/gamepad.jpg)
+
 Chinesische Schriftzeichen und Kanji brauchen eine Tastatur.
 
 ## Wenn die Verbindung abbricht
@@ -87,7 +96,7 @@ Akku zu schonen.
 
 ## Einstellungen für das Gamepad
 
-In der Kategorie [Gamepad](settings.md#gamepad) der Einstellungen findest du die Tastensymbole, den Tausch
+**Einstellungen → Gamepad → Gamepads verwenden** schaltet alle Controller ein oder aus. In der Kategorie [Gamepad](settings.md#gamepad) der Einstellungen findest du die Tastensymbole, den Tausch
 von Bestätigen und Zurück und die Empfindlichkeit der Sticks. Bei einem unbekannten Controller können die
 Tasten vertauscht sein.
 

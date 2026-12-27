@@ -19,6 +19,8 @@ Alles bleibt auf deinem Computer. Das Spiel schickt nichts weg.
 | `statistics.sqlite3` | Profile, Verlauf und Rekorde |
 | `statistics.before-….sqlite3` | eine Kopie aus der Zeit, bevor eine neuere Version des Spiels die Statistiken geändert hat; du kannst sie löschen, wenn alles funktioniert |
 | `editor-shortcuts.json` | Tasten, die du im Song-Editor geändert hast |
+| `Themes` | ein Ordner für deine eigenen [Designs](themes.md); du legst ihn selbst an |
+| `settings.json.bak` | eine Einstellungsdatei, die sich nicht lesen ließ; das Spiel hat dann mit den üblichen Einstellungen begonnen |
 | `recovery` | ein Ordner mit nicht gespeicherter Arbeit aus dem Song-Editor; jede Datei ist ab ihrer zweiten Zeile eine vollständige Songdatei; löschst du den Ordner, ist die Arbeit verloren |
 
 [Bilder vom Bildschirm](camera-and-recording.md#bilder-vom-bildschirm), das Sitzungsprotokoll und

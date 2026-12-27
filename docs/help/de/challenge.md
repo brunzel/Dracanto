@@ -6,10 +6,10 @@ denselben Song gegeneinander. Wollt ihr lieber in Teams singen, wählt eine [Par
 ## So läuft es ab
 
 1. Wählt die Leute und die Zahl der Runden, von 1 bis 99. Normalerweise trifft jeder zweimal auf jeden.
-2. Wer in der Runde zuerst steht, wählt eine Gruppe von Songs: `↑` geht zur Gruppe, `←` und `→` ändern sie. Nach
-   dem ersten Ziehen steht die Gruppe für diese Runde fest.
-3. Zieht mit `R` einen Song.
-4. Singt. Der erste Name nimmt das Mikrofon von Spieler 1, der zweite das von Spieler 2.
+2. Wer in der Runde zuerst steht, wählt eine Kategorie: alle Songs oder einen Ordner. `↑` geht zur Kategorie, `←`
+   und `→` ändern sie. Nach dem ersten Ziehen steht sie für diese Runde fest.
+3. Zieht mit `Enter` oder `R` einen Song.
+4. `Enter` startet den Song. Der erste Name nimmt das Mikrofon von Spieler 1, der zweite das von Spieler 2.
 5. Die Rangliste zeigt das nächste Paar. `Esc` öffnet sie vor einem Song jederzeit.
 
 ![Eine Runde der Challenge: zwei Leute und der ausgeloste Song](pictures/challenge-round.jpg)
@@ -27,7 +27,7 @@ Joker; das ändern die [Einstellungen](settings.md#joker-pro-runde).
 - **Modi auswählen:** welche [Modi](modes.md) mit eigener Regel drankommen können. Am Anfang ist keiner
   ausgewählt, dann sind alle Runden normale Duelle. Eine Party hat ihre eigene Auswahl.
 - **Songs:** alle Songs, ein Ordner oder eine [Playlist](playlists.md). Mit einem Ordner oder einer Playlist
-  wählt ihr in den Runden keine Gruppe mehr. Diese Wahl gilt, bis du das Spiel schließt.
+  wählt ihr in den Runden keine Kategorie mehr. Diese Wahl gilt, bis du das Spiel schließt.
 - **Schwierigkeit:** eine Stufe für alle.
 - **Handicap:** Wer in den letzten 10 Songs besser war, bekommt weniger Punkte. Dafür brauchen beide Sänger
   vier Ergebnisse.
@@ -40,7 +40,8 @@ vorzeitig verlassene Runde zählen lassen und bestimmen, wer eine Runde gewinnt.
 - Ein Sieg bringt 2 Punkte, ein Unentschieden 1. Erfüllt niemand die Regel eines Modus, bekommt niemand
   Punkte. Bei gleichen Punkten entscheidet die Differenz der
   Songpunkte. Ist auch die gleich, teilen sich die Spieler den Platz.
-- Beide singen immer mit derselben Schwierigkeit. `D` ändert sie während des Songs.
+- Beide singen immer mit derselben Schwierigkeit. `D` ändert sie während des Songs. `N` und `L` bewirken
+  nichts, weil der Modus bestimmt, was ihr seht.
 - Ein gesungener Song kommt erst wieder, wenn alle anderen dran waren.
 - Verlasst ihr einen Song vorzeitig, behält die Runde ihr Paar, ihren Song und ihre Joker, außer die
   Einstellungen lassen sie zählen.

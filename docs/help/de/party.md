@@ -38,6 +38,8 @@ Die Teams und die Zahl der Runden merkt sich das Spiel für die nächste Party.
 `←` und `→` ändern einen Wert, `Enter` öffnet die Liste der Modi, und `Esc` führt zurück. Mehr steht in
 den [Einstellungen](settings.md#party-und-challenge).
 
+![Die Optionen einer Party: Modi, Songs, Schwierigkeit und Handicap](pictures/party-options.jpg)
+
 ## Eine Runde
 
 1. Die Seite zeigt den Modus, seine Regel und die Sänger. In jedem Team ist dran, wer am wenigsten

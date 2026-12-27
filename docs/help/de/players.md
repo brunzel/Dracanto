@@ -13,6 +13,8 @@ eigener Farbe, eigenem Mikrofon und eigener Schwierigkeit.
 - Das Mikrofonzeichen füllt sich mit der Stimme seines Spielers. Bewegt sich nichts, hilft die
   Seite [Mikrofone](microphones.md).
 
+![Vier Sänger mit Namen, Stufen und Mikrofonen, eines stumm und eines ohne Funktion](pictures/players.jpg)
+
 Mit **Einstellungen → Noten und Text → Notenblatt** kann jeder Sänger eigene Noten haben.
 
 <!-- id: Profiles -->

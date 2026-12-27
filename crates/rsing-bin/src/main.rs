@@ -28,6 +28,7 @@ mod frame_pacing;
 mod frame_stats;
 mod gamepad;
 mod help;
+mod jukebox;
 mod medley;
 mod microphones;
 mod model_test;
@@ -488,6 +489,8 @@ struct App {
     /// Where a test wants to see saved settings.
     #[cfg(test)]
     settings_file: Option<PathBuf>,
+    /// The settings could not be written the last time.
+    settings_unsaved: bool,
     theme_catalog: rsing_render::ThemeCatalog,
     splash: rsing_ui::SplashState,
     main_menu: rsing_ui::MenuList,
@@ -516,6 +519,7 @@ struct App {
     panels: panels::Panels,
     /// The song selection goes on by itself.
     shuffle: rsing_ui::shuffle::Shuffle,
+    jukebox: jukebox::Jukebox,
     /// What the last reading of the library was about.
     library_wish: song_select::LibraryWish,
     covers: covers::Covers,
@@ -661,6 +665,7 @@ impl App {
             settings,
             #[cfg(test)]
             settings_file: None,
+            settings_unsaved: false,
             theme_catalog,
             splash: rsing_ui::SplashState::default(),
             main_menu: rsing_ui::main_menu(),
@@ -685,6 +690,7 @@ impl App {
             browsing: Default::default(),
             panels: Default::default(),
             shuffle: Default::default(),
+            jukebox: Default::default(),
             library_wish: Default::default(),
             covers: covers::Covers::new(),
             library_root: PathBuf::new(),
@@ -756,22 +762,38 @@ impl App {
         challenge_setup
     }
 
-    fn save_settings(&self) {
-        #[cfg(test)]
-        if let Some(path) = &self.settings_file {
-            rsing_library::save_settings(&self.settings, Some(path)).unwrap();
-        }
-        // Headless and isolated model tests never overwrite personal settings.
-        #[cfg(not(test))]
-        if std::env::var_os("RSING_MODEL_TEST").is_none() {
-            let mut settings = std::borrow::Cow::Borrowed(&self.settings);
-            if let Some(own) = self.tools.own_language {
-                settings.to_mut().language = own.to_save(self.settings.language);
-            }
-            if let Err(e) = rsing_library::save_settings(&settings, None) {
-                eprintln!("[rsing] settings save failed: {e}");
+    fn save_settings(&mut self) {
+        let saved = self.write_settings();
+        // Once, not after every change.
+        let known = std::mem::replace(&mut self.settings_unsaved, saved.is_err());
+        if let Err(e) = saved {
+            eprintln!("[rsing] settings save failed: {e}");
+            if !known {
+                let text = rsing_ui::i18n::tr("The settings could not be saved.");
+                self.tools.say(text.into(), true);
             }
         }
+    }
+
+    #[cfg(test)]
+    fn write_settings(&self) -> std::io::Result<()> {
+        let Some(path) = &self.settings_file else {
+            return Ok(());
+        };
+        rsing_library::save_settings(&self.settings, Some(path))
+    }
+
+    /// Headless and isolated model tests never overwrite personal settings.
+    #[cfg(not(test))]
+    fn write_settings(&self) -> std::io::Result<()> {
+        if std::env::var_os("RSING_MODEL_TEST").is_some() {
+            return Ok(());
+        }
+        let mut settings = std::borrow::Cow::Borrowed(&self.settings);
+        if let Some(own) = self.tools.own_language {
+            settings.to_mut().language = own.to_save(self.settings.language);
+        }
+        rsing_library::save_settings(&settings, None)
     }
 
     /// Start a fresh player-select round ("Sing" in the main menu): the state
@@ -911,7 +933,11 @@ impl App {
             return;
         }
         self.shuffle.touch();
-        if self.pages_key(key, typed) || self.panel_key(key, typed) || self.editor_key(key, typed) {
+        if self.pages_key(key, typed)
+            || self.jukebox_key(key)
+            || self.panel_key(key, typed)
+            || self.editor_key(key, typed)
+        {
             return;
         }
         match self.game.state {
@@ -953,9 +979,17 @@ impl App {
             self.statistics.notice = None;
             return;
         }
+        // In the song selection the key is free as long as everything is saved.
+        let unsaved = self.statistics.suspended
+            || self
+                .statistics
+                .worker
+                .as_ref()
+                .is_some_and(|w| w.error.is_some());
         if key == KeyCode::F5
             && self.game.state != AppState::Stats
             && self.game.state != AppState::Profiles
+            && (self.game.state != AppState::SongSelect || unsaved)
         {
             if let Some(w) = &mut self.statistics.worker {
                 w.retry();
@@ -2140,6 +2174,8 @@ impl App {
             let images = image_renderer.as_mut();
             self.hit_regions = open.draw(pointer, renderer, images, text, &target);
             self.hit_screen = Some(game.state);
+            draw_letters(&self.gamepad, &written, renderer, text, &target);
+            self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
             frame.present();
             return;
         }
@@ -2209,9 +2245,12 @@ impl App {
                 // darken the carousel covers. Using the theme background
                 // keeps the foreground palette readable in both light and
                 // dark themes.
-                let mut preview_tint = DrawList::new();
-                preview_tint.rrect(0.0, 0.0, wf, hf, 0.0, BG.with_alpha(150.0 / 255.0 * alpha));
-                renderer.render(&mut text.atlas, &target, None, &preview_tint);
+                if !self.jukebox.on() {
+                    let mut preview_tint = DrawList::new();
+                    let tint = BG.with_alpha(150.0 / 255.0 * alpha);
+                    preview_tint.rrect(0.0, 0.0, wf, hf, 0.0, tint);
+                    renderer.render(&mut text.atlas, &target, None, &preview_tint);
+                }
                 video_drawn = true;
             }
         } else if matches!(
@@ -2251,6 +2290,7 @@ impl App {
         let gpu = renderer.gpu();
         let mut background = DrawList::new();
         if video_drawn
+            && !self.jukebox.on()
             && matches!(
                 game.state,
                 AppState::SongSelect | AppState::ChallengeRound | AppState::Party
@@ -2500,42 +2540,54 @@ impl App {
                 {
                     self.ui_motion.captions.previous = None;
                 }
-                let mut card_layers = song_select::draw_song_select(
-                    &song_select::SongSelectView {
-                        library: &game.library,
-                        state: song_select,
-                        settings: &self.settings,
-                        history: self.statistics.songs.as_ref(),
-                        browsing: &self.browsing,
-                        root: &self.library_root,
-                        reading: self.library_reading.is_some(),
-                        edit_hint: self.editor_setup.song_list_hint(),
-                        leaders: self.statistics.leaders_of(selected, &self.settings),
-                        eq_levels: &equalizer.levels,
-                        motion: Some((&self.ui_motion.captions, &self.ui_motion.carousel)),
-                    },
-                    covers,
-                    gpu,
-                    text,
-                    &mut list,
-                    browser_w,
-                    hf,
-                    &mut self.hit_regions,
-                );
+                let playing = selected.filter(|_| self.jukebox.on());
+                let mut card_layers = if let Some(song) = playing {
+                    let video = song_preview.frame().map_or(0.0, |(_, alpha)| alpha);
+                    let hits = &mut self.hit_regions;
+                    let jukebox = &self.jukebox;
+                    jukebox::draw(
+                        jukebox, song, video, covers, gpu, text, &mut list, wf, hf, hits,
+                    )
+                } else {
+                    song_select::draw_song_select(
+                        &song_select::SongSelectView {
+                            library: &game.library,
+                            state: song_select,
+                            settings: &self.settings,
+                            history: self.statistics.songs.as_ref(),
+                            browsing: &self.browsing,
+                            root: &self.library_root,
+                            reading: self.library_reading.is_some(),
+                            edit_hint: self.editor_setup.song_list_hint(),
+                            leaders: self.statistics.leaders_of(selected, &self.settings),
+                            eq_levels: &equalizer.levels,
+                            motion: Some((&self.ui_motion.captions, &self.ui_motion.carousel)),
+                        },
+                        covers,
+                        gpu,
+                        text,
+                        &mut list,
+                        browser_w,
+                        hf,
+                        &mut self.hit_regions,
+                    )
+                };
 
-                mouse::draw_controls(
-                    game.state,
-                    Default::default(),
-                    false,
-                    self.dialog_focus,
-                    &self.settings.difficulty,
-                    gpu,
-                    text,
-                    &mut list,
-                    browser_w,
-                    hf,
-                    &mut self.hit_regions,
-                );
+                if playing.is_none() {
+                    mouse::draw_controls(
+                        game.state,
+                        Default::default(),
+                        false,
+                        self.dialog_focus,
+                        &self.settings.difficulty,
+                        gpu,
+                        text,
+                        &mut list,
+                        browser_w,
+                        hf,
+                        &mut self.hit_regions,
+                    );
+                }
                 if self.medley.enabled {
                     for hit in &mut self.hit_regions {
                         hit.rect.w = hit.rect.w.min((browser_w - hit.rect.x).max(0.0));
@@ -2550,7 +2602,7 @@ impl App {
                         hf,
                         &mut self.hit_regions,
                     );
-                } else {
+                } else if playing.is_none() {
                     stats::draw_save_status(
                         self.statistics.status(),
                         rsing_render::TEXT_DIM,
@@ -3134,7 +3186,7 @@ fn confirmation_copy(state: AppState) -> (&'static str, &'static str) {
         AppState::ConfirmCanti => (tr("Do you really want me to go?"), ""),
         AppState::ConfirmReset => (
             tr("Reset all settings?"),
-            tr("Language, players, microphones and favorites stay."),
+            tr("Language, players, microphones, song folders and favorites stay."),
         ),
         _ => (tr("Leave this song?"), ""),
     }
@@ -3245,7 +3297,7 @@ fn song_label(game: &Game) -> String {
 }
 
 fn medley_results_label(played: usize) -> String {
-    numbered("Medley round · {n} songs · average score", played)
+    numbered("Medley round · Songs: {n} · average score", played)
 }
 
 fn renderer_gpu_of(renderer: &Option<Renderer>) -> Gpu {
@@ -4241,9 +4293,27 @@ mod starlight_visual_tests {
                 let rows = |n: usize| results::fixtures::rows(&names_str[..n], 46);
                 match scene {
                     "letters" => {
+                        layers = song_scenes::draw(
+                            "songs-letters",
+                            &mut fixture,
+                            &gpu,
+                            &mut text,
+                            &mut list,
+                            &mut medley_overlay,
+                            wf,
+                            hf,
+                            &mut regions,
+                        );
+                        // Over the covers, as in the game.
                         let letters = rsing_ui::screen_keyboard::ScreenKeyboard::new(language);
                         rsing_ui::screen_keyboard::draw(
-                            &letters, "Dragon", &gpu, &mut text, &mut list, wf, hf,
+                            &letters,
+                            "Dragon",
+                            &gpu,
+                            &mut text,
+                            &mut medley_overlay,
+                            wf,
+                            hf,
                         );
                     }
                     "splash" => draw_splash(
@@ -4304,7 +4374,7 @@ mod starlight_visual_tests {
                                 "Jules",
                                 "Taylor",
                                 "Morgan",
-                                "Maximilian Mustername",
+                                "Maximilian",
                             ]
                             .map(String::from),
                         );
@@ -4400,22 +4470,34 @@ mod starlight_visual_tests {
                         &mut regions,
                     ),
 
-                    "home" | "home-collage" | "home-quit" => rsing_ui::starlight::menu(
-                        &{
-                            let mut menu = rsing_ui::main_menu();
-                            if scene == "home-quit" {
-                                menu.move_sideways(true);
-                            }
-                            menu
-                        },
-                        &pad::hint("Up/Down = choose   Enter = select   Esc = quit"),
-                        &gpu,
-                        &mut text,
-                        &mut list,
-                        wf,
-                        hf,
-                        &mut regions,
-                    ),
+                    "home" | "home-collage" | "home-quit" => {
+                        rsing_ui::starlight::menu(
+                            &{
+                                let mut menu = rsing_ui::main_menu();
+                                if scene == "home-quit" {
+                                    menu.move_sideways(true);
+                                }
+                                menu
+                            },
+                            &pad::hint("Up/Down = choose   Enter = select   Esc = quit"),
+                            &gpu,
+                            &mut text,
+                            &mut list,
+                            wf,
+                            hf,
+                            &mut regions,
+                        );
+                        let (s, right) = (rsing_ui::viewport_scale(wf, hf), wf * 0.93);
+                        rsing_ui::help::draw::opener(
+                            right,
+                            30.0 * s,
+                            &gpu,
+                            &mut text,
+                            &mut list,
+                            s,
+                            &mut regions,
+                        );
+                    }
                     name if name.starts_with("settings") => {
                         use rsing_ui::settings_page::Category;
                         let mut page = rsing_ui::SettingsPage::default();
@@ -4557,8 +4639,8 @@ mod starlight_visual_tests {
                             Vec::new()
                         } else {
                             vec![
-                                device(0, "Synthetic stereo input", 2),
-                                device(1, "Synthetic built-in microphone with a long name", 1),
+                                device(0, "Karaoke Mic USB", 2),
+                                device(1, "Webcam Microphone (USB Audio Device)", 1),
                             ]
                         };
                         let mut state =
@@ -4743,28 +4825,31 @@ mod starlight_visual_tests {
                     "confirm-quit" => AppState::ConfirmQuit,
                     "confirm-exit" => AppState::ConfirmExit,
                     name if name.starts_with("mic-test") => AppState::PitchTest,
-                    name if name.starts_with("songs") => AppState::SongSelect,
+                    name if name.starts_with("songs") || name == "letters" => AppState::SongSelect,
                     name if name.starts_with("play") => AppState::Gameplay,
                     _ => AppState::Results,
                 };
-                mouse::draw_controls(
-                    state,
-                    mouse::GameplayControls {
-                        paused: scene.starts_with("play-paused"),
-                        skip: scene == "play-cue",
-                        visible: true,
-                        restart: scene.starts_with("play-paused"),
-                    },
-                    scene == "home-quit",
-                    dialog_focus,
-                    "medium",
-                    &gpu,
-                    &mut text,
-                    &mut list,
-                    wf,
-                    hf,
-                    &mut regions,
-                );
+                // Playback has no search to clear.
+                if !scene.starts_with("songs-playback") {
+                    mouse::draw_controls(
+                        state,
+                        mouse::GameplayControls {
+                            paused: scene.starts_with("play-paused"),
+                            skip: scene == "play-cue",
+                            visible: true,
+                            restart: scene.starts_with("play-paused"),
+                        },
+                        scene == "home-quit",
+                        dialog_focus,
+                        "medium",
+                        &gpu,
+                        &mut text,
+                        &mut list,
+                        wf,
+                        hf,
+                        &mut regions,
+                    );
+                }
                 for region in &regions {
                     // Carousel edge cards may intentionally extend offscreen.
                     if !matches!(region.action, Action::Song(_)) {

@@ -38,6 +38,8 @@ The game keeps the teams and the number of rounds for the next party.
 `←` and `→` change a value, `Enter` opens the list of modes, and `Esc` leads back. More is
 in the [settings](settings.md#party-and-challenge).
 
+![The options of a party: modes, songs, difficulty and handicap](pictures/party-options.jpg)
+
 ## A round
 
 1. The page shows the mode, its rule and the singers. In each team, the one who has sung

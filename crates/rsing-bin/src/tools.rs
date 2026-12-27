@@ -14,7 +14,7 @@ const TOAST_MS: u128 = 3_500;
 
 /// A short message over whatever is shown.
 pub(super) struct Toast {
-    text: String,
+    pub(super) text: String,
     bad: bool,
     since: std::time::Instant,
 }

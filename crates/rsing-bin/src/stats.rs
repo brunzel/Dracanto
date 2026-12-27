@@ -225,10 +225,8 @@ impl App {
                         Screen::None => self.counting.records = records,
                     }
                 }
-                // After a failed read the last answer is still the best one.
-                Reply::Songs(id, Ok(songs)) if id == self.statistics.songs_request => {
-                    self.statistics.songs = Some(songs);
-                    self.refresh_library_page();
+                Reply::Songs(id, songs) if id == self.statistics.songs_request => {
+                    self.songs_answered(songs);
                 }
                 Reply::Averages(id, Ok(averages)) => self.accept_averages(id, averages),
                 Reply::Leaders(id, result) if id == self.statistics.leaders_request => {
@@ -360,6 +358,7 @@ impl App {
             let pending = self.statistics.worker.as_ref().map_or(0, Worker::pending);
             self.quit_requested |= pending == 0;
         }
+        super::voice_recording::wait_for_files(std::time::Duration::from_secs(2));
     }
 
     pub(super) fn request_statistics_quit(&mut self) {
@@ -429,6 +428,23 @@ impl App {
             }
         };
         self.statistics.ui.accept(id, Ok(page));
+    }
+    fn songs_answered(&mut self, songs: Result<data::SongHistory, String>) {
+        match songs {
+            Ok(songs) => {
+                self.statistics.songs = Some(songs);
+                self.refresh_library_page();
+            }
+            // After a failed read the last answer is still the best one. Only a
+            // page that waits for the first one has to hear of it.
+            Err(e) => {
+                eprintln!("[rsing] statistics: {e}");
+                let ui = &mut self.statistics.ui;
+                if self.statistics.songs.is_none() && ui.query.view.of_library() {
+                    ui.accept(ui.generation, Err(UNAVAILABLE.to_string()));
+                }
+            }
+        }
     }
     /// The library or the history has arrived.
     pub(super) fn refresh_library_page(&mut self) {
@@ -667,7 +683,7 @@ impl App {
             }
         }
         match key {
-            KeyCode::Escape => self.game.state = AppState::MainMenu,
+            KeyCode::Escape => self.leave_setup(),
             KeyCode::Tab => {
                 let delta = if self.modifiers.shift_key() { -1 } else { 1 };
                 self.setup_players().navigate_setup(delta, true);
@@ -695,7 +711,7 @@ impl App {
                 } else if challenge && players.focus > players.start_focus() + 1 {
                     self.open_contest_options(false);
                 } else {
-                    self.game.state = AppState::MainMenu;
+                    self.leave_setup();
                 }
             }
             KeyCode::KeyO if challenge => self.open_contest_options(false),
@@ -703,6 +719,13 @@ impl App {
             _ => {}
         }
         true
+    }
+    /// "Sing together" has asked for the singers of a song: back to that song.
+    fn leave_setup(&mut self) {
+        self.game.state = match self.panels.next_song.take() {
+            Some(_) if self.game.state == AppState::PlayerSelect => AppState::SongSelect,
+            _ => AppState::MainMenu,
+        };
     }
     pub(super) fn change_setup_count(&mut self, delta: i32) {
         if self.game.state == AppState::ChallengeSetup {
@@ -2221,6 +2244,24 @@ mod tests {
         assert_eq!(app.game.state, AppState::PlayerSelect);
     }
     #[test]
+    fn a_library_page_does_not_wait_for_a_history_that_could_not_be_read() {
+        let mut app = app();
+        app.game.state = AppState::Stats;
+        app.statistics.ui.query.view = View::NeverSung;
+        app.statistics.songs = None;
+        app.refresh_stats();
+        assert!(app.statistics.ui.loading);
+        app.songs_answered(Err("interrupted".into()));
+        assert!(!app.statistics.ui.loading);
+        assert_eq!(app.statistics.ui.error.as_deref(), Some(UNAVAILABLE));
+        // The next try succeeds. After that a failure takes nothing away.
+        app.refresh_stats();
+        app.songs_answered(Ok(Default::default()));
+        assert!(!app.statistics.ui.loading && app.statistics.ui.error.is_none());
+        app.songs_answered(Err("interrupted".into()));
+        assert!(app.statistics.songs.is_some() && app.statistics.ui.error.is_none());
+    }
+    #[test]
     fn database_errors_reach_players_only_as_a_translated_text() {
         let folder =
             std::env::temp_dir().join(format!("rsing-broken-statistics-{}", std::process::id()));
@@ -2393,12 +2434,30 @@ mod tests {
     }
     fn demo_database() -> Store {
         let mut db = Store::memory().unwrap();
-        let people: Vec<_> = ["Alexandra-Maria Example", "Sam", "Kim", "Robin"]
+        let people: Vec<_> = ["Alexandra", "Sam", "Kim", "Robin"]
             .iter()
             .map(|n| Person::named(n.to_string()))
             .collect();
-        for i in 0..12 {
-            let song=rsing_format::parse_song(&format!("#TITLE:Synthetic midnight song {i}\n#ARTIST:Long synthetic artist name\n#BPM:120\n: 0 4 0 Test\nE\n"));
+        // Some songs are sung again, and everybody has a good and a bad day.
+        let songs = [
+            ("Dragonlight", "Canti & the Embers"),
+            ("Velvet Sunset", "The Paper Tailors"),
+            ("Pixel Parade", "Canti & the Embers"),
+            ("Dragonlight", "Canti & the Embers"),
+            ("Paper Planets", "Orbit Avenue"),
+            ("Winter Signal", "Old Ferry Choir"),
+            ("Velvet Sunset", "The Paper Tailors"),
+            ("Little Lanterns", "Velvet Teapots"),
+            ("Dragonlight", "Canti & the Embers"),
+            ("Zero Gravity", "The Sleepy Lampposts"),
+            ("Pixel Parade", "Canti & the Embers"),
+            ("Paper Planets", "Orbit Avenue"),
+        ];
+        for (i, (title, artist)) in songs.into_iter().enumerate() {
+            let i = i as i64;
+            let song = rsing_format::parse_song(&format!(
+                "#TITLE:{title}\n#ARTIST:{artist}\n#BPM:120\n: 0 4 0 Test\nE\n"
+            ));
             db.start(&Start {
                 id: format!("s{i}"),
                 song,
@@ -2419,10 +2478,10 @@ mod tests {
                 scores: (0..4)
                     .map(|n| Score {
                         counted: true,
-                        score: 8500 - n * 100,
-                        hit: 15,
+                        score: 8_940 - n * 610 - (i * 7 + n * 5) % 12 * 170,
+                        hit: (18 - n - (i + n) % 4) as usize,
                         scored: 20,
-                        streak: 8,
+                        streak: (14 - n * 2 - (i + n) % 3) as usize,
                     })
                     .collect(),
                 round: None,
@@ -2440,7 +2499,7 @@ mod tests {
         db.start(&Start {
             id: "round".into(),
             song: rsing_format::parse_song(
-                "#TITLE:Synthetic finale\n#ARTIST:Test\n#BPM:120\n: 0 4 0 Test\nE\n",
+                "#TITLE:Zero Gravity\n#ARTIST:The Sleepy Lampposts\n#BPM:120\n: 0 4 0 Test\nE\n",
             ),
             category: "Pop".into(),
             players: people[..2].to_vec(),
@@ -2456,23 +2515,22 @@ mod tests {
             status: "completed".into(),
             difficulties: vec!["hard".into(); 2],
             changed: false,
-            scores: vec![
-                Score {
+            scores: [(7_640, 14, 6), (6_980, 12, 5)]
+                .map(|(score, hit, streak)| Score {
                     counted: true,
-                    score: 8000,
-                    hit: 10,
+                    score,
+                    hit,
                     scored: 20,
-                    streak: 4
-                };
-                2
-            ],
+                    streak,
+                })
+                .to_vec(),
             round: Some(RoundResult {
                 tournament: "party".into(),
                 number: 0,
                 players: [0, 1],
                 category: "Pop".into(),
                 jokers: 2,
-                ranks: Some(vec![1, 1]),
+                ranks: Some(vec![1, 2]),
             }),
             contest: None,
         })
@@ -2484,7 +2542,7 @@ mod tests {
         let mut db = demo_database();
         let profiles = db.profiles("", 0).unwrap();
         let known = |name: &str| profiles.iter().find(|p| p.name == name).unwrap().clone();
-        let people = ["Alexandra-Maria Example", "Sam", "Kim"].map(known);
+        let people = ["Alexandra", "Sam", "Kim"].map(known);
         let rounds = [
             ("d0", "Synthetic duet", [1, 2, 0], "easy", [9100, 7300, 0]),
             (

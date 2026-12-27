@@ -19,7 +19,7 @@ songs, the song selection shows the folder in which it looked.
 ## Another folder
 
 Your songs can also stay where they are. Open **Settings → Song selection → Song folders** and
-add their folder. There can be up to 32 more folders, also on other disks. The game searches them
+add their folder. You can add several folders, also on other disks. The game searches them
 together with the main folder and reads all songs again at once.
 
 You can also name the main folder when you start the game:

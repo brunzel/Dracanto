@@ -317,6 +317,14 @@ Clicks that help with the rhythm: at the **Start of notes**, on the **Beat**, or
 (**Notes and beat**). They come from the loudspeakers only. If those are loud, the
 microphone may hear them. Normally they are off.
 
+<!-- id: EditorNotes -->
+### Notes in the editor
+
+How the notes sound that you play in the [song editor](editor.md) and from a MIDI file.
+**Piano:** a recorded grand piano, normally on. Its notes die away after a few seconds.
+**Even tone:** it stays equally loud until the end of the note, which helps to compare
+long notes with the song.
+
 <!-- id: Category-Picture -->
 ## Picture and video
 
@@ -483,7 +491,8 @@ The same list for a [party](party.md), with a selection of its own. 15 are selec
 ### Share of normal duels
 
 How many of the rounds with modes are normal duels all the same, 0–100% in steps of 10,
-normally 0%.
+normally 0%. With more than 0%, this alone decides how many duels come, also if you selected
+**Duel** as a mode.
 
 <!-- id: ChallengeJokers -->
 ### Jokers per round
@@ -544,7 +553,8 @@ Where [pictures of the screen](camera-and-recording.md#pictures-of-the-screen) a
 session log go: **Pictures**, **Desktop** or **Documents**. The game makes a folder
 `Dracanto` there. For another folder, drop it on the window while the settings are open, but not
 the list of song folders. [Recorded voices](camera-and-recording.md#record-the-voices) go there,
-too, but with **Pictures** they go to your music folder.
+too, but with **Pictures** they go to your music folder. A session log that has begun stays in its old
+folder until the next start.
 
 <!-- id: SessionLog -->
 ### Session log

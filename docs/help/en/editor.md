@@ -43,9 +43,9 @@ by whole beats and semitones.
 ## Listen
 
 `P` plays the current line from its first note, with a click where each note begins. The space
-bar or a double click plays only the selected note. With `Shift` you hear tones instead of the
-song, with `Ctrl+Shift` both. `Alt+P` plays from this line to the end of the song, and `Alt+J`
-plays the medley.
+bar or a double click plays only the selected note. With `Shift` you hear the notes as a
+[piano](settings.md#notes-in-the-editor) instead of the song, with `Ctrl+Shift` both. `Alt+P`
+plays from this line to the end of the song, and `Alt+J` plays the medley.
 
 A white line shows where the song is, and the cursor goes along:
 
@@ -104,7 +104,8 @@ Clicks and tones come from the bright part only. What belongs to the whole song,
 GAP, changes for both.
 
 - `Ctrl+Shift+D` makes a duet out of a song. Both parts sing the same at first. Then change
-  them, or delete lines in one of them.
+  them, or delete lines in one of them. As a duet, the song no longer appears in Challenge, party and
+  Medley.
 - `Ctrl+Shift+D` in a duet makes a normal song again. Only part 1 stays. `Ctrl+Z` brings part 2
   back.
 - Records from before a song became a duet belong to part 1. When you save a duet as a normal
@@ -143,10 +144,10 @@ A MIDI file with a melody can become a song. `Ctrl+M` in the song selection open
 with `Ctrl`. You can also drop a file with the ending `.mid`, `.midi` or `.kar` on the window.
 
 1. **Choose the file.** The arrow keys move, `Enter` opens a file or a folder, `Backspace` goes to the folder
-   above.
+   above. Above the topmost folder you find your own folders and the disks.
 2. **Check artist and title.** You can change both. A song needs both.
-3. **Mark the parts.** In the column **Notes**, mark the one with the melody, and under **Sung lyrics** the one with
-   the words. The game marks what fits best. **Play** lets you hear a single part, **Play the melody** what the song
+3. **Mark the tracks.** In the column **Notes**, mark the one with the melody, and under **Sung lyrics** the one with
+   the words. The game marks what fits best. **Play** lets you hear a single track, **Play the melody** what the song
    will have.
 4. **Save as a song** writes the text file beside the MIDI file. It never replaces a file.
 
@@ -172,7 +173,7 @@ A singer can only sing one note at a time: of a chord, the highest one stays. Th
   that the game does not know.
 
 `↑` `↓` and `Page Up` `Page Down` scroll. `Enter` opens the song in the editor, and `Esc` leads back to the song
-list.
+list. While you put a medley together, or with a gamepad, the editor is not offered.
 
 ## All keys
 
