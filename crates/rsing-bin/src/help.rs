@@ -436,14 +436,14 @@ mod tests {
     #[test]
     fn a_setting_leads_to_its_own_text() {
         let mut app = app(AppState::Settings);
-        app.settings_page.focus(Row::MicDelay);
+        app.settings_page.focus(Row::MicGate);
         app.mouse_action(Action::Help(Target::Open));
         assert_eq!(page(&app), Some("settings"));
         assert!(app.pages_repeat(KeyCode::ArrowDown));
         assert!(!app.pages_repeat(KeyCode::F1));
         app.mouse_action(Action::Help(Target::Close));
         assert_eq!((page(&app), app.game.state), (None, AppState::Settings));
-        assert_eq!(app.settings_page.focused(), Some(Row::MicDelay));
+        assert_eq!(app.settings_page.focused(), Some(Row::MicGate));
     }
 
     #[test]

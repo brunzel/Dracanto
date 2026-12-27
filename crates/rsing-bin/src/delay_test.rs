@@ -1,5 +1,5 @@
-//! Measures the microphone delay on the microphone page: the loudspeakers play a row of
-//! tones, and the microphones hear them exactly as they hear a song.
+//! Measures the delay of one microphone on the microphone page: the loudspeakers play a
+//! row of tones, and the microphone hears them exactly as it hears a song.
 
 use super::microphones::{BLOCK_SIZE, SAMPLE_RATE};
 use super::*;
@@ -16,12 +16,9 @@ const FLOOR_DB: f64 = -66.0;
 /// A clock that stands still this long means that no sound comes out.
 const SILENT_AFTER_MS: f64 = 4000.0;
 
-/// Device and channel of every player.
-type Inputs = Vec<rsing_ui::mic_test::Assignment>;
-
-/// One microphone, even if several players share it.
+/// What the measured microphone hears.
+#[derive(Default)]
 struct Ear {
-    player: usize,
     /// The end of the sound, which the next window needs again.
     sound: Vec<f32>,
     heard: Vec<Heard>,
@@ -54,16 +51,16 @@ impl Ear {
 /// A running measurement.
 pub(super) struct DelayTest {
     tones: AudioPlayer,
-    ears: Vec<Ear>,
-    inputs: Inputs,
-    /// Whose microphone sets the delay.
-    player: usize,
+    ear: Ear,
+    /// The microphone, and a player who sings into it.
+    pub(super) input: rsing_ui::mic_test::Assignment,
+    pub(super) player: usize,
     position_ms: f64,
     still_ms: f64,
 }
 
 impl DelayTest {
-    pub(super) fn start(inputs: Inputs, player: usize) -> Self {
+    pub(super) fn start(input: rsing_ui::mic_test::Assignment, player: usize) -> Self {
         let mut tones = AudioPlayer::new(None);
         tones.load_decoded(Arc::new(rsing_audio::DecodedAudio {
             samples: delay_tones::track(SAMPLE_RATE),
@@ -73,22 +70,10 @@ impl DelayTest {
         if !cfg!(test) {
             tones.start();
         }
-        let mut ears: Vec<Ear> = Vec::new();
-        for (number, input) in inputs.iter().enumerate() {
-            let known = ears.iter().any(|ear| inputs[ear.player] == *input);
-            if !known && !input.0.is_empty() {
-                let chosen = inputs.get(player) == Some(input);
-                ears.push(Ear {
-                    player: if chosen { player } else { number },
-                    sound: Vec::new(),
-                    heard: Vec::new(),
-                });
-            }
-        }
         DelayTest {
             tones,
-            ears,
-            inputs,
+            ear: Ear::default(),
+            input,
             player,
             position_ms: 0.0,
             still_ms: 0.0,
@@ -99,7 +84,7 @@ impl DelayTest {
         self.tones.set_volume(volume);
     }
 
-    /// Take over everything that the microphones have recorded since the last call.
+    /// Take over everything that every player's microphone has recorded since the last call.
     /// Returns the result at the end.
     pub(super) fn listen(
         &mut self,
@@ -108,10 +93,8 @@ impl DelayTest {
         old_ms: i64,
     ) -> Option<Finding> {
         let position_ms = self.tones.position_ms();
-        for ear in &mut self.ears {
-            if let Some(samples) = sound.get(ear.player) {
-                ear.listen(samples, position_ms);
-            }
+        if let Some(samples) = sound.get(self.player) {
+            self.ear.listen(samples, position_ms);
         }
         self.still_ms = match position_ms > self.position_ms {
             true => 0.0,
@@ -125,38 +108,21 @@ impl DelayTest {
     }
 
     fn judge(&self, silent: bool, old_ms: i64) -> Finding {
-        let outcomes: Vec<_> = self
-            .ears
-            .iter()
-            .map(|ear| (ear.player, delay_tones::evaluate(&ear.heard, 0.0)))
-            .collect();
-        let own = outcomes.iter().find(|(player, _)| *player == self.player);
-        let result = match own {
+        let result = match delay_tones::evaluate(&self.ear.heard, 0.0) {
             _ if silent => Result::Silent,
-            Some((_, Outcome::Measured { delay_ms, .. })) => Result::Set {
+            Outcome::Measured { delay_ms, .. } => Result::Set {
                 old_ms,
-                new_ms: setting(*delay_ms),
+                new_ms: setting(delay_ms),
+                measured_ms: delay_ms,
             },
-            Some((_, Outcome::Unsteady { .. })) => Result::Unsteady,
-            Some((_, Outcome::TooQuiet { tones })) => Result::TooQuiet(*tones),
-            None => Result::TooQuiet(0),
+            Outcome::Unsteady { .. } => Result::Unsteady,
+            Outcome::TooQuiet { tones } => Result::TooQuiet(tones),
         };
         Finding {
-            inputs: self.inputs.clone(),
+            input: self.input.clone(),
             player: self.player,
-            measured: outcomes
-                .into_iter()
-                .filter_map(|(player, outcome)| match outcome {
-                    Outcome::Measured { delay_ms, .. } if !silent => Some((player, delay_ms)),
-                    _ => None,
-                })
-                .collect(),
             result,
         }
-    }
-
-    pub(super) fn belongs_to(&self, inputs: &Inputs) -> bool {
-        self.inputs == *inputs
     }
 
     fn progress(&self) -> f32 {
@@ -175,6 +141,8 @@ enum Result {
     Set {
         old_ms: i64,
         new_ms: i64,
+        /// Before it became a step of the setting.
+        measured_ms: f64,
     },
     /// So many tones were heard.
     TooQuiet(usize),
@@ -185,15 +153,13 @@ enum Result {
 
 /// What a measurement has found.
 pub(super) struct Finding {
-    inputs: Inputs,
-    player: usize,
-    /// Player and delay of every microphone that heard the tones.
-    measured: Vec<(usize, f64)>,
+    pub(super) input: rsing_ui::mic_test::Assignment,
+    pub(super) player: usize,
     result: Result,
 }
 
 impl Finding {
-    /// The new delay for the settings.
+    /// The new delay of the microphone for the settings.
     pub(super) fn delay_ms(&self) -> Option<i64> {
         match self.result {
             Result::Set { new_ms, .. } => Some(new_ms),
@@ -201,13 +167,9 @@ impl Finding {
         }
     }
 
-    pub(super) fn belongs_to(&self, inputs: &Inputs) -> bool {
-        self.inputs == *inputs
-    }
-
     fn message(&self) -> String {
         match self.result {
-            Result::Set { old_ms, new_ms } => message(
+            Result::Set { old_ms, new_ms, .. } => message(
                 "The mic delay is now {new} ms. Before, it was {old} ms.",
                 &[("new", new_ms.to_string()), ("old", old_ms.to_string())],
             ),
@@ -248,8 +210,6 @@ struct Places {
     /// The measured value, above a shorter text.
     value: Rect,
     message: Rect,
-    /// The other microphones.
-    others: Rect,
 }
 
 impl Places {
@@ -270,8 +230,7 @@ impl Places {
             button,
             text: line(42.0, 14.0),
             value: line(40.0, 72.0),
-            message: line(80.0, 32.0),
-            others: line(120.0, 8.0),
+            message: line(80.0, 14.0),
         }
     }
 }
@@ -325,10 +284,8 @@ pub(super) fn draw(
             list.rrect(bar.x, y, filled, height, height / 2.0, GOLD);
         }
         Card::Done(finding) => {
-            let shown = |(player, delay): &(usize, f64)| format!("P{} · {delay:.0} ms", player + 1);
-            let is_own = |(player, _): &&(usize, f64)| *player == finding.player;
             let content = finding.message();
-            let Some(own) = finding.measured.iter().find(is_own) else {
+            let Result::Set { measured_ms, .. } = finding.result else {
                 starlight::paragraph(text, gpu, list, &content, places.text, font, TEXT);
                 return;
             };
@@ -338,7 +295,7 @@ pub(super) fn draw(
                 text,
                 gpu,
                 list,
-                &shown(own),
+                &format!("P{} · {measured_ms:.0} ms", finding.player + 1),
                 place.x,
                 place.y,
                 big,
@@ -346,21 +303,6 @@ pub(super) fn draw(
                 place.w,
             );
             starlight::paragraph(text, gpu, list, &content, places.message, font, TEXT);
-            let others = finding.measured.iter().filter(|one| !is_own(one));
-            let others: Vec<_> = others.map(shown).collect();
-            let small = FontSpec::body(14.0 * s);
-            let place = places.others;
-            starlight::label(
-                text,
-                gpu,
-                list,
-                &others.join("   "),
-                place.x,
-                place.y,
-                small,
-                TEXT_DIM,
-                place.w,
-            );
         }
     }
 }
@@ -372,20 +314,17 @@ fn button_caption(running: bool) -> String {
 /// Results to draw, without any sound.
 #[cfg(test)]
 pub(super) fn samples() -> [Finding; 2] {
-    let finding = |measured: &[(usize, f64)], result| Finding {
-        inputs: Vec::new(),
+    let finding = |result| Finding {
+        input: Default::default(),
         player: 0,
-        measured: measured.to_vec(),
         result,
     };
     let set = Result::Set {
         old_ms: 200,
         new_ms: 120,
+        measured_ms: 124.0,
     };
-    [
-        finding(&[(0, 124.0), (1, 131.0), (2, 58.0)], set),
-        finding(&[(2, 58.0)], Result::TooQuiet(4)),
-    ]
+    [finding(set), finding(Result::TooQuiet(4))]
 }
 
 #[cfg(test)]
@@ -393,9 +332,8 @@ mod tests {
     use super::*;
     use rsing_platform::mic::MAX_PLAYERS;
 
-    fn inputs(names: &[(&str, i64)]) -> Inputs {
-        let input = |(name, channel): &(&str, i64)| (name.to_string(), *channel);
-        names.iter().map(input).collect()
+    fn start(player: usize) -> DelayTest {
+        DelayTest::start(("Radio".into(), 1), player)
     }
 
     /// Run a whole measurement with microphones that hear the loudspeakers late.
@@ -428,49 +366,40 @@ mod tests {
     }
 
     #[test]
-    fn the_delay_of_the_chosen_microphone_becomes_the_setting() {
-        let inputs = inputs(&[("Radio", 0), ("Radio", 1), ("Laptop", 0), ("Radio", 0)]);
-        let mut test = DelayTest::start(inputs, 1);
-        assert_eq!(test.ears.len(), 3, "the fourth player shares a microphone");
-        let finding = measure(&mut test, &[(0, 150.0), (1, 180.0), (2, 60.0)], 0.02);
-        // What a frame waits for a block belongs to the delay as in a song.
-        for (&(player, delay), expected) in finding.measured.iter().zip([150.0, 180.0, 60.0]) {
+    fn every_microphone_gets_its_own_delay() {
+        for (player, late) in [(0, 150.0), (1, 180.0), (2, 60.0)] {
+            let all = [(0, 150.0), (1, 180.0), (2, 60.0)];
+            let finding = measure(&mut start(player), &all, 0.02);
+            let Result::Set {
+                old_ms,
+                new_ms,
+                measured_ms,
+            } = finding.result
+            else {
+                panic!("{:?}", finding.result);
+            };
+            // What a frame waits for a block belongs to the delay as in a song.
             assert!(
-                (delay - expected - 12.0).abs() < 20.0,
-                "{player}: {delay} instead of {expected}"
+                (measured_ms - late - 12.0).abs() < 20.0,
+                "{player}: {measured_ms} instead of {late}"
             );
+            assert_eq!((old_ms, finding.delay_ms()), (200, Some(new_ms)));
+            assert!((new_ms as f64 - measured_ms).abs() <= 5.0);
+            assert_eq!(new_ms % MIC_DELAY_STEP_MS, 0);
+            assert_eq!((finding.input.1, finding.player), (1, player));
         }
-        assert_eq!(finding.measured.len(), 3);
-        let new_ms = finding.delay_ms().unwrap();
-        assert!((180..=210).contains(&new_ms), "{new_ms}");
-        assert_eq!(new_ms % MIC_DELAY_STEP_MS, 0);
-        assert_eq!(
-            finding.result,
-            Result::Set {
-                old_ms: 200,
-                new_ms
-            }
-        );
-    }
-
-    #[test]
-    fn a_shared_microphone_counts_for_the_chosen_player() {
-        let test = DelayTest::start(inputs(&[("A", 0), ("B", 0), ("A", 0)]), 2);
-        let players: Vec<_> = test.ears.iter().map(|ear| ear.player).collect();
-        assert_eq!(players, [2, 1]);
-        assert!(DelayTest::start(inputs(&[("", 0)]), 0).ears.is_empty());
     }
 
     #[test]
     fn without_tones_the_setting_stays() {
-        let mut test = DelayTest::start(inputs(&[("A", 0), ("B", 0)]), 0);
+        let mut test = start(0);
         // Only the microphone of somebody else hears them.
         let finding = measure(&mut test, &[(1, 90.0)], 0.1);
         assert_eq!(finding.result, Result::TooQuiet(0));
-        assert_eq!((finding.delay_ms(), finding.measured.len()), (None, 1));
+        assert_eq!(finding.delay_ms(), None);
 
         // The loudspeakers do not play, so the clock does not move.
-        let mut test = DelayTest::start(inputs(&[("A", 0)]), 0);
+        let mut test = start(0);
         assert!(test.listen(&[], SILENT_AFTER_MS, 200).is_none());
         let finding = test.listen(&[], 1.0, 200).unwrap();
         assert_eq!((finding.result, finding.delay_ms()), (Result::Silent, None));
@@ -499,17 +428,17 @@ mod tests {
                 let s = rsing_ui::viewport_scale(w, h);
                 let card = microphones::Page::new(w, h).top;
                 let places = Places::new(card, s);
-                assert!(places.others.bottom() < card.bottom());
+                assert!(places.message.bottom() < card.bottom());
                 let font = FontSpec::body(TEXT_SIZE * s);
                 let result = |result| Finding {
-                    inputs: Vec::new(),
+                    input: Default::default(),
                     player: 0,
-                    measured: Vec::new(),
                     result,
                 };
                 let set = Result::Set {
                     old_ms: 200,
                     new_ms: 120,
+                    measured_ms: 124.0,
                 };
                 for (content, room) in [
                     (tr(OFFER).to_string(), places.text),

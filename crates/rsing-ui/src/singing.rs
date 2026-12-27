@@ -52,6 +52,7 @@ pub struct GameplayView<'a> {
     pub difficulty: &'static str,
     /// One per player; decides what counts as a hit in the picture.
     pub difficulties: &'a [Difficulty],
+    /// The one of the slowest microphone.
     pub mic_delay_ms: f64,
     pub audio_duration_ms: Option<f64>,
     pub playback_start_ms: Option<f64>,
@@ -2737,7 +2738,7 @@ mod tests {
                 clock.clone(),
                 hard,
             );
-            engine.mic_delay_ms = 0.0;
+            engine.set_mic_delays(&[0.0; crate::MAX_PLAYERS]);
             let (mut show, mut now_ms) = (Show::default(), 0.0);
             while now_ms < until_ms {
                 now_ms += 40.0;

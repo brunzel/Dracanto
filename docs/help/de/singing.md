@@ -69,7 +69,7 @@ mit `Bild ↑` und `Bild ↓` einstellst, gilt auch für die nächsten Songs.
 
 ## Pause
 
-In der Pause kannst du die Mikrofonverzögerung und die Größe des Textes ändern, in die
+In der Pause kannst du die Mikrofonverzögerung jedes Sängers und die Größe des Textes ändern, in die
 [Einstellungen](settings.md#mitten-in-einem-song) gehen, neu anfangen oder den Song verlassen. In einer Challenge, einer Party und einem Medley kannst du nicht neu anfangen. Der Song geht drei
 Sekunden früher weiter, damit du wieder hineinfindest. Punkte,
 die du schon hast, bleiben, und der wiederholte Teil zählt nicht doppelt. Sind die Punkte ausgeblendet,

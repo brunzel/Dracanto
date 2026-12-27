@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "Jumlah video dalam kolase."),
     ("How long one song of the collage stays in front.", "Berapa lama satu lagu kolase berada di depan."),
     ("Choose who sings into which microphone, and see whether it is heard.", "Pilih siapa yang bernyanyi di mikrofon mana, dan lihat apakah suaranya terdengar."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "Seberapa terlambat nada yang dinyanyikan tiba. Jika suara tergambar di belakang nada, naikkan."),
     ("Quieter sounds than this do not count as singing.", "Suara yang lebih pelan dari ini tidak dianggap bernyanyi."),
     ("How many seconds a medley plays before the first note of every song.", "Berapa detik medley diputar sebelum nada pertama setiap lagu."),
     ("Everything", "Semuanya"),

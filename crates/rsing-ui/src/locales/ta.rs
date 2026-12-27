@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "கோலாஜில் உள்ள வீடியோக்களின் எண்ணிக்கை."),
     ("How long one song of the collage stays in front.", "கோலாஜின் ஒரு பாடல் எவ்வளவு நேரம் முன்னால் இருக்கும்."),
     ("Choose who sings into which microphone, and see whether it is heard.", "யார் எந்த மைக்கில் பாடுகிறார் என்பதைத் தேர்ந்தெடுத்து, அது கேட்கிறதா என்று பார்."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "பாடிய சுரம் எவ்வளவு தாமதமாக வருகிறது. குரல் சுரங்களுக்குப் பின்னால் வரையப்பட்டால் இதை உயர்த்து."),
     ("Quieter sounds than this do not count as singing.", "இதை விடக் குறைவான ஒலிகள் பாடுவதாகக் கருதப்படாது."),
     ("How many seconds a medley plays before the first note of every song.", "ஒவ்வொரு பாடலிலும் முதல் சுரத்திற்கு முன் மெட்லி எத்தனை விநாடிகள் ஒலிக்கும்."),
     ("Everything", "அனைத்தும்"),

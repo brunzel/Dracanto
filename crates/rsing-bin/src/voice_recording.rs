@@ -83,9 +83,10 @@ impl Recording {
         Self { jobs, outcome }
     }
 
-    /// Take over what everybody sang up to `now_ms` of the song. False once the
+    /// Take over what everybody sang; `sung_ms` tells up to which place of the
+    /// song, because every microphone has its own delay. False once the
     /// files cannot be written any more.
-    pub(super) fn hear(&self, voices: Vec<Vec<f32>>, now_ms: f64) -> bool {
+    pub(super) fn hear(&self, voices: Vec<Vec<f32>>, sung_ms: impl Fn(usize) -> f64) -> bool {
         for (player, samples) in voices.into_iter().enumerate() {
             if samples.is_empty() {
                 continue;
@@ -93,7 +94,7 @@ impl Recording {
             let length_ms = samples.len() as f64 * 1000.0 / f64::from(SAMPLE_RATE);
             let job = Job::Heard {
                 player,
-                at_ms: now_ms - length_ms,
+                at_ms: sung_ms(player) - length_ms,
                 samples,
             };
             if let Err(TrySendError::Disconnected(_)) = self.jobs.try_send(job) {
@@ -439,10 +440,10 @@ mod tests {
         let names = vec!["Ann".into(), "B/o:".into(), "Silent".into()];
         let recording = Recording::start(base.clone(), "2026 A/B - C?".into(), names);
         // One second is skipped at the beginning, then everything is sung twice.
-        assert!(recording.hear(vec![seconds(0.5, 0.5), seconds(0.5, 0.25)], 1_500.0));
-        assert!(recording.hear(vec![seconds(0.5, 0.5)], 2_000.0));
-        assert!(recording.hear(vec![seconds(0.5, 0.9)], 1_600.0));
-        assert!(recording.hear(vec![seconds(1.0, 0.7)], 2_600.0));
+        assert!(recording.hear(vec![seconds(0.5, 0.5), seconds(0.5, 0.25)], |_| 1_500.0));
+        assert!(recording.hear(vec![seconds(0.5, 0.5)], |_| 2_000.0));
+        assert!(recording.hear(vec![seconds(0.5, 0.9)], |_| 1_600.0));
+        assert!(recording.hear(vec![seconds(1.0, 0.7)], |_| 2_600.0));
         let files = wait(&recording.keep()).unwrap().unwrap();
         let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap()).collect();
         assert_eq!(names, ["1 Ann.wav", "2 B-o-.wav"], "nobody heard the third");
@@ -477,7 +478,7 @@ mod tests {
         std::fs::create_dir_all(base.join("song")).unwrap();
         std::fs::write(base.join("song/1 A.wav"), b"mine").unwrap();
         let recording = Recording::start(base.clone(), "song".into(), vec!["A".into()]);
-        assert!(recording.hear(vec![seconds(0.1, 0.5)], 100.0));
+        assert!(recording.hear(vec![seconds(0.1, 0.5)], |_| 100.0));
         let deadline = Instant::now() + Duration::from_secs(5);
         let own = base.join("song (2)");
         while !own.exists() && Instant::now() < deadline {
@@ -525,7 +526,7 @@ mod tests {
     fn a_program_that_ends_waits_for_the_files() {
         let base = folder("ends");
         let recording = Recording::start(base.clone(), "song".into(), vec!["Ann".into()]);
-        assert!(recording.hear(vec![seconds(20.0, 0.5)], 20_000.0));
+        assert!(recording.hear(vec![seconds(20.0, 0.5)], |_| 20_000.0));
         let outcome = recording.keep();
         wait_for_files(Duration::from_secs(5));
         let files = outcome.try_recv().unwrap().unwrap();

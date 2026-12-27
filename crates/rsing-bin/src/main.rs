@@ -534,6 +534,7 @@ struct App {
     pitch_test: Option<microphones::PitchTestSession>,
     /// Microphones that listen before a song starts.
     setup_mic: Option<microphones::SetupMic>,
+    player_inputs: microphones::PlayerInputs,
     /// Just-sung song replaying behind the results screen.
     results_media: Option<ResultsMedia>,
     /// Song-select frequency bars fed by the active preview audio.
@@ -702,6 +703,7 @@ impl App {
             screen: Screen::None,
             pitch_test: None,
             setup_mic: None,
+            player_inputs: Default::default(),
             results_media: None,
             equalizer: rsing_ui::EqualizerBars::default(),
             song_preview: preview::SongPreview::new(),
@@ -1313,10 +1315,8 @@ impl App {
     /// difficulties to a new song.
     fn configure_engine(&self, engine: &mut rsing_ui::GameplayEngine) {
         engine.set_player_difficulties(&self.round_difficulties(engine.difficulties().len()));
-        engine.configure_mics(
-            self.settings.mic_delay_ms as f64,
-            self.settings.mic_gate_db as f64,
-        );
+        engine.set_mic_delays(&self.player_inputs.delays_ms(&self.settings));
+        engine.set_mic_gate(self.settings.mic_gate_db as f64);
         engine.set_line_bonus(self.settings.singing.line_bonus);
         engine.set_together(self.sings_together());
         engine.feedback.praise = self.settings.singing.line_praise;
@@ -1420,7 +1420,7 @@ impl App {
 
         // Normally opened during the countdown; opened here otherwise.
         let video_gap_ms = self.video_gap_ms(&song.metadata);
-        let (start_ms, end_ms) = rsing_ui::playback_range(&song, self.settings.mic_delay_ms as f64);
+        let (start_ms, end_ms) = rsing_ui::playback_range(&song, self.slowest_mic_ms());
         let prepared = self.prepared_video.take().filter(|prepared| {
             video_path
                 .as_ref()
@@ -1816,6 +1816,7 @@ impl App {
             self.hidden = Default::default();
         }
         let hidden_parts = self.hidden_parts();
+        self.follow_song_mics();
         let (video_ms, live_scores, should_finish) =
             if matches!(self.game.state, AppState::Gameplay | AppState::ConfirmExit)
                 || self.song_rests()
@@ -2688,7 +2689,8 @@ impl App {
                 let range = if medley {
                     self.medley.ready.as_ref().map(medley::Prepared::range)
                 } else {
-                    let delay_ms = self.settings.mic_delay_ms as f64;
+                    let players = game.session.num_players;
+                    let delay_ms = self.player_inputs.slowest_ms(&self.settings, players);
                     song_files.range(delay_ms, self.song_audio.duration_ms())
                 };
                 let mut stage = counting.stage.take();
@@ -2738,6 +2740,9 @@ impl App {
                             age_ms: counting.stage_ms(),
                             difficulties: &count_in_levels,
                             difficulty: rsing_ui::difficulty::round_label(&count_in_levels),
+                            mic_delay_ms: self
+                                .player_inputs
+                                .slowest_ms(&self.settings, voice_of.len()),
                             settings: &self.settings,
                         };
                         (stage, look)
@@ -2779,7 +2784,7 @@ impl App {
                         samples: &engine.samples,
                         note_hits: engine.note_hits(),
                         difficulties: engine.difficulties(),
-                        mic_delay_ms: engine.mic_delay_ms,
+                        mic_delay_ms: engine.mic_delay_ms(),
                         difficulty: round_difficulty,
                         audio_duration_ms: playback.end_ms.or(*audio_duration_ms),
                         playback_start_ms: Some(playback.start_ms),
@@ -2888,7 +2893,7 @@ impl App {
                     over_video: video_drawn,
                     steps: rsing_ui::results::NextStep::available(single),
                     focus: self.results_screen.focus,
-                    delay: self.results_screen.delay.offer,
+                    delay: self.results_screen.delay.offer.as_ref(),
                 };
                 if let Some(song) = pages.song() {
                     view.rows = &song.rows;
@@ -4772,7 +4777,7 @@ mod starlight_visual_tests {
                                 elapsed_ms: now,
                                 total_ms: 222_000.0,
                                 singers: names.iter().cloned().zip(scores).take(singers).collect(),
-                                mic_delay_ms: 120,
+                                mic_delays: vec![Some(120), Some(200), Some(90), None, Some(500)],
                                 ..Default::default()
                             };
                             pause_screen::draw(

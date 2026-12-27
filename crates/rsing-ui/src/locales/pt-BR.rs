@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "Número de vídeos no mosaico."),
     ("How long one song of the collage stays in front.", "Quanto tempo uma música do mosaico fica em primeiro plano."),
     ("Choose who sings into which microphone, and see whether it is heard.", "Escolha quem canta em cada microfone e veja se o som chega."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "Com quanto atraso uma nota cantada chega. Aumente o valor se a voz aparecer atrás das notas."),
     ("Quieter sounds than this do not count as singing.", "Sons mais baixos que este valor não contam como canto."),
     ("How many seconds a medley plays before the first note of every song.", "Quantos segundos um medley toca antes da primeira nota de cada música."),
     ("Everything", "Tudo"),

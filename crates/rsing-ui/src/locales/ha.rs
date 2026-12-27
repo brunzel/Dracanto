@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "Yawan bidiyo a cikin haɗin."),
     ("How long one song of the collage stays in front.", "Tsawon lokacin da waƙa ɗaya ta haɗin bidiyo take zama a gaba."),
     ("Choose who sings into which microphone, and see whether it is heard.", "Zaɓi wanda zai rera a kowane makirufo, ka kuma duba ko ana jin sa."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "Jinkirin isowar sautin da aka rera. Idan murya tana bayan notoci, ƙara shi."),
     ("Quieter sounds than this do not count as singing.", "Sautin da bai kai wannan ba ba a ɗaukarsa waƙa."),
     ("How many seconds a medley plays before the first note of every song.", "Daƙiƙu nawa haɗin waƙoƙi yake kunnawa kafin noton farko na kowace waƙa."),
     ("Everything", "Komai"),

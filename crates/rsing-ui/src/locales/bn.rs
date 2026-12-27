@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "কোলাজে ভিডিওর সংখ্যা।"),
     ("How long one song of the collage stays in front.", "কোলাজের একটি গান কতক্ষণ সামনে থাকে।"),
     ("Choose who sings into which microphone, and see whether it is heard.", "কে কোন মাইক্রোফোনে গাইবে তা বেছে নাও, আর দেখো শব্দ আসছে কি না।"),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "গাওয়া সুর কত দেরিতে পৌঁছায়। কণ্ঠ সুরে দেরিতে দেখা গেলে এটি বাড়াও।"),
     ("Quieter sounds than this do not count as singing.", "এর চেয়ে নিচু শব্দ গান হিসেবে ধরা হয় না।"),
     ("How many seconds a medley plays before the first note of every song.", "প্রতিটি গানের প্রথম সুরের আগে মেডলি কত সেকেন্ড বাজে।"),
     ("Everything", "সবকিছু"),

@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "拼贴中的视频数量。"),
     ("How long one song of the collage stays in front.", "拼贴中每首歌停留在前面的时间。"),
     ("Choose who sings into which microphone, and see whether it is heard.", "选择谁用哪支麦克风演唱，并查看能否听到声音。"),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "歌声传到游戏的延迟。如果你的声音显示在音符后面，请调高。"),
     ("Quieter sounds than this do not count as singing.", "比这更轻的声音不算演唱。"),
     ("How many seconds a medley plays before the first note of every song.", "串烧中每首歌在第一个音符之前播放多少秒。"),
     ("Everything", "全部内容"),

@@ -25,15 +25,16 @@ The game remembers your choice, even while a device is unplugged.
 In the player selection you can check the microphones as well: the symbol of each
 singer fills with their voice.
 
-## Three values for all players
+## Three values below the channel
 
-`Tab` moves from the channel to three values below it. They are also in the
-[settings](settings.md#microphones).
+`Tab` moves from the channel to three values below it. The **mic delay** belongs to the microphone
+of the selected player: every microphone has its own. The other two hold for everybody and are also
+in the [settings](settings.md#microphones).
 
 | Value | Range | Change it when |
 |---|---|---|
 | **Noise gate** | −60 to −20 dB, normally −40 | The loudspeakers score points: raise it. A quiet voice is not heard: lower it. |
-| **Mic delay** | 0 to 500 ms, normally 200 | Your voice appears too late on the notes, for example with a wireless microphone: raise it. |
+| **Mic delay** | 0 to 500 ms for each microphone, at first 200 | Your voice appears too late on the notes, for example with a wireless microphone: raise it. |
 | **Picture offset** | −300 to +300 ms, normally 0 | The picture does not fit the sound, for example on a television. |
 
 **How to set the picture offset:** press `Tab` until **Picture offset** is selected.
@@ -50,11 +51,12 @@ If all microphones are too quiet for the game, raise the
 2. Hold the microphone as if you were singing, and be quiet. Do not use headphones.
 3. Press `Enter`. The loudspeakers play twelve tones for about ten seconds.
 
-The game then sets the delay of this microphone. `Enter` stops a running measurement.
+The game then sets the delay of this microphone and of no other one. `Enter` stops a running
+measurement. Do the same for each of your microphones. The game remembers the delay with the device
+and the channel, so it stays right when another player takes the microphone.
 
-If other microphones hear the tones too, their delays stand below. The game has one value for all
-players, so measure the kind of microphone that you use most. If it hears too few tones, turn up
-the [sound effects](settings.md#sound-effects) or the loudspeakers, or go closer to them.
+If it hears too few tones, turn up the [sound effects](settings.md#sound-effects) or the
+loudspeakers, or go closer to them.
 
 ## Messages about microphones
 

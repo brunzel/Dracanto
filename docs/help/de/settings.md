@@ -361,7 +361,7 @@ Wie lange ein Song der Collage im Vordergrund bleibt, 5–60 Sekunden.
 ### Bildversatz
 
 Für Fernseher, die das Bild später zeigen, als sie den Ton spielen, −300 bis +300 ms. Wie du den Wert
-findest, steht auf der Seite [Mikrofone](microphones.md#drei-werte-für-alle-spieler). Die Wertung ändert er
+findest, steht auf der Seite [Mikrofone](microphones.md#drei-werte-unter-dem-kanal). Die Wertung ändert er
 nie.
 
 <!-- id: Video -->
@@ -392,15 +392,9 @@ Zeigt in der Ecke, wie viele Bilder das Spiel pro Sekunde zeichnet. Normalerweis
 <!-- id: Microphones -->
 ### Mikrofone zuordnen und testen
 
-Öffnet die Seite, auf der du festlegst, wer in welches Mikrofon singt, und siehst, ob es etwas hört. Siehe
+Öffnet die Seite, auf der du festlegst, wer in welches Mikrofon singt, und siehst, ob es etwas hört. Dort
+stellst du auch die [Verzögerung jedes Mikrofons](microphones.md#drei-werte-unter-dem-kanal) ein. Siehe
 [Zuordnen und testen](microphones.md#zuordnen-und-testen).
-
-<!-- id: MicDelay -->
-### Mikrofonverzögerung
-
-Wie spät ein gesungener Ton ankommt, 0–500 ms, normal 200. Erscheint deine Stimme hinter den Noten, erhöhe
-den Wert. Die Mikrofonseite kann ihn [messen](microphones.md#die-verzögerung-messen), und manchmal
-[schlagen die Ergebnisse einen besseren vor](scoring.md#mikrofonverzögerung).
 
 <!-- id: MicGate -->
 ### Rauschschwelle

@@ -48,7 +48,8 @@ impl Singer {
             search_devices();
         }
         editor.set_mic(state);
-        editor.set_mic_delay(settings.mic_delay_ms as f64);
+        let input = self.mic.inputs().pop().flatten();
+        editor.set_mic_delay(settings.mic_delay_of(input.as_ref()) as f64);
         // Between two blocks nothing changes: the screen is drawn more often
         // than the microphone delivers.
         if !block.is_empty() {
@@ -112,6 +113,14 @@ mod stand_in {
 
         pub fn states(&self) -> Vec<MicState> {
             vec![self.state]
+        }
+
+        pub fn inputs(&self) -> Vec<Option<(String, i64)>> {
+            let saved = self.started.as_ref().and_then(|started| match started {
+                Asked::Start(_, saved) => saved.get(&0).cloned(),
+                Asked::Stop => None,
+            });
+            vec![saved]
         }
 
         pub fn stop(&mut self) {

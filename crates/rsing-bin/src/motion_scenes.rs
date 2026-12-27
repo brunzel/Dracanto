@@ -79,8 +79,11 @@ fn results(case: &str, time: f64, players: usize) -> results::fixtures::Scene<'s
         "results-video" => scene.rows[1].mic_failed = true,
         "results-delay" => {
             scene.delay = Some(rsing_ui::results::DelayOffer {
-                old_ms: 200,
-                new_ms: 320,
+                mics: vec![rsing_ui::results::BetterDelay {
+                    singers: scene.rows[0].name.clone(),
+                    old_ms: 200,
+                    new_ms: 320,
+                }],
                 applied: time > 5000.,
             });
         }

@@ -88,7 +88,7 @@ bar are the selected note in every octave, so you see how far away you are.
 > [noise gate](settings.md#noise-gate). Some Bluetooth headphones sound worse while their own microphone is
 > in use. Then choose another microphone for player 1.
 
-If the track is always a bit too late, raise the [mic delay](settings.md#mic-delay).
+If the track is always a bit too late, raise the [mic delay](microphones.md#three-values-below-the-channel) of this microphone.
 If the microphone is [muted or not working](microphones.md#messages-about-microphones), a message stands in place of the bar.
 
 ## Type lyrics

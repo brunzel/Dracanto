@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "Kolajdaki video sayısı."),
     ("How long one song of the collage stays in front.", "Kolajdaki bir şarkının ne kadar süre önde kaldığı."),
     ("Choose who sings into which microphone, and see whether it is heard.", "Kimin hangi mikrofona söylediğini seç ve mikrofonun ses alıp almadığına bak."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "Söylenen notanın ne kadar geç ulaştığı. Ses notaların gerisinde çiziliyorsa artır."),
     ("Quieter sounds than this do not count as singing.", "Bundan daha alçak sesler şarkı söylemek sayılmaz."),
     ("How many seconds a medley plays before the first note of every song.", "Medley'in her şarkının ilk notasından önce kaç saniye çaldığı."),
     ("Everything", "Her şey"),

@@ -69,7 +69,7 @@ fn run_song(mic: FakeMic) -> Vec<i64> {
     );
     // The synthetic mic sings in absolute song time; the 200 ms pipeline
     // delay would shift every stamp — neutralize it for the trace.
-    engine.mic_delay_ms = 0.0;
+    engine.set_mic_delays(&[0.0; rsing_ui::MAX_PLAYERS]);
     let mut mic = mic;
     let block_ms = engine.block_duration_ms();
     let mut guard = 0;
@@ -401,13 +401,13 @@ fn full_note_celebration_waits_for_last_compensated_beat_and_never_changes_score
         engine.note_hits().to_vec()
     };
     for beat in 0..3 {
-        clock.set_position_ms(engine.mic_delay_ms + (beat as f64 + 0.5) * 125.0);
+        clock.set_position_ms(engine.mic_delay_ms() + (beat as f64 + 0.5) * 125.0);
         engine.record_pitch(0, Some(0.0));
         assert_eq!(hits(&mut engine)[0][0], None);
         assert!(engine.feedback.events().is_empty());
     }
     let score_before = engine.live_scores()[0];
-    clock.set_position_ms(engine.mic_delay_ms + 3.5 * 125.0);
+    clock.set_position_ms(engine.mic_delay_ms() + 3.5 * 125.0);
     engine.record_pitch(0, Some(0.0));
     assert_eq!(hits(&mut engine)[0][0], Some(true));
     assert!(engine.live_scores()[0] > score_before);
@@ -463,12 +463,12 @@ fn input_levels_start_at_the_noise_gate() {
     );
     let block = |db: f64| vec![10f32.powf(db as f32 / 20.0); BLOCK];
     assert_eq!(engine.levels(), [0.0, 0.0]);
-    engine.configure_mics(0.0, -40.0);
+    engine.set_mic_gate(-40.0);
     engine.process_block(&[block(-41.0), block(-25.0)]);
     assert_eq!(engine.levels()[0], 0.0);
     assert!((engine.levels()[1] - 0.5).abs() < 0.01);
     // The same voice at a lower gate, and no fresh block for player 2.
-    engine.configure_mics(0.0, -60.0);
+    engine.set_mic_gate(-60.0);
     engine.process_block(&[block(-41.0), vec![]]);
     assert!(engine.levels()[0] > 0.3 && engine.levels()[1] > 0.4);
     engine.process_block(&[block(0.0), vec![]]);
@@ -490,7 +490,7 @@ fn missing_callbacks_are_not_silence_and_real_silence_is_not_held() {
         clock.clone(),
         rsing_scoring::Difficulty::Hard,
     );
-    engine.mic_delay_ms = 0.0;
+    engine.set_mic_delays(&[0.0; rsing_ui::MAX_PLAYERS]);
     clock.set_position_ms(70.0);
     engine.process_block(&[vec![]]);
     assert!(engine.samples[0].is_empty());
@@ -516,7 +516,7 @@ fn difficulty_changes_do_not_recalculate_history_and_players_score_independently
         clock.clone(),
         rsing_scoring::Difficulty::Easy,
     );
-    clock.set_position_ms(engine.mic_delay_ms + 62.5);
+    clock.set_position_ms(engine.mic_delay_ms() + 62.5);
     engine.record_pitch(0, Some(2.0));
     engine.record_pitch(1, None);
     let scores = engine.live_scores();
@@ -556,7 +556,7 @@ fn sing_perfectly(bpm: u32, melody: &[i32], phase_ms: f64) -> i64 {
         rsing_scoring::Difficulty::Easy,
     );
     // Average age of a block when it is read: half a frame and buffer step.
-    engine.mic_delay_ms = 15.0;
+    engine.set_mic_delays(&[15.0; rsing_ui::MAX_PLAYERS]);
     let rate = SAMPLE_RATE as f64;
     let end_ms = 500.0 + pitches.len() as f64 * beat_ms + 300.0;
     let mut angle = 0.0f64;
@@ -673,7 +673,7 @@ fn unequal_round(together: bool, bonus: bool) -> GameplayEngine {
     let clock = Arc::new(SongClock::new());
     let hard = rsing_scoring::Difficulty::Hard;
     let mut engine = GameplayEngine::new(&song, 2, SAMPLE_RATE, BLOCK, Arc::clone(&clock), hard);
-    engine.mic_delay_ms = 0.0;
+    engine.set_mic_delays(&[0.0; rsing_ui::MAX_PLAYERS]);
     engine.set_together(together);
     engine.set_line_bonus(bonus);
     for beat in 0..16 {
@@ -719,4 +719,28 @@ fn a_single_singer_never_sings_together() {
     let mut engine = GameplayEngine::new(&song, 1, SAMPLE_RATE, BLOCK, clock, hard);
     engine.set_together(true);
     assert!(!engine.together() && engine.ranked());
+}
+
+#[test]
+fn every_player_is_heard_with_the_delay_of_their_own_microphone() {
+    let song = parse_song(SONG);
+    let clock = Arc::new(SongClock::new());
+    let difficulty = rsing_scoring::Difficulty::Easy;
+    let mut engine = GameplayEngine::new(&song, 3, SAMPLE_RATE, BLOCK, clock.clone(), difficulty);
+    engine.set_mic_delays(&[80.0, 350.0]);
+    assert_eq!(
+        [0, 1, 2].map(|p| engine.mic_delay_of(p)),
+        [80.0, 350.0, 200.0]
+    );
+    assert_eq!(
+        engine.mic_delay_ms(),
+        350.0,
+        "everybody has been heard then"
+    );
+    clock.set_position_ms(1_000.0);
+    for player in 0..3 {
+        engine.record_pitch(player, Some(0.0));
+    }
+    let times: Vec<_> = engine.samples.iter().map(|s| s[0].time_ms).collect();
+    assert_eq!(times, [920.0, 650.0, 800.0]);
 }

@@ -7,10 +7,10 @@
 
 use rsing_library::settings::{
     CHALLENGE_JOKERS_MAX, COLLAGE_COUNT_MAX, COLLAGE_TENURE_MAX, COLLAGE_TENURE_MIN,
-    COLLAGE_TENURE_STEP, DUEL_SHARE_STEP, MEDLEY_LEAD_MAX, MEDLEY_LEAD_MIN, MIC_DELAY_MAX_MS,
-    MIC_DELAY_STEP_MS, MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB, PICTURE_OFFSET_MAX_MS,
-    PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_STEP_MS, PREVIEW_FADE_MAX_MS, PREVIEW_FADE_STEP_MS,
-    STICK_SENSITIVITY_MAX, STICK_SENSITIVITY_MIN,
+    COLLAGE_TENURE_STEP, DUEL_SHARE_STEP, MEDLEY_LEAD_MAX, MEDLEY_LEAD_MIN, MIC_GATE_MAX_DB,
+    MIC_GATE_MIN_DB, MIC_GATE_STEP_DB, PICTURE_OFFSET_MAX_MS, PICTURE_OFFSET_MIN_MS,
+    PICTURE_OFFSET_STEP_MS, PREVIEW_FADE_MAX_MS, PREVIEW_FADE_STEP_MS, STICK_SENSITIVITY_MAX,
+    STICK_SENSITIVITY_MIN,
 };
 use rsing_library::{
     BestList, CantiPlace, Clicks, ExtraDisplay, GroupBy, LinePraise, LyricEffect, MotionMode,
@@ -160,7 +160,6 @@ pub enum Row {
     VideoFit,
     FrameRate,
     Microphones,
-    MicDelay,
     MicGate,
     AbortedDuel,
     Camera,
@@ -242,7 +241,6 @@ fields! {
     CollageCount => collage_count,
     CollageTenure => collage_tenure,
     PictureOffset => picture_offset_ms,
-    MicDelay => mic_delay_ms,
     MicGate => mic_gate_db,
     Camera => camera,
     CameraSize => camera_size,
@@ -288,7 +286,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 78] = [
+    pub const ALL: [Self; 77] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -342,7 +340,6 @@ impl Row {
         Self::VideoFit,
         Self::FrameRate,
         Self::Microphones,
-        Self::MicDelay,
         Self::MicGate,
         Self::MicGain,
         Self::RecordVoices,
@@ -421,11 +418,9 @@ impl Row {
             | Self::Video
             | Self::VideoFit
             | Self::FrameRate => Category::Picture,
-            Self::Microphones
-            | Self::MicDelay
-            | Self::MicGate
-            | Self::MicGain
-            | Self::RecordVoices => Category::Microphones,
+            Self::Microphones | Self::MicGate | Self::MicGain | Self::RecordVoices => {
+                Category::Microphones
+            }
             Self::Camera | Self::CameraSize | Self::CameraMirror | Self::CameraAuto => {
                 Category::Camera
             }
@@ -483,7 +478,6 @@ impl Row {
             Self::CollageTenure => "Collage song length",
             Self::PictureOffset => "Picture offset",
             Self::Microphones => "Assign and test microphones",
-            Self::MicDelay => "Mic delay",
             Self::MicGate => "Noise gate",
             Self::Camera => "Camera",
             Self::CameraSize => "Resolution",
@@ -567,7 +561,6 @@ impl Row {
             Self::CollageTenure => "How long one song of the collage stays in front.",
             Self::PictureOffset => "For televisions that show the picture later than they play the sound. The test is under Assign and test microphones.",
             Self::Microphones => "Choose who sings into which microphone, and see whether it is heard.",
-            Self::MicDelay => "How late a sung note arrives. If the voice is drawn behind the notes, raise it.",
             Self::MicGate => "Quieter sounds than this do not count as singing.",
             Self::Camera => "The camera that shows the singers behind the notes. The key W switches it on and off during a song. Nothing is recorded.",
             Self::CameraSize => "Size of the camera picture. The camera uses the nearest size that it has.",
@@ -628,7 +621,6 @@ impl Row {
             Self::CollageCount => return settings.collage_count.to_string(),
             Self::CollageTenure => return format!("{} s", settings.collage_tenure),
             Self::PictureOffset => return format!("{:+} ms", settings.picture_offset_ms),
-            Self::MicDelay => return format!("{} ms", settings.mic_delay_ms),
             Self::MicGate => return format!("{} dB", settings.mic_gate_db),
             Self::MicGain => return format!("{:+} dB", singing.mic_gain_db),
             Self::SongVolume => return volume(singing.song_volume),
@@ -813,7 +805,6 @@ impl Row {
                 | Self::CollageCount
                 | Self::CollageTenure
                 | Self::PictureOffset
-                | Self::MicDelay
                 | Self::MicGate
                 | Self::MedleyLead
                 | Self::PreviewVolume
@@ -909,10 +900,6 @@ impl Row {
                 let offset = settings.picture_offset_ms + step * PICTURE_OFFSET_STEP_MS;
                 settings.picture_offset_ms =
                     offset.clamp(PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_MAX_MS);
-            }
-            Self::MicDelay => {
-                let delay = settings.mic_delay_ms + step * MIC_DELAY_STEP_MS;
-                settings.mic_delay_ms = delay.clamp(0, MIC_DELAY_MAX_MS);
             }
             Self::MicGate => {
                 let gate = settings.mic_gate_db + step * MIC_GATE_STEP_DB;
@@ -1632,7 +1619,6 @@ mod tests {
                 assert!((STICK_SENSITIVITY_MIN..=STICK_SENSITIVITY_MAX)
                     .contains(&settings.stick_sensitivity));
                 assert!((MEDLEY_LEAD_MIN..=MEDLEY_LEAD_MAX).contains(&settings.medley_lead));
-                assert!((0..=MIC_DELAY_MAX_MS).contains(&settings.mic_delay_ms));
                 assert!((MIC_GATE_MIN_DB..=MIC_GATE_MAX_DB).contains(&settings.mic_gate_db));
                 assert!((0..=100).contains(&settings.singing.song_volume));
                 assert!((0..=MIC_GAIN_MAX_DB).contains(&settings.singing.mic_gain_db));

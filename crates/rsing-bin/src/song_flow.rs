@@ -39,7 +39,7 @@ impl GameplaySession {
         // What was sung last is still on its way through the microphones and
         // has to be sung again. A pause during the run-up does not add to it.
         let decided =
-            self.audio.position_ms() - self.engine.mic_delay_ms - self.engine.block_duration_ms();
+            self.audio.position_ms() - self.engine.mic_delay_ms() - self.engine.block_duration_ms();
         self.playback.continues_at_ms = Some(self.run_up().unwrap_or(decided));
     }
 
@@ -221,7 +221,7 @@ mod tests {
             clock.advance_ms(FRAME_MS);
             if now - captured >= block_ms {
                 captured += block_ms;
-                let heard = clock.position_ms() - session.engine.mic_delay_ms;
+                let heard = clock.position_ms() - session.engine.mic_delay_ms();
                 let run_up = session
                     .playback
                     .continues_at_ms

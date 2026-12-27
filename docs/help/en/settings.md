@@ -373,7 +373,7 @@ How long one song of the collage stays in front, 5–60 seconds.
 ### Picture offset
 
 For televisions that show the picture later than they play the sound, −300 to +300 ms. How
-to find the value is on the page [Microphones](microphones.md#three-values-for-all-players).
+to find the value is on the page [Microphones](microphones.md#three-values-below-the-channel).
 It never changes the scoring.
 
 <!-- id: Video -->
@@ -406,14 +406,8 @@ Shows in the corner how many pictures the game draws per second. Normally it is 
 ### Assign and test microphones
 
 Opens the page on which you choose who sings into which microphone and see whether it is
-heard. See [Assign and test](microphones.md#assign-and-test).
-
-<!-- id: MicDelay -->
-### Mic delay
-
-How late a sung note arrives, 0–500 ms, normally 200. If your voice appears behind the
-notes, raise it. The microphone page can [measure it](microphones.md#measure-the-delay), and the
-results may [suggest a better value](scoring.md#mic-delay).
+heard. There you also set the [delay of each microphone](microphones.md#three-values-below-the-channel).
+See [Assign and test](microphones.md#assign-and-test).
 
 <!-- id: MicGate -->
 ### Noise gate

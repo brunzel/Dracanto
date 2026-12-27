@@ -358,12 +358,13 @@ impl Show {
             let level = engine.levels().get(player).copied().unwrap_or(0.0);
             // After a pause the song goes back, but the newest sample is still
             // the one from before. Nobody is heard until new ones count.
-            let heard_ms = engine.clock.position_ms() - engine.mic_delay_ms;
+            let delay_ms = engine.mic_delay_of(player);
+            let heard_ms = engine.clock.position_ms() - delay_ms;
             let samples = &engine.samples[player][..];
             let old = samples.last().is_some_and(|s| s.time_ms > heard_ms + 1.0);
             let heard = Heard {
                 samples: if old { &[] } else { samples },
-                now_ms: now_ms - engine.mic_delay_ms,
+                now_ms: now_ms - delay_ms,
                 tolerance,
                 level,
             };
@@ -701,7 +702,7 @@ impl LineMeter {
         model: &SongModel,
         now_ms: f64,
     ) {
-        let heard_ms = now_ms - engine.mic_delay_ms;
+        let heard_ms = now_ms - engine.mic_delay_of(player);
         // Results come late: the old line stays until the next one is heard.
         let next = engine.scoring_line(player).filter(|&line| {
             self.line.is_none()
@@ -876,7 +877,7 @@ mod tests {
         let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
         let easy = rsing_scoring::Difficulty::Easy;
         let mut engine = GameplayEngine::new(&song, 1, 44100, 2048, clock.clone(), easy);
-        engine.mic_delay_ms = 0.0;
+        engine.set_mic_delays(&[0.0; crate::MAX_PLAYERS]);
         engine.samples[0] = voice(0.0, 0.0, |_, _| 0.0);
         let last = engine.samples[0].last().unwrap().time_ms;
         let mut heard = |at: f64| {

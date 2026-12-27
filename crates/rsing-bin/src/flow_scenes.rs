@@ -264,6 +264,7 @@ impl Scene<'_> {
                 age_ms: self.counting.stage_ms(),
                 difficulties: &levels[..singers.len()],
                 difficulty: "medium",
+                mic_delay_ms: 200.0,
                 settings: &settings,
             };
             let stage = (self.case != "medley-loading").then_some((&mut stage, look));
@@ -344,14 +345,14 @@ impl Scene<'_> {
                 "pause-muted" => vec![MicState::Works, MicState::Muted],
                 _ => Vec::new(),
             },
-            mic_delay_ms: 120,
+            mic_delays: vec![Some(120), Some(200), Some(90), Some(200)],
             lyrics_large: medley,
             row: if time < 1_000.0 {
                 PauseRow::Buttons
             } else if medley {
                 PauseRow::LyricsSize
             } else {
-                PauseRow::MicDelay
+                PauseRow::MicDelay(0)
             },
         };
         let left = 1.0 - (time - 2_000.0).max(0.0) / EXIT_MS;

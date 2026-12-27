@@ -100,8 +100,8 @@ pub(super) fn sing(app: &mut App, until_ms: f64, silent: &[usize]) {
     let block = session.engine.block_duration_ms();
     while clock.position_ms() < until_ms {
         clock.advance_ms(block);
-        let heard = clock.position_ms() - session.engine.mic_delay_ms;
         for player in 0..session.num_players {
+            let heard = clock.position_ms() - session.engine.mic_delay_of(player);
             let notes = &session.voice(player).model.notes;
             // One block longer, or the phase of the blocks would matter.
             let pitch = active_pitch(heard, notes).or_else(|| active_pitch(heard - 50.0, notes));
@@ -387,7 +387,7 @@ P2\n: 0 16 4 li\n- 16\n: 480 16 5 le\n- 496\nE\n";
         app.game.library[0].audio = Some("a.wav".into());
         let path = app.selected_audio_path().unwrap();
         app.song_audio.provide(path, silence(51_000));
-        let delay_ms = app.settings.mic_delay_ms as f64;
+        let delay_ms = app.slowest_mic_ms();
         read_chart(&mut app);
         let counted = app.song_files.range(delay_ms, app.song_audio.duration_ms());
         let counted = counted.map(|range| (range.start_ms, range.end_ms));

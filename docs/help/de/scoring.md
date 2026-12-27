@@ -91,9 +91,10 @@ Mit [Titel für Punkte](settings.md#titel-für-punkte) geben die Ergebnisse jede
 
 ## Mikrofonverzögerung
 
-Passt eine andere Mikrofonverzögerung besser zu eurem Gesang, schlagen die Ergebnisse sie vor. `F7`
-übernimmt sie. Was die Verzögerung ist, steht auf der Seite
-[Mikrofone](microphones.md#drei-werte-für-alle-spieler).
+Passt eine andere Mikrofonverzögerung besser zu eurem Gesang, schlagen die Ergebnisse sie vor. Bei
+mehreren Mikrofonen steht dabei, wessen gemeint ist, und nur dieses ändert sich. `F7` übernimmt den
+Vorschlag. Was die Verzögerung ist, steht auf der Seite
+[Mikrofone](microphones.md#drei-werte-unter-dem-kanal).
 
 ---
 

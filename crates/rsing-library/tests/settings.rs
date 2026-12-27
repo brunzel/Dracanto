@@ -175,10 +175,64 @@ fn microphone_settings_round_trip() {
     let settings = Settings {
         mic_delay_ms: 320,
         mic_gate_db: -34,
+        mic_delays: [
+            (("Radio \"A\"".to_string(), 0), 150),
+            (("Radio \"A\"".to_string(), 1), 160),
+        ]
+        .into(),
         ..Default::default()
     };
     save_settings(&settings, Some(&path)).unwrap();
     assert_eq!(load_settings(Some(&path)), settings);
+}
+
+#[test]
+fn every_microphone_has_its_own_delay() {
+    let input = |name: &str, channel| (name.to_string(), channel);
+    let mut settings = Settings::default();
+    settings.set_mic_delay(&input("Radio", 1), 130);
+    settings.set_mic_delay(&input("Laptop", 0), 9000);
+    let delay = |name, channel| settings.mic_delay_of(Some(&input(name, channel)));
+    assert_eq!(delay("Radio", 1), 130);
+    assert_eq!(delay("Laptop", 0), 500);
+    assert_eq!(delay("Radio", 0), 200, "the other channel is another one");
+    assert_eq!(settings.mic_delay_of(None), 200);
+}
+
+#[test]
+fn the_common_delay_of_older_versions_is_where_every_microphone_begins() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"mic_delay_ms": 320, "channel_map": {"0": ["Radio", 0]}}"#,
+    )
+    .unwrap();
+    let mut settings = load_settings(Some(&path));
+    let radio = ("Radio".to_string(), 0);
+    assert_eq!(settings.mic_delay_of(Some(&radio)), 320);
+    settings.set_mic_delay(&radio, 120);
+    save_settings(&settings, Some(&path)).unwrap();
+    let settings = load_settings(Some(&path));
+    assert_eq!(settings.mic_delay_of(Some(&radio)), 120);
+    assert_eq!(settings.mic_delay_of(Some(&("Laptop".to_string(), 0))), 320);
+}
+
+#[test]
+fn damaged_delays_are_left_out() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"mic_delays": [["A", 0, 9000], ["B", 0], [1, 0, 50], "C", ["D", 1, -5]]}"#,
+    )
+    .unwrap();
+    let delays = load_settings(Some(&path)).mic_delays;
+    let delays: Vec<_> = delays.into_iter().collect();
+    assert_eq!(
+        delays,
+        [(("A".to_string(), 0), 500), (("D".to_string(), 1), 0)]
+    );
 }
 
 #[test]

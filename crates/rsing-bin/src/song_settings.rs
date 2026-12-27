@@ -107,15 +107,13 @@ impl App {
 
     /// Give the resting song everything that is not what it was `before`.
     fn apply_to_song(&mut self, before: &rsing_library::Settings) {
-        self.shift_song_end((self.settings.mic_delay_ms - before.mic_delay_ms) as f64);
+        self.follow_song_mics();
         let Screen::Gameplay(mut session) = std::mem::replace(&mut self.screen, Screen::None)
         else {
             return;
         };
         let now = &self.settings;
-        session
-            .engine
-            .configure_mics(now.mic_delay_ms as f64, now.mic_gate_db as f64);
+        session.engine.set_mic_gate(now.mic_gate_db as f64);
         session.mic.set_gain_db(now.singing.mic_gain_db as f64);
         session.engine.feedback.praise = now.singing.line_praise;
         session.engine.feedback.say_streaks = now.show_streaks;
@@ -256,16 +254,17 @@ mod tests {
         use rsing_scoring::Difficulty;
         let mut app = singing();
         press(&mut app, &[KeyCode::KeyE]);
-        app.settings.mic_delay_ms += 50;
+        let radio = ("Radio".to_string(), 0);
+        app.player_inputs.note(vec![Some(radio.clone())]);
+        app.settings.set_mic_delay(&radio, 250);
         app.settings.mic_gate_db += 3;
         app.settings.show_streaks = false;
         app.settings.difficulty = Difficulty::Hard.as_str().into();
         app.settings.singing.line_bonus = false;
-        let delay = app.settings.mic_delay_ms as f64;
         let scores = session(&app).engine.live_scores();
         app.leave_settings();
         let session = session(&app);
-        assert_eq!(session.engine.mic_delay_ms, delay);
+        assert_eq!(session.engine.mic_delay_of(0), 250.0);
         assert!(session.playback.delay_changed);
         assert!(!session.engine.feedback.say_streaks);
         let levels = session.engine.difficulties();

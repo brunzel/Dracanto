@@ -25,15 +25,16 @@ Das Spiel merkt sich deine Wahl, auch wenn ein Gerät gerade nicht angeschlossen
 Auch in der Spielerauswahl kannst du die Mikrofone prüfen: Das Zeichen jedes Spielers füllt
 sich mit seiner Stimme.
 
-## Drei Werte für alle Spieler
+## Drei Werte unter dem Kanal
 
-`Tab` geht vom Kanal zu drei Werten darunter. Sie stehen auch in den
-[Einstellungen](settings.md#mikrofone).
+`Tab` geht vom Kanal zu drei Werten darunter. Die **Mikrofonverzögerung** gehört zum Mikrofon des
+gewählten Spielers: Jedes Mikrofon hat seine eigene. Die anderen beiden gelten für alle und stehen
+auch in den [Einstellungen](settings.md#mikrofone).
 
 | Wert | Bereich | Ändere ihn, wenn |
 |---|---|---|
 | **Rauschschwelle** | −60 bis −20 dB, normal −40 | Die Lautsprecher machen Punkte: erhöhen. Eine leise Stimme wird nicht gehört: verringern. |
-| **Mikrofonverzögerung** | 0 bis 500 ms, normal 200 | Deine Stimme erscheint zu spät auf den Noten, zum Beispiel mit einem Funkmikrofon: erhöhen. |
+| **Mikrofonverzögerung** | 0 bis 500 ms je Mikrofon, anfangs 200 | Deine Stimme erscheint zu spät auf den Noten, zum Beispiel mit einem Funkmikrofon: erhöhen. |
 | **Bildversatz** | −300 bis +300 ms, normal 0 | Das Bild passt nicht zum Ton, zum Beispiel am Fernseher. |
 
 **So stellst du den Bildversatz ein:** Drücke `Tab`, bis **Bildversatz** gewählt ist. Sieh
@@ -51,11 +52,12 @@ Sind alle Mikrofone zu leise für das Spiel, erhöhe die
 2. Halte das Mikrofon wie beim Singen und sei leise. Benutze keine Kopfhörer.
 3. Drücke `Enter`. Die Lautsprecher spielen etwa zehn Sekunden lang zwölf Töne.
 
-Danach stellt das Spiel die Verzögerung dieses Mikrofons ein. `Enter` bricht eine laufende Messung ab.
+Danach stellt das Spiel die Verzögerung dieses Mikrofons ein, die der anderen bleibt. `Enter` bricht
+eine laufende Messung ab. Miss so jedes eurer Mikrofone. Das Spiel merkt sich die Verzögerung zu
+Gerät und Kanal. Sie stimmt also auch, wenn ein anderer Spieler das Mikrofon nimmt.
 
-Hören andere Mikrofone die Töne auch, stehen ihre Verzögerungen darunter. Das Spiel hat einen Wert
-für alle Spieler. Miss deshalb die Art von Mikrofon, die ihr am meisten benutzt. Hört es zu wenige
-Töne, mache die [Klangeffekte](settings.md#klangeffekte) oder die Lautsprecher lauter oder geh näher heran.
+Hört es zu wenige Töne, mache die [Klangeffekte](settings.md#klangeffekte) oder die Lautsprecher
+lauter oder geh näher heran.
 
 ## Meldungen zu Mikrofonen
 

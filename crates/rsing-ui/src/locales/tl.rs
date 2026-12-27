@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "Bilang ng mga video sa collage."),
     ("How long one song of the collage stays in front.", "Kung gaano katagal nasa harap ang isang kanta ng collage."),
     ("Choose who sings into which microphone, and see whether it is heard.", "Piliin kung sino ang kakanta sa aling mikropono, at tingnan kung naririnig ito."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "Kung gaano kahuli dumarating ang boses. Taasan kung nasa likod ng mga nota ang boses."),
     ("Quieter sounds than this do not count as singing.", "Hindi binibilang na pagkanta ang mga tunog na mas mahina rito."),
     ("How many seconds a medley plays before the first note of every song.", "Kung ilang segundo tumutugtog ang medley bago ang unang nota ng bawat kanta."),
     ("Everything", "Lahat"),

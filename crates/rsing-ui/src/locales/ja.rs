@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "コラージュに表示する動画の数です。"),
     ("How long one song of the collage stays in front.", "コラージュの1曲が前面に出ている時間です。"),
     ("Choose who sings into which microphone, and see whether it is heard.", "誰がどのマイクで歌うかを選び、音が届いているかを確認します。"),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "歌声が届くまでの遅れです。声が音符より後ろに表示されるときは上げてください。"),
     ("Quieter sounds than this do not count as singing.", "これより小さい音は歌声として扱いません。"),
     ("How many seconds a medley plays before the first note of every song.", "メドレーの各曲で、最初の音符の前に何秒流すかを決めます。"),
     ("Everything", "すべて表示"),

@@ -59,12 +59,48 @@ impl NextStep {
     }
 }
 
-/// A microphone delay that would have fitted the singing better.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Microphone delays that would have fitted the singing better.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DelayOffer {
+    /// One entry per microphone, and at least one.
+    pub mics: Vec<BetterDelay>,
+    pub applied: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BetterDelay {
+    /// Who sang into this microphone; empty if there was only one.
+    pub singers: String,
     pub old_ms: i64,
     pub new_ms: i64,
-    pub applied: bool,
+}
+
+impl DelayOffer {
+    fn text(&self) -> String {
+        let named = |mic: &BetterDelay, value: String| match mic.singers.as_str() {
+            "" => value,
+            singers => format!("{singers} {value}"),
+        };
+        if let ([mic], false) = (&self.mics[..], self.applied) {
+            let hint = message(
+                "Mic delay {old} → {new} ms fits the singing better",
+                &[
+                    ("old", mic.old_ms.to_string()),
+                    ("new", mic.new_ms.to_string()),
+                ],
+            );
+            return match mic.singers.as_str() {
+                "" => hint,
+                singers => format!("{singers}: {hint}"),
+            };
+        }
+        let values = self.mics.iter().map(|mic| {
+            let old = (!self.applied).then(|| format!("{} → ", mic.old_ms));
+            named(mic, format!("{}{} ms", old.unwrap_or_default(), mic.new_ms))
+        });
+        let values: Vec<_> = values.collect();
+        format!("{}: {}", tr("Mic delay"), values.join("  ·  "))
+    }
 }
 
 pub struct ResultsView<'a> {
@@ -78,7 +114,7 @@ pub struct ResultsView<'a> {
     pub over_video: bool,
     pub steps: &'a [NextStep],
     pub focus: NextStep,
-    pub delay: Option<DelayOffer>,
+    pub delay: Option<&'a DelayOffer>,
 }
 
 /// Inks for headline and side notes outside the cards. The scrim over a video
@@ -1171,23 +1207,13 @@ fn draw_buttons(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32, h: f32) -> V
     regions
 }
 
-/// The hint that another microphone delay fits better; it can be applied once.
-fn draw_delay(c: &mut Canvas<'_>, offer: DelayOffer, w: f32, h: f32) -> Option<HitRegion> {
+/// The hint that other microphone delays fit better; it can be applied once.
+fn draw_delay(c: &mut Canvas<'_>, offer: &DelayOffer, w: f32, h: f32) -> Option<HitRegion> {
     let s = c.s;
-    let value = if offer.applied {
-        format!("{}: {} ms", tr("Mic delay"), offer.new_ms)
-    } else {
-        let hint = message(
-            "Mic delay {old} → {new} ms fits the singing better",
-            &[
-                ("old", offer.old_ms.to_string()),
-                ("new", offer.new_ms.to_string()),
-            ],
-        );
-        match crate::pad::key("F7") {
-            Some(key) => format!("{key}  ·  {hint}"),
-            None => hint,
-        }
+    let hint = offer.text();
+    let value = match crate::pad::key("F7").filter(|_| !offer.applied) {
+        Some(key) => format!("{key}  ·  {hint}"),
+        None => hint,
     };
     let font = c.body(16.0);
     let max = 860.0 * s;
@@ -1207,6 +1233,25 @@ fn draw_delay(c: &mut Canvas<'_>, offer: DelayOffer, w: f32, h: f32) -> Option<H
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_better_delay_says_whose_microphone_it_means() {
+        let mic = |singers: &str, old_ms, new_ms| BetterDelay {
+            singers: singers.into(),
+            old_ms,
+            new_ms,
+        };
+        let text = |mics: Vec<BetterDelay>, applied| DelayOffer { mics, applied }.text();
+        let hint = "Mic delay 200 → 320 ms fits the singing better";
+        assert_eq!(text(vec![mic("", 200, 320)], false), hint);
+        assert_eq!(text(vec![mic("", 200, 320)], true), "Mic delay: 320 ms");
+        let ann = vec![mic("Ann", 200, 320)];
+        assert_eq!(text(ann.clone(), false), format!("Ann: {hint}"));
+        assert_eq!(text(ann, true), "Mic delay: Ann 320 ms");
+        let both = vec![mic("Ann", 200, 320), mic("Ben, Cem", 150, 90)];
+        let expected = "Mic delay: Ann 200 → 320 ms  ·  Ben, Cem 150 → 90 ms";
+        assert_eq!(text(both, false), expected);
+    }
 
     #[test]
     fn cards_and_the_panel_below_fit_one_to_six_singers_at_supported_resolutions() {

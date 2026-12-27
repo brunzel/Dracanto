@@ -209,6 +209,8 @@ pub(super) struct StageLook<'a> {
     pub age_ms: f64,
     pub difficulties: &'a [rsing_scoring::Difficulty],
     pub difficulty: &'static str,
+    /// The one of the slowest microphone.
+    pub mic_delay_ms: f64,
     pub settings: &'a rsing_library::Settings,
 }
 
@@ -572,7 +574,7 @@ pub(super) fn draw(
             note_hits: &vec![Vec::new(); players],
             difficulty: look.difficulty,
             difficulties: look.difficulties,
-            mic_delay_ms: look.settings.mic_delay_ms as f64,
+            mic_delay_ms: look.mic_delay_ms,
             audio_duration_ms: look.range.end_ms,
             playback_start_ms: Some(look.range.start_ms),
             has_video: over_picture,

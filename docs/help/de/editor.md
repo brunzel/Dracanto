@@ -83,7 +83,7 @@ wie weit du weg bist.
 > `Bild ↓` leiser und erhöhe die [Rauschschwelle](settings.md#rauschschwelle). Manche Bluetooth-Kopfhörer klingen
 > schlechter, während ihr eigenes Mikrofon benutzt wird. Wähle dann ein anderes Mikrofon für Spieler 1.
 
-Kommt die Spur immer etwas zu spät, erhöhe die [Mikrofonverzögerung](settings.md#mikrofonverzögerung).
+Kommt die Spur immer etwas zu spät, erhöhe die [Verzögerung dieses Mikrofons](microphones.md#drei-werte-unter-dem-kanal).
 Ist das Mikrofon [stumm oder defekt](microphones.md#meldungen-zu-mikrofonen), steht an der Stelle des Balkens eine Meldung.
 
 ## Text schreiben

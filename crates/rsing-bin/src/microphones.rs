@@ -3,8 +3,8 @@
 use super::delay_test::{self, Card, DelayTest, Finding};
 use super::*;
 use rsing_library::{
-    MIC_DELAY_MAX_MS, MIC_DELAY_STEP_MS, MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB,
-    PICTURE_OFFSET_MAX_MS, PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_STEP_MS,
+    MIC_DELAY_STEP_MS, MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB, PICTURE_OFFSET_MAX_MS,
+    PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_STEP_MS,
 };
 use rsing_platform::mic::{self, InputDevices, MicCapture, MicState, MAX_PLAYERS};
 use rsing_render::DANGER;
@@ -37,6 +37,38 @@ pub(super) fn detector(settings: &rsing_library::Settings) -> rsing_pitch::Pitch
         sample_rate: SAMPLE_RATE,
         silence_threshold: rsing_pitch::db_to_rms(settings.mic_gate_db as f64),
         ..Default::default()
+    }
+}
+
+/// Which microphone everybody sings into. The delay belongs to the microphone,
+/// so nobody's is known before this is.
+#[derive(Default)]
+pub(super) struct PlayerInputs([Option<mic_test::Assignment>; MAX_PLAYERS]);
+
+impl PlayerInputs {
+    /// Take over what a capture knows. A microphone that was pulled out stays
+    /// the one of its player until there is another one.
+    pub(super) fn note(&mut self, inputs: Vec<Option<mic_test::Assignment>>) {
+        for (known, new) in self.0.iter_mut().zip(inputs) {
+            if new.is_some() {
+                *known = new;
+            }
+        }
+    }
+
+    pub(super) fn of(&self, player: usize) -> Option<&mic_test::Assignment> {
+        self.0.get(player)?.as_ref()
+    }
+
+    /// The delay of everybody's microphone.
+    pub(super) fn delays_ms(&self, settings: &rsing_library::Settings) -> [f64; MAX_PLAYERS] {
+        std::array::from_fn(|player| settings.mic_delay_of(self.of(player)) as f64)
+    }
+
+    /// The largest delay among the first `players`.
+    pub(super) fn slowest_ms(&self, settings: &rsing_library::Settings, players: usize) -> f64 {
+        let delays = self.delays_ms(settings);
+        delays.into_iter().take(players.max(1)).fold(0.0, f64::max)
     }
 }
 
@@ -149,16 +181,23 @@ impl PitchTestSession {
         works && !self.state.devices.is_empty()
     }
 
-    fn inputs(&self) -> Vec<mic_test::Assignment> {
-        let players = 0..MAX_PLAYERS;
-        players.map(|p| self.state.assignment_for(p)).collect()
+    /// The microphone of the selected player: the page changes its delay.
+    fn input(&self) -> mic_test::Assignment {
+        self.state.assignment_for(self.state.current)
+    }
+
+    /// Whether `player` still has this microphone, and the page shows it.
+    fn shows(&self, input: &mic_test::Assignment, player: usize) -> bool {
+        self.state.field == MicField::Delay
+            && self.input() == *input
+            && self.state.assignment_for(player) == *input
     }
 
     fn start_delay_test(&mut self) {
         // What was heard before does not belong to the tones.
         self.mic.keep_all(true);
         self.finding = None;
-        self.delay_test = Some(DelayTest::start(self.inputs(), self.state.current));
+        self.delay_test = Some(DelayTest::start(self.input(), self.state.current));
     }
 
     fn stop_delay_test(&mut self) {
@@ -166,37 +205,39 @@ impl PitchTestSession {
         self.delay_test = None;
     }
 
-    /// Follow the measurement. Returns the new delay at its end.
-    fn run_delay_test(&mut self, dt_ms: f64, settings: &rsing_library::Settings) -> Option<i64> {
-        if self.delay_test.is_none() && self.finding.is_none() {
-            return None;
-        }
-        // A result is good for the microphones that were there.
-        let inputs = self.inputs();
-        let elsewhere = self.state.field != MicField::Delay;
-        if elsewhere
-            || self
-                .finding
-                .as_ref()
-                .is_some_and(|f| !f.belongs_to(&inputs))
-        {
+    /// Follow the measurement. Returns the microphone and its new delay at the end.
+    fn run_delay_test(
+        &mut self,
+        dt_ms: f64,
+        settings: &rsing_library::Settings,
+    ) -> Option<(mic_test::Assignment, i64)> {
+        // A result is good for the microphone that was measured, and for no other.
+        let finding = self.finding.as_ref();
+        if finding.is_some_and(|f| !self.shows(&f.input, f.player)) {
             self.finding = None;
         }
-        let test = self.delay_test.as_mut()?;
-        if elsewhere || !test.belongs_to(&inputs) {
+        let test = self.delay_test.as_ref()?;
+        let input = test.input.clone();
+        if !self.shows(&input, test.player) {
             self.stop_delay_test();
             return None;
         }
+        let test = self.delay_test.as_mut()?;
         test.set_volume(test_volume(settings));
-        let finding = test.listen(&self.mic.take_all(), dt_ms, settings.mic_delay_ms)?;
+        let old_ms = settings.mic_delay_of(Some(&input));
+        let finding = test.listen(&self.mic.take_all(), dt_ms, old_ms)?;
         self.stop_delay_test();
         let delay_ms = finding.delay_ms();
         self.finding = Some(finding);
-        delay_ms
+        Some((input, delay_ms?))
     }
 
-    /// Returns a newly measured microphone delay.
-    fn update(&mut self, dt_ms: f64, settings: &rsing_library::Settings) -> Option<i64> {
+    /// Returns a newly measured delay and its microphone.
+    fn update(
+        &mut self,
+        dt_ms: f64,
+        settings: &rsing_library::Settings,
+    ) -> Option<(mic_test::Assignment, i64)> {
         self.next_search_ms -= dt_ms;
         if self.next_search_ms <= 0.0 {
             self.next_search_ms = SEARCH_INTERVAL_MS;
@@ -329,8 +370,13 @@ impl App {
                 }
             }
             MicField::Delay => {
-                settings.mic_delay_ms =
-                    (settings.mic_delay_ms + delta * MIC_DELAY_STEP_MS).clamp(0, MIC_DELAY_MAX_MS);
+                // Without a microphone there is nothing that could be late.
+                let input = session.input();
+                if delta == 0 || input.0.is_empty() {
+                    return;
+                }
+                let old = settings.mic_delay_of(Some(&input));
+                settings.set_mic_delay(&input, old + delta * MIC_DELAY_STEP_MS);
             }
             MicField::PictureOffset => {
                 settings.picture_offset_ms = (settings.picture_offset_ms
@@ -372,8 +418,8 @@ impl App {
     /// Follow the microphones on every screen that listens without a song.
     pub(super) fn update_microphones(&mut self, dt_ms: f64) {
         if let Some(session) = &mut self.pitch_test {
-            if let Some(delay_ms) = session.update(dt_ms, &self.settings) {
-                self.settings.mic_delay_ms = delay_ms;
+            if let Some((input, delay_ms)) = session.update(dt_ms, &self.settings) {
+                self.settings.set_mic_delay(&input, delay_ms);
                 self.save_settings();
             }
         }
@@ -385,9 +431,43 @@ impl App {
                 return;
             }
         };
-        self.setup_mic
-            .get_or_insert_with(SetupMic::new)
-            .update(players, &self.settings);
+        let setup = self.setup_mic.get_or_insert_with(SetupMic::new);
+        setup.update(players, &self.settings);
+        self.player_inputs.note(setup.mic.inputs());
+    }
+
+    /// The song that is being sung takes over the delays of its microphones,
+    /// whenever one of them or one of the microphones is another one. Then the
+    /// song also ends later or earlier, because the last notes arrive that much
+    /// later or earlier. What is decided stays decided: singing goes on at the
+    /// same place of the song.
+    pub(super) fn follow_song_mics(&mut self) {
+        let Screen::Gameplay(session) = &mut self.screen else {
+            return;
+        };
+        self.player_inputs.note(session.mic.inputs());
+        let delays = self.player_inputs.delays_ms(&self.settings);
+        let players = 0..session.num_players;
+        let engine = &mut session.engine;
+        if players
+            .map(|p| engine.mic_delay_of(p))
+            .eq(delays.iter().copied().take(session.num_players))
+        {
+            return;
+        }
+        engine.set_mic_delays(&delays);
+        session.playback.delay_changed = true;
+        // The end of a Medley excerpt leaves room for every delay.
+        if !self.medley.enabled {
+            let delay_ms = session.engine.mic_delay_ms();
+            session.playback.end_ms = rsing_ui::playback_range(&session.song, delay_ms).1;
+        }
+    }
+
+    /// The delay of the slowest microphone in this round.
+    pub(super) fn slowest_mic_ms(&self) -> f64 {
+        let players = self.game.session.num_players;
+        self.player_inputs.slowest_ms(&self.settings, players)
     }
 
     /// The capture for a new song, with the inputs that the microphone page
@@ -1005,7 +1085,10 @@ fn draw_mic_settings(
     for ((field, label, explanation), row) in SETTINGS.into_iter().zip(&rows) {
         let value = match field {
             MicField::Gate => format!("{} dB", settings.mic_gate_db).replace('-', "−"),
-            MicField::Delay => format!("{} ms", settings.mic_delay_ms),
+            MicField::Delay => {
+                let input = st.assignment_for(st.current);
+                format!("{} ms", settings.mic_delay_of(Some(&input)))
+            }
             _ => offset_label(settings),
         };
         let (all, middle) = (row.all, row.all.y + row.head / 2.0);
@@ -1172,7 +1255,11 @@ mod tests {
         let saved = game.saved();
         let before = rsing_library::Settings::default();
         assert_eq!(saved.mic_gate_db, before.mic_gate_db + MIC_GATE_STEP_DB);
-        assert_eq!(saved.mic_delay_ms, before.mic_delay_ms + MIC_DELAY_STEP_MS);
+        let usb = ("USB".to_string(), 1);
+        let delay = saved.mic_delay_of(Some(&usb));
+        assert_eq!(delay, before.mic_delay_ms + MIC_DELAY_STEP_MS);
+        assert_eq!(saved.mic_delays.len(), 1, "no other microphone changes");
+        assert_eq!(saved.mic_delay_ms, before.mic_delay_ms);
         assert_eq!(saved.picture_offset_ms, PICTURE_OFFSET_STEP_MS);
         for _ in 0..50 {
             game.0.change_mic_setting(MicField::PictureOffset, 1);
@@ -1180,7 +1267,7 @@ mod tests {
         assert_eq!(game.saved().picture_offset_ms, PICTURE_OFFSET_MAX_MS);
         // A click on the row only selects it.
         game.0.change_mic_setting(MicField::Delay, 0);
-        assert_eq!(game.saved().mic_delay_ms, saved.mic_delay_ms);
+        assert_eq!(game.saved().mic_delays, saved.mic_delays);
 
         game.0.request_statistics_quit();
         assert!(game.0.quit_requested && game.0.pitch_test.is_none());
@@ -1379,7 +1466,6 @@ mod tests {
         }
 
         // The loudspeakers of a test do not play. That changes no setting.
-        let before = app.settings.mic_delay_ms;
         app.key_down(KeyCode::Enter, None);
         app.update_microphones(5000.0);
         let done = |app: &App| {
@@ -1387,10 +1473,64 @@ mod tests {
             matches!(session.delay_card(), Some(Card::Done(_)))
         };
         assert!(done(app));
-        assert_eq!(app.settings.mic_delay_ms, before);
+        assert!(app.settings.mic_delays.is_empty());
+        // Nor beside the name of a player with another microphone.
+        app.key_down(KeyCode::Digit2, None);
+        app.update_microphones(16.0);
+        assert!(!done(app));
+        app.key_down(KeyCode::Digit1, None);
+        app.key_down(KeyCode::Enter, None);
+        app.update_microphones(5000.0);
+        assert!(done(app));
         // A result does not stand beside a value that somebody has changed since.
         app.key_down(KeyCode::ArrowRight, None);
         assert!(!done(app));
+    }
+
+    #[test]
+    fn a_delay_belongs_to_the_microphone_and_not_to_the_player() {
+        let mut game = Saving::new("delays");
+        let app = &mut game.0;
+        app.start_pitch_test();
+        // Without a microphone there is nothing to change.
+        app.change_mic_setting(MicField::Delay, 1);
+        assert!(app.settings.mic_delays.is_empty());
+        let session = app.pitch_test.as_mut().unwrap();
+        session.show_devices(devices(&["Radio", "Laptop"]));
+        for (player, channel) in [(0, 0), (1, 1), (2, 1)] {
+            session.state.select_player(player);
+            session.state.select_input(0, Some(channel));
+        }
+        let shown = |app: &App| {
+            let state = &app.pitch_test.as_ref().unwrap().state;
+            let delay = |p| app.settings.mic_delay_of(Some(&state.assignment_for(p)));
+            [0, 1, 2, 3].map(delay)
+        };
+        app.key_down(KeyCode::Digit2, None);
+        app.change_mic_setting(MicField::Delay, -5);
+        assert_eq!(shown(app)[..3], [200, 150, 150], "two share a microphone");
+        app.key_down(KeyCode::Digit1, None);
+        app.change_mic_setting(MicField::Delay, 3);
+        assert_eq!(shown(app)[..3], [230, 150, 150]);
+        // Whoever takes over a microphone takes over its delay.
+        let state = &mut app.pitch_test.as_mut().unwrap().state;
+        state.select_input(0, Some(1));
+        assert_eq!(shown(app)[0], 150);
+    }
+
+    #[test]
+    fn a_microphone_that_was_pulled_out_keeps_its_place() {
+        let input = |name: &str| Some((name.to_string(), 0));
+        let mut inputs = PlayerInputs::default();
+        let mut settings = rsing_library::Settings::default();
+        settings.set_mic_delay(&input("Radio").unwrap(), 330);
+        settings.set_mic_delay(&input("Laptop").unwrap(), 90);
+        assert_eq!(inputs.delays_ms(&settings), [200.0; MAX_PLAYERS]);
+        inputs.note(vec![input("Laptop"), input("Radio")]);
+        inputs.note(vec![None, None]);
+        assert_eq!(inputs.delays_ms(&settings)[..3], [90.0, 330.0, 200.0]);
+        assert_eq!(inputs.slowest_ms(&settings, 1), 90.0);
+        assert_eq!(inputs.slowest_ms(&settings, 2), 330.0);
     }
 
     #[test]

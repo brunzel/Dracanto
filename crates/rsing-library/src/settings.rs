@@ -53,7 +53,7 @@ pub const PARTY_ROUNDS_MAX: i64 = 32;
 /// Standard of [`Settings::party_rounds`].
 pub const PARTY_ROUNDS: i64 = 10;
 
-/// Bounds and step of [`Settings::mic_delay_ms`].
+/// Bounds and step of the delays in [`Settings::mic_delays`].
 pub const MIC_DELAY_MAX_MS: i64 = 500;
 pub const MIC_DELAY_STEP_MS: i64 = 10;
 
@@ -70,6 +70,9 @@ pub const PICTURE_OFFSET_STEP_MS: i64 = 10;
 /// Bounds of [`Settings::stick_sensitivity`].
 pub const STICK_SENSITIVITY_MIN: i64 = 1;
 pub const STICK_SENSITIVITY_MAX: i64 = 5;
+
+/// Upper bound for [`Settings::mic_delays`], so a damaged file stays harmless.
+const MIC_DELAYS_MAX: usize = 1_000;
 
 /// Upper bound for [`Settings::favourites`], so a damaged file stays harmless.
 const FAVOURITES_MAX: usize = 10_000;
@@ -93,7 +96,10 @@ pub struct Settings {
     /// renumbering between sessions; resolved against current devices on load.
     pub channel_map: BTreeMap<i64, (String, i64)>,
     /// How late a sung note arrives, from the loudspeaker to the finished
-    /// microphone block.
+    /// microphone block: (input device name, channel index) -> milliseconds.
+    pub mic_delays: BTreeMap<(String, i64), i64>,
+    /// What a microphone begins with that is not in `mic_delays` yet. Up to
+    /// version 1.2 this was the value of all microphones.
     pub mic_delay_ms: i64,
     /// Quieter input than this (dB below full scale) is silence.
     pub mic_gate_db: i64,
@@ -224,6 +230,19 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// How late sung notes arrive through this microphone (device name and
+    /// channel). One that is not known has no value of its own.
+    pub fn mic_delay_of(&self, input: Option<&(String, i64)>) -> i64 {
+        let own = input.and_then(|input| self.mic_delays.get(input));
+        own.copied().unwrap_or(self.mic_delay_ms)
+    }
+
+    /// Give one microphone its delay. All others keep theirs.
+    pub fn set_mic_delay(&mut self, input: &(String, i64), delay_ms: i64) {
+        let delay_ms = delay_ms.clamp(0, MIC_DELAY_MAX_MS);
+        self.mic_delays.insert(input.clone(), delay_ms);
+    }
+
     /// Difficulty of one player position.
     pub fn difficulty_of(&self, player: usize) -> &str {
         self.player_difficulties
@@ -273,6 +292,7 @@ impl Default for Settings {
             motion_mode: crate::MotionMode::Normal,
             language: crate::Language::default(),
             channel_map: BTreeMap::new(),
+            mic_delays: BTreeMap::new(),
             mic_delay_ms: 200,
             mic_gate_db: -40,
             player_names: Vec::new(),
@@ -409,6 +429,16 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
     }
     if let Some(delay) = int_field(data, "mic_delay_ms") {
         settings.mic_delay_ms = delay.clamp(0, MIC_DELAY_MAX_MS);
+    }
+    let delays = data.get("mic_delays").and_then(|v| v.as_array());
+    for entry in delays.into_iter().flatten().take(MIC_DELAYS_MAX) {
+        let field = |i| entry.get(i);
+        let name = field(0).and_then(|v| v.as_str());
+        let channel = field(1).and_then(|v| v.as_i64());
+        let delay = field(2).and_then(|v| v.as_i64());
+        if let (Some(name), Some(channel), Some(delay)) = (name, channel, delay) {
+            settings.set_mic_delay(&(name.to_string(), channel), delay);
+        }
     }
     if let Some(gate) = int_field(data, "mic_gate_db") {
         settings.mic_gate_db = gate.clamp(MIC_GATE_MIN_DB, MIC_GATE_MAX_DB);
@@ -655,6 +685,11 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
             .iter()
             .map(|(k, (name, ch))| (k.to_string(), serde_json::json!([name, ch])))
             .collect::<serde_json::Map<String, serde_json::Value>>(),
+        "mic_delays": settings
+            .mic_delays
+            .iter()
+            .map(|((name, channel), delay)| serde_json::json!([name, channel, delay]))
+            .collect::<Vec<_>>(),
         "mic_delay_ms": settings.mic_delay_ms,
         "mic_gate_db": settings.mic_gate_db,
         "difficulty": settings.difficulty,

@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "Idadi ya video kwenye kolaji."),
     ("How long one song of the collage stays in front.", "Muda ambao wimbo mmoja wa kolaji hukaa mbele."),
     ("Choose who sings into which microphone, and see whether it is heard.", "Chagua nani anaimba kwenye maikrofoni ipi, na uone kama inasikika."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "Jinsi sauti iliyoimbwa inavyochelewa kufika. Ikiwa sauti inachorwa nyuma ya noti, ongeza thamani hii."),
     ("Quieter sounds than this do not count as singing.", "Sauti ndogo kuliko hii hazihesabiwi kama kuimba."),
     ("How many seconds a medley plays before the first note of every song.", "Sekunde ambazo mchanganyiko huchezwa kabla ya noti ya kwanza ya kila wimbo."),
     ("Everything", "Kila kitu"),

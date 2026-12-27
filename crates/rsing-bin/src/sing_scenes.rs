@@ -124,7 +124,7 @@ impl Simulation {
             let step = block.min(until_ms - self.now_ms).max(0.01);
             self.now_ms += step;
             self.clock.set_position_ms(self.now_ms);
-            let heard = self.now_ms - self.engine.mic_delay_ms;
+            let heard = self.now_ms - self.engine.mic_delay_ms();
             let note = |n: &&NoteTiming| n.start_ms <= heard && heard < n.end_ms;
             for player in 0..self.engine.num_players {
                 let own = &self.voices[self.engine.voice_of()[player]].model;
@@ -173,7 +173,7 @@ impl Simulation {
             note_hits: self.engine.note_hits(),
             difficulty: "medium",
             difficulties: self.engine.difficulties(),
-            mic_delay_ms: self.engine.mic_delay_ms,
+            mic_delay_ms: self.engine.mic_delay_ms(),
             audio_duration_ms: Some(end + 6_000.0),
             ..GameplayView::new(&self.voices)
         };

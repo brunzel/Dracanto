@@ -67,7 +67,7 @@ impl Round {
         let mut lines = Vec::new();
         for (middle, player, pitch) in beats {
             // A bit later, or rounding would leave the beat to the next one.
-            let now = middle + 0.5 + self.engine.mic_delay_ms;
+            let now = middle + 0.5 + self.engine.mic_delay_ms();
             self.clock.set_position_ms(now);
             let pitch = Some(pitch).filter(|_| sings(player, middle));
             self.engine.record_pitch(player, pitch);

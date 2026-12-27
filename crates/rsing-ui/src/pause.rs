@@ -39,17 +39,26 @@ const HELP_SIZE: f32 = 16.0;
 pub enum PauseRow {
     #[default]
     Buttons,
-    MicDelay,
+    /// The delay of this player's microphone.
+    MicDelay(usize),
     LyricsSize,
 }
 
 impl PauseRow {
-    const ALL: [Self; 3] = [Self::Buttons, Self::MicDelay, Self::LyricsSize];
-
     /// The next row in this direction; the first and last ones are the end.
-    pub fn step(self, delta: i32) -> Self {
-        let last = Self::ALL.len() as i32 - 1;
-        Self::ALL[(self as i32 + delta).clamp(0, last) as usize]
+    /// Each of the `singers` has a delay.
+    pub fn step(self, delta: i32, singers: usize) -> Self {
+        let last = singers as i32 + 1;
+        let place = match self {
+            Self::Buttons => 0,
+            Self::MicDelay(player) => player as i32 + 1,
+            Self::LyricsSize => last,
+        };
+        match (place + delta).clamp(0, last) {
+            0 => Self::Buttons,
+            place if place == last => Self::LyricsSize,
+            place => Self::MicDelay(place as usize - 1),
+        }
     }
 }
 
@@ -66,7 +75,9 @@ pub struct PauseScene {
     pub singers: Vec<(String, Option<i64>)>,
     /// How the microphones of the singers do right now.
     pub mics: Vec<MicState>,
-    pub mic_delay_ms: i64,
+    /// The delay of every singer's microphone in milliseconds, or none while
+    /// nobody knows which one that is.
+    pub mic_delays: Vec<Option<i64>>,
     pub lyrics_large: bool,
     pub row: PauseRow,
 }
@@ -147,40 +158,132 @@ pub fn draw(
             draw_singer(name, *score, i, count, cell, s, text, gpu, list);
         }
     }
-    let settings = [
-        (
-            PauseRow::MicDelay,
-            "Mic delay",
-            format!("{} ms", scene.mic_delay_ms),
-        ),
-        (
-            PauseRow::LyricsSize,
-            "Lyrics size",
-            tr(if scene.lyrics_large {
-                "Large"
-            } else {
-                "Normal"
-            })
-            .to_string(),
-        ),
-    ];
     let first = band(SETTINGS, w, h);
-    for (i, (row, name, value)) in settings.into_iter().enumerate() {
-        let y = first.y + i as f32 * (first.h + GAP * s);
-        let rect = Rect::new(first.x, y, first.w, first.h);
+    if count > 1 {
+        draw_delays(scene, first, s, text, gpu, list, hits);
+    } else {
+        let row = PauseRow::MicDelay(0);
+        let value = delay_label(scene, 0);
         let selected = scene.row == row;
-        draw_setting(
-            row,
-            tr(name),
-            &value,
-            selected,
-            rect,
-            s,
-            text,
-            gpu,
+        let name = tr("Mic delay");
+        draw_setting(row, name, &value, selected, first, s, text, gpu, list, hits);
+    }
+    let size = if scene.lyrics_large {
+        "Large"
+    } else {
+        "Normal"
+    };
+    let row = PauseRow::LyricsSize;
+    draw_setting(
+        row,
+        tr("Lyrics size"),
+        tr(size),
+        scene.row == row,
+        Rect::new(first.x, first.bottom() + GAP * s, first.w, first.h),
+        s,
+        text,
+        gpu,
+        list,
+        hits,
+    );
+}
+
+fn delay_label(scene: &PauseScene, player: usize) -> String {
+    let delay = scene.mic_delays.get(player).copied().flatten();
+    delay.map_or_else(|| "–".into(), |ms| format!("{ms} ms"))
+}
+
+/// The name of the row and beside it one place per singer.
+fn delay_places(row: Rect, singers: usize, s: f32) -> (Rect, Vec<Rect>) {
+    let singers = singers.clamp(1, MAX_PLAYERS);
+    let name_w = if singers > 3 { 150.0 } else { 210.0 } * s;
+    let name = Rect::new(row.x, row.y, name_w, row.h);
+    let cells = Rect::new(row.x + name_w, row.y, row.w - name_w, row.h);
+    (name, parts(cells, singers, 6.0 * s).collect())
+}
+
+/// One delay per singer, because everybody may have another microphone.
+fn draw_delays(
+    scene: &PauseScene,
+    r: Rect,
+    s: f32,
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    hits: &mut Vec<HitRegion>,
+) {
+    let singers = scene.singers.len().min(MAX_PLAYERS);
+    let (name, cells) = delay_places(r, singers, s);
+    let line = fit(
+        text,
+        tr("Mic delay"),
+        FontSpec::body(18.0 * s),
+        name.w - 26.0 * s,
+    );
+    let y = name.centery() - line.font.size * 0.64;
+    text.draw(
+        &gpu.device,
+        &gpu.queue,
+        list,
+        name.x + 18.0 * s,
+        y,
+        &line.content,
+        line.font,
+        TEXT,
+        None,
+    );
+    let radius = 10.0 * s;
+    // Where the arrows and the value of a cell are. All values have one size.
+    let arrow = (cells[0].w * 0.2).min(40.0 * s);
+    let room = cells[0].w - 2.0 * arrow - 20.0 * s;
+    let font = fit(text, "500 ms", FontSpec::body(17.0 * s), room).font;
+    for (player, cell) in cells.into_iter().enumerate() {
+        let row = PauseRow::MicDelay(player);
+        let (action, selected) = (Action::PauseSetting(row, 0), scene.row == row);
+        hits.push(HitRegion::new(cell, action).rounded(radius));
+        if selected {
+            motion::mark_focus(action, cell, radius);
+        }
+        list.rrect(cell.x, cell.y, cell.w, cell.h, radius, SURFACE);
+        list.rrect_stroke(cell.x, cell.y, cell.w, cell.h, radius, s, PANEL_BORDER);
+        let fill = motion::fill(action, selected);
+        if fill > 0.0 {
+            let color = ACCENT.with_alpha(fill);
+            list.rrect(cell.x, cell.y, cell.w, cell.h, radius, color);
+        }
+        let ink = if fill > 0.75 { SCRIM } else { TEXT };
+        let mark = (cell.x + 13.0 * s, cell.centery());
+        let color = if fill > 0.75 {
+            SCRIM
+        } else {
+            PLAYER_COLORS[player % PLAYER_COLORS.len()]
+        };
+        crate::shapes::player_mark(list, player, mark, 10.0 * s, color);
+        let (left, right) = (cell.x + 20.0 * s, cell.right() - arrow);
+        let value = fit(text, &delay_label(scene, player), font, room);
+        text.draw(
+            &gpu.device,
+            &gpu.queue,
             list,
-            hits,
+            left + arrow + (room - value.width) / 2.0,
+            cell.centery() - value.font.size * 0.64,
+            &value.content,
+            value.font,
+            ink,
+            None,
         );
+        for (x, icon, delta) in [(left, "arrow_left", -1), (right, "arrow_right", 1)] {
+            let side = 14.0 * s;
+            let place = Rect::new(
+                x + (arrow - side) / 2.0,
+                cell.centery() - side / 2.0,
+                side,
+                side,
+            );
+            draw_icon(list, icon, place, ink);
+            let hit = Rect::new(x, cell.y, arrow, cell.h);
+            hits.push(HitRegion::new(hit, Action::PauseSetting(row, delta)).rounded(radius));
+        }
     }
 }
 
@@ -485,11 +588,46 @@ mod tests {
     fn rows_are_walked_to_their_ends() {
         use PauseRow::{Buttons, LyricsSize, MicDelay};
         assert_eq!(PauseRow::default(), Buttons);
-        assert_eq!(Buttons.step(-1), Buttons);
-        assert_eq!(Buttons.step(1), MicDelay);
-        assert_eq!(MicDelay.step(1), LyricsSize);
-        assert_eq!(LyricsSize.step(1), LyricsSize);
-        assert_eq!(LyricsSize.step(-1), MicDelay);
+        assert_eq!(Buttons.step(-1, 1), Buttons);
+        assert_eq!(Buttons.step(1, 1), MicDelay(0));
+        assert_eq!(MicDelay(0).step(1, 1), LyricsSize);
+        assert_eq!(LyricsSize.step(1, 1), LyricsSize);
+        assert_eq!(LyricsSize.step(-1, 1), MicDelay(0));
+        // Everybody has their own microphone.
+        assert_eq!(MicDelay(0).step(1, 3), MicDelay(1));
+        assert_eq!(MicDelay(2).step(1, 3), LyricsSize);
+        assert_eq!(LyricsSize.step(-1, 3), MicDelay(2));
+    }
+
+    #[test]
+    fn every_singer_has_a_delay_that_the_mouse_can_change() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        for (w, h) in [(1280.0, 720.0), (1024.0, 768.0), (640.0, 360.0)] {
+            for count in 1..=MAX_PLAYERS {
+                let scene = PauseScene {
+                    singers: vec![("A".into(), Some(0)); count],
+                    mic_delays: vec![Some(500); count],
+                    ..Default::default()
+                };
+                let (mut list, mut hits) = (DrawList::new(), vec![]);
+                draw(&scene, &mut text, &gpu, &mut list, w, h, &mut hits);
+                for player in 0..count {
+                    for delta in [-1, 1] {
+                        let action = Action::PauseSetting(PauseRow::MicDelay(player), delta);
+                        assert!(hits.iter().any(|hit| hit.action == action));
+                    }
+                }
+                let (row, s) = (band(SETTINGS, w, h), crate::viewport_scale(w, h));
+                let (name, cells) = delay_places(row, count, s);
+                assert!(name.right() <= cells[0].x + 0.01);
+                assert!(cells[count - 1].right() <= row.right() + 0.01);
+                assert!(cells.windows(2).all(|c| c[0].right() < c[1].x));
+            }
+        }
     }
 
     #[test]

@@ -1370,7 +1370,7 @@ mod tests {
             rsing_scoring::Difficulty::Hard,
         );
         for beat in 16..48 {
-            clock.set_position_ms((beat as f64 + 0.5) * 125.0 + engine.mic_delay_ms);
+            clock.set_position_ms((beat as f64 + 0.5) * 125.0 + engine.mic_delay_ms());
             engine.record_pitch(0, score.then_some(0.0));
         }
         audio.seek(6500.0);

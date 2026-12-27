@@ -20,7 +20,8 @@ pub struct GameplayEngine {
     pub sample_rate: u32,
     pub block_size: usize,
     pub clock: Arc<SongClock>,
-    pub mic_delay_ms: f64,
+    /// How late the microphone of every player is.
+    mic_delays_ms: Vec<f64>,
     block_duration_ms: f64,
     /// What the microphone of every player does right now.
     pub mics: Vec<MicState>,
@@ -138,7 +139,7 @@ impl GameplayEngine {
             sample_rate,
             block_size,
             clock,
-            mic_delay_ms: MIC_DELAY_MS,
+            mic_delays_ms: vec![MIC_DELAY_MS; num_players],
             block_duration_ms,
             mics: vec![MicState::Works; num_players],
             uncounted: vec![false; num_players],
@@ -189,10 +190,25 @@ impl GameplayEngine {
             .map(|(_, voice)| voice)
     }
 
-    /// Apply the microphone settings: how late a sung note arrives and below
-    /// which level input is silence.
-    pub fn configure_mics(&mut self, delay_ms: f64, gate_db: f64) {
-        self.mic_delay_ms = delay_ms;
+    /// How late a sung note arrives through the microphone of every player.
+    pub fn set_mic_delays(&mut self, delays_ms: &[f64]) {
+        for (own, delay_ms) in self.mic_delays_ms.iter_mut().zip(delays_ms) {
+            *own = *delay_ms;
+        }
+    }
+
+    /// The delay of one player's microphone.
+    pub fn mic_delay_of(&self, player: usize) -> f64 {
+        self.mic_delays_ms.get(player).copied().unwrap_or(0.0)
+    }
+
+    /// The delay of the slowest microphone: everybody has been heard by then.
+    pub fn mic_delay_ms(&self) -> f64 {
+        self.mic_delays_ms.iter().copied().fold(0.0, f64::max)
+    }
+
+    /// Input below this level is silence.
+    pub fn set_mic_gate(&mut self, gate_db: f64) {
         self.mic_gate_db = gate_db;
         for detector in &mut self.detectors {
             detector.silence_threshold = rsing_pitch::db_to_rms(gate_db);
@@ -224,7 +240,6 @@ impl GameplayEngine {
         if self.finished {
             return;
         }
-        let t = self.clock.position_ms() - self.mic_delay_ms;
         for i in 0..self.num_players {
             if let Some(block) = blocks.get(i).filter(|b| !b.is_empty()) {
                 let level = rsing_pitch::level_db(block);
@@ -232,7 +247,8 @@ impl GameplayEngine {
                 let pitch = self.detectors[i].detect(block);
                 self.record_pitch(i, pitch);
             } else {
-                self.scoring[i].advance_without_input(t);
+                let heard_ms = self.clock.position_ms() - self.mic_delay_of(i);
+                self.scoring[i].advance_without_input(heard_ms);
             }
         }
     }
@@ -251,7 +267,7 @@ impl GameplayEngine {
             return;
         }
         let sample = PitchSample {
-            time_ms: self.clock.position_ms() - self.mic_delay_ms,
+            time_ms: self.clock.position_ms() - self.mic_delay_of(player),
             pitch: pitch.filter(|p| p.is_finite()),
         };
         if self.samples[player]
@@ -267,7 +283,7 @@ impl GameplayEngine {
     /// Synthetic clock driver; the application reads the real output clock.
     pub fn advance(&mut self, delta_ms: f64) {
         self.clock.advance_ms(delta_ms);
-        if self.clock.position_ms() >= self.song_end_ms + self.mic_delay_ms {
+        if self.clock.position_ms() >= self.song_end_ms + self.mic_delay_ms() {
             self.finished = true;
         }
     }
@@ -479,7 +495,7 @@ impl GameplayEngine {
         }
         (next.is_finite()
             && next - clock_ms >= WORTHWHILE_MS
-            && clock_ms >= sung_until + self.mic_delay_ms + SETTLE_MS)
+            && clock_ms >= sung_until + self.mic_delay_ms() + SETTLE_MS)
             .then_some(Skip::To(next - RUN_UP_MS))
     }
 

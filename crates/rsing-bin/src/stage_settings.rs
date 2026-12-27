@@ -180,8 +180,9 @@ impl App {
         let recording = &mut self.stage_extras.recording;
         if let Some(writer) = recording {
             let heard = session.mic.take_all();
-            let now_ms = session.audio.position_ms() - session.engine.mic_delay_ms;
-            if running && !writer.hear(heard, now_ms) {
+            let position_ms = session.audio.position_ms();
+            let sung_ms = |player| position_ms - session.engine.mic_delay_of(player);
+            if running && !writer.hear(heard, sung_ms) {
                 // The results page says it, too.
                 self.stage_extras.voices = Voices::Failed;
                 *recording = None;

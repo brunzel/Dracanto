@@ -60,7 +60,7 @@ apart is in the way.
   arrival after 160 ms, slowest tone 231 ms, 12 of 12 tones.
 - **Not checked:** Android, Safari on a real iPhone, calls, and going on after standby on a real phone.
 
-Missing for the game: phones as inputs beside the microphones, a delay for each singer, scoring by
+Missing for the game: phones as inputs beside the microphones with a delay for each phone, scoring by
 the time stamps, and the pages for guests and an organizer of a party.
 
 ---

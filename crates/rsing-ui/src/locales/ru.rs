@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "Количество видео в коллаже."),
     ("How long one song of the collage stays in front.", "Как долго одна песня коллажа остаётся на переднем плане."),
     ("Choose who sings into which microphone, and see whether it is heard.", "Выбери, кто поёт в какой микрофон, и проверь, слышно ли его."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "С каким опозданием приходит спетая нота. Если голос рисуется позади нот, увеличь значение."),
     ("Quieter sounds than this do not count as singing.", "Звуки тише этого значения не считаются пением."),
     ("How many seconds a medley plays before the first note of every song.", "Сколько секунд попурри играет перед первой нотой каждой песни."),
     ("Everything", "Всё"),

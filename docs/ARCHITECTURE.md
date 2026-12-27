@@ -219,7 +219,7 @@ have no second copy. All functions here block, so they run on a worker.
 - **Rap** is hit by any voiced sound, because charts leave its pitch at an arbitrary value.
   Freestyle notes earn nothing and cost nothing.
 - **Each beat is decided once,** at its middle, by the first pitch at or after it. The time is
-  the song clock minus the microphone delay. A beat stays open for one beat or two microphone
+  the song clock minus the delay of the singer's microphone. A beat stays open for one beat or two microphone
   blocks (93 ms), whichever is longer; otherwise fast charts could not reach full points even
   with perfect singing. Longer gaps earn nothing, so lost input is never filled in.
 - **Without the line bonus** the notes alone make the 10,000 points, so the scale stays the same.
@@ -245,7 +245,8 @@ have no second copy. All functions here block, so they run on a worker.
 - **Delay hint.** After a song the program compares the singing with the notes at other delays, up
   to 300 ms in both directions. In a duet, everybody is compared with the notes of their own voice.
   The program speaks up only with about 9 seconds of voice, 60% matches and a clear gain, and never
-  changes the setting itself: it cannot tell a late microphone from a singer who drags.
+  changes the setting itself: it cannot tell a late microphone from a singer who drags. Each
+  microphone is examined on its own. Singers who share one have to agree, or nothing is suggested.
 
 `SCORING_VERSION` is stored with each round, and only rounds with the same version compete. New
 rounds have version 1. Version 2 belongs to rounds whose lyrics were scored too; they stay
@@ -360,16 +361,23 @@ readable, but nothing writes them. Other rules need version 3.
   before any device gives its second one, starting with the default device.
 - **Names, not numbers.** Devices are remembered by name, since their order changes. Two devices
   with one name are numbered. Swapping two identical ones cannot be detected.
-- **Gate and delay apply to all singers.** People in one room share the loudspeakers and usually
-  the kind of microphone; separate values would be harder to set.
+- **The gate applies to all singers.** People in one room share the loudspeakers that it keeps out.
+- **Every microphone has its own delay** (`Settings::mic_delays`, by device name and channel). A radio
+  microphone and the one in the laptop differ by 100 ms and more, and one common value would be
+  wrong for one of them. It belongs to the microphone and not to the player, so it stays right when
+  people change places. The capture tells which microphone everybody really has
+  (`MicCapture::inputs`), also without a saved choice, and a song follows it in every frame. A
+  microphone without a value begins with `mic_delay_ms`, the common value of versions up to 1.2, so
+  nobody loses an old setting. No page offers that value any more. What concerns everybody waits for
+  the slowest microphone: the end of the song, skipping and the place after a pause.
 - **Measuring the delay.** The microphone page plays twelve tones the way of a song and compares them
   with the pitches that arrive (`delay_tones` in `rsing-scoring`, `delay_test.rs` in `rsing-bin`).
   The page looks at the microphones once per frame and stamps with the song clock, exactly as a song
   does, so the result is the setting without any correction. Overlapping windows within a block find
   the beginning of a tone to about 12 ms, and the median of the tones removes the rest. Tones below
-  the noise gate count, because the gate exists to keep the loudspeakers out. All microphones are
-  shown, but only the one of the selected player sets the value: an unused one in the laptop
-  must not change it. Fewer than 9 tones or uneven ones change nothing.
+  the noise gate count, because the gate exists to keep the loudspeakers out. Only the microphone
+  of the selected player is measured and changed: the others may lie far from the loudspeakers.
+  Fewer than 9 tones or uneven ones change nothing.
 - **The gain** is applied before the gate, the pitch detection and the recording, so all three hear the
   same voice. Loud samples are bent instead of cut off: clipping would add tones that nobody sang.
 - **The picture offset** (−300 to +300 ms) is separate from the microphone delay. It moves notes,

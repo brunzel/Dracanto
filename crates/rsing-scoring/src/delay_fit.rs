@@ -23,7 +23,7 @@ const MIN_GAIN: f64 = 0.08;
 /// Everything further away than this has to be clearly worse.
 const PEAK_MS: i64 = 60;
 const PEAK_MARGIN: f64 = 0.03;
-/// Several singers share one delay, so they have to agree.
+/// Several singers at one microphone share its delay, so they have to agree.
 const AGREEMENT_MS: i64 = 60;
 
 /// One singer of the finished song.
@@ -42,7 +42,7 @@ struct Target {
 
 /// By how much the microphone delay should grow (or shrink, if negative) so
 /// that the singing fits the notes, in milliseconds. `None` unless the evidence
-/// is clear. `capture_ms` is the length of audio behind each sample.
+/// is clear. The `singers` sang into the same microphone. `capture_ms` is the length of audio behind each sample.
 pub fn fit_delay(singers: &[Singer<'_>], capture_ms: f64) -> Option<i64> {
     let changes: Vec<i64> = (-RANGE_MS..=RANGE_MS).step_by(STEP_MS as usize).collect();
     let mut total = vec![0; changes.len()];

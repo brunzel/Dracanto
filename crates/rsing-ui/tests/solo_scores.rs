@@ -71,7 +71,7 @@ fn round(song: &Song, players: usize, seed: u64) -> (Vec<i64>, String) {
         .collect();
     while clock.position_ms() < engine.song_end_ms + 1_000.0 {
         let now = clock.position_ms();
-        let heard = now - engine.mic_delay_ms;
+        let heard = now - engine.mic_delay_ms();
         let note = notes.iter().rfind(|n| n.0 <= heard && heard < n.1);
         for player in 0..players {
             let skill = 0.95 - 0.2 * player as f64;

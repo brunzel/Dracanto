@@ -96,6 +96,8 @@ impl InputHealth {
 #[derive(Default)]
 pub(crate) struct PlayerInput {
     pub health: InputHealth,
+    /// Device name and channel, once the devices are known.
+    source: Mutex<Option<(String, i64)>>,
     /// The newest block that was not read yet, empty without one.
     latest: Mutex<Vec<f32>>,
     /// Amplification in dB, as the bits of an `f32`.
@@ -124,6 +126,16 @@ fn soft_limit(sample: f32) -> f32 {
 impl PlayerInput {
     pub fn set_gain_db(&self, db: f32) {
         self.gain_db.store(db.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn source(&self) -> Option<(String, i64)> {
+        let source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
+        source.clone()
+    }
+
+    fn set_source(&self, device: &str, channel: usize) {
+        let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
+        *source = Some((device.to_string(), channel as i64));
     }
 
     /// Keep every block from now on, or stop doing so.
@@ -311,10 +323,11 @@ impl<S> Job<S> {
         );
         let mut wanted: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
         for (player, &(index, channel)) in assigned.iter().enumerate() {
-            wanted
-                .entry(name(index))
-                .or_default()
-                .push((player, channel));
+            let device = name(index);
+            if let Some(input) = self.capture.players.get(player) {
+                input.set_source(&device, channel);
+            }
+            wanted.entry(device).or_default().push((player, channel));
         }
         // A single singer without a connected choice takes any device that
         // opens, beginning with the default one.
@@ -404,6 +417,9 @@ impl<S> Input<S> {
         if let Some((stream, device)) = opened {
             self.stream = Some(stream);
             self.fruitless += 1;
+            for route in &routes {
+                route.input.set_source(&device, route.channel);
+            }
             self.device = device;
             self.alternatives.clear();
         } else {
@@ -777,10 +793,23 @@ mod tests {
         stage.world.world().broken.insert("Virtual".to_string());
         stage.start(1, &[]);
         assert_eq!(stage.world.open_devices(), ["USB"]);
+        let source = |stage: &Stage| stage.capture.players[0].source();
+        assert_eq!(source(&stage), Some(("USB".into(), 0)));
         // An explicit choice is not replaced by something else.
         stage.start(1, &[(0, "Virtual", 0)]);
         assert!(stage.world.open_devices().is_empty());
         assert!(stage.failed(0));
+        assert_eq!(source(&stage), Some(("Virtual".into(), 0)));
+    }
+
+    #[test]
+    fn everybody_can_be_told_which_microphone_is_theirs() {
+        let mut stage = Stage::new(&[("Built-in", 1), ("USB", 2)]);
+        assert_eq!(stage.capture.players[0].source(), None);
+        stage.start(2, &[(1, "USB", 1)]);
+        let source = |player: usize| stage.capture.players[player].source();
+        assert_eq!(source(0), Some(("Built-in".into(), 0)));
+        assert_eq!(source(1), Some(("USB".into(), 1)));
     }
 
     #[test]

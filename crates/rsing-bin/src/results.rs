@@ -2,7 +2,7 @@
 //! that another microphone delay would fit better.
 
 use super::*;
-use rsing_ui::results::{DelayOffer, NextStep};
+use rsing_ui::results::{BetterDelay, DelayOffer, NextStep};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 #[derive(Default)]
@@ -13,13 +13,17 @@ pub(super) struct ResultsScreen {
     pub pages: results_pages::Pages,
 }
 
+/// Device name and channel of a microphone.
+type Input = (String, i64);
+
 /// Compares the finished singing with other microphone delays, off the UI
 /// thread. It only ever suggests.
 #[derive(Default)]
 pub(super) struct DelayHint {
     pub offer: Option<DelayOffer>,
-    /// The delay that was used, and the change that fits better.
-    pending: Option<(i64, Receiver<Option<i64>>)>,
+    /// The microphones of the offer.
+    inputs: Vec<Input>,
+    pending: Option<Receiver<Vec<(Input, BetterDelay)>>>,
     /// Whoever leaves an offer alone is not asked again in this session.
     refused: bool,
 }
@@ -31,51 +35,79 @@ impl DelayHint {
         self.pending = None;
     }
 
-    fn examine(&mut self, session: GameplaySession, delay_ms: i64) {
+    /// `inputs` has the microphone of every player, as far as it is known.
+    fn examine(&mut self, session: GameplaySession, inputs: Vec<Option<Input>>) {
         if self.refused {
             return;
         }
-        let GameplaySession { voices, engine, .. } = session;
+        let GameplaySession {
+            voices,
+            engine,
+            names,
+            ..
+        } = session;
+        // Those who sang into the same microphone share its delay.
+        let mut mics: Vec<(Input, Vec<usize>)> = Vec::new();
+        for (player, input) in inputs.into_iter().enumerate() {
+            let Some(input) = input else { continue };
+            match mics.iter_mut().find(|(known, _)| *known == input) {
+                Some((_, players)) => players.push(player),
+                None => mics.push((input, vec![player])),
+            }
+        }
         let (send, receive) = channel();
         let worker = std::thread::Builder::new().name("delay-fit".into());
         let spawned = worker.spawn(move || {
             let capture_ms = engine.block_duration_ms();
-            let singers: Vec<_> = (0..engine.num_players)
-                .filter(|&player| !engine.uncounted[player])
-                .map(|player| rsing_scoring::delay_fit::Singer {
-                    song: &voices[engine.voice_of()[player]].song,
-                    samples: &engine.samples[player],
-                    difficulty: engine.difficulties()[player],
-                })
-                .collect();
-            let change = rsing_scoring::delay_fit::fit_delay(&singers, capture_ms);
-            let _ = send.send(change);
+            let several = mics.len() > 1;
+            let better = mics.into_iter().filter_map(|(input, players)| {
+                let counted = players.iter().filter(|&&player| !engine.uncounted[player]);
+                let singers: Vec<_> = counted
+                    .map(|&player| rsing_scoring::delay_fit::Singer {
+                        song: &voices[engine.voice_of()[player]].song,
+                        samples: &engine.samples[player],
+                        difficulty: engine.difficulties()[player],
+                    })
+                    .collect();
+                let change = rsing_scoring::delay_fit::fit_delay(&singers, capture_ms)?;
+                let old_ms = engine.mic_delay_of(players[0]).round() as i64;
+                let new_ms = old_ms + change;
+                // A delay that cannot be set must have another reason.
+                if !(0..=rsing_library::MIC_DELAY_MAX_MS).contains(&new_ms) {
+                    return None;
+                }
+                let names = players.iter().filter_map(|&player| names.get(player));
+                let names: Vec<_> = names.filter(|_| several).map(String::as_str).collect();
+                let better = BetterDelay {
+                    singers: names.join(", "),
+                    old_ms,
+                    new_ms,
+                };
+                Some((input, better))
+            });
+            let _ = send.send(better.collect());
         });
         if spawned.is_ok() {
-            self.pending = Some((delay_ms, receive));
+            self.pending = Some(receive);
         }
     }
 
     pub fn poll(&mut self) {
-        let Some((old_ms, receive)) = &self.pending else {
+        let Some(receive) = &self.pending else {
             return;
         };
-        let change = match receive.try_recv() {
-            Ok(change) => change,
+        let better = match receive.try_recv() {
+            Ok(better) => better,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => None,
+            Err(TryRecvError::Disconnected) => Vec::new(),
         };
-        let old_ms = *old_ms;
         self.pending = None;
-        // A delay that cannot be set must have another reason.
-        self.offer = change
-            .map(|change| old_ms + change)
-            .filter(|new_ms| (0..=rsing_library::MIC_DELAY_MAX_MS).contains(new_ms))
-            .map(|new_ms| DelayOffer {
-                old_ms,
-                new_ms,
-                applied: false,
-            });
+        let (inputs, mics): (Vec<_>, Vec<_>) = better.into_iter().unzip();
+        self.inputs = inputs;
+        self.offer = (!mics.is_empty()).then_some(DelayOffer {
+            mics,
+            applied: false,
+        });
     }
 }
 
@@ -97,8 +129,9 @@ impl App {
         if session.playback.delay_changed {
             return;
         }
-        let delay_ms = session.engine.mic_delay_ms.round() as i64;
-        self.results_screen.delay.examine(session, delay_ms);
+        let inputs = (0..session.num_players).map(|player| self.player_inputs.of(player).cloned());
+        let inputs = inputs.collect();
+        self.results_screen.delay.examine(session, inputs);
     }
 
     pub(super) fn results_steps(&self) -> &'static [NextStep] {
@@ -196,12 +229,15 @@ impl App {
     }
 
     pub(super) fn apply_mic_delay(&mut self) {
-        let Some(offer) = &mut self.results_screen.delay.offer else {
+        let DelayHint { offer, inputs, .. } = &mut self.results_screen.delay;
+        let Some(offer) = offer else {
             return;
         };
         if !offer.applied {
             offer.applied = true;
-            self.settings.mic_delay_ms = offer.new_ms;
+            for (input, mic) in inputs.iter().zip(&offer.mics) {
+                self.settings.set_mic_delay(input, mic.new_ms);
+            }
             self.save_settings();
         }
     }
@@ -366,7 +402,7 @@ pub(super) mod fixtures {
                 over_video: self.over_video,
                 steps: NextStep::available(self.single),
                 focus: NextStep::default(),
-                delay: self.delay,
+                delay: self.delay.as_ref(),
             };
             rsing_ui::results::draw(&view, gpu, text, list, w, h, hits);
         }
@@ -438,19 +474,24 @@ mod tests {
         assert!(matches!(app.stage_extras.voices, Voices::None));
     }
 
+    fn radio(channel: i64) -> Input {
+        ("Radio".into(), channel)
+    }
+
     /// Finish the second song of the list, sung `late_ms` behind the notes.
     fn finish(app: &mut App, late_ms: f64) {
-        finish_song(app, song(), &[One], &[], late_ms);
+        app.player_inputs.note(vec![Some(radio(0))]);
+        finish_song(app, song(), &[One], &[], &[late_ms]);
     }
 
     /// The same with any song, in which everybody sings their own voice, except
-    /// for those who are `silent`.
+    /// for those who are `silent`. There is one `late_ms` for each of them.
     fn finish_song(
         app: &mut App,
         song: rsing_format::Song,
         parts: &[Part],
         silent: &[usize],
-        late_ms: f64,
+        late_ms: &[f64],
     ) {
         let names = &["Alex", "Kim"][..parts.len()];
         app.game.session.num_players = names.len();
@@ -470,12 +511,12 @@ mod tests {
             clock.clone(),
             Difficulty::Easy,
         );
-        engine.configure_mics(app.settings.mic_delay_ms as f64, -40.0);
+        app.configure_engine(&mut engine);
         for block in 0..1500 {
             let heard = block as f64 * engine.block_duration_ms();
-            let arrives = heard + engine.block_duration_ms() / 2.0 + engine.mic_delay_ms;
-            clock.set_position_ms(arrives + late_ms);
-            for player in 0..names.len() {
+            for (player, late_ms) in late_ms.iter().enumerate() {
+                let delay_ms = engine.mic_delay_of(player) + late_ms;
+                clock.set_position_ms(heard + engine.block_duration_ms() / 2.0 + delay_ms);
                 let notes = &voices[engine.voice_of()[player]].model.notes;
                 let pitch = rsing_ui::sheet::active_pitch(heard, notes);
                 engine.record_pitch(player, pitch.filter(|_| !silent.contains(&player)));
@@ -616,22 +657,25 @@ mod tests {
     #[test]
     fn a_better_delay_is_offered_applied_on_request_and_never_twice_after_no() {
         let mut app = app();
-        let used = app.settings.mic_delay_ms;
+        let set = |app: &App| app.settings.mic_delay_of(Some(&radio(0)));
+        let used = set(&app);
         finish(&mut app, 0.0);
         assert_eq!(app.results_screen.delay.offer, None);
         app.leave_results(NextStep::Songs);
 
         finish(&mut app, 150.0);
         let score = app.results[0].score;
-        let offer = app.results_screen.delay.offer.unwrap();
-        assert_eq!(offer.old_ms, used);
+        let offer = app.results_screen.delay.offer.clone().unwrap();
+        assert_eq!(offer.mics.len(), 1);
+        let offer = offer.mics[0].clone();
+        assert_eq!((offer.old_ms, offer.singers.as_str()), (used, ""));
         assert!((offer.new_ms - used - 150).abs() <= 20, "{offer:?}");
-        assert_eq!(app.settings.mic_delay_ms, used, "only a suggestion");
+        assert_eq!(set(&app), used, "only a suggestion");
         app.show_for(5000.0);
         app.key_down(KeyCode::F7, None);
         app.key_down(KeyCode::F7, None);
-        assert_eq!(app.settings.mic_delay_ms, offer.new_ms);
-        assert!(app.results_screen.delay.offer.unwrap().applied);
+        assert_eq!(set(&app), offer.new_ms);
+        assert!(app.results_screen.delay.offer.as_ref().unwrap().applied);
         assert_eq!(app.results[0].score, score, "the round is over");
         app.key_down(KeyCode::Escape, None);
 
@@ -641,7 +685,7 @@ mod tests {
         app.leave_results(NextStep::Songs);
         finish(&mut app, -100.0);
         assert_eq!(app.results_screen.delay.offer, None);
-        assert_eq!(app.settings.mic_delay_ms, offer.new_ms);
+        assert_eq!(set(&app), offer.new_ms);
     }
 
     #[test]
@@ -651,8 +695,10 @@ mod tests {
         assert!(duet.is_duet());
         for parts in [[One, Two], [Two, One]] {
             let mut app = app();
+            // Both sing into one microphone.
+            app.player_inputs.note(vec![Some(radio(0)), Some(radio(0))]);
             let used = app.settings.mic_delay_ms;
-            finish_song(&mut app, duet.clone(), &parts, &[], 0.0);
+            finish_song(&mut app, duet.clone(), &parts, &[], &[0.0; 2]);
             let scores: Vec<_> = app.results.iter().map(|row| row.score).collect();
             assert_eq!(scores, [10_000, 10_000]);
             assert_eq!(app.results_screen.delay.offer, None);
@@ -661,9 +707,11 @@ mod tests {
             for silent in [&[][..], &[0], &[1]] {
                 app.leave_results(NextStep::Songs);
                 app.results_screen.delay = Default::default();
-                finish_song(&mut app, duet.clone(), &parts, silent, 150.0);
+                finish_song(&mut app, duet.clone(), &parts, silent, &[150.0; 2]);
                 let at = format!("{parts:?} without {silent:?}");
-                let offer = app.results_screen.delay.offer.expect(&at);
+                let offer = app.results_screen.delay.offer.take().expect(&at);
+                assert_eq!(offer.mics.len(), 1, "{at}");
+                let offer = &offer.mics[0];
                 assert!((offer.new_ms - used - 150).abs() <= 20, "{at}: {offer:?}");
             }
         }
@@ -672,8 +720,49 @@ mod tests {
     #[test]
     fn a_delay_that_cannot_be_set_is_not_offered() {
         let mut app = app();
-        app.settings.mic_delay_ms = 50;
+        app.settings.set_mic_delay(&radio(0), 50);
         finish(&mut app, -150.0);
+        assert_eq!(app.results_screen.delay.offer, None);
+    }
+
+    #[test]
+    fn every_microphone_gets_its_own_offer() {
+        let mut app = app();
+        app.settings.set_mic_delay(&radio(1), 300);
+        let inputs = |b: i64| vec![Some(radio(0)), Some(radio(b))];
+        app.player_inputs.note(inputs(1));
+        finish_song(&mut app, song(), &[One; 2], &[], &[150.0, -120.0]);
+        let offer = app.results_screen.delay.offer.clone().unwrap();
+        let singers: Vec<_> = offer.mics.iter().map(|mic| mic.singers.as_str()).collect();
+        assert_eq!(singers, ["Alex", "Kim"]);
+        for (mic, (old, new)) in offer.mics.iter().zip([(200, 350), (300, 180)]) {
+            assert_eq!(mic.old_ms, old);
+            assert!((mic.new_ms - new).abs() <= 20, "{mic:?}");
+        }
+        app.show_for(5000.0);
+        app.key_down(KeyCode::F7, None);
+        for (channel, mic) in offer.mics.iter().enumerate() {
+            let set = app.settings.mic_delay_of(Some(&radio(channel as i64)));
+            assert_eq!(set, mic.new_ms);
+        }
+        assert_eq!(
+            app.settings.mic_delay_ms, 200,
+            "no other microphone changes"
+        );
+        app.leave_results(NextStep::Songs);
+
+        // Only the slow one is mentioned.
+        app.settings.mic_delays.clear();
+        finish_song(&mut app, song(), &[One; 2], &[], &[0.0, 150.0]);
+        let offer = app.results_screen.delay.offer.clone().unwrap();
+        assert_eq!(offer.mics.len(), 1);
+        assert_eq!(offer.mics[0].singers, "Kim");
+        app.apply_mic_delay();
+        app.leave_results(NextStep::Songs);
+
+        // Two at one microphone who do not agree say nothing about it.
+        app.player_inputs.note(inputs(0));
+        finish_song(&mut app, song(), &[One; 2], &[], &[0.0, 150.0]);
         assert_eq!(app.results_screen.delay.offer, None);
     }
 }

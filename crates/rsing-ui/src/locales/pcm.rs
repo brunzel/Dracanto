@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "How many videos dey for di collage."),
     ("How long one song of the collage stays in front.", "How long one song of di collage go stay for front."),
     ("Choose who sings into which microphone, and see whether it is heard.", "Choose who go sing for which microphone, and see whether di game dey hear am."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "How late di voice dey reach. If di voice dey show behind di notes, raise am."),
     ("Quieter sounds than this do not count as singing.", "Sound wey low pass dis one no dey count as singing."),
     ("How many seconds a medley plays before the first note of every song.", "How many seconds medley go play before di first note of every song."),
     ("Everything", "Everything"),

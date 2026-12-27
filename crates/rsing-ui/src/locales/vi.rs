@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "Số lượng video trong video ghép."),
     ("How long one song of the collage stays in front.", "Thời gian một bài trong video ghép ở phía trước."),
     ("Choose who sings into which microphone, and see whether it is heard.", "Chọn ai hát vào micro nào và xem micro có nhận được tiếng không."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "Nốt bạn hát đến trễ bao lâu. Nếu giọng hiện chậm hơn các nốt, hãy tăng lên."),
     ("Quieter sounds than this do not count as singing.", "Âm thanh nhỏ hơn mức này không được tính là hát."),
     ("How many seconds a medley plays before the first note of every song.", "Số giây liên khúc phát trước nốt đầu tiên của mỗi bài."),
     ("Everything", "Mọi thứ"),

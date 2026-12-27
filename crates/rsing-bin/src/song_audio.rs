@@ -207,7 +207,8 @@ mod tests {
                 clock.clone(),
                 rsing_scoring::Difficulty::Hard,
             );
-            engine.configure_mics(200.0, -45.0);
+            engine.set_mic_delays(&[200.0]);
+            engine.set_mic_gate(-45.0);
             let mut core = rsing_audio::PlayerCore::new();
             core.load(audio);
             // One microphone block per 46 ms, for as long as the clock runs.

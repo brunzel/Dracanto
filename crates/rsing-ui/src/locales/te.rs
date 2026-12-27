@@ -634,7 +634,6 @@
     ("Number of videos in the collage.", "కొలాజ్‌లోని వీడియోల సంఖ్య."),
     ("How long one song of the collage stays in front.", "కొలాజ్‌లోని ఒక పాట ఎంతసేపు ముందు ఉంటుంది."),
     ("Choose who sings into which microphone, and see whether it is heard.", "ఎవరు ఏ మైక్రోఫోన్‌లో పాడతారో ఎంచుకో, అది వినిపిస్తోందో లేదో చూడు."),
-    ("How late a sung note arrives. If the voice is drawn behind the notes, raise it.", "పాడిన స్వరం ఎంత ఆలస్యంగా వస్తుంది. గొంతు స్వరాల వెనుక కనిపిస్తే దీన్ని పెంచు."),
     ("Quieter sounds than this do not count as singing.", "దీని కంటే తక్కువ శబ్దాలు పాడినట్లుగా లెక్కకు రావు."),
     ("How many seconds a medley plays before the first note of every song.", "ప్రతి పాటలో మొదటి స్వరానికి ముందు మెడ్లీ ఎన్ని సెకన్లు ప్లే అవుతుంది."),
     ("Everything", "అన్నీ"),

@@ -44,9 +44,13 @@ impl App {
     /// Keys that only the pause screen knows; true if this was one.
     pub(super) fn pause_key(&mut self, key: KeyCode) -> bool {
         let row = self.pause.row;
+        let singers = match &self.screen {
+            Screen::Gameplay(session) => session.num_players,
+            Screen::None => 1,
+        };
         match key {
-            KeyCode::ArrowUp => self.pause.row = row.step(-1),
-            KeyCode::ArrowDown => self.pause.row = row.step(1),
+            KeyCode::ArrowUp => self.pause.row = row.step(-1, singers),
+            KeyCode::ArrowDown => self.pause.row = row.step(1, singers),
             KeyCode::ArrowLeft if row != PauseRow::Buttons => self.change_pause_setting(row, -1),
             KeyCode::ArrowRight if row != PauseRow::Buttons => self.change_pause_setting(row, 1),
             // Goes on behind the last button and returns to the first one.
@@ -54,7 +58,7 @@ impl App {
             KeyCode::Tab
                 if row != PauseRow::Buttons || self.dialog_focus == ConfirmChoice::Abort =>
             {
-                self.pause.row = row.step(1);
+                self.pause.row = row.step(1, singers);
             }
             KeyCode::KeyE => self.open_song_settings(),
             // There is nothing to confirm: values apply at once.
@@ -72,32 +76,18 @@ impl App {
         }
         match row {
             PauseRow::Buttons => return,
-            PauseRow::MicDelay => {
-                use rsing_library::{MIC_DELAY_MAX_MS, MIC_DELAY_STEP_MS};
-                let old = self.settings.mic_delay_ms;
-                let new = (old + i64::from(delta) * MIC_DELAY_STEP_MS).clamp(0, MIC_DELAY_MAX_MS);
-                self.settings.mic_delay_ms = new;
-                self.shift_song_end((new - old) as f64);
+            PauseRow::MicDelay(player) => {
+                let Some(input) = self.player_inputs.of(player) else {
+                    return;
+                };
+                let old = self.settings.mic_delay_of(Some(input));
+                let new = old + i64::from(delta) * rsing_library::MIC_DELAY_STEP_MS;
+                self.settings.set_mic_delay(input, new);
+                self.follow_song_mics();
             }
             PauseRow::LyricsSize => self.settings.lyrics_large = !self.settings.lyrics_large,
         }
         self.save_settings();
-    }
-
-    /// The song that is being sung also ends later or earlier, because the last
-    /// notes arrive that much later or earlier. What is decided stays decided:
-    /// singing goes on at the same place of the song.
-    pub(super) fn shift_song_end(&mut self, change_ms: f64) {
-        let Screen::Gameplay(session) = &mut self.screen else {
-            return;
-        };
-        let delay_ms = self.settings.mic_delay_ms as f64;
-        session.engine.mic_delay_ms = delay_ms;
-        session.playback.delay_changed |= change_ms != 0.0;
-        // The end of a Medley excerpt leaves room for every delay.
-        if !self.medley.enabled {
-            session.playback.end_ms = rsing_ui::playback_range(&session.song, delay_ms).1;
-        }
     }
 
     /// What the pause screen shows in this frame, if it is there.
@@ -140,7 +130,10 @@ impl App {
             singers: names.zip(points).collect(),
             // Not those of the stopped stage: the notice goes when it is solved.
             mics: session.mic.states(),
-            mic_delay_ms: self.settings.mic_delay_ms,
+            mic_delays: (0..session.num_players)
+                .map(|player| self.player_inputs.of(player))
+                .map(|input| input.map(|input| self.settings.mic_delay_of(Some(input))))
+                .collect(),
             lyrics_large: self.settings.lyrics_large,
             row: self.pause.row,
         }
@@ -213,7 +206,7 @@ mod tests {
     fn rows_are_reached_with_up_and_down_and_the_buttons_keep_their_keys() {
         let mut app = paused();
         app.key_down(KeyCode::ArrowDown, None);
-        assert_eq!(app.pause.row, PauseRow::MicDelay);
+        assert_eq!(app.pause.row, PauseRow::MicDelay(0));
         // Enter confirms nothing here, and the song stays paused.
         app.key_down(KeyCode::Enter, None);
         assert!(app.user_paused());
@@ -239,7 +232,7 @@ mod tests {
         assert_eq!(seen[1], (PauseRow::Buttons, ConfirmChoice::Restart));
         assert_eq!(seen[2], (PauseRow::Buttons, ConfirmChoice::Settings));
         assert_eq!(seen[3], (PauseRow::Buttons, ConfirmChoice::Abort));
-        assert_eq!(seen[4].0, PauseRow::MicDelay);
+        assert_eq!(seen[4].0, PauseRow::MicDelay(0));
         assert_eq!(seen[5].0, PauseRow::LyricsSize);
 
         // Resuming works from every row, and the next pause starts afresh.
@@ -254,19 +247,26 @@ mod tests {
     #[test]
     fn quick_settings_apply_at_once_and_have_limits() {
         let mut app = paused();
-        app.settings.mic_delay_ms = 20;
+        let radio = ("Radio".to_string(), 0);
+        app.player_inputs.note(vec![Some(radio.clone())]);
+        app.settings.set_mic_delay(&radio, 20);
+        app.follow_song_mics();
+        if let Screen::Gameplay(session) = &mut app.screen {
+            session.playback.delay_changed = false;
+        }
         app.key_down(KeyCode::ArrowDown, None);
         assert!(!session(&app).playback.delay_changed);
         for expected in [10, 0, 0] {
             app.key_down(KeyCode::ArrowLeft, None);
-            assert_eq!(app.settings.mic_delay_ms, expected);
-            assert_eq!(session(&app).engine.mic_delay_ms, expected as f64);
+            assert_eq!(app.settings.mic_delay_of(Some(&radio)), expected);
+            assert_eq!(session(&app).engine.mic_delay_of(0), expected as f64);
             assert!(session(&app).playback.delay_changed);
         }
         for _ in 0..60 {
             app.key_down(KeyCode::ArrowRight, None);
         }
-        assert_eq!(app.settings.mic_delay_ms, rsing_library::MIC_DELAY_MAX_MS);
+        let delay = app.settings.mic_delay_of(Some(&radio));
+        assert_eq!(delay, rsing_library::MIC_DELAY_MAX_MS);
         app.key_down(KeyCode::ArrowDown, None);
         let large = app.settings.lyrics_large;
         app.key_down(KeyCode::ArrowRight, None);
@@ -277,9 +277,24 @@ mod tests {
     }
 
     #[test]
+    fn the_pause_changes_the_microphone_of_one_singer_only() {
+        let mut app = paused();
+        // Nobody knows yet what could be changed.
+        app.change_pause_setting(PauseRow::MicDelay(0), 1);
+        assert!(app.settings.mic_delays.is_empty());
+        let inputs = [0, 1].map(|channel| ("Radio".to_string(), channel));
+        app.player_inputs.note(inputs.clone().map(Some).to_vec());
+        app.change_pause_setting(PauseRow::MicDelay(1), 3);
+        let delays = inputs.map(|input| app.settings.mic_delay_of(Some(&input)));
+        assert_eq!(delays, [200, 230]);
+        assert_eq!(session(&app).engine.mic_delay_of(0), 200.0);
+    }
+
+    #[test]
     fn a_new_delay_moves_the_end_but_not_the_place_where_singing_goes_on() {
         let mut app = paused();
-        app.change_pause_setting(PauseRow::MicDelay, 1);
+        app.player_inputs.note(vec![Some(("Radio".into(), 0))]);
+        app.change_pause_setting(PauseRow::MicDelay(0), 1);
         let place = session(&app).playback.continues_at_ms;
         if let Screen::Gameplay(session) = &mut app.screen {
             // Ends right behind the last note.
@@ -288,16 +303,16 @@ mod tests {
                 .fold(0.0, |end: f64, n| end.max(n.end_ms));
             session.song.metadata.end_ms = Some(last.ceil() as i64);
         }
-        app.change_pause_setting(PauseRow::MicDelay, 1);
+        app.change_pause_setting(PauseRow::MicDelay(0), 1);
         let end = session(&app).playback.end_ms.unwrap();
-        app.change_pause_setting(PauseRow::MicDelay, 5);
+        app.change_pause_setting(PauseRow::MicDelay(0), 5);
         assert_eq!(session(&app).playback.end_ms, Some(end + 50.0));
         assert_eq!(session(&app).playback.continues_at_ms, place);
 
         // A Medley excerpt fades away for longer than any delay.
         app.medley.enabled = true;
         app.medley.end_ms = Some(30_000.0);
-        app.change_pause_setting(PauseRow::MicDelay, -2);
+        app.change_pause_setting(PauseRow::MicDelay(0), -2);
         assert_eq!(app.medley.end_ms, Some(30_000.0));
     }
 
@@ -391,18 +406,20 @@ mod tests {
     #[test]
     fn the_mouse_selects_and_changes_the_quick_settings() {
         let mut app = paused();
-        app.settings.mic_delay_ms = 100;
+        let radio = ("Radio".to_string(), 0);
+        app.player_inputs.note(vec![Some(radio.clone())]);
+        app.settings.set_mic_delay(&radio, 100);
         app.hit_screen = Some(AppState::Gameplay);
         let place = Rect::new(0.0, 0.0, 40.0, 40.0);
         app.hit_regions = vec![HitRegion::new(
             place,
-            Action::PauseSetting(PauseRow::MicDelay, 1),
+            Action::PauseSetting(PauseRow::MicDelay(0), 1),
         )];
         app.mouse_move([20.0, 20.0]);
-        assert_eq!(app.pause.row, PauseRow::MicDelay);
+        assert_eq!(app.pause.row, PauseRow::MicDelay(0));
         app.mouse_button(winit::event::MouseButton::Left, true);
         app.mouse_button(winit::event::MouseButton::Left, false);
-        assert_eq!(app.settings.mic_delay_ms, 110);
+        assert_eq!(app.settings.mic_delay_of(Some(&radio)), 110);
         app.hit_screen = Some(AppState::Gameplay);
         app.hit_regions = vec![HitRegion::new(place, Action::Command(Command::Pause))];
         app.mouse_move([21.0, 20.0]);

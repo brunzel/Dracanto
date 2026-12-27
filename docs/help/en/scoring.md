@@ -90,9 +90,10 @@ With [Titles for scores](settings.md#titles-for-scores), the results give every 
 
 ## Mic delay
 
-If another mic delay fits your singing better, the results suggest it. `F7` accepts it.
+If another mic delay fits the singing better, the results suggest it. With several microphones they
+say whose is meant, and only that one changes. `F7` accepts it.
 What the delay is stands on the page
-[Microphones](microphones.md#three-values-for-all-players).
+[Microphones](microphones.md#three-values-below-the-channel).
 
 ---
 

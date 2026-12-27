@@ -689,11 +689,11 @@ mod tests {
         let _end = KeysAgain;
         use rsing_ui::settings_page::Row;
         let mut app = app(AppState::Settings);
-        app.settings_page.focus(Row::MicDelay);
+        app.settings_page.focus(Row::MicGate);
         press(&mut app, Button::Right);
-        let once = app.settings.mic_delay_ms;
+        let once = app.settings.mic_gate_db;
         repeat(&mut app, Button::Right);
-        assert!(app.settings.mic_delay_ms > once);
+        assert!(app.settings.mic_gate_db > once);
         app.settings_page.focus(Row::Streaks);
         press(&mut app, Button::Right);
         repeat(&mut app, Button::Right);

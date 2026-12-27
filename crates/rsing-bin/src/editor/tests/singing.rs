@@ -40,7 +40,8 @@ impl Studio {
     /// Sing along for so long. `melody` has a pitch for every beat of the song;
     /// it reaches the program as late as the settings say.
     fn sing(&mut self, ms: f64, melody: impl Fn(f64) -> Option<f64>) {
-        let delay = self.app.settings.mic_delay_ms as f64;
+        let settings = &self.app.settings;
+        let delay = settings.mic_delay_of(settings.channel_map.get(&0)) as f64;
         for _ in 0..(ms / BLOCK_MS).ceil() as usize {
             let arrives = self.clock().position_ms() + BLOCK_MS;
             let pitch = melody((arrives - delay) / BEAT);
@@ -119,7 +120,9 @@ fn only_what_is_louder_than_the_noise_gate_counts() {
 fn a_line_is_recorded_until_its_last_sound_has_arrived() {
     for delay in [0, 200, 350] {
         let mut studio = ready(CHART);
-        studio.app.settings.mic_delay_ms = delay;
+        let radio = ("Radio".to_string(), 0);
+        studio.app.settings.set_mic_delay(&radio, delay);
+        studio.app.settings.channel_map.insert(0, radio);
         // The settings reach the editor with the next picture.
         studio.app.update_editor();
         studio.app.editor_click(Target::Note(at(1, 1)));

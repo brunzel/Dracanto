@@ -687,6 +687,14 @@ impl MicCapture {
         players.map(|input| input.take_all()).collect()
     }
 
+    /// The microphone (device name and channel) of every recorded player. It
+    /// is `None` until the devices are known.
+    pub fn inputs(&self) -> Vec<Option<(String, i64)>> {
+        let recorded = self.started.as_ref().map_or(0, |started| started.players);
+        let players = self.capture.players.iter().take(recorded);
+        players.map(|input| input.source()).collect()
+    }
+
     /// How the microphone of every player does. Nobody is reported before
     /// capture was started.
     pub fn states(&self) -> Vec<MicState> {
