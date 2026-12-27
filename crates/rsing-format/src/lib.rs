@@ -1,6 +1,7 @@
 //! UltraStar .txt song format (v1.1.0): data model, parser, validator, the
 //! lossless document of the song editor, beat<->ms timing and the choice of
-//! medley sections. The golden fixtures in `fixtures/golden` lock the behavior
+//! medley sections. [`midi`] makes charts from MIDI files, and [`quality`] says
+//! how good a chart is. The golden fixtures in `fixtures/golden` lock the behavior
 //! of parser, validator and timing.
 
 pub mod cp1252;
@@ -16,5 +17,7 @@ pub use timing::{beat_to_ms, ms_per_beat, ms_to_beat};
 pub use validator::validate;
 
 pub mod medley;
+pub mod midi;
+pub mod quality;
 
 pub use doc::{ChartDoc, DocError, EditLine, EditNote, Layout, Problem, ProblemKind, Voice};

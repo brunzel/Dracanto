@@ -52,16 +52,30 @@ pub fn pitch_to_cents(pitch: f64) -> f64 {
 }
 
 /// YIN difference function d(tau) = sum (x[j] - x[j+tau])^2.
+///
+/// Up to six voices are detected within one frame, and this is nearly all of
+/// the work. Independent sums let the compiler use the vector unit, which is
+/// several times as fast as one running sum.
 fn difference(x: &[f64], tau_max: usize) -> Vec<f64> {
-    let n = x.len();
+    const LANES: usize = 8;
+    let square = |(a, b): (&f64, &f64)| (a - b) * (a - b);
     let mut d = vec![0.0; tau_max + 1];
-    for tau in 1..=tau_max {
-        let mut sum = 0.0;
-        for j in 0..n - tau {
-            let diff = x[j] - x[j + tau];
-            sum += diff * diff;
+    for (tau, d) in d.iter_mut().enumerate().skip(1) {
+        let now = x[..x.len() - tau].chunks_exact(LANES);
+        let later = x[tau..].chunks_exact(LANES);
+        let rest: f64 = now
+            .remainder()
+            .iter()
+            .zip(later.remainder())
+            .map(square)
+            .sum();
+        let mut sums = [0.0; LANES];
+        for (now, later) in now.zip(later) {
+            for (sum, pair) in sums.iter_mut().zip(now.iter().zip(later)) {
+                *sum += square(pair);
+            }
         }
-        d[tau] = sum;
+        *d = sums.iter().sum::<f64>() + rest;
     }
     d
 }

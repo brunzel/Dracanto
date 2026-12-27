@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn bundled_asset_and_loops() {
         let a = asset();
-        assert!(a.triangles <= 22000);
+        assert!(a.triangles <= 24000);
         assert_eq!(a.clips.len(), super::super::CLIPS.len());
         for (i, c) in a
             .clips

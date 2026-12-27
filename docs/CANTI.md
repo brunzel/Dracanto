@@ -12,8 +12,8 @@ to change him, and what the program expects from him.
 - **His fabric is the same in every theme.** A theme adds light only: the token `CANTI_GLOW` colors
   the rim light and the edge of the star. Without the token, a theme uses its accent color.
 - **Each built-in theme has a costume:** star clip (Starlight), scarf (Aurora), hibiscus
-  (Afterglow), top hat (Midnight), sun hat (Warm Sand), leaf crown (Sage). Themes from YAML files
-  have none.
+  (Afterglow), top hat (Midnight), sun hat (Warm Sand), leaf crown (Sage), headphones (Retro Blue). Themes from YAML
+  files have none.
 - **The star at his tail is his mark.** Keep it when you change him.
 - He is decoration. He never covers notes, lyrics or controls, and never changes the song time,
   points or stored data.
@@ -36,13 +36,13 @@ graphics hardware.
 
 | | Model | Limit |
 |---|---:|---:|
-| File size | 1.60 MB | 5 MiB |
-| Triangles | 21,890 | 24,000 |
-| Vertices | 11,320 | 60,000 |
-| Nodes | 22 | 48 |
-| Mesh parts | 21 | 32 |
+| File size | 1.69 MB | 5 MiB |
+| Triangles | 23,474 | 24,000 |
+| Vertices | 12,128 | 60,000 |
+| Nodes | 23 | 48 |
+| Mesh parts | 22 | 32 |
 | Clips | 18 | 24 |
-| Tracks per clip | 49 | 144 |
+| Tracks per clip | 51 | 144 |
 | Fire particles | | 128 |
 
 Not supported are skins, textures, morph targets, cubic tracks, transparent materials, external

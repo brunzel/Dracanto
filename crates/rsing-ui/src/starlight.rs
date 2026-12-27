@@ -478,13 +478,11 @@ pub fn screen_decoration(
 /// Who made the game must be easy to see, so the first pages say it.
 pub const MADE_WITH_AI: &str = "Program, texts and pictures made with AI";
 
-/// Main menu and settings share surfaces, typography, and focus treatment.
+/// The main menu: greeting, entries and who made the game.
 #[allow(clippy::too_many_arguments)]
 pub fn menu(
     menu: &crate::MenuList,
-    title: &str,
     hint: &str,
-    values: &[String],
     gpu: &Gpu,
     text: &mut TextRenderer,
     list: &mut DrawList,
@@ -493,10 +491,9 @@ pub fn menu(
     hits: &mut Vec<crate::pointer::HitRegion>,
 ) {
     let s = viewport_scale(w, h);
-    let main = title == crate::GAME_NAME;
     let x = w * 0.07;
-    let row_w = if main { 380.0 * s } else { w * 0.77 };
-    if main {
+    let row_w = 380.0 * s;
+    {
         label(
             text,
             gpu,
@@ -507,6 +504,21 @@ pub fn menu(
             FontSpec::heading(31.0 * s),
             TEXT,
             400.0 * s,
+        );
+        let name = text.measure(crate::GAME_NAME, FontSpec::heading(31.0 * s), None);
+        let font = FontSpec::body(17.0 * s);
+        // Both stand on the same line.
+        let height = text.measure(crate::VERSION, font, None).1;
+        label(
+            text,
+            gpu,
+            list,
+            crate::VERSION,
+            x + name.0 + 14.0 * s,
+            30.0 * s + (name.1 - height) * 0.8,
+            font,
+            TEXT_DIM,
+            200.0 * s,
         );
         label(
             text,
@@ -552,52 +564,18 @@ pub fn menu(
             TEXT_DIM,
             w * 0.55,
         );
-    } else {
-        label(
-            text,
-            gpu,
-            list,
-            tr("MAKE IT YOURS"),
-            x,
-            36.0 * s,
-            FontSpec::body(14.0 * s),
-            TEXT_DIM,
-            w * 0.8,
-        );
-        label(
-            text,
-            gpu,
-            list,
-            title,
-            x,
-            61.0 * s,
-            FontSpec::heading(50.0 * s),
-            TEXT,
-            w * 0.8,
-        );
     }
-    let top = if main { 394.0 * s } else { 151.0 * s };
-    let row_h = if main {
-        48.0
-    } else {
-        ((h / s - 190.0) / menu.items.len().max(1) as f32 - 10.0).min(59.0)
-    } * s;
+    let top = 394.0 * s;
+    // The rows end above the hint, however many there are.
+    let step = (276.0 / menu.items.len().max(1) as f32).min(56.0) * s;
+    let row_h = step - (8.0 * s).min(step * 0.14);
     for (i, (caption, icon)) in menu.items.iter().enumerate() {
         let group_start = list.items.len();
-        let y = top + i as f32 * (row_h + if main { 8.0 } else { 10.0 } * s);
+        let y = top + i as f32 * step;
         use crate::pointer::{Action, HitRegion};
         let row = HitRegion::new(Rect::new(x, y, row_w, row_h), Action::Menu(i));
         hits.push(row.rounded(15.0 * s));
-        if !main && i > 0 && caption != "Meet Canti" {
-            let d = 32.0 * s;
-            for (rx, delta) in [(x + row_w - 88.0 * s, -1), (x + row_w - 40.0 * s, 1)] {
-                hits.push(HitRegion::new(
-                    Rect::new(rx, y, d, row_h),
-                    Action::Setting(i, delta),
-                ));
-            }
-        }
-        let selected = i == menu.cursor;
+        let selected = i == menu.cursor && !menu.quits();
         if selected {
             crate::motion::mark_focus(
                 crate::pointer::Action::Menu(i),
@@ -628,102 +606,10 @@ pub fn menu(
                 true,
             );
         }
-        if main {
-            button_content(
-                text,
-                gpu,
-                list,
-                tr(caption),
-                Rect::new(x, y, row_w, row_h),
-                FontSpec::body(23.0 * s),
-                ink,
-                Some(icon),
-            );
-            crate::motion::mark_group(
-                group_start,
-                list.items.len(),
-                i,
-                Rect::new(x, y, row_w, row_h),
-                Action::Menu(i),
-            );
-            continue;
-        }
-        let language_icon;
-        let icon = if caption == "Language" {
-            language_icon = format!("flag_{}", crate::i18n::language().code());
-            language_icon.as_str()
-        } else {
-            icon.as_str()
-        };
-        draw_icon(
-            list,
-            icon,
-            Rect::new(
-                x + 22.0 * s,
-                y + (row_h - 26.0 * s) / 2.0,
-                26.0 * s,
-                26.0 * s,
-            ),
-            if filled { SCRIM } else { ACCENT },
-        );
-        let cy = y + (row_h - 23.0 * s) / 2.0;
-        let available = if values.get(i).is_some_and(|v| !v.is_empty()) {
-            row_w * 0.40
-        } else {
-            row_w - 96.0 * s
-        };
-        label(
-            text,
-            gpu,
-            list,
-            tr(caption),
-            x + 68.0 * s,
-            cy,
-            FontSpec::body(23.0 * s),
-            ink,
-            available,
-        );
-        if let Some(value) = values.get(i).filter(|v| !v.is_empty()) {
-            let font = FontSpec::body(21.0 * s);
-            let (vw, _) = text.measure(value, font, None);
-            let max = row_w * 0.36;
-            label(
-                text,
-                gpu,
-                list,
-                value,
-                x + row_w - 105.0 * s - vw.min(max),
-                cy + 2.0 * s,
-                font,
-                if filled { SCRIM } else { TEXT_DIM },
-                max,
-            );
-        }
-        if !main && i > 0 && caption != "Meet Canti" {
-            for (rx, icon) in [
-                (x + row_w - 88.0 * s, "arrow_left"),
-                (x + row_w - 40.0 * s, "arrow_right"),
-            ] {
-                draw_icon(
-                    list,
-                    icon,
-                    Rect::new(
-                        rx + 6.0 * s,
-                        y + (row_h - 20.0 * s) / 2.0,
-                        20.0 * s,
-                        20.0 * s,
-                    ),
-                    ink,
-                );
-            }
-        }
-        crate::motion::mark_group(
-            group_start,
-            list.items.len(),
-            i,
-            Rect::new(x, y, row_w, row_h),
-            Action::Menu(i),
-        );
+        let rect = Rect::new(x, y, row_w, row_h);
+        let font = FontSpec::body(23.0 * s);
+        button_content(text, gpu, list, tr(caption), rect, font, ink, Some(icon));
+        crate::motion::mark_group(group_start, list.items.len(), i, rect, Action::Menu(i));
     }
     label(
         text,
@@ -734,9 +620,9 @@ pub fn menu(
         h - 42.0 * s,
         FontSpec::body(17.0 * s),
         TEXT_DIM,
-        if main { w * 0.48 } else { w * 0.86 },
+        w * 0.48,
     );
-    if main {
+    {
         let font = FontSpec::body(15.0 * s);
         let (notice, font) = fit(text, tr(MADE_WITH_AI), font, w * 0.36, 0.65);
         let (width, _) = text.measure(&notice, font, None);

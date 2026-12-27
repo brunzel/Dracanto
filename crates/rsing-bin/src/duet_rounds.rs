@@ -558,6 +558,24 @@ fn the_parts_change_in_the_count_in_and_the_count_begins_again() {
 }
 
 #[test]
+fn six_singers_have_a_key_each() {
+    let six = ["Ann", "Ben", "Cem", "Dan", "Eva", "Fay"];
+    let mut app = counting("six", &six);
+    choosing(&mut app);
+    assert_eq!(app.game.session.parts(), [One, Two, One, Two, One, Two]);
+    app.key_down(KeyCode::Digit6, None);
+    app.key_down(KeyCode::Numpad5, None);
+    assert_eq!(app.game.session.parts(), [One, Two, One, Two, Two, One]);
+    start(&mut app);
+    let sung = parts(&mut app);
+    assert_eq!(
+        sung,
+        [One, Two, One, Two, Two, One].map(Some),
+        "the round has all six"
+    );
+}
+
+#[test]
 fn space_stops_the_count_until_it_is_pressed_again() {
     let mut app = counting("space", &["Ann", "Ben"]);
     choosing(&mut app);
@@ -677,7 +695,7 @@ fn a_challenge_never_draws_a_duet() {
     press_menu(&mut app, "Challenge");
     let library = rsing_library::Library {
         songs,
-        errors: Vec::new(),
+        ..Default::default()
     };
     sender.send(library).unwrap();
     app.poll_library();

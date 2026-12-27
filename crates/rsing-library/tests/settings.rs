@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use tempfile::TempDir;
 
 use rsing_library::{
-    load_settings, load_settings_reported, save_settings, CantiPlace, Settings, SongSort, StageView,
+    load_settings, load_settings_reported, save_settings, CameraSize, CantiPlace, GroupBy,
+    NoteSize, Settings, SheetMode, SongSort, StageView,
 };
 
 #[test]
@@ -189,9 +190,15 @@ fn stage_and_song_choices_round_trip() {
         sound_volume: 35,
         picture_offset_ms: 120,
         medley_lead: 5,
-        medley_applause: false,
+        applause_volume: 70,
         canti: CantiPlace::NotSinging,
         stage_view: StageView::Focus,
+        sheet_mode: SheetMode::Own,
+        note_size: NoteSize::Large,
+        show_streaks: false,
+        ask_to_leave: false,
+        fullscreen: Some(false),
+        group_by: GroupBy::Decade,
         player_difficulties: vec!["hard".into(), String::new(), "medium".into()],
         favourites: ["Demo/One".to_string(), "Demo/Two".to_string()].into(),
         song_sort: SongSort::Year,
@@ -216,9 +223,10 @@ fn damaged_stage_and_song_choices_fall_back() {
         &path,
         r#"{
             "lyrics_size": 7, "sound_volume": 900, "picture_offset_ms": -5000,
-            "stage_view": "cinema", "player_difficulties": ["insane", 3, "hard"],
+            "stage_view": "cinema", "group_by": 7, "show_streaks": "no", "player_difficulties": ["insane", 3, "hard"],
             "favourites": ["Demo/One", 4], "song_sort": "colour",
             "medley_lead": 99, "medley_applause": "loud", "canti": "attic",
+            "sheet_mode": 2, "note_size": "huge",
             "last_category": [], "last_song": null
         }"#,
     )
@@ -232,6 +240,22 @@ fn damaged_stage_and_song_choices_fall_back() {
         ..Default::default()
     };
     assert_eq!(load_settings(Some(&path)), expected);
+}
+
+#[test]
+fn who_had_no_applause_gets_none_from_the_new_volume() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    for (text, volume) in [
+        (r#"{"medley_applause": true, "sound_volume": 60}"#, 40),
+        (r#"{"medley_applause": false, "sound_volume": 60}"#, 0),
+        (r#"{"medley_applause": true, "sound_volume": 0}"#, 0),
+        (r#"{"applause_volume": 25, "sound_volume": 0}"#, 25),
+        (r#"{"applause_volume": 400}"#, 100),
+    ] {
+        std::fs::write(&path, text).unwrap();
+        assert_eq!(load_settings(Some(&path)).applause_volume, volume, "{text}");
+    }
 }
 
 #[test]
@@ -410,4 +434,138 @@ fn favourite_and_last_song_follow_an_edited_chart() {
             assert_eq!(same, settings(&["a", "old"], last), "{old:?} -> {new:?}");
         }
     }
+}
+
+#[test]
+fn the_camera_stays_off_until_somebody_wants_it() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    let standard = Settings::default();
+    assert!(!standard.camera_auto && standard.camera_mirror);
+    let chosen = Settings {
+        camera: "Stage camera".into(),
+        camera_size: CameraSize::Large,
+        camera_mirror: false,
+        camera_auto: true,
+        ..Settings::default()
+    };
+    save_settings(&chosen, Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)), chosen);
+    // Nonsense never switches it on.
+    let damaged =
+        r#"{"camera": 1, "camera_size": "huge", "camera_mirror": 0, "camera_auto": "yes"}"#;
+    std::fs::write(&path, damaged).unwrap();
+    assert_eq!(load_settings(Some(&path)), standard);
+}
+
+#[test]
+fn the_choices_for_game_controllers_are_kept_and_bounded() {
+    use rsing_library::PadSigns;
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    let standard = Settings::default();
+    assert!(standard.gamepad && !standard.pad_swapped);
+    let own = Settings {
+        gamepad: false,
+        pad_signs: PadSigns::PlayStation,
+        pad_swapped: true,
+        stick_sensitivity: 5,
+        ..standard.clone()
+    };
+    save_settings(&own, Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)), own);
+    for (saved, sensitivity) in [("0", 1), ("99", 5), ("\"far\"", 3)] {
+        let text = format!("{{\"stick_sensitivity\": {saved}, \"pad_signs\": 7}}");
+        std::fs::write(&path, text).unwrap();
+        let loaded = load_settings(Some(&path));
+        assert_eq!(loaded.stick_sensitivity, sensitivity);
+        assert_eq!(loaded.pad_signs, PadSigns::Automatic);
+    }
+}
+
+#[test]
+fn lists_logs_and_folders_round_trip_and_survive_damage() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    let settings = Settings {
+        top_list: true,
+        session_log: true,
+        output_folder: tmp.path().join("Pictures").display().to_string(),
+        hardware_decoding: false,
+        ..Default::default()
+    };
+    save_settings(&settings, Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)), settings);
+    let damaged = r#"{"top_list": 1, "session_log": "yes",
+        "output_folder": "../somewhere", "hardware_decoding": null}"#;
+    std::fs::write(&path, damaged).unwrap();
+    assert_eq!(load_settings(Some(&path)), Settings::default());
+    std::fs::write(&path, r#"{"output_folder": "desktop"}"#).unwrap();
+    assert_eq!(load_settings(Some(&path)).output_folder, "desktop");
+}
+
+#[test]
+fn choices_of_a_contest_survive_and_stay_inside_their_bounds() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("settings.json");
+    let settings = Settings {
+        challenge_modes: vec!["duel".into(), "blind".into()],
+        party_modes: Some(Vec::new()),
+        duel_share: 30,
+        challenge_jokers: 0,
+        contest_handicap: true,
+        drawn_pairs: true,
+        aborted_counts: true,
+        points_by_score: true,
+        party_player_names: vec!["Ada".into(), String::new(), "Lin".into()],
+        party_player_ids: vec![Some("id".into()), None, None],
+        party_teams: vec![1, 1, 1],
+        party_rounds: 32,
+        ..Settings::default()
+    };
+    save_settings(&settings, Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)), settings);
+    let wild = r#"{"duel_share": 900, "challenge_jokers": -3, "party_rounds": 1,
+        "party_teams": [0, 9, 2, 2], "party_modes": [1, "duel"], "challenge_modes": true, "drawn_pairs": "yes"}"#;
+    std::fs::write(&path, wild).unwrap();
+    let read = load_settings(Some(&path));
+    assert_eq!(read.duel_share, 100);
+    assert_eq!((read.challenge_jokers, read.party_rounds), (0, 2));
+    assert_eq!(read.party_teams, [1, 4, 2]);
+    assert_eq!(read.party_modes, Some(vec!["duel".to_string()]));
+    assert!(read.challenge_modes.is_empty());
+    assert!(!read.drawn_pairs);
+    std::fs::write(&path, r#"{"party_teams": [3]}"#).unwrap();
+    assert_eq!(load_settings(Some(&path)).party_teams, [2, 2]);
+}
+
+#[test]
+fn choices_for_the_song_selection_round_trip_and_damaged_ones_fall_back() {
+    use rsing_library::{BestList, ShuffleTime};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("settings.json");
+    let settings = Settings {
+        song_folders: vec!["/songs/one".into(), "/songs/two".into()],
+        every_version: true,
+        search_lyrics: false,
+        shuffle: ShuffleTime::Seconds(45),
+        best_list: BestList::PerPlayer,
+        song_counter: true,
+        preview_volume: 35,
+        preview_fade_ms: 2000,
+        preview_video: false,
+        medley_tagged: true,
+        ..Default::default()
+    };
+    save_settings(&settings, Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)), settings);
+    let damaged = r#"{"song_folders": [3, "", "/a"], "shuffle": 30, "best_list": "x",
+        "preview_volume": 900, "preview_fade_ms": -5, "preview_video": "no"}"#;
+    std::fs::write(&path, damaged).unwrap();
+    let expected = Settings {
+        song_folders: vec!["/a".into()],
+        preview_fade_ms: 0,
+        ..Default::default()
+    };
+    assert_eq!(load_settings(Some(&path)), expected);
 }

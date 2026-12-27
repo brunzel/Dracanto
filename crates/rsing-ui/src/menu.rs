@@ -1,4 +1,4 @@
-//! Splash and menu models: timers, cursor state and settings-row semantics.
+//! Splash and menu models: timers, cursor state and the choices of dialogs.
 
 /// Splash title card: fades in over 700 ms, auto-advances after 3 s, any key
 /// skips ahead.
@@ -32,11 +32,14 @@ impl SplashState {
     }
 }
 
-/// Cursor state for a vertical menu; `items` are `(label, icon)` rows.
+/// Cursor state of the main menu; `items` are `(label, icon)` rows. The button
+/// that quits stands apart on the right.
 #[derive(Clone, Debug, Default)]
 pub struct MenuList {
     pub items: Vec<(String, String)>,
+    /// The row that is selected, or was before the button.
     pub cursor: usize,
+    quits: bool,
 }
 
 impl MenuList {
@@ -47,86 +50,48 @@ impl MenuList {
                 .map(|(l, i)| (l.to_string(), i.to_string()))
                 .collect(),
             cursor: 0,
+            quits: false,
         }
     }
 
+    /// Up and down stay in the rows. From the button, they do nothing.
     pub fn move_cursor(&mut self, delta: i32) {
-        if self.items.is_empty() {
+        if self.items.is_empty() || self.quits {
             return;
         }
         self.cursor =
             (self.cursor as i64 + delta as i64).rem_euclid(self.items.len() as i64) as usize;
     }
 
+    /// The button that quits is on the right, and the rows are on the left.
+    pub fn move_sideways(&mut self, right: bool) {
+        self.quits = right;
+    }
+
+    pub fn focus_row(&mut self, row: usize) {
+        (self.cursor, self.quits) = (row, false);
+    }
+
+    pub fn quits(&self) -> bool {
+        self.quits
+    }
+
+    /// The selected row, unless the button is.
     pub fn selected(&self) -> Option<&(String, String)> {
-        self.items.get(self.cursor)
+        self.items.get(self.cursor).filter(|_| !self.quits)
     }
 }
 
-/// Main menu rows, with Challenge next to the regular singing entry.
+/// Main menu rows, with the contests next to the regular singing entry.
 pub fn main_menu() -> MenuList {
     MenuList::new(&[
         ("Sing", "mic"),
         ("Challenge", "users"),
+        ("Party", "star"),
         ("Medley", "music_note"),
         ("Stats", "trophy"),
         ("Settings", "gear"),
     ])
-}
-
-/// Settings menu rows with stable row indices.
-pub struct SettingsMenu {
-    pub list: MenuList,
-}
-
-impl SettingsMenu {
-    pub const ROW_MICROPHONES: usize = 0;
-    pub const ROW_LANGUAGE: usize = 1;
-    pub const ROW_LYRICS_SIZE: usize = 2;
-    pub const ROW_SOUNDS: usize = 3;
-    pub const ROW_MOTION: usize = 4;
-    pub const ROW_THEME: usize = 5;
-    pub const ROW_BACKGROUND: usize = 6;
-    pub const ROW_COLLAGE_COUNT: usize = 7;
-    pub const ROW_COLLAGE_VOLUME: usize = 8;
-    pub const ROW_COLLAGE_TENURE: usize = 9;
-    pub const ROW_CANTI: usize = 10;
-    pub const ROW_MODEL_TEST: usize = 11;
-    pub const ROWS: usize = 12;
-
-    pub fn new() -> Self {
-        SettingsMenu {
-            list: MenuList::new(&[
-                ("Microphones", "waveform"),
-                ("Language", "gear"),
-                ("Lyrics size", "gear"),
-                ("Sound effects", "waveform"),
-                ("Motion", "star"),
-                ("Theme", "gear"),
-                ("Background", "gear"),
-                ("Collage count", "users"),
-                ("Collage volume", "waveform"),
-                ("Collage song length", "waveform"),
-                ("Canti", "star"),
-                ("Meet Canti", "star"),
-            ]),
-        }
-    }
-
-    /// The action id of the highlighted item (`"microphones"` opens the mic
-    /// test screen; other rows change value via Left/Right).
-    pub fn selected(&self) -> Option<&str> {
-        self.list.selected().map(|(label, _)| match label.as_str() {
-            "Microphones" => "microphones",
-            other => other,
-        })
-    }
-}
-
-impl Default for SettingsMenu {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 /// Height of a dialog that has nothing but a title and buttons, at scale 1.
@@ -141,47 +106,31 @@ pub enum ConfirmChoice {
     /// The button between the others: the pause menu of a single song has it,
     /// and Canti may go "only while singing".
     Restart,
+    /// The settings, while the song waits.
+    Settings,
 }
 
 impl ConfirmChoice {
-    /// Keys of a dialog that may have a third button between the others.
-    pub fn pause_key(&mut self, key: KeyCode, can_restart: bool) -> Option<Self> {
-        if !can_restart {
-            return self.key(key);
-        }
-        const ORDER: [ConfirmChoice; 3] = [
-            ConfirmChoice::Resume,
-            ConfirmChoice::Restart,
-            ConfirmChoice::Abort,
-        ];
-        let at = ORDER.iter().position(|choice| choice == self).unwrap_or(0);
-        match key {
-            KeyCode::KeyR => return Some(Self::Restart),
-            KeyCode::ArrowLeft | KeyCode::ArrowUp => *self = ORDER[at.saturating_sub(1)],
-            KeyCode::ArrowRight | KeyCode::ArrowDown => *self = ORDER[(at + 1).min(2)],
-            KeyCode::Tab => *self = ORDER[(at + 1) % 3],
-            _ => return self.key(key),
-        }
-        None
-    }
-
-    /// Navigation only changes focus; Enter activates it and Esc always cancels.
-    pub fn key(&mut self, key: KeyCode) -> Option<Self> {
+    /// Keys of a dialog with these buttons, from left to right. Navigation only
+    /// changes focus; Enter activates it and Esc always cancels.
+    pub fn key_among(&mut self, key: KeyCode, choices: &[Self]) -> Option<Self> {
+        let at = choices.iter().position(|choice| choice == self);
+        let (at, last) = (at.unwrap_or(0), choices.len() - 1);
         match key {
             KeyCode::Enter | KeyCode::NumpadEnter => return Some(*self),
             KeyCode::KeyY => return Some(Self::Abort),
             KeyCode::Escape | KeyCode::KeyN => return Some(Self::Resume),
-            KeyCode::ArrowLeft | KeyCode::ArrowUp => *self = Self::Resume,
-            KeyCode::ArrowRight | KeyCode::ArrowDown => *self = Self::Abort,
-            KeyCode::Tab => {
-                *self = match self {
-                    Self::Resume => Self::Abort,
-                    Self::Abort | Self::Restart => Self::Resume,
-                };
-            }
-            KeyCode::KeyR => {}
+            KeyCode::KeyR => return choices.contains(&Self::Restart).then_some(Self::Restart),
+            KeyCode::ArrowLeft | KeyCode::ArrowUp => *self = choices[at.saturating_sub(1)],
+            KeyCode::ArrowRight | KeyCode::ArrowDown => *self = choices[(at + 1).min(last)],
+            KeyCode::Tab => *self = choices[(at + 1) % choices.len()],
         }
         None
+    }
+
+    /// The usual dialog: cancel or go through with it.
+    pub fn key(&mut self, key: KeyCode) -> Option<Self> {
+        self.key_among(key, &[Self::Resume, Self::Abort])
     }
 }
 
@@ -247,52 +196,28 @@ mod tests {
     }
 
     #[test]
-    fn settings_rows_and_selection() {
-        let sm = SettingsMenu::new();
-        assert_eq!(sm.list.items.len(), SettingsMenu::ROWS);
-        for (row, label) in [
-            (SettingsMenu::ROW_MICROPHONES, "Microphones"),
-            (SettingsMenu::ROW_LANGUAGE, "Language"),
-            (SettingsMenu::ROW_LYRICS_SIZE, "Lyrics size"),
-            (SettingsMenu::ROW_SOUNDS, "Sound effects"),
-            (SettingsMenu::ROW_MOTION, "Motion"),
-            (SettingsMenu::ROW_THEME, "Theme"),
-            (SettingsMenu::ROW_BACKGROUND, "Background"),
-            (SettingsMenu::ROW_COLLAGE_COUNT, "Collage count"),
-            (SettingsMenu::ROW_COLLAGE_VOLUME, "Collage volume"),
-            (SettingsMenu::ROW_COLLAGE_TENURE, "Collage song length"),
-            (SettingsMenu::ROW_CANTI, "Canti"),
-            (SettingsMenu::ROW_MODEL_TEST, "Meet Canti"),
-        ] {
-            assert_eq!(sm.list.items[row].0, label);
-        }
-        assert_eq!(sm.selected(), Some("microphones"));
-        let mut sm = SettingsMenu::new();
-        sm.list.move_cursor(1);
-        assert_eq!(sm.selected(), Some("Language"));
-    }
-
-    #[test]
-    fn the_pause_menu_walks_through_three_buttons() {
-        use ConfirmChoice::{Abort, Restart, Resume};
+    fn the_pause_menu_walks_through_all_of_its_buttons() {
+        use ConfirmChoice::{Abort, Restart, Resume, Settings};
+        let song = [Resume, Restart, Settings, Abort];
         let mut focus = ConfirmChoice::default();
-        for expected in [Restart, Abort, Abort] {
-            assert_eq!(focus.pause_key(KeyCode::ArrowRight, true), None);
+        for expected in [Restart, Settings, Abort, Abort] {
+            assert_eq!(focus.key_among(KeyCode::ArrowRight, &song), None);
             assert_eq!(focus, expected);
         }
-        for expected in [Resume, Restart, Abort] {
-            focus.pause_key(KeyCode::Tab, true);
+        for expected in [Resume, Restart, Settings, Abort] {
+            focus.key_among(KeyCode::Tab, &song);
             assert_eq!(focus, expected);
         }
-        focus.pause_key(KeyCode::ArrowLeft, true);
-        assert_eq!(focus.pause_key(KeyCode::Enter, true), Some(Restart));
-        assert_eq!(focus.pause_key(KeyCode::KeyR, true), Some(Restart));
-        assert_eq!(focus.pause_key(KeyCode::Escape, true), Some(Resume));
-        // Challenge and Medley have two buttons and ignore R.
+        focus.key_among(KeyCode::ArrowLeft, &song);
+        assert_eq!(focus.key_among(KeyCode::Enter, &song), Some(Settings));
+        assert_eq!(focus.key_among(KeyCode::KeyR, &song), Some(Restart));
+        assert_eq!(focus.key_among(KeyCode::Escape, &song), Some(Resume));
+        // Challenge and Medley cannot start again and ignore R.
+        let round = [Resume, Settings, Abort];
         focus = Resume;
-        assert_eq!(focus.pause_key(KeyCode::KeyR, false), None);
-        focus.pause_key(KeyCode::ArrowRight, false);
-        assert_eq!(focus, Abort);
+        assert_eq!(focus.key_among(KeyCode::KeyR, &round), None);
+        focus.key_among(KeyCode::ArrowRight, &round);
+        assert_eq!(focus, Settings);
     }
 
     #[test]

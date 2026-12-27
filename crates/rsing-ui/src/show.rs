@@ -6,8 +6,10 @@ use crate::gameplay::{FinishedLine, GameplayEngine};
 use crate::motion::MotionPolicy;
 use crate::sheet::{fold_to_target, nearest_pitch, Sparks};
 use crate::song_model::SongModel;
+use crate::stage_extras::{Extras, StageOptions};
 use crate::voices::SongVoice;
 use rsing_library::StageView;
+use rsing_platform::mic::MAX_PLAYERS;
 use rsing_scoring::PitchSample;
 
 /// Silence longer than this lets go of the voice marker.
@@ -91,24 +93,82 @@ pub struct Singer {
     lines: usize,
     /// Time since the record was beaten.
     pub record_ms: Option<f64>,
+    pub extras: Extras,
     stream: f64,
+}
+
+/// What is missing on the singing screen, for singing by heart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hidden {
+    pub notes: bool,
+    pub scores: bool,
+    pub lyrics: bool,
+    pub time: bool,
+}
+
+impl Hidden {
+    /// More and more goes: notes, scores, lyrics, time. Then all of it is back.
+    pub fn next(self) -> Self {
+        match (self.notes, self.scores, self.lyrics, self.time) {
+            (_, _, _, true) => Self::default(),
+            (true, true, true, _) => Self { time: true, ..self },
+            (true, true, ..) => Self {
+                lyrics: true,
+                ..self
+            },
+            (true, ..) => Self {
+                scores: true,
+                ..self
+            },
+            _ => Self {
+                notes: true,
+                ..self
+            },
+        }
+    }
+
+    fn parts(self) -> [bool; 4] {
+        [self.notes, self.scores, self.lyrics, self.time]
+    }
+}
+
+/// Something that [`Hidden`] can take away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Notes,
+    Scores,
+    Lyrics,
+    Time,
 }
 
 #[derive(Debug)]
 pub struct Show {
-    pub singers: [Singer; 4],
+    pub singers: [Singer; MAX_PLAYERS],
     pub sparks: Sparks,
     /// One per voice, because the cache tells songs apart by their number of
     /// lines only.
     pub lyrics: [crate::lyrics::LyricsCache; 2],
     pub crown: Option<Crown>,
+    /// What the rules of the round make of the scores, for the next frame. The
+    /// crown follows it; records compare what was sung.
+    pub points: Option<Vec<i64>>,
     /// Per voice and line: sum and number of the coverages of its singers.
     lines: [Vec<(f32, u8)>; 2],
     /// The best score that each player can beat.
-    records: [Option<SongRecord>; 4],
+    records: [Option<SongRecord>; MAX_PLAYERS],
     record_age_ms: f64,
     view: StageView,
     views: [f32; 3],
+    hidden: Hidden,
+    /// How much of notes, scores, lyrics and time is there.
+    shown: [f32; 4],
+    /// The running number of hits is drawn at all.
+    pub streaks: bool,
+    options: StageOptions,
+    /// The voices are being kept; the players have to see that.
+    pub recording: bool,
+    /// Everybody has the same score, so nobody leads.
+    together: bool,
     idle_ms: f64,
     controls: f32,
 }
@@ -121,15 +181,22 @@ impl Default for Show {
             ..Default::default()
         };
         Self {
-            singers: [singer; 4],
+            singers: [singer; MAX_PLAYERS],
             sparks: Sparks::default(),
             lyrics: Default::default(),
             crown: None,
+            points: None,
             lines: Default::default(),
             records: Default::default(),
             record_age_ms: 0.0,
             view: StageView::Full,
             views: [1.0, 0.0, 0.0],
+            hidden: Hidden::default(),
+            shown: [1.0; 4],
+            streaks: true,
+            options: StageOptions::default(),
+            recording: false,
+            together: false,
             idle_ms: 0.0,
             controls: 1.0,
         }
@@ -173,6 +240,36 @@ impl Show {
         self.view = view;
     }
 
+    pub fn options(&self) -> &StageOptions {
+        &self.options
+    }
+
+    pub fn set_options(&mut self, options: StageOptions) {
+        self.options = options;
+        for lyrics in &mut self.lyrics {
+            lyrics.set_look(options.look);
+        }
+    }
+
+    pub fn hidden(&self) -> Hidden {
+        self.hidden
+    }
+
+    pub fn set_hidden(&mut self, hidden: Hidden) {
+        self.hidden = hidden;
+    }
+
+    /// The same without a transition, for the first picture of a song.
+    pub fn start_hidden(&mut self, hidden: Hidden) {
+        self.hidden = hidden;
+        self.shown = hidden.parts().map(|gone| f32::from(!gone));
+    }
+
+    /// Share of a part in the picture, while it goes or comes.
+    pub fn shown(&self, part: Shown) -> f32 {
+        self.shown[part as usize]
+    }
+
     fn targets(&self) -> [f32; 3] {
         let mut targets = [0.0; 3];
         targets[self.view as usize] = 1.0;
@@ -202,7 +299,7 @@ impl Show {
 
     /// Mean form of the group.
     pub fn stage_heat(&self, players: usize) -> f32 {
-        let players = players.clamp(1, 4);
+        let players = players.clamp(1, MAX_PLAYERS);
         self.singers[..players].iter().map(|s| s.heat).sum::<f32>() / players as f32
     }
 
@@ -229,7 +326,8 @@ impl Show {
             self.line_finished(line, engine.voice_of()[line.player]);
         }
         let scores = engine.live_scores();
-        let players = engine.num_players.min(4);
+        self.together = engine.together();
+        let players = engine.num_players.min(MAX_PLAYERS);
         for (player, singer) in self.singers.iter_mut().enumerate().take(players) {
             let model = &voices[engine.voice_of()[player]].model;
             let tolerance = engine.difficulties()[player].pitch_tolerance();
@@ -246,13 +344,14 @@ impl Show {
                 level,
             };
             singer.voice.advance(dt, &heard, model);
+            singer.extras.advance(dt, level);
             singer.streak.advance(dt, engine.feedback.streaks[player]);
             singer.meter.advance(dt, engine, player, model, now_ms);
             singer.advance_stars(dt, engine.feedback.displayed_scores[player]);
             follow(&mut singer.heat, singer.heat_target, 1.0 / 0.6, dt);
             // A held golden note throws 24 sparks per second.
             let golden = singer.voice.note.filter(|&n| model.notes[n].golden);
-            match golden.filter(|_| !policy.reduced()) {
+            match golden.filter(|_| !policy.reduced() && self.options.effects) {
                 Some(note) => {
                     singer.stream += dt * 24.0 / 1000.0;
                     while singer.stream >= 1.0 {
@@ -277,12 +376,17 @@ impl Show {
                 engine.feedback.observe_record(player, pitch);
             }
         }
-        self.advance_crown(dt, &scores, engine);
+        let points = self.points.take().filter(|points| points.len() >= players);
+        self.advance_crown(dt, points.as_deref().unwrap_or(&scores), engine);
         self.record_age_ms += dt;
         let targets = self.targets();
         for (view, target) in self.views.iter_mut().zip(targets) {
             let step = (dt / 250.0) as f32;
             *view += (target - *view).clamp(-step, step);
+        }
+        for (shown, gone) in self.shown.iter_mut().zip(self.hidden.parts()) {
+            let step = (dt / 250.0) as f32;
+            *shown += (f32::from(!gone) - *shown).clamp(-step, step);
         }
         self.idle_ms += dt;
         let (goal, step) = if self.idle_ms < CONTROLS_REST_MS {
@@ -297,12 +401,17 @@ impl Show {
 
     /// Whether every one of these singers has finished a line.
     pub fn compared(&self, players: usize) -> bool {
-        players > 1 && self.singers[..players.min(4)].iter().all(|s| s.lines > 0)
+        players > 1
+            && !self.together
+            && self.singers[..players.min(MAX_PLAYERS)]
+                .iter()
+                .all(|s| s.lines > 0)
     }
 
     fn line_finished(&mut self, line: &FinishedLine, voice: usize) {
         let singer = &mut self.singers[line.player];
         singer.lines += 1;
+        singer.extras.line_finished(line.result.earned);
         // Good lines lift the stage quickly, weak ones only calm it down.
         let change = match LineGrade::from_coverage(line.result.earned) {
             LineGrade::Flawless | LineGrade::Perfect => 0.12,
@@ -326,7 +435,7 @@ impl Show {
         if let Some(crown) = &mut self.crown {
             crown.age_ms += dt;
         }
-        let players = engine.num_players.min(4);
+        let players = engine.num_players.min(MAX_PLAYERS);
         let lines = self.singers[0].lines;
         let together = self.singers[..players].iter().all(|s| s.lines == lines);
         if players < 2 || lines == 0 || !together || !engine.one_voice() {
@@ -603,6 +712,36 @@ mod tests {
     }
 
     #[test]
+    fn more_and_more_is_hidden_until_all_is_back() {
+        let mut hidden = Hidden::default();
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            hidden = hidden.next();
+            seen.push(hidden.parts());
+        }
+        let expected = [
+            [true, false, false, false],
+            [true, true, false, false],
+            [true, true, true, false],
+            [true, true, true, true],
+            [false; 4],
+        ];
+        assert_eq!(seen, expected);
+        // Lyrics that are gone already stay gone when the notes follow.
+        let lyrics = Hidden {
+            lyrics: true,
+            ..Default::default()
+        };
+        assert_eq!(lyrics.next().parts(), [true, false, true, false]);
+        let mut show = Show::default();
+        show.start_hidden(lyrics);
+        assert_eq!(
+            (show.shown(Shown::Lyrics), show.shown(Shown::Notes)),
+            (0.0, 1.0)
+        );
+    }
+
+    #[test]
     fn vibrato_is_heard_and_wobbles_are_not() {
         let still = |_: usize, _: f64| 0.0;
         for rate in [4.8, 5.5, 6.0, 6.5, 7.2] {
@@ -715,6 +854,28 @@ mod tests {
         assert!(show.record(0).is_some() && show.record(3).is_none());
         show.set_records(None);
         assert!(show.record(0).is_none());
+    }
+
+    #[test]
+    fn the_crown_follows_the_points_of_the_round() {
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 4 0 a\nE");
+        let voices = SongVoice::all(&song);
+        let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
+        let easy = rsing_scoring::Difficulty::Easy;
+        let mut engine = GameplayEngine::new(&song, 2, 44100, 2048, clock, easy);
+        let mut leader = |points: Option<Vec<i64>>| {
+            let mut show = Show::default();
+            show.singers[0].lines = 1;
+            show.singers[1].lines = 1;
+            show.points = points;
+            let policy = MotionPolicy::default();
+            show.advance(10.0, 0.0, &mut engine, &voices, &[], policy);
+            show.crown.map(|crown| crown.player)
+        };
+        // Nobody has sung anything, so the engine knows no leader.
+        assert_eq!(leader(None), None);
+        assert_eq!(leader(Some(vec![1_000, 3_000])), Some(1));
+        assert_eq!(leader(Some(vec![3_000, 1_000])), Some(0));
     }
 
     #[test]

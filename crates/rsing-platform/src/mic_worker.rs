@@ -2,7 +2,7 @@
 //! may need seconds to start and must never hold up a frame of the game.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -98,10 +98,57 @@ pub(crate) struct PlayerInput {
     pub health: InputHealth,
     /// The newest block that was not read yet, empty without one.
     latest: Mutex<Vec<f32>>,
+    /// Amplification in dB, as the bits of an `f32`.
+    gain_db: AtomicU32,
+    /// Everything since it was read last, while somebody wants that.
+    all: Mutex<Option<Vec<f32>>>,
+}
+
+/// Samples of one player that wait to be written. A reader that comes that late
+/// has lost the rest, and [`PlayerInput::take_all`] goes on with what is there.
+const MOST_WAITING: usize = 44_100 * 20;
+
+/// From this level on, an amplified voice is bent instead of cut off.
+const SOFT_FROM: f32 = 0.8;
+
+/// Never louder than full scale, and unchanged below [`SOFT_FROM`].
+fn soft_limit(sample: f32) -> f32 {
+    let over = sample.abs() - SOFT_FROM;
+    if over <= 0.0 {
+        return sample;
+    }
+    let room = 1.0 - SOFT_FROM;
+    (SOFT_FROM + room * (over / room).tanh()).copysign(sample)
 }
 
 impl PlayerInput {
-    pub fn put(&self, block: Vec<f32>) {
+    pub fn set_gain_db(&self, db: f32) {
+        self.gain_db.store(db.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Keep every block from now on, or stop doing so.
+    pub fn keep_all(&self, on: bool) {
+        *self.all.lock().unwrap_or_else(PoisonError::into_inner) = on.then(Vec::new);
+    }
+
+    pub fn take_all(&self) -> Vec<f32> {
+        let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
+        all.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    pub fn put(&self, mut block: Vec<f32>) {
+        let db = f32::from_bits(self.gain_db.load(Ordering::Relaxed));
+        if db != 0.0 {
+            let gain = 10f32.powf(db / 20.0);
+            for sample in &mut block {
+                *sample = soft_limit(*sample * gain);
+            }
+        }
+        if let Some(all) = &mut *self.all.lock().unwrap_or_else(PoisonError::into_inner) {
+            if all.len() + block.len() <= MOST_WAITING {
+                all.extend_from_slice(&block);
+            }
+        }
         *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = block;
     }
 
@@ -588,6 +635,45 @@ mod tests {
 
     const VOICE: Option<f32> = Some(0.2);
     const ZERO: Option<f32> = Some(0.0);
+
+    #[test]
+    fn a_quiet_voice_is_amplified_and_never_leaves_full_scale() {
+        let input = PlayerInput::default();
+        let voice = vec![0.05, -0.1, 0.3, -0.9];
+        input.put(voice.clone());
+        assert_eq!(input.take(), voice, "0 dB change nothing");
+        input.set_gain_db(12.0);
+        input.put(voice);
+        let louder = input.take();
+        assert!((louder[0] - 0.199).abs() < 0.001 && (louder[1] + 0.398).abs() < 0.001);
+        assert!(louder[2] > 0.95 && louder[2] <= 1.0);
+        assert!(louder[3] < -0.99 && louder[3] >= -1.0);
+        // Louder stays louder on the way to the limit.
+        let bent: Vec<f32> = (0..200).map(|i| soft_limit(i as f32 * 0.01)).collect();
+        assert!(bent.windows(2).all(|pair| pair[1] >= pair[0]));
+    }
+
+    #[test]
+    fn a_recording_gets_every_block_and_the_pitch_only_the_newest() {
+        let input = PlayerInput::default();
+        input.put(vec![0.1; 4]);
+        assert!(input.take_all().is_empty(), "nobody records");
+        input.keep_all(true);
+        input.put(vec![0.2; 4]);
+        input.put(vec![0.3; 4]);
+        assert_eq!(input.take(), [0.3; 4]);
+        assert_eq!(input.take_all(), [[0.2; 4], [0.3; 4]].concat());
+        assert!(input.take_all().is_empty());
+        input.keep_all(false);
+        input.put(vec![0.4; 4]);
+        assert!(input.take_all().is_empty());
+        // Nobody reads: the memory stays bounded.
+        input.keep_all(true);
+        for _ in 0..30 {
+            input.put(vec![0.0; 44_100]);
+        }
+        assert_eq!(input.take_all().len(), MOST_WAITING);
+    }
 
     #[test]
     fn missing_callbacks_and_exact_zeros_are_told_apart() {

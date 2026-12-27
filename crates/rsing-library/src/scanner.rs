@@ -1,11 +1,12 @@
 //! Recursive song folder scanner.
 //!
-//! Public interface: [`scan_library`], [`read_song_entry`],
-//! [`chosen_of_its_kind`], [`Library`], [`SongIndexEntry`].
+//! Public interface: [`scan_library`], [`scan_folders`], [`read_song_entry`],
+//! [`chosen_of_its_kind`], [`Library`], [`SongIndexEntry`], [`SkippedSong`].
 //!
 //! Skips and logs invalid/unparseable song folders rather than failing.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use rsing_format::{read_song, validate, Song, SongMetadata};
@@ -37,7 +38,43 @@ pub struct SongIndexEntry {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Library {
     pub songs: Vec<SongIndexEntry>,
+    /// Messages for the log, one for each folder and kind of chart.
     pub errors: Vec<String>,
+    /// Every chart and folder that is not in the list, for the player.
+    pub skipped: Vec<SkippedSong>,
+}
+
+/// A chart, or a whole song folder, that the library does not have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkippedSong {
+    pub path: PathBuf,
+    pub reason: SkipReason,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SkipReason {
+    /// What the validator of the format says, see [`rsing_format::validate`].
+    Invalid(Vec<String>),
+    /// The file of `#AUDIO` does not exist.
+    AudioMissing(String),
+    Unreadable,
+    /// The folder is represented by another chart, which has this file name.
+    OtherChart(String),
+    /// A song folder that does not exist, for example on a disk that is not
+    /// connected.
+    FolderMissing,
+}
+
+impl fmt::Display for SkipReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(problems) => f.write_str(&problems.join(", ")),
+            Self::AudioMissing(name) => write!(f, "audio file missing: {name}"),
+            Self::Unreadable => f.write_str("unreadable file"),
+            Self::OtherChart(name) => write!(f, "using {name}"),
+            Self::FolderMissing => f.write_str("folder not found"),
+        }
+    }
 }
 
 /// The name under which the file of a tag really exists in `folder`.
@@ -116,29 +153,42 @@ fn is_txt(path: &Path) -> bool {
 }
 
 /// Scan `root` recursively for song folders (folders containing .txt).
+pub fn scan_library(root: &Path) -> Library {
+    scan_folders(&[root.to_path_buf()], false)
+}
+
+/// Scan several song folders as one library. A folder that is missing hides
+/// nothing of the others. With `every_version`, a folder gives all its different
+/// charts instead of its first solo chart and its first duet.
 ///
 /// Reading and parsing charts is independent work, so the folders are divided
 /// among the processor cores. The result keeps the order of the folders.
-pub fn scan_library(root: &Path) -> Library {
+pub fn scan_folders(roots: &[PathBuf], every_version: bool) -> Library {
     let mut lib = Library::default();
-    if !root.is_dir() {
-        lib.errors
-            .push(format!("library root not found: {}", root.display()));
-        return lib;
-    }
-
-    let mut txts = Vec::new();
-    collect_txts(root, &mut vec![real_path(root)], &mut txts);
-    txts.sort();
-
-    let mut by_folder: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-    for txt in txts {
-        if let Some(parent) = txt.parent() {
-            by_folder.entry(parent.to_path_buf()).or_default().push(txt);
+    let mut folders: Vec<(&Path, PathBuf, Vec<PathBuf>)> = Vec::new();
+    for root in separate(roots) {
+        if !root.is_dir() {
+            lib.errors
+                .push(format!("library root not found: {}", root.display()));
+            lib.skipped.push(SkippedSong {
+                path: root.to_path_buf(),
+                reason: SkipReason::FolderMissing,
+            });
+            continue;
         }
+        let mut txts = Vec::new();
+        collect_txts(root, &mut vec![real_path(root)], &mut txts);
+        txts.sort();
+        let mut by_folder: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+        for txt in txts {
+            if let Some(parent) = txt.parent() {
+                by_folder.entry(parent.to_path_buf()).or_default().push(txt);
+            }
+        }
+        let songs = by_folder.into_iter();
+        folders.extend(songs.map(|(folder, txts)| (root, folder, txts)));
     }
 
-    let folders: Vec<_> = by_folder.into_iter().collect();
     let threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(MAX_SCAN_THREADS);
@@ -148,9 +198,10 @@ pub fn scan_library(root: &Path) -> Library {
             .map(|part| {
                 scope.spawn(move || {
                     let mut found = Library::default();
-                    for (folder, txts) in part {
-                        for kind in scan_folder(root, folder, txts) {
+                    for (root, folder, txts) in part {
+                        for kind in scan_folder(root, folder, txts, every_version) {
                             found.errors.extend(kind.message(folder));
+                            found.skipped.extend(kind.skipped());
                             found.songs.extend(kind.used);
                         }
                     }
@@ -164,6 +215,7 @@ pub fn scan_library(root: &Path) -> Library {
                 Ok(found) => {
                     lib.songs.extend(found.songs);
                     lib.errors.extend(found.errors);
+                    lib.skipped.extend(found.skipped);
                 }
                 Err(_) => lib.errors.push("part of the library is unreadable".into()),
             }
@@ -174,54 +226,123 @@ pub fn scan_library(root: &Path) -> Library {
 
 const MAX_SCAN_THREADS: usize = 8;
 
+/// The song folders that no other one contains, so that no song is there twice.
+/// One that is missing stays, wherever it would be: the player has to know it.
+fn separate(roots: &[PathBuf]) -> Vec<&Path> {
+    if let [root] = roots {
+        return vec![root];
+    }
+    let real: Vec<PathBuf> = roots.iter().map(|root| real_path(root)).collect();
+    let contained = |at: usize| {
+        let mut others = real.iter().enumerate();
+        others.any(|(other, folder)| {
+            let inside = real[at] != *folder && roots[at].is_dir();
+            real[at].starts_with(folder) && (inside || real[at] == *folder && other < at)
+        })
+    };
+    let own = (0..roots.len()).filter(|&at| !contained(at));
+    own.map(|at| roots[at].as_path()).collect()
+}
+
 /// The solo charts and the duets of one folder, in this order.
-fn scan_folder(root: &Path, folder: &Path, txts: &[PathBuf]) -> [Kind; 2] {
+fn scan_folder(root: &Path, folder: &Path, txts: &[PathBuf], every_version: bool) -> [Kind; 2] {
     let category = category(root, folder);
     let mut kinds = [Kind::default(), Kind::default()];
-    for txt_path in candidates(folder, txts.to_vec()) {
-        let (duet, chart) = read_chart(&txt_path, &category);
+    for path in candidates(folder, txts.to_vec()) {
+        let (duet, chart) = read_chart(&path, &category);
         // The folder may still have a song, so the message names the file.
-        let chart = chart.map_err(|reason| format!("skipped {} ({reason})", txt_path.display()));
-        kinds[usize::from(duet)].add(chart);
+        let chart = chart.map_err(|reason| SkippedSong { path, reason });
+        kinds[usize::from(duet)].add(chart, every_version);
     }
     kinds
 }
 
-/// The solo charts or the duets of one folder. The first usable one is used.
+/// The solo charts or the duets of one folder. Usually the first usable one is
+/// used.
 #[derive(Default)]
 struct Kind {
-    used: Option<SongIndexEntry>,
-    repeated: bool,
-    problem: Option<String>,
+    used: Vec<SongIndexEntry>,
+    others: Vec<PathBuf>,
+    problems: Vec<SkippedSong>,
 }
 
 impl Kind {
-    fn add(&mut self, chart: Result<SongIndexEntry, String>) {
+    fn add(&mut self, chart: Result<SongIndexEntry, SkippedSong>, every_version: bool) {
         match chart {
             Ok(song) => {
-                self.repeated |= self.used.is_some();
-                self.used.get_or_insert(song);
+                let known = |used: &SongIndexEntry| !every_version || same_version(used, &song);
+                if self.used.iter().any(known) {
+                    self.others.push(song.txt_path);
+                } else {
+                    self.used.push(song);
+                }
             }
-            Err(problem) => {
-                self.problem.get_or_insert(problem);
-            }
+            Err(problem) => self.problems.push(problem),
         }
     }
 
-    /// Why a chart of this kind is missing in the list. The kinds do not speak
-    /// for each other: a duet does not replace a broken solo chart.
+    /// The charts of this kind that are missing in the list. The kinds do not
+    /// speak for each other: a duet does not replace a broken solo chart.
+    fn skipped(&self) -> Vec<SkippedSong> {
+        let used = self.used.first().map(|song| file_name(&song.txt_path));
+        let others = self.others.iter().zip(used.iter().cycle());
+        let others = others.map(|(path, used)| SkippedSong {
+            path: path.clone(),
+            reason: SkipReason::OtherChart(used.clone()),
+        });
+        others.chain(self.problems.iter().cloned()).collect()
+    }
+
+    /// The same in one line. A broken chart is no message if the folder has a song.
     fn message(&self, folder: &Path) -> Option<String> {
-        let Some(song) = &self.used else {
-            return self.problem.clone();
-        };
-        self.repeated.then(|| {
-            let name = song.txt_path.file_name().and_then(|name| name.to_str());
-            format!(
-                "folder {} has multiple .txt files; using {}",
-                folder.display(),
-                name.unwrap_or("?")
-            )
+        let first = self.skipped().into_iter().next()?;
+        Some(match first.reason {
+            SkipReason::OtherChart(name) => format!(
+                "folder {} has multiple .txt files; using {name}",
+                folder.display()
+            ),
+            _ if !self.used.is_empty() => return None,
+            reason => format!("skipped {} ({reason})", first.path.display()),
         })
+    }
+}
+
+/// Two charts of one folder that nobody could tell apart.
+fn same_version(a: &SongIndexEntry, b: &SongIndexEntry) -> bool {
+    !a.facts.key.is_empty()
+        && a.facts.key == b.facts.key
+        && (&a.audio, &a.video) == (&b.audio, &b.video)
+}
+
+fn file_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+/// What tells this song from others with the same title and artist: its file if
+/// another one is in the same folder, otherwise its folder. `None` if there is
+/// only one version.
+pub fn version_name(songs: &[SongIndexEntry], index: usize) -> Option<String> {
+    let song = songs.get(index)?;
+    let others: Vec<_> = songs
+        .iter()
+        .enumerate()
+        .filter(|(i, other)| {
+            *i != index
+                && (&other.title, &other.artist) == (&song.title, &song.artist)
+                && other.facts.duet == song.facts.duet
+        })
+        .map(|(_, other)| other)
+        .collect();
+    if others.is_empty() {
+        None
+    } else if others.iter().any(|other| other.folder == song.folder) {
+        let name = song.txt_path.file_stem().unwrap_or_default();
+        Some(name.to_string_lossy().into_owned())
+    } else if others.iter().all(|other| other.category != song.category) {
+        Some(song.category.clone())
+    } else {
+        Some(file_name(&song.folder))
     }
 }
 
@@ -242,7 +363,18 @@ fn category(root: &Path, folder: &Path) -> String {
 /// `category` depends on the place in the library, not on the chart. Whoever
 /// reads a chart again passes the category that it had.
 pub fn read_song_entry(txt_path: &Path, category: &str) -> Result<SongIndexEntry, String> {
-    read_chart(txt_path, category).1
+    let (_, chart) = read_chart(txt_path, category);
+    chart.map_err(|reason| reason.to_string())
+}
+
+/// Read a chart that has come into the library since the scan, with the category
+/// that the scan would give it. A chart outside of `root` does not belong there.
+pub fn read_new_song(root: &Path, txt_path: &Path) -> Result<SongIndexEntry, String> {
+    let folder = txt_path.parent().unwrap_or(root);
+    if !folder.starts_with(root) {
+        return Err("the chart is not in the library".into());
+    }
+    read_song_entry(txt_path, &category(root, folder))
 }
 
 /// Which chart a scan takes from the folder of this one, if the folder has more
@@ -269,22 +401,22 @@ pub fn chosen_of_its_kind(txt_path: &Path) -> Option<PathBuf> {
 
 /// Whether a chart is a duet, which is also known of one with a problem, and
 /// its entry.
-fn read_chart(txt_path: &Path, category: &str) -> (bool, Result<SongIndexEntry, String>) {
+fn read_chart(txt_path: &Path, category: &str) -> (bool, Result<SongIndexEntry, SkipReason>) {
     match read_song(txt_path) {
         Ok(song) => (song.is_duet(), song_entry(song, txt_path, category)),
-        Err(_) => (false, Err("unreadable file".to_string())),
+        Err(_) => (false, Err(SkipReason::Unreadable)),
     }
 }
 
-fn song_entry(song: Song, txt_path: &Path, category: &str) -> Result<SongIndexEntry, String> {
+fn song_entry(song: Song, txt_path: &Path, category: &str) -> Result<SongIndexEntry, SkipReason> {
     let folder = txt_path.parent().unwrap_or(Path::new(""));
     let problems = validate(&song);
     if !problems.is_empty() {
-        return Err(problems.join(", "));
+        return Err(SkipReason::Invalid(problems));
     }
     let audio = resolve_name(folder, song.metadata.audio.as_ref());
     if let (Some(name), None) = (&song.metadata.audio, &audio) {
-        return Err(format!("audio file missing: {name}"));
+        return Err(SkipReason::AudioMissing(name.clone()));
     }
     let lyrics = crate::search::SearchText::from_song(&song);
     let medley = rsing_format::medley::select(&song);
@@ -509,5 +641,101 @@ mod tests {
             let again = read_song_entry(&song.txt_path, &song.category);
             assert_eq!(again, Ok(song));
         }
+    }
+
+    /// The names of the skipped files and why.
+    fn skipped(library: &Library) -> Vec<(String, String)> {
+        let skipped = library.skipped.iter();
+        skipped
+            .map(|song| (file_name(&song.path), song.reason.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn everything_that_is_not_in_the_list_is_told_with_its_reason() {
+        let lost = |notes: &str| format!("#AUDIO:gone.mp3\n{notes}");
+        let root = folder(&[
+            ("a.txt", "Solo a", SOLO),
+            ("b.txt", "Solo b", SOLO),
+            ("c.txt", "Solo c", SOLO),
+            ("d.txt", "Duet", &lost(DUET)),
+            ("e.txt", "Solo e", &lost(SOLO)),
+        ]);
+        let library = scan_library(root.path());
+        let own = |file: &str, reason: &str| (file.to_string(), reason.to_string());
+        assert_eq!(
+            skipped(&library),
+            [
+                own("b.txt", "using a.txt"),
+                own("c.txt", "using a.txt"),
+                own("e.txt", "audio file missing: gone.mp3"),
+                own("d.txt", "audio file missing: gone.mp3"),
+            ]
+        );
+        assert_eq!(library.errors.len(), 2, "one line for each kind");
+    }
+
+    #[test]
+    fn every_version_of_a_folder_is_a_song_if_that_is_wanted() {
+        let karaoke = SOLO.replace(": 0", "#AUDIO:b.mp3\n: 0");
+        let root = folder(&[
+            ("a.txt", "Song", SOLO),
+            ("b.txt", "Song", &karaoke),
+            ("c.txt", "Song", SOLO),
+            (
+                "d.txt",
+                "Song",
+                &SOLO.replace("two", "2").replace("4 2", "4 3"),
+            ),
+            ("e.txt", "Song", DUET),
+        ]);
+        std::fs::write(root.path().join("Pop/A - Song/b.mp3"), b"fake").unwrap();
+        let roots = [root.path().to_path_buf()];
+        assert_eq!(scan_folders(&roots, false).songs.len(), 2);
+        let library = scan_folders(&roots, true);
+        let files = library.songs.iter().map(|song| file_name(&song.txt_path));
+        let files: Vec<_> = files.collect();
+        assert_eq!(files, ["a.txt", "b.txt", "d.txt", "e.txt"]);
+        // The third one is the first one again.
+        assert_eq!(skipped(&library)[0].0, "c.txt");
+        let versions: Vec<_> = (0..4).map(|i| version_name(&library.songs, i)).collect();
+        let named = |name: &str| Some(name.to_string());
+        assert_eq!(versions, [named("a"), named("b"), named("d"), None]);
+    }
+
+    #[test]
+    fn several_song_folders_are_one_library() {
+        let (one, two) = (
+            folder(&[("a.txt", "Song", SOLO)]),
+            folder(&[("a.txt", "Song", SOLO)]),
+        );
+        std::fs::rename(two.path().join("Pop"), two.path().join("Rock")).unwrap();
+        let gone = one.path().join("gone");
+        let roots = [
+            one.path().join("Pop"),
+            two.path().to_path_buf(),
+            gone.join("..").join("..").join("no-such-folder"),
+            one.path().to_path_buf(),
+            two.path().to_path_buf(),
+        ];
+        let library = scan_folders(&roots, false);
+        // A folder inside of another one, or named twice, is read once.
+        let categories = library.songs.iter().map(|song| song.category.as_str());
+        let categories: Vec<_> = categories.collect();
+        assert_eq!(categories, ["Rock", "Pop"]);
+        assert_eq!(library.skipped.len(), 1);
+        assert_eq!(library.skipped[0].reason, SkipReason::FolderMissing);
+        assert_eq!(library.errors.len(), 1);
+        // Also if it would be inside of another one.
+        let real = real_path(one.path());
+        let library = scan_folders(&[real.clone(), real.join("gone")], false);
+        assert_eq!(library.songs.len(), 1);
+        assert_eq!(library.skipped[0].path, real.join("gone"));
+        let library = scan_folders(&roots, false);
+        // The same chart in two folders are two songs with one history.
+        assert_eq!(library.songs[0].facts.key, library.songs[1].facts.key);
+        let versions = [0, 1].map(|i| version_name(&library.songs, i).unwrap());
+        assert_eq!(versions, ["Rock", "Pop"]);
+        assert_eq!(scan_folders(&[], true), Library::default());
     }
 }

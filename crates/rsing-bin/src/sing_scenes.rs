@@ -2,11 +2,12 @@
 //! state run up to any moment, so exported scenes look like a real round.
 
 use super::*;
+use rsing_library::{NoteSize, SheetMode};
 use rsing_platform::mic::MicState;
 use rsing_ui::gameplay::GameplayView;
 use rsing_ui::sheet::NoteTiming;
 use rsing_ui::show::{Show, SongRecord};
-use rsing_ui::SongVoice;
+use rsing_ui::{SongVoice, MAX_PLAYERS};
 
 /// Two verses, a repeated chorus with golden notes, rap, freestyle, a long
 /// line, held notes and a solo of eighteen seconds.
@@ -54,7 +55,7 @@ pub(super) fn parts(digits: &str) -> Vec<rsing_format::Part> {
     digits.chars().map(part).collect()
 }
 
-/// How well each of four singers follows the melody.
+/// How well each of the singers follows the melody.
 pub(super) fn voice(player: usize, ms: f64, note: Option<&NoteTiming>) -> Option<f64> {
     let note = note?;
     let into = ms - note.start_ms;
@@ -205,8 +206,14 @@ impl Simulation {
     }
 }
 
-fn names() -> [String; 4] {
-    ["Alex", "Samantha", "Kim", "Robin"].map(String::from)
+fn names() -> [String; MAX_PLAYERS] {
+    ["Alex", "Samantha", "Kim", "Robin", "Nele", "Charlotte"].map(String::from)
+}
+
+/// RSING_SCENE_SHEETS=own gives every singer a note sheet in the exported scenes.
+pub(super) fn sheet_mode() -> SheetMode {
+    let code = std::env::var("RSING_SCENE_SHEETS").unwrap_or_default();
+    SheetMode::from_code(&code)
 }
 
 /// A bright, busy picture instead of a video: the worst case for all text.
@@ -249,6 +256,8 @@ fn the_stage_is_drawn_in_windows_of_every_shape() {
         (1, StageView::Full),
         (2, StageView::Focus),
         (4, StageView::Full),
+        (6, StageView::Full),
+        (6, StageView::Focus),
         (1, StageView::Lyrics),
     ] {
         let mut sim = Simulation::new(rsing_format::parse_song(CHART), players);
@@ -260,10 +269,16 @@ fn the_stage_is_drawn_in_windows_of_every_shape() {
             (120.0, 900.0),
             (60.0, 40.0),
         ] {
-            for large in [false, true] {
+            for (large, sheet_mode) in [
+                (false, SheetMode::Shared),
+                (true, SheetMode::Shared),
+                (false, SheetMode::Own),
+                (true, SheetMode::Own),
+            ] {
                 let mut list = DrawList::new();
                 sim.draw(&mut text, &gpu, &mut list, &names(), size, |view| {
                     view.large_lyrics = large;
+                    view.sheet_mode = sheet_mode;
                 });
                 assert!(!list.items.is_empty());
             }
@@ -295,8 +310,8 @@ fn a_run_up_shows_only_where_somebody_sings() {
 }
 
 /// `RSING_SING_OUTPUT=dir cargo test -p rsing-bin export_singing_scenes -- --ignored`
-/// Optional: RSING_SCENE_FILTER, RSING_SCENE_THEME, RSING_SCENE_LANGUAGE and
-/// RSING_SCENE_SIZES ("1280x720,1920x1080").
+/// Optional: RSING_SCENE_FILTER, RSING_SCENE_THEME, RSING_SCENE_LANGUAGE,
+/// RSING_SCENE_SIZES ("1280x720,1920x1080") and RSING_SCENE_SHEETS ("own").
 #[test]
 #[ignore = "manual GPU scene export; set RSING_SING_OUTPUT"]
 fn export_singing_scenes() {
@@ -390,6 +405,29 @@ fn export_singing_scenes() {
         ("duet-aside-large", "1", 36_500.0, StageView::Full, false),
         ("duet-alone", "1", 13_400.0, StageView::Full, false),
         ("duet-together", "11", 21_600.0, StageView::Full, false),
+        ("duet-verse-five", "12121", 15_300.0, StageView::Full, true),
+        ("duet-verse-six", "121212", 13_400.0, StageView::Full, false),
+        ("duet-six-uneven", "111112", 21_600.0, StageView::Full, true),
+        (
+            "duet-six-run-up",
+            "121212",
+            13_400.0,
+            StageView::Full,
+            false,
+        ),
+        ("duet-own-two", "12", 13_400.0, StageView::Full, false),
+        ("duet-own-three", "121", 13_400.0, StageView::Full, true),
+        ("duet-own-four", "1212", 15_300.0, StageView::Full, false),
+        ("duet-own-six", "121212", 21_600.0, StageView::Full, true),
+        (
+            "duet-own-uneven",
+            "111112",
+            21_600.0,
+            StageView::Full,
+            false,
+        ),
+        ("duet-own-aside", "111", 36_500.0, StageView::Full, false),
+        ("duet-own-large", "121212", 28_500.0, StageView::Full, false),
     ];
     // Name, players, moment, view, bright video.
     let scenes = [
@@ -417,8 +455,26 @@ fn export_singing_scenes() {
         ("large-duel", 2, 10_900.0, StageView::Full, false),
         ("failed-duel", 2, 15_300.0, StageView::Full, false),
         ("mixed-duel", 2, 15_300.0, StageView::Full, false),
+        ("verse-five", 5, 15_300.0, StageView::Full, true),
+        ("verse-six", 6, 15_300.0, StageView::Full, false),
+        ("golden-six", 6, 21_600.0, StageView::Full, true),
+        ("line-six", 6, 25_500.0, StageView::Full, false),
+        ("large-six", 6, 28_500.0, StageView::Full, false),
+        ("mixed-six", 6, 15_300.0, StageView::Full, false),
+        ("focus-six", 6, 21_600.0, StageView::Focus, true),
+        ("lyrics-six", 6, 28_500.0, StageView::Lyrics, true),
+        ("own-duel", 2, 21_600.0, StageView::Full, false),
+        ("own-three", 3, 15_300.0, StageView::Full, true),
+        ("own-four", 4, 21_600.0, StageView::Full, false),
+        ("own-five", 5, 25_500.0, StageView::Full, true),
+        ("own-six", 6, 21_600.0, StageView::Full, false),
+        ("own-six-run-up", 6, 15_300.0, StageView::Full, false),
+        ("own-large", 6, 28_500.0, StageView::Full, true),
+        ("notes-small", 2, 21_600.0, StageView::Full, false),
+        ("notes-large", 2, 21_600.0, StageView::Full, false),
+        ("notes-large-six", 6, 21_600.0, StageView::Full, false),
     ];
-    let solos = scenes.map(|(name, players, ..)| (name, ["", "1", "11", "111", "1111"][players]));
+    let solos = scenes.map(|(name, players, ..)| (name, &"111111"[..players]));
     let solos = solos.into_iter().zip(scenes);
     let solos = solos.map(|((name, parts), (.., now, view, bright))| {
         (name, CHART.to_string(), parts, now, view, bright)
@@ -459,7 +515,7 @@ fn export_singing_scenes() {
         sim.show.set_records(records);
         if name.contains("mixed") {
             use rsing_scoring::Difficulty::{Easy, Hard};
-            let levels = [Easy, Hard, Hard, Easy];
+            let levels = [Easy, Hard, Hard, Easy, Hard, Easy];
             let players = sim.engine.num_players;
             sim.engine.set_player_difficulties(&levels[..players]);
         }
@@ -478,14 +534,28 @@ fn export_singing_scenes() {
                 bright_picture(&mut list, w, h);
             }
             let singers = if name == "duet-long-names" {
-                ["Alex", "Maximiliane-Charlotte", "Bartholomew", "Samantha"].map(String::from)
+                let mut long = names();
+                long[1] = "Maximiliane-Charlotte".into();
+                long[2] = "Bartholomew".into();
+                long[3] = "Samantha".into();
+                long
             } else {
                 names()
             };
             sim.draw(&mut text, &gpu, &mut list, &singers, (w, h), |view| {
                 view.has_video = bright;
                 view.can_skip = can_skip;
-                view.large_lyrics = name.contains("large");
+                view.large_lyrics = name.contains("large") && !name.contains("notes");
+                view.sheet_mode = if name.contains("own-") {
+                    SheetMode::Own
+                } else {
+                    sheet_mode()
+                };
+                view.note_size = match name {
+                    _ if name.contains("notes-small") => NoteSize::Small,
+                    _ if name.contains("notes-large") => NoteSize::Large,
+                    _ => NoteSize::Normal,
+                };
                 view.continues_at_ms = name.contains("run-up").then_some(now + 1_700.0);
             });
             let (texture, target) = rsing_render::offscreen_target(&gpu.device, width, height);
@@ -542,6 +612,7 @@ fn measure_gameplay_draw_time() {
             format!("{header}P1\n{notes}P2\n{notes}"),
             parts("1212"),
         ),
+        ("six singers", format!("{header}{notes}"), parts("111111")),
     ] {
         let mut sim = Simulation::with_parts(rsing_format::parse_song(&chart), &parts);
         for until in [10_000.0, 180_000.0, 350_000.0] {

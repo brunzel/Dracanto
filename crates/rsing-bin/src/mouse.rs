@@ -46,12 +46,21 @@ impl App {
                     self.medley.cursor = i;
                 }
                 Some(Action::Menu(i)) if self.game.state == AppState::MainMenu => {
-                    self.main_menu.cursor = i
+                    self.main_menu.focus_row(i)
+                }
+                Some(Action::Command(Command::Back)) if self.game.state == AppState::MainMenu => {
+                    self.main_menu.move_sideways(true);
                 }
                 Some(Action::Menu(i) | Action::Setting(i, _))
                     if self.game.state == AppState::Settings =>
                 {
-                    self.settings_menu.list.cursor = i
+                    self.settings_page.row = i;
+                    self.settings_page.inside = true;
+                }
+                Some(Action::SettingValue(i)) => {
+                    if let Some(list) = &mut self.settings_page.list {
+                        list.go(i);
+                    }
                 }
                 Some(Action::NextStep(step)) => self.results_screen.focus = step,
                 Some(Action::PauseSetting(row, _)) => self.pause.row = row,
@@ -63,6 +72,8 @@ impl App {
                         rsing_ui::ConfirmChoice::Abort
                     } else if command == Command::Restart {
                         rsing_ui::ConfirmChoice::Restart
+                    } else if command == Command::Settings {
+                        rsing_ui::ConfirmChoice::Settings
                     } else {
                         rsing_ui::ConfirmChoice::Resume
                     };
@@ -93,8 +104,13 @@ impl App {
 
     pub(super) fn mouse_button(&mut self, button: winit::event::MouseButton, pressed: bool) {
         self.mouse_activity();
+        self.gamepad.leave();
         if button == winit::event::MouseButton::Right {
             if pressed {
+                // The next movement would lead back into the rows, so one click
+                // has to leave the settings, unless a list or the help is over them.
+                let over = self.help.is_some() || self.panel_open() || self.setting_list_open();
+                self.settings_page.inside &= over || self.game.state != AppState::Settings;
                 self.key_down(KeyCode::Escape, None);
             }
             return;
@@ -104,6 +120,12 @@ impl App {
         }
         let action = self.pointer_hit().map(|h| h.action);
         if pressed {
+            // Beside the list of values a click closes it and does nothing else.
+            if action.is_none() && self.setting_list_open() && self.help.is_none() {
+                self.settings_page.list = None;
+                self.ui_motion.back = true;
+                self.hit_screen = None;
+            }
             self.pointer.press(action);
             self.take_note(self.scale_factor());
             return;
@@ -116,6 +138,7 @@ impl App {
     }
 
     pub(super) fn mouse_action(&mut self, action: Action) {
+        self.shuffle.touch();
         self.ui_motion.controls.activate(action);
         self.ui_motion.back = action == Action::Command(Command::Back);
         if matches!(
@@ -129,6 +152,8 @@ impl App {
                 self.medley.browser_focus = Some(i);
                 self.medley_queue_action(i);
             }
+            Action::MedleyPage(pages) => self.medley.turn_queue(pages),
+            Action::Panel(target) => self.click_panel(target),
             Action::SetupAdjust(focus) => {
                 let players = self.setup_players();
                 players.focus = focus;
@@ -136,6 +161,9 @@ impl App {
             }
             Action::NextStep(step) => self.results_step(step),
             Action::ApplyMicDelay => self.results_key(KeyCode::F7),
+            Action::ResultPage(pages) => self.turn_results(pages),
+            Action::Converter(target) => self.converter_target(target),
+            Action::ChartCheck(target) => self.chart_check_target(target),
             Action::Stats(i, d) => self.stats_action(i, d),
             Action::Profile(i) => self.choose_profile(i),
             Action::OpenProfiles => self.open_profiles(),
@@ -148,7 +176,7 @@ impl App {
                 }
                 if self.dialog_open() {
                     if self.game.state == AppState::Gameplay && command == Command::Back {
-                        self.open_confirmation(AppState::ConfirmExit);
+                        self.ask_or_leave_song();
                         self.hit_screen = None;
                         self.pointer.cancel();
                         return;
@@ -205,6 +233,9 @@ impl App {
                     Command::Joker => KeyCode::KeyJ,
                     Command::Favourite => KeyCode::F3,
                     Command::Sort => return self.change_song_order(),
+                    Command::GroupBy => return self.change_grouping(1),
+                    Command::SongMenu => return self.open_song_menu(),
+                    Command::Settings => return self.open_song_settings(),
                 };
                 self.key_down(key, None);
             }
@@ -214,17 +245,13 @@ impl App {
                     self.medley_key(KeyCode::Enter);
                 }
                 AppState::MainMenu => {
-                    self.main_menu.cursor = i;
+                    self.main_menu.focus_row(i);
                     self.key_down(KeyCode::Enter, None);
                 }
                 AppState::Settings => {
-                    self.settings_menu.list.cursor = i;
-                    if i == rsing_ui::SettingsMenu::ROW_MICROPHONES
-                        || i == rsing_ui::SettingsMenu::ROW_CANTI
-                        || i == rsing_ui::SettingsMenu::ROW_MODEL_TEST
-                    {
-                        self.key_down(KeyCode::Enter, None);
-                    }
+                    self.settings_page.row = i;
+                    self.settings_page.inside = true;
+                    self.press_setting();
                 }
                 _ => {}
             },
@@ -234,12 +261,32 @@ impl App {
                 }
             }
             Action::Setting(i, delta) if self.game.state == AppState::Medley => {
-                self.change_medley_option(i, delta.into());
+                self.change_medley_option(i, delta);
             }
             Action::Setting(i, delta) => {
-                self.settings_menu.list.cursor = i;
+                self.settings_page.row = i;
+                self.settings_page.inside = true;
                 self.change_setting(delta);
             }
+            Action::SettingValue(i) => {
+                if let Some(list) = &mut self.settings_page.list {
+                    list.go(i);
+                }
+                self.choose_value();
+            }
+            Action::SettingCategory(i) => {
+                self.settings_page.show(i);
+                self.settings_page.inside = false;
+                self.ui_motion.controls.reset();
+            }
+            Action::ResetSetting(i) => {
+                let row = self.settings_page.row_at(i);
+                self.reset_settings(row);
+            }
+            Action::ResetSettings => {
+                self.reset_settings(self.settings_page.category().rows());
+            }
+            Action::Party(target) => self.party_click(target),
             Action::Player(i) => {
                 let players = if self.game.state == AppState::ChallengeSetup {
                     &mut self.challenge_setup.players
@@ -298,6 +345,7 @@ impl App {
             Action::PauseSetting(row, delta) => self.change_pause_setting(row, delta),
             Action::Editor(target) => self.editor_click(target),
             Action::EditorHelp(target) => self.help_click(target),
+            Action::Help(target) => self.pages_click(target),
             Action::EditorCommand(command) => self.editor_button(command),
             Action::EditorStep(command) => self.editor_step(command),
             Action::Search => self.medley.browser_focus = None,
@@ -336,7 +384,13 @@ impl App {
         if steps == 0 {
             return;
         }
+        self.shuffle.touch();
+        if self.pages_wheel(steps) {
+            self.hit_screen = None;
+            return;
+        }
         match self.game.state {
+            _ if self.panel_open() => self.scroll_panel(steps),
             AppState::Stats => self.statistics.ui.move_row(steps),
             AppState::Profiles => {
                 for _ in 0..steps.unsigned_abs() {
@@ -347,6 +401,7 @@ impl App {
                     });
                 }
             }
+            AppState::SongSelect if self.over_queue() => self.medley.turn_queue(steps.signum()),
             AppState::SongSelect => {
                 self.medley.browser_focus = None;
                 self.song_select.move_cursor(steps, &self.game.library);
@@ -361,7 +416,7 @@ impl App {
                 }
             }
             AppState::MainMenu => self.main_menu.move_cursor(steps),
-            AppState::Settings => self.settings_menu.list.move_cursor(steps),
+            AppState::Settings => self.settings_page.move_cursor(steps),
             AppState::PlayerSelect => self.player_select.navigate_setup(steps, false),
             AppState::ChallengeSetup => self.challenge_setup.players.navigate_setup(steps, false),
             AppState::ChallengeRound => {
@@ -369,12 +424,17 @@ impl App {
                     c.change_category(steps, self.song_select.categories.len() + 1);
                 }
             }
+            AppState::Party => self.party_wheel(steps),
             AppState::PitchTest => {
                 if let Some(session) = &mut self.pitch_test {
                     if session.state.move_device(steps) {
                         self.save_inputs();
                     }
                 }
+            }
+            AppState::Converter => self.converter_wheel(steps),
+            AppState::ChartCheck => {
+                self.chart_check_target(rsing_ui::chart_check::Target::Scroll(steps))
             }
             AppState::Editor => {
                 self.editor_voice_at(self.pointer_hit().map(|hit| hit.action));
@@ -478,6 +538,7 @@ pub(super) struct GameplayControls {
 pub(super) fn draw_controls(
     state: AppState,
     gameplay: GameplayControls,
+    quit_focused: bool,
     dialog_focus: rsing_ui::ConfirmChoice,
     difficulty: &str,
     gpu: &Gpu,
@@ -506,7 +567,10 @@ pub(super) fn draw_controls(
         | AppState::Countdown
         | AppState::ChallengeRound
         | AppState::ChallengeTable
-        | AppState::Results => return,
+        | AppState::Party
+        | AppState::Results
+        | AppState::Converter
+        | AppState::ChartCheck => return,
         AppState::SongSelect => {
             // Clear affordance lives inside the always-active search field.
             let rect = Rect::new(w * 0.95 - h * 0.05, h * 0.048, h * 0.05, h * 0.05);
@@ -561,12 +625,16 @@ pub(super) fn draw_controls(
             draw_buttons(rects, &buttons, focus, gpu, text, list, w, h, hits);
             return;
         }
-        AppState::ConfirmExit | AppState::ConfirmQuit | AppState::ConfirmChallengeExit => {
+        AppState::ConfirmExit
+        | AppState::ConfirmQuit
+        | AppState::ConfirmReset
+        | AppState::ConfirmPartyExit
+        | AppState::ConfirmChallengeExit => {
             hits.clear();
-            let confirm = tr(if state == AppState::ConfirmQuit {
-                "Quit"
-            } else {
-                "Leave"
+            let confirm = tr(match state {
+                AppState::ConfirmQuit => "Quit",
+                AppState::ConfirmReset => "Reset",
+                _ => "Leave",
             });
             let buttons = [
                 (tr("Cancel"), Command::Back, ConfirmChoice::Resume),
@@ -586,7 +654,8 @@ pub(super) fn draw_controls(
         })
         .collect();
     let total = widths.iter().sum::<f32>() + controls.len().saturating_sub(1) as f32 * 12.0 * s;
-    let mut x = (w - total) / 2.0;
+    // Below the disco ball, on the edge of the notice under it.
+    let mut x = w * 0.93 - total;
     for ((label, action), width) in controls.into_iter().zip(widths) {
         button(
             gpu,
@@ -597,7 +666,7 @@ pub(super) fn draw_controls(
             label,
             action,
             s,
-            false,
+            quit_focused,
         );
         x += width + 12.0 * s;
     }
@@ -646,6 +715,35 @@ mod tests {
                 "/nonexistent-rsing-test-themes",
             )),
         )
+    }
+
+    #[test]
+    fn only_the_right_arrow_reaches_the_button_that_quits() {
+        let mut app = app();
+        app.game.state = AppState::MainMenu;
+        for _ in 0..8 {
+            app.key_down(KeyCode::ArrowDown, None);
+            assert!(!app.main_menu.quits());
+        }
+        assert_eq!(app.main_menu.cursor, 2, "around the rows");
+        app.key_down(KeyCode::ArrowRight, None);
+        assert!(app.main_menu.quits() && app.main_menu.selected().is_none());
+        for key in [KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowRight] {
+            app.key_down(key, None);
+            assert!(app.main_menu.quits(), "{key:?}");
+        }
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.game.state, AppState::ConfirmQuit);
+        app.key_down(KeyCode::Escape, None);
+        assert_eq!(app.game.state, AppState::MainMenu);
+        app.key_down(KeyCode::ArrowLeft, None);
+        assert_eq!(app.main_menu.selected().unwrap().0, "Party", "as before");
+        // The pointer marks it, too, and then a row again.
+        target(&mut app, Action::Command(Command::Back));
+        assert!(app.main_menu.quits());
+        app.hit_regions[0].action = Action::Menu(1);
+        app.mouse_move([21.0, 20.0]);
+        assert_eq!(app.main_menu.selected().unwrap().0, "Challenge");
     }
 
     fn target(app: &mut App, action: Action) {
@@ -703,11 +801,13 @@ mod tests {
     #[test]
     fn canti_asks_before_he_goes_and_comes_back_without_a_question() {
         use rsing_library::CantiPlace::{Everywhere, NotSinging, Nowhere};
-        const ROW: usize = rsing_ui::SettingsMenu::ROW_CANTI;
+        use rsing_ui::settings_page::Row;
+        let place = Row::Canti.category().rows().position(|r| r == Row::Canti);
+        let place_of_canti = place.unwrap();
         let ask = |app: &mut App| {
             app.game.state = AppState::Settings;
             app.settings.canti = Everywhere;
-            app.settings_menu.list.cursor = ROW;
+            app.settings_page.focus(Row::Canti);
         };
         let mut app = app();
         for (keys, place) in [
@@ -741,7 +841,10 @@ mod tests {
             (Command::Restart, NotSinging),
             (Command::Confirm, Nowhere),
         ] {
-            for open in [Action::Menu(ROW), Action::Setting(ROW, 1)] {
+            for open in [
+                Action::Menu(place_of_canti),
+                Action::Setting(place_of_canti, 1),
+            ] {
                 ask(&mut app);
                 app.mouse_action(open);
                 app.mouse_action(Action::Command(command));
@@ -1018,7 +1121,7 @@ mod tests {
     fn click_navigates_and_keyboard_invalidates_pending_click() {
         let mut app = app();
         app.game.state = AppState::MainMenu;
-        target(&mut app, Action::Menu(4));
+        target(&mut app, Action::Menu(5));
         click(&mut app);
         assert_eq!(app.game.state, AppState::Settings);
         target(&mut app, Action::Menu(0));

@@ -1,0 +1,530 @@
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+
+use rsing_render::{FontSpec, TextRenderer};
+
+use super::layout::{lay, Basis, Kind};
+use super::markdown::{Span, Style};
+use super::*;
+
+const WRITTEN: [(Language, &str); 2] = [(Language::English, "en"), (Language::German, "de")];
+
+fn folder(language: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/help")
+        .join(language)
+}
+
+fn names(folder: &Path, ending: &str) -> BTreeSet<String> {
+    let files = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|file| file.unwrap().path());
+    let wanted = files.filter(|path| path.extension().is_some_and(|e| e == ending));
+    let stems = wanted.map(|path| path.file_stem().unwrap().to_str().unwrap().to_string());
+    stems.collect()
+}
+
+fn texts_of(block: &Block) -> Vec<&Vec<Span>> {
+    match block {
+        Block::Heading { text, .. } | Block::Paragraph(text) | Block::Small(text) => vec![text],
+        Block::List(items) => items.iter().map(|item| &item.text).collect(),
+        Block::Table { head, rows } => head.iter().chain(rows.iter().flatten()).collect(),
+        Block::Note(texts) => texts.iter().collect(),
+        Block::Code(_) | Block::Picture { .. } => Vec::new(),
+    }
+}
+
+/// All links of a page.
+fn links(blocks: &[Block]) -> BTreeSet<String> {
+    let spans = blocks.iter().flat_map(texts_of).flatten();
+    spans.filter_map(|span| span.link.clone()).collect()
+}
+
+fn headings(blocks: &[Block]) -> Vec<Vec<String>> {
+    let names = blocks.iter().filter_map(|block| match block {
+        Block::Heading { names, .. } => Some(names.clone()),
+        _ => None,
+    });
+    names.collect()
+}
+
+fn file_blocks(page: &pages::Page, language: Language) -> Vec<Block> {
+    markdown::parse(page.file(language))
+}
+
+#[test]
+fn the_folders_hold_exactly_the_pages_and_pictures_of_the_help() {
+    let pages: BTreeSet<String> = pages::all().map(|page| page.id.to_string()).collect();
+    assert_eq!(pages.len(), pages::count(), "no page twice");
+    let pictures: BTreeSet<String> = pages::picture_names().map(String::from).collect();
+    for (language, code) in WRITTEN {
+        assert_eq!(names(&folder(code), "md"), pages, "{code}");
+        assert_eq!(
+            names(&folder(code).join("pictures"), "jpg"),
+            pictures,
+            "{code}"
+        );
+        // Every picture is used, and every used one is there.
+        let used: BTreeSet<String> = pages::all()
+            .flat_map(|page| file_blocks(page, language))
+            .filter_map(|block| match block {
+                Block::Picture { name, alt } => {
+                    assert!(!alt.is_empty(), "{name} needs a description");
+                    Some(name)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(used, pictures, "{code}");
+    }
+}
+
+#[test]
+fn pictures_are_wide_enough_and_the_same_in_both_languages() {
+    for name in pages::picture_names() {
+        let sizes = WRITTEN.map(|(language, _)| pages::picture_size(name, language).unwrap());
+        assert_eq!(sizes[0], sizes[1], "{name}");
+        assert!(sizes[0].0 >= 1000.0, "{name}: {sizes:?}");
+        let data = pages::picture(name, Language::Hindi).unwrap();
+        let picture = rsing_render::decode_image_rgba8(data).unwrap();
+        assert_eq!((picture.width as f32, picture.height as f32), sizes[0]);
+    }
+}
+
+#[test]
+fn both_languages_say_the_same() {
+    for page in pages::all() {
+        let [en, de] = WRITTEN.map(|(language, _)| file_blocks(page, language));
+        // The same blocks in the same order, with as many items, rows and links.
+        let shape = |blocks: &[Block]| -> Vec<String> {
+            let shape = |block: &Block| match block {
+                Block::Heading { level, names, .. } => {
+                    let id = names.get(1).cloned().unwrap_or_default();
+                    format!("heading {level} {id}")
+                }
+                Block::Paragraph(_) => "paragraph".into(),
+                Block::Small(_) => "small".into(),
+                Block::List(items) => format!("list {}", items.len()),
+                Block::Table { head, rows } => format!("table {}x{}", head.len(), rows.len()),
+                Block::Note(_) => "note".into(),
+                Block::Code(_) => "code".into(),
+                Block::Picture { name, .. } => format!("picture {name}"),
+            };
+            blocks.iter().map(shape).collect()
+        };
+        assert_eq!(shape(&en), shape(&de), "{}", page.id);
+        let goals = |blocks: &[Block]| -> Vec<String> {
+            let all = links(blocks).into_iter();
+            let mut goals: Vec<String> = all
+                .map(|l| l.split('#').next().unwrap().to_string())
+                .collect();
+            goals.sort();
+            goals
+        };
+        assert_eq!(goals(&en), goals(&de), "links of {}", page.id);
+    }
+}
+
+#[test]
+fn every_link_leads_somewhere() {
+    for (language, code) in WRITTEN {
+        for (index, page) in pages::all().enumerate() {
+            for link in links(&file_blocks(page, language)) {
+                let goal = pages::goal(index, &link);
+                let (goal, heading) = goal.unwrap_or_else(|| panic!("{code}/{}: {link}", page.id));
+                if let Some(heading) = heading {
+                    let there = headings(&file_blocks(pages::at(goal), language));
+                    let found = there.iter().any(|names| names[0] == heading);
+                    assert!(found, "{code}/{}: {link}", page.id);
+                }
+            }
+        }
+    }
+    assert_eq!(pages::goal(0, "https://example.org"), None);
+    assert_eq!(pages::goal(0, "nowhere.md"), None);
+    assert_eq!(pages::goal(3, "#here"), Some((3, Some("here"))));
+}
+
+#[test]
+fn pages_begin_with_their_title_and_end_with_the_notice() {
+    for (language, code) in WRITTEN {
+        let mut titles = HashSet::new();
+        for page in pages::all() {
+            let source = page.file(language);
+            assert!(source.starts_with("# "), "{code}/{}", page.id);
+            let blocks = file_blocks(page, language);
+            let tops = blocks
+                .iter()
+                .filter(|b| matches!(b, Block::Heading { level: 1, .. }));
+            assert_eq!(tops.count(), 1, "{code}/{}", page.id);
+            let Some(Block::Small(last)) = blocks.last() else {
+                panic!("{code}/{}: no notice", page.id);
+            };
+            let ai = if language == Language::German {
+                "mit KI"
+            } else {
+                "with AI"
+            };
+            assert!(plain(last).contains(ai), "{code}/{}", page.id);
+            assert!(titles.insert(page.title(language)), "{code}/{}", page.id);
+            // Two headings with one name could not be told apart.
+            let names: Vec<String> = headings(&blocks).into_iter().flatten().collect();
+            let unique: HashSet<&String> = names.iter().collect();
+            assert_eq!(unique.len(), names.len(), "{code}/{}: {names:?}", page.id);
+        }
+    }
+}
+
+#[test]
+fn every_setting_and_every_screen_has_a_page() {
+    use crate::settings_page::Category;
+    let settings = pages::at(pages::index_of("settings").unwrap());
+    let has = |page: &pages::Page, language, name: &str| {
+        let headings = headings(&file_blocks(page, language));
+        headings.iter().any(|names| names.iter().any(|n| n == name))
+    };
+    for (language, code) in WRITTEN {
+        for row in Row::ALL {
+            let name = heading_of(row);
+            assert!(
+                has(settings, language, &name),
+                "{code}: {name} in settings.md"
+            );
+        }
+        for category in Category::ALL {
+            let name = heading_of_category(category);
+            assert!(
+                has(settings, language, &name),
+                "{code}: {name} in settings.md"
+            );
+        }
+        use AppState::*;
+        for state in [
+            Splash,
+            MainMenu,
+            Medley,
+            Stats,
+            Profiles,
+            ChallengeSetup,
+            ChallengeRound,
+            ChallengeTable,
+            ConfirmChallengeExit,
+            Settings,
+            PitchTest,
+            ModelTest,
+            PlayerSelect,
+            SongSelect,
+            Countdown,
+            Gameplay,
+            ConfirmExit,
+            ConfirmQuit,
+            ConfirmCanti,
+            ConfirmReset,
+            Results,
+            Editor,
+            ConfirmEditor,
+            Converter,
+            ChartCheck,
+            Party,
+            ConfirmPartyExit,
+        ] {
+            let (page, heading) = page_for(state);
+            let page = pages::at(pages::index_of(page).expect("a page"));
+            if let Some(heading) = heading {
+                assert!(
+                    has(page, language, heading),
+                    "{code}: {heading} for {state:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Rows of a table with keys, as text.
+fn key_rows(blocks: &[Block]) -> Vec<(String, usize)> {
+    let mut title = String::new();
+    let mut rows = Vec::new();
+    for block in blocks {
+        match block {
+            Block::Heading { text, .. } => title = plain(text),
+            Block::Table { rows: table, .. } => rows.extend(table.iter().map(|row| {
+                let keys = row[0].iter().filter(|span| span.style == Style::Code);
+                (title.clone(), keys.count())
+            })),
+            _ => {}
+        }
+    }
+    rows
+}
+
+#[test]
+fn the_page_of_the_keys_is_the_table_of_the_game() {
+    let page = pages::at(pages::index_of("keys").unwrap());
+    let file = page.file(Language::English);
+    let table = keys::markdown(Language::English);
+    assert!(file.starts_with(&table), "docs/help/en/keys.md:\n{table}");
+    // German names are translated elsewhere; rows and keys are the same.
+    let counts = |blocks: &[Block]| -> Vec<usize> {
+        key_rows(blocks).into_iter().map(|(_, keys)| keys).collect()
+    };
+    let en = counts(&markdown::parse(&table));
+    assert_eq!(counts(&file_blocks(page, Language::German)), en);
+    for language in Language::ALL {
+        let blocks = page.blocks(language);
+        assert_eq!(counts(&blocks), en, "{language:?}");
+        for block in &blocks {
+            let Block::Table { rows, .. } = block else {
+                continue;
+            };
+            for span in rows.iter().flat_map(|row| &row[0]) {
+                let key = span.style != Style::Code || keys::is_key(&span.text);
+                assert!(key, "{language:?}: {}", span.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn keys_are_told_from_files() {
+    for key in [
+        "F1",
+        "Ctrl+E",
+        "Page Up",
+        "Strg+Umschalt+Bild ↑",
+        "A–Z",
+        "1–4",
+        "+",
+        "Ctrl++",
+        "←",
+        "Leertaste",
+        "/",
+        "Alt+P",
+    ] {
+        assert!(keys::is_key(key), "{key}");
+    }
+    for other in [
+        "song.txt",
+        "#MP3",
+        "RSING_SONGS",
+        "F99",
+        "macos-arm64",
+        "",
+        "a+b c",
+    ] {
+        assert!(!keys::is_key(other), "{other}");
+    }
+}
+
+#[test]
+fn every_sign_is_in_the_fonts_and_every_text_has_room() {
+    let mut text = TextRenderer::embedded_only();
+    for language in Language::ALL {
+        for (index, page) in pages::all().enumerate() {
+            // Other languages differ only in the page of the keys.
+            if pages::written(language) != language && page.id != "keys" {
+                continue;
+            }
+            let source: String = page.source(language).split_whitespace().collect();
+            let mut signs: Vec<char> = source.chars().collect();
+            signs.sort();
+            signs.dedup();
+            // Signs of some scripts are drawn only together with others.
+            if pages::written(language) == language {
+                for sign in signs {
+                    let font = FontSpec::body(18.0);
+                    assert!(text.embeds(&sign.to_string(), font), "{}: {sign}", page.id);
+                }
+            }
+            // The narrowest page: a window of 4:3.
+            for width in [572.0, 860.0] {
+                let basis = Basis {
+                    page: index,
+                    language,
+                    width,
+                    scale: 1.0,
+                };
+                let laid = lay(&page.blocks(language), basis, &mut text);
+                for piece in &laid.pieces {
+                    let inside = piece.rect.x >= 0.0 && piece.rect.right() <= width + 1.0;
+                    assert!(inside, "{language:?} {}: {piece:?}", page.id);
+                    assert!(piece.rect.bottom() <= laid.height + 0.5);
+                }
+                // A long line of code is not wrapped.
+                for piece in &laid.pieces {
+                    let Kind::Text {
+                        text: line, font, ..
+                    } = &piece.kind
+                    else {
+                        continue;
+                    };
+                    let needed = text.measure(line, *font, None).0;
+                    let right = piece.rect.x + needed;
+                    assert!(right <= width + 6.0, "{language:?} {}: {line}", page.id);
+                }
+            }
+        }
+    }
+}
+
+/// A help that was drawn once, without a window.
+fn drawn(help: &mut Help, language: Language) {
+    let basis = Basis {
+        page: help.shown().page,
+        language,
+        width: 800.0,
+        scale: 1.0,
+    };
+    let blocks = pages::at(basis.page).blocks(language);
+    help.laid = lay(&blocks, basis, &mut TextRenderer::embedded_only());
+    help.view = 600.0;
+    help.limit = (help.laid.height + 72.0 - help.view).max(0.0);
+}
+
+const EN: Language = Language::English;
+
+#[test]
+fn back_leads_to_where_one_came_from() {
+    let mut help = Help::new("songs", None);
+    drawn(&mut help, EN);
+    help.key(Key::Down, EN);
+    let scroll = help.place.scroll;
+    assert!(scroll > 0.0);
+    help.click(Target::Page(pages::index_of("editor").unwrap()));
+    assert_eq!((help.page(), help.place.scroll), ("editor", 0.0));
+    help.key(Key::Right, EN);
+    assert_eq!(help.page(), "keys");
+    help.key(Key::Esc, EN);
+    help.key(Key::Backspace, EN);
+    assert_eq!((help.page(), help.place.scroll), ("songs", scroll));
+    // Backspace never closes, Esc does.
+    assert_eq!(help.key(Key::Backspace, EN), Outcome::Stays);
+    assert_eq!(help.key(Key::Esc, EN), Outcome::Closed);
+    assert_eq!(help.click(Target::Back), Outcome::Closed);
+    assert_eq!(help.key(Key::Help, EN), Outcome::Closed);
+}
+
+#[test]
+fn the_first_and_the_last_page_are_neighbors() {
+    let mut help = Help::new("getting-started", None);
+    help.key(Key::Left, EN);
+    assert_eq!(help.page(), "about");
+    help.key(Key::Right, EN);
+    assert_eq!(help.page(), "getting-started");
+    for _ in 0..200 {
+        help.key(Key::Right, EN);
+    }
+    assert_eq!(help.before.len(), HISTORY);
+    assert_eq!(Help::new("nothing", None).page(), "getting-started");
+}
+
+#[test]
+fn scrolling_ends_at_both_ends() {
+    let mut help = Help::new("editor", None);
+    drawn(&mut help, EN);
+    assert!(help.limit > 1000.0);
+    help.key(Key::Up, EN);
+    assert_eq!(help.place.scroll, 0.0);
+    for key in [Key::PageDown, Key::Typed(' ')] {
+        let before = help.place.scroll;
+        help.key(key, EN);
+        assert_eq!(help.place.scroll, before + 510.0);
+    }
+    assert!(!help.searching(), "a space alone searches nothing");
+    help.key(Key::End, EN);
+    help.wheel(3, false);
+    assert_eq!(help.place.scroll, help.limit);
+    help.key(Key::Home, EN);
+    help.wheel(3, true);
+    assert_eq!(help.place.scroll, 0.0, "the wheel over the contents");
+}
+
+#[test]
+fn the_search_ranks_headings_first_and_ignores_accents() {
+    let mut help = Help::new("getting-started", None);
+    for c in "JOKER".chars() {
+        help.key(Key::Typed(c), EN);
+    }
+    assert_eq!(help.page(), "challenge");
+    help.key(Key::Enter, EN);
+    assert!(!help.searching());
+    assert_eq!(help.place.page, pages::index_of("challenge").unwrap());
+    help.key(Key::Esc, EN);
+    assert_eq!(help.page(), "getting-started");
+
+    let mut help = Help::new("songs", None);
+    for c in "Mic Delay".chars() {
+        help.key(Key::Typed(c), EN);
+    }
+    let first = help.section(0).unwrap();
+    assert_eq!(first.heading, "Mic delay");
+    let count = help.found.len();
+    assert!(count > 1);
+    help.key(Key::Up, EN);
+    assert_eq!(help.chosen, count - 1);
+    help.key(Key::Down, EN);
+    assert_eq!(help.chosen, 0);
+    // Every word has to be there.
+    for c in " xyzzy".chars() {
+        help.key(Key::Typed(c), EN);
+    }
+    assert!(help.found.is_empty());
+    assert_eq!(help.page(), "songs", "the page before stays");
+    help.key(Key::Enter, EN);
+    assert_eq!(help.key(Key::Esc, EN), Outcome::Stays);
+    assert!(!help.searching());
+
+    let mut help = Help::new("songs", None);
+    for c in "MIKROFONVERZOGERUNG".chars() {
+        help.key(Key::Typed(c), Language::German);
+    }
+    assert!(!help.found.is_empty());
+    help.key(Key::Backspace, Language::German);
+    assert_eq!(help.query.chars().count(), 18);
+}
+
+#[test]
+fn enter_opens_links_and_pictures() {
+    let mut help = Help::new("song-selection", None);
+    drawn(&mut help, EN);
+    let goals: Vec<Goal> = help
+        .laid
+        .items
+        .iter()
+        .map(|item| item.goal.clone())
+        .collect();
+    let picture = goals
+        .iter()
+        .position(|g| matches!(g, Goal::Picture(_)))
+        .unwrap();
+    for i in 0..goals.len() {
+        help.key(Key::Tab { back: false }, EN);
+        assert_eq!(help.item, Some(i));
+        let top = help.place.scroll;
+        let item = &help.laid.items[i];
+        assert!(
+            item.top() >= top && item.top() < top + help.view,
+            "{i} is seen"
+        );
+        if i == picture {
+            help.key(Key::Enter, EN);
+            assert!(help.picture.is_some());
+            // Nothing below it moves.
+            help.key(Key::Down, EN);
+            help.key(Key::Typed('x'), EN);
+            assert_eq!((help.place.scroll, help.searching()), (top, false));
+            assert_eq!(help.key(Key::Esc, EN), Outcome::Stays);
+            assert!(help.picture.is_none());
+        }
+    }
+    let link = goals
+        .iter()
+        .position(|g| matches!(g, Goal::Link(_)))
+        .unwrap();
+    let page = help.page();
+    help.click(Target::Item(link));
+    assert_eq!(help.before.len(), 1);
+    help.click(Target::Back);
+    assert_eq!(help.page(), page);
+    help.click(Target::Item(999));
+    assert_eq!(help.page(), page);
+}

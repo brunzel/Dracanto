@@ -220,8 +220,14 @@ pub fn note_visual(
 /// Bar height for a pitch tolerance: easier levels forgive more, so their bars
 /// are taller. More than two singers need room for their bands.
 pub fn note_height(tolerance: f64, players: usize, r: &SheetLayout) -> f32 {
-    let crowd = players.clamp(2, 4) as f32 - 2.0;
-    (15.0 + 3.5 * tolerance.clamp(0.0, 2.0) as f32 + 2.0 * crowd) * r.scale
+    let crowd = match players {
+        0..=2 => 0.0,
+        3 => 2.0,
+        4 => 4.0,
+        5 => 7.0,
+        _ => 10.0,
+    };
+    (15.0 + 3.5 * tolerance.clamp(0.0, 2.0) as f32 + crowd) * r.scale
 }
 
 /// Horizontal band of one player inside a note bar, relative to its top, so
@@ -735,19 +741,21 @@ mod tests {
     }
 
     #[test]
-    fn four_players_share_a_bar_without_overlap() {
+    fn six_players_share_a_bar_without_overlap() {
         let r = layout();
         assert!(note_height(2.0, 1, &r) > note_height(1.0, 1, &r));
         assert!(note_height(1.0, 1, &r) > note_height(0.0, 1, &r));
         assert_eq!(note_height(1.0, 1, &r), note_height(1.0, 2, &r));
-        for tolerance in [0.0, 1.0, 2.0] {
-            let height = note_height(tolerance, 4, &r);
-            let bands: Vec<_> = (0..4).map(|p| player_band(p, 4, height, 2.0)).collect();
+        for (singers, tolerance) in (3..=6).flat_map(|n| [0.0, 1.0, 2.0].map(|t| (n, t))) {
+            let height = note_height(tolerance, singers, &r);
+            let band = |place| player_band(place, singers, height, 2.0);
+            let bands: Vec<_> = (0..singers).map(band).collect();
             assert!(bands[0].1 >= 3.5, "a band stays visible: {bands:?}");
             for pair in bands.windows(2) {
                 assert!((pair[0].0 + pair[0].1 - pair[1].0).abs() < 0.001);
             }
-            assert!((bands[3].0 + bands[3].1 - (height - 2.0)).abs() < 0.001);
+            let last = bands[singers - 1];
+            assert!((last.0 + last.1 - (height - 2.0)).abs() < 0.001);
         }
     }
 

@@ -57,7 +57,7 @@ impl PreviewTimeline {
         };
         self.hover_ms += dt_ms;
         if self.audio_active {
-            self.audio_elapsed_ms = (self.audio_elapsed_ms + dt_ms).min(AUDIO_FADE_MS);
+            self.audio_elapsed_ms += dt_ms;
         }
         if self.video_active {
             self.video_elapsed_ms = (self.video_elapsed_ms + dt_ms).min(VIDEO_BLEND_MS);
@@ -85,9 +85,11 @@ impl PreviewTimeline {
         self.video_elapsed_ms = 0.0;
     }
 
-    pub fn audio_gain(&self) -> f32 {
+    /// The sound swells for `fade_ms`, usually [`AUDIO_FADE_MS`].
+    pub fn audio_gain(&self, fade_ms: f64) -> f32 {
         if self.audio_active {
-            (self.audio_elapsed_ms / AUDIO_FADE_MS).clamp(0.0, 1.0) as f32
+            // The first block is silent in any case, so nothing cracks.
+            (self.audio_elapsed_ms / fade_ms.max(1.0)).clamp(0.0, 1.0) as f32
         } else {
             0.0
         }
@@ -150,14 +152,14 @@ mod tests {
         timeline.activate_audio();
         timeline.activate_video();
         timeline.tick(250.0);
-        assert!((timeline.audio_gain() - 1.0 / 3.0).abs() < 0.001);
+        assert!((timeline.audio_gain(AUDIO_FADE_MS) - 1.0 / 3.0).abs() < 0.001);
         assert!((timeline.video_alpha() - 0.5).abs() < 0.001);
         timeline.tick(1000.0);
-        assert_eq!(timeline.audio_gain(), 1.0);
+        assert_eq!(timeline.audio_gain(AUDIO_FADE_MS), 1.0);
         assert_eq!(timeline.video_alpha(), 1.0);
 
         timeline.reset();
-        assert_eq!(timeline.audio_gain(), 0.0);
+        assert_eq!(timeline.audio_gain(AUDIO_FADE_MS), 0.0);
         assert_eq!(timeline.video_alpha(), 0.0);
         assert_eq!(timeline.tick(249.0), PreviewRequests::default());
     }

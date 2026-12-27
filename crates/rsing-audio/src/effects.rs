@@ -229,6 +229,7 @@ pub struct Effects {
     resting: bool,
     mixer: Arc<Mutex<Mixer>>,
     volume: f32,
+    applause: f32,
     last_sound: Option<Instant>,
     last_move: Option<Instant>,
 }
@@ -242,6 +243,7 @@ impl Default for Effects {
             resting: false,
             mixer: Default::default(),
             volume: 1.0,
+            applause: 1.0,
             last_sound: None,
             last_move: None,
         }
@@ -249,20 +251,30 @@ impl Default for Effects {
 }
 
 impl Effects {
-    /// 0 to 1; at 0 there is not even an output.
-    pub fn set_volume(&mut self, volume: f32) {
-        self.volume = volume.clamp(0.0, 1.0);
-        if self.volume == 0.0 {
+    /// 0 to 1 for the short sounds and for the applause. With both at 0 there is
+    /// not even an output.
+    pub fn set_volumes(&mut self, sounds: f32, applause: f32) {
+        self.volume = sounds.clamp(0.0, 1.0);
+        self.applause = applause.clamp(0.0, 1.0);
+        if self.silent() {
             self.stream = None;
-            // Nothing goes on when it is turned up again.
-            self.mixer.lock().expect("effects").voices.clear();
         }
+        // Nothing goes on when it is turned up again.
+        let mut mixer = self.mixer.lock().expect("effects");
+        mixer.voices.retain(|voice| match voice.sides {
+            2 => self.applause > 0.0,
+            _ => self.volume > 0.0,
+        });
+    }
+
+    fn silent(&self) -> bool {
+        self.volume == 0.0 && self.applause == 0.0
     }
 
     /// Get the output ready before the first sound: devices take up to a second
     /// to start.
     pub fn wake(&mut self) {
-        if self.volume == 0.0 {
+        if self.silent() {
             return;
         }
         self.last_sound = Some(Instant::now());
@@ -312,14 +324,14 @@ impl Effects {
             }
             self.last_move = Some(now);
         }
-        self.start(sound.samples(), 1);
+        self.start(sound.samples(), 1, self.volume);
     }
 
     /// People clap for a few seconds. Whoever may not wait has called
     /// [`crate::prepare_applause`] on another thread before.
     pub fn applaud(&mut self) {
-        if self.volume > 0.0 {
-            self.start(crate::applause::samples(), 2);
+        if self.applause > 0.0 {
+            self.start(crate::applause::samples(), 2, self.applause);
         }
     }
 
@@ -331,7 +343,7 @@ impl Effects {
         }
     }
 
-    fn start(&mut self, samples: &'static [f32], sides: usize) {
+    fn start(&mut self, samples: &'static [f32], sides: usize, gain: f32) {
         self.wake();
         let now = Instant::now();
         let mut mixer = self.mixer.lock().expect("effects");
@@ -346,7 +358,7 @@ impl Effects {
                 samples,
                 sides,
                 position: 0.0,
-                gain: self.volume,
+                gain,
                 leaving: None,
                 waiting_since: Some(now),
             });
@@ -497,19 +509,40 @@ mod tests {
         let step = steps.fold(0.0f32, |step, (a, b)| step.max((a[0] - b[0]).abs()));
         assert!(step < 0.2, "{step}");
         // Turned off, it does not come back with the volume.
-        effects.set_volume(0.0);
-        effects.set_volume(1.0);
+        effects.set_volumes(0.0, 0.0);
+        effects.set_volumes(1.0, 1.0);
         assert!(effects.mixer.lock().unwrap().voices.is_empty());
-        effects.set_volume(0.0);
+        effects.set_volumes(0.0, 0.0);
         effects.applaud();
         assert!(effects.mixer.lock().unwrap().voices.is_empty());
+    }
+
+    #[test]
+    fn applause_and_short_sounds_have_their_own_volume() {
+        let bench = Bench::default();
+        let mut effects = effects(&bench);
+        let voices = |effects: &Effects| {
+            let mixer = effects.mixer.lock().unwrap();
+            let voices = mixer.voices.iter().map(|v| (v.sides, v.gain));
+            voices.collect::<Vec<_>>()
+        };
+        effects.set_volumes(0.0, 0.4);
+        effects.play(Sound::Go);
+        effects.applaud();
+        assert_eq!(voices(&effects), [(2, 0.4)]);
+        // Turning off one of them leaves the other alone.
+        effects.set_volumes(0.6, 0.4);
+        effects.play(Sound::Go);
+        effects.set_volumes(0.6, 0.0);
+        effects.applaud();
+        assert_eq!(voices(&effects), [(1, 0.6)]);
     }
 
     #[test]
     fn every_device_format_plays_the_same_sound() {
         let bench = Bench::default();
         let mut effects = effects(&bench);
-        effects.set_volume(0.5);
+        effects.set_volumes(0.5, 0.5);
         effects.wake();
         bench.await_event("open 0");
         for (rate, channels) in [
@@ -566,10 +599,10 @@ mod tests {
     fn the_device_is_open_only_while_sounds_are_wanted() {
         let bench = Bench::default();
         let mut effects = effects(&bench);
-        effects.set_volume(0.0);
+        effects.set_volumes(0.0, 0.0);
         effects.wake();
         effects.play(Sound::Go);
-        effects.set_volume(0.6);
+        effects.set_volumes(0.6, 0.6);
         effects.play(Sound::Go);
         bench.await_event("open 0");
         effects.rest();
@@ -583,7 +616,7 @@ mod tests {
         bench.lose(0);
         effects.play(Sound::Go);
         bench.await_event("open 1");
-        effects.set_volume(0.0);
+        effects.set_volumes(0.0, 0.0);
         bench.await_event("close 1");
         let mut events = bench.events();
         events.sort();

@@ -1,0 +1,129 @@
+# All modes
+
+A mode is a rule for one round. In a [party](party.md), 15 are selected at first, in a
+[Challenge](challenge.md) none. Without modes, all rounds are normal duels.
+
+There are 35 modes. They are drawn at the start, and every selected mode comes once
+before one comes again. The name and the rule stand on the page of the round.
+
+## Choose the modes
+
+Open **Options → Choose modes** in a Challenge or a party. In **Settings → Party and
+Challenge**, the rows are **Modes of a Challenge** and **Modes of a party**. Both have a
+selection of their own, and the title of the page says which one you change.
+
+![The page with all 35 modes in seven groups; 15 are selected for the party](pictures/modes.jpg)
+
+| Key | Effect |
+|---|---|
+| arrow keys, `Tab` | choose a mode |
+| `Enter` or `Space` | switch the mode on or off |
+| `Esc` | back |
+
+- **Standard selection** switches on 15 modes: Duel, Blind, Unscored Battle, First to
+  5000, Blind to 5000, Unscored to 5000, Lead by 500, Lead by 1000, Pitch Perfect, Battle
+  Lines and the five medleys.
+- **Select all** switches on all 35.
+- **Deselect all** switches all of them off. Then every round is a normal duel.
+
+## Which modes can come
+
+Modes that cannot be played are left out:
+
+- **Team Singing** needs a party with at least two singers in a team.
+- **The medleys** need five songs with a suitable excerpt. With
+  [Only songs with medley tags](settings.md#only-songs-with-medley-tags), the song file has to name it.
+- **Joker Bonus** needs at least four jokers.
+
+## Who wins
+
+The rule of the mode decides. Several who fulfill it equally share the win. If nobody
+fulfills it, nobody gets points. With **Settings → Party and Challenge → Who wins a round →
+Higher score**, the higher score always wins.
+
+Rounds whose mode changes the result do not count for records and best results. They are in the
+[history](statistics.md). Medley rounds are not in the statistics at all. If a mode can end the
+song early, you see no record to beat, but a
+song that you sing to its end still counts.
+
+## Duel
+
+| Mode | Rule |
+|---|---|
+| **Duel** | The highest score wins. |
+| **Blind** | You see no notes. The highest score wins. |
+| **Unscored Battle** | You see no scores until the end. The highest score wins. |
+| **Blind and unscored** | You see neither notes nor scores. The highest score wins. |
+
+## Goal
+
+| Mode | Rule |
+|---|---|
+| **First to 5000** | Whoever has 5000 points first wins, and the song ends. |
+| **Blind to 5000** | The same without notes. |
+| **Unscored to 5000** | The same without scores. |
+| **Secret 5000** | You see no scores and sing the whole song. Everybody with 5000 points or more wins. |
+| **At least 3500** | The highest score wins, but only from 3500 points on. |
+| **At least 5000** | The highest score wins, but only from 5000 points on. |
+| **At least 7500** | The highest score wins, but only from 7500 points on. |
+| **Reach 7000** | Everybody with 7000 points or more wins. |
+| **At most 3000** | You see no notes. The highest score up to 3000 wins, and with more you lose. 0 points cannot win. |
+
+## Lead
+
+| Mode | Rule |
+|---|---|
+| **Lead by 500** | The song ends when somebody leads by 500 points. Otherwise the highest score wins. |
+| **Lead by 1000** | The same with 1000 points. |
+| **Lead by 2000** | The same with 2000 points. |
+| **Lead by 3000** | The same with 3000 points. |
+| **Win by 500** | You win only if you lead by 500 points at the end of the song. |
+| **1000 behind** | Whoever is more than 1000 points behind is out. The song ends when one is left. |
+
+## Bar
+
+In these modes everybody has a bar from 0 to 99. It moves after every line: a perfect line
+raises it by 14, a missed line lowers it by 26. With about two thirds of a line it stays
+where it is. It starts at 50.
+
+| Mode | Rule |
+|---|---|
+| **Pitch Perfect** | A full bar is one hit: a bell rings, and the bar starts again at 0. The most hits win. Every hit counts 1000 points, up to 10,000. |
+| **Battle Lines** | Keep your bar above the mark, or you are out. The mark is 20 at first, 50 after two fifths of the lines and 75 after two thirds. |
+| **Line Bonus** | The song ends at a secret score between 4000 and 8000. The fuller bar wins. |
+| **Line Points** | New points count only as much as your bar is full. The highest score wins. |
+
+## Balance
+
+In these modes the highest score wins, but not everybody gets the same points for a note.
+
+| Mode | Rule |
+|---|---|
+| **Handicap 5000** | Whoever has 5000 points first gets 10% less from then on. |
+| **Handicap 1000** | Whoever leads by 1000 points gets 10% less from then on. |
+| **Regulator** | Whoever is alone at the end of the standings gets 10% more. |
+| **Joker Bonus** | Whoever has four or more jokers left gets 5% more. In a Challenge that can only be the singer who draws the song. |
+
+## Special
+
+| Mode | Rule |
+|---|---|
+| **Thousand Marks** | Whoever reaches a new thousand first gets a mark. The most marks win. |
+| **Score Swap** | Every 12 to 40 seconds two scores change places. The highest score wins. |
+| **Team Singing** | Pass the microphone to the next one of your team after every 7 lines. The next name appears two lines before. The highest score wins. |
+
+## Medley
+
+The game draws five songs, and you sing an excerpt of each. The highest average wins.
+
+| Mode | Rule |
+|---|---|
+| **Medley** | You see everything. |
+| **Blind Medley** | You see no notes. |
+| **Unscored Medley** | You see no scores. |
+| **Surprise Medley** | You know only the first song. |
+| **Blind Surprise Medley** | You know only the first song and see no notes. |
+
+---
+
+*This page was written with AI. See [Made with AI](about.md#made-with-ai).*

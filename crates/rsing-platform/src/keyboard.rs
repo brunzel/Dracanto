@@ -2,6 +2,9 @@
 //! keyboard, but players look for the sign on their own one. macOS and Windows
 //! tell it for every key; elsewhere only a key press does.
 
+/// The key that a MacBook calls "delete" is Backspace; it has no other one.
+pub const BACKSPACE_IS_DELETE: bool = cfg!(target_os = "macos");
+
 /// What the key writes without modifiers on the keyboard layout that is set
 /// now, a dead key its accent. `scancode` is the number of the key in this
 /// system, as winit's `to_scancode` gives it.

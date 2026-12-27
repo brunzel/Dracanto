@@ -4,10 +4,22 @@
 //! never branch on the target OS.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Keep settings, statistics and all other data of the game in this folder. Only
+/// the first call counts, and it has to come before anything is read.
+pub fn set_data_dir(folder: PathBuf) {
+    let _ = DATA_DIR.set(folder);
+}
 
 /// Per-user directory for the data of the game (settings, statistics,
-/// files of the song editor).
+/// files of the song editor), or the one that the command line names.
 pub fn user_config_dir() -> PathBuf {
+    if let Some(chosen) = DATA_DIR.get() {
+        return chosen.clone();
+    }
     if cfg!(target_os = "windows") {
         base_data_dir().join("rsing")
     } else if cfg!(target_os = "macos") {
@@ -25,6 +37,11 @@ pub fn settings_path() -> PathBuf {
     user_config_dir().join("settings.json")
 }
 
+/// The playlists of the player.
+pub fn playlists_path() -> PathBuf {
+    user_config_dir().join("playlists.json")
+}
+
 /// Keys that the player changed in the song editor.
 pub fn editor_shortcuts_path() -> PathBuf {
     user_config_dir().join("editor-shortcuts.json")
@@ -33,6 +50,22 @@ pub fn editor_shortcuts_path() -> PathBuf {
 /// Folder for the unsaved work of the song editor.
 pub fn recovery_dir() -> PathBuf {
     user_config_dir().join("recovery")
+}
+
+/// Folder for recorded voices: the one that is chosen on the settings page, see
+/// [`crate::folders::output_dir`], or where people look for sound.
+/// `RSING_RECORDINGS` replaces both.
+pub fn recordings_dir(choice: &str) -> PathBuf {
+    let own = std::env::var_os("RSING_RECORDINGS").map(PathBuf::from);
+    let music = crate::folders::user_folder("XDG_MUSIC_DIR", "Music");
+    recordings_dir_from(own, choice, &music)
+}
+
+fn recordings_dir_from(own: Option<PathBuf>, choice: &str, music: &Path) -> PathBuf {
+    own.unwrap_or_else(|| match choice {
+        crate::folders::PICTURES => music.join("Dracanto"),
+        choice => crate::folders::output_dir(choice),
+    })
 }
 
 /// Folders that may hold the player's own themes, best first; the first one
@@ -68,7 +101,7 @@ pub fn display_path(path: &Path) -> String {
     }
 }
 
-fn home_dir() -> PathBuf {
+pub(crate) fn home_dir() -> PathBuf {
     std::env::var_os(if cfg!(target_os = "windows") {
         "USERPROFILE"
     } else {
@@ -107,6 +140,17 @@ pub fn format_local_date(seconds: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recordings_go_to_the_chosen_folder_or_to_the_music() {
+        let chosen = PathBuf::from("voices");
+        // The music has another name in other languages.
+        let music = Path::new("someone").join("Musik");
+        let folder = |own, choice| recordings_dir_from(own, choice, &music);
+        assert_eq!(folder(Some(chosen.clone()), "/party"), chosen);
+        assert_eq!(folder(None, "/party"), Path::new("/party"));
+        assert_eq!(folder(None, ""), music.join("Dracanto"));
+    }
 
     #[test]
     fn themes_come_from_the_chosen_folder_or_the_usual_places_in_order() {

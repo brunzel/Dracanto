@@ -1,6 +1,6 @@
 //! App-edge Challenge navigation. Media and scoring reuse ordinary gameplay.
 use super::*;
-use rsing_ui::challenge::RoundFocus;
+use rsing_ui::challenge::{Challenge, RoundFocus};
 
 /// How long the final standings stay at least.
 const FINALE_MS: f64 = 800.0;
@@ -14,25 +14,37 @@ impl App {
                         return;
                     }
                     self.save_setup_profiles();
+                    let options = self.contest_options(false);
+                    let library = &self.game.library;
+                    let tagged = options.medley_tagged;
+                    let medley_songs = options.source.medley_pool(library, None, tagged);
+                    let seed = (self.next_random() * 1_000_000.0) as usize;
+                    self.contest.party = None;
+                    self.challenge = Challenge::with_options(
+                        self.challenge_setup.players.result(),
+                        self.challenge_setup.rounds,
+                        seed,
+                        options,
+                        medley_songs.len(),
+                    );
+                    // A medley leaves no record in the statistics.
+                    let songs = self.challenge.iter().flat_map(|c| &c.rounds);
+                    let rounds = songs.filter(|r| r.mode.medley().is_none()).count();
                     let tournament = rsing_library::stats::Tournament {
                         id: rsing_library::stats::new_id(),
                         started: rsing_library::stats::now(),
-                        rounds: self.challenge_setup.rounds,
+                        rounds,
                         players: self.statistics.roster.clone(),
                     };
-                    if self.statistics.worker.is_some() && !self.statistics.suspended {
+                    if self.statistics.worker.is_some() && !self.statistics.suspended && rounds > 0
+                    {
                         self.statistics
                             .write(rsing_library::stats::worker::Write::Tournament(
                                 tournament.clone(),
                             ));
                         self.statistics.tournament = Some(tournament);
                     }
-                    let seed = (self.next_random() * 1_000_000.0) as usize;
-                    self.challenge = rsing_ui::challenge::Challenge::new(
-                        self.challenge_setup.players.result(),
-                        self.challenge_setup.rounds,
-                        seed,
-                    );
+                    self.request_averages();
                     self.challenge_error = None;
                     self.game.state = AppState::ChallengeRound;
                 }
@@ -92,22 +104,7 @@ impl App {
                         }
                         _ => {}
                     }
-                    if let Some(c) = &self.challenge {
-                        if let Some(round) = c.current() {
-                            if let Some(song) = round.song {
-                                self.game.confirm_players(
-                                    round
-                                        .players
-                                        .iter()
-                                        .map(|&p| c.standings[p].name.clone())
-                                        .collect(),
-                                );
-                                self.game.select_song(song);
-                            } else {
-                                self.draw_challenge_song();
-                            }
-                        }
-                    }
+                    self.start_challenge_round();
                 }
                 _ => {}
             },
@@ -136,27 +133,51 @@ impl App {
             AppState::ConfirmChallengeExit => match self.confirm_choice(key) {
                 Some(rsing_ui::ConfirmChoice::Abort) => self.leave_challenge(),
                 Some(rsing_ui::ConfirmChoice::Resume) => self.game.state = AppState::ChallengeTable,
-                Some(rsing_ui::ConfirmChoice::Restart) => {}
-                None => {}
+                _ => {}
             },
             _ => {}
         }
     }
 
+    fn start_challenge_round(&mut self) {
+        let Some(c) = &mut self.challenge else {
+            return;
+        };
+        let Some(round) = c.current().cloned() else {
+            return;
+        };
+        if !round.ready() {
+            return self.draw_challenge_song();
+        }
+        let names = round.players.map(|p| c.standings[p].name.clone());
+        let songs = if round.mode.medley().is_some() {
+            let (options, library) = (&c.options, &self.game.library);
+            let tagged = options.medley_tagged;
+            let pool = options.source.medley_pool(library, None, tagged);
+            c.medley_songs(&pool)
+        } else {
+            round.songs.drawn
+        };
+        self.start_contest_round(names.to_vec(), songs, round.mode);
+    }
+
     fn draw_challenge_song(&mut self) {
-        let Some(category) = self
-            .challenge
-            .as_ref()
-            .and_then(|c| c.current())
-            .map(|r| r.category)
-        else {
+        let Some(c) = &self.challenge else {
+            return;
+        };
+        let Some((category, mode)) = c.current().map(|r| (r.category, r.mode)) else {
             return;
         };
         let selected_category = category
             .checked_sub(1)
             .and_then(|i| self.song_select.categories.get(i));
         let folder = selected_category.map(String::as_str);
-        let pool = rsing_ui::song_list::challenge_pool(&self.game.library, folder);
+        let source = &c.options.source;
+        let pool = if mode.medley().is_some() {
+            source.medley_pool(&self.game.library, None, c.options.medley_tagged)
+        } else {
+            source.pool(&self.game.library, folder)
+        };
         let random = self.next_random();
         if let Some(c) = &mut self.challenge {
             c.draw_song(&pool, random);
@@ -192,19 +213,14 @@ impl App {
     }
 
     pub(super) fn song_selection_state(&self) -> AppState {
-        if self.medley.enabled {
-            AppState::Medley
-        } else if self.challenge.is_some() {
+        if self.challenge.is_some() {
             AppState::ChallengeRound
+        } else if self.contest.party.is_some() {
+            AppState::Party
+        } else if self.medley.enabled {
+            AppState::Medley
         } else {
             AppState::SongSelect
-        }
-    }
-
-    pub(super) fn record_challenge_result(&mut self) {
-        if let (Some(c), [a, b]) = (&mut self.challenge, self.results.as_slice()) {
-            c.record(c.completed, [a.score, b.score]);
-            self.game.state = AppState::ChallengeTable;
         }
     }
 }

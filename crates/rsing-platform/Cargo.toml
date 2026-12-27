@@ -11,3 +11,37 @@ publish.workspace = true
 cpal = "0.15"
 dirs = "6"
 chrono = { version = "=0.4.42", default-features = false, features = ["clock", "std"] }
+# Game controllers on macOS (IOKit), Windows (WGI) and Linux (evdev, libudev), with
+# the button lists of SDL.
+gilrs = "0.11.2"
+
+# The cameras of each system. The top crate of nokhwa is left out: on macOS it
+# lists the wrong formats and waits forever for a silent camera.
+[target.'cfg(target_os = "macos")'.dependencies]
+# The capture session. The versions are exact, because these crates promise no
+# stable interface.
+nokhwa-core = "=0.1.9"
+nokhwa-bindings-macos = "=0.2.4"
+# Its interface hands over the pictures through this channel.
+flume = "0.11"
+# Its choice of a format mixes up formats of one size, and it does not know the
+# external cameras before macOS 14. The game asks AVFoundation itself, with the
+# crate that the backend uses; `exception` turns errors of the system into panics.
+objc = { version = "0.2.7", features = ["exception"] }
+
+# Media Foundation without nokhwa, whose backend needs it for the start of the
+# program (Windows N has none) and waits forever for a silent camera. The macro
+# `implement` names `windows-core` in its code.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+] }
+windows-core = "0.62"
+
+# Video4Linux without nokhwa, whose backend waits forever for a silent camera and
+# refuses fractional frame rates.
+[target.'cfg(target_os = "linux")'.dependencies]
+v4l = "0.14"

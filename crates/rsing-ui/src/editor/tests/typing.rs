@@ -93,7 +93,7 @@ fn escape_gives_up_only_the_current_syllable() {
 #[test]
 fn escape_gives_up_the_syllable_after_keys_that_lead_nowhere() {
     // The help does not end the mode, and there is no other voice to go to.
-    for chord in ["Tab", "Shift+Up", "Shift+Down"] {
+    for chord in ["Tab", "F1", "Shift+Up", "Shift+Down"] {
         let mut editor = editor(SOLO);
         keys(&mut editor, "F4");
         write(&mut editor, "x");

@@ -1,0 +1,53 @@
+# First steps
+
+Dracanto is a karaoke game. It plays songs in the UltraStar format, listens to
+up to six microphones and shows how well each of you hits the notes.
+
+## Before the first song
+
+1. **Add songs.** Dracanto comes without music. Put your song folders into the
+   song library and start the game again. [Songs](songs.md) says where the library
+   is and what belongs in a song folder.
+2. **Check the microphones.** Open **Settings → Microphones → Assign and test
+   microphones** and speak into each microphone. The level of its player must move.
+   More about this is on the page [Microphones](microphones.md).
+3. **Choose your language** under **Settings → General → Language**.
+4. **Sing.** Choose **Sing** in the main menu, then the players, then a song.
+
+## The main menu
+
+| Entry | What it does |
+|---|---|
+| **Sing** | one song for 1–6 [players](players.md) |
+| **Challenge** | a [tournament](challenge.md) for 2–9 people |
+| **Party** | an evening with [two or three teams](party.md) |
+| **Medley** | [excerpts](medley.md) of several songs in a row |
+| **Stats** | [records, history and players](statistics.md) |
+| **Settings** | [everything that can be changed](settings.md) |
+
+The version stands beside the name of the game.
+
+## Find your way
+
+You can use the keyboard, the mouse or a [gamepad](gamepad.md).
+
+- The arrow keys choose something, `Enter` opens it.
+- `Esc` or a right-click goes back.
+- `F1` opens this help on every screen, with the page about that screen. A running song pauses. In the
+  [song editor](editor.md), `F1` shows all commands with their keys instead.
+- `F11` turns the full screen on and off, on a Mac `Cmd+F`.
+- `F12` saves a [picture of the screen](camera-and-recording.md#pictures-of-the-screen).
+
+The pointer disappears after three seconds without a movement. All keys are on the
+page [Keys at a glance](keys.md).
+
+## This help
+
+Type a word to search in all pages. `↑` and `↓` scroll, `←` and `→` turn the
+pages. `Tab` goes from link to link and to the pictures, `Enter` opens them. A
+picture then fills the window. `Esc` leads back, page by page, and finally out of the
+help. `F1` closes it at once.
+
+---
+
+*This page was written with AI. See [Made with AI](about.md#made-with-ai).*

@@ -94,6 +94,8 @@ pub struct PlayerResult<'a> {
     /// Subset of note_points earned on golden notes, not an extra bonus.
     pub golden_points: f64,
     pub line_bonus: f64,
+    /// What all notes and all lines together are worth in this round.
+    pub worth: [f64; 2],
     pub note_results: Vec<NoteResult<'a>>,
     pub hit_count: usize,
     pub scored_count: usize,
@@ -154,6 +156,11 @@ impl PlayerResult<'_> {
             100.0 * self.hit_count as f64 / self.scored_count as f64
         }
     }
+}
+
+/// A score as it is shown and stored.
+pub fn rounded_score(points: f64) -> i64 {
+    points.round_ties_even().clamp(0.0, 10_000.0) as i64
 }
 
 /// Nonlinear phrase reward for the share of weighted beats that were hit.
@@ -233,6 +240,8 @@ pub struct ScoringEngine {
     note_points: f64,
     golden_points: f64,
     line_bonus: f64,
+    /// What all notes and all lines together are worth.
+    worth: [f64; 2],
 }
 
 impl ScoringEngine {
@@ -255,6 +264,7 @@ impl ScoringEngine {
             note_points: 0.0,
             golden_points: 0.0,
             line_bonus: 0.0,
+            worth: [NOTE_POINTS, LINE_BONUS_POINTS],
         };
         if !bpm.is_finite() || bpm <= 0.0 || !engine.beat_ms.is_finite() {
             return engine;
@@ -305,6 +315,17 @@ impl ScoringEngine {
 
     pub fn set_difficulty(&mut self, difficulty: Difficulty) {
         self.difficulty = difficulty;
+    }
+
+    /// Without the bonus for lines the notes alone make the 10,000 points, so a
+    /// perfect song still reaches them. Call this before the first sample.
+    pub fn set_line_bonus(&mut self, on: bool) {
+        debug_assert!(self.note_points == 0.0 && self.line_bonus == 0.0);
+        self.worth = if on {
+            [NOTE_POINTS, LINE_BONUS_POINTS]
+        } else {
+            [NOTE_POINTS + LINE_BONUS_POINTS, 0.0]
+        };
     }
 
     /// Declare that each sample stands for `capture_ms` of audio.
@@ -370,7 +391,7 @@ impl ScoringEngine {
                 let hit_weight = length * note.weight;
                 note.hit_weight += hit_weight;
                 self.lines[note.line].hit_weight += hit_weight;
-                let points = NOTE_POINTS * hit_weight / self.total_weight;
+                let points = self.worth[0] * hit_weight / self.total_weight;
                 self.note_points += points;
                 if note.weight == 2.0 {
                     self.golden_points += points;
@@ -391,7 +412,7 @@ impl ScoringEngine {
         note.complete = true;
         let line = &self.lines[note.line];
         if line.last_note == self.cursor && line.weight > 0.0 {
-            self.line_bonus += LINE_BONUS_POINTS / self.scored_lines as f64
+            self.line_bonus += self.worth[1] / self.scored_lines as f64
                 * line_bonus_factor(line.hit_weight / line.weight);
         }
         self.cursor += 1;
@@ -440,14 +461,14 @@ impl ScoringEngine {
         let state = self.lines.get(line).filter(|l| l.weight > 0.0)?;
         let earned = state.hit_weight / state.weight;
         let bonus = if finished {
-            LINE_BONUS_POINTS / self.scored_lines as f64 * line_bonus_factor(earned)
+            self.worth[1] / self.scored_lines as f64 * line_bonus_factor(earned)
         } else {
             0.0
         };
         Some(LineProgress {
             earned,
             open: (1.0 - state.decided_weight / state.weight).clamp(0.0, 1.0),
-            points: NOTE_POINTS * state.hit_weight / self.total_weight + bonus,
+            points: self.worth[0] * state.hit_weight / self.total_weight + bonus,
             bonus,
             finished,
         })
@@ -458,17 +479,19 @@ impl ScoringEngine {
         let mut points = 0.0;
         for state in self.lines.iter().filter(|l| l.weight > 0.0) {
             let best = state.weight - (state.decided_weight - state.hit_weight);
-            points += NOTE_POINTS * best / self.total_weight
-                + LINE_BONUS_POINTS / self.scored_lines as f64
-                    * line_bonus_factor(best / state.weight);
+            points += self.worth[0] * best / self.total_weight
+                + self.worth[1] / self.scored_lines as f64 * line_bonus_factor(best / state.weight);
         }
-        points.round_ties_even().clamp(0.0, 10000.0) as i64
+        rounded_score(points)
     }
 
     pub fn live_score(&self) -> i64 {
-        (self.note_points + self.line_bonus)
-            .round_ties_even()
-            .clamp(0.0, 10000.0) as i64
+        rounded_score(self.points())
+    }
+
+    /// The points before they are rounded.
+    pub fn points(&self) -> f64 {
+        self.note_points + self.line_bonus
     }
 
     /// True once every beat of the song has been decided.
@@ -513,6 +536,7 @@ impl ScoringEngine {
             note_points: self.note_points,
             golden_points: self.golden_points,
             line_bonus: self.line_bonus,
+            worth: self.worth,
             scored_count: note_results.len(),
             note_results,
             hit_count,

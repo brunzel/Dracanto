@@ -322,6 +322,7 @@ impl Counting {
                 .map(|r| (r.score, &*r.holder)),
             singers,
             duet: None,
+            own_sheets: [0; 2],
             large_lyrics,
             has_cover,
             remaining_ms: if nothing_counted {
@@ -345,7 +346,9 @@ impl App {
             // Started, cancelled or failed.
             self.prepared_video = None;
             self.counting = Default::default();
-            if matches!(self.game.state, AppState::Gameplay | AppState::ConfirmExit) {
+            if matches!(self.game.state, AppState::Gameplay | AppState::ConfirmExit)
+                || self.song_rests()
+            {
                 // Large pictures may take longer than the countdown.
                 self.collect_song_files();
             } else {
@@ -367,12 +370,16 @@ impl App {
         if let Some(song) = excerpt.or(self.song_files.chart()) {
             self.counting.stage_ms += dt_ms;
             let view = self.stage_view();
+            let hidden = self.hidden_parts();
+            let options = (&self.settings.singing).into();
             let stage = &mut self.counting.stage;
-            stage.get_or_insert_with(|| Stage::counted(song, view));
+            let stage = stage.get_or_insert_with(|| Stage::counted(song, view));
+            stage.show.set_options(options);
+            stage.show.start_hidden(hidden);
         }
         let left = self.game.countdown_ms;
         // Files are read on in a pause, only the time stands still.
-        let paused = self.counting.paused;
+        let paused = self.counting.paused || self.help.is_some();
         if !paused && !ready && left - dt_ms <= HANDOVER_MS {
             self.game.countdown_ms = left.min(HANDOVER_MS);
             *self.counting.waiting_ms.get_or_insert(0.0) += dt_ms;
@@ -418,8 +425,9 @@ impl App {
         }
         let parts = self.game.session.parts();
         let levels = self.round_difficulties(parts.len());
+        let ranked = self.round_is_ranked(parts.len());
         if let Some(song) = self.song_files.chart() {
-            if self.challenge.is_some() && song.is_duet() {
+            if self.in_contest() && song.is_duet() {
                 // Two parts are no duel. The list knew another version of the
                 // chart, or it would not have been drawn.
                 self.refuse_song("This song can't be played. Choose another song.");
@@ -436,7 +444,10 @@ impl App {
                     // The card shows one record, and theirs are not the same.
                     singers.clear();
                 }
-                self.statistics.request_holders(song, singers);
+                // Nobody can beat a record under other rules.
+                if ranked {
+                    self.statistics.request_holders(song, singers);
+                }
             }
         }
         let audio_read = self.selected_audio_path().is_none_or(|path| {
@@ -473,6 +484,8 @@ impl App {
             KeyCode::Digit2 | KeyCode::Numpad2 => self.change_parts(Some(1)),
             KeyCode::Digit3 | KeyCode::Numpad3 => self.change_parts(Some(2)),
             KeyCode::Digit4 | KeyCode::Numpad4 => self.change_parts(Some(3)),
+            KeyCode::Digit5 | KeyCode::Numpad5 => self.change_parts(Some(4)),
+            KeyCode::Digit6 | KeyCode::Numpad6 => self.change_parts(Some(5)),
             KeyCode::Space if self.counts_duet() => {
                 self.counting.paused = !self.counting.paused;
                 // Who stops the count at the last moment wants to see the names.
@@ -493,11 +506,21 @@ impl App {
     pub(super) fn refuse_song(&mut self, notice: &'static str) {
         if self.challenge.is_some() {
             self.discard_challenge_song();
+        } else if self.contest.party.is_some() {
+            self.discard_party_song();
         } else {
             self.statistics.notice = Some(notice);
         }
         self.game.state = self.song_selection_state();
     }
+}
+
+/// Own note sheets during the count-in, exactly as the song will show them: only
+/// voices that somebody sings have a place on the stage.
+pub(super) fn own_sheets(mode: rsing_library::SheetMode, voice_of: &[usize]) -> [usize; 2] {
+    let singers = |voice| voice_of.iter().filter(|v| **v == voice).count();
+    let sung = [singers(0), singers(1)].into_iter().filter(|n| *n > 0);
+    rsing_ui::singing::own_sheets(mode, sung)
 }
 
 /// Draw the count-in: the stage as it will stand at the start, and over it
@@ -543,6 +566,8 @@ pub(super) fn draw(
             playback_start_ms: Some(look.range.start_ms),
             has_video: over_picture,
             large_lyrics: look.settings.lyrics_large,
+            sheet_mode: look.settings.sheet_mode,
+            note_size: look.settings.note_size,
             count_in_ms: Some(scene.remaining_ms),
             ..rsing_ui::gameplay::GameplayView::new(&stage.voices)
         };
@@ -609,6 +634,18 @@ mod tests {
         app.game.select_song(0);
         assert_eq!(app.game.state, AppState::Countdown);
         app
+    }
+
+    /// The numbers of the countdown must stand where the notes will begin.
+    #[test]
+    fn the_count_in_knows_the_own_sheets_of_the_sung_voices() {
+        use rsing_library::SheetMode::{Own, Shared};
+        assert_eq!(own_sheets(Own, &[0, 0, 0]), [3, 0]);
+        assert_eq!(own_sheets(Own, &[0, 1, 0, 1, 0]), [3, 2]);
+        // Nobody sings the first voice, so the second one has the whole stage.
+        assert_eq!(own_sheets(Own, &[1, 1]), [2, 0]);
+        assert_eq!(own_sheets(Shared, &[0, 1, 0, 1]), [0, 0]);
+        assert_eq!(own_sheets(Own, &[]), [0, 0]);
     }
 
     fn wait_for_chart(app: &mut App) {

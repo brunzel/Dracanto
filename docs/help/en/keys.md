@@ -1,0 +1,168 @@
+# Keys at a glance
+
+## Everywhere
+
+| Key | Effect |
+|---|---|
+| `↑` `↓` `←` `→` `Tab` | Move the selection |
+| `Enter` | Choose |
+| `Esc` | Back |
+| `F1` | Help for this screen |
+| `F11` `Cmd+F` | Full screen on or off |
+| `F12` | Save a picture of the screen |
+
+## Players
+
+| Key | Effect |
+|---|---|
+| `←` `→` | Change the number of players, after Enter |
+| `D` | Change the difficulty |
+| `F2` | Choose a profile |
+| `F3` | Create profile |
+| `F4` | Play as a guest |
+| `Page Up` `Page Down` | Previous or next page |
+
+## Song selection
+
+| Key | Effect |
+|---|---|
+| `←` `→` | Browse through the songs |
+| `↑` `↓` | Change the group |
+| `Page Up` `Page Down` | Previous or next letter |
+| `Home` `End` | First or last song |
+| `A–Z` | Search in titles, artists and lyrics |
+| `Tab` | Random song |
+| `Shift+Tab` | Random song from all groups |
+| `F3` | Favorite on or off |
+| `F4` | Change what the groups stand for |
+| `F6` | Change the order |
+| `F8` | Song menu |
+| `Enter` | Sing |
+| `Ctrl+E` | Edit the song |
+| `Ctrl+M` | Song from a MIDI file |
+
+## Playlists
+
+| Key | Effect |
+|---|---|
+| `Enter` | Put the song into the list or take it out |
+| `→` | Show the songs of the list |
+| `F2` | Rename playlist |
+| `F3` | New playlist |
+| `F4` | Import a playlist |
+| `F7` | Export the playlist |
+| `F9` | Sing the list as a medley |
+| `Alt+↑` `Alt+↓` | Move the song up or down |
+| `Delete` | Delete the list, or take the song out |
+
+## Countdown of a duet
+
+| Key | Effect |
+|---|---|
+| `Tab` | All singers change to the other part |
+| `1–6` | This singer changes to the other part |
+| `Space` | Stop the countdown or let it go on |
+
+## Singing
+
+| Key | Effect |
+|---|---|
+| `P` `Space` | Pause or continue |
+| `S` | Skip a long break or the end |
+| `V` | Change the view |
+| `N` | Hide notes, points, lyrics and time, one after the other |
+| `L` | Hide or show the lyrics |
+| `K` | Remove the voice or bring it back |
+| `Page Up` `Page Down` | Song volume |
+| `W` | Camera on or off |
+| `A` | Picture format |
+| `E` | Settings, without losing the song |
+| `D` | Change the difficulty |
+| `Esc` | Leave the song |
+| `R` | Start again, during a pause |
+| `Y` `N` | Answer a question with yes or no |
+
+## Results
+
+| Key | Effect |
+|---|---|
+| `Space` | Show everything at once |
+| `Page Up` `Page Down` | Previous or next page |
+| `V` | Listen to the voices |
+| `R` | Sing again |
+| `F7` | Accept the suggested mic delay |
+
+## Challenge
+
+| Key | Effect |
+|---|---|
+| `O` | Options |
+| `←` `→` | Change the group |
+| `R` `J` | Draw a song or use a joker |
+| `Esc` | Standings |
+
+## Party
+
+| Key | Effect |
+|---|---|
+| `R` | Draw a song |
+| `1–3` | Use a joker of this team |
+| `F2` | Choose a profile |
+| `Esc` | Standings |
+
+## Medley
+
+| Key | Effect |
+|---|---|
+| `Enter` | Enter adds the selected song |
+| `F9` | Sing now |
+| `Shift+Page Up` `Shift+Page Down` | Turn the pages of the queue |
+
+## Stats
+
+| Key | Effect |
+|---|---|
+| `Enter` | Open, or sort by this column |
+| `A–Z` | Search |
+| `F2` | Show one player only |
+| `Page Up` `Page Down` | Previous or next page |
+| `F5` | Retry saving |
+| `F6` | Continue without recording |
+
+## Settings
+
+| Key | Effect |
+|---|---|
+| `Page Up` `Page Down` `Tab` | Previous or next category |
+| `←` `→` | Change the value |
+| `Delete` | Take the change back |
+
+## Microphones
+
+| Key | Effect |
+|---|---|
+| `1–6` | Choose the player |
+| `↑` `↓` | Choose the microphone |
+| `Tab` | Next setting |
+| `←` `→` | Change the value |
+
+## Help
+
+| Key | Effect |
+|---|---|
+| `A–Z` | Search |
+| `↑` `↓` | Scroll |
+| `←` `→` | Previous or next page |
+| `Tab` | Next link or picture |
+| `Esc` | Back |
+| `F1` | Close |
+
+## Song editor
+
+| Key | Effect |
+|---|---|
+| `F1` `Tab` | Commands and keys |
+
+---
+
+*This page was written with AI. See [Made with AI](about.md#made-with-ai).*

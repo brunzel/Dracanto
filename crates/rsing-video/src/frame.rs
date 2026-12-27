@@ -33,11 +33,25 @@ impl ColorMatrix {
     }
 }
 
+/// How many chroma samples a frame has, and where they are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Chroma {
+    /// One sample for four pixels (4:2:0), the format of videos.
+    #[default]
+    Quarter,
+    /// One sample for two pixels beside each other (4:2:2), in planes.
+    Half,
+    /// 4:2:2 as `Y U Y V` in the only plane, as cameras deliver it. Rows are
+    /// `row_bytes` apart, a multiple of four.
+    Packed { row_bytes: u32 },
+}
+
 /// Decoded video frame.
 ///
 /// Two representations:
 /// - **CPU planes**: `planes` holds tightly packed data (no stride) —
 ///   NV12: `[Y, interleaved UV]` (`nv12 = true`), YUV420P: `[Y, Cb, Cr]`.
+///   Cameras also use the other layouts of [`Chroma`].
 /// - **Zero-copy (macOS, VideoToolbox)**: `cv_pixel_buffer` holds a
 ///   retained CVPixelBuffer pointer; `planes` is empty. The buffer is
 ///   released when the frame is dropped.
@@ -48,6 +62,7 @@ pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
     pub nv12: bool,
+    pub chroma: Chroma,
     pub planes: Vec<Vec<u8>>,
     /// Retained CVPixelBuffer (macOS VideoToolbox zero-copy path), 0 = none.
     pub cv_pixel_buffer: usize,
@@ -56,6 +71,8 @@ pub struct VideoFrame {
     pub full_range: bool,
     /// Width of one pixel relative to its height (1.0 = square pixels).
     pub pixel_aspect: f32,
+    /// Drawn with left and right swapped.
+    pub mirrored: bool,
 }
 
 impl Default for VideoFrame {
@@ -65,11 +82,13 @@ impl Default for VideoFrame {
             width: 0,
             height: 0,
             nv12: false,
+            chroma: Chroma::default(),
             planes: Vec::new(),
             cv_pixel_buffer: 0,
             matrix: ColorMatrix::default(),
             full_range: false,
             pixel_aspect: 1.0,
+            mirrored: false,
         }
     }
 }
@@ -166,7 +185,10 @@ impl VideoFrame {
     }
 
     pub fn chroma_height(&self) -> usize {
-        chroma_size(self.height) as usize
+        match self.chroma {
+            Chroma::Quarter => chroma_size(self.height) as usize,
+            Chroma::Half | Chroma::Packed { .. } => self.height as usize,
+        }
     }
 
     /// Size in square pixels, i.e. the shape the picture is meant to have.
@@ -247,11 +269,13 @@ impl VideoFrame {
             width: self.width,
             height: self.height,
             nv12: true,
+            chroma: self.chroma,
             planes,
             cv_pixel_buffer: 0,
             matrix: self.matrix,
             full_range: self.full_range,
             pixel_aspect: self.pixel_aspect,
+            mirrored: self.mirrored,
         })
     }
 
@@ -280,11 +304,13 @@ impl Clone for VideoFrame {
             width: self.width,
             height: self.height,
             nv12: self.nv12,
+            chroma: self.chroma,
             planes: self.planes.clone(),
             cv_pixel_buffer: self.cv_pixel_buffer,
             matrix: self.matrix,
             full_range: self.full_range,
             pixel_aspect: self.pixel_aspect,
+            mirrored: self.mirrored,
         }
     }
 }

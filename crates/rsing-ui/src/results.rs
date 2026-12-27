@@ -13,6 +13,9 @@ use crate::{viewport_scale, ResultRow, STAR_POINTS};
 use rsing_render::*;
 use rsing_scoring::ScoreParts;
 
+mod pages;
+pub use pages::{draw_pager, draw_top, top_layout};
+
 /// Where to go from the results.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NextStep {
@@ -140,6 +143,10 @@ const CARDS_TOP: f32 = 156.0;
 const FOOTER: f32 = 116.0;
 /// The race, or the average of a duet.
 const BELOW_HEIGHT: f32 = 96.0;
+/// The names of six singers below each other need more.
+const BELOW_CROWD: f32 = 118.0;
+/// More singers than this have narrow, lower cards.
+const WIDE_CARDS: usize = 4;
 const BELOW_GAP: f32 = 12.0;
 
 /// Where the pieces of a card are, from its top.
@@ -185,7 +192,7 @@ fn card_layout(singers: usize) -> CardLayout {
             map: 278.0,
             words: 308.0,
         },
-        _ => CardLayout {
+        3..=WIDE_CARDS => CardLayout {
             height: 340.0,
             name: (12.0, 20.0),
             score: (30.0, 62.0),
@@ -198,6 +205,19 @@ fn card_layout(singers: usize) -> CardLayout {
             map: 278.0,
             words: 308.0,
         },
+        _ => CardLayout {
+            height: 318.0,
+            name: (12.0, 18.0),
+            score: (31.0, 48.0),
+            caption: 85.0,
+            bar: 107.0,
+            stars: (123.0, 19.0),
+            rows: 150.0,
+            row_height: 18.0,
+            row_font: 14.0,
+            map: 254.0,
+            words: 284.0,
+        },
     }
 }
 
@@ -205,18 +225,24 @@ fn card_layout(singers: usize) -> CardLayout {
 /// below them the race or the average of a duet.
 pub fn layout(singers: usize, below: bool, w: f32, h: f32) -> (Vec<Rect>, Option<Rect>) {
     let s = viewport_scale(w, h);
-    let singers = singers.min(4);
+    let singers = singers.min(crate::MAX_PLAYERS);
     let (total, gap) = match singers {
         0 | 1 => (760.0, 0.0),
         2 => (1100.0, 24.0),
         3 => (1180.0, 20.0),
-        _ => (1200.0, 16.0),
+        4 => (1200.0, 16.0),
+        _ => (1200.0, 12.0),
+    };
+    let below_height = if singers > WIDE_CARDS {
+        BELOW_CROWD
+    } else {
+        BELOW_HEIGHT
     };
     let total = (total * s).min(w * 0.94);
     let gap = gap * s;
     let height = card_layout(singers).height * s;
     let below_room = if below {
-        (BELOW_HEIGHT + BELOW_GAP) * s
+        (below_height + BELOW_GAP) * s
     } else {
         0.0
     };
@@ -228,7 +254,7 @@ pub fn layout(singers: usize, below: bool, w: f32, h: f32) -> (Vec<Rect>, Option
         .map(|i| Rect::new(left + i as f32 * (width + gap), top, width, height))
         .collect();
     let y = top + height + BELOW_GAP * s;
-    let below = below.then(|| Rect::new(left, y, total, BELOW_HEIGHT * s));
+    let below = below.then(|| Rect::new(left, y, total, below_height * s));
     (cards, below)
 }
 
@@ -432,6 +458,16 @@ fn own_record(row: &ResultRow, records: &[Option<i64>], player: usize) -> Option
     own.filter(|best| alone && *best > 0)
 }
 
+/// `caption` behind the title of the score, if the player wants one.
+fn titled(row: &ResultRow, caption: &str) -> String {
+    if row.old_title {
+        let title = tr(crate::stage_extras::old_title(row.score));
+        format!("{title}  ·  {caption}")
+    } else {
+        caption.to_string()
+    }
+}
+
 fn draw_card(
     c: &mut Canvas<'_>,
     view: &ResultsView<'_>,
@@ -548,7 +584,8 @@ fn draw_card(
     } else if decided && record {
         let start = c.list.items.len();
         let font = c.body(14.0);
-        let (label, font) = fit(c.text, tr("New record!"), font, width - 24.0 * s, 0.65);
+        let caption = titled(row, tr("New record!"));
+        let (label, font) = fit(c.text, &caption, font, width - 24.0 * s, 0.65);
         let tw = c.text.measure(&label, font, None).0 + 24.0 * s;
         let badge = Rect::new(cx - tw / 2.0, y(at.caption) - 3.0 * s, tw, 22.0 * s);
         c.list
@@ -562,10 +599,17 @@ fn draw_card(
             Some(best) => format!("{} {}", tr("Highest score"), score_label(best)),
             None => tr("POINTS / 10 000").to_string(),
         };
+        // The title would tell too early how the count ends.
+        let named = decided && row.old_title;
+        let caption = if named {
+            titled(row, &caption)
+        } else {
+            caption
+        };
         c.line(
             &caption,
             [cx, y(at.caption)],
-            c.body(if own.is_some() { 14.0 } else { 12.0 }),
+            c.body(if own.is_some() || named { 14.0 } else { 12.0 }),
             TEXT_DIM,
             width,
             Align::Center,
@@ -614,7 +658,12 @@ fn draw_card(
         let start = c.list.items.len();
         // 229 of 230 are not 100%.
         let percent = row.percent.floor();
-        let hit = format!("{percent}%  ·  {}/{}", row.hit_count, row.scored_count);
+        let hit = if rect.w < 240.0 * s {
+            // Beside the caption there is no room for more.
+            format!("{percent}%")
+        } else {
+            format!("{percent}%  ·  {}/{}", row.hit_count, row.scored_count)
+        };
         let streak = row.longest_streak.to_string();
         let bracket = |list: &mut DrawList, r: Rect| {
             draw_bracket(list, r.x, r.right(), r.y + r.h * 0.25, s);
@@ -1135,7 +1184,10 @@ fn draw_delay(c: &mut Canvas<'_>, offer: DelayOffer, w: f32, h: f32) -> Option<H
                 ("new", offer.new_ms.to_string()),
             ],
         );
-        format!("F7  ·  {hint}")
+        match crate::pad::key("F7") {
+            Some(key) => format!("{key}  ·  {hint}"),
+            None => hint,
+        }
     };
     let font = c.body(16.0);
     let max = 860.0 * s;
@@ -1157,7 +1209,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cards_and_the_panel_below_fit_one_to_four_singers_at_supported_resolutions() {
+    fn cards_and_the_panel_below_fit_one_to_six_singers_at_supported_resolutions() {
         for (w, h) in [
             (1280.0, 720.0),
             (1920.0, 1080.0),
@@ -1167,7 +1219,7 @@ mod tests {
             (960.0, 600.0),
         ] {
             let s = viewport_scale(w, h);
-            for n in 1..=4 {
+            for n in 1..=crate::MAX_PLAYERS {
                 for below in [false, n > 1] {
                     let (cards, below) = layout(n, below, w, h);
                     assert_eq!(cards.len(), n);
@@ -1186,11 +1238,27 @@ mod tests {
                 }
             }
         }
-        for n in 1..=4 {
+        for n in 1..=crate::MAX_PLAYERS {
             let at = card_layout(n);
             let rows = if n > 2 { 5.0 } else { 3.0 };
             assert!(at.rows + rows * at.row_height < at.map - 7.5);
             assert!(at.words + 24.0 < at.height);
+        }
+    }
+
+    #[test]
+    fn the_names_at_the_race_stay_on_its_panel_for_six() {
+        for n in 2..=crate::MAX_PLAYERS {
+            let below = layout(n, true, 1280.0, 720.0).1.unwrap();
+            let (row, half) = (18.0, 9.0);
+            let bounds = (below.y + 4.0 + half, below.bottom() - 4.0 - half);
+            for ends in [below.y, below.centery(), below.bottom()] {
+                let places = spread(&vec![ends; n], row, bounds);
+                for (i, y) in places.iter().enumerate() {
+                    assert!(*y >= bounds.0 - 0.01 && *y <= bounds.1 + 0.01, "{n}: {y}");
+                    assert!(places[..i].iter().all(|o| (o - y).abs() >= row - 0.01));
+                }
+            }
         }
     }
 

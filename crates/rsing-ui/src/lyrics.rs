@@ -1,9 +1,11 @@
 //! Two-line karaoke lyrics: the pure timing/highlight model and the function
 //! that draws it.
 
+use crate::lyric_look::{self, LyricLook};
 use crate::song_model::{BREAK_MS, SETTLE_MS};
 use crate::stage_layout::StageLayout;
 use rsing_format::{beat_to_ms, Line};
+use rsing_library::{LyricEffect, NoteNames};
 use rsing_render::{
     Color, DrawList, FontFamily, FontSpec, Gpu, TextRenderer, Weight, ACCENT, GOLD, LYRICS_NEXT,
     ON_SCRIM, SCRIM,
@@ -19,6 +21,8 @@ pub struct NoteHighlight {
     /// Any part of the syllable is worth double.
     pub golden: bool,
     pub rap: bool,
+    /// Sung as everybody likes; its letters lean.
+    pub free: bool,
 }
 
 /// Build a line's display string and per-syllable char ranges + timing.
@@ -53,6 +57,7 @@ pub fn build_line_lyric(line: &Line, bpm: f64, gap_ms: f64) -> (String, Vec<Note
             end_ms,
             golden: n.note_type.golden(),
             rap: n.note_type.rap(),
+            free: !n.note_type.scored(),
         });
     }
     (parts.join(""), highlights)
@@ -197,7 +202,8 @@ const ROW_PITCH: f32 = 1.12;
 impl Metrics {
     fn new(layout: &StageLayout, storey: usize, large: bool, alone: bool) -> Self {
         let s = layout.scale;
-        let shared = layout.voices > 1;
+        // Three rows of sheets leave as little room as two voices do.
+        let shared = layout.voices > 1 || (layout.compact_lyrics() && !alone);
         let sizes = match (shared, alone, large) {
             (_, true, _) => (64.0, 46.0, 52.0, 40.0, 50.0, 32.0),
             (true, _, true) => (46.0, 34.0, 38.0, 30.0, 34.0, 26.0),
@@ -256,7 +262,8 @@ impl Metrics {
             floor: 20.0 * s,
             next_cap: cap * s,
             next_floor: 22.0 * s,
-            current_y: layout.lyrics().y + 24.0 * s,
+            // Above the countdown, however far down the notes would reach.
+            current_y: layout.height - if large { 221.0 } else { 191.0 } * s,
             max_width: whole.max_width * 0.8,
             ..whole
         }
@@ -298,9 +305,18 @@ struct Laid {
 pub struct LyricsCache {
     key: Option<Metrics>,
     lines: Vec<Option<std::rc::Rc<Laid>>>,
+    look: LyricLook,
 }
 
 impl LyricsCache {
+    /// How the words look from now on.
+    pub fn set_look(&mut self, look: LyricLook) {
+        if look.names != self.look.names {
+            self.lines.clear();
+        }
+        self.look = look;
+    }
+
     fn line(
         &mut self,
         text: &mut TextRenderer,
@@ -314,7 +330,11 @@ impl LyricsCache {
         }
         let slot = self.lines.get_mut(index)?;
         if slot.is_none() {
-            let line = lay_out(text, &scene.lines[index], scene.bpm, scene.gap_ms, m);
+            let line = &scene.lines[index];
+            let named = (self.look.names != NoteNames::Off)
+                .then(|| lyric_look::with_note_names(line, self.look.names));
+            let line = named.as_ref().unwrap_or(line);
+            let line = lay_out(text, line, scene.bpm, scene.gap_ms, m);
             *slot = Some(std::rc::Rc::new(line));
         }
         slot.clone()
@@ -521,6 +541,7 @@ struct Style {
     /// Paint what has been sung and lift the active syllable.
     sung: bool,
     whole_pixels: bool,
+    look: LyricLook,
 }
 
 impl LyricsScene<'_> {
@@ -591,6 +612,7 @@ pub fn draw_lyrics(
         return;
     }
     let still = crate::motion::policy().reduced();
+    let look = cache.look;
     let m = Metrics::new(scene.layout, scene.storey, scene.large, scene.alone);
     let s = m.scale;
     let Some(current) = cache.line(text, scene, &m, index) else {
@@ -682,7 +704,7 @@ pub fn draw_lyrics(
     if let Some(previous) = previous.as_deref() {
         let y = m.center_y(previous) - 20.0 * s * e;
         let alpha = (1.0 - e) * scene.left_of(index - 1).0;
-        draw_rows(text, gpu, list, previous, now_ms, &m, y, alpha);
+        draw_rows(text, gpu, list, previous, now_ms, &m, look, y, alpha);
     }
     if let Some(next) = next.as_deref() {
         let style = Style {
@@ -692,8 +714,10 @@ pub fn draw_lyrics(
             alpha: (2.0 * e - 1.0).max(0.0),
             sung: false,
             whole_pixels: m.whole_pixels,
+            look,
         };
-        draw_row(text, gpu, list, &next.preview, &[], now_ms, s, &style);
+        let marks = &next.highlights;
+        draw_row(text, gpu, list, &next.preview, marks, now_ms, s, &style);
     }
     let arrived = m.next_y + (place - m.next_y) * e;
     let same_text =
@@ -703,7 +727,7 @@ pub fn draw_lyrics(
     let small = current.preview_size / current.size.max(1.0);
     let scaled = list.items.len();
     if t < 1.0 && !announced {
-        draw_rows(text, gpu, list, &current, now_ms, &m, place, e);
+        draw_rows(text, gpu, list, &current, now_ms, &m, look, place, e);
     } else if t < 1.0 && !same_text {
         // The preview showed other rows: exchange them on the way.
         let style = Style {
@@ -713,13 +737,15 @@ pub fn draw_lyrics(
             alpha: 1.0 - e,
             sung: false,
             whole_pixels: m.whole_pixels,
+            look,
         };
-        draw_row(text, gpu, list, &current.preview, &[], now_ms, s, &style);
-        draw_rows(text, gpu, list, &current, now_ms, &m, arrived, e);
+        let marks = &current.highlights;
+        draw_row(text, gpu, list, &current.preview, marks, now_ms, s, &style);
+        draw_rows(text, gpu, list, &current, now_ms, &m, look, arrived, e);
     } else {
         // A panel that goes away as a whole takes the words along.
         let alpha = if next.is_some() { words } else { 1.0 };
-        draw_rows(text, gpu, list, &current, now_ms, &m, arrived, alpha);
+        draw_rows(text, gpu, list, &current, now_ms, &m, look, arrived, alpha);
     }
     if t < 1.0 && same_text && announced {
         // The finished glyphs grow; a new font size per frame would flicker.
@@ -797,8 +823,10 @@ pub fn draw_aside(
         alpha: 1.0,
         sung: false,
         whole_pixels: m.whole_pixels,
+        look: cache.look,
     };
-    draw_row(text, gpu, list, &laid.preview, &[], now_ms, s, &style);
+    let marks = &laid.highlights;
+    draw_row(text, gpu, list, &laid.preview, marks, now_ms, s, &style);
     list.present_since(start, [0.0, 0.0], alpha);
 }
 
@@ -817,6 +845,7 @@ fn draw_rows(
     line: &Laid,
     now_ms: f64,
     m: &Metrics,
+    look: LyricLook,
     y: f32,
     alpha: f32,
 ) {
@@ -828,6 +857,7 @@ fn draw_rows(
             alpha,
             sung: true,
             whole_pixels: m.whole_pixels,
+            look,
         };
         draw_row(
             text,
@@ -879,15 +909,48 @@ fn draw_row(
         style.color.with_alpha(style.alpha),
         None,
     );
-    // Lift whole glyphs, so the neighbours keep their places.
+    // The syllable of every letter, before anything moves.
+    let look = style.look;
+    let owners: Vec<Option<usize>> = list.items[start..]
+        .iter()
+        .map(|glyph| {
+            let center = glyph.pos_size[0] + glyph.pos_size[2] / 2.0 - x;
+            row.marks.iter().rposition(|(_, x0, _)| *x0 <= center)
+        })
+        .collect();
+    let syllable = |owner: Option<usize>| {
+        let &(i, x0, x1) = row.marks.get(owner?)?;
+        highlights.get(i).map(|h| (h, x0, x1))
+    };
+    for (i, &owner) in owners.iter().enumerate() {
+        if syllable(owner).is_some_and(|(h, ..)| h.free) {
+            let baseline = cy + size * 0.35;
+            list.slant_range(start + i..start + i + 1, baseline, lyric_look::SLANT);
+        }
+    }
     let amplitude = crate::motion::policy().amplitude();
     if style.sung && amplitude > 0.0 {
-        for glyph in &mut list.items[start..] {
-            let center = glyph.pos_size[0] + glyph.pos_size[2] / 2.0 - x;
-            let syllable = row.marks.iter().rev().find(|(_, x0, _)| *x0 <= center);
-            if let Some(h) = syllable.and_then(|(i, ..)| highlights.get(*i)) {
-                let height = if h.golden { 5.0 } else { 3.0 };
-                glyph.pos_size[1] -= lift(now_ms, h) * height * amplitude * s;
+        for (glyph, &owner) in list.items[start..].iter_mut().zip(&owners) {
+            let Some((h, x0, x1)) = syllable(owner) else {
+                continue;
+            };
+            match look.effect {
+                // Lift whole glyphs, so the neighbours keep their places.
+                LyricEffect::Slide => {
+                    let height = if h.golden && look.golden { 5.0 } else { 3.0 };
+                    glyph.pos_size[1] -= lift(now_ms, h) * height * amplitude * s;
+                }
+                LyricEffect::Zoom => {
+                    let factor = lyric_look::zoom(now_ms, h, amplitude);
+                    let origin = [x + (x0 + x1) / 2.0, cy + size * 0.35];
+                    for (axis, origin) in origin.into_iter().enumerate() {
+                        let place = &mut glyph.pos_size[axis];
+                        *place = origin + (*place - origin) * factor;
+                        glyph.pos_size[axis + 2] *= factor;
+                        glyph.params[axis + 1] *= factor;
+                    }
+                }
+                LyricEffect::Simple | LyricEffect::Ball => {}
             }
         }
     }
@@ -899,21 +962,20 @@ fn draw_row(
     }
 
     let accent = ACCENT.resolved().with_alpha(style.alpha);
-    let wipe = row
-        .marks
-        .iter()
-        .filter_map(|&(i, x0, x1)| {
-            let p = highlights.get(i)?.progress_at(now_ms) as f32;
-            (p > 0.0).then_some((x + x0 + (x1 - x0) * p, p < 1.0))
-        })
-        .next_back();
+    let wipe = lyric_look::sung_edge(look.effect, &row.marks, highlights, now_ms)
+        .map(|(edge, active)| (x + edge, active));
     if let Some((edge, _)) = wipe {
-        for mut glyph in glyphs {
-            if glyph.pos_size[0] >= edge {
+        for (mut glyph, &owner) in glyphs.into_iter().zip(&owners) {
+            if look.effect == LyricEffect::Slide {
+                if glyph.pos_size[0] >= edge {
+                    continue;
+                }
+                glyph.clip[2] = glyph.clip[2].min(edge);
+            } else if owner.is_none_or(|at| x + row.marks[at].1 >= edge) {
+                // Whole syllables, however large they are at the moment.
                 continue;
             }
             glyph.color = accent.0;
-            glyph.clip[2] = glyph.clip[2].min(edge);
             list.push(glyph);
         }
     }
@@ -923,7 +985,7 @@ fn draw_row(
     let (line_y, thick) = ((cy + size * 0.58).round(), (size * 0.052).max(2.0 * s));
     for &(i, x0, x1) in &row.marks {
         let Some(h) = highlights.get(i) else { continue };
-        if h.golden {
+        if h.golden && look.golden {
             let gold = GOLD.with_alpha(0.95 * style.alpha);
             list.rrect(x + x0, line_y, x1 - x0, thick, thick / 2.0, gold);
         } else if h.rap {
@@ -951,10 +1013,21 @@ fn draw_row(
         } else {
             list.rrect(left, y, w, thick, thick / 2.0, accent);
         }
-        if active && amplitude > 0.0 {
+        if active && amplitude > 0.0 && look.effect == LyricEffect::Slide {
             let (w, h) = (20.0 * s, size * 1.1);
             let light = accent.with_alpha(0.30 * style.alpha);
             list.soft_light(edge - w / 2.0, cy - h / 2.0, w, h, light);
+        }
+    }
+    if look.effect == LyricEffect::Ball {
+        if let Some((at, height)) = lyric_look::ball(&row.marks, highlights, now_ms) {
+            let d = size * 0.24;
+            let height = height * amplitude.min(1.0) * size * 0.4;
+            let (left, top) = (x + at - d / 2.0, cy - size * 0.5 - d - height);
+            let edge = Color::BLACK.with_alpha(0.72 * style.alpha);
+            let border = 1.5 * s;
+            list.circle(left - border, top - border, d + 2.0 * border, edge);
+            list.circle(left, top, d, accent);
         }
     }
 }
@@ -1188,6 +1261,7 @@ mod tests {
             end_ms: 2000.0,
             golden: false,
             rap: false,
+            free: false,
         };
         assert_eq!(lift(1000.0, &h), 0.0);
         assert_eq!(lift(1050.0, &h), 1.0);
@@ -1272,14 +1346,7 @@ mod tests {
             std::array::from_fn(|i| under[i] + (top[i] - under[i]) * alpha)
         };
         let before = rsing_render::active_palette();
-        for theme in [
-            "warm_sand",
-            "sage",
-            "midnight",
-            "starlight",
-            "aurora",
-            "afterglow",
-        ] {
+        for theme in rsing_render::BUILTIN_THEME_NAMES {
             rsing_render::set_active_palette(rsing_render::palette_for(theme, "gameplay"));
             let scrim = rgb(SCRIM);
             let video = over([1.0; 3], scrim, 0.24);

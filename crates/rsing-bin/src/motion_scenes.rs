@@ -1,15 +1,17 @@
 //! Exports repeatable pictures of the screens and their motion. Everything in
 //! them is synthetic; no song library or audio device is used.
 use super::*;
-use rsing_ui::{motion::*, stage::*};
+use rsing_ui::{motion::*, stage::*, MAX_PLAYERS};
 
-const NAMES: [&str; 4] = ["Alexandra", "Sam", "Kim", "Robin"];
+const NAMES: [&str; MAX_PLAYERS] = ["Alexandra", "Sam", "Kim", "Robin", "Nele", "Charlotte"];
 /// Cases that show the results screen.
-const RESULTS: [&str; 13] = [
+const RESULTS: [&str; 15] = [
     "results1",
     "results2",
     "results3",
     "results4",
+    "results5",
+    "results6",
     "results-long",
     "results-zero",
     "results-perfect",
@@ -32,7 +34,9 @@ fn results(case: &str, time: f64, players: usize) -> results::fixtures::Scene<'s
             "results3" => rows(&NAMES[..3], 46),
             "results-zero" => vec![extreme("Alexandra", false), extreme("Sam", false)],
             "results-perfect" => vec![extreme("Alexandra", true)],
-            "medley" => rows(&NAMES, 130),
+            "results5" => rows(&NAMES[..5], 46),
+            "results6" => rows(&NAMES, 46),
+            "medley" => rows(&NAMES[..players], 130),
             // The widest letters in the longest name that can be entered.
             "results-long" => rows(&["Maximiliana-Wilhelmine", "MWMWMWMWMWMW", "Jo", "Åsa"], 95),
             "duet-results" => {
@@ -41,11 +45,18 @@ fn results(case: &str, time: f64, players: usize) -> results::fixtures::Scene<'s
                 duet_rows(&NAMES[..players], &flow_scenes::parts(players), called)
             }
             "duet-results-named" => {
-                let names = ["Maximiliana-Wilhelmine", "Sam", "Kim", "MWMWMWMWMWMW"];
+                let names = [
+                    "Maximiliana-Wilhelmine",
+                    "Sam",
+                    "Kim",
+                    "MWMWMWMWMWMW",
+                    "Nele",
+                    "Robin",
+                ];
                 let called = ["Ember", "The Northern Lighthouse Choir"];
                 duet_rows(&names[..players], &flow_scenes::parts(players), called)
             }
-            _ => rows(&NAMES, 46),
+            _ => rows(&NAMES[..4], 46),
         },
         age_ms: time,
         over_video: case == "results-video",
@@ -120,12 +131,12 @@ fn export_motion_scenes() {
     let sizes = std::env::var("RSING_MOTION_SIZES")
         .unwrap_or_else(|_| "1280x720,1920x1080,2560x1440".into());
     let theme = std::env::var("RSING_MOTION_THEME").unwrap_or_else(|_| "starlight".into());
-    // Gameplay singer count (1–4); four by default for the dense layout.
+    // Gameplay singer count (1–6); four by default for the dense layout.
     let players: usize = std::env::var("RSING_SCENE_PLAYERS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(4)
-        .clamp(1, 4);
+        .clamp(1, MAX_PLAYERS);
     if flow_scenes::CASES.contains(&case.as_str()) {
         flow_scenes::export(flow_scenes::Export {
             out: &out,
@@ -284,17 +295,8 @@ fn export_motion_scenes() {
                     if case == "focus" {
                         menu.cursor = if time < 100. { 1 } else { 0 };
                     }
-                    draw_menu(
-                        &menu,
-                        rsing_ui::GAME_NAME,
-                        "",
-                        &[],
-                        &gpu,
-                        &mut text,
-                        &mut list,
-                        wf,
-                        hf,
-                        &mut hits,
+                    rsing_ui::starlight::menu(
+                        &menu, "", &gpu, &mut text, &mut list, wf, hf, &mut hits,
                     );
                     if case == "modal" {
                         draw_confirmation(
@@ -308,33 +310,21 @@ fn export_motion_scenes() {
                     }
                 }
                 "settings" | "canti-ask" => {
-                    let mut settings = rsing_ui::SettingsMenu::new();
-                    settings.list.cursor = if case == "canti-ask" {
-                        rsing_ui::SettingsMenu::ROW_CANTI
+                    use rsing_ui::settings_page::Row;
+                    let mut page = rsing_ui::SettingsPage::default();
+                    page.focus(if case == "canti-ask" {
+                        Row::Canti
                     } else {
-                        rsing_ui::SettingsMenu::ROW_MOTION
+                        Row::Motion
+                    });
+                    let settings = rsing_library::Settings {
+                        language,
+                        theme: theme.clone(),
+                        motion_mode: policy.mode,
+                        ..Default::default()
                     };
-                    let mut values = vec![String::new(); settings.list.items.len()];
-                    values[rsing_ui::SettingsMenu::ROW_THEME] = theme.clone();
-                    values[rsing_ui::SettingsMenu::ROW_LANGUAGE] = language.native_name().into();
-                    values[rsing_ui::SettingsMenu::ROW_CANTI] = tr("Everywhere").into();
-                    values[rsing_ui::SettingsMenu::ROW_MOTION] = tr(match policy.mode {
-                        rsing_library::MotionMode::Reduced => "Reduced",
-                        rsing_library::MotionMode::Normal => "Normal",
-                        rsing_library::MotionMode::Vivid => "Vivid",
-                    })
-                    .into();
-                    draw_menu(
-                        &settings.list,
-                        tr("Settings"),
-                        "",
-                        &values,
-                        &gpu,
-                        &mut text,
-                        &mut list,
-                        wf,
-                        hf,
-                        &mut hits,
+                    rsing_ui::settings_page::draw(
+                        &page, &settings, &gpu, &mut text, &mut list, wf, hf, &mut hits,
                     );
                     if case == "canti-ask" {
                         draw_confirmation(state, &gpu, &mut text, &mut list, wf, hf);
@@ -386,7 +376,9 @@ fn export_motion_scenes() {
                     let mut round = sing_scenes::Simulation::new(chart, players);
                     round.run_to(21_000. + time, sing_scenes::voice);
                     let names = NAMES.map(String::from);
-                    round.draw(&mut text, &gpu, &mut list, &names, (wf, hf), |_| {});
+                    round.draw(&mut text, &gpu, &mut list, &names, (wf, hf), |view| {
+                        view.sheet_mode = sing_scenes::sheet_mode();
+                    });
                 }
                 "profile" => {
                     player_setup::draw_player_select(
@@ -417,6 +409,7 @@ fn export_motion_scenes() {
             mouse::draw_controls(
                 state,
                 Default::default(),
+                false,
                 Default::default(),
                 "medium",
                 &gpu,

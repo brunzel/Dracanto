@@ -1,0 +1,59 @@
+# Mikrofone
+
+Du kannst Mikrofone vor oder nach dem Start des Spiels anschließen. Dracanto sucht sie in der
+Spielerauswahl und auf der Mikrofonseite und teilt sie selbst zu: Jedes Gerät bekommt zuerst
+einen Spieler. Ein zweiter Kanal wird nur benutzt, wenn es mehr Spieler als Geräte gibt.
+Spieler ohne Mikrofon teilen sich das erste. Drei Funksets mit je zwei Mikrofonen reichen für
+sechs Sänger.
+
+## Zuordnen und testen
+
+Öffne **Einstellungen → Mikrofone → Mikrofone zuordnen und testen**.
+
+![Die Seite, die Pegel und Tonhöhe jedes Mikrofons zeigt](pictures/microphones.jpg)
+
+1. Wähle den Spieler mit `1`–`6`.
+2. Wähle das Gerät mit `↑` und `↓`.
+3. Wähle den Kanal mit `←` und `→`. Ein Funkset mit zwei Mikrofonen sendet oft beide über
+   dasselbe Gerät, jedes auf einem Kanal.
+4. Singe einen Ton. Die Seite zeigt Pegel und Tonhöhe. Grün heißt, dass du höchstens 10 Cent
+   neben einem sauberen Ton liegst, Gold höchstens 25. Ein Cent ist ein Hundertstel eines
+   Halbtons.
+
+Das Spiel merkt sich deine Wahl, auch wenn ein Gerät gerade nicht angeschlossen ist.
+
+Auch in der Spielerauswahl kannst du die Mikrofone prüfen: Das Zeichen jedes Spielers füllt
+sich mit seiner Stimme.
+
+## Drei Werte für alle Spieler
+
+`Tab` geht vom Kanal zu drei Werten darunter. Sie stehen auch in den
+[Einstellungen](settings.md#mikrofone).
+
+| Wert | Bereich | Ändere ihn, wenn |
+|---|---|---|
+| **Rauschschwelle** | −60 bis −20 dB, normal −40 | Die Lautsprecher machen Punkte: erhöhen. Eine leise Stimme wird nicht gehört: verringern. |
+| **Mikrofonverzögerung** | 0 bis 500 ms, normal 200 | Deine Stimme erscheint zu spät auf den Noten, zum Beispiel mit einem Funkmikrofon: erhöhen. |
+| **Bildversatz** | −300 bis +300 ms, normal 0 | Das Bild passt nicht zum Ton, zum Beispiel am Fernseher. |
+
+**So stellst du den Bildversatz ein:** Sieh auf die blinkende Scheibe und höre auf den Klick.
+Erhöhe den Wert, wenn die Scheibe zu spät aufblitzt, verringere ihn, wenn sie zu früh
+aufblitzt. Der Versatz bewegt Noten, Text und Video. Die Wertung ändert er nie.
+
+Sind alle Mikrofone zu leise für das Spiel, erhöhe die
+[Verstärkung](settings.md#verstärkung). Nach einem Song schlägt das Spiel manchmal eine bessere
+[Mikrofonverzögerung](scoring.md#mikrofonverzögerung) vor.
+
+## Meldungen zu Mikrofonen
+
+| Meldung | Bedeutung | Was du tun kannst |
+|---|---|---|
+| **Mikrofon ist stumm** | Das Gerät sendet völlige Stille. | Prüfe den Schalter am Mikrofon, die Eingangslautstärke und die Erlaubnis in den Einstellungen deines Systems. |
+| **Mikrofon funktioniert nicht** | Das Gerät ließ sich nicht öffnen oder sendet nicht mehr. | Stecke es neu ein oder wähle ein anderes. Das Spiel versucht es von selbst wieder. |
+
+Beide Meldungen verschwinden, sobald das Mikrofon geht. Hat ein Mikrofon während eines Songs
+**nicht funktioniert**, zählt das Ergebnis dieses Spielers nicht für Rekorde und Statistiken.
+
+---
+
+*Diese Seite wurde mit KI geschrieben. Siehe [Mit KI erstellt](about.md#mit-ki-erstellt).*

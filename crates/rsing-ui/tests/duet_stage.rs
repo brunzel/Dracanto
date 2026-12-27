@@ -358,7 +358,7 @@ fn the_stage_has_as_many_fields_as_voices_are_sung() {
     };
     let song = duet();
     let voices = SongVoice::all(&song);
-    let names = ["A", "B", "C", "D"].map(String::from);
+    let names = ["A", "B", "C", "D", "E", "F"].map(String::from);
     for (w, h) in SIZES {
         for voice_of in [
             &[0][..],
@@ -369,6 +369,8 @@ fn the_stage_has_as_many_fields_as_voices_are_sung() {
             &[1, 1, 1],
             &[0, 0, 0, 1],
             &[1, 0, 1, 0],
+            &[1, 0, 1, 0, 1, 0],
+            &[0, 0, 0, 0, 0, 0],
         ] {
             let sung = if voice_of.iter().all(|voice| *voice == voice_of[0]) {
                 1
@@ -394,6 +396,60 @@ fn the_stage_has_as_many_fields_as_voices_are_sung() {
             };
             assert!(count(0) > 0, "{voice_of:?} {w}x{h}");
             assert!(count(sung - 1) > 0, "{voice_of:?} {w}x{h}");
+        }
+    }
+}
+
+/// One note sheet per singer: every one of them is drawn once in its place, and
+/// no two of them share one.
+#[test]
+fn every_singer_gets_a_sheet_of_their_own_if_wanted() {
+    use rsing_library::SheetMode;
+    let Some((gpu, mut text)) = tools() else {
+        return;
+    };
+    let song = duet();
+    let voices = SongVoice::all(&song);
+    let names = ["A", "B", "C", "D", "E", "F"].map(String::from);
+    for (w, h) in SIZES {
+        for voice_of in [
+            &[0, 0][..],
+            &[1, 1, 1],
+            &[0, 0, 0, 0],
+            &[0, 0, 0, 0, 0],
+            &[1, 1, 1, 1, 1, 1],
+            &[0, 1, 0],
+            &[0, 1, 0, 1, 0, 1],
+            &[1, 1, 1, 0, 1, 1],
+        ] {
+            let count = |voice: usize| voice_of.iter().filter(|v| **v == voice).count();
+            let singers = match [count(0), count(1)] {
+                [0, only] | [only, 0] => [only, 0],
+                both => both,
+            };
+            let sung = if singers[1] > 0 { 2 } else { 1 };
+            let players = voice_of.len();
+            let samples = vec![Vec::new(); players];
+            let view = GameplayView {
+                names: &names[..players],
+                samples: &samples,
+                voice_of,
+                sheet_mode: SheetMode::Own,
+                ..GameplayView::new(&voices)
+            };
+            let mut list = DrawList::new();
+            let show = &mut Show::default();
+            draw_gameplay(&mut text, &gpu, &mut list, 2_000.0, &view, show, w, h);
+            let layout =
+                StageLayout::with_voices(players, sung, false, w, h).with_own_sheets(singers);
+            for (storey, places) in singers.into_iter().enumerate().take(sung) {
+                for place in 0..places {
+                    let Rect { x, y, w, h } = layout.field(storey, place).panel;
+                    let panel = |item: &&Instance| item.pos_size == [x, y, w, h];
+                    let drawn = list.items.iter().filter(panel).count();
+                    assert!(drawn > 0, "{voice_of:?} {storey} {place} {w}x{h}");
+                }
+            }
         }
     }
 }

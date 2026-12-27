@@ -1,0 +1,73 @@
+# Singen
+
+Nach einem Countdown von drei Sekunden beginnt der Song. Singe die Noten, wenn sie die Linie
+erreichen.
+
+![Zwei Spieler während eines Songs: oben die Punkte, in der Mitte die Noten, darunter der Text](pictures/singing.jpg)
+
+1. **Die Linie.** Was auf ihr liegt, wird jetzt gesungen. Die farbige Scheibe jedes Spielers zeigt
+   die Tonhöhe seiner Stimme; die Farbe in einer Note zeigt, was er getroffen hat.
+2. **Eine goldene Note.** Sie zählt doppelt. Ihre Wörter sind unterstrichen.
+3. **Die Punkte** eines Spielers, mit Sternen, die nach und nach leuchten. Eine Krone hat, wer führt. Am Anfang
+   zeigt ein Pokal mit einem Namen, wer den Rekord hält; **Neuer Rekord!** erscheint, wenn du ihn schlägst.
+4. **Die Anzeige der Zeile.** Sie füllt sich, während du singst. An der zweiten Marke ist der volle
+   [Zeilenbonus](scoring.md#punkte) sicher.
+5. **Der Text** dieser und der nächsten Zeile.
+6. **Der Song** mit den gesungenen Teilen und wie gut sie waren.
+
+## Was du sonst noch siehst
+
+- **Pfeile** zeigen, ob du höher oder tiefer singen musst.
+- **Lob** kommt nach einer Zeile, von *Fast* bis *Makellos*. Du bestimmst,
+  [welche Zeilen](settings.md#zeilenlob) es bekommen.
+- **Serien** zählen die Noten, die du nacheinander triffst, ab fünf Noten. Du kannst sie
+  [ausschalten](settings.md#trefferserie).
+- **Rap-Teile** brauchen deine Stimme, aber keine Tonhöhe.
+- **Nach einer längeren Pause** läuft ein Licht auf das erste Wort zu, und Punkte zählen bis zu
+  deinem Einsatz.
+- **In einer langen Pause** machen die Noten Platz für das Video.
+
+![Sechs Spieler singen denselben Song auf einem Notenblatt](pictures/six-singers.jpg)
+
+In den [Einstellungen](settings.md#singen) gibt es außerdem einen Balken für deine letzten Zeilen,
+Notennamen statt Silben, andere Effekte für den Text und eigene Noten für jeden Sänger.
+
+## Tasten
+
+| Taste | Wirkung |
+|---|---|
+| `P` oder `Leertaste` | Pause |
+| `S` | eine lange Pause überspringen, nach der letzten Note zu den Ergebnissen |
+| `V` | Ansicht: alles, Noten und Text oder nur Text |
+| `N` | die Noten ausblenden; noch einmal: auch die Punkte, dann den Text, dann die Zeit, dann alles wieder zeigen |
+| `L` | nur den Text ausblenden oder zeigen |
+| `K` | den Gesang aus dem Song nehmen oder zurückholen |
+| `Bild ↑` `Bild ↓` | Lautstärke des Songs |
+| `W` | die [Kamera](camera-and-recording.md) ein- oder ausschalten |
+| `A` | das Video anders einpassen; das Spiel merkt es sich für diesen Song |
+| `E` | die [Einstellungen](settings.md#mitten-in-einem-song) öffnen; der Song wartet |
+| `D` | die Schwierigkeit für alle ändern; das Ergebnis ist dann kein Rekord |
+| `Esc` | den Song verlassen |
+
+`N` und `L` sind für alle, die den Song auswendig können. Sie gelten, bis der Song vorbei ist. In einer
+[Challenge](challenge.md) und einer [Party](party.md) bewirken sie nichts, und `V` lässt die Ansicht aus,
+die nur den Text zeigt.
+
+`K` macht leiser, was beide Kanäle der Aufnahme gemeinsam haben. Das ist meist der Gesang, aber auch
+andere Klänge aus der Mitte verschwinden. Bei einer Mono-Aufnahme geht es nicht. Die Lautstärke, die du
+mit `Bild ↑` und `Bild ↓` einstellst, gilt auch für die nächsten Songs.
+
+## Pause
+
+In der Pause kannst du die Mikrofonverzögerung und die Größe des Textes ändern, in die
+[Einstellungen](settings.md#mitten-in-einem-song) gehen, neu anfangen oder den Song verlassen. In einer Challenge, einer Party und einem Medley kannst du nicht neu anfangen. Der Song geht drei
+Sekunden früher weiter, damit du wieder hineinfindest. Punkte,
+die du schon hast, bleiben, und der wiederholte Teil zählt nicht doppelt. Sind die Punkte ausgeblendet,
+zeigt sie auch die Pause nicht.
+
+Werden Kopfhörer oder Lautsprecher abgezogen, läuft der Song über den aktuellen Ausgang deines
+Systems weiter.
+
+---
+
+*Diese Seite wurde mit KI geschrieben. Siehe [Mit KI erstellt](about.md#mit-ki-erstellt).*

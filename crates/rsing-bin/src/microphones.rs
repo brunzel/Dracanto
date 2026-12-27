@@ -18,7 +18,7 @@ pub(super) const SEARCH_INTERVAL_MS: f64 = 3000.0;
 
 /// Every microphone of the players is opened here, because tests must not do it.
 /// The editor has a stand-in for the whole microphone instead.
-fn listen(mic: &mut MicCapture, players: usize, saved: &mic::Assignments) {
+pub(super) fn listen(mic: &mut MicCapture, players: usize, saved: &mic::Assignments) {
     if !cfg!(test) {
         mic.start(players, saved);
     }
@@ -72,6 +72,7 @@ impl SetupMic {
         // How much a level falls per block, so that it does not flicker.
         const FALL: f32 = 0.12;
         listen(&mut self.mic, players, &settings.channel_map);
+        self.mic.set_gain_db(settings.singing.mic_gain_db as f64);
         self.states = self.mic.states();
         for (player, block) in self.mic.read_available().iter().enumerate() {
             if !block.is_empty() {
@@ -83,7 +84,7 @@ impl SetupMic {
     }
 }
 
-/// Live mic-test session: screen state + a 4-player capture opened with the
+/// Live mic-test session: screen state + a capture of all players opened with the
 /// resolved assignments.
 pub(super) struct PitchTestSession {
     pub(super) state: rsing_ui::PitchTestState,
@@ -136,6 +137,7 @@ impl PitchTestSession {
         }
         self.show_devices(mic::input_devices());
         listen(&mut self.mic, MAX_PLAYERS, self.state.saved());
+        self.mic.set_gain_db(settings.singing.mic_gain_db as f64);
         for (player, block) in self.mic.read_available().iter().enumerate() {
             if !block.is_empty() {
                 let pitch = self.detectors[player].detect(block);
@@ -217,8 +219,9 @@ fn click_track() -> rsing_audio::DecodedAudio {
 
 impl App {
     /// Open the mic test screen with the saved assignments and a live
-    /// 4-player capture.
+    /// capture of all players.
     pub(super) fn start_pitch_test(&mut self) {
+        self.rest_song_mics();
         self.pitch_test = Some(PitchTestSession::new(&self.settings));
         self.game.state = AppState::PitchTest;
     }
@@ -278,6 +281,7 @@ impl App {
     pub(super) fn stop_pitch_test(&mut self) {
         self.close_pitch_test();
         self.game.state = AppState::Settings;
+        self.wake_song_mics();
     }
 
     /// Follow the microphones on every screen that listens without a song.
@@ -304,6 +308,7 @@ impl App {
         let setup = self.setup_mic.take();
         let mut mic = setup.unwrap_or_else(SetupMic::new).mic;
         listen(&mut mic, players, &self.settings.channel_map);
+        mic.set_gain_db(self.settings.singing.mic_gain_db as f64);
         // What was heard before the song does not belong to it.
         let _ = mic.read_available();
         mic
@@ -342,7 +347,7 @@ pub(super) fn draw_pitch_test(
         rsing_render::TEXT_DIM,
         None,
     );
-    let hint = tr("1-4 = player   Up/Down = device   Left/Right = channel   Esc = back");
+    let hint = &pad::hint("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back");
     let hfont = FontSpec::body(ui_height(w, h, 0.022));
     let (hw, hh) = text.measure(hint, hfont, None);
     text_draw(
@@ -358,13 +363,13 @@ pub(super) fn draw_pitch_test(
     );
 
     // Player chips.
-    let chip_w = w * 0.09;
+    let total = w * 0.405;
     let chip_h = h * 0.04;
-    let gap = w * 0.015;
-    let total = chip_w * 4.0 + gap * 3.0;
+    let gap = w * 0.012;
+    let chip_w = (total - gap * (MAX_PLAYERS - 1) as f32) / MAX_PLAYERS as f32;
     let mut cx = (w - total) / 2.0;
     let cy = h * 0.105;
-    for i in 0..rsing_platform::mic::MAX_PLAYERS {
+    for i in 0..MAX_PLAYERS {
         let color = PLAYER_COLORS[i % PLAYER_COLORS.len()];
         let active = i == st.current;
         let chip = Rect::new(cx, cy, chip_w, chip_h);
@@ -989,7 +994,7 @@ fn draw_mic_settings(
         text,
         gpu,
         list,
-        tr("Tab switches between the channel and these settings."),
+        &pad::hint("Tab switches between the channel and these settings."),
         help.x,
         card.bottom() - 30.0 * s,
         FontSpec::body(14.0 * s),
@@ -1181,6 +1186,58 @@ mod tests {
             }
         }
         set_language(rsing_library::Language::default());
+    }
+
+    #[test]
+    fn six_players_can_be_chosen_by_key_and_by_mouse() {
+        let mut app = app();
+        app.start_pitch_test();
+        for (key, player) in [
+            (KeyCode::Digit6, 5),
+            (KeyCode::Digit5, 4),
+            (KeyCode::Digit1, 0),
+        ] {
+            app.key_down(key, None);
+            assert_eq!(app.pitch_test.as_ref().unwrap().state.current, player);
+        }
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("skipped: no GPU");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        for (w, h) in [
+            (1280.0, 720.0),
+            (640.0, 360.0),
+            (1024.0, 768.0),
+            (3440.0, 1440.0),
+        ] {
+            let mut hits = Vec::new();
+            let list = &mut DrawList::new();
+            let state = &app.pitch_test.as_ref().unwrap().state;
+            draw_pitch_test(
+                state,
+                &app.settings,
+                None,
+                &gpu,
+                &mut text,
+                list,
+                w,
+                h,
+                &mut hits,
+            );
+            let chips = hits.iter().filter_map(|hit| match hit.action {
+                Action::MicPlayer(player) => Some((player, hit.rect)),
+                _ => None,
+            });
+            let chips: Vec<_> = chips.collect();
+            assert_eq!(chips.len(), MAX_PLAYERS);
+            // Canti stands beside them.
+            assert!(chips[0].1.x > w * 0.29 && chips[MAX_PLAYERS - 1].1.right() < w * 0.71);
+            for (i, pair) in chips.windows(2).enumerate() {
+                assert_eq!(pair[0].0, i);
+                assert!(pair[0].1.right() < pair[1].1.x);
+            }
+        }
     }
 
     #[test]

@@ -1,0 +1,129 @@
+# Alle Modi
+
+Ein Modus ist eine Regel für eine Runde. In einer [Party](party.md) sind am Anfang 15 ausgewählt, in einer
+[Challenge](challenge.md) keiner. Ohne Modi sind alle Runden normale Duelle.
+
+Es gibt 35 Modi. Sie werden am Anfang gelost, und jeder ausgewählte kommt einmal dran, bevor sich
+einer wiederholt. Name und Regel stehen auf der Seite der Runde.
+
+## Modi auswählen
+
+Öffne **Optionen → Modi auswählen** in einer Challenge oder Party. In **Einstellungen → Party und
+Challenge** heißen die Zeilen **Modi der Challenge** und **Modi der Party**. Beide haben ihre eigene
+Auswahl, und der Titel der Seite sagt, welche du änderst.
+
+![Die Seite mit allen 35 Modi in sieben Gruppen, für die Party sind 15 ausgewählt](pictures/modes.jpg)
+
+| Taste | Wirkung |
+|---|---|
+| Pfeiltasten, `Tab` | einen Modus wählen |
+| `Enter` oder `Leertaste` | den Modus ein- oder ausschalten |
+| `Esc` | zurück |
+
+- **Standardauswahl** schaltet 15 Modi ein: Duell, Blind, Ohne Punktestand, Wer hat zuerst 5000, Blind
+  bis 5000, 5000 ohne Punktestand, 500 Vorsprung, 1000 Vorsprung, Pitch Perfect, Battle Lines und die fünf
+  Medleys.
+- **Alle auswählen** schaltet alle 35 ein.
+- **Alle abwählen** schaltet alle aus. Dann ist jede Runde ein normales Duell.
+
+## Welche Modi drankommen können
+
+Modi, die sich nicht spielen lassen, fallen weg:
+
+- **Teamsingen** braucht eine Party mit mindestens zwei Sängern in einem Team.
+- **Die Medleys** brauchen fünf Songs mit einem passenden Ausschnitt. Mit
+  [Nur Songs mit Medley-Angaben](settings.md#nur-songs-mit-medley-angaben) muss ihn die Songdatei nennen.
+- **Jokerbonus** braucht mindestens vier Joker.
+
+## Wer gewinnt
+
+Die Regel des Modus entscheidet. Erfüllen sie mehrere gleich gut, teilen sie sich den Sieg. Erfüllt sie
+niemand, bekommt niemand Punkte. Mit **Einstellungen → Party und Challenge → Wer eine Runde gewinnt →
+Höhere Punktzahl** gewinnt immer die höhere Punktzahl.
+
+Runden, deren Modus das Ergebnis verändert, zählen nicht für Rekorde und Bestenlisten. Sie stehen im
+[Verlauf](statistics.md). Medley-Runden stehen gar nicht in den Statistiken. Kann ein Modus den Song vorzeitig
+beenden, siehst du keinen Rekord, den du
+schlagen kannst. Ein Song, den du zu Ende singst, zählt trotzdem.
+
+## Duell
+
+| Modus | Regel |
+|---|---|
+| **Duell** | Die höchste Punktzahl gewinnt. |
+| **Blind** | Du siehst keine Noten. Die höchste Punktzahl gewinnt. |
+| **Ohne Punktestand** | Du siehst bis zum Schluss keine Punkte. Die höchste Punktzahl gewinnt. |
+| **Blind ohne Punkte** | Du siehst weder Noten noch Punkte. Die höchste Punktzahl gewinnt. |
+
+## Ziel
+
+| Modus | Regel |
+|---|---|
+| **Wer hat zuerst 5000** | Wer zuerst 5000 Punkte hat, gewinnt, und der Song endet. |
+| **Blind bis 5000** | Dasselbe ohne Noten. |
+| **5000 ohne Punktestand** | Dasselbe ohne Punkteanzeige. |
+| **Geheime 5000** | Du siehst keine Punkte und singst den ganzen Song. Alle mit mindestens 5000 Punkten gewinnen. |
+| **Mindestens 3500** | Die höchste Punktzahl gewinnt, aber erst ab 3500 Punkten. |
+| **Mindestens 5000** | Die höchste Punktzahl gewinnt, aber erst ab 5000 Punkten. |
+| **Mindestens 7500** | Die höchste Punktzahl gewinnt, aber erst ab 7500 Punkten. |
+| **Erreiche 7000** | Alle mit mindestens 7000 Punkten gewinnen. |
+| **Höchstens 3000** | Du siehst keine Noten. Die höchste Punktzahl bis 3000 gewinnt, mit mehr verlierst du. Mit 0 Punkten kannst du nicht gewinnen. |
+
+## Vorsprung
+
+| Modus | Regel |
+|---|---|
+| **500 Vorsprung** | Der Song endet, wenn jemand 500 Punkte Vorsprung hat. Sonst gewinnt die höchste Punktzahl. |
+| **1000 Vorsprung** | Dasselbe mit 1000 Punkten. |
+| **2000 Vorsprung** | Dasselbe mit 2000 Punkten. |
+| **3000 Vorsprung** | Dasselbe mit 3000 Punkten. |
+| **Sieg mit 500** | Du gewinnst nur, wenn du am Ende des Songs 500 Punkte Vorsprung hast. |
+| **1000 Rückstand** | Wer mehr als 1000 Punkte zurückliegt, ist raus. Der Song endet, wenn nur noch einer übrig ist. |
+
+## Balken
+
+In diesen Modi hat jeder einen Balken von 0 bis 99. Er bewegt sich nach jeder Zeile: Eine perfekte hebt ihn
+um 14, eine verpasste senkt ihn um 26. Triffst du etwa zwei Drittel einer Zeile, bleibt er stehen. Er
+beginnt bei 50.
+
+| Modus | Regel |
+|---|---|
+| **Pitch Perfect** | Ein voller Balken ist ein Treffer: Eine Glocke klingt, und er beginnt wieder bei 0. Die meisten Treffer gewinnen. Jeder Treffer zählt 1000 Punkte, bis 10.000. |
+| **Battle Lines** | Halte deinen Balken über der Marke, sonst bist du raus. Sie liegt erst bei 20, nach zwei Fünfteln der Zeilen bei 50 und nach zwei Dritteln bei 75. |
+| **Zeilenbonus** | Der Song endet bei einer geheimen Punktzahl zwischen 4000 und 8000. Der vollere Balken gewinnt. |
+| **Zeilenpunkte** | Neue Punkte zählen nur so viel, wie dein Balken voll ist. Die höchste Punktzahl gewinnt. |
+
+## Ausgleich
+
+In diesen Modi gewinnt die höchste Punktzahl, aber nicht alle bekommen für eine Note gleich viel.
+
+| Modus | Regel |
+|---|---|
+| **Handicap 5000** | Wer zuerst 5000 Punkte hat, bekommt ab dann 10 % weniger. |
+| **Handicap 1000** | Wer 1000 Punkte Vorsprung hat, bekommt ab dann 10 % weniger. |
+| **Regulator** | Wer in der Tabelle allein Letzter ist, bekommt 10 % mehr. |
+| **Jokerbonus** | Wer noch vier oder mehr Joker hat, bekommt 5 % mehr. In einer Challenge kann das nur sein, wer den Song zieht. |
+
+## Besondere
+
+| Modus | Regel |
+|---|---|
+| **Tausendermarken** | Wer einen neuen Tausender zuerst erreicht, bekommt eine Marke. Die meisten Marken gewinnen. |
+| **Punktetausch** | Alle 12 bis 40 Sekunden tauschen zwei Punktestände die Plätze. Die höchste Punktzahl gewinnt. |
+| **Teamsingen** | Gib das Mikrofon nach je 7 Zeilen an den Nächsten im Team weiter. Sein Name erscheint zwei Zeilen vorher. Die höchste Punktzahl gewinnt. |
+
+## Medley
+
+Das Spiel zieht fünf Songs, und ihr singt aus jedem einen Ausschnitt. Der höchste Durchschnitt gewinnt.
+
+| Modus | Regel |
+|---|---|
+| **Medley** | Du siehst alles. |
+| **Blindes Medley** | Du siehst keine Noten. |
+| **Medley ohne Punktestand** | Du siehst keine Punkte. |
+| **Überraschungsmedley** | Du kennst nur den ersten Song. |
+| **Blindes Überraschungsmedley** | Du kennst nur den ersten Song und siehst keine Noten. |
+
+---
+
+*Diese Seite wurde mit KI geschrieben. Siehe [Mit KI erstellt](about.md#mit-ki-erstellt).*

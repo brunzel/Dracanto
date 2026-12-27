@@ -2,7 +2,9 @@
 use crate::{
     challenge::{Challenge, RoundFocus, Setup},
     i18n::{message, numbered, tr},
+    party_screen::Target,
     pointer::{Action, Command, HitRegion},
+    rules::{Mode, Verdict},
     starlight, AppState,
 };
 use rsing_render::*;
@@ -348,8 +350,16 @@ fn draw_setup(c: &mut Canvas<'_>, setup: &Setup) {
         false,
         setup.players.focus == setup.players.start_focus() + 1,
     );
+    c.button(
+        tr("Options"),
+        "gear",
+        layout.bounds(setup.options_focus()),
+        Action::Party(Target::ChallengeOptions),
+        false,
+        setup.players.focus == setup.options_focus(),
+    );
     c.content(
-        setup.players.setup_hint(),
+        &setup.players.setup_hint(),
         [80.0, 681.0, 1120.0, 24.0],
         17.0,
         TEXT_DIM,
@@ -370,13 +380,19 @@ fn draw_round(
     let Some(round) = challenge.current() else {
         return;
     };
-    c.heading(&message(
+    let title = message(
         "Round {n} of {total}",
         &[
             ("n", (challenge.completed + 1).to_string()),
             ("total", challenge.rounds.len().to_string()),
         ],
-    ));
+    );
+    if round.mode == Mode::Duel {
+        c.heading(&title);
+    } else {
+        c.heading(&format!("{title} · {}", tr(round.mode.name())));
+        c.label(tr(round.mode.rule()), 80.0, 145.0, 18.0, 1120.0, GOLD);
+    }
     c.progress(challenge.completed as f32 / challenge.rounds.len() as f32);
     c.button(
         tr("Standings"),
@@ -386,19 +402,18 @@ fn draw_round(
         false,
         challenge.focus == RoundFocus::Table,
     );
+    let entrants = challenge.entrants();
     for (side, &index) in round.players.iter().enumerate() {
         let x = 80.0 + side as f32 * 600.0;
         let accent = PLAYER_COLORS[side];
         c.panel([x, 168.0, 520.0, 113.0], accent);
         c.icon("mic", [x + 25.0, 201.0, 43.0, 43.0], accent);
-        c.label(
-            &numbered("Microphone {n}", side + 1),
-            x + 90.0,
-            183.0,
-            17.0,
-            405.0,
-            accent,
-        );
+        let mut microphone = numbered("Microphone {n}", side + 1);
+        if entrants[side].handicap < 1.0 {
+            let less = crate::party_screen::handicap_label(entrants[side].handicap);
+            microphone = format!("{microphone} · {} {less}", tr("Handicap"));
+        }
+        c.label(&microphone, x + 90.0, 183.0, 17.0, 405.0, accent);
         c.label(
             &challenge.standings[index].name,
             x + 90.0,
@@ -409,15 +424,16 @@ fn draw_round(
         );
     }
     c.content(tr("VS"), [604.0, 195.0, 72.0, 54.0], 23.0, GOLD, None);
+    let source = crate::party_screen::source_name(&challenge.options.source);
     let category = if round.category == 0 {
-        tr("All songs")
+        source.as_str()
     } else {
         categories
             .get(round.category - 1)
             .map(String::as_str)
             .unwrap_or("")
     };
-    if round.song.is_none() {
+    if challenge.chooses_category() {
         c.button(
             "",
             "arrow_left",
@@ -441,7 +457,11 @@ fn draw_round(
         }
     }
     c.content(
-        &format!("{} · {}", tr("Category"), category),
+        &if round.mode.medley().is_some() {
+            format!("{} · {category}", tr("Songs"))
+        } else {
+            format!("{} · {category}", tr("Category"))
+        },
         challenge.control_bounds(RoundFocus::Category),
         23.0,
         TEXT,
@@ -459,14 +479,21 @@ fn draw_round(
     } else {
         0.0
     };
-    if !has_cover {
+    let medley = round.mode.medley().is_some();
+    if !has_cover || medley {
         c.icon(
             if round.song.is_some() { "disc" } else { "dice" },
             [114.0, 408.0 + lift, 72.0, 72.0],
             ACCENT2,
         );
     }
-    if let Some(song) = round.song.and_then(|i| library.get(i)) {
+    if medley {
+        let songs = round.songs.drawn.iter().filter_map(|&i| library.get(i));
+        let lines = crate::party_screen::medley_lines(round.mode, &songs.collect::<Vec<_>>());
+        for (i, line) in lines.iter().enumerate() {
+            c.label(line, 221.0, 385.0 + i as f32 * 24.0, 18.0, 941.0, TEXT);
+        }
+    } else if let Some(song) = round.song.and_then(|i| library.get(i)) {
         c.label(&song.title, 221.0, 396.0, 35.0, 725.0, TEXT);
         let duration = audio_duration_ms.map_or_else(
             || "–:–".to_string(),
@@ -543,8 +570,10 @@ fn draw_round(
         630.0,
         TEXT_DIM,
     );
-    c.label(tr("Jokers"), 796.0, 541.0, 19.0, 130.0, TEXT_DIM);
-    for i in 0..5 {
+    if challenge.options.jokers > 0 {
+        c.label(tr("Jokers"), 796.0, 541.0, 19.0, 130.0, TEXT_DIM);
+    }
+    for i in 0..challenge.options.jokers {
         c.icon(
             if i < round.jokers {
                 "star"
@@ -555,7 +584,7 @@ fn draw_round(
             if i < round.jokers { GOLD } else { TEXT_MUTED },
         );
     }
-    if round.song.is_none() {
+    if !round.ready() {
         c.button(
             tr("Draw song"),
             "dice",
@@ -584,17 +613,37 @@ fn draw_round(
             challenge.focus == RoundFocus::Primary,
         );
     }
+    let hint = crate::pad::hint(if challenge.focus == RoundFocus::Category {
+        "Left/Right: category · Up/Down: choose · Enter: done"
+    } else {
+        "Arrows / Tab: choose · Enter: select · Esc: standings"
+    });
     c.content(
-        tr(error.unwrap_or(if challenge.focus == RoundFocus::Category {
-            "Left/Right: category · Up/Down: choose · Enter: done"
-        } else {
-            "Arrows / Tab: choose · Enter: select · Esc: standings"
-        })),
+        match error {
+            Some(error) => tr(error),
+            None => &hint,
+        },
         [80.0, 680.0, 1120.0, 27.0],
         17.0,
         if error.is_some() { DANGER } else { TEXT_DIM },
         None,
     );
+}
+
+/// What the table says about the last round below its two scores: the mode, the
+/// hits of both singers if it counts them, and that nobody won.
+fn round_line(mode: Mode, verdict: Option<&Verdict>, points_by_score: bool) -> String {
+    let mut parts = vec![tr(mode.name()).to_string()];
+    if let Some(verdict) = verdict {
+        if let Some(marks) = &verdict.marks {
+            let marks: Vec<_> = marks.iter().map(|n| n.to_string()).collect();
+            parts.push(message("Hits: {n}", &[("n", marks.join("–"))]));
+        }
+        if verdict.nobody_won() && !points_by_score {
+            parts.push(tr("Nobody wins this round.").into());
+        }
+    }
+    parts.join(" · ")
 }
 
 fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
@@ -643,6 +692,11 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
                 140.0,
                 ACCENT,
             );
+        }
+        if last.mode != Mode::Duel {
+            let by_score = challenge.options.points_by_score;
+            let line = round_line(last.mode, last.verdict.as_ref(), by_score);
+            c.content(&line, [105.0, 212.0, 1070.0, 22.0], 16.0, TEXT_DIM, None);
         }
     } else {
         c.content(
@@ -716,7 +770,7 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
     c.button(
         tr(if challenge.finished() {
             "Finish challenge"
-        } else if challenge.current().is_some_and(|r| r.song.is_some()) {
+        } else if challenge.current().is_some_and(|r| r.ready()) {
             "Back to the song"
         } else {
             "Next round"
@@ -732,7 +786,7 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
         true,
     );
     c.content(
-        tr("Enter: continue · Esc: leave challenge"),
+        &crate::pad::hint("Enter: continue · Esc: leave challenge"),
         [80.0, 692.0, 1120.0, 22.0],
         16.0,
         TEXT_DIM,
@@ -750,5 +804,29 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
             24,
             7,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_line_says_how_the_last_round_ended() {
+        let mut verdict = Verdict {
+            winners: vec![true, false],
+            marks: Some(vec![3, 2]),
+            ..Default::default()
+        };
+        let line =
+            |verdict: &Verdict, by_score| round_line(Mode::PitchPerfect, Some(verdict), by_score);
+        assert_eq!(line(&verdict, false), "Pitch Perfect · Hits: 3–2");
+        verdict.winners = vec![false, false];
+        verdict.marks = Some(vec![0, 0]);
+        let nobody = "Pitch Perfect · Hits: 0–0 · Nobody wins this round.";
+        assert_eq!(line(&verdict, false), nobody);
+        // By score the table counts the points, so it matters to nobody.
+        assert_eq!(line(&verdict, true), "Pitch Perfect · Hits: 0–0");
+        assert_eq!(round_line(Mode::Duel, None, false), tr(Mode::Duel.name()));
     }
 }

@@ -24,7 +24,7 @@ pub use edit::{Cursor, Place};
 pub use help::Help;
 pub use keymap::{Cap, Chord, Key, Keymap, Press, Reach, Refusal, Shortcut, Unreadable};
 pub use layout::Target;
-pub use notice::{Became, Level, Notice};
+pub use notice::{mistake, Became, Level, Notice};
 pub use play::{PlayPlan, Playing, Range, SongState};
 pub use state::{Editor, Effect, Mode};
 

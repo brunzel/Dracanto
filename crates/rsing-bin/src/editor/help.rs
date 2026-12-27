@@ -42,6 +42,14 @@ impl App {
         }));
     }
 
+    /// Whether F1 belongs to the keys of the editor. Its questions, and a song
+    /// that is not open yet, have the page of the game instead.
+    pub(crate) fn editor_has_help(&self) -> bool {
+        let session = self.editor.as_ref();
+        self.game.state == AppState::Editor
+            && session.is_some_and(|session| session.editor().is_some())
+    }
+
     /// Whether the next press becomes a shortcut, whatever it means elsewhere.
     pub(crate) fn help_listens(&self) -> bool {
         let session = self.editor.as_ref();

@@ -1,7 +1,7 @@
 # Localization
 
-Dracanto speaks 21 languages. Settings → Language switches at once, without a restart.
-All texts and fonts are part of the program.
+Dracanto speaks 21 languages. Settings → General → Language switches at once, without
+a restart. All texts and fonts are part of the program.
 
 **The translations were made with AI.** English is the original. Parts of the German
 text were revised by a native speaker; no native speaker has read the others. If you speak
@@ -46,8 +46,9 @@ The English text is the key. `crates/rsing-ui/src/i18n.rs` offers:
 | `tr("Settings")` | a fixed text |
 | `numbered("Page {n}", 3)` | a text with one number `{n}` |
 | `message("{name} picks the song", &[("name", name)])` | a text with named placeholders |
+| `pad::hint("Enter = select   Esc = back")` | a line with keys, see [Hints with keys](#hints-with-keys) |
 
-Each of the 21 catalogs holds 598 texts. A text that is in none of them appears in
+Each of the 21 catalogs holds 1,129 texts. A text that is in none of them appears in
 English. No test reports that.
 
 What goes through the catalog:
@@ -59,7 +60,9 @@ What goes through the catalog:
 - **No:** numbers, units and times. Only the sentence around them is a text.
 - **No:** technical details of an error and other messages for the terminal. They stay
   English; the player sees a translated sentence.
-- **No:** the message box of the system when the game cannot start or has to close.
+- **No:** the message box of the system when the game cannot start or has to close, and the
+  answers of the command line.
+- **No:** the pages of the help, see [Help pages](#help-pages).
 
 Write whole sentences with placeholders. Never join pieces: the order of words differs.
 
@@ -92,6 +95,27 @@ empty text and for different placeholders.
 - There are no plural forms. Choose words that fit every number, such as "Songs: {n}".
 - Other braces are not possible in a text.
 
+### Hints with keys
+
+Lines such as `Up/Down = choose   Enter = select   Esc = back` are shown for the keyboard and
+for a gamepad. `pad::hint` in `crates/rsing-ui/src/pad.rs` takes the keys from the English text
+and the words from the translation, and puts the signs of the buttons in place of the keys. For
+one key alone there are `pad::key` and `pad::caption`.
+
+- A translation has the same parts in the same order, with the same separator: three spaces or
+  ` · `.
+- Each part keeps its form, `key = words` or `key: words`. The words are free.
+- A new hint names its keys as the table `buttons` in `pad.rs` does. A key that is missing there
+  is left out for gamepads.
+- Add it to the list `HINTS` in the tests of `pad.rs`. They check it in all languages.
+
+### Help pages
+
+The pages of the help are whole texts in `docs/help/en` and `docs/help/de`. All other languages
+show the English ones. The page with the keys is the exception: the game makes it from
+`crates/rsing-ui/src/help/keys.rs` through the catalogs, so it speaks every language. Change both
+folders together; a test compares their headings, links and pictures.
+
 ## Adding a language
 
 1. `crates/rsing-library/src/language.rs`: append the language to `Language`,
@@ -109,7 +133,7 @@ empty text and for different placeholders.
    `sources.json`), an entry in `SUPPLEMENTAL_FONTS` and its characters in `script_family`,
    both in `crates/rsing-render/src/text.rs`.
 5. `tools/localization-scenes.py`: add the code to `CODES`.
-6. Add the language to the table above and to the lists in the guide.
+6. Add the language to the table above and to the list in [GUIDE.md](GUIDE.md#languages).
 
 The layout runs from left to right. No language written from right to left has been tried.
 
@@ -121,8 +145,9 @@ The layout runs from left to right. No language written from right to left has b
 | Challenge | tournament of duels between friends | stays "Challenge" in all languages |
 | VS | between the two names of a duel | stays "VS" |
 | Medley | short parts of several songs in a row | the usual word for it, otherwise "Medley" |
-| Joker | draws another song for a round of a Challenge | the word for a wild card |
-| Standings | table of a Challenge | as in sports |
+| Joker | draws another song for a round of a Challenge or party | the word for a wild card |
+| Mode | the rule of one round of a Challenge or party | as in games |
+| Standings | table of a Challenge or party | as in sports |
 | Line | one line of the lyrics | not a queue |
 | Line bonus | additional points for well sung lines | |
 | Golden notes | notes that count twice | |
@@ -190,7 +215,7 @@ python3 tools/motion-scenes.py --languages sw --modes normal --sizes 1280x720 \
 ```
 
 `python3 tools/localization-scenes.py` does the first four for all languages. It writes
-123 screens per language in 1280×720, 1920×1080 and 2560×1440. More about the exporters is
+the screens in 1280×720, 1920×1080 and 2560×1440. More about the exporters is
 in [DEVELOPMENT.md](DEVELOPMENT.md#pictures-of-the-screens).
 
 Look for:

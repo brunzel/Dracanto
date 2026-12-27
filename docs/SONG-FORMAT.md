@@ -149,7 +149,12 @@ The FORMAT project is a collaboration effort within the open-source karaoke scen
 
 - A byte order mark at the start of the file is accepted.
 - A folder can hold a solo chart and a duet chart (`P1` / `P2`) of the same song. The library
-  shows both.
+  shows both. With the setting **All versions of a song**, it shows every chart of the folder that
+  differs in notes, music or video.
+- `#MEDLEYSTARTBEAT` and `#MEDLEYENDBEAT` name the excerpt for a medley. Without usable tags the game
+  chooses one, unless the setting **Only songs with medley tags** is on.
+- `#GENRE`, `#YEAR`, `#LANGUAGE` and `#EDITION` can sort the song selection into groups. A song with
+  several genres is in each of these groups.
 - `#MP3`, `#RELATIVE` and `#DUETSINGERP1` / `#DUETSINGERP2` still work. The other
   deprecated tags are skipped with a warning; `#ENCODING` only selects CP1250.
 - `#VOCALS` and `#INSTRUMENTAL` are read, but the game plays only the full mix.

@@ -7,13 +7,22 @@ use rsing_scoring::Difficulty;
 use rsing_ui::mic_test::{mic_notice, MUTED_HELP};
 
 impl App {
-    /// Difficulties of the next round. A Challenge duel has one level for both.
+    /// Difficulties of the next round. A contest has one level for everybody.
     pub(super) fn round_difficulties(&self, singers: usize) -> Vec<Difficulty> {
-        if self.challenge.is_some() {
-            let common = Difficulty::parse(&self.settings.difficulty);
+        self.levels_of(&self.settings, singers)
+    }
+
+    /// The same with other settings.
+    pub(super) fn levels_of(
+        &self,
+        settings: &rsing_library::Settings,
+        singers: usize,
+    ) -> Vec<Difficulty> {
+        if self.in_contest() {
+            let common = Difficulty::parse(&settings.difficulty);
             vec![common.unwrap_or(Difficulty::Easy); singers]
         } else {
-            rsing_ui::difficulty::of_players(&self.settings, singers)
+            rsing_ui::difficulty::of_players(settings, singers)
         }
     }
 
@@ -39,18 +48,24 @@ impl App {
         };
         let next = rsing_ui::difficulty::next_for_all(session.engine.difficulties());
         session.engine.set_difficulty(next);
-        // The records belong to the levels of the start.
-        session.show.set_records(None);
-        if let Some(recording) = &mut session.recording {
-            recording.changed = true;
-        }
+        session.forget_records();
         if stored.iter().any(|level| *level != stored[0]) {
             return;
         }
         // A duel must not touch the levels chosen for the other modes.
-        let own = if self.challenge.is_some() { 0 } else { singers };
+        let own = if self.in_contest() { 0 } else { singers };
         rsing_ui::difficulty::set_for_all(&mut self.settings, own, next);
         self.save_settings();
+    }
+}
+
+impl GameplaySession {
+    /// The records belong to the levels of the start.
+    pub(super) fn forget_records(&mut self) {
+        self.show.set_records(None);
+        if let Some(recording) = &mut self.recording {
+            recording.changed = true;
+        }
     }
 }
 
@@ -348,7 +363,7 @@ pub(super) fn draw_player_select(
         ps.focus == ps.start_focus() + 1,
     );
     c.label(
-        ps.setup_hint(),
+        &ps.setup_hint(),
         80.0,
         676.0,
         17.0,

@@ -217,6 +217,11 @@ pub fn draw_background(list: &mut rsing_render::DrawList, w: f32, h: f32, t_ms: 
     } else {
         frame.time_ms
     };
+    if rsing_render::active_palette().scenery == rsing_render::Scenery::StarBand {
+        star_band(list, w, h, t_ms);
+        crate::stage::draw_stage(list, frame, w, h);
+        return;
+    }
     crate::starlight::atmosphere(list, w, h, t_ms);
     crate::stage::draw_stage(list, frame, w, h);
     // Reuse the retained motion model at the authored resolution. Sampling
@@ -241,6 +246,71 @@ pub fn draw_background(list: &mut rsing_render::DrawList, w: f32, h: f32, t_ms: 
                         .min(if bubble.radius >= 120. { 0.08 } else { 0.10 }),
                 ),
         );
+    }
+}
+
+/// Stars of the blue background, and how high above the lower edge their band
+/// reaches, as a part of the height.
+const BAND_STARS: usize = 72;
+const BAND_HEIGHT: f32 = 0.24;
+/// The bar at the lower edge, on which the hints stand. Its edge runs below the
+/// notes beside the last buttons.
+const BAR_HEIGHT: f32 = 46.0;
+
+/// The background of the blue theme: a gradient with a bright middle, two bars,
+/// two long curves and a band of stars that twinkle near the lower edge. Nothing
+/// moves from its place, so `t_ms` changes only how bright the stars are.
+fn star_band(list: &mut rsing_render::DrawList, w: f32, h: f32, t_ms: f64) {
+    use rsing_render::{draw_icon, Rect, ACCENT, ACCENT2, ACCENT_HOT, BG, SCRIM};
+    let s = crate::viewport_scale(w, h);
+    let t = (t_ms / 1000.0) as f32;
+    let clear = |color: Color| color.with_alpha(0.0);
+    // Darker at the top, bright from the left to the middle.
+    list.gradient(0.0, 0.0, w, h, 0.0, BG.lerp(SCRIM, 0.35), BG, false);
+    let glow = ACCENT_HOT.with_alpha(0.42);
+    list.soft_light(-w * 0.45, h * 0.12, w * 1.35, h * 1.05, glow);
+    let glow = ACCENT.with_alpha(0.13);
+    list.soft_light(w * 0.25, -h * 0.05, w * 0.75, h * 0.8, glow);
+    // Two curves rise to the right.
+    const STEPS: usize = 28;
+    for (from, rise, alpha) in [(0.90, 0.17, 0.20), (0.83, 0.05, 0.12)] {
+        let point = |i: usize| {
+            let x = i as f32 / STEPS as f32;
+            let bend = (x * std::f32::consts::PI).sin() * 0.05;
+            (x * w, (from + bend - rise * x * x) * h)
+        };
+        for i in 0..STEPS {
+            let ((x0, y0), (x1, y1)) = (point(i), point(i + 1));
+            list.line(x0, y0, x1, y1, 1.6 * s, ACCENT2.with_alpha(alpha));
+        }
+    }
+    // The bars: a bright edge and light that fades away from it.
+    let bar = BAR_HEIGHT * s;
+    let light = ACCENT_HOT.with_alpha(0.34);
+    list.gradient(0.0, h - bar, w, bar, 0.0, light, clear(ACCENT_HOT), false);
+    list.gradient(0.0, 0.0, w, 14.0 * s, 0.0, light, clear(ACCENT_HOT), false);
+    for y in [h - bar, 14.0 * s] {
+        let (edge, thin) = (ACCENT2.with_alpha(0.5), 1.5 * s);
+        list.gradient(0.0, y, w * 0.5, thin, 0.0, edge, edge, true);
+        list.gradient(w * 0.5, y, w * 0.5, thin, 0.0, edge, clear(ACCENT2), true);
+    }
+    for i in 0..BAND_STARS {
+        let k = i as f32;
+        let x = (k * 0.618_034 + 0.13).fract();
+        // Denser near the bar, and higher on the right as the curves are.
+        let up = (k * 0.381_966 + 0.27).fract().powi(2);
+        let reach = BAND_HEIGHT * (0.45 + 0.55 * x) * h;
+        let y = h - bar - 8.0 * s - up * reach;
+        let twinkle = (t * (0.9 + 0.5 * (k * 0.37).fract()) + k * 2.399).sin();
+        let alpha = (0.18 + 0.62 * twinkle * twinkle) * (1.0 - 0.45 * up);
+        let d = if i % 5 == 0 { 11.0 } else { 6.0 } * s * (0.8 + 0.4 * (k * 0.73).fract());
+        let color = ACCENT2.lerp(Color::WHITE, 0.6).with_alpha(alpha);
+        let (left, top) = (x * w - d / 2.0, y - d / 2.0);
+        if i % 4 == 0 {
+            list.circle(left + d * 0.33, top + d * 0.33, d * 0.34, color);
+        } else {
+            draw_icon(list, "sparkle", Rect::new(left, top, d, d), color);
+        }
     }
 }
 
@@ -332,6 +402,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_blue_background_keeps_its_stars_near_the_lower_edge() {
+        use rsing_render::{active_palette, palette_for, set_active_palette, DrawList};
+        let before = active_palette();
+        set_active_palette(palette_for("retro_blue", "main_menu"));
+        for (w, h) in [(1280.0, 720.0), (1024.0, 768.0), (3440.0, 1440.0)] {
+            let at = |ms: f64| {
+                let mut list = DrawList::new();
+                star_band(&mut list, w, h, ms);
+                list.items
+            };
+            let (now, later) = (at(1_250.0), at(2_250.0));
+            assert!(now.len() < 160, "{}", now.len());
+            assert_eq!(now.len(), later.len());
+            let stars = now.len() - BAND_STARS;
+            let mut changed = 0;
+            for (i, (a, b)) in now.iter().zip(&later).enumerate() {
+                assert_eq!(a.pos_size, b.pos_size, "nothing moves from its place");
+                assert!((0.0..=1.0).contains(&a.color[3]));
+                if i >= stars {
+                    assert!(a.pos_size[1] > h * 0.6, "{:?}", a.pos_size);
+                    assert!(a.pos_size[1] + a.pos_size[3] < h);
+                    changed += usize::from((a.color[3] - b.color[3]).abs() > 0.02);
+                } else {
+                    assert_eq!(a.color, b.color, "only stars twinkle");
+                }
+            }
+            assert!(changed > BAND_STARS / 2, "{changed}");
+        }
+        // Only this theme shows it.
+        for theme in rsing_render::BUILTIN_THEME_NAMES {
+            set_active_palette(palette_for(theme, "main_menu"));
+            let mut list = DrawList::new();
+            draw_background(&mut list, 1280.0, 720.0, 1_250.0);
+            let blue = active_palette().scenery == rsing_render::Scenery::StarBand;
+            assert_eq!(blue, theme == "retro_blue");
+            assert_eq!(list.items.len() > 128, blue, "{theme}");
+        }
+        set_active_palette(before);
     }
 
     #[test]

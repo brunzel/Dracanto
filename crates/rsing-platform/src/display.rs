@@ -14,19 +14,20 @@ pub fn is_jetson() -> bool {
     cfg!(target_os = "linux") && Path::new(TEGRA_RELEASE).exists()
 }
 
-/// Whether the game window opens fullscreen.
-pub fn start_fullscreen() -> bool {
+/// Whether the game window opens fullscreen. The environment goes before the
+/// settings, and these before the habit of the platform.
+pub fn start_fullscreen(wanted: Option<bool>) -> bool {
     fullscreen_choice(
         std::env::var("RSING_FULLSCREEN").ok().as_deref(),
-        is_jetson(),
+        wanted.unwrap_or_else(is_jetson),
     )
 }
 
-fn fullscreen_choice(env: Option<&str>, jetson: bool) -> bool {
+fn fullscreen_choice(env: Option<&str>, wanted: bool) -> bool {
     match env.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("1" | "true" | "yes" | "on") => true,
         Some("0" | "false" | "no" | "off") => false,
-        _ => jetson,
+        _ => wanted,
     }
 }
 

@@ -1,0 +1,168 @@
+# Tasten im Überblick
+
+## Überall
+
+| Taste | Wirkung |
+|---|---|
+| `↑` `↓` `←` `→` `Tab` | Auswahl bewegen |
+| `Enter` | Auswählen |
+| `Esc` | Zurück |
+| `F1` | Hilfe zu dieser Seite |
+| `F11` `Cmd+F` | Vollbild ein oder aus |
+| `F12` | Ein Bild vom Bildschirm speichern |
+
+## Spieler
+
+| Taste | Wirkung |
+|---|---|
+| `←` `→` | Spieleranzahl ändern, nach Enter |
+| `D` | Schwierigkeit ändern |
+| `F2` | Profil wählen |
+| `F3` | Profil erstellen |
+| `F4` | Als Gast singen |
+| `Bild ↑` `Bild ↓` | Vorherige oder nächste Seite |
+
+## Songauswahl
+
+| Taste | Wirkung |
+|---|---|
+| `←` `→` | Durch die Songs blättern |
+| `↑` `↓` | Gruppe wechseln |
+| `Bild ↑` `Bild ↓` | Vorheriger oder nächster Buchstabe |
+| `Pos1` `Ende` | Erster oder letzter Song |
+| `A–Z` | In Titeln, Interpreten und Liedtexten suchen |
+| `Tab` | Zufälliger Song |
+| `Umschalt+Tab` | Zufälliger Song aus allen Gruppen |
+| `F3` | Favorit ein oder aus |
+| `F4` | Ändern, wofür die Gruppen stehen |
+| `F6` | Reihenfolge ändern |
+| `F8` | Songmenü |
+| `Enter` | Singen |
+| `Strg+E` | Song bearbeiten |
+| `Strg+M` | Song aus einer MIDI-Datei |
+
+## Playlists
+
+| Taste | Wirkung |
+|---|---|
+| `Enter` | Den Song in die Liste aufnehmen oder herausnehmen |
+| `→` | Die Songs der Liste zeigen |
+| `F2` | Playlist umbenennen |
+| `F3` | Neue Playlist |
+| `F4` | Playlist importieren |
+| `F7` | Playlist exportieren |
+| `F9` | Die Liste als Medley singen |
+| `Alt+↑` `Alt+↓` | Den Song nach oben oder unten verschieben |
+| `Entf` | Die Liste löschen oder den Song herausnehmen |
+
+## Countdown eines Duetts
+
+| Taste | Wirkung |
+|---|---|
+| `Tab` | Alle wechseln die Stimme |
+| `1–6` | Dieser Spieler wechselt die Stimme |
+| `Leertaste` | Countdown anhalten oder weiterlaufen lassen |
+
+## Singen
+
+| Taste | Wirkung |
+|---|---|
+| `P` `Leertaste` | Pause oder weiter |
+| `S` | Lange Pause oder das Ende überspringen |
+| `V` | Ansicht wechseln |
+| `N` | Noten, Punkte, Text und Zeit nacheinander ausblenden |
+| `L` | Text ausblenden oder zeigen |
+| `K` | Den Gesang entfernen oder zurückholen |
+| `Bild ↑` `Bild ↓` | Songlautstärke |
+| `W` | Kamera ein oder aus |
+| `A` | Bildformat |
+| `E` | Einstellungen, ohne den Song zu verlieren |
+| `D` | Schwierigkeit ändern |
+| `Esc` | Song verlassen |
+| `R` | Neu anfangen, in der Pause |
+| `Y` `N` | Eine Frage mit Ja oder Nein beantworten |
+
+## Ergebnisse
+
+| Taste | Wirkung |
+|---|---|
+| `Leertaste` | Alles auf einmal zeigen |
+| `Bild ↑` `Bild ↓` | Vorherige oder nächste Seite |
+| `V` | Stimmen anhören |
+| `R` | Noch einmal singen |
+| `F7` | Vorgeschlagene Mikrofonverzögerung übernehmen |
+
+## Challenge
+
+| Taste | Wirkung |
+|---|---|
+| `O` | Optionen |
+| `←` `→` | Gruppe wechseln |
+| `R` `J` | Song ziehen oder Joker nutzen |
+| `Esc` | Rangliste |
+
+## Party
+
+| Taste | Wirkung |
+|---|---|
+| `R` | Song ziehen |
+| `1–3` | Einen Joker dieses Teams nutzen |
+| `F2` | Profil wählen |
+| `Esc` | Rangliste |
+
+## Medley
+
+| Taste | Wirkung |
+|---|---|
+| `Enter` | Enter reiht den Song ein |
+| `F9` | Jetzt lossingen |
+| `Umschalt+Bild ↑` `Umschalt+Bild ↓` | In der Medley-Liste blättern |
+
+## Statistiken
+
+| Taste | Wirkung |
+|---|---|
+| `Enter` | Öffnen, oder nach dieser Spalte sortieren |
+| `A–Z` | Suche |
+| `F2` | Nur einen Spieler zeigen |
+| `Bild ↑` `Bild ↓` | Vorherige oder nächste Seite |
+| `F5` | Erneut speichern |
+| `F6` | Ohne Aufzeichnung weitermachen |
+
+## Einstellungen
+
+| Taste | Wirkung |
+|---|---|
+| `Bild ↑` `Bild ↓` `Tab` | Vorherige oder nächste Kategorie |
+| `←` `→` | Wert ändern |
+| `Entf` | Änderung zurücknehmen |
+
+## Mikrofone
+
+| Taste | Wirkung |
+|---|---|
+| `1–6` | Spieler wählen |
+| `↑` `↓` | Mikrofon wählen |
+| `Tab` | Nächste Einstellung |
+| `←` `→` | Wert ändern |
+
+## Hilfe
+
+| Taste | Wirkung |
+|---|---|
+| `A–Z` | Suche |
+| `↑` `↓` | Text rollen |
+| `←` `→` | Vorherige oder nächste Seite |
+| `Tab` | Nächster Link oder nächstes Bild |
+| `Esc` | Zurück |
+| `F1` | Schließen |
+
+## Song-Editor
+
+| Taste | Wirkung |
+|---|---|
+| `F1` `Tab` | Befehle und Tasten |
+
+---
+
+*Diese Seite wurde mit KI geschrieben. Siehe [Mit KI erstellt](about.md#mit-ki-erstellt).*

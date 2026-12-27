@@ -86,7 +86,9 @@ impl UiMotion {
                 AppState::ConfirmExit
                     | AppState::ConfirmQuit
                     | AppState::ConfirmCanti
+                    | AppState::ConfirmReset
                     | AppState::ConfirmChallengeExit
+                    | AppState::ConfirmPartyExit
                     | AppState::ConfirmEditor
             );
         if !paused && !matches!(state, AppState::ConfirmExit) {
@@ -274,7 +276,9 @@ impl UiMotion {
 /// The arrows of a settings row travel with the row.
 fn belongs(row: Action, action: Action) -> bool {
     match (row, action) {
-        (Action::Menu(i), Action::Menu(j) | Action::Setting(j, _)) => i == j,
+        (Action::Menu(i), Action::Menu(j) | Action::Setting(j, _) | Action::ResetSetting(j)) => {
+            i == j
+        }
         (a, b) => a == b,
     }
 }

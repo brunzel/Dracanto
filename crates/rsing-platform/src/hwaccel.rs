@@ -8,13 +8,15 @@
 //!
 //! Override: set `RSING_VIDEO_HWACCEL` to a comma-separated list of device
 //! types (`videotoolbox`, `cuda`, `vaapi`, …), or `none`/`software` to
-//! force software decoding, or `auto`/empty for the per-OS preference.
+//! force software decoding, or `auto` for the per-OS preference. Without it the
+//! choice of the player counts, see [`set_enabled`].
 //!
 //! A type that fails in practice (device missing, driver hang) is remembered
 //! for the rest of the session and never retried, so the cost of a broken
 //! setup is one failed attempt per device type. A failure that may as well be
 //! the file's fault only counts once several different files failed in a row.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 const DISABLED: [&str; 6] = ["none", "off", "software", "sw", "0", "false"];
@@ -31,14 +33,27 @@ fn preferred_by_os() -> &'static [&'static str] {
     }
 }
 
+static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Whether the player wants hardware decoding. It counts for videos that are
+/// opened from now on, and only without `RSING_VIDEO_HWACCEL`.
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, Ordering::Relaxed);
+}
+
 /// Ordered hwaccel device types to try for the current OS (or the override).
 pub fn preferred_hwaccel_types() -> Vec<String> {
-    let override_env = std::env::var("RSING_VIDEO_HWACCEL")
-        .unwrap_or_default()
-        .trim()
-        .to_lowercase();
-    if override_env.is_empty() || override_env == "auto" {
+    let override_env = std::env::var("RSING_VIDEO_HWACCEL").unwrap_or_default();
+    chosen_types(&override_env, ENABLED.load(Ordering::Relaxed))
+}
+
+fn chosen_types(override_env: &str, enabled: bool) -> Vec<String> {
+    let override_env = override_env.trim().to_lowercase();
+    if override_env == "auto" || (override_env.is_empty() && enabled) {
         return preferred_by_os().iter().map(|s| s.to_string()).collect();
+    }
+    if override_env.is_empty() {
+        return Vec::new();
     }
     if DISABLED.contains(&override_env.as_str()) {
         return Vec::new();
@@ -118,4 +133,18 @@ pub fn reset_state() {
     let mut state = STATE.lock().expect("hwaccel state");
     state.failed_types.clear();
     state.suspects.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_environment_goes_before_the_choice_of_the_player() {
+        assert!(!chosen_types("", true).is_empty());
+        assert!(chosen_types("", false).is_empty());
+        assert!(!chosen_types("auto", false).is_empty());
+        assert!(chosen_types(" None ", true).is_empty());
+        assert_eq!(chosen_types("cuda, vaapi", false), ["cuda", "vaapi"]);
+    }
 }

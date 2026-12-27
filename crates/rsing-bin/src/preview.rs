@@ -45,7 +45,32 @@ struct VideoReady {
     result: Result<(VideoPlayer, f64, f64), String>,
 }
 
+/// How a preview shall sound and look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wish {
+    /// 0.0 to 1.0.
+    pub volume: f32,
+    pub fade_ms: f64,
+    pub video: bool,
+    /// The next song plays from its beginning, not from its best part.
+    pub from_start: bool,
+}
+
+impl Default for Wish {
+    fn default() -> Self {
+        Self {
+            volume: 1.0,
+            fade_ms: rsing_ui::preview::AUDIO_FADE_MS,
+            video: true,
+            from_start: false,
+        }
+    }
+}
+
 pub struct SongPreview {
+    pub wish: Wish,
+    /// The selected song was heard already.
+    heard: bool,
     epoch: Arc<AtomicU64>,
     key: Option<PathBuf>,
     entry: Option<SongIndexEntry>,
@@ -83,6 +108,8 @@ impl SongPreview {
             .expect("spawn preview video worker");
 
         SongPreview {
+            wish: Wish::default(),
+            heard: false,
             epoch,
             key: None,
             entry: None,
@@ -104,7 +131,11 @@ impl SongPreview {
     pub fn update(&mut self, entry: Option<&SongIndexEntry>, dt_ms: f64) {
         let key = entry.map(|e| &e.txt_path);
         if key != self.key.as_ref() {
-            self.begin(entry.cloned());
+            let mut entry = entry.cloned();
+            if let Some(entry) = entry.as_mut().filter(|_| self.wish.from_start) {
+                entry.metadata.preview_start = Some(0.0);
+            }
+            self.begin(entry);
         }
         self.poll_ready();
         if self.key.is_none() {
@@ -115,7 +146,7 @@ impl SongPreview {
         if requests.audio {
             self.request_audio();
         }
-        if requests.video {
+        if requests.video && self.wish.video {
             self.request_video();
         }
         self.tick_playback(dt_ms);
@@ -124,6 +155,7 @@ impl SongPreview {
     fn begin(&mut self, entry: Option<SongIndexEntry>) {
         let epoch = self.epoch.fetch_add(1, Ordering::AcqRel) + 1;
         self.audio = None;
+        self.heard = false;
         self.retire_active_video();
         self.timeline.reset();
         self.clock = Arc::new(SongClock::new());
@@ -183,6 +215,7 @@ impl SongPreview {
                     audio.start();
                     if audio.is_playing() {
                         self.audio = Some(audio);
+                        self.heard = true;
                         self.timeline.activate_audio();
                     } else {
                         self.timeline.deactivate_audio();
@@ -232,9 +265,20 @@ impl SongPreview {
         }
     }
 
+    /// Whether the selected song can be heard, for going on to the next one.
+    pub fn sound(&self) -> rsing_ui::shuffle::Sound {
+        use rsing_ui::shuffle::Sound;
+        match (&self.audio, &self.entry) {
+            (Some(_), _) => Sound::Playing,
+            (None, Some(entry)) if !self.heard && entry.audio.is_some() => Sound::Waiting,
+            _ => Sound::Over,
+        }
+    }
+
     fn tick_playback(&mut self, dt_ms: f64) {
         if let Some(audio) = &mut self.audio {
-            audio.set_volume(self.timeline.audio_gain());
+            let gain = self.timeline.audio_gain(self.wish.fade_ms);
+            audio.set_volume(gain * self.wish.volume);
             if (self.end_ms > 0.0 && self.clock.position_ms() >= self.end_ms) || !audio.is_playing()
             {
                 self.audio = None;
@@ -407,6 +451,45 @@ fn load_video(job: VideoJob) -> Result<(VideoPlayer, f64, f64), String> {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_wish_decides_where_the_next_song_begins() {
+        let mut entry = rsing_library::SongIndexEntry {
+            medley: None,
+            title: "T".into(),
+            lyrics: Default::default(),
+            artist: "A".into(),
+            txt_path: "a.txt".into(),
+            folder: "nowhere".into(),
+            metadata: Default::default(),
+            category: String::new(),
+            audio: Some("a.mp3".into()),
+            video: None,
+            cover: None,
+            background: None,
+            facts: Default::default(),
+        };
+        entry.metadata.preview_start = Some(40.0);
+        let mut preview = SongPreview::new();
+        let start = |preview: &SongPreview| {
+            let entry = preview.entry.as_ref().unwrap();
+            entry.metadata.preview_start
+        };
+        use rsing_ui::shuffle::Sound;
+        assert_eq!(preview.sound(), Sound::Over, "no song");
+        preview.update(Some(&entry), 1.0);
+        let now = (start(&preview), preview.sound());
+        assert_eq!(now, (Some(40.0), Sound::Waiting));
+        // The song that plays already stays where it is.
+        preview.wish.from_start = true;
+        preview.update(Some(&entry), 1.0);
+        assert_eq!(start(&preview), Some(40.0));
+        entry.txt_path = "b.txt".into();
+        entry.audio = None;
+        preview.update(Some(&entry), 1.0);
+        let now = (start(&preview), preview.sound());
+        assert_eq!(now, (Some(0.0), Sound::Over));
+    }
 
     #[test]
     fn prepared_preview_audio_starts_at_exact_silence() {

@@ -1,0 +1,826 @@
+use super::*;
+use rsing_library::SongIndexEntry;
+use rsing_ui::contest::Songs;
+
+fn library(count: usize) -> Vec<SongIndexEntry> {
+    let song = |i: usize| SongIndexEntry {
+        medley: Some(rsing_format::medley::Medley {
+            start_beat: 0.0,
+            end_beat: 48.0,
+            automatic: false,
+        }),
+        title: format!("Synthetic song {i}"),
+        artist: "Synthetic artist".into(),
+        txt_path: format!("song{i}.txt").into(),
+        folder: ".".into(),
+        category: if i.is_multiple_of(2) { "Even" } else { "Odd" }.into(),
+        metadata: Default::default(),
+        lyrics: Default::default(),
+        audio: None,
+        video: None,
+        cover: None,
+        background: None,
+        facts: Default::default(),
+    };
+    (0..count).map(song).collect()
+}
+
+fn app() -> App {
+    let themes = rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/nonexistent-themes"));
+    let mut app = App::from_library(library(12), Default::default(), themes);
+    app.game.state = AppState::MainMenu;
+    app
+}
+
+fn press(app: &mut App, keys: &[KeyCode]) {
+    for key in keys {
+        app.key_down(*key, None);
+    }
+}
+
+/// A party of two teams with one mode in every round.
+fn party(app: &mut App, mode: Mode, sizes: &[i64]) {
+    contest::save_modes(&mut app.settings, true, &[mode]);
+    app.settings.party_teams = sizes.to_vec();
+    app.settings.party_rounds = 2;
+    app.contest = Contest::new(&app.settings);
+    app.open_party();
+    app.key_down(KeyCode::Enter, None);
+    assert_eq!(app.contest.page, Page::Round);
+    let party = app.contest.party.as_ref().unwrap();
+    assert!(party.rounds.iter().all(|round| round.mode == mode));
+}
+
+/// The song of the round as it runs, without sound.
+fn session(app: &App) -> GameplaySession {
+    let song = rsing_format::parse_song(
+        "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n: 0 4 0 la\n- 4\n: 8 4 0 la\nE\n",
+    );
+    let clock = Arc::new(SongClock::new());
+    let names = app.game.players.names.clone();
+    let easy = rsing_scoring::Difficulty::Easy;
+    GameplaySession {
+        voices: rsing_ui::SongVoice::all(&song),
+        engine: rsing_ui::GameplayEngine::new(
+            &song,
+            names.len(),
+            44_100,
+            2_048,
+            clock.clone(),
+            easy,
+        ),
+        song,
+        audio: AudioPlayer::new(Some(clock)),
+        video: None,
+        mic: rsing_platform::mic::MicCapture::new(44_100, 2_048, names.len()),
+        num_players: names.len(),
+        names,
+        recording: None,
+        show: Default::default(),
+        audio_duration_ms: None,
+        audio_started: false,
+        paused: false,
+        playback: Default::default(),
+    }
+}
+
+/// Draw a song, count it in and stand on the stage.
+fn begin(app: &mut App) {
+    press(app, &[KeyCode::KeyR, KeyCode::Enter]);
+    assert_eq!(app.game.state, AppState::Countdown);
+    app.game.tick_countdown(3_000.0);
+    let session = session(app);
+    app.appoint_referee(&session.engine, session.voices[0].song.lines.len());
+    app.screen = Screen::Gameplay(Box::new(session));
+    app.game.state = AppState::Gameplay;
+}
+
+/// Judge these scores of the engine in the running song.
+fn judge(app: &mut App, now_ms: f64, scores: &[i64]) -> (Vec<i64>, bool) {
+    let Screen::Gameplay(session) = &mut app.screen else {
+        panic!("nobody sings");
+    };
+    let mut points = scores.to_vec();
+    let ended = app.contest.judge(session, now_ms, &mut points, true);
+    (points, ended)
+}
+
+/// Everybody hits the first line of the song.
+fn sing_first_line(session: &mut GameplaySession) {
+    let clock = session.audio.clock().clone();
+    let notes = session.voices[0].model.notes.clone();
+    while clock.position_ms() < 1_000.0 {
+        clock.advance_ms(session.engine.block_duration_ms());
+        for player in 0..session.num_players {
+            session.engine.record_pitch(player, Some(notes[0].pitch));
+        }
+        session.engine.update(&session.voices);
+    }
+}
+
+#[test]
+fn a_party_goes_from_the_menu_to_the_winners() {
+    let mut app = app();
+    app.main_menu.cursor = app
+        .main_menu
+        .items
+        .iter()
+        .position(|(l, _)| l == "Party")
+        .unwrap();
+    press(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.game.state, AppState::Party);
+    press(&mut app, &[KeyCode::Escape]);
+    assert_eq!(app.game.state, AppState::MainMenu);
+    party(&mut app, Mode::Duel, &[2, 1]);
+    for round in 0..2 {
+        begin(&mut app);
+        assert_eq!(app.game.players.names.len(), 2, "one of each team");
+        app.finish_song();
+        assert_eq!(app.game.state, AppState::Party);
+        assert_eq!(app.contest.page, Page::Table);
+        assert_eq!(app.contest.party.as_ref().unwrap().completed, round + 1);
+        assert!(app.results_media.is_none());
+        if round == 0 {
+            press(&mut app, &[KeyCode::Escape]);
+            assert_eq!(app.game.state, AppState::ConfirmPartyExit);
+            press(&mut app, &[KeyCode::Escape, KeyCode::Enter]);
+            assert_eq!(app.contest.page, Page::Round);
+        }
+    }
+    press(&mut app, &[KeyCode::Enter]);
+    assert_eq!(
+        app.game.state,
+        AppState::Party,
+        "the winners stay for a moment"
+    );
+    app.contest.party.as_mut().unwrap().presentation_ms = FINALE_MS;
+    press(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.game.state, AppState::MainMenu);
+    assert!(!app.in_contest());
+}
+
+#[test]
+fn leaving_the_countdown_leads_back_to_the_round() {
+    let mut app = app();
+    party(&mut app, Mode::Duel, &[1, 1]);
+    press(&mut app, &[KeyCode::KeyR, KeyCode::Enter, KeyCode::Escape]);
+    assert_eq!(
+        (app.game.state, app.contest.page),
+        (AppState::Party, Page::Round)
+    );
+    assert!(app.contest.party.as_ref().unwrap().ready());
+    app.refuse_song("unused");
+    let party = app.contest.party.as_ref().unwrap();
+    assert!(!party.ready(), "a broken song is taken back");
+    assert_eq!(party.teams[0].jokers, 1, "and costs nothing");
+    assert_eq!(app.contest.notice, Some(BROKEN_SONG));
+}
+
+#[test]
+fn the_mode_decides_what_is_visible_and_when_the_song_ends() {
+    let mut app = app();
+    party(&mut app, Mode::Lead1000, &[1, 1]);
+    begin(&mut app);
+    assert_eq!(
+        judge(&mut app, 100.0, &[1_500, 600]),
+        (vec![1_500, 600], false)
+    );
+    assert_eq!(
+        judge(&mut app, 200.0, &[1_700, 600]),
+        (vec![1_700, 600], true)
+    );
+    app.finish_song();
+    let verdict = app.contest.last.clone().unwrap();
+    assert_eq!(verdict.winners, [true, false]);
+    assert!(!verdict.unchanged, "half a song gives no record");
+    let (record, normal) = app.contest_record();
+    assert!(!normal);
+    let running = app.contest.party.take();
+    assert_eq!(app.contest_record(), (None, true), "a song after the party");
+    app.contest.party = running;
+    let record = record.unwrap();
+    assert_eq!(
+        (record.contest.as_str(), record.mode.as_str()),
+        ("party", Mode::Lead1000.code())
+    );
+    assert_eq!(record.points[0], 1_700);
+
+    party(&mut app, Mode::Blind, &[1, 1]);
+    let hidden = app.hidden_parts();
+    assert!(hidden.notes && !hidden.lyrics);
+    begin(&mut app);
+    press(&mut app, &[KeyCode::KeyN, KeyCode::KeyL]);
+    assert_eq!(app.hidden_parts(), hidden, "nobody changes it");
+    app.settings.stage_view = rsing_library::StageView::Lyrics;
+    assert_eq!(app.stage_view(), rsing_library::StageView::Focus);
+}
+
+#[test]
+fn a_challenge_with_normal_duels_is_recorded_as_ever() {
+    let mut app = app();
+    app.game.state = AppState::ChallengeSetup;
+    app.challenge_setup.players.focus = app.challenge_setup.players.start_focus();
+    press(&mut app, &[KeyCode::Enter]);
+    let challenge = app.challenge.as_ref().unwrap();
+    assert!(challenge
+        .rounds
+        .iter()
+        .all(|round| round.mode == Mode::Duel));
+    assert_eq!(challenge.current().unwrap().jokers, 5);
+    begin(&mut app);
+    judge(&mut app, 100.0, &[4_321, 1_234]);
+    app.finish_song();
+    assert_eq!(app.game.state, AppState::ChallengeTable);
+    assert_eq!(app.contest_record(), (None, true));
+}
+
+#[test]
+fn a_round_that_is_left_is_sung_again_or_counts() {
+    for counts in [false, true] {
+        let mut app = app();
+        app.settings.aborted_counts = counts;
+        party(&mut app, Mode::Duel, &[1, 1]);
+        begin(&mut app);
+        // Before anybody has sung a line it never counts.
+        app.abort_song();
+        assert_eq!(app.contest.party.as_ref().unwrap().completed, 0);
+        press(&mut app, &[KeyCode::Enter]);
+        app.game.tick_countdown(3_000.0);
+        let session = session(&app);
+        app.appoint_referee(&session.engine, 2);
+        app.screen = Screen::Gameplay(Box::new(session));
+        judge(&mut app, 100.0, &[900, 1_000]);
+        app.contest.judged = vec![1, 1];
+        app.abort_song();
+        let party = app.contest.party.as_ref().unwrap();
+        assert_eq!(party.completed, usize::from(counts));
+        assert_eq!(party.teams[1].points, usize::from(counts));
+        assert_eq!(app.contest.page == Page::Table, counts);
+        if counts {
+            assert!(!app.contest_record().1);
+        }
+    }
+}
+
+#[test]
+fn the_microphone_goes_through_the_whole_team() {
+    let mut app = app();
+    party(&mut app, Mode::TeamSinging, &[3, 1]);
+    begin(&mut app);
+    judge(&mut app, 100.0, &[0, 0]);
+    let party = app.contest.party.as_ref().unwrap();
+    let Screen::Gameplay(session) = &app.screen else {
+        panic!("nobody sings");
+    };
+    assert_eq!(session.names[0], party.names[party.member_at(0, 0)]);
+    assert_eq!(app.contest.next_singers().len(), 2);
+    app.finish_song();
+    assert_eq!(app.contest.party.as_ref().unwrap().sung, [1; 4]);
+}
+
+/// Name and points of everybody in the session log for these scores of the
+/// engine.
+fn logged(app: &mut App, scores: &[i64], uncounted: &[bool]) -> Vec<(String, i64)> {
+    let Screen::Gameplay(mut session) = std::mem::replace(&mut app.screen, Screen::None) else {
+        panic!("nobody sings");
+    };
+    session.engine.uncounted = uncounted.to_vec();
+    app.results = session.result_rows();
+    for (row, score) in app.results.iter_mut().zip(scores) {
+        row.score = *score;
+    }
+    let singers = app.logged_singers(&session).into_iter();
+    let singers = singers.map(|singer| (singer.name, singer.score)).collect();
+    app.screen = Screen::Gameplay(session);
+    singers
+}
+
+#[test]
+fn the_session_log_has_the_points_of_the_round() {
+    let mut app = app();
+    party(&mut app, Mode::ScoreSwap, &[1, 1]);
+    begin(&mut app);
+    judge(&mut app, 0.0, &[0, 0]);
+    let scores = [1_000, 500];
+    let (points, _) = judge(&mut app, 60_000.0, &scores);
+    assert_eq!(points, [500, 1_000], "they were swapped");
+    let singers = logged(&mut app, &scores, &[false; 2]);
+    assert_eq!(singers.iter().map(|s| s.1).collect::<Vec<_>>(), points);
+    // Whoever is left out does not move the points of the others.
+    let singers = logged(&mut app, &scores, &[true, false]);
+    assert_eq!(singers.iter().map(|s| s.1).collect::<Vec<_>>(), [1_000]);
+    // Without rules the score of the engine counts.
+    app.contest = Contest::new(&app.settings);
+    let singers = logged(&mut app, &scores, &[false; 2]);
+    assert_eq!(singers.iter().map(|s| s.1).collect::<Vec<_>>(), scores);
+}
+
+#[test]
+fn the_session_log_counts_hits_as_the_table_does() {
+    let mut app = app();
+    party(&mut app, Mode::PitchPerfect, &[1, 1]);
+    begin(&mut app);
+    // The first one has nothing but good lines, the other one sings none.
+    let referee = app.contest.referee.as_mut().unwrap();
+    referee.update(Progress {
+        now_ms: 100.0,
+        scores: &[700, 600],
+        lines: &[(0, 1.0); 20],
+    });
+    let table = referee.verdict().scores;
+    assert!(table[0] >= 1_000 && table[1] == 0, "{table:?}");
+    let singers = logged(&mut app, &[700, 600], &[false; 2]);
+    assert_eq!(singers.iter().map(|s| s.1).collect::<Vec<_>>(), table);
+}
+
+#[test]
+fn the_session_log_names_the_whole_team() {
+    let mut app = app();
+    party(&mut app, Mode::TeamSinging, &[3, 1]);
+    begin(&mut app);
+    judge(&mut app, 100.0, &[700, 600]);
+    let singers = logged(&mut app, &[700, 600], &[false; 2]);
+    let party = app.contest.party.as_ref().unwrap();
+    let names = |team: usize| {
+        let members = party.teams[team].members.iter();
+        let names: Vec<_> = members.map(|&m| party.names[m].clone()).collect();
+        names.join(" & ")
+    };
+    assert_eq!(party.teams[0].members.len(), 3);
+    assert_eq!(singers, [(names(0), 700), (names(1), 600)]);
+}
+
+#[test]
+fn a_medley_belongs_to_its_round() {
+    let mut app = app();
+    party(&mut app, Mode::MedleySurprise, &[1, 1]);
+    press(&mut app, &[KeyCode::KeyR, KeyCode::Enter]);
+    assert_eq!(app.game.state, AppState::Countdown);
+    assert!(app.medley.enabled);
+    assert_eq!((app.medley.total, app.medley.remaining.len()), (5, 4));
+    // A song that cannot be sung is drawn again.
+    let song = app.game.session.song_index;
+    app.leave_medley(song, true);
+    assert_eq!(
+        (app.game.state, app.contest.page),
+        (AppState::Party, Page::Round)
+    );
+    assert_eq!(app.contest.notice, Some(BROKEN_MEDLEY));
+    assert!(!app.medley.enabled && !app.contest.party.as_ref().unwrap().ready());
+
+    press(&mut app, &[KeyCode::KeyR, KeyCode::Enter]);
+    assert_ne!(app.game.session.song_index, song);
+    let session = session(&app);
+    app.results = session.result_rows();
+    app.results[0].score = 4_000;
+    app.results[1].score = 5_000;
+    app.finish_contest_medley();
+    let party = app.contest.party.as_ref().unwrap();
+    assert_eq!((party.completed, party.teams[1].points), (1, 1));
+    assert_eq!(app.game.state, AppState::Party);
+}
+
+#[test]
+fn the_options_are_kept_and_lead_back_where_they_came_from() {
+    let mut app = app();
+    app.game.state = AppState::ChallengeSetup;
+    press(&mut app, &[KeyCode::KeyO]);
+    assert_eq!(
+        (app.game.state, app.contest.page),
+        (AppState::Party, Page::Options)
+    );
+    press(&mut app, &[KeyCode::ArrowDown, KeyCode::ArrowRight]);
+    assert_eq!(
+        app.contest_options(false).source,
+        Source::Folder("Even".into())
+    );
+    press(&mut app, &[KeyCode::ArrowDown, KeyCode::ArrowRight]);
+    assert_eq!(app.settings.difficulty, "medium");
+    press(&mut app, &[KeyCode::ArrowDown, KeyCode::Enter]);
+    assert!(app.contest_options(false).handicap);
+    press(&mut app, &[KeyCode::Escape]);
+    assert_eq!(app.game.state, AppState::ChallengeSetup);
+
+    // From the settings, the list of modes leads back to them.
+    app.game.state = AppState::Settings;
+    use rsing_ui::settings_page::Row;
+    for (row, party, at_first) in [(Row::ChallengeModes, false, 0), (Row::PartyModes, true, 15)] {
+        app.settings_page.focus(row);
+        press(&mut app, &[KeyCode::Enter]);
+        assert_eq!(
+            (app.game.state, app.contest.page),
+            (AppState::Party, Page::Modes)
+        );
+        let other = contest::selected_modes(&app.settings, !party);
+        let count = |app: &App| contest::selected_modes(&app.settings, party).len();
+        assert_eq!(count(&app), at_first);
+        for (target, left) in [
+            (ModeTarget::All, 35),
+            (ModeTarget::Mode(0), 34),
+            (ModeTarget::Standard, 15),
+            (ModeTarget::None, 0),
+            (ModeTarget::Mode(0), 1),
+            (ModeTarget::Mode(0), 0),
+        ] {
+            app.party_click(Target::Mode(target));
+            assert_eq!(count(&app), left, "{target:?}");
+        }
+        app.party_click(Target::Mode(ModeTarget::All));
+        assert_eq!(contest::selected_modes(&app.settings, !party), other);
+        press(&mut app, &[KeyCode::Escape]);
+        assert_eq!(app.game.state, AppState::Settings);
+    }
+}
+
+#[test]
+fn the_pages_show_the_source_without_looking_for_its_songs() {
+    let mut app = app();
+    let list = app.panels.lists.create("Mix").unwrap();
+    app.panels.lists.add(list, &app.game.library[1]);
+    app.contest.source = Source::Playlist {
+        name: "Mix".into(),
+        songs: Vec::new(),
+    };
+    app.open_party();
+    let shown = |app: &App| app.shown_contest_options().source;
+    assert_eq!(shown(&app).name(), "Mix");
+    // Nothing is looked up while a page is open.
+    app.panels.lists.delete(list);
+    assert_eq!(shown(&app).name(), "Mix");
+    assert_eq!(app.contest_options(true).source, Source::All);
+    // A list that is gone is not offered by the next page.
+    app.open_contest_options(true);
+    assert_eq!(shown(&app), Source::All);
+    assert_eq!(app.shown_contest_options().modes.len(), 15);
+    // Neither is a folder that is not in the new library.
+    app.contest.source = Source::Folder("Odd".into());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.library_reading = Some(receiver);
+    let songs = library(1);
+    let read = rsing_library::Library {
+        songs,
+        ..Default::default()
+    };
+    sender.send(read).unwrap();
+    app.game.state = AppState::Profiles;
+    app.poll_library();
+    assert_eq!(shown(&app), Source::All);
+}
+
+#[test]
+fn a_challenge_takes_its_rules_from_the_settings() {
+    let mut app = app();
+    app.settings.challenge_jokers = 2;
+    contest::save_modes(&mut app.settings, false, &[Mode::Reach7000]);
+    app.contest.source = Source::Folder("Odd".into());
+    app.game.state = AppState::ChallengeSetup;
+    app.challenge_setup.players.focus = app.challenge_setup.players.start_focus();
+    press(&mut app, &[KeyCode::Enter]);
+    let round = app.challenge.as_ref().unwrap().current().unwrap().clone();
+    assert_eq!((round.mode, round.jokers), (Mode::Reach7000, 2));
+    begin(&mut app);
+    let song = app.game.session.song_index.unwrap();
+    assert_eq!(song % 2, 1, "only from the chosen folder");
+    judge(&mut app, 100.0, &[6_000, 5_000]);
+    app.finish_song();
+    let challenge = app.challenge.as_ref().unwrap();
+    assert!(challenge.rounds[0].verdict.as_ref().unwrap().nobody_won());
+    assert!(challenge.standings.iter().all(|row| row.points == 0));
+}
+
+#[test]
+fn the_setup_keeps_its_teams_and_opens_profiles() {
+    let mut app = app();
+    app.open_party();
+    app.contest.setup.set_focus(Control::Size(1));
+    let before = app.contest.setup.sizes[1];
+    press(
+        &mut app,
+        &[KeyCode::Enter, KeyCode::ArrowRight, KeyCode::Enter],
+    );
+    assert_eq!(app.contest.setup.sizes[1], before + 1);
+    assert_eq!(app.settings.party_teams[1], before as i64 + 1);
+    app.party_click(Target::Change(Control::Rounds, 1));
+    assert_eq!(app.settings.party_rounds, 11);
+    app.party_click(Target::Setup(Control::Player(1)));
+    assert_eq!(app.game.state, AppState::Profiles);
+    press(&mut app, &[KeyCode::F4]);
+    assert_eq!(app.game.state, AppState::Party);
+    assert_eq!(app.contest.setup.focus(), Control::Player(2));
+    press(&mut app, &[KeyCode::F2]);
+    assert_eq!(app.statistics.profile_parent, Some(AppState::Party));
+}
+
+#[test]
+fn averages_reach_only_the_contest_that_asked() {
+    let mut app = app();
+    app.settings.contest_handicap = true;
+    party(&mut app, Mode::Duel, &[1, 1]);
+    let id = app.contest.averages_request;
+    app.accept_averages(id.wrapping_sub(1), vec![Some(1.0), Some(2.0)]);
+    app.accept_averages(id, vec![Some(1.0)]);
+    let party = |app: &App| app.contest.party.as_ref().unwrap().averages.clone();
+    assert_eq!(party(&app), [None, None]);
+    app.accept_averages(id, vec![Some(8_000.0), Some(4_500.0)]);
+    assert_eq!(party(&app), [Some(8_000.0), Some(4_500.0)]);
+    let entrants = app.contest.party.as_ref().unwrap().entrants();
+    assert!((entrants[0].handicap - 0.8).abs() < 1e-9 && entrants[1].handicap == 1.0);
+}
+
+/// The scores on the pause screen.
+fn paused_scores(app: &mut App) -> Vec<Option<i64>> {
+    press(app, &[KeyCode::KeyP]);
+    let (scene, _) = app.update_pause(16.0).expect("the pause screen");
+    scene.singers.into_iter().map(|(_, score)| score).collect()
+}
+
+#[test]
+fn the_pause_screen_knows_no_more_than_the_cards() {
+    let mut app = app();
+    party(&mut app, Mode::Unscored, &[1, 1]);
+    begin(&mut app);
+    judge(&mut app, 100.0, &[4_000, 2_000]);
+    assert_eq!(paused_scores(&mut app), [None, None]);
+
+    // The bar begins in the middle, so half of the points count.
+    party(&mut app, Mode::LinePoints, &[1, 1]);
+    begin(&mut app);
+    let (points, _) = judge(&mut app, 100.0, &[4_000, 2_000]);
+    assert_eq!(points, [2_000, 1_000]);
+    assert_eq!(
+        paused_scores(&mut app),
+        points.into_iter().map(Some).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_contest_promises_only_records_that_it_can_keep() {
+    let mut app = app();
+    for (mode, ranked) in [
+        (Mode::Blind, true),
+        (Mode::Regulator, false),
+        (Mode::TeamSinging, false),
+        (Mode::Lead500, false),
+    ] {
+        party(&mut app, mode, &[2, 2]);
+        assert_eq!(app.round_is_ranked(2), ranked, "{mode:?}");
+    }
+    app.settings.contest_handicap = true;
+    party(&mut app, Mode::Duel, &[1, 1]);
+    assert!(app.round_is_ranked(2), "the averages are not known");
+    let party = app.contest.party.as_mut().unwrap();
+    party.averages = vec![Some(8_000.0), Some(4_500.0)];
+    assert!(!app.round_is_ranked(2));
+}
+
+#[test]
+fn a_song_that_no_rule_has_stopped_counts_as_before() {
+    let mut app = app();
+    party(&mut app, Mode::Lead1000, &[1, 1]);
+    begin(&mut app);
+    judge(&mut app, 100.0, &[1_500, 1_000]);
+    app.finish_song();
+    assert!(app.contest_record().1);
+}
+
+#[test]
+fn the_statistics_have_the_winner_of_the_table() {
+    for (by_score, won) in [(false, [false, false]), (true, [true, false])] {
+        let mut app = app();
+        app.settings.points_by_score = by_score;
+        contest::save_modes(&mut app.settings, false, &[Mode::AtLeast5000]);
+        app.game.state = AppState::ChallengeSetup;
+        app.challenge_setup.players.focus = app.challenge_setup.players.start_focus();
+        press(&mut app, &[KeyCode::Enter]);
+        begin(&mut app);
+        let Screen::Gameplay(session) = &app.screen else {
+            panic!("nobody sings");
+        };
+        app.results = session.result_rows();
+        app.results[0].score = 4_000;
+        app.results[1].score = 3_000;
+        app.finish_contest_round();
+        let challenge = app.challenge.as_ref().unwrap();
+        let players = challenge.rounds[0].players;
+        let table = players.map(|p| challenge.standings[p].wins == 1);
+        assert_eq!(table, won);
+        assert_eq!(app.contest_record().0.unwrap().won, won);
+    }
+}
+
+#[test]
+fn a_contest_shows_nothing_that_follows_other_points() {
+    let mut app = app();
+    for (mode, known) in [(Mode::Duel, true), (Mode::LinePoints, false)] {
+        party(&mut app, mode, &[1, 1]);
+        begin(&mut app);
+        let Screen::Gameplay(session) = &mut app.screen else {
+            panic!("nobody sings");
+        };
+        let attainable = app.contest.attainable(&session.engine);
+        assert_eq!(attainable, vec![10_000; if known { 2 } else { 0 }]);
+        // Nobody sings, but the rules have given the second one points.
+        for now_ms in [0.0, 60_000.0] {
+            session.audio.clock().set_position_ms(now_ms);
+            for player in 0..2 {
+                session.engine.record_pitch(player, None);
+            }
+            session.present(16.0, &[0, 3_000], false);
+        }
+        let crown = session.show.crown.expect("everybody has finished a line");
+        assert_eq!(crown.player, 1);
+    }
+}
+
+#[test]
+fn whoever_is_out_can_reach_no_more_points() {
+    let mut app = app();
+    party(&mut app, Mode::Behind1000, &[1, 1, 1]);
+    begin(&mut app);
+    let (_, ended) = judge(&mut app, 100.0, &[3_000, 2_500, 1_500]);
+    assert!(!ended, "two are still in");
+    judge(&mut app, 200.0, &[3_000, 2_500, 2_600]);
+    let Screen::Gameplay(session) = &app.screen else {
+        panic!("nobody sings");
+    };
+    let attainable = app.contest.attainable(&session.engine);
+    assert_eq!(attainable, [10_000, 10_000, 1_500]);
+}
+
+#[test]
+fn a_medley_of_a_contest_respects_the_medley_tags() {
+    let mut app = app();
+    for song in &mut app.game.library[6..] {
+        song.medley.as_mut().unwrap().automatic = true;
+    }
+    app.settings.medley_tagged = true;
+    let check = |app: &mut App, mode: Mode| {
+        // The choice of the start holds for the whole contest.
+        app.settings.medley_tagged = false;
+        press(app, &vec![KeyCode::KeyR; Songs::wanted(mode)]);
+        press(app, &[KeyCode::Enter]);
+        app.settings.medley_tagged = true;
+        let first = app.game.session.song_index.unwrap();
+        let songs = app.medley.remaining.iter().copied().chain([first]);
+        let songs: Vec<_> = songs.collect();
+        assert_eq!(songs.len(), 5);
+        assert!(songs.iter().all(|song| *song < 6), "{songs:?}");
+        app.leave_medley(None, false);
+    };
+    let challenge = |app: &mut App| {
+        let modes = contest::selected_modes(&app.settings, true);
+        contest::save_modes(&mut app.settings, false, &modes);
+        app.game.state = AppState::ChallengeSetup;
+        app.challenge_setup.players.focus = app.challenge_setup.players.start_focus();
+        press(app, &[KeyCode::Enter]);
+        app.challenge.as_ref().unwrap().rounds[0].mode
+    };
+    // The players draw all songs of the first one and only one of the other.
+    for mode in [Mode::Medley, Mode::MedleySurprise] {
+        app.challenge = None;
+        party(&mut app, mode, &[1, 1]);
+        check(&mut app, mode);
+        assert_eq!(challenge(&mut app), mode);
+        check(&mut app, mode);
+    }
+
+    // Four songs are too few for a medley.
+    for song in &mut app.game.library[4..] {
+        song.medley.as_mut().unwrap().automatic = true;
+    }
+    assert_eq!(challenge(&mut app), Mode::Duel);
+    app.challenge = None;
+    app.contest = Contest::new(&app.settings);
+    app.open_party();
+    press(&mut app, &[KeyCode::Enter]);
+    let party = app.contest.party.as_ref().unwrap();
+    assert_eq!(party.rounds[0].mode, Mode::Duel);
+}
+
+#[test]
+fn a_full_bar_rings_once() {
+    use rsing_audio::Sound;
+    for (mode, expected) in [
+        (Mode::PitchPerfect, vec![Sound::Star(4)]),
+        (Mode::LineBonus, vec![]),
+    ] {
+        let mut app = app();
+        party(&mut app, mode, &[1, 1]);
+        begin(&mut app);
+        let Screen::Gameplay(session) = &mut app.screen else {
+            panic!("nobody sings");
+        };
+        // Both singers fill the bar with the same line.
+        let line = [(0, 1.0), (1, 1.0)];
+        let referee = app.contest.referee.as_mut().unwrap();
+        for _ in 0..3 {
+            referee.update(Progress {
+                lines: &line,
+                ..Default::default()
+            });
+        }
+        sing_first_line(session);
+        app.observe_sounds();
+        app.sounds.take_played();
+        judge(&mut app, 3_000.0, &[0, 0]);
+        app.observe_sounds();
+        assert_eq!(app.sounds.take_played(), expected, "{mode:?}");
+        judge(&mut app, 3_100.0, &[0, 0]);
+        app.observe_sounds();
+        assert_eq!(app.sounds.take_played(), [], "only once");
+    }
+}
+
+/// Pictures for looking at the pages, see the scenes of the main tests.
+pub(crate) const SCENES: [&str; 11] = [
+    "party-setup",
+    "party-setup-three",
+    "party-options",
+    "party-modes",
+    "party-modes-collage",
+    "party-modes-none-collage",
+    "party-round-empty",
+    "party-round",
+    "party-round-medley",
+    "party-table",
+    "party-final",
+];
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn scene(
+    name: &str,
+    entries: &[SongIndexEntry],
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    let names = [
+        "Alex", "Sam", "Kim", "Robin", "Charlie", "Jules", "Taylor", "Morgan",
+    ];
+    let three = name != "party-setup";
+    let settings = rsing_library::Settings {
+        party_player_names: names.map(String::from).to_vec(),
+        party_teams: if three { vec![3, 2, 3] } else { vec![4, 4] },
+        party_rounds: 20,
+        contest_handicap: name == "party-options",
+        ..Default::default()
+    };
+    let mut contest = Contest::new(&settings);
+    let options = Options {
+        modes: if name == "party-round-medley" {
+            vec![Mode::MedleyBlindSurprise]
+        } else if name == "party-modes-none-collage" {
+            Vec::new()
+        } else {
+            Mode::standard_selection()
+        },
+        ..Options::from_settings(&settings, true)
+    };
+    let teams = contest.setup.teams();
+    let all: Vec<_> = (0..entries.len()).collect();
+    let roster = names.map(String::from).to_vec();
+    let mut party = Party::new(roster, teams, 20, 3, options.clone(), 9).unwrap();
+    let done = match name {
+        "party-final" => 20,
+        "party-table" => 7,
+        _ => 4,
+    };
+    for round in 0..done {
+        while !party.ready() && party.draw_song(&all, 0.5, None) {}
+        // A small library has too few songs for a medley.
+        let mode = party.current().unwrap().mode;
+        let missing = Songs::wanted(mode).saturating_sub(party.rounds[round].songs.drawn.len());
+        party.rounds[round].songs.drawn.extend(vec![0; missing]);
+        let scores = [7_310, 6_880, 8_040].map(|score| (score * (round as i64 + 3)) % 9_000);
+        party.record(round, Verdict::of_scores(mode, &scores));
+    }
+    if name == "party-round" || name == "party-round-medley" {
+        party.draw_song(&all, 0.2, None);
+    }
+    party.presentation_ms = 400.0;
+    contest.party = Some(party);
+    contest.page = match name {
+        "party-options" => Page::Options,
+        _ if name.starts_with("party-modes") => Page::Modes,
+        "party-table" | "party-final" => Page::Table,
+        _ if name.starts_with("party-round") => Page::Round,
+        _ => Page::Setup,
+    };
+    draw(
+        &contest,
+        &options,
+        "medium",
+        entries,
+        false,
+        name.ends_with("-collage"),
+        gpu,
+        text,
+        list,
+        w,
+        h,
+        hits,
+    );
+}

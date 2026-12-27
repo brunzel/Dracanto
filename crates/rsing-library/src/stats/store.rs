@@ -1,4 +1,5 @@
 use super::*;
+use rsing_platform::mic::MAX_PLAYERS;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
 use std::{
     collections::HashMap,
@@ -16,6 +17,8 @@ pub struct Store {
     // It releases on crash; history transactions remain short and atomic.
     _owner: Option<Connection>,
 }
+/// The singers of a round, nine participants of a Challenge and three teams of four.
+pub const MAX_SELECTIONS: usize = MAX_PLAYERS + 9 + 12;
 type Written = std::result::Result<(), WriteError>;
 
 const DELETED_PROFILES: &str = "CREATE TABLE deleted_profiles (player TEXT PRIMARY KEY REFERENCES players(id)); PRAGMA user_version=2;";
@@ -27,6 +30,33 @@ const DELETED_PROFILES: &str = "CREATE TABLE deleted_profiles (player TEXT PRIMA
 /// `dissolved_duets` names solo songs that were a duet. The results of their
 /// second part are history, not records.
 const PARTS: &str = "ALTER TABLE performances ADD COLUMN part INTEGER NOT NULL DEFAULT 0 CHECK(part BETWEEN 0 AND 2); CREATE TABLE dissolved_duets (song TEXT PRIMARY KEY REFERENCES songs(id));";
+/// Players from the fifth on, whom `performances` refuses since 1.0. That program
+/// and 1.1 read the first four singers of such a round and leave the others alone.
+/// Every read of results takes both tables, see `both`.
+const MORE_PERFORMANCES: &str = include_str!("more_performances.sql");
+/// The players for whom `performances` has room.
+const FIRST_SLOTS: usize = 4;
+/// The table with the results of a player.
+fn performances(slot: usize) -> &'static str {
+    if slot < FIRST_SLOTS {
+        "performances"
+    } else {
+        "more_performances"
+    }
+}
+/// A query of `performances` with the players of the other table behind it.
+pub(super) fn both(query: &str) -> String {
+    let others = query.replace("performances", "more_performances");
+    format!("{query} UNION ALL {others}")
+}
+/// Rounds with a mode. Dracanto 1.0 never looks at this table, so it needs no
+/// other version number and no copy of the file.
+const CONTESTS: &str = "CREATE TABLE IF NOT EXISTS contest_results (
+ attempt TEXT NOT NULL REFERENCES attempts(id), slot INTEGER NOT NULL CHECK(slot BETWEEN 0 AND 3),
+ contest TEXT NOT NULL CHECK(contest IN ('challenge','party')), mode TEXT NOT NULL,
+ points INTEGER NOT NULL, won INTEGER NOT NULL CHECK(won IN (0,1)), marks INTEGER,
+ PRIMARY KEY(attempt,slot)
+);";
 fn sql<T>(r: rusqlite::Result<T>) -> std::result::Result<T, WriteError> {
     r.map_err(WriteError::from)
 }
@@ -66,23 +96,43 @@ impl Store {
                 return Err("Unrecognized statistics database; original file preserved".into());
             }
             sql(db.execute_batch("BEGIN IMMEDIATE"))?;
-            if let Err(error) = db.execute_batch(include_str!("schema.sql")) {
+            if let Err(error) = db.execute_batch(&format!(
+                "{MORE_PERFORMANCES}{}",
+                include_str!("schema.sql")
+            )) {
                 let _ = db.execute_batch("ROLLBACK");
                 return Err(error.to_string());
             }
             sql(db.execute_batch("COMMIT"))?;
         }
-        let parts: bool = sql(db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('performances') WHERE name='part')",
-            [],
-            |r| r.get(0),
-        ))?;
-        if version == 1 {
-            migrate(&db, path, "before-v2", &[DELETED_PROFILES, PARTS])?;
-        } else if !parts {
-            migrate(&db, path, "before-parts", &[PARTS])?;
+        let has = |what: &str| -> std::result::Result<bool, WriteError> {
+            sql(
+                db.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {what})"), [], |r| {
+                    r.get(0)
+                }),
+            )
+        };
+        // The copy is named after the oldest thing that is missing.
+        let steps = [
+            ("before-v2", DELETED_PROFILES, version != 1),
+            (
+                "before-parts",
+                PARTS,
+                has("pragma_table_info('performances') WHERE name='part'")?,
+            ),
+            (
+                "before-six-players",
+                MORE_PERFORMANCES,
+                has("sqlite_master WHERE type='table' AND name='more_performances'")?,
+            ),
+        ];
+        let missing: Vec<_> = steps.iter().filter(|(_, _, there)| !there).collect();
+        if let Some((copy, _, _)) = missing.first() {
+            let steps: Vec<&str> = missing.iter().map(|(_, step, _)| *step).collect();
+            migrate(&db, path, copy, &steps)?;
         }
         sql(db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA cache_size=-4096; PRAGMA wal_autocheckpoint=256;"))?;
+        sql(db.execute_batch(CONTESTS))?;
         sql(db.execute_batch("BEGIN IMMEDIATE; UPDATE attempts SET status='interrupted' WHERE status='in_progress'; UPDATE tournaments SET status='interrupted' WHERE status='in_progress'; COMMIT;"))?;
         Ok(Self {
             db,
@@ -119,6 +169,7 @@ impl Store {
             WHERE instr(lower(p.name),lower(?1))>0 AND (?4 OR NOT EXISTS(SELECT 1 FROM deleted_profiles d WHERE d.player=p.id))
             ORDER BY max(
                 coalesce((SELECT max(a.started) FROM performances f JOIN attempts a ON a.id=f.attempt WHERE f.player=p.id),0),
+                coalesce((SELECT max(a.started) FROM more_performances f JOIN attempts a ON a.id=f.attempt WHERE f.player=p.id),0),
                 coalesce((SELECT max(t.started) FROM tournament_players r JOIN tournaments t ON t.id=r.tournament WHERE r.player=p.id),0)
             ) DESC, p.created DESC, lower(p.name), p.id LIMIT ?3 OFFSET ?2"))?;
         let rows = sql(stmt.query_map(
@@ -146,9 +197,10 @@ impl Store {
         ))?;
         Ok(())
     }
-    /// Validate only the bounded saved Sing/Challenge roster on worker startup.
+    /// Validate only the bounded saved rosters of Sing, Challenge and party on
+    /// worker startup.
     pub fn deleted_selections(&self, ids: &[String]) -> Result<Vec<String>> {
-        if ids.len() > 13 {
+        if ids.len() > MAX_SELECTIONS {
             return Err("Too many saved profile selections".into());
         }
         let mut deleted = Vec::new();
@@ -172,8 +224,16 @@ impl Store {
     }
     pub fn start(&mut self, start: &Start) -> Written {
         self.cache.get_mut().clear();
-        if !(1..=4).contains(&start.players.len()) {
+        if !(1..=MAX_PLAYERS).contains(&start.players.len()) {
             return Err("Invalid player count".into());
+        }
+        // Each table refuses this only among its own players.
+        let mut profiles: Vec<_> = start.players.iter().filter_map(|p| p.id.as_ref()).collect();
+        let count = profiles.len();
+        profiles.sort_unstable();
+        profiles.dedup();
+        if profiles.len() != count {
+            return Err("One profile sings twice".into());
         }
         if start.difficulties.len() != start.players.len() {
             return Err("Incomplete difficulties".into());
@@ -232,7 +292,8 @@ impl Store {
         ))?;
         for (slot, p) in start.players.iter().enumerate() {
             ensure_person(&tx, p)?;
-            sql(tx.execute("INSERT INTO performances(attempt,slot,player,name,initial,final,difficulty,part) VALUES (?1,?2,?3,?4,?5,?5,?5,?6)", params![start.id,slot as i64,p.id,p.name,start.difficulties[slot],start.parts[slot]]))?;
+            let table = performances(slot);
+            sql(tx.execute(&format!("INSERT INTO {table}(attempt,slot,player,name,initial,final,difficulty,part) VALUES (?1,?2,?3,?4,?5,?5,?5,?6)"), params![start.id,slot as i64,p.id,p.name,start.difficulties[slot],start.parts[slot]]))?;
         }
         sql(tx.commit())
     }
@@ -256,7 +317,7 @@ impl Store {
             };
         }
         let count: usize = sql(tx.query_row(
-            "SELECT count(*) FROM performances WHERE attempt=?1",
+            "SELECT (SELECT count(*) FROM performances WHERE attempt=?1)+(SELECT count(*) FROM more_performances WHERE attempt=?1)",
             [&finish.id],
             |r| r.get(0),
         ))?;
@@ -269,7 +330,31 @@ impl Store {
         ))?;
         // A completed performance without hits is the mark for "not counted".
         for (slot, s) in finish.scores.iter().enumerate() {
-            sql(tx.execute("UPDATE performances SET final=?3,changed=?4,difficulty=CASE WHEN ?4 THEN 'mixed' ELSE initial END,score=?5,hit=?6,scored=?7,streak=?8 WHERE attempt=?1 AND slot=?2",params![finish.id,slot as i64,finish.difficulties[slot],finish.changed,s.score,s.counted.then_some(s.hit as i64),s.scored as i64,s.streak as i64]))?;
+            let table = performances(slot);
+            sql(tx.execute(&format!("UPDATE {table} SET final=?3,changed=?4,difficulty=CASE WHEN ?4 THEN 'mixed' ELSE initial END,score=?5,hit=?6,scored=?7,streak=?8 WHERE attempt=?1 AND slot=?2"),params![finish.id,slot as i64,finish.difficulties[slot],finish.changed,s.score,s.counted.then_some(s.hit as i64),s.scored as i64,s.streak as i64]))?;
+        }
+        if let Some(contest) = &finish.contest {
+            let marks = contest.marks.as_ref();
+            if contest.points.len() != count
+                || contest.won.len() != count
+                || marks.is_some_and(|marks| marks.len() != count)
+            {
+                return Err("Incomplete contest result".into());
+            }
+            for slot in 0..count {
+                sql(tx.execute(
+                    "INSERT INTO contest_results VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                    params![
+                        finish.id,
+                        slot as i64,
+                        contest.contest,
+                        contest.mode,
+                        contest.points[slot],
+                        contest.won[slot],
+                        marks.map(|marks| marks[slot])
+                    ],
+                ))?;
+            }
         }
         if let Some(round) = &finish.round {
             if finish.status != "completed" || count != 2 {
@@ -364,10 +449,12 @@ impl Store {
             Conversion::DuetToSolo => Some((1, 0)),
         };
         if let Some((from, to)) = parts {
-            sql(tx.execute(
-                "UPDATE performances SET part=?3 WHERE part=?2 AND attempt IN (SELECT value FROM json_each(?1))",
-                params![ids, from, to],
-            ))?;
+            for table in ["performances", "more_performances"] {
+                sql(tx.execute(
+                    &format!("UPDATE {table} SET part=?3 WHERE part=?2 AND attempt IN (SELECT value FROM json_each(?1))"),
+                    params![ids, from, to],
+                ))?;
+            }
         }
         // The mark belongs to a solo song for good: its key never names a duet.
         sql(tx.execute(
@@ -422,6 +509,45 @@ impl Store {
             ))?;
         }
         sql(tx.commit())
+    }
+    /// The last rounds of a tournament can be medleys, which leave no record.
+    /// They still change who has won.
+    pub fn ranks(&mut self, id: &str, ranks: &[usize]) -> Written {
+        self.cache.get_mut().clear();
+        let tx = sql(self.db.transaction())?;
+        let roster: usize = sql(tx.query_row(
+            "SELECT count(*) FROM tournament_players WHERE tournament=?1",
+            [id],
+            |r| r.get(0),
+        ))?;
+        if roster == 0 || ranks.len() != roster {
+            return Err("Incomplete final standings".into());
+        }
+        for (slot, rank) in ranks.iter().enumerate() {
+            sql(tx.execute(
+                "UPDATE tournament_players SET rank=?3 WHERE tournament=?1 AND slot=?2",
+                params![id, slot as i64, *rank as i64],
+            ))?;
+        }
+        sql(tx.commit())
+    }
+    /// Average of the latest `window` results that count, if there are `least`.
+    pub fn average(&self, player: &str, window: usize, least: usize) -> Result<Option<f64>> {
+        let own =
+            both("SELECT attempt,score FROM performances WHERE player=?1 AND hit IS NOT NULL");
+        let query = format!(
+            "SELECT count(*),avg(score) FROM (
+               SELECT p.score FROM ({own}) p JOIN attempts a ON a.id=p.attempt
+               WHERE a.status='completed'
+               ORDER BY a.ended DESC,a.id DESC LIMIT ?2)"
+        );
+        let (count, average): (usize, Option<f64>) =
+            sql(self
+                .db
+                .query_row(&query, params![player, window as i64], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                }))?;
+        Ok(average.filter(|_| count >= least.max(1)))
     }
     pub fn leave(&mut self, id: &str, ended: i64) -> Written {
         self.cache.get_mut().clear();

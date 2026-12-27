@@ -23,7 +23,24 @@ pub const VIEWS: [View; 6] = [
     View::Party,
     View::History,
 ];
-#[derive(Default)]
+/// Pages that share a tab: the view, and the name on its button.
+const SONG_PAGES: [(View, &str); 4] = [
+    (View::Songs, "Songs"),
+    (View::Artists, "Artists"),
+    (View::NeverSung, "Never sung"),
+    (View::WithVideo, "With video"),
+];
+const SINGER_PAGES: [(View, &str); 2] = [
+    (View::Players, "Most songs"),
+    (View::Averages, "Best average"),
+];
+/// Id of the button for the first of them.
+pub const FIRST_PAGE: usize = 24;
+/// Most pages are read within a few frames. So long the last one stays, and
+/// nothing says that a page is loading.
+const PATIENCE_MS: f64 = 300.0;
+
+#[derive(Clone, Default)]
 pub struct StatsState {
     pub query: Query,
     pub page: Page,
@@ -40,8 +57,60 @@ pub struct StatsState {
     pub sort_focus: usize,
     pub history: Vec<(Query, usize, usize, String)>,
     pub detail_label: String,
+    /// How long the page has been loading.
+    pub waited_ms: f64,
+    /// What was shown when the last page had arrived.
+    settled: Option<Box<StatsState>>,
 }
 impl StatsState {
+    pub fn wait(&mut self, dt_ms: f64) {
+        if self.loading {
+            self.waited_ms += dt_ms;
+        }
+    }
+    fn patient(&self) -> bool {
+        self.loading && self.waited_ms < PATIENCE_MS
+    }
+    /// What stays on the screen while the next page is read, and whether that
+    /// one belongs to the same place. Then only the rows are old.
+    fn last(&self) -> Option<(StatsState, bool)> {
+        let last = self.settled.as_deref().filter(|_| self.patient())?;
+        let place = |state: &Self| (state.query.view, state.tab, state.history.len());
+        let same = place(last) == place(self);
+        let mut last = last.clone();
+        last.filters_open = self.filters_open;
+        last.adjusting = same && self.adjusting;
+        last.selected = self.selected;
+        last.sort_focus = self.sort_focus;
+        // The focus is in the new place already.
+        last.focus = if same { self.focus } else { usize::MAX };
+        Some((last, same))
+    }
+    /// The pages of the open tab. Whoever has opened a row sees details, and goes
+    /// back first.
+    pub fn pages(&self) -> &'static [(View, &'static str)] {
+        if !self.history.is_empty() {
+            return &[];
+        }
+        match VIEWS[self.tab] {
+            View::Songs => &SONG_PAGES,
+            View::Players => &SINGER_PAGES,
+            _ => &[],
+        }
+    }
+    /// Another page of the open tab. Search and filters stay.
+    pub fn show_page(&mut self, index: usize) {
+        let Some((view, _)) = self.pages().get(index) else {
+            return;
+        };
+        self.adjusting = false;
+        self.query.view = *view;
+        self.query.sort_column = None;
+        self.query.reverse = false;
+        self.query.page = 0;
+        self.selected = 0;
+        self.focus = FIRST_PAGE + index;
+    }
     pub fn overview(&self) -> bool {
         self.query.view == View::Overview
     }
@@ -50,7 +119,7 @@ impl StatsState {
             || self
                 .history
                 .iter()
-                .any(|(q, _, _, _)| matches!(q.view, View::Players | View::Party))
+                .any(|(q, _, _, _)| matches!(q.view, View::Players | View::Averages | View::Party))
     }
     pub fn filters_active(&self) -> bool {
         !self.query.search.is_empty()
@@ -108,6 +177,16 @@ impl StatsState {
                     (16, [840.0, 238.0, 180.0, 40.0]),
                     (8, [1030.0, 238.0, 190.0, 40.0]),
                 ]);
+            }
+            // These pages are about songs, not about performances.
+            if self.query.view.of_library() {
+                controls.retain(|(id, _)| !matches!(id, 3..=6 | 16));
+            }
+            let pages = self.pages().len();
+            for i in 0..pages {
+                let width = 460.0 / pages as f32;
+                let x = 760.0 + i as f32 * width;
+                controls.push((FIRST_PAGE + i, [x, 69.0, width - 6.0, 32.0]));
             }
             if !self.query.player.is_empty()
                 && matches!(self.query.view, View::History | View::PlayerScores)
@@ -191,6 +270,9 @@ impl StatsState {
                 };
         }
         self.generation += 1;
+        if !self.loading {
+            self.waited_ms = 0.0;
+        }
         self.loading = true;
         self.error = None;
         (self.generation, self.query.clone())
@@ -214,6 +296,8 @@ impl StatsState {
                         0
                     };
                 }
+                self.settled = None;
+                self.settled = Some(Box::new(self.clone()));
             }
             Err(e) => self.error = Some(e),
         }
@@ -325,11 +409,12 @@ impl StatsState {
             self.focus,
             self.detail_label.clone(),
         ));
+        let artists = self.query.view == View::Artists;
         self.detail_label = self
             .page
             .headers
             .iter()
-            .position(|h| matches!(*h, "Song" | "Player"))
+            .position(|h| matches!(*h, "Song" | "Player") || (artists && *h == "Artist"))
             .and_then(|i| row.cells.get(i))
             .map(Cell::text)
             .unwrap_or_default();
@@ -344,7 +429,15 @@ impl StatsState {
                     View::Highscores
                 };
             }
-            View::Players | View::Party => {
+            View::Artists => {
+                self.query.search = self.detail_label.clone();
+                self.query.view = View::Songs;
+            }
+            View::WithVideo => {
+                self.query.song = row.key.clone();
+                self.query.view = View::Highscores;
+            }
+            View::Players | View::Averages | View::Party => {
                 self.query.player = row.key.clone();
                 self.query.view = if self.query.view == View::Party {
                     View::Tournaments
@@ -616,6 +709,10 @@ fn description(state: &StatsState) -> &'static str {
         View::Highscores => "Personal bests by difficulty. Every voice can shine.",
         View::Songs => "The songs you keep coming back to.",
         View::Players => "Every song counts. Meet your most active singers.",
+        View::Artists => "Whose songs you sing most.",
+        View::Averages => "The average of all points, at every difficulty.",
+        View::NeverSung => "Songs that are still waiting for a voice.",
+        View::WithVideo => "Songs that bring their own picture.",
         View::PlayerScores => "Personal bests by difficulty. Every voice can shine.",
         View::Party | View::Tournaments | View::Standings => "Great rounds. Shared victories.",
         _ => "Every session has a story. Find yours here.",
@@ -632,16 +729,16 @@ pub fn draw(
     hits: &mut Vec<HitRegion>,
 ) {
     let s = crate::viewport_scale(w, h);
+    let left = (w - 1280.0 * s) / 2.0;
     let mut c = Canvas {
         gpu,
         text,
         list,
         hits,
         scale: s,
-        left: (w - 1280.0 * s) / 2.0,
+        left,
     };
     c.label(tr("Stats"), 60.0, 22.0, 40.0, 700.0, ACCENT);
-    c.label(tr(description(state)), 60.0, 76.0, 18.0, 690.0, TEXT_DIM);
     for (i, tab) in TABS.iter().enumerate() {
         nav_button(
             &mut c,
@@ -652,6 +749,52 @@ pub fn draw(
             state.focus == 0 && i == state.tab,
         );
     }
+    // Everything else changes at once, as soon as the page is there. Until then
+    // the old rows are only a picture.
+    let last = state.last();
+    let mut idle = Vec::new();
+    match &last {
+        Some((last, false)) => {
+            c.hits = &mut idle;
+            draw_controls(last, &mut c);
+        }
+        _ => draw_controls(state, &mut c),
+    }
+    let shown = last.as_ref().map_or(state, |(last, _)| last);
+    let mut c = Canvas {
+        gpu,
+        text,
+        list,
+        hits: if last.is_some() { &mut idle } else { hits },
+        scale: s,
+        left,
+    };
+    if shown.overview() {
+        draw_overview(shown, &mut c);
+    } else {
+        draw_table(shown, &mut c);
+    }
+    c.label(
+        &crate::pad::hint(if state.adjusting {
+            "Left/Right: change value · Enter / Esc: done"
+        } else {
+            "Arrows / Tab: choose · Enter: select or edit · Esc: back"
+        }),
+        60.0,
+        677.0,
+        15.0,
+        1160.0,
+        TEXT_DIM,
+    );
+}
+/// The line below the title, and the controls above and below the rows.
+fn draw_controls(state: &StatsState, c: &mut Canvas<'_>) {
+    let room = if state.pages().is_empty() {
+        690.0
+    } else {
+        670.0
+    };
+    c.label(tr(description(state)), 60.0, 76.0, 18.0, room, TEXT_DIM);
     for (id, r) in state.controls() {
         let label = match id {
             0 | 7 | 13 | 20..=22 => continue,
@@ -738,10 +881,14 @@ pub fn draw(
             17 => "‹".into(),
             18 => "›".into(),
             23 => tr("Explore your singing history").into(),
+            FIRST_PAGE.. => match state.pages().get(id - FIRST_PAGE) {
+                Some((_, name)) => tr(name).into(),
+                None => continue,
+            },
             _ => continue,
         };
         nav_button(
-            &mut c,
+            c,
             &label,
             r,
             if id == 16 {
@@ -750,27 +897,14 @@ pub fn draw(
                 Action::Stats(id, 1)
             },
             (id == 14 && state.filters_open)
-                || (state.adjusting && state.focus == id && matches!(id, 3..=6)),
+                || (state.adjusting && state.focus == id && matches!(id, 3..=6))
+                || id.checked_sub(FIRST_PAGE).is_some_and(|page| {
+                    let shown = |(view, _): &(View, _)| *view == state.query.view;
+                    state.pages().get(page).is_some_and(shown)
+                }),
             state.focus == id,
         );
     }
-    if state.overview() {
-        draw_overview(state, &mut c);
-    } else {
-        draw_table(state, &mut c);
-    }
-    c.label(
-        tr(if state.adjusting {
-            "Left/Right: change value · Enter / Esc: done"
-        } else {
-            "Arrows / Tab: choose · Enter: select or edit · Esc: back"
-        }),
-        60.0,
-        677.0,
-        15.0,
-        1160.0,
-        TEXT_DIM,
-    );
 }
 fn draw_overview(state: &StatsState, c: &mut Canvas<'_>) {
     for (i, index) in [0, 2, 3].iter().enumerate() {
@@ -847,7 +981,7 @@ fn draw_overview(state: &StatsState, c: &mut Canvas<'_>) {
                 161.0,
                 TEXT_DIM,
             );
-        } else {
+        } else if !state.patient() {
             c.label(
                 tr(if state.loading {
                     "Loading statistics…"
@@ -923,6 +1057,10 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
             View::Highscores => "Song records",
             View::Songs => "Most sung",
             View::Players => "Singing stars",
+            View::Artists => "Artists",
+            View::Averages => "Best average",
+            View::NeverSung => "Never sung",
+            View::WithVideo => "With video",
             View::PlayerScores => "Personal score overview",
             View::Party => "Challenge",
             View::Tournaments => "Tournament history",
@@ -990,7 +1128,9 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
         ));
         x += widths[i];
     }
-    if state.loading || state.error.is_some() || state.page.rows.is_empty() {
+    if state.patient() {
+        // Nothing for a moment is calmer than a message for a few frames.
+    } else if state.loading || state.error.is_some() || state.page.rows.is_empty() {
         let msg = if state.loading {
             "Loading statistics…"
         } else if state.error.is_some() {
@@ -1076,6 +1216,81 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A table with one row, or the numbers of the overview.
+    fn arrived(name: &str) -> Page {
+        Page {
+            headers: vec!["Song"],
+            rows: vec![rsing_library::stats::Row {
+                key: "key".into(),
+                cells: vec![Cell::Text(name.into())],
+            }],
+            total: 1,
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn the_last_page_stays_until_the_next_one_is_there() {
+        let mut ui = StatsState::default();
+        ui.tab(1);
+        let (id, _) = ui.refresh();
+        assert!(ui.last().is_none() && ui.patient(), "nothing to keep yet");
+        assert!(ui.accept(id, Ok(arrived("one"))));
+        assert!(ui.last().is_none());
+        // Another tab: everything below the tabs is still the old one.
+        ui.tab(2);
+        let (id, _) = ui.refresh();
+        let (last, same) = ui.last().unwrap();
+        assert_eq!(
+            (last.query.view, last.tab, same),
+            (View::Highscores, 1, false)
+        );
+        assert!(!last.loading && last.controls().iter().all(|c| c.0 != last.focus));
+        assert_eq!(last.page.rows[0].cells[0].text(), "one");
+        assert!(ui.accept(id, Ok(arrived("two"))));
+        assert!(ui.last().is_none());
+        // The same place with other rows keeps its focus and its controls.
+        ui.type_char('a');
+        ui.refresh();
+        let (last, same) = ui.last().unwrap();
+        assert!(same);
+        assert_eq!((last.focus, last.page.rows.len()), (1, 1));
+        // A page that takes long says so.
+        ui.wait(PATIENCE_MS);
+        assert!(ui.last().is_none() && ui.loading && !ui.patient());
+        // A key that is held down starts no new patience.
+        ui.tab(3);
+        ui.refresh();
+        assert!(!ui.patient());
+    }
+    #[test]
+    fn nothing_but_the_tab_changes_while_a_page_is_read() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::embedded_only();
+        let mut drawn = |ui: &StatsState| {
+            let (mut list, mut hits) = (DrawList::new(), Vec::new());
+            draw(ui, &gpu, &mut text, &mut list, 1280.0, 720.0, &mut hits);
+            (list.items.len(), hits)
+        };
+        let mut ui = StatsState::default();
+        let (id, _) = ui.refresh();
+        ui.accept(id, Ok(Page::default()));
+        for tab in [1, 2, 3, 0, 4] {
+            let (before, _) = drawn(&ui);
+            ui.tab(tab);
+            let (id, _) = ui.refresh();
+            let (during, hits) = drawn(&ui);
+            assert_eq!(during, before, "tab {tab}");
+            // The tabs can be clicked, the old rows and buttons can not.
+            assert!(hits
+                .iter()
+                .all(|hit| matches!(hit.action, Action::Stats(0, _))));
+            assert_eq!(hits.len(), TABS.len());
+            ui.accept(id, Ok(arrived("song")));
+        }
+    }
     #[test]
     fn resetting_filters_preserves_the_player_whose_details_are_open() {
         let mut ui = StatsState::default();
@@ -1097,6 +1312,68 @@ mod tests {
         ui.query.view = View::PlayerScores;
         ui.reset_filters();
         assert_eq!(ui.query.player, "player-id");
+    }
+    #[test]
+    fn a_tab_has_pages_until_a_row_is_opened() {
+        let row = |key: &str| rsing_library::stats::Row {
+            key: key.into(),
+            cells: vec![Cell::Text("1".into()), Cell::Text("Name".into())],
+        };
+        let ids = |ui: &StatsState| -> Vec<usize> {
+            let controls = ui.controls().into_iter().map(|c| c.0);
+            controls.filter(|id| *id >= FIRST_PAGE).collect()
+        };
+        let mut ui = StatsState::default();
+        assert!(ids(&ui).is_empty());
+        ui.tab(2);
+        assert_eq!(ids(&ui), [24, 25, 26, 27]);
+        ui.query.search = "a".into();
+        ui.show_page(1);
+        assert_eq!((ui.query.view, ui.focus), (View::Artists, 25));
+        assert_eq!(ui.query.search, "a");
+        ui.page = Page {
+            headers: vec!["Rank", "Artist"],
+            rows: vec![row("Name")],
+            ..Default::default()
+        };
+        assert!(ui.open());
+        assert_eq!(ui.query.view, View::Songs);
+        assert_eq!(ui.query.search, "Name");
+        assert!(ids(&ui).is_empty());
+        assert!(ui.back());
+        assert_eq!(
+            (ui.query.view, ui.query.search.as_str()),
+            (View::Artists, "a")
+        );
+
+        ui.show_page(3);
+        ui.page.headers = vec!["Song", "Artist"];
+        // Filters about performances mean nothing here, and disappear.
+        ui.filters_open = true;
+        let controls: Vec<usize> = ui.controls().iter().map(|c| c.0).collect();
+        assert!(controls.contains(&2) && !controls.contains(&3) && !controls.contains(&5));
+        ui.page.rows = vec![row("")];
+        assert!(!ui.open(), "nobody has sung it");
+        ui.page.rows = vec![row("song-key")];
+        assert!(ui.open());
+        assert_eq!(
+            (ui.query.view, ui.query.song.as_str()),
+            (View::Highscores, "song-key")
+        );
+
+        ui.tab(3);
+        assert_eq!(ids(&ui), [24, 25]);
+        ui.show_page(1);
+        ui.page.headers = vec!["Rank", "Player"];
+        ui.page.rows = vec![row("player-id")];
+        assert!(ui.open());
+        assert_eq!(
+            (ui.query.view, ui.query.player.as_str()),
+            (View::History, "player-id")
+        );
+        assert!(ui.player_detail());
+        ui.show_page(0);
+        assert_eq!(ui.query.view, View::History, "no pages behind a row");
     }
     #[test]
     fn players_never_read_the_technical_cause_of_an_error() {

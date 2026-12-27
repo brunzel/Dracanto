@@ -6,7 +6,8 @@ struct Uniforms {
     target_size: vec2<f32>,
     // x, y, w, h of the video rect in target pixels.
     rect: vec4<f32>,
-    // x: nv12 flag, y: opacity, z: circular-mask flag
+    // x: 0 = three planes, 1 = NV12, 2 = packed YUYV,
+    // y: opacity, z: circular-mask flag
     flags: vec4<f32>,
     // Source-rect crop in texture uv space: uv = uv_offset + quad_uv * uv_scale.
     // (0,0)+(1,1) = full frame (stretch); smaller scale centered via offset
@@ -61,9 +62,14 @@ fn yuv_to_rgb(y: f32, u: f32, v: f32) -> vec3<f32> {
 @fragment
 fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
     let y = textureSample(t_y, s_video, in.uv).r;
-    let nv12 = uniforms.flags.x;
+    let planes = uniforms.flags.x;
     var rgb: vec3<f32>;
-    if (nv12 > 0.5) {
+    if (planes > 1.5) {
+        // Both textures hold the same bytes: pairs of (Y, U or V) in full
+        // width, and (Y, U, Y, V) in half width.
+        let uv = textureSample(t_uv_u, s_video, in.uv).ga;
+        rgb = yuv_to_rgb(y, uv.x, uv.y);
+    } else if (planes > 0.5) {
         let uv = textureSample(t_uv_u, s_video, in.uv).rg;
         rgb = yuv_to_rgb(y, uv.x, uv.y);
     } else {

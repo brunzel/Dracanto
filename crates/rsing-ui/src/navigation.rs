@@ -69,7 +69,9 @@ impl SetupLayout {
                 Rect::new(80.0, 174.0, 530.0, 48.0),
                 Rect::new(660.0, 174.0, 530.0, 48.0),
                 Rect::new(460.0, 618.0, 360.0, 46.0),
-                Rect::new(850.0, 618.0, 340.0, 46.0),
+                Rect::new(850.0, 618.0, 160.0, 46.0),
+                // Options, behind Back.
+                Rect::new(1030.0, 618.0, 160.0, 46.0),
             ]);
         } else {
             let cols = if players >= 3 { 2 } else { 1 };
@@ -78,10 +80,12 @@ impl SetupLayout {
             } else {
                 520.0 + avatar + avatar_gap
             };
+            // A third row moves up to leave Canti his place.
+            let pitch = if players > 4 { 68.0 } else { 72.0 };
             for i in 0..players {
                 targets.push(Rect::new(
                     76.8 + (i % cols) as f32 * (width + 64.0),
-                    259.2 + (i / cols) as f32 * 72.0,
+                    259.2 + (i / cols) as f32 * pitch,
                     width,
                     46.8,
                 ));
@@ -139,8 +143,24 @@ mod tests {
         assert_eq!(neighbor(&layout.targets, 5, Right), 5);
     }
     #[test]
+    fn six_singers_stand_in_three_rows_above_the_buttons() {
+        let layout = SetupLayout::new(6, false);
+        assert_eq!(neighbor(&layout.targets, 1, Down), 3);
+        assert_eq!(neighbor(&layout.targets, 3, Down), 5);
+        assert_eq!(neighbor(&layout.targets, 4, Up), 2);
+        assert_eq!(neighbor(&layout.targets, 4, Right), 5);
+        for (i, row) in layout.targets[..6].iter().enumerate() {
+            assert!(row.bottom() < 446.0);
+            for other in &layout.targets[..i] {
+                assert!(row.x >= other.right() || row.y >= other.bottom() + 12.0);
+            }
+        }
+        // Up to four singers stand where they always stood.
+        assert_eq!(SetupLayout::new(4, false).targets[2].y, 331.2);
+    }
+    #[test]
     fn every_setup_control_is_reachable_with_arrows_at_all_roster_sizes_and_scales() {
-        for (challenge, max) in [(false, 4), (true, 9)] {
+        for (challenge, max) in [(false, crate::MAX_PLAYERS), (true, 9)] {
             for n in if challenge { 2 } else { 1 }..=max {
                 let layout = SetupLayout::new(n, challenge);
                 for scale in [1.0, 1.5, 2.0, 3.0] {

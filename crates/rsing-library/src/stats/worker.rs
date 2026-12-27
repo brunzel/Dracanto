@@ -12,13 +12,15 @@ pub const CAPACITY: usize = 64;
 #[derive(Clone, Debug)]
 pub enum Write {
     Start(Box<Start>),
-    Finish(Finish),
+    Finish(Box<Finish>),
     Tournament(Tournament),
     Leave(String, i64),
     Profile(Person),
     DeleteProfile(String),
     /// The results follow an edited chart to its new key.
     MoveSong(SongMove),
+    /// Final ranks of a tournament that ended with a round without a record.
+    Ranks(String, Vec<usize>),
 }
 enum Command {
     Write(Box<Write>),
@@ -40,6 +42,10 @@ pub enum Reply {
     /// One per question of [`Read::Holders`], in the same order.
     Holders(u64, Result<Vec<Option<(i64, String)>>>),
     Songs(u64, Result<SongHistory>),
+    Top(u64, Result<Vec<TopList>>),
+    /// One per profile of [`Read::Averages`], in the same order.
+    Averages(u64, Result<Vec<Option<f64>>>),
+    Leaders(u64, Result<Leaders>),
 }
 #[derive(Clone)]
 pub enum Read {
@@ -55,6 +61,21 @@ pub enum Read {
     },
     /// Plays and best results of all songs, and the best ones of one profile.
     Songs(Option<String>),
+    /// The best results of the song of this attempt, see [`Store::top_lists`].
+    Top(String),
+    /// Average score of the latest `window` results of every profile, if there
+    /// are at least `least`. A guest has none.
+    Averages {
+        players: Vec<Option<String>>,
+        window: usize,
+        least: usize,
+    },
+    /// The best results of one song, see [`Store::leaders`].
+    Leaders {
+        song: String,
+        once: bool,
+        count: usize,
+    },
 }
 /// The newest read of every kind. One kind must not drop another: the song
 /// list and the results ask for different things after the same song.
@@ -132,6 +153,7 @@ impl Worker {
                                     Write::Profile(p) => db.profile(p),
                                     Write::DeleteProfile(id) => db.delete_profile(id),
                                     Write::MoveSong(song) => db.move_song(song),
+                                    Write::Ranks(id, ranks) => db.ranks(id, ranks),
                                 });
                             if result.is_ok() {
                                 if let Write::DeleteProfile(id) = command.as_ref() {
@@ -210,6 +232,43 @@ impl Worker {
                                         "Statistics unavailable. Retry saving.".to_string()
                                     })
                                     .and_then(|db| db.song_history(profile.as_deref())),
+                            ),
+                            Read::Leaders { song, once, count } => Reply::Leaders(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| db.leaders(&song, once, count)),
+                            ),
+                            Read::Averages {
+                                players,
+                                window,
+                                least,
+                            } => Reply::Averages(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| {
+                                        let average = |player: &Option<String>| match player {
+                                            Some(player) => db.average(player, window, least),
+                                            None => Ok(None),
+                                        };
+                                        players.iter().map(average).collect()
+                                    }),
+                            ),
+                            Read::Top(attempt) => Reply::Top(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| db.top_lists(&attempt)),
                             ),
                         };
                         if reply_tx.send(reply).is_err() {

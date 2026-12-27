@@ -44,6 +44,31 @@ fn duration_weighting_and_live_points_before_note_end() {
 }
 
 #[test]
+fn without_the_line_bonus_the_notes_make_all_the_points() {
+    let song = song(": 0 2 0 a\n: 2 2 4 b\n- 4\n: 4 4 0 c\n- 8");
+    let sing = |bonus: bool, beats: std::ops::Range<usize>| {
+        let mut engine = ScoringEngine::new(&song, Difficulty::Hard);
+        engine.set_line_bonus(bonus);
+        for beat in beats {
+            let pitch = if (2..4).contains(&beat) { 4.0 } else { 0.0 };
+            sample(&mut engine, beat as f64, Some(pitch));
+        }
+        engine
+    };
+    assert_eq!(sing(false, 0..0).attainable_score(), 10000);
+    let perfect = sing(false, 0..8);
+    let r = perfect.results(&song);
+    assert_eq!((r.score, perfect.live_score()), (10000, 10000));
+    close(r.note_points, 10000.0);
+    close(r.line_bonus, 0.0);
+    // Half of the notes: half of the points, and nothing for the whole line.
+    assert_eq!(sing(false, 0..4).live_score(), 5000);
+    assert_eq!(sing(true, 0..4).live_score(), 5000);
+    assert_eq!(sing(false, 0..2).live_score(), 2500);
+    assert_eq!(sing(true, 0..2).live_score(), 2250);
+}
+
+#[test]
 fn golden_beats_double_weight_and_are_a_subset_of_note_points() {
     let song = song(": 0 2 0 normal\n* 2 2 4 golden\n- 4");
     let mut engine = ScoringEngine::new(&song, Difficulty::Hard);

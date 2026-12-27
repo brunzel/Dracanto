@@ -4,7 +4,7 @@ use super::*;
 use rsing_platform::mic::MicState;
 use rsing_render::image::ImageData;
 use rsing_ui::count_in::Singer;
-use rsing_ui::{motion::*, stage::*};
+use rsing_ui::{motion::*, stage::*, MAX_PLAYERS};
 
 pub(super) const CASES: [&str; 16] = [
     "countdown",
@@ -213,12 +213,14 @@ impl Scene<'_> {
             for (i, name) in self.names.iter().enumerate() {
                 singers.push(Singer {
                     name,
-                    level: [0.7, 0.0, 0.25, 0.0][i],
+                    level: [0.7, 0.0, 0.25, 0.0, 0.5, 0.1][i],
                     mic: [
                         MicState::Works,
                         MicState::Muted,
                         MicState::Works,
                         MicState::Failed,
+                        MicState::Works,
+                        MicState::Works,
                     ][i],
                     part: part_names.get(i).map(String::as_str),
                     record: self.counting.own_record(i),
@@ -226,14 +228,21 @@ impl Scene<'_> {
             }
             let medley = self.case.starts_with("medley");
             let song = song_start::CountedSong::new(Some(&self.entry), medley.then_some((2, 5)));
-            let settings = rsing_library::Settings::default();
+            let settings = rsing_library::Settings {
+                sheet_mode: sing_scenes::sheet_mode(),
+                ..Default::default()
+            };
             let left = self.remaining(time);
             let scene = self
                 .counting
                 .scene(&song, &singers, false, cover, left, &self.cue);
             let duet = self.counting.duet(&stage, &voice_of);
-            let scene = rsing_ui::count_in::CountIn { duet, ..scene };
-            let levels = [rsing_scoring::Difficulty::Medium; 4];
+            let scene = rsing_ui::count_in::CountIn {
+                duet,
+                own_sheets: song_start::own_sheets(settings.sheet_mode, &voice_of),
+                ..scene
+            };
+            let levels = [rsing_scoring::Difficulty::Medium; MAX_PLAYERS];
             let look = song_start::StageLook {
                 voice_of: &voice_of,
                 range: song_start::Range {
@@ -317,7 +326,7 @@ impl Scene<'_> {
             has_cover: cover,
             elapsed_ms: 65_600.0,
             total_ms: 180_000.0,
-            singers: singers.zip([10_000, 7_890, 2_760, 990]).collect(),
+            singers: singers.zip([10_000, 7_890, 2_760, 990].map(Some)).collect(),
             mics: match self.case {
                 "pause-muted" => vec![MicState::Works, MicState::Muted],
                 _ => Vec::new(),
@@ -356,6 +365,7 @@ impl Scene<'_> {
         round.draw(text, &self.gpu, list, &self.names, (w, h), |view| {
             view.audio_duration_ms = Some(180_000.0);
             view.has_video = over_picture;
+            view.sheet_mode = sing_scenes::sheet_mode();
             view.continues_at_ms = Some(sung_ms).filter(|goal| *goal > clock);
         });
     }
@@ -382,7 +392,14 @@ pub(super) fn export(settings: Export<'_>) {
     let mut images = rsing_render::ImageRenderer::new(gpu_handles(&gpu));
     let catalog = rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/nonexistent-themes"));
     rsing_render::set_active_palette(catalog.palette_for(settings.theme, "gameplay"));
-    let names = ["Alexandra", "Sam", "Kim", "Maximiliane-Charlotte"];
+    let names = [
+        "Alexandra",
+        "Sam",
+        "Kim",
+        "Maximiliane-Charlotte",
+        "Nele",
+        "Robin",
+    ];
     let mut manifest = String::new();
     for size in settings.sizes.split(',') {
         let (w, h) = size.split_once('x').expect("WIDTHxHEIGHT");

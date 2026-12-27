@@ -15,8 +15,9 @@ variables (`RSING_*`) carry the technical name `rsing`.
 | C compiler | builds the bundled SQLite |
 | FFmpeg libraries with headers | video decoding; the game does not build without them |
 | `libclang` | generates the FFmpeg bindings |
-| `pkg-config` | finds FFmpeg and ALSA on macOS and Linux |
+| `pkg-config` | finds FFmpeg, ALSA and libudev on macOS and Linux |
 | ALSA headers | sound and microphones on Linux |
+| libudev headers | game controllers on Linux |
 | Metal, Vulkan or Direct3D 12 driver | runs the game and the GPU tests |
 | `ffmpeg` command with x264, LAME and AAC encoders | optional; creates the clips for the media tests |
 | Python 3 | optional; the scripts in `tools/` |
@@ -37,7 +38,7 @@ cargo build --release -p rsing-bin
 Debian and Ubuntu:
 
 ```sh
-sudo apt install build-essential pkg-config clang libclang-dev libasound2-dev \
+sudo apt install build-essential pkg-config clang libclang-dev libasound2-dev libudev-dev \
     libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
     libxkbcommon-x11-0 mesa-vulkan-drivers ffmpeg
 cargo build --release -p rsing-bin
@@ -110,16 +111,35 @@ cargo test --workspace --exclude rsing-video --exclude rsing-bin
 cargo run --release -p rsing-bin -- "/path/to/your/songs"
 ```
 
-The song folder is, in this order: the argument, `RSING_SONGS`, `Songs` in the current
-folder, or `Songs` beside the program. `Songs/` is ignored by Git. Never commit songs,
-covers or videos that you did not create for this project. Without argument and variable,
-the macOS app reads `~/Music/Dracanto` instead of `Songs`.
+The song folder is, in this order: the first folder of the command line, `RSING_SONGS`,
+`~/Music/Dracanto` in the macOS app, `Songs` in the current folder, or `Songs` beside the
+program. More folders on the command line and those of the settings are searched as well.
+`Songs/` is ignored by Git. Never commit songs, covers or videos that you did not create for
+this project.
+
+Options of the command line come before the environment variables, and those before the
+settings:
+
+| Option | Effect |
+|---|---|
+| `--songs FOLDER` | a song folder, the same as a folder without an option |
+| `--fullscreen`, `--windowed` | starts in full screen or in a window |
+| `--language CODE` | language for this start; the settings keep theirs |
+| `--data FOLDER` | own place for settings, statistics, playlists and themes; it is created if it is missing |
+| `--help`, `--version` | print a text and end |
+
+`--option=value` works too, and `--` ends the options. A mistake ends the program with the
+code 2. With `--data` you can try something without touching your own scores:
+
+```sh
+cargo run -p rsing-bin -- --data target/try "/path/to/your/songs"
+```
 
 The first release build takes a while because it optimizes across crates. A debug build
 (`cargo run -p rsing-bin`) starts sooner, but it is no measure of speed.
 
-On macOS, the microphone permission belongs to the program that starts the game. From a
-terminal, that is the terminal.
+On macOS, the permissions for microphone and camera belong to the program that starts the
+game. From a terminal, that is the terminal.
 
 ## Tests and checks
 
@@ -184,6 +204,9 @@ The exporters draw the real screens into PNG files, without a window and with in
 songs, names and results. Use them to check layout, languages and themes after a change
 of the interface. They need a GPU and fail without one.
 
+A new part of a screen needs a scene here. The settings have one scene per category
+(`settings-…`), the party has `party-…`, and note sheets per singer have `own-…`.
+
 Give absolute output folders: Cargo runs tests in the folder of their crate.
 
 ```sh
@@ -193,7 +216,7 @@ RSING_SCENE_OUTPUT="$PWD/target/scenes" RSING_SCENE_LANGUAGE=de RSING_SCENE_FILT
 
 | Exporter (all in `rsing-bin`) | Output variable | Shows |
 |---|---|---|
-| `export_starlight_scenes` | `RSING_SCENE_OUTPUT` | menus, settings, microphones, players, song selection, Challenge, Medley, singing, results, dialogs |
+| `export_starlight_scenes` | `RSING_SCENE_OUTPUT` | menus, settings, microphones, players, song selection with its lists, Challenge, party, Medley, singing, results, dialogs |
 | `export_singing_scenes` | `RSING_SING_OUTPUT` | the singing screen at chosen moments of a round with simulated voices |
 | `export_editor_scenes` | `RSING_EDITOR_OUTPUT` | the song editor with all kinds of notes, dragging, messages, questions and its help |
 | `export_motion_scenes` | `RSING_MOTION_OUTPUT` | several moments of one animation |
@@ -214,12 +237,15 @@ Options, all optional:
 | `RSING_SCENE_SIZES` | singing, editor | `WIDTHxHEIGHT`, separated by commas, default `1280x720` |
 | | starlight | a selection of `1280x720,1920x1080,2560x1440`, default all three |
 | `RSING_SCENE_MASCOT` | starlight, stats | adds a visit of Canti at this second, such as `1.5` |
+| `RSING_SCENE_PAD` | starlight | `xbox`, `playstation` or `other`: the hints name the buttons of this gamepad; needed for the scene `letters` |
+| `RSING_SCENE_SHEETS` | singing, motion | `own`: every singer has a note sheet |
 | `RSING_SCENE_ANTIC` | starlight, stats | what he does: `fly`, `walk`, `swoop`, `bob`, `count`, `jump`, `bow`, `nod`, `peek`, `stumble`, `sneeze`, `chase`, `sleep`, `wake`, `guitar`, `lap`; anything else is the fire trick |
 | `RSING_SCENE_MASCOT_LEFT` | starlight, stats | set: he comes from the left |
 | `RSING_MODEL_CLIP` | model | beginning of the scene name, such as `walk`, `view-` or `language-de` |
 | `RSING_MODEL_THEME` | model | theme and costume, default `starlight` |
 
-The themes are `starlight`, `aurora`, `afterglow`, `warm_sand`, `sage` and `midnight`.
+The themes are `starlight`, `aurora`, `afterglow`, `warm_sand`, `sage`, `midnight` and
+`retro_blue`.
 
 ### Animations
 
@@ -237,7 +263,7 @@ python3 tools/motion-scenes.py --cases countdown,pause --modes normal --language
 | `--languages` | language codes | `en,de` |
 | `--sizes` | `WIDTHxHEIGHT` | `1280x720,1920x1080,2560x1440` |
 | `--theme` | one theme | `starlight` |
-| `--players` | 1 to 4 singers | 4 |
+| `--players` | 1 to 6 singers | 4 |
 | `--output` | folder | `target/stage-motion/scenes` |
 | `--debug` | uses a debug build | release build |
 
@@ -251,7 +277,7 @@ Cases:
 - Duets: `duet-countdown`, `duet-named` (the chart names both singers), `duet-paused`,
   `duet-run-up`. `RSING_SCENE_PARTS` says who sings which part, one digit per singer: with
   `--players 4`, `1112` puts three singers on part 1. Without it they take turns.
-- Results: `results1` to `results4`, `results-long`, `results-zero`, `results-perfect`,
+- Results: `results1` to `results6`, `results-long`, `results-zero`, `results-perfect`,
   `results-delay`, `results-video`, `medley`, `canti`; for duets `duet-results` and
   `duet-results-named`, also with `RSING_SCENE_PARTS`: `11` is a contest, `12` is none
 
@@ -264,9 +290,34 @@ Without the script, the exporter reads `RSING_MOTION_CASE`, `RSING_MOTION_MODE`,
 
 ### All languages
 
-`python3 tools/localization-scenes.py` exports 123 screens in 21 languages and three sizes
-to `target/localization`: 7,749 pictures. [LOCALIZATION.md](LOCALIZATION.md) says what to
+`python3 tools/localization-scenes.py` exports a selection of the screens in 21 languages
+and three sizes to `target/localization`. [LOCALIZATION.md](LOCALIZATION.md) says what to
 look for and how to export a single language.
+
+### Help and wiki
+
+The help in the game and the wiki are made from the pages in `docs/help/en` and
+`docs/help/de`. The game embeds them, so a change is seen after the next build.
+
+- **A new page** needs a file in both languages and its name in `GROUPS` in
+  `crates/rsing-ui/src/help/pages.rs`.
+- **A new row of the settings** needs a heading in both files `settings.md`, with
+  `<!-- id: Row -->` above it. A new category has `<!-- id: Category-Name -->`.
+- **A new key** needs a row in `crates/rsing-ui/src/help/keys.rs` and in both files `keys.md`.
+- **A new screen** needs an arm in `help::page_for`.
+
+`cargo test -p rsing-ui help` finds what is missing, dead links and signs that the fonts lack.
+
+```sh
+python3 tools/help-pictures.py                 # all pictures of the help, needs a GPU
+python3 tools/help-pictures.py --only singing
+python3 tools/build-wiki.py ../Dracanto.wiki   # a folder outside of this repository
+```
+
+`help-pictures.py` exports scenes and puts numbered marks on them. Scenes and places of the
+marks are in `docs/help/pictures.json`. Look at every new picture, because a mark belongs to
+a text. `--stills` takes finished screenshots from a folder instead. `build-wiki.py`
+writes the pages, the start page and the sidebar. It deletes and uploads nothing.
 
 ### App icon
 
@@ -287,10 +338,13 @@ cargo test --release -p rsing-bin export_app_icon -- --ignored
 | `RSING_AUDIO_OUTPUT=<sink>` | Linux: plays to this PulseAudio or PipeWire sink; `default` keeps the system default |
 | `RSING_FULLSCREEN=1` or `0` | starts in full screen or in a window |
 | `RSING_THEMES=<folder>` | reads themes from this folder only |
+| `RSING_CAMERA=test` | shows a moving test picture instead of all cameras; no device is opened |
+| `RSING_RECORDINGS=<folder>` | writes recorded voices into this folder, whatever the settings say; without it, they go to the folder of the settings or to `Dracanto` in Music |
 
 The game reports problems with media, devices and settings on standard error. Start it
 from a terminal to see them. A release build on Windows has no console: start it with
-`rsing.exe 2> log.txt` and read the file.
+`rsing.exe 2> log.txt` and read the file. The start also names every game controller that is
+found, and which signs it has.
 
 ## Benchmarks
 
@@ -324,7 +378,8 @@ The FFmpeg of the macOS package contains `videotoolbox`, that of the Windows pac
 `d3d11va` and `dxva2`.
 
 `RSING_VIDEO_HWACCEL` replaces the list with your own, separated by commas, such as
-`vaapi` or `dxva2,cuda`. `none` turns hardware decoding off, `auto` is the default.
+`vaapi` or `dxva2,cuda`. `none` turns hardware decoding off, `auto` is the default. The
+variable comes before the setting **Hardware video decoding**.
 
 Rules that the code follows:
 
@@ -402,6 +457,13 @@ What every package contains:
 - the folder `licenses`; `tools/third-party-licenses.py` collects the texts of all Rust
   crates,
 - the source code of FFmpeg and how it was configured, which the LGPL asks for.
+
+The Windows program must also start on Windows N, which has no Media Foundation. So this has
+to find nothing:
+
+```sh
+llvm-objdump -p Dracanto.exe | grep -i "DLL Name: mf"
+```
 
 The scripts stop when a file names a folder of the build computer or when a library is
 missing. They do not sign: the macOS app has an ad-hoc signature and is not notarized,

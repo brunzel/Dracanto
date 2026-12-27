@@ -1,16 +1,21 @@
 //! Local statistics records and SQLite storage. No audio or renderer ownership.
+mod best;
+mod library;
 mod query;
 mod store;
 pub mod worker;
+pub use best::{TopList, TopRow, TOP_ROWS};
+pub use library::library_page;
 pub use query::{
-    BestResult, Cell, Page, PartRecords, Query, Row, SongHistory, SongPast, Spotlight, View,
+    BestResult, Cell, Leaders, Page, PartRecords, Query, Row, SongHistory, SongPast, Spotlight,
+    View,
 };
 use rsing_format::Song;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-pub use store::Store;
+pub use store::{Store, MAX_SELECTIONS};
 
 pub const SCORING_VERSION: i64 = 1;
 /// Version 2 rated the lyrics, too. Such rounds are read but never written.
@@ -151,6 +156,23 @@ pub struct Finish {
     pub changed: bool,
     pub scores: Vec<Score>,
     pub round: Option<RoundResult>,
+    /// Only for a round whose mode decides who wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contest: Option<ContestRound>,
+}
+/// How a round of a Challenge or a party ended by the rule of its mode. The
+/// scores of the attempt itself stay what was sung.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContestRound {
+    /// "challenge" or "party".
+    pub contest: String,
+    /// Code of the mode.
+    pub mode: String,
+    /// One per player: the points that counted, and who won.
+    pub points: Vec<i64>,
+    pub won: Vec<bool>,
+    /// Hits or marks, if the mode counts them.
+    pub marks: Option<Vec<u32>>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tournament {

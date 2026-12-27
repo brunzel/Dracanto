@@ -8,7 +8,7 @@ use crate::motion;
 use crate::pointer::{Action, HitRegion};
 use crate::singing::mmss;
 use crate::starlight::{label, panel, paragraph, score_label};
-use rsing_platform::mic::MicState;
+use rsing_platform::mic::{MicState, MAX_PLAYERS};
 use rsing_render::{
     draw_icon, DrawList, FontSpec, Gpu, Rect, TextRenderer, ACCENT, ACCENT_HOT, DANGER, GOLD,
     PANEL_BORDER, PLAYER_COLORS, SCRIM, SURFACE, TEXT, TEXT_DIM,
@@ -21,7 +21,8 @@ pub const DARKNESS: f32 = 170.0 / 255.0;
 
 const COVER: f32 = 140.0;
 const PADDING: f32 = 32.0;
-/// Four singers with five digits and five stars side by side need this much.
+/// Four singers with five digits and five stars side by side need this much;
+/// more of them stand in two rows.
 const WIDTH: f32 = 868.0;
 const HEIGHT: f32 = 460.0;
 /// Below the top of the panel: singers, buttons and quick settings.
@@ -61,8 +62,8 @@ pub struct PauseScene {
     pub has_cover: bool,
     pub elapsed_ms: f64,
     pub total_ms: f64,
-    /// Name and score so far.
-    pub singers: Vec<(String, i64)>,
+    /// Name and score so far, or none if nobody may know it yet.
+    pub singers: Vec<(String, Option<i64>)>,
     /// How the microphones of the singers do right now.
     pub mics: Vec<MicState>,
     pub mic_delay_ms: i64,
@@ -104,6 +105,25 @@ pub fn cover(w: f32, h: f32) -> Rect {
     Rect::new(r.x + PADDING * s, r.y + 28.0 * s, COVER * s, COVER * s)
 }
 
+/// More singers than this stand in two rows with half of the height each.
+const IN_ONE_ROW: usize = 4;
+
+/// Where a singer stands among the `count` of this song.
+fn singer_cell(index: usize, count: usize, w: f32, h: f32) -> Rect {
+    let s = crate::viewport_scale(w, h);
+    let mut row = band(SINGERS, w, h);
+    let (count, gap) = (count.clamp(1, MAX_PLAYERS), 10.0 * s);
+    let columns = if count > IN_ONE_ROW {
+        row.h = (row.h - GAP * s) / 2.0;
+        row.y += (index / 3) as f32 * (row.h + GAP * s);
+        3
+    } else {
+        count
+    };
+    let cell = parts(row, columns, gap).nth(index % columns);
+    cell.expect("a cell of the row")
+}
+
 /// Draw everything but the buttons and the picture of the cover.
 pub fn draw(
     scene: &PauseScene,
@@ -118,10 +138,14 @@ pub fn draw(
     panel(list, panel_rect(w, h), s, ACCENT);
     draw_song(scene, text, gpu, list, w, h);
     draw_muted(scene, text, gpu, list, w, h);
-    let count = scene.singers.len().clamp(1, 4);
-    let cells = parts(band(SINGERS, w, h), count, 10.0 * s);
-    for (i, (cell, (name, score))) in cells.zip(&scene.singers).enumerate() {
-        draw_singer(name, *score, i, count, cell, s, text, gpu, list);
+    let count = scene.singers.len();
+    for (i, (name, score)) in scene.singers.iter().take(MAX_PLAYERS).enumerate() {
+        let cell = singer_cell(i, count, w, h);
+        if count > IN_ONE_ROW {
+            draw_slim_singer(name, *score, i, cell, s, text, gpu, list);
+        } else {
+            draw_singer(name, *score, i, count, cell, s, text, gpu, list);
+        }
     }
     let settings = [
         (
@@ -299,7 +323,7 @@ fn draw_song(
 #[allow(clippy::too_many_arguments)]
 fn draw_singer(
     name: &str,
-    score: i64,
+    score: Option<i64>,
     index: usize,
     singers: usize,
     r: Rect,
@@ -323,6 +347,9 @@ fn draw_singer(
     let (name_x, y) = (x + mark, r.y + 9.0 * s);
     let room = right - name_x;
     label(text, gpu, list, name, name_x, y, font, TEXT_DIM, room);
+    let Some(score) = score else {
+        return;
+    };
 
     let star = [20.0, 20.0, 17.0, 12.0][singers - 1] * s;
     let stars_w = 5.0 * star + 4.0 * s;
@@ -340,6 +367,48 @@ fn draw_singer(
     let room = right - stars_w - 8.0 * s - x;
     let y = r.bottom() - 40.0 * s;
     label(text, gpu, list, &score_label(score), x, y, font, TEXT, room);
+}
+
+/// Name, score and stars in one line.
+#[allow(clippy::too_many_arguments)]
+fn draw_slim_singer(
+    name: &str,
+    score: Option<i64>,
+    index: usize,
+    r: Rect,
+    s: f32,
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+) {
+    let color = PLAYER_COLORS[index % PLAYER_COLORS.len()];
+    list.rrect(r.x, r.y, r.w, r.h, 10.0 * s, SURFACE);
+    list.rrect_stroke(r.x, r.y, r.w, r.h, 10.0 * s, s, PANEL_BORDER);
+    let center = (r.x + 18.0 * s, r.centery());
+    crate::shapes::player_mark(list, index, center, 11.0 * s, color);
+    let mut right = r.right() - 12.0 * s;
+    if let Some(score) = score {
+        let star = 10.0 * s;
+        right -= 5.0 * (star + s);
+        for i in 0..5 {
+            let x = right + i as f32 * (star + s);
+            let place = Rect::new(x, r.centery() - star / 2.0, star, star);
+            if i < crate::star_count(score) {
+                draw_icon(list, "star", place, GOLD);
+            } else {
+                draw_icon(list, "star_outline", place, TEXT_DIM.with_alpha(0.5));
+            }
+        }
+        let (score, font) = (score_label(score), FontSpec::heading(19.0 * s));
+        let score_w = text.measure(&score, font, None).0;
+        right -= 8.0 * s + score_w;
+        let y = r.centery() - font.size * 0.64;
+        label(text, gpu, list, &score, right, y, font, TEXT, score_w + s);
+    }
+    let (x, font) = (r.x + 32.0 * s, FontSpec::body(16.0 * s));
+    let y = r.centery() - font.size * 0.64;
+    let room = right - 8.0 * s - x;
+    label(text, gpu, list, name, x, y, font, TEXT_DIM, room);
 }
 
 /// A row like those on the settings page.
@@ -434,11 +503,54 @@ mod tests {
         let mut drawn = |score: i64| {
             let mut list = DrawList::new();
             let cell = parts(band(SINGERS, w, h), 4, 10.0).next().unwrap();
-            draw_singer("", score, 0, 4, cell, 1.0, &mut text, &gpu, &mut list);
+            draw_singer("", Some(score), 0, 4, cell, 1.0, &mut text, &gpu, &mut list);
             list.items.len()
         };
         // Each digit is a glyph; an ellipsis would take the place of three.
         assert_eq!(drawn(10_000), drawn(9_999) + 1);
+    }
+
+    #[test]
+    fn hidden_scores_leave_no_digit_and_no_star() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        for count in [2, 6] {
+            let mut drawn = |score: Option<i64>| {
+                let mut list = DrawList::new();
+                let scene = PauseScene {
+                    singers: vec![("A".into(), score); count],
+                    ..Default::default()
+                };
+                let (w, h) = (1280.0, 720.0);
+                draw(&scene, &mut text, &gpu, &mut list, w, h, &mut vec![]);
+                list.items.len()
+            };
+            // Five stars and one digit for everybody.
+            assert_eq!(drawn(Some(0)), drawn(None) + 6 * count);
+        }
+    }
+
+    #[test]
+    fn six_singers_stand_in_two_rows_and_keep_room_for_their_names() {
+        for (w, h) in [(1280.0, 720.0), (2560.0, 1440.0), (640.0, 360.0)] {
+            let (s, all) = (crate::viewport_scale(w, h), band(SINGERS, w, h));
+            for count in 1..=MAX_PLAYERS {
+                let cells: Vec<_> = (0..count).map(|i| singer_cell(i, count, w, h)).collect();
+                for (i, cell) in cells.iter().enumerate() {
+                    assert!(cell.x >= all.x - 0.01 && cell.right() <= all.right() + 0.01);
+                    assert!(cell.y >= all.y - 0.01 && cell.bottom() <= all.bottom() + 0.01);
+                    let apart = |o: &Rect| cell.x >= o.right() || cell.y >= o.bottom();
+                    assert!(cells[..i].iter().all(apart), "{count} at {w}x{h}");
+                }
+                if count > IN_ONE_ROW {
+                    // Mark, digits and stars take about 170.
+                    assert!(cells[0].w >= 240.0 * s && cells[0].h >= 30.0 * s);
+                }
+            }
+        }
     }
 
     #[test]
@@ -470,7 +582,7 @@ mod tests {
         let mut drawn = |mics: &[MicState]| {
             let mut list = DrawList::new();
             let scene = PauseScene {
-                singers: vec![("A".into(), 0), ("B".into(), 0)],
+                singers: vec![("A".into(), Some(0)), ("B".into(), Some(0))],
                 mics: mics.to_vec(),
                 ..Default::default()
             };

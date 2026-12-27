@@ -303,20 +303,56 @@ fn opening_the_help_asks_what_is_printed_on_the_keys() {
 }
 
 #[test]
+fn f1_helps_wherever_the_editor_is() {
+    let mut home = home(&[("one", CHART)]);
+    let page = |home: &Home| home.app.help.is_some();
+    // Nothing can be edited yet, so there are no keys to show.
+    home.ctrl(KeyCode::KeyE);
+    home.key(KeyCode::F1);
+    assert!(page(&home));
+    home.key(KeyCode::F1);
+    home.await_open();
+    assert!(!page(&home) && !home.helps());
+    // Notes, a text that is typed, and a number that is typed.
+    for mode in [None, Some(KeyCode::F4), Some(KeyCode::F5)] {
+        if let Some(mode) = mode {
+            home.key(mode);
+        }
+        home.key(KeyCode::F1);
+        assert!(home.helps() && !page(&home), "{mode:?}");
+        home.key(KeyCode::F1);
+        assert!(!home.helps(), "{mode:?}");
+        if mode.is_some() {
+            home.key(KeyCode::Escape);
+        }
+    }
+    // A question waits behind the help.
+    home.key(KeyCode::Escape);
+    assert_eq!(home.app.game.state, AppState::ConfirmEditor);
+    home.key(KeyCode::F1);
+    assert!(page(&home) && !home.helps());
+    home.key(KeyCode::Enter);
+    assert_eq!(home.app.game.state, AppState::ConfirmEditor);
+    home.key(KeyCode::F1);
+    assert!(!page(&home));
+    assert_eq!(home.app.game.state, AppState::ConfirmEditor);
+}
+
+#[test]
 fn an_own_key_opens_and_closes_the_help() {
     let mut home = Home::with_help(&[("one", CHART)]);
     home.change(Edit::Help);
-    home.key(KeyCode::F1);
+    home.key(KeyCode::F7);
     home.key(KeyCode::Tab);
     assert!(!home.helps());
     let later = |home: &Home| home.app.pointer_epoch.elapsed() + Duration::from_secs(9);
     for open in [true, false, true] {
-        home.app.keyboard(KeyCode::F1, None);
+        home.app.keyboard(KeyCode::F7, None);
         assert_eq!(home.helps(), open);
         // Held down it does only one of the two.
         home.app.repeat_editor_key(later(&home));
         assert_eq!(home.helps(), open);
-        home.app.key_up(KeyCode::F1);
+        home.app.key_up(KeyCode::F7);
     }
 }
 

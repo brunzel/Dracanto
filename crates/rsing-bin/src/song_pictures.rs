@@ -57,6 +57,10 @@ pub(crate) struct SongPictures {
     /// The song had a picture. The shade that the scene lays over it stays, so
     /// the brightness does not jump when a video is over.
     had_video: bool,
+    /// Size and shape of the video. The screens set it in every frame.
+    pub(crate) look: stage_settings::VideoLook,
+    /// The look of the last picture. It keeps it while it fades away.
+    drawn: stage_settings::VideoLook,
 }
 
 /// Everything that draws a layer behind the singers.
@@ -141,6 +145,9 @@ impl SongPictures {
         self.video_fade.advance(dt_ms, video.is_some());
         self.still_fade.advance(dt_ms, self.still.is_some());
         self.had_video |= video.is_some();
+        if video.is_some() {
+            self.drawn = self.look;
+        }
         if video.is_some() || self.video_fade.alpha() == 0.0 {
             self.video = video;
         }
@@ -152,7 +159,7 @@ impl SongPictures {
         let (w, h) = (target.width as f32, target.height as f32);
         let full = [0.0, 0.0, w, h];
         if let (Some(Layer { frame, .. }), Some(videos)) = (&self.video, videos.as_mut()) {
-            if video_alpha == 1.0 {
+            if video_alpha == 1.0 && self.drawn == Default::default() {
                 // Fills the screen, keeps the proportions and crops the rest.
                 videos.draw_cover(renderer.gpu(), target, BG, frame, full);
                 return true;
@@ -182,7 +189,8 @@ impl SongPictures {
             renderer.render(&mut text.atlas, target, None, &dark);
         }
         if let (Some(Layer { frame, .. }), Some(videos)) = (&self.video, videos) {
-            videos.draw_cover_alpha(renderer.gpu(), target, frame, full, video_alpha);
+            let (gpu, place, fit) = (renderer.gpu(), self.drawn.place(w, h), self.drawn.fit);
+            videos.draw_fitted(gpu, target, frame, place, fit, video_alpha);
         }
         true
     }
@@ -384,6 +392,72 @@ mod tests {
         let steps = shown.windows(2).map(|s| (s[1] - s[0]).abs());
         assert!(steps.fold(0.0, f32::max) < shown[17] * 0.4, "{shown:?}");
         assert!(pictures.video.is_none(), "no picture of the video is kept");
+    }
+
+    #[test]
+    fn half_a_video_leaves_the_background_around_it() {
+        let Some(mut stage) = Stage::new() else {
+            return;
+        };
+        let frame = Arc::new(rsing_video::VideoFrame {
+            width: 64,
+            height: 36,
+            nv12: true,
+            planes: vec![vec![126; 64 * 36], [90, 230].repeat(32 * 18)],
+            ..Default::default()
+        });
+        let mut pictures = song();
+        let nothing = |_: &mut TextRenderer, _: &Gpu, _: bool| DrawList::new();
+        let mut red = |half: bool| {
+            pictures.look = stage_settings::VideoLook {
+                half,
+                ..Default::default()
+            };
+            let playing = || {
+                Some(Layer {
+                    frame: frame.clone(),
+                    alpha: 1.0,
+                })
+            };
+            stage.draw(&mut pictures, playing(), 10_000.0, nothing);
+            let (covered, rgba) = stage.draw(&mut pictures, playing(), 10_000.0, nothing);
+            assert!(covered);
+            [(640, 360), (100, 360)].map(|(x, y)| {
+                let [r, g, _] = pixel(&rgba, x, y);
+                eprintln!("{x} {r} {g}");
+                r - g > 0.15
+            })
+        };
+        assert_eq!(red(false), [true, true]);
+        assert_eq!(red(true), [true, false]);
+    }
+
+    #[test]
+    fn a_picture_that_fades_away_keeps_its_place() {
+        let Some(mut stage) = Stage::new() else {
+            return;
+        };
+        let frame = Arc::new(rsing_video::VideoFrame {
+            width: 64,
+            height: 36,
+            nv12: true,
+            planes: vec![vec![126; 64 * 36], [90, 230].repeat(32 * 18)],
+            ..Default::default()
+        });
+        let mut pictures = song();
+        let nothing = |_: &mut TextRenderer, _: &Gpu, _: bool| DrawList::new();
+        for _ in 0..8 {
+            let camera = Layer {
+                frame: frame.clone(),
+                alpha: 1.0,
+            };
+            stage.draw(&mut pictures, Some(camera), 100.0, nothing);
+        }
+        // Without the camera the settings of the video count again.
+        pictures.look.half = true;
+        let (_, rgba) = stage.draw(&mut pictures, None, 10.0, nothing);
+        let [r, g, _] = pixel(&rgba, 100, 360);
+        assert!(r - g > 0.15, "{r} {g}");
     }
 
     #[test]

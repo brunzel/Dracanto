@@ -1,4 +1,4 @@
-//! Microphone capture via cpal (1–4 players), device enumeration, and the
+//! Microphone capture via cpal (up to [`MAX_PLAYERS`] players), device enumeration, and the
 //! pure input-planning logic.
 
 use std::collections::BTreeMap;
@@ -18,8 +18,9 @@ use crate::mic_worker::{self, now_ms, Capture, Command, Route};
 /// would drown the device list in junk. Cap at a generous 8 channels.
 pub const MAX_INPUT_CHANNELS: usize = 8;
 
-/// Maximum number of players.
-pub const MAX_PLAYERS: usize = 4;
+/// The most people who sing at once. This is the only place that says so: the
+/// other crates take the number from here.
+pub const MAX_PLAYERS: usize = 6;
 
 /// The input that each player chose: device name and channel.
 pub type Assignments = BTreeMap<i64, (String, i64)>;
@@ -664,6 +665,26 @@ impl MicCapture {
     pub fn read_available(&self) -> Vec<Vec<f32>> {
         let players = self.capture.players.iter();
         players.map(|input| input.take()).collect()
+    }
+
+    /// Amplify all microphones before anybody hears them: levels, pitch and
+    /// recordings agree.
+    pub fn set_gain_db(&self, db: f64) {
+        for input in &self.capture.players {
+            input.set_gain_db(db as f32);
+        }
+    }
+
+    /// Keep everything that the microphones hear from now on for
+    /// [`Self::take_all`], or stop doing so.
+    pub fn keep_all(&self, on: bool) {
+        self.capture.players.iter().for_each(|p| p.keep_all(on));
+    }
+
+    /// Per player every sample since the last call.
+    pub fn take_all(&self) -> Vec<Vec<f32>> {
+        let players = self.capture.players.iter();
+        players.map(|input| input.take_all()).collect()
     }
 
     /// How the microphone of every player does. Nobody is reported before

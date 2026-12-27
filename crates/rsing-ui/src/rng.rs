@@ -5,6 +5,12 @@
 pub(crate) struct Lcg(pub u64);
 
 impl Lcg {
+    /// Another sequence at every start of the game.
+    pub fn from_system() -> Self {
+        use std::hash::BuildHasher;
+        Self(std::hash::RandomState::new().hash_one("songs"))
+    }
+
     pub fn next_u64(&mut self) -> u64 {
         self.0 = self
             .0

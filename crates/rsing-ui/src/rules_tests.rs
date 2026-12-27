@@ -1,0 +1,593 @@
+//! Every mode with a win, a tie, nobody who wins, and its own ways to end.
+
+use super::*;
+use std::collections::HashSet;
+
+const PAIR: [Entrant; 2] = [Entrant {
+    jokers: 0,
+    last: false,
+    handicap: 1.0,
+    members: 1,
+}; 2];
+
+fn referee(mode: Mode) -> Referee {
+    Referee::new(mode, &PAIR, 30, 5)
+}
+
+fn scores(referee: &mut Referee, now_ms: f64, scores: &[i64]) {
+    referee.update(Progress {
+        now_ms,
+        scores,
+        lines: &[],
+    });
+}
+
+fn lines(referee: &mut Referee, lines: &[(usize, f64)]) {
+    let raw: Vec<_> = referee.contestants().iter().map(|c| c.raw).collect();
+    referee.update(Progress {
+        now_ms: 0.0,
+        scores: &raw,
+        lines,
+    });
+}
+
+fn winners(mode: Mode, scores: [i64; 2]) -> Vec<bool> {
+    Verdict::of_scores(mode, &scores).winners
+}
+
+#[test]
+fn there_are_35_modes_and_15_of_them_are_the_standard() {
+    let codes: HashSet<_> = Mode::ALL.iter().map(|m| m.code()).collect();
+    let names: HashSet<_> = Mode::ALL.iter().map(|m| m.name()).collect();
+    let rules: HashSet<_> = Mode::ALL.iter().map(|m| m.rule()).collect();
+    assert_eq!([codes.len(), names.len(), rules.len()], [35; 3]);
+    assert_eq!(Mode::standard_selection().len(), 15);
+    for mode in Mode::ALL {
+        assert_eq!(Mode::from_code(mode.code()), Some(mode));
+        assert_eq!(mode.medley().is_some(), mode.group() == ModeGroup::Medley);
+        assert!(mode.sight().lyrics, "nobody sings without lyrics");
+    }
+    assert_eq!(Mode::from_code("unknown"), None);
+    let sizes = ModeGroup::ALL.map(|group| Mode::ALL.iter().filter(|m| m.group() == group).count());
+    assert_eq!(sizes, [4, 9, 6, 4, 4, 3, 5]);
+    // The groups follow each other in the list.
+    let order: Vec<_> = Mode::ALL.iter().map(|m| m.group() as usize).collect();
+    assert!(order.is_sorted());
+}
+
+#[test]
+fn a_mode_hides_what_its_name_says() {
+    for mode in Mode::ALL {
+        let sight = mode.sight();
+        let hidden = sight.hidden();
+        assert_eq!(
+            hidden.notes,
+            mode.rule().contains("no notes") || mode == Mode::BlindUnscored
+        );
+        assert_eq!(
+            hidden.scores,
+            mode.rule().contains("no scores") || mode == Mode::BlindUnscored
+        );
+        assert_eq!(sight.bar, mode.group() == ModeGroup::Bar);
+        assert!(!hidden.time && !hidden.lyrics);
+    }
+}
+
+#[test]
+fn the_bar_follows_the_formula() {
+    let mut bar = Bar::default();
+    assert_eq!(bar.value(), 50);
+    for (share, value) in [(1.0, 64), (0.65, 64), (0.64, 63), (0.0, 37)] {
+        bar.line(share);
+        assert_eq!(bar.value(), value, "{share}");
+    }
+    for _ in 0..9 {
+        bar.line(0.0);
+    }
+    assert_eq!(bar.value(), 0);
+    for _ in 0..9 {
+        bar.line(1.0);
+    }
+    assert_eq!(bar.value(), Bar::FULL);
+}
+
+#[test]
+fn the_highest_score_wins_and_equal_ones_share_it() {
+    for mode in [
+        Mode::Duel,
+        Mode::Blind,
+        Mode::Unscored,
+        Mode::BlindUnscored,
+        Mode::Medley,
+    ] {
+        assert_eq!(winners(mode, [7_000, 6_999]), [true, false]);
+        assert_eq!(winners(mode, [10, 20]), [false, true]);
+        assert_eq!(winners(mode, [5_000, 5_000]), [true, true]);
+        assert_eq!(winners(mode, [0, 0]), [true, true], "a tie, as before");
+    }
+    assert!(Verdict::of_scores(Mode::Blind, &[9_000, 1_000]).unchanged);
+}
+
+#[test]
+fn whoever_has_5000_first_ends_the_song() {
+    for mode in [Mode::FirstTo5000, Mode::BlindTo5000, Mode::UnscoredTo5000] {
+        let mut r = referee(mode);
+        scores(&mut r, 1.0, &[4_999, 4_000]);
+        assert!(!r.ended());
+        assert!(r.verdict().nobody_won(), "nobody has reached it yet");
+        scores(&mut r, 2.0, &[4_999, 5_000]);
+        assert!(r.ended());
+        // What comes later changes nothing.
+        scores(&mut r, 3.0, &[9_000, 5_001]);
+        let verdict = r.verdict();
+        assert_eq!(verdict.winners, [false, true]);
+        assert_eq!(verdict.scores, [4_999, 5_000]);
+        assert!(!verdict.unchanged, "half a song is no record");
+        assert_eq!(winners(mode, [5_100, 5_200]), [false, true]);
+        assert_eq!(winners(mode, [5_200, 5_200]), [true, true]);
+    }
+}
+
+#[test]
+fn goals_at_the_end_of_the_song() {
+    for (mode, floor) in [
+        (Mode::AtLeast3500, 3_500),
+        (Mode::AtLeast5000, 5_000),
+        (Mode::AtLeast7500, 7_500),
+    ] {
+        assert_eq!(winners(mode, [floor, floor - 1]), [true, false]);
+        assert_eq!(winners(mode, [floor, floor + 9]), [false, true]);
+        assert_eq!(winners(mode, [floor, floor]), [true, true]);
+        assert_eq!(winners(mode, [floor - 1, 0]), [false, false]);
+        assert!(!referee(mode).ended());
+    }
+    for (mode, floor) in [(Mode::Secret5000, 5_000), (Mode::Reach7000, 7_000)] {
+        assert_eq!(winners(mode, [floor, 9_000]), [true, true], "both have it");
+        assert_eq!(winners(mode, [floor - 1, 9_000]), [false, true]);
+        assert_eq!(winners(mode, [floor - 1, floor - 1]), [false, false]);
+        let mut r = referee(mode);
+        scores(&mut r, 1.0, &[9_000, 0]);
+        assert!(!r.ended(), "the whole song is sung");
+    }
+}
+
+#[test]
+fn at_most_3000_wants_courage_but_no_silence() {
+    let winners = |scores| winners(Mode::AtMost3000, scores);
+    assert_eq!(winners([3_000, 2_900]), [true, false]);
+    assert_eq!(winners([3_001, 10]), [false, true]);
+    assert_eq!(winners([0, 10]), [false, true]);
+    assert_eq!(winners([0, 3_001]), [false, false]);
+    assert_eq!(winners([400, 400]), [true, true]);
+    let verdict = Verdict::of_scores(Mode::AtMost3000, &[3_500, 2_000, 3_100]);
+    assert_eq!(verdict.ranks, [3, 1, 2]);
+    // A valid score stands above every other one, and more of it is better.
+    for (scores, ranks) in [
+        ([2_900, 2_500, 500], [1, 2, 3]),
+        ([2_900, 500, 3_100], [1, 2, 3]),
+        ([2_900, 0, 3_100], [1, 3, 2]),
+    ] {
+        let verdict = Verdict::of_scores(Mode::AtMost3000, &scores);
+        assert_eq!(verdict.ranks, ranks, "{scores:?}");
+    }
+}
+
+#[test]
+fn a_record_is_promised_only_for_a_whole_song_with_the_usual_points() {
+    let promising = Mode::ALL.into_iter().filter(|m| m.promises_records());
+    let expected = [
+        Mode::Duel,
+        Mode::Blind,
+        Mode::Unscored,
+        Mode::BlindUnscored,
+        Mode::Secret5000,
+        Mode::AtLeast3500,
+        Mode::AtLeast5000,
+        Mode::AtLeast7500,
+        Mode::Reach7000,
+        Mode::AtMost3000,
+        Mode::WinBy500,
+        Mode::PitchPerfect,
+        Mode::ThousandMarks,
+    ];
+    let songs = promising.filter(|m| m.medley().is_none());
+    assert_eq!(songs.collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn the_referee_says_whether_points_can_differ() {
+    assert!(!referee(Mode::Duel).changes_scores());
+    assert!(!referee(Mode::PitchPerfect).changes_scores());
+    assert!(referee(Mode::ScoreSwap).changes_scores());
+    let weaker = Entrant {
+        handicap: 0.9,
+        ..Default::default()
+    };
+    let handicapped = Referee::new(Mode::Duel, &[PAIR[0], weaker], 9, 1);
+    assert!(handicapped.changes_scores());
+}
+
+#[test]
+fn a_lead_ends_the_song() {
+    for (mode, lead) in [
+        (Mode::Lead500, 500),
+        (Mode::Lead1000, 1_000),
+        (Mode::Lead2000, 2_000),
+        (Mode::Lead3000, 3_000),
+    ] {
+        let mut r = referee(mode);
+        scores(&mut r, 1.0, &[lead - 1, 0]);
+        assert!(!r.ended(), "{mode:?}");
+        assert_eq!(
+            r.verdict().winners,
+            [true, false],
+            "otherwise the best wins"
+        );
+        scores(&mut r, 2.0, &[lead, 0]);
+        assert!(r.ended());
+        assert_eq!(r.verdict().winners, [true, false]);
+        assert_eq!(winners(mode, [300, 300]), [true, true]);
+    }
+}
+
+#[test]
+fn the_lead_counts_against_the_second_of_three() {
+    let mut r = Referee::new(Mode::Lead500, &[Entrant::default(); 3], 9, 1);
+    scores(&mut r, 1.0, &[2_000, 1_800, 0]);
+    assert!(!r.ended());
+    scores(&mut r, 2.0, &[2_300, 1_800, 0]);
+    assert!(r.ended());
+    assert_eq!(r.verdict().ranks, [1, 2, 3]);
+}
+
+#[test]
+fn win_by_500_needs_the_lead_at_the_end() {
+    let mut r = referee(Mode::WinBy500);
+    scores(&mut r, 1.0, &[3_000, 0]);
+    assert!(!r.ended());
+    scores(&mut r, 2.0, &[3_000, 2_501]);
+    assert!(r.verdict().nobody_won());
+    assert_eq!(winners(Mode::WinBy500, [3_000, 2_500]), [true, false]);
+}
+
+#[test]
+fn more_than_1000_behind_is_out() {
+    let mut r = Referee::new(Mode::Behind1000, &[Entrant::default(); 3], 9, 1);
+    scores(&mut r, 1.0, &[2_000, 1_000, 1_500]);
+    assert!(r.contestants().iter().all(|c| !c.out));
+    scores(&mut r, 2.0, &[2_001, 1_000, 1_500]);
+    assert!(r.contestants()[1].out && !r.ended());
+    assert_eq!(r.moments().collect::<Vec<_>>(), [Moment::Out(1)]);
+    // Who is out stays out and gets no more points.
+    scores(&mut r, 3.0, &[2_001, 9_000, 1_500]);
+    assert_eq!(r.points(), [2_001, 1_000, 1_500]);
+    scores(&mut r, 4.0, &[2_001, 9_000, 3_100]);
+    assert!(r.ended());
+    assert_eq!(r.verdict().winners, [false, false, true]);
+    assert!(!r.verdict().unchanged);
+    // Nobody falls that far behind: the higher score wins.
+    assert_eq!(winners(Mode::Behind1000, [900, 800]), [true, false]);
+}
+
+#[test]
+fn pitch_perfect_counts_full_bars_as_hits() {
+    let mut r = referee(Mode::PitchPerfect);
+    for _ in 0..3 {
+        lines(&mut r, &[(0, 1.0), (1, 0.5)]);
+    }
+    assert_eq!(r.contestants()[0].bar.value(), 92);
+    assert!(r.verdict().nobody_won(), "without a hit nobody wins");
+    lines(&mut r, &[(0, 1.0)]);
+    assert_eq!(
+        (r.contestants()[0].marks, r.contestants()[0].bar.value()),
+        (1, 0)
+    );
+    assert_eq!(r.moments().collect::<Vec<_>>(), [Moment::Hit(0)]);
+    let verdict = r.verdict();
+    assert_eq!(verdict.winners, [true, false]);
+    assert_eq!(verdict.scores, [1_000, 0]);
+    assert_eq!(verdict.marks, Some(vec![1, 0]));
+    for _ in 0..200 {
+        lines(&mut r, &[(0, 1.0), (1, 1.0)]);
+    }
+    let verdict = r.verdict();
+    assert_eq!(verdict.scores[0], 10_000, "the table knows no more");
+    assert!(verdict.marks.unwrap()[0] > 10);
+}
+
+#[test]
+fn equal_hits_are_a_tie() {
+    let mut r = referee(Mode::PitchPerfect);
+    for _ in 0..4 {
+        lines(&mut r, &[(0, 1.0), (1, 1.0)]);
+    }
+    assert_eq!(r.verdict().winners, [true, true]);
+}
+
+#[test]
+fn the_mark_of_battle_lines_rises_twice() {
+    let mut r = Referee::new(Mode::BattleLines, &PAIR, 15, 1);
+    let mut limits = Vec::new();
+    for _ in 0..15 {
+        lines(&mut r, &[(0, 1.0), (1, 1.0)]);
+        limits.push(r.limit().unwrap());
+    }
+    let expected = [vec![20; 5], vec![50; 4], vec![75; 6]].concat();
+    assert_eq!(limits, expected);
+    assert!(!r.ended());
+    assert_eq!(r.verdict().winners, [true, true], "both have held it");
+    assert_eq!(referee(Mode::Duel).limit(), None);
+}
+
+#[test]
+fn whoever_drops_below_the_mark_is_out() {
+    let mut r = Referee::new(Mode::BattleLines, &PAIR, 15, 1);
+    // 50, 24: still above 20.
+    lines(&mut r, &[(0, 0.65), (1, 0.0)]);
+    assert!(!r.ended());
+    lines(&mut r, &[(0, 0.65), (1, 0.5)]);
+    assert!(r.contestants()[1].out && r.ended());
+    assert_eq!(r.verdict().winners, [true, false]);
+    // Both at once: nobody has held it.
+    let mut r = Referee::new(Mode::BattleLines, &PAIR, 15, 1);
+    for _ in 0..2 {
+        lines(&mut r, &[(0, 0.0), (1, 0.0)]);
+    }
+    assert!(r.ended() && r.verdict().nobody_won());
+    // Of three, the one who stayed longer is second.
+    let mut r = Referee::new(Mode::BattleLines, &[Entrant::default(); 3], 15, 1);
+    lines(&mut r, &[(0, 0.65), (1, 0.0), (2, 0.65)]);
+    lines(&mut r, &[(0, 0.65), (1, 0.0), (2, 0.0)]);
+    lines(&mut r, &[(0, 0.65), (1, 0.0), (2, 0.0)]);
+    assert_eq!(r.verdict().ranks, [1, 3, 2]);
+}
+
+#[test]
+fn line_bonus_ends_at_a_secret_score_and_the_bar_decides() {
+    let mut r = referee(Mode::LineBonus);
+    lines(&mut r, &[(0, 0.2), (1, 0.9)]);
+    scores(&mut r, 1.0, &[3_999, 0]);
+    assert!(!r.ended(), "it is at least 4000");
+    scores(&mut r, 2.0, &[8_000, 0]);
+    assert!(r.ended(), "and at most 8000");
+    assert_eq!(r.verdict().winners, [false, true]);
+    assert_eq!(referee(Mode::LineBonus).verdict().winners, [true, true]);
+    let secrets: HashSet<_> = (0..20)
+        .map(|seed| Referee::new(Mode::LineBonus, &PAIR, 9, seed).secret as i64)
+        .collect();
+    assert!(secrets.len() > 10);
+}
+
+#[test]
+fn line_points_count_as_much_as_the_bar_is_full() {
+    let mut r = referee(Mode::LinePoints);
+    scores(&mut r, 1.0, &[1_000, 1_000]);
+    assert_eq!(r.points(), [500, 500]);
+    lines(&mut r, &[(0, 1.0), (1, 0.0)]);
+    scores(&mut r, 2.0, &[2_000, 2_000]);
+    assert_eq!(r.points(), [1_140, 740]);
+    assert_eq!(r.verdict().winners, [true, false]);
+    assert!(!r.verdict().unchanged);
+}
+
+#[test]
+fn only_the_first_at_5000_is_slowed_down() {
+    let mut r = referee(Mode::Handicap5000);
+    scores(&mut r, 1.0, &[5_000, 4_000]);
+    assert_eq!(r.points(), [5_000, 4_000]);
+    scores(&mut r, 2.0, &[6_000, 6_000]);
+    assert_eq!(r.points(), [5_900, 6_000]);
+    scores(&mut r, 3.0, &[7_000, 7_000]);
+    assert_eq!(r.points(), [6_800, 7_000]);
+    assert_eq!(r.verdict().winners, [false, true]);
+}
+
+#[test]
+fn a_lead_of_1000_slows_down() {
+    let mut r = referee(Mode::Handicap1000);
+    scores(&mut r, 1.0, &[999, 0]);
+    scores(&mut r, 2.0, &[1_999, 1_500]);
+    assert_eq!(r.points(), [1_999, 1_500], "the lead was never 1000");
+    scores(&mut r, 3.0, &[2_500, 1_500]);
+    scores(&mut r, 4.0, &[3_500, 1_500]);
+    assert_eq!(r.points(), [3_400, 1_500]);
+    // The other one can be slowed down later as well.
+    scores(&mut r, 5.0, &[3_500, 4_400]);
+    scores(&mut r, 6.0, &[3_500, 5_400]);
+    assert_eq!(r.points(), [3_400, 5_300]);
+}
+
+#[test]
+fn regulator_and_jokers_give_something() {
+    let last = Entrant {
+        last: true,
+        jokers: 4,
+        ..Default::default()
+    };
+    let first = Entrant {
+        jokers: 3,
+        ..Default::default()
+    };
+    for (mode, points) in [
+        (Mode::Regulator, 4_400),
+        (Mode::Joker, 4_200),
+        (Mode::Duel, 4_000),
+    ] {
+        let mut r = Referee::new(mode, &[last, first], 9, 1);
+        scores(&mut r, 1.0, &[4_000, 4_100]);
+        assert_eq!(r.points(), [points, 4_100], "{mode:?}");
+        assert_eq!(r.verdict().unchanged, mode == Mode::Duel);
+        scores(&mut r, 2.0, &[10_000, 4_100]);
+        assert_eq!(r.points()[0], 10_000, "never more than a perfect song");
+    }
+}
+
+#[test]
+fn every_new_thousand_gives_one_mark() {
+    let mut r = referee(Mode::ThousandMarks);
+    scores(&mut r, 1.0, &[1_100, 1_000]);
+    scores(&mut r, 2.0, &[1_900, 1_999]);
+    assert_eq!(
+        r.verdict().marks,
+        Some(vec![1, 0]),
+        "the second gets nothing"
+    );
+    scores(&mut r, 3.0, &[1_900, 4_000]);
+    assert_eq!(r.verdict().marks, Some(vec![1, 3]));
+    assert_eq!(r.verdict().winners, [false, true]);
+    assert_eq!(r.verdict().scores, [1_900, 4_000]);
+    assert_eq!(winners(Mode::ThousandMarks, [1_000, 1_000]), [true, true]);
+    assert_eq!(winners(Mode::ThousandMarks, [999, 0]), [false, false]);
+}
+
+#[test]
+fn scores_swap_by_the_time_of_the_song() {
+    // The same song in pictures of different length.
+    let swaps = |step_ms: f64| {
+        let mut r = referee(Mode::ScoreSwap);
+        let mut swaps = Vec::new();
+        let mut now_ms = 0.0;
+        let mut before = false;
+        while now_ms <= 180_000.0 {
+            scores(&mut r, now_ms, &[3_000, 1_000]);
+            let swapped = r.points() == [1_000, 3_000];
+            if swapped != before {
+                swaps.push(now_ms);
+                before = swapped;
+            }
+            now_ms += step_ms;
+        }
+        assert_eq!(r.points().iter().sum::<i64>(), 4_000);
+        swaps
+    };
+    let (smooth, slow) = (swaps(5.0), swaps(20.0));
+    assert!((4..=16).contains(&smooth.len()), "{smooth:?}");
+    assert!(smooth.len().abs_diff(slow.len()) <= 1);
+    for (a, b) in smooth.iter().zip(&slow) {
+        assert!((a - b).abs() < 400.0, "{a} {b}");
+    }
+    assert!(smooth.windows(2).all(|w| w[1] - w[0] >= 11_900.0));
+}
+
+#[test]
+fn swapped_points_go_on_from_the_new_score() {
+    let mut r = referee(Mode::ScoreSwap);
+    scores(&mut r, 0.0, &[3_000, 1_000]);
+    scores(&mut r, 41_000.0, &[3_000, 1_000]);
+    assert_eq!(r.points(), [1_000, 3_000]);
+    scores(&mut r, 41_001.0, &[3_500, 1_000]);
+    assert_eq!(r.points(), [1_500, 3_000]);
+    assert_eq!(r.verdict().winners, [false, true]);
+}
+
+#[test]
+fn the_microphone_goes_round_after_seven_lines() {
+    let team = |members| Entrant {
+        members,
+        ..Default::default()
+    };
+    let mut r = Referee::new(Mode::TeamSinging, &[team(3), team(1)], 22, 1);
+    let mut singers = Vec::new();
+    for line in 0..22 {
+        let (singer, next) = r.turn(0).unwrap();
+        singers.push(singer);
+        let left = 7 - line % 7;
+        let soon = left <= 2 && line < 21;
+        assert_eq!(next, soon.then_some(((singer + 1) % 3, left)), "{line}");
+        assert_eq!(r.turn(1), Some((0, None)));
+        lines(&mut r, &[(0, 1.0), (1, 1.0)]);
+    }
+    assert_eq!(
+        singers,
+        [vec![0; 7], vec![1; 7], vec![2; 7], vec![0; 1]].concat()
+    );
+    assert!(!r.verdict().unchanged, "several people sang it");
+    assert_eq!(referee(Mode::Duel).turn(0), None);
+}
+
+#[test]
+fn moments_are_shown_for_a_while() {
+    let mut r = referee(Mode::ThousandMarks);
+    scores(&mut r, 0.0, &[1_000, 0]);
+    scores(&mut r, 1_900.0, &[1_000, 0]);
+    assert_eq!(r.moments().count(), 1);
+    scores(&mut r, 2_100.0, &[1_000, 0]);
+    assert_eq!(r.moments().count(), 0);
+}
+
+#[test]
+fn the_handicap_takes_from_the_better_one() {
+    assert_eq!(handicap(&[None, Some(9_000.0)]), [1.0, 1.0]);
+    let factors = handicap(&[Some(8_000.0), Some(4_500.0)]);
+    assert!((factors[0] - 0.8).abs() < 1e-9);
+    assert_eq!(factors[1], 1.0);
+    let entrants = [factors[0], factors[1]].map(|handicap| Entrant {
+        handicap,
+        ..Default::default()
+    });
+    let mut r = Referee::new(Mode::Duel, &entrants, 9, 1);
+    scores(&mut r, 1.0, &[5_000, 4_100]);
+    assert_eq!(r.points(), [4_000, 4_100]);
+    assert_eq!(r.verdict().winners, [false, true]);
+    assert!(!r.verdict().unchanged);
+}
+
+#[test]
+fn every_mode_comes_once_before_one_comes_again() {
+    let modes = Mode::standard_selection();
+    for seed in 0..50 {
+        let drawn = draw_modes(&modes, 0, 60, seed);
+        for set in drawn.chunks(modes.len()) {
+            assert_eq!(set.iter().collect::<HashSet<_>>().len(), set.len());
+        }
+        assert!(drawn.windows(2).all(|w| w[0] != w[1]));
+        assert_eq!(drawn, draw_modes(&modes, 0, 60, seed));
+    }
+    assert_ne!(draw_modes(&modes, 0, 15, 1), draw_modes(&modes, 0, 15, 2));
+    assert_eq!(draw_modes(&[], 0, 3, 1), [Mode::Duel; 3]);
+    assert_eq!(draw_modes(&[Mode::Blind], 0, 3, 1), [Mode::Blind; 3]);
+}
+
+#[test]
+fn normal_duels_get_their_share() {
+    let modes = [Mode::Blind, Mode::Lead500, Mode::Joker, Mode::ScoreSwap];
+    for (share, duels) in [(0, 0), (50, 80), (75, 120), (100, 160)] {
+        let drawn = draw_modes(&modes, share, 160, 3);
+        let count = drawn.iter().filter(|m| **m == Mode::Duel).count();
+        assert_eq!(count, duels, "{share}%");
+    }
+}
+
+#[test]
+fn only_modes_that_can_be_played_are_offered() {
+    let usual = Conditions {
+        singers: 2,
+        team_size: 1,
+        jokers: 5,
+        medley_songs: 5,
+    };
+    let count = |with| Mode::ALL.iter().filter(|m| m.playable(with)).count();
+    assert_eq!(count(usual), 34);
+    assert_eq!(
+        count(Conditions {
+            team_size: 2,
+            ..usual
+        }),
+        35
+    );
+    assert_eq!(count(Conditions { jokers: 3, ..usual }), 33);
+    assert_eq!(
+        count(Conditions {
+            medley_songs: 4,
+            ..usual
+        }),
+        29
+    );
+    assert_eq!(
+        count(Conditions {
+            singers: 1,
+            ..usual
+        }),
+        0
+    );
+}

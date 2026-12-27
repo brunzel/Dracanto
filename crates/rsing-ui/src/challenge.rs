@@ -1,5 +1,6 @@
 //! Headless Challenge tournament: rotating two-microphone duels and standings.
-use std::collections::HashSet;
+use crate::contest::{Deck, Options, Songs};
+use crate::rules::{Conditions, Entrant, Mode, Verdict};
 
 pub const MAX_PARTICIPANTS: usize = 9;
 pub const MAX_ROUNDS: usize = 99;
@@ -29,6 +30,11 @@ impl Setup {
         players.num_players = saved.len().clamp(2, MAX_PARTICIPANTS);
         let rounds = players.num_players * (players.num_players - 1);
         Self { players, rounds }
+    }
+
+    /// The button for the rules of the Challenge, behind Start and Back.
+    pub fn options_focus(&self) -> usize {
+        self.players.start_focus() + 2
     }
 
     pub fn change_count(&mut self, delta: i32) {
@@ -63,7 +69,18 @@ pub struct Round {
     pub scores: Option<[i64; 2]>,
     pub jokers: usize,
     pub category: usize,
-    offered: HashSet<usize>,
+    pub mode: Mode,
+    /// How the round ended, with the hits of a mode that counts them.
+    pub verdict: Option<Verdict>,
+    /// All drawn songs. `song` is the last one; only a medley has more.
+    pub songs: Songs,
+}
+
+impl Round {
+    /// Every song is drawn that the round needs to start.
+    pub fn ready(&self) -> bool {
+        self.song.is_some() && self.songs.complete(self.mode)
+    }
 }
 
 pub struct Challenge {
@@ -75,8 +92,11 @@ pub struct Challenge {
     pub presentation_ms: f64,
     /// Smoothed visual snapshot of the preview audio clock; absent while loading.
     pub preview_position_ms: Option<f64>,
-    played_songs: HashSet<usize>,
-    broken_songs: HashSet<usize>,
+    pub options: Options,
+    /// Average of the latest results of every participant, if there are enough.
+    pub averages: Vec<Option<f64>>,
+    seed: u64,
+    deck: Deck,
 }
 
 impl Challenge {
@@ -101,6 +121,18 @@ impl Challenge {
     }
 
     pub fn new(names: Vec<String>, count: usize, seed: usize) -> Option<Self> {
+        Self::with_options(names, count, seed, Options::default(), 0)
+    }
+
+    /// `medley_songs` is the number of songs of the source that have a section
+    /// for a medley.
+    pub fn with_options(
+        names: Vec<String>,
+        count: usize,
+        seed: usize,
+        options: Options,
+        medley_songs: usize,
+    ) -> Option<Self> {
         let n = names.len();
         if !(2..=MAX_PARTICIPANTS).contains(&n) || !(1..=MAX_ROUNDS).contains(&count) {
             return None;
@@ -130,17 +162,37 @@ impl Challenge {
             .copied()
             .chain(leg.iter().map(|p| [p[1], p[0]]))
             .collect();
-        let rounds = (0..count)
-            .map(|i| Round {
-                players: season[i % season.len()],
+        let pairs = if options.drawn_pairs {
+            crate::contest::draw_pairs(n, count, seed as u64)
+        } else {
+            (0..count).map(|i| season[i % season.len()]).collect()
+        };
+        let with = Conditions {
+            singers: 2,
+            team_size: 1,
+            jokers: options.jokers,
+            medley_songs,
+        };
+        let modes = options.draw_modes(with, count, seed as u64);
+        let rounds = pairs
+            .into_iter()
+            .zip(modes)
+            .map(|(players, mode)| Round {
+                players,
                 song: None,
                 scores: None,
-                jokers: 5,
+                jokers: options.jokers,
                 category: 0,
-                offered: HashSet::new(),
+                mode,
+                verdict: None,
+                songs: Songs::default(),
             })
             .collect();
         Some(Self {
+            averages: vec![None; n],
+            seed: seed as u64,
+            options,
+            deck: Deck::default(),
             standings: names
                 .into_iter()
                 .map(|name| Standing {
@@ -153,8 +205,6 @@ impl Challenge {
             focus: RoundFocus::Primary,
             presentation_ms: 0.0,
             preview_position_ms: None,
-            played_songs: HashSet::new(),
-            broken_songs: HashSet::new(),
         })
     }
 
@@ -183,9 +233,9 @@ impl Challenge {
             return Vec::new();
         };
         let mut actions = Vec::with_capacity(4);
-        if round.song.is_none() {
+        if self.chooses_category() {
             actions.push(RoundFocus::Category);
-        } else if round.jokers > 0 {
+        } else if round.ready() && round.jokers > 0 {
             actions.push(RoundFocus::Joker);
         }
         actions.extend([RoundFocus::Primary, RoundFocus::Table]);
@@ -213,10 +263,7 @@ impl Challenge {
             RoundFocus::Joker => [265.0, 602.0, 345.0, 52.0],
             RoundFocus::Table => [962.0, 67.0, 238.0, 46.0],
             RoundFocus::Primary => [
-                if self
-                    .current()
-                    .is_some_and(|r| r.song.is_some() && r.jokers > 0)
-                {
+                if self.current().is_some_and(|r| r.ready() && r.jokers > 0) {
                     650.0
                 } else {
                     460.0
@@ -228,8 +275,18 @@ impl Challenge {
         }
     }
 
+    /// The players choose a folder for their round, unless the songs of the
+    /// contest are chosen already or a medley needs many of them.
+    pub fn chooses_category(&self) -> bool {
+        let open = |r: &Round| r.song.is_none() && r.mode.medley().is_none();
+        self.options.source == crate::contest::Source::All && self.current().is_some_and(open)
+    }
+
     /// Category stays locked after the first draw, including retries/aborts.
     pub fn change_category(&mut self, delta: i32, count: usize) {
+        if !self.chooses_category() {
+            return;
+        }
         if let Some(round) = self.rounds.get_mut(self.completed) {
             if round.song.is_none() && count > 0 {
                 round.category =
@@ -244,51 +301,17 @@ impl Challenge {
         let Some(round) = self.rounds.get_mut(self.completed) else {
             return false;
         };
-        if pool.is_empty() || (round.song.is_some() && round.jokers == 0) {
+        let spends = round.ready();
+        if spends && round.jokers == 0 {
             return false;
         }
-        // If nothing else is left, try again: a network folder may be back.
-        if pool.iter().all(|i| self.broken_songs.contains(i)) {
-            self.broken_songs.retain(|i| !pool.contains(i));
-        }
-        let pool: Vec<_> = pool
-            .iter()
-            .copied()
-            .filter(|i| !self.broken_songs.contains(i))
-            .collect();
-        if pool.iter().all(|i| self.played_songs.contains(i)) {
-            for i in &pool {
-                self.played_songs.remove(i);
-            }
-        }
-        let eligible: Vec<_> = pool
-            .iter()
-            .copied()
-            .filter(|i| !self.played_songs.contains(i))
-            .collect();
-        if eligible.len() == 1 && round.song == Some(eligible[0]) {
+        if !round.songs.draw(round.mode, &mut self.deck, pool, random) {
             return false;
         }
-        let mut candidates: Vec<_> = eligible
-            .iter()
-            .copied()
-            .filter(|i| !round.offered.contains(i))
-            .collect();
-        if candidates.is_empty() {
-            round.offered.clear();
-            candidates = eligible;
-            if candidates.len() > 1 {
-                candidates.retain(|i| Some(*i) != round.song);
-            }
-        }
-        if round.song.is_some() {
+        if spends {
             round.jokers -= 1;
         }
-        let pick =
-            ((random.clamp(0.0, 1.0) * candidates.len() as f64) as usize).min(candidates.len() - 1);
-        let song = candidates[pick];
-        round.song = Some(song);
-        round.offered.insert(song);
+        round.song = round.songs.drawn.last().copied();
         self.focus = RoundFocus::Primary;
         self.presentation_ms = 0.0;
         self.preview_position_ms = None;
@@ -301,44 +324,115 @@ impl Challenge {
         let Some(round) = self.rounds.get_mut(self.completed) else {
             return;
         };
-        self.broken_songs.extend(round.song.take());
+        let last = round.songs.drawn.last().copied();
+        self.deck.discard(last);
+        round.songs.remove(last);
+        round.song = round.songs.drawn.last().copied();
         self.focus = RoundFocus::Primary;
         self.presentation_ms = 0.0;
         self.preview_position_ms = None;
     }
 
-    /// Record only the expected, completed round. Retries and duplicate EOF
-    /// notifications cannot award points twice. Aborts never call this method.
+    /// All songs of a medley round, with its surprises.
+    pub fn medley_songs(&mut self, pool: &[usize]) -> Vec<usize> {
+        let mut rng = crate::rules::seeded(self.round_seed());
+        let Some(round) = self.rounds.get_mut(self.completed) else {
+            return Vec::new();
+        };
+        round.songs.medley(round.mode, pool, &self.deck, &mut rng)
+    }
+
+    /// Chance inside of the round that is sung next.
+    pub fn round_seed(&self) -> u64 {
+        self.seed
+            .wrapping_mul(1_000)
+            .wrapping_add(self.completed as u64)
+    }
+
+    /// What the rules know of the two singers before their round.
+    pub fn entrants(&self) -> Vec<Entrant> {
+        let Some(round) = self.current() else {
+            return Vec::new();
+        };
+        let averages = round
+            .players
+            .map(|p| self.averages.get(p).copied().flatten());
+        let handicap = if self.options.handicap {
+            crate::rules::handicap(&averages)
+        } else {
+            vec![1.0; 2]
+        };
+        let entrant = |side: usize| Entrant {
+            // They belong to the one who chooses the song.
+            jokers: if side == 0 { round.jokers } else { 0 },
+            last: self.alone_last(round.players[side]),
+            handicap: handicap[side],
+            members: 1,
+        };
+        vec![entrant(0), entrant(1)]
+    }
+
+    fn alone_last(&self, index: usize) -> bool {
+        // Two who share the last place have a better rank than that.
+        self.completed > 0 && self.rank(index) == self.standings.len()
+    }
+
+    /// Take back one song of a medley that cannot be played.
+    pub fn discard_excerpt(&mut self, song: Option<usize>) {
+        if let Some(round) = self.rounds.get_mut(self.completed) {
+            self.deck.discard(song);
+            round.songs.remove(song);
+            round.song = round.songs.drawn.last().copied();
+        }
+        self.focus = RoundFocus::Primary;
+    }
+
+    /// Record the scores of a normal duel.
     pub fn record(&mut self, expected_round: usize, scores: [i64; 2]) -> bool {
+        self.record_verdict(expected_round, Verdict::of_scores(Mode::Duel, &scores))
+    }
+
+    /// Record only the expected, completed round. Retries and duplicate EOF
+    /// notifications cannot award points twice. Aborts never call this method,
+    /// unless the options say that they count.
+    pub fn record_verdict(&mut self, expected_round: usize, verdict: Verdict) -> bool {
         if expected_round != self.completed {
             return false;
         }
         let Some(round) = self.rounds.get_mut(self.completed) else {
             return false;
         };
-        let Some(song) = round.song else {
+        let (Some(_), &[first, second]) = (round.song, &verdict.scores[..]) else {
             return false;
         };
-        let scores = scores.map(|s| s.clamp(0, 10_000));
+        let scores = [first, second];
         round.scores = Some(scores);
+        let won = if self.options.points_by_score {
+            let best = first.max(second);
+            scores.map(|score| score == best)
+        } else {
+            [0, 1].map(|side| verdict.winners.get(side) == Some(&true))
+        };
         for side in 0..2 {
             let row = &mut self.standings[round.players[side]];
             row.played += 1;
             row.scored += scores[side];
             row.conceded += scores[1 - side];
-            match scores[side].cmp(&scores[1 - side]) {
-                std::cmp::Ordering::Greater => {
+            match (won[side], won[1 - side]) {
+                (true, false) => {
                     row.wins += 1;
                     row.points += 2;
                 }
-                std::cmp::Ordering::Equal => {
+                (true, true) => {
                     row.draws += 1;
                     row.points += 1;
                 }
-                std::cmp::Ordering::Less => row.losses += 1,
+                // Nobody has reached the goal of the mode: nobody gets points.
+                (false, _) => row.losses += 1,
             }
         }
-        self.played_songs.insert(song);
+        self.deck.play(round.songs.all());
+        round.verdict = Some(verdict);
         self.completed += 1;
         self.focus = RoundFocus::Primary;
         self.presentation_ms = 0.0;
@@ -373,6 +467,9 @@ impl Challenge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contest::Source;
+    use std::collections::HashSet;
+
     fn game(n: usize, rounds: usize) -> Challenge {
         Challenge::new((0..n).map(|i| format!("Player {i}")).collect(), rounds, 3).unwrap()
     }
@@ -527,5 +624,156 @@ mod tests {
         assert_eq!(c.preview_position_ms, None);
         c.navigate(-1);
         assert_eq!(c.focus, RoundFocus::Category);
+    }
+
+    fn with(n: usize, rounds: usize, options: Options) -> Challenge {
+        let names = (0..n).map(|i| format!("Player {i}")).collect();
+        Challenge::with_options(names, rounds, 7, options, 20).unwrap()
+    }
+
+    #[test]
+    fn without_modes_every_round_is_a_normal_duel() {
+        let c = game(4, 12);
+        assert!(c
+            .rounds
+            .iter()
+            .all(|r| r.mode == Mode::Duel && r.jokers == 5));
+        let entrants = c.entrants();
+        assert!(entrants.iter().all(|e| e.handicap == 1.0 && !e.last));
+    }
+
+    #[test]
+    fn a_whole_tournament_with_every_mode() {
+        let options = Options {
+            modes: Mode::ALL.to_vec(),
+            jokers: 4,
+            ..Default::default()
+        };
+        let mut c = with(4, 68, options);
+        // Team Singing needs teams.
+        let modes: HashSet<_> = c.rounds[..34].iter().map(|r| r.mode).collect();
+        assert_eq!(modes.len(), 34);
+        assert!(!modes.contains(&Mode::TeamSinging));
+        let pool: Vec<_> = (0..40).collect();
+        let mut points = 0;
+        while !c.finished() {
+            let round = c.completed;
+            while !c.current().unwrap().ready() {
+                assert!(c.draw_song(&pool, 0.3));
+            }
+            let mode = c.current().unwrap().mode;
+            assert_eq!(c.current().unwrap().jokers, 4, "drawing is free");
+            if let Some(plan) = mode.medley() {
+                let songs = c.medley_songs(&pool);
+                assert_eq!(songs.iter().collect::<HashSet<_>>().len(), plan.songs);
+                assert_eq!(songs, c.medley_songs(&pool), "they do not change");
+            }
+            let mut referee = crate::rules::Referee::new(mode, &c.entrants(), 20, c.round_seed());
+            referee.update(crate::rules::Progress {
+                now_ms: 0.0,
+                scores: &[6_000 - round as i64, 2_000],
+                lines: &[(0, 1.0), (1, 0.2)],
+            });
+            let verdict = referee.verdict();
+            points += match verdict.winners.iter().filter(|won| **won).count() {
+                0 => 0,
+                _ => 2,
+            };
+            assert!(c.record_verdict(round, verdict));
+        }
+        assert_eq!(c.standings.iter().map(|s| s.points).sum::<usize>(), points);
+        for s in &c.standings {
+            assert_eq!(s.played, 34);
+            assert_eq!(s.wins + s.draws + s.losses, s.played);
+        }
+        assert!(c.rounds.iter().all(|r| r.verdict.is_some()));
+    }
+
+    #[test]
+    fn nobody_gets_points_if_nobody_wins() {
+        let mut c = game(2, 2);
+        c.draw_song(&[0, 1], 0.0);
+        let verdict = Verdict::of_scores(Mode::AtLeast5000, &[4_000, 3_000]);
+        assert!(c.record_verdict(0, verdict));
+        assert!(c.standings.iter().all(|s| s.points == 0 && s.losses == 1));
+        // The scores still decide between equal points.
+        let [first, second] = c.rounds[0].players;
+        assert_eq!((c.rank(first), c.rank(second)), (1, 2));
+    }
+
+    #[test]
+    fn points_can_follow_the_score_instead_of_the_mode() {
+        for (by_score, wins) in [(false, [0, 1]), (true, [1, 0])] {
+            let options = Options {
+                points_by_score: by_score,
+                ..Default::default()
+            };
+            let mut c = with(2, 2, options);
+            c.draw_song(&[0, 1], 0.0);
+            let verdict = Verdict::of_scores(Mode::AtMost3000, &[4_000, 2_000]);
+            c.record_verdict(0, verdict);
+            let players = c.rounds[0].players;
+            assert_eq!(players.map(|p| c.standings[p].wins), wins);
+        }
+    }
+
+    #[test]
+    fn hits_count_a_thousand_each_in_the_table() {
+        let mut c = game(2, 2);
+        c.draw_song(&[0, 1], 0.0);
+        let verdict = Verdict {
+            mode: Mode::PitchPerfect,
+            winners: vec![true, false],
+            ranks: vec![1, 2],
+            scores: vec![10_000, 3_000],
+            marks: Some(vec![12, 3]),
+            unchanged: true,
+        };
+        c.record_verdict(0, verdict);
+        let [first, _] = c.rounds[0].players;
+        assert_eq!(c.standings[first].scored, 10_000);
+        assert_eq!(
+            c.rounds[0].verdict.as_ref().unwrap().marks,
+            Some(vec![12, 3])
+        );
+    }
+
+    #[test]
+    fn the_handicap_and_the_table_reach_the_next_round() {
+        let options = Options {
+            handicap: true,
+            ..Default::default()
+        };
+        let mut c = with(2, 4, options);
+        assert!(c.entrants().iter().all(|e| e.handicap == 1.0 && !e.last));
+        c.averages = vec![Some(8_000.0), Some(4_500.0)];
+        c.draw_song(&[0, 1], 0.0);
+        let winner = c.rounds[0].players[0];
+        c.record(0, [6_000, 5_000]);
+        let players = c.current().unwrap().players;
+        for (side, entrant) in c.entrants().iter().enumerate() {
+            let better = players[side] == 0;
+            assert!((entrant.handicap - if better { 0.8 } else { 1.0 }).abs() < 1e-9);
+            assert_eq!(entrant.last, players[side] != winner);
+            assert_eq!(entrant.jokers, if side == 0 { 5 } else { 0 });
+        }
+    }
+
+    #[test]
+    fn a_chosen_source_leaves_no_folder_to_choose() {
+        let options = Options {
+            source: Source::Folder("Pop".into()),
+            jokers: 0,
+            ..Default::default()
+        };
+        let mut c = with(2, 2, options);
+        assert!(!c.chooses_category());
+        c.change_category(1, 3);
+        assert_eq!(c.current().unwrap().category, 0);
+        c.navigate(1);
+        assert_eq!(c.focus, RoundFocus::Table);
+        // Without jokers the first song is the only one.
+        assert!(c.draw_song(&[0, 1, 2], 0.0));
+        assert!(!c.draw_song(&[0, 1, 2], 0.0));
     }
 }

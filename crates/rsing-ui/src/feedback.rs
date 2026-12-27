@@ -2,6 +2,8 @@
 //! Notes and lines are observed once, after the microphone's delayed scoring
 //! window closes, so nothing shown here is ever taken back.
 
+use rsing_library::LinePraise;
+use rsing_platform::mic::MAX_PLAYERS;
 use rsing_scoring::LineProgress;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,21 +134,25 @@ impl Flight {
 }
 
 pub const EVENT_LIFETIME_MS: f64 = 1100.0;
-pub const MAX_EVENTS: usize = 16;
+pub const MAX_EVENTS: usize = 4 * MAX_PLAYERS;
 const MAX_FLIGHTS: usize = 16;
 
 #[derive(Debug)]
 pub struct PerformanceFeedback {
     seen: std::collections::HashSet<(usize, usize)>,
     seen_lines: std::collections::HashSet<(usize, usize)>,
-    pub streaks: [usize; 4],
-    pub displayed_scores: [f64; 4],
+    pub streaks: [usize; MAX_PLAYERS],
+    pub displayed_scores: [f64; MAX_PLAYERS],
     /// Time since the last bonus reached the score.
-    landed_ms: [f64; 4],
+    landed_ms: [f64; MAX_PLAYERS],
     events: Vec<HitEvent>,
-    messages: [Option<Message>; 4],
+    messages: [Option<Message>; MAX_PLAYERS],
     flights: Vec<Flight>,
     reduced: bool,
+    /// Which finished lines get a word.
+    pub praise: LinePraise,
+    /// A streak gets a word. Otherwise the note that completes it has its own.
+    pub say_streaks: bool,
 }
 
 impl Default for PerformanceFeedback {
@@ -154,13 +160,15 @@ impl Default for PerformanceFeedback {
         Self {
             seen: Default::default(),
             seen_lines: Default::default(),
-            streaks: [0; 4],
-            displayed_scores: [0.0; 4],
-            landed_ms: [f64::INFINITY; 4],
+            streaks: [0; MAX_PLAYERS],
+            displayed_scores: [0.0; MAX_PLAYERS],
+            landed_ms: [f64::INFINITY; MAX_PLAYERS],
             events: Vec::new(),
-            messages: [None; 4],
+            messages: [None; MAX_PLAYERS],
             flights: Vec::new(),
             reduced: false,
+            praise: LinePraise::Good,
+            say_streaks: true,
         }
     }
 }
@@ -168,7 +176,7 @@ impl Default for PerformanceFeedback {
 impl PerformanceFeedback {
     /// The caller supplies final coverage after input latency.
     pub fn observe(&mut self, player: usize, sung: Sung) {
-        if player >= 4 || !self.seen.insert((player, sung.note)) {
+        if player >= MAX_PLAYERS || !self.seen.insert((player, sung.note)) {
             return;
         }
         if !sung.hit {
@@ -176,16 +184,17 @@ impl PerformanceFeedback {
             return;
         }
         self.streaks[player] += 1;
-        let kind = if self.streaks[player].is_multiple_of(10) {
-            HitKind::Streak
-        } else if sung.golden {
+        let plain = if sung.golden {
             HitKind::Golden
         } else if sung.coverage >= 0.95 {
             HitKind::Perfect
         } else {
             HitKind::Hit
         };
-        self.push(player, sung.note, sung.pitch, kind, sung.coverage);
+        let streak = self.streaks[player].is_multiple_of(10);
+        let shown = if streak { HitKind::Streak } else { plain };
+        self.push(player, sung.note, sung.pitch, shown, sung.coverage);
+        let kind = if self.say_streaks { shown } else { plain };
         // A word for every well sung syllable would be chatter.
         if kind != HitKind::Hit && (kind != HitKind::Perfect || sung.long) {
             self.say(player, kind, 0);
@@ -194,13 +203,17 @@ impl PerformanceFeedback {
 
     /// Answer once to a finished line. `pitch` is where its effect appears.
     pub fn observe_line(&mut self, player: usize, line: usize, pitch: f64, result: LineProgress) {
-        if player >= 4 || !self.seen_lines.insert((player, line)) {
+        if player >= MAX_PLAYERS || !self.seen_lines.insert((player, line)) {
             return;
         }
         let grade = LineGrade::from_coverage(result.earned);
         self.push(player, line, pitch, HitKind::Line(grade), result.earned);
-        let spoken = grade > LineGrade::Quiet
-            && self.say(player, HitKind::Line(grade), result.points.round() as i64);
+        let wanted = match self.praise {
+            LinePraise::Off => false,
+            LinePraise::Good => grade > LineGrade::Quiet,
+            LinePraise::All => true,
+        };
+        let spoken = wanted && self.say(player, HitKind::Line(grade), result.points.round() as i64);
         if result.bonus >= 0.5 {
             if self.flights.len() == MAX_FLIGHTS {
                 self.flights.remove(0);
@@ -215,13 +228,13 @@ impl PerformanceFeedback {
 
     /// Praise without points.
     pub fn observe_vibrato(&mut self, player: usize) {
-        if player < 4 {
+        if player < MAX_PLAYERS {
             self.say(player, HitKind::Vibrato, 0);
         }
     }
 
     pub fn observe_record(&mut self, player: usize, pitch: f64) {
-        if player < 4 {
+        if player < MAX_PLAYERS {
             self.push(player, usize::MAX, pitch, HitKind::Record, 1.0);
             self.say(player, HitKind::Record, 0);
         }
@@ -253,7 +266,7 @@ impl PerformanceFeedback {
             // most events gives way, so nobody loses out to the others.
             let of =
                 |events: &[HitEvent], player| events.iter().filter(|e| e.player == player).count();
-            let busiest = (0..4).max_by_key(|&p| of(&self.events, p));
+            let busiest = (0..MAX_PLAYERS).max_by_key(|&p| of(&self.events, p));
             let victim = self
                 .events
                 .iter()
@@ -310,7 +323,7 @@ impl PerformanceFeedback {
         let dt = dt_ms.max(0.0);
         self.age(dt);
         let a = 1.0 - (-dt / 110.0).exp();
-        for (i, score) in scores.iter().take(4).enumerate() {
+        for (i, score) in scores.iter().take(MAX_PLAYERS).enumerate() {
             self.displayed_scores[i] += (self.target(i, *score) - self.displayed_scores[i]) * a;
         }
     }
@@ -343,7 +356,7 @@ impl PerformanceFeedback {
     /// Suppress stale decorative events while keeping finalized observations and scores.
     pub fn settle(&mut self, scores: &[i64]) {
         self.events.clear();
-        self.messages = [None; 4];
+        self.messages = [None; MAX_PLAYERS];
         self.land(scores);
     }
 
@@ -356,10 +369,19 @@ impl PerformanceFeedback {
         self.land(scores);
     }
 
+    /// Keep the words and drop everything that flies or sparks.
+    pub fn drop_effects(&mut self) {
+        for event in &mut self.events {
+            event.animated = false;
+        }
+        self.flights.clear();
+        self.landed_ms = [f64::INFINITY; MAX_PLAYERS];
+    }
+
     fn land(&mut self, scores: &[i64]) {
         self.flights.clear();
-        self.landed_ms = [f64::INFINITY; 4];
-        for (i, score) in scores.iter().take(4).enumerate() {
+        self.landed_ms = [f64::INFINITY; MAX_PLAYERS];
+        for (i, score) in scores.iter().take(MAX_PLAYERS).enumerate() {
             self.displayed_scores[i] = (*score).clamp(0, 10000) as f64;
         }
     }
@@ -411,7 +433,7 @@ pub fn effect_style(event: &HitEvent, policy: crate::motion::MotionPolicy) -> Ef
 pub fn particle_quotas(events: &[HitEvent], policy: crate::motion::MotionPolicy) -> Vec<usize> {
     let mut quotas = vec![0; events.len()];
     let mut remaining = 192usize;
-    let mut order: [Vec<usize>; 4] = std::array::from_fn(|player| {
+    let mut order: [Vec<usize>; MAX_PLAYERS] = std::array::from_fn(|player| {
         let mut indices: Vec<_> = events
             .iter()
             .enumerate()
@@ -491,6 +513,66 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_streak_leaves_its_place_to_other_words() {
+        for (say_streaks, word) in [(true, HitKind::Streak), (false, HitKind::Golden)] {
+            let mut f = PerformanceFeedback {
+                say_streaks,
+                ..Default::default()
+            };
+            for note in 0..10 {
+                f.observe(
+                    0,
+                    Sung {
+                        note,
+                        pitch: 60.0,
+                        hit: true,
+                        golden: note == 9,
+                        coverage: 0.9,
+                        long: false,
+                    },
+                );
+            }
+            assert_eq!(f.message(0).map(|m| m.kind), Some(word));
+            // Canti and the sparks still learn about it.
+            assert!(f.events().iter().any(|e| e.kind == HitKind::Streak));
+        }
+    }
+
+    #[test]
+    fn players_choose_which_lines_get_a_word() {
+        let spoken = |praise, earned| {
+            let mut f = PerformanceFeedback {
+                praise,
+                ..Default::default()
+            };
+            f.observe_line(0, 0, 0.0, line(earned, 100.0, 10.0));
+            // Without a word the bonus sets off at once.
+            assert_eq!(f.flights().count(), usize::from(f.message(0).is_none()));
+            f.message(0).is_some()
+        };
+        for (praise, good, weak) in [
+            (LinePraise::Good, true, false),
+            (LinePraise::All, true, true),
+            (LinePraise::Off, false, false),
+        ] {
+            assert_eq!(spoken(praise, 0.8), good, "{praise:?}");
+            assert_eq!(spoken(praise, 0.1), weak, "{praise:?}");
+        }
+    }
+
+    #[test]
+    fn without_effects_the_words_stay_and_nothing_flies() {
+        let mut f = PerformanceFeedback::default();
+        f.observe_line(0, 0, 0.0, line(1.0, 100.0, 10.0));
+        f.drop_effects();
+        assert!(f.message(0).is_some());
+        assert!(f.events().iter().all(|event| !event.animated));
+        f.advance(Message::HOLD_MS + 50.0, &[100]);
+        assert_eq!(f.flights().count(), 0);
+        assert_eq!(f.score_scale(0), 1.0);
+    }
+
+    #[test]
     fn one_message_at_a_time_and_the_important_one_wins() {
         let mut f = PerformanceFeedback::default();
         f.observe(0, sung(0, 1.0));
@@ -561,12 +643,12 @@ mod tests {
     }
 
     #[test]
-    fn messages_of_four_singers_last_equally_long() {
+    fn messages_of_six_singers_last_equally_long() {
         // A note every 250 ms for everybody, never perfect, a line every eight.
         let mut f = PerformanceFeedback::default();
-        let mut shown = [0.0_f64; 4];
+        let mut shown = [0.0_f64; MAX_PLAYERS];
         for note in 0..80 {
-            for player in 0..4 {
+            for player in 0..MAX_PLAYERS {
                 f.observe(player, sung(note, 0.7));
                 if note % 8 == 7 {
                     f.observe_line(player, note / 8, 0.0, line(0.6, 50.0, 2.0));
@@ -574,7 +656,7 @@ mod tests {
             }
             assert!(f.events().len() <= MAX_EVENTS);
             for _ in 0..15 {
-                f.advance(250.0 / 15.0, &[0; 4]);
+                f.advance(250.0 / 15.0, &[0; MAX_PLAYERS]);
                 for (player, shown) in shown.iter_mut().enumerate() {
                     let streak = |m: &Message| m.kind == HitKind::Streak;
                     *shown += f64::from(u8::from(f.message(player).is_some_and(streak)));

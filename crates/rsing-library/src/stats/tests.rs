@@ -1,4 +1,5 @@
 use super::*;
+mod lists;
 mod released;
 use released::Released;
 fn start(id: &str, players: Vec<Person>) -> Start {
@@ -58,6 +59,7 @@ fn finish(id: &str, scores: &[i64]) -> Finish {
             })
             .collect(),
         round: None,
+        contest: None,
     }
 }
 #[test]
@@ -464,7 +466,8 @@ fn writer_queue_retains_failed_commands_and_retries_in_order() {
         vec![Person::guest("Guest".into())],
     ))))
     .unwrap();
-    w.enqueue(Write::Finish(finish("queued", &[5000]))).unwrap();
+    w.enqueue(Write::Finish(Box::new(finish("queued", &[5000]))))
+        .unwrap();
     while w.error.is_none() {
         w.poll();
         assert!(Instant::now() < deadline);
@@ -499,14 +502,15 @@ fn an_invalid_record_is_reported_and_does_not_block_later_ones() {
     let mut damaged = start("damaged", vec![Person::guest("Guest".into())]);
     damaged.song.lines[0].notes[0].start_beat = f64::INFINITY;
     w.enqueue(Write::Start(Box::new(damaged))).unwrap();
-    w.enqueue(Write::Finish(finish("damaged", &[5000])))
+    w.enqueue(Write::Finish(Box::new(finish("damaged", &[5000]))))
         .unwrap();
     w.enqueue(Write::Start(Box::new(start(
         "valid",
         vec![Person::guest("Guest".into())],
     ))))
     .unwrap();
-    w.enqueue(Write::Finish(finish("valid", &[6000]))).unwrap();
+    w.enqueue(Write::Finish(Box::new(finish("valid", &[6000]))))
+        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut rejected = 0;
     while !w.saved() {
@@ -1050,6 +1054,179 @@ fn a_file_of_version_one_zero_gets_parts_after_one_copy() {
         Ok(Some((7200, "Sam".into())))
     );
     assert_eq!(copies(dir.path(), "before-").len(), 1);
+}
+
+/// Six people, the last two of whom only the second table can hold.
+fn crowd() -> Vec<Person> {
+    ["Alex", "Bo", "Cleo", "Dana", "Eli", "Fay"]
+        .map(|name| Person::named(name.into()))
+        .to_vec()
+}
+
+#[test]
+fn players_five_and_six_count_like_the_others() {
+    let mut db = Store::memory().unwrap();
+    let mut people = crowd();
+    let round = start("six", people.clone());
+    let key = fingerprint(&round.song).unwrap();
+    sing(&mut db, &round, &[1000, 2000, 3000, 4000, 5000, 9000]);
+    let slots = |table: &str| -> i64 {
+        let count = format!("SELECT count(*) FROM {table}");
+        db.db.query_row(&count, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!((slots("performances"), slots("more_performances")), (4, 2));
+
+    // Records, the song list and the overview.
+    let fay = people[5].id.clone().unwrap();
+    assert_eq!(
+        db.record_holder(&key, 0, "easy"),
+        Ok(Some((9000, "Fay".into())))
+    );
+    let history = db.song_history(Some(&fay)).unwrap();
+    let past = history.get(&key).unwrap();
+    assert_eq!(past.plays, 1);
+    assert_eq!(past.top(0).unwrap().name, "Fay");
+    assert_eq!(past.own[0][0].as_ref().unwrap().score, 9000);
+    let overview = db.query(&Query::default()).unwrap();
+    let counts: Vec<i64> = overview.summary.iter().map(|(_, n)| *n).collect();
+    assert_eq!(counts, [1, 6, 6, 1, 0]);
+    assert_eq!(overview.highlights[2].detail, "Fay");
+    // The lists of the best results.
+    let top = db.top_lists("six").unwrap();
+    assert_eq!((top.len(), top[0].rows.len()), (1, 6));
+    assert_eq!((&*top[0].rows[0].name, top[0].rows[0].score), ("Fay", 9000));
+    let best = &db.leaders(&key, false, 3).unwrap()[0];
+    assert_eq!((&*best[0].name, best[0].score), ("Fay", 9000));
+    assert_eq!((&*best[1].name, best[1].score), ("Eli", 5000));
+    // Every table with players.
+    assert_eq!(table(&db, View::Players, "").len(), 6);
+    assert_eq!(table(&db, View::History, "").len(), 6);
+    assert_eq!(table(&db, View::Songs, "")[0][3..5], ["1", "6"]);
+    let ranks = table(&db, View::Highscores, &key);
+    assert_eq!(ranks[0][..3], ["1", "Fay", "9000"]);
+    assert_eq!(ranks[5][..3], ["6", "Alex", "1000"]);
+    let scores = db.query(&Query {
+        view: View::PlayerScores,
+        player: fay.clone(),
+        ..Default::default()
+    });
+    assert_eq!(scores.unwrap().rows[0].cells[4].text(), "9000");
+
+    // Whoever sang last is offered first, and the next round knows the record.
+    people.rotate_left(4);
+    let mut next = start("next", people[..5].to_vec());
+    next.started = 200;
+    db.start(&next).unwrap();
+    assert_eq!(db.records_before("next").unwrap(), [Some(9000); 5]);
+    db.finish(&finish("next", &[1, 2, 3, 4, 9500])).unwrap();
+    assert_eq!(
+        db.record_holder(&key, 0, "easy"),
+        Ok(Some((9500, "Cleo".into())))
+    );
+    let mut alone = start("alone", vec![Person::named("Gil".into())]);
+    alone.started = 150;
+    sing(&mut db, &alone, &[10]);
+    let offered = db.profiles("", 0).unwrap();
+    let latest: Vec<_> = offered[5..].iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(latest, ["Gil", "Dana"], "after the five of the last round");
+
+    // A deleted profile keeps its results.
+    db.delete_profile(&fay).unwrap();
+    assert!(!db.profiles("", 0).unwrap().iter().any(|p| p.name == "Fay"));
+    assert_eq!(db.query(&Query::default()).unwrap().summary[1].1, 12);
+    assert!(db.start(&start("reuse", crowd_with(&people[1]))).is_err());
+}
+/// Five new people and somebody who is not.
+fn crowd_with(last: &Person) -> Vec<Person> {
+    let mut people = crowd();
+    people[5] = last.clone();
+    people
+}
+
+#[test]
+fn a_round_of_six_is_written_completely_or_not_at_all() {
+    let mut db = Store::memory().unwrap();
+    let people = crowd();
+    let nobody = Vec::new();
+    let seven = [people.clone(), vec![Person::guest("Seven".into())]].concat();
+    for (id, players) in [("none", nobody), ("seven", seven)] {
+        assert!(db.start(&start(id, players)).is_err(), "{id}");
+    }
+    // The same profile in both tables.
+    let twice = [people[..5].to_vec(), vec![people[0].clone()]].concat();
+    assert!(matches!(
+        db.start(&start("twice", twice)),
+        Err(WriteError::Rejected(_))
+    ));
+    let guests = vec![Person::guest("Guest".into()); 6];
+    db.start(&start("guests", guests)).unwrap();
+    assert!(db.finish(&finish("guests", &[1; 4])).is_err());
+    assert!(db
+        .finish(&finish("guests", &[1, 1, 1, 1, 1, 10001]))
+        .is_err());
+    assert_eq!(db.query(&Query::default()).unwrap().summary[0].1, 0);
+    db.finish(&finish("guests", &[1; 6])).unwrap();
+    assert_eq!(db.query(&Query::default()).unwrap().summary[1].1, 6);
+}
+
+#[test]
+fn results_of_six_follow_an_edited_chart() {
+    let mut db = Store::memory().unwrap();
+    let people = crowd();
+    let parts = [1, 2, 1, 2, 1, 2];
+    let singers: Vec<_> = people.iter().zip(parts).collect();
+    let both = duet("six", &singers);
+    let old = fingerprint(&both.song).unwrap();
+    sing(&mut db, &both, &[1000, 2000, 3000, 4000, 8000, 9000]);
+    let holder = |db: &Store, part| db.record_holder(&old, part, "easy").unwrap().unwrap();
+    assert_eq!(holder(&db, 1), (8000, "Eli".into()));
+    assert_eq!(holder(&db, 2), (9000, "Fay".into()));
+    db.move_song(&edit(&old, "v1:solo", Conversion::DuetToSolo))
+        .unwrap();
+    assert_eq!(
+        db.record_holder("v1:solo", 0, "easy"),
+        Ok(Some((8000, "Eli".into())))
+    );
+    let history = db.song_history(None).unwrap();
+    assert_eq!(history.get("v1:solo").unwrap().top(0).unwrap().score, 8000);
+}
+
+#[test]
+fn a_file_of_version_one_one_gets_room_for_six_after_one_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("statistics.sqlite3");
+    let people = crowd();
+    let solo = start("solo", people[..4].to_vec());
+    let key = fingerprint(&solo.song).unwrap();
+    sing(&mut Store::open(&path).unwrap(), &solo, &[1, 2, 3, 7000]);
+    let file = rusqlite::Connection::open(&path).unwrap();
+    file.execute_batch("DROP TABLE more_performances").unwrap();
+    drop(file);
+
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(columns(&db.db), columns(&Store::memory().unwrap().db));
+    assert_eq!(copies(dir.path(), "before-six-players-").len(), 1);
+    let six = start("six", people.clone());
+    sing(&mut db, &six, &[10, 20, 30, 40, 50, 9000]);
+    drop(db);
+
+    // 1.0 finds the first four, and nothing of this round is in its way.
+    let released = Released::open(&path);
+    released.assert_all_statements_fit();
+    assert_eq!(released.record_holder(&key), (7000, "Dana".into()));
+    assert_eq!(released.records_before("six"), [Some(7000); 4]);
+    released.round("later", &key, "sing", &[(&people[5], 8000)]);
+    released.delete_profile(people[4].id.as_ref().unwrap());
+    drop(released);
+
+    let db = Store::open(&path).unwrap();
+    assert_eq!(copies(dir.path(), "before-").len(), 1);
+    assert_eq!(
+        db.record_holder(&key, 0, "easy"),
+        Ok(Some((9000, "Fay".into())))
+    );
+    assert_eq!(db.records_before("later").unwrap(), [Some(9000)]);
+    assert_eq!(db.query(&Query::default()).unwrap().summary[1].1, 11);
 }
 
 #[test]
@@ -1626,7 +1803,7 @@ fn the_worker_moves_results_in_the_order_of_the_writes() {
     let mut worker = worker::Worker::open(None);
     for write in [
         worker::Write::Start(Box::new(solo)),
-        worker::Write::Finish(finish("solo", &[7000])),
+        worker::Write::Finish(Box::new(finish("solo", &[7000]))),
         worker::Write::MoveSong(edit(&key, "v1:duet", Conversion::SoloToDuet)),
     ] {
         worker.enqueue(write).unwrap();
@@ -1756,6 +1933,40 @@ fn song_history_counts_rounds_and_keeps_the_best_per_difficulty() {
 }
 
 #[test]
+fn the_leaders_of_a_song_are_results_or_singers() {
+    let mut db = Store::memory().unwrap();
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let kim = Person::guest("Kim".into());
+    let key = fingerprint(&start("x", vec![]).song).unwrap();
+    assert_eq!(db.leaders(&key, false, 3).unwrap(), Leaders::default());
+    for (id, singers, scores) in [
+        ("one", [&alex, &sam], [9000, 6000]),
+        ("two", [&alex, &kim], [8000, 7000]),
+        ("three", [&alex, &kim], [8500, 6500]),
+    ] {
+        let start = start(id, singers.map(Clone::clone).to_vec());
+        sing(&mut db, &start, &scores);
+    }
+    let names = |once: bool, count: usize| -> Vec<(String, i64)> {
+        let [easy, medium, hard] = db.leaders(&key, once, count).unwrap();
+        assert!(medium.is_empty() && hard.is_empty());
+        easy.into_iter().map(|r| (r.name, r.score)).collect()
+    };
+    let told = |list: &[(&str, i64)]| -> Vec<(String, i64)> {
+        list.iter()
+            .map(|(name, s)| (name.to_string(), *s))
+            .collect()
+    };
+    let expected = told(&[("Alex", 9000), ("Alex", 8500), ("Alex", 8000)]);
+    assert_eq!(names(false, 3), expected);
+    // Guests have no profile, so the name tells them apart.
+    let expected = told(&[("Alex", 9000), ("Kim", 7000), ("Sam", 6000)]);
+    assert_eq!(names(true, 3), expected);
+    assert_eq!(names(true, 1), expected[..1]);
+    assert_eq!(db.leaders("v1:other", true, 3).unwrap(), Leaders::default());
+}
+
+#[test]
 fn reads_of_different_kinds_do_not_drop_each_other() {
     let mut worker = worker::Worker::open(None);
     // Asked before the database is even open, so nothing is answered in between.
@@ -1776,4 +1987,176 @@ fn reads_of_different_kinds_do_not_drop_each_other() {
     }
     assert_eq!(songs, [(1, true)]);
     assert!(profiles.contains(&3));
+}
+
+/// A round of a tournament of three with the mode `Mindestens 7500`.
+fn contest(points: [i64; 2], won: [bool; 2]) -> Option<ContestRound> {
+    Some(ContestRound {
+        contest: "challenge".into(),
+        mode: "at-least-7500".into(),
+        points: points.to_vec(),
+        won: won.to_vec(),
+        marks: None,
+    })
+}
+#[test]
+fn the_rule_of_a_mode_decides_a_round_and_never_gives_a_record() {
+    let mut db = Store::memory().unwrap();
+    let players = vec![Person::named("Alex".into()), Person::named("Sam".into())];
+    db.tournament(&Tournament {
+        id: "t".into(),
+        started: 90,
+        rounds: 3,
+        players: players.clone(),
+    })
+    .unwrap();
+    // The lower score wins, then nobody, then both.
+    for (n, won) in [[false, true], [false, false], [true, true]]
+        .into_iter()
+        .enumerate()
+    {
+        let id = format!("r{n}");
+        let mut a = start(&id, players.clone());
+        a.mode = "challenge".into();
+        db.start(&a).unwrap();
+        let mut f = finish(&id, &[9_000, 5_000]);
+        f.contest = contest([9_000, 5_000], won);
+        for score in &mut f.scores {
+            score.counted = false;
+        }
+        f.round = Some(RoundResult {
+            tournament: "t".into(),
+            number: n,
+            players: [0, 1],
+            category: String::new(),
+            jokers: 0,
+            ranks: (n == 2).then(|| vec![2, 1]),
+        });
+        db.finish(&f).unwrap();
+        db.finish(&f).unwrap();
+    }
+    let standings = db.query(&Query {
+        view: View::Standings,
+        tournament: "t".into(),
+        ..Default::default()
+    });
+    let rows = standings.unwrap().rows;
+    assert_eq!(rows[0].cells[1].text(), "Sam");
+    assert_eq!(rows[0].cells[3].text(), "1 / 1 / 1");
+    assert_eq!(rows[1].cells[3].text(), "0 / 1 / 2");
+    let party = table(&db, View::Party, "");
+    assert!(party.iter().any(|row| row.iter().any(|c| c == "1 / 1 / 1")));
+    assert!(table(&db, View::Highscores, "").is_empty(), "no records");
+    assert_eq!(db.average(players[0].id.as_ref().unwrap(), 10, 1), Ok(None));
+    // A medley at the end changes the ranks once more.
+    db.ranks("t", &[1, 2]).unwrap();
+    assert!(db.ranks("t", &[1]).is_err());
+    assert!(db.ranks("unknown", &[]).is_err());
+    let ranks = table_of_standings(&db);
+    assert_eq!(ranks, [["1", "Alex"], ["2", "Sam"]]);
+}
+fn table_of_standings(db: &Store) -> Vec<[String; 2]> {
+    let page = db.query(&Query {
+        view: View::Standings,
+        tournament: "t".into(),
+        ..Default::default()
+    });
+    let rows = page.unwrap().rows.into_iter();
+    rows.map(|row| [row.cells[0].text(), row.cells[1].text()])
+        .collect()
+}
+#[test]
+fn an_incomplete_contest_result_is_refused() {
+    let mut db = Store::memory().unwrap();
+    let people = vec![Person::guest("A".into()), Person::guest("B".into())];
+    db.start(&start("a", people)).unwrap();
+    let mut f = finish("a", &[1, 2]);
+    f.contest = contest([1, 2], [true, false]);
+    f.contest.as_mut().unwrap().won.pop();
+    assert!(db.finish(&f).is_err());
+    f.contest.as_mut().unwrap().won.push(false);
+    f.contest.as_mut().unwrap().contest = "party".into();
+    f.contest.as_mut().unwrap().marks = Some(vec![3, 0]);
+    db.finish(&f).unwrap();
+}
+#[test]
+fn a_normal_round_is_written_as_before() {
+    let text = serde_json::to_string(&finish("a", &[1])).unwrap();
+    assert!(!text.contains("contest"));
+    assert_eq!(
+        serde_json::from_str::<Finish>(&text).unwrap(),
+        finish("a", &[1])
+    );
+}
+#[test]
+fn the_average_needs_enough_of_the_latest_results() {
+    let mut db = Store::memory().unwrap();
+    let person = Person::named("Alex".into());
+    let id = person.id.clone().unwrap();
+    for n in 0..12 {
+        let attempt = format!("a{n:02}");
+        db.start(&start(&attempt, vec![person.clone()])).unwrap();
+        let mut f = finish(&attempt, &[if n < 2 { 10_000 } else { 4_000 + n }]);
+        f.ended = 200 + n;
+        // One whose microphone failed does not count.
+        f.scores[0].counted = n != 5;
+        db.finish(&f).unwrap();
+        let average = db.average(&id, 10, 4).unwrap();
+        assert_eq!(average.is_some(), n >= 3, "after {} results", n + 1);
+    }
+    // 1 to 11 without 5 are the latest ten.
+    let sum: i64 = 10_000
+        + [2, 3, 4, 6, 7, 8, 9, 10, 11]
+            .map(|n| 4_000 + n)
+            .iter()
+            .sum::<i64>();
+    assert_eq!(db.average(&id, 10, 4), Ok(Some(sum as f64 / 10.0)));
+    assert_eq!(db.average("unknown", 10, 4), Ok(None));
+}
+#[test]
+fn the_average_knows_the_places_five_and_six() {
+    let mut db = Store::memory().unwrap();
+    let mut people = crowd();
+    let fay = people[5].id.clone().unwrap();
+    // Twice in the last place, then twice in the first one.
+    for (n, score) in [9_000, 8_000, 3_000, 2_000].into_iter().enumerate() {
+        if n == 2 {
+            people.swap(0, 5);
+        }
+        let attempt = format!("a{n}");
+        db.start(&start(&attempt, people.clone())).unwrap();
+        let mut scores = [1_000; 6];
+        scores[if n < 2 { 5 } else { 0 }] = score;
+        let mut f = finish(&attempt, &scores);
+        f.ended = 200 + n as i64;
+        db.finish(&f).unwrap();
+    }
+    assert_eq!(db.average(&fay, 10, 4), Ok(Some(5_500.0)));
+    // The latest ones count, in whatever table they are.
+    assert_eq!(db.average(&fay, 3, 3), Ok(Some(13_000.0 / 3.0)));
+}
+#[test]
+fn dracanto_1_0_goes_on_with_a_file_that_knows_modes() {
+    let folder = std::env::temp_dir().join(format!("rsing-contest-{}", new_id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("statistics.sqlite3");
+    drop(Store::open(&path).unwrap());
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 2, "1.0 refuses a higher one");
+    // It inserts by position, so no table that it knows may get a column.
+    for (table, columns) in [
+        ("attempts", 12),
+        ("tournament_rounds", 7),
+        ("tournament_players", 5),
+    ] {
+        let count = "SELECT count(*) FROM pragma_table_info(?1)";
+        let count: i64 = db.query_row(count, [table], |r| r.get(0)).unwrap();
+        assert_eq!(count, columns, "{table}");
+    }
+    drop(db);
+    drop(Store::open(&path).unwrap());
+    std::fs::remove_dir_all(folder).unwrap();
 }

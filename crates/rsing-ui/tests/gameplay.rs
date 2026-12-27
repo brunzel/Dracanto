@@ -666,3 +666,57 @@ fn start_and_end_tags_never_cut_off_notes() {
         (0.0, None)
     );
 }
+
+/// Two singers of the same song: one sings every note, the other one none.
+fn unequal_round(together: bool, bonus: bool) -> GameplayEngine {
+    let song = parse_song(SONG);
+    let clock = Arc::new(SongClock::new());
+    let hard = rsing_scoring::Difficulty::Hard;
+    let mut engine = GameplayEngine::new(&song, 2, SAMPLE_RATE, BLOCK, Arc::clone(&clock), hard);
+    engine.mic_delay_ms = 0.0;
+    engine.set_together(together);
+    engine.set_line_bonus(bonus);
+    for beat in 0..16 {
+        clock.set_position_ms((beat as f64 + 0.5) * 125.0);
+        engine.record_pitch(0, Some([0.0, 2.0, 4.0, 5.0][beat / 4]));
+        engine.record_pitch(1, None);
+    }
+    engine
+}
+
+#[test]
+fn whoever_sings_together_shares_the_average_and_sets_no_record() {
+    let voices = SongVoice::all(&parse_song(SONG));
+    let alone = unequal_round(false, true);
+    assert_eq!(alone.live_scores(), [10_000, 0]);
+    assert!(alone.ranked() && !alone.together());
+
+    let mut shared = unequal_round(true, true);
+    assert!(shared.together() && !shared.ranked());
+    assert_eq!(shared.live_scores(), [5_000, 5_000]);
+    let results = shared.results(&voices);
+    assert_eq!([results[0].score, results[1].score], [5_000, 5_000]);
+    assert_eq!([results[0].hit_count, results[1].hit_count], [4, 0]);
+    let parts = results[1].parts();
+    assert_eq!(parts.notes + parts.golden + parts.line_bonus, 5_000);
+    // A microphone that failed does not pull the others down.
+    shared.uncounted[1] = true;
+    assert_eq!(shared.live_scores(), [10_000, 10_000]);
+}
+
+#[test]
+fn a_round_without_line_bonus_sets_no_record() {
+    let engine = unequal_round(false, false);
+    assert!(!engine.ranked());
+    assert_eq!(engine.live_scores(), [10_000, 0]);
+}
+
+#[test]
+fn a_single_singer_never_sings_together() {
+    let song = parse_song(SONG);
+    let clock = Arc::new(SongClock::new());
+    let hard = rsing_scoring::Difficulty::Hard;
+    let mut engine = GameplayEngine::new(&song, 1, SAMPLE_RATE, BLOCK, clock, hard);
+    engine.set_together(true);
+    assert!(!engine.together() && engine.ranked());
+}

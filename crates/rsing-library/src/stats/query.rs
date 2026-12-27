@@ -1,3 +1,4 @@
+use super::store::both;
 use super::*;
 use rusqlite::{params, types::ValueRef, OptionalExtension};
 use std::{
@@ -18,6 +19,14 @@ pub enum View {
     Standings,
     History,
     Attempt,
+    /// Artists by how often their songs were sung.
+    Artists,
+    /// Singers by their average score at each difficulty.
+    Averages,
+    /// Songs of the library that nobody has sung, see [`super::library_page`].
+    NeverSung,
+    /// Songs of the library with a video.
+    WithVideo,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Query {
@@ -171,8 +180,20 @@ pub struct BestResult {
     pub part: u8,
 }
 
+/// The best results of one song, best first, per entry of `DIFFICULTIES`.
+pub type Leaders = [Vec<BestResult>; 3];
+
 /// Results that can hold a record: not those of a part that its song lost.
-const HOLDS_RECORD: &str = "(part!=2 OR song NOT IN (SELECT song FROM dissolved_duets))";
+pub(super) const HOLDS_RECORD: &str = "(part!=2 OR song NOT IN (SELECT song FROM dissolved_duets))";
+
+/// The results of all players that the filters of a page let through.
+const RESULTS: &str = "SELECT a.id,a.song,a.title,a.artist,a.category,a.mode,a.started,a.ended,a.status,a.version,p.slot,p.player,p.name,p.difficulty,p.score,p.hit,p.scored,p.streak,p.initial,p.final,p.changed,p.part
+    FROM attempts a JOIN performances p ON p.attempt=a.id
+    WHERE COALESCE(a.ended,a.started)>=?1 AND COALESCE(a.ended,a.started)<?2
+    AND (?3='' OR a.mode=?3) AND (?4='' OR p.difficulty=?4)
+    AND (?5='' OR a.song=?5) AND (?6='' OR p.player=?6)
+    AND (?7='' OR a.category=?7) AND (?8='' OR instr(lower(a.title||' '||a.artist||' '||p.name),lower(?8))>0)
+    AND (?9=0 OR a.version=?9)";
 
 impl Store {
     /// The best score that anybody, guests included, reached in the song of
@@ -180,14 +201,17 @@ impl Store {
     /// same part and same difficulty as the player, sung to the end.
     pub fn records_before(&self, attempt: &str) -> Result<Vec<Option<i64>>> {
         self.db
-            .prepare(
-                "SELECT (SELECT max(p.score) FROM attempts a JOIN performances p ON p.attempt=a.id
-                   WHERE a.song=now.song AND a.version=now.version AND a.id!=now.id
-                   AND a.status='completed' AND p.hit IS NOT NULL AND p.part=own.part
-                   AND p.difficulty=own.initial)
-                 FROM performances own JOIN attempts now ON now.id=own.attempt
-                 WHERE now.id=?1 ORDER BY own.slot",
-            )
+            .prepare(&format!(
+                "SELECT (SELECT max(best) FROM ({}))
+                 FROM ({}) own JOIN attempts now ON now.id=?1 ORDER BY own.slot",
+                both(
+                    "SELECT (SELECT max(p.score) FROM attempts a
+                     JOIN performances p ON p.attempt=a.id WHERE a.song=now.song AND a.version=now.version AND a.id!=now.id
+                     AND a.status='completed' AND p.hit IS NOT NULL AND p.part=own.part
+                     AND p.difficulty=own.initial) AS best"
+                ),
+                both("SELECT slot,part,initial FROM performances WHERE attempt=?1"),
+            ))
             .and_then(|mut records| records.query_map([attempt], |r| r.get(0))?.collect())
             .map_err(|e| e.to_string())
     }
@@ -202,9 +226,15 @@ impl Store {
     ) -> Result<Option<(i64, String)>> {
         self.db
             .query_row(
-                "SELECT p.score,p.name FROM attempts a JOIN performances p ON p.attempt=a.id
-                 WHERE a.song=?1 AND a.version=?3 AND a.status='completed' AND p.hit IS NOT NULL
-                 AND p.part=?4 AND p.difficulty=?2 ORDER BY p.score DESC,a.ended,a.id,p.slot LIMIT 1",
+                &format!(
+                    "{} ORDER BY score DESC,ended,id,slot LIMIT 1",
+                    both(
+                        "SELECT p.score AS score,p.name,a.ended AS ended,a.id AS id,p.slot AS slot
+                         FROM attempts a JOIN performances p ON p.attempt=a.id
+                         WHERE a.song=?1 AND a.version=?3 AND a.status='completed'
+                         AND p.hit IS NOT NULL AND p.part=?4 AND p.difficulty=?2"
+                    )
+                ),
                 params![song, difficulty, SCORING_VERSION, part],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -228,11 +258,15 @@ impl Store {
         // "mixed" finds no place in the lists.
         let mut best = self.db.prepare(&format!(
             "SELECT song,difficulty,name,score,part FROM (
-               SELECT a.song,p.part,p.difficulty,p.name,p.score,ROW_NUMBER() OVER(
-                 PARTITION BY a.song,p.part,p.difficulty ORDER BY p.score DESC,a.ended,a.id,p.slot) AS place
-               FROM attempts a JOIN performances p ON p.attempt=a.id
-               WHERE a.status='completed' AND a.version=?1 AND p.hit IS NOT NULL
-               AND (?2 IS NULL OR p.player=?2)) WHERE place=1 AND {HOLDS_RECORD}",
+               SELECT song,part,difficulty,name,score,ROW_NUMBER() OVER(
+                 PARTITION BY song,part,difficulty ORDER BY score DESC,ended,id,slot) AS place
+               FROM ({})) WHERE place=1 AND {HOLDS_RECORD}",
+            both(
+                "SELECT a.song,a.ended,a.id,p.slot,p.part,p.difficulty,p.name,p.score
+                 FROM attempts a JOIN performances p ON p.attempt=a.id
+                 WHERE a.status='completed' AND a.version=?1 AND p.hit IS NOT NULL
+                 AND (?2 IS NULL OR p.player=?2)"
+            ),
         ))?;
         let whose = [None, profile];
         for (own, who) in whose
@@ -256,8 +290,49 @@ impl Store {
         }
         Ok(history)
     }
+    /// The best results of one song per entry of `DIFFICULTIES`, at most `count`
+    /// each. With `once`, everybody is there with one result only; a guest is
+    /// known by the name.
+    pub fn leaders(&self, song: &str, once: bool, count: usize) -> Result<Leaders> {
+        self.limited(|| {
+            self.read_leaders(song, once, count)
+                .map_err(|e| e.to_string())
+        })
+    }
+    fn read_leaders(&self, song: &str, once: bool, count: usize) -> rusqlite::Result<Leaders> {
+        let mut leaders = Leaders::default();
+        let mut results = self.db.prepare(&format!(
+            "SELECT difficulty,name,score,part FROM (
+               SELECT *,ROW_NUMBER() OVER(
+                 PARTITION BY difficulty,coalesce(player,'guest '||name)
+                 ORDER BY score DESC,ended,id,slot) AS place
+               FROM ({}) WHERE {HOLDS_RECORD}
+             ) WHERE place=1 OR NOT ?3 ORDER BY score DESC,ended,id,slot",
+            both(
+                "SELECT a.song,a.ended,a.id,p.slot,p.part,p.difficulty,p.player,p.name,p.score
+                 FROM attempts a JOIN performances p ON p.attempt=a.id
+                 WHERE a.song=?1 AND a.status='completed' AND a.version=?2 AND p.hit IS NOT NULL"
+            ),
+        ))?;
+        let mut rows = results.query(params![song, super::SCORING_VERSION, once])?;
+        while let Some(row) = rows.next()? {
+            let difficulty: String = row.get(0)?;
+            let level = crate::DIFFICULTIES.iter().position(|d| *d == difficulty);
+            let Some(list) = level.map(|level| &mut leaders[level]) else {
+                continue;
+            };
+            if list.len() < count {
+                list.push(BestResult {
+                    name: row.get(1)?,
+                    score: row.get(2)?,
+                    part: row.get(3)?,
+                });
+            }
+        }
+        Ok(leaders)
+    }
     /// Run a read that gives up after two seconds.
-    fn limited<T>(&self, read: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub(super) fn limited<T>(&self, read: impl FnOnce() -> Result<T>) -> Result<T> {
         let deadline = Instant::now() + Duration::from_secs(2);
         self.db
             .progress_handler(1000, Some(move || Instant::now() > deadline));
@@ -289,31 +364,29 @@ impl Store {
         };
         // All filters are bound parameters. Search is literal, not SQL wildcards.
         let base=format!("WITH filtered AS (
-          SELECT a.id,a.song,a.title,a.artist,a.category,a.mode,a.started,a.ended,a.status,a.version,p.slot,p.player,p.name,p.difficulty,p.score,p.hit,p.scored,p.streak,p.initial,p.final,p.changed,p.part
-          FROM attempts a JOIN performances p ON p.attempt=a.id
-          WHERE COALESCE(a.ended,a.started)>=?1 AND COALESCE(a.ended,a.started)<?2
-          AND (?3='' OR a.mode=?3) AND (?4='' OR p.difficulty=?4)
-          AND (?5='' OR a.song=?5) AND (?6='' OR p.player=?6)
-          AND (?7='' OR a.category=?7) AND (?8='' OR instr(lower(a.title||' '||a.artist||' '||p.name),lower(?8))>0)
-          AND (?9=0 OR a.version=?9)
+          {}
         ), eligible AS (SELECT * FROM filtered WHERE status='completed' AND hit IS NOT NULL),
         records AS (SELECT * FROM eligible WHERE {HOLDS_RECORD}),
+        -- A duel has two players, so the first table knows both.
         round_scores AS (
           SELECT r.tournament,r.number,r.attempt,t.status AS tournament_status,t.ended AS tournament_ended,
-          tp.slot AS roster,tp.player,tp.name,tp.rank, p.score,op.score AS opponent,p.hit IS NOT NULL AS counted,
+          tp.slot AS roster,tp.player,tp.name,tp.rank, p.score,op.score AS opponent,(p.hit IS NOT NULL OR own.won IS NOT NULL) AS counted,
+          COALESCE(own.won,p.score>=op.score) AS won,COALESCE(rival.won,op.score>=p.score) AS rival,
           a.ended, a.song,a.category,a.version,p.difficulty
           FROM tournament_rounds r JOIN tournaments t ON t.id=r.tournament
           JOIN attempts a ON a.id=r.attempt
           JOIN performances p ON p.attempt=r.attempt
           JOIN performances op ON op.attempt=r.attempt AND op.slot!=p.slot
           JOIN tournament_players tp ON tp.tournament=r.tournament AND tp.slot=CASE p.slot WHEN 0 THEN r.first ELSE r.second END
+          LEFT JOIN contest_results own ON own.attempt=p.attempt AND own.slot=p.slot
+          LEFT JOIN contest_results rival ON rival.attempt=op.attempt AND rival.slot=op.slot
         ), selected_rounds AS (
           SELECT * FROM round_scores WHERE ended>=?1 AND ended<?2
           AND (?3='' OR ?3='challenge') AND (?4='' OR difficulty=?4)
           AND (?5='' OR song=?5) AND (?6='' OR player=?6)
           AND (?7='' OR category=?7) AND (?8='' OR instr(lower(name),lower(?8))>0)
           AND (?9=0 OR version=?9) AND (?12=0 OR tournament_status='completed')
-        ) ");
+        ) ", both(RESULTS));
         let (headers,body,order,date_columns,label_columns): (Vec<&'static str>,String,&str,Vec<usize>,Vec<usize>)=match q.view {
             View::Songs => (vec!["Rank","Song","Artist","Played","Performances","Last played"],
                 "SELECT song AS key, RANK() OVER(ORDER BY count(DISTINCT id) DESC),max(title),max(artist),count(DISTINCT id),count(*),max(ended) FROM eligible GROUP BY song".into(),"4 DESC,2, key",vec![5],vec![]),
@@ -328,14 +401,20 @@ impl Store {
             }
             View::Players => (vec!["Rank","Player","Played","Songs","Last played"],
                 "SELECT player AS key,RANK() OVER(ORDER BY count(*) DESC),max(name),count(*),count(DISTINCT song),max(ended) FROM eligible WHERE player IS NOT NULL GROUP BY player".into(),"3 DESC,2,key",vec![4],vec![]),
+            View::Artists => (vec!["Rank","Artist","Played","Songs","Performances","Last played"],
+                "SELECT max(artist) AS key,RANK() OVER(ORDER BY count(DISTINCT id) DESC),max(artist),count(DISTINCT id),count(DISTINCT song),count(*),max(ended) FROM eligible WHERE trim(artist)!='' GROUP BY lower(trim(artist))".into(),"3 DESC,2,key",vec![5],vec![]),
+            // Easy points are no match for hard ones, so every difficulty has its own ranks.
+            View::Averages => (vec!["Rank","Player","Difficulty","Average","Best","Played","Songs"],
+                "SELECT player AS key,RANK() OVER(PARTITION BY difficulty ORDER BY round(avg(score)) DESC),max(name),difficulty,CAST(round(avg(score)) AS INTEGER),max(score),count(*),count(DISTINCT song) FROM eligible WHERE player IS NOT NULL AND (difficulty!='mixed' OR ?4='mixed') GROUP BY player,difficulty".into(),"3,4 DESC,6 DESC,key",vec![],vec![2]),
+            View::NeverSung | View::WithVideo => return Err("this page is made from the library".into()),
             View::PlayerScores => (vec!["Difficulty","Rules","Played","Songs","Best","Average"],
                 "SELECT '' AS key,difficulty,version,count(*),count(DISTINCT song),max(score),CAST(round(avg(score)) AS INTEGER) FROM eligible WHERE player=?6 AND ?6!='' GROUP BY player,difficulty,version".into(),"2,1,key",vec![],vec![0]),
             View::Party => (vec!["Player","Participations","Finished","Wins","Shared wins","W / D / L","Win rate"],
-                "SELECT player AS key,max(name),count(DISTINCT tournament),count(DISTINCT CASE WHEN tournament_status='completed' THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 AND (SELECT count(*) FROM tournament_players tp WHERE tp.tournament=s.tournament AND tp.rank=1)>1 THEN tournament END),sum(counted AND score>opponent)||' / '||sum(counted AND score=opponent)||' / '||sum(counted AND score<opponent),printf('%.1f%% (%d)',100.0*sum(counted AND score>opponent)/max(sum(counted),1),sum(counted)) FROM selected_rounds s WHERE player IS NOT NULL GROUP BY player".into(),"4 DESC,2 DESC,1,key",vec![],vec![]),
+                "SELECT player AS key,max(name),count(DISTINCT tournament),count(DISTINCT CASE WHEN tournament_status='completed' THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 AND (SELECT count(*) FROM tournament_players tp WHERE tp.tournament=s.tournament AND tp.rank=1)>1 THEN tournament END),sum(counted AND won AND NOT rival)||' / '||sum(counted AND won AND rival)||' / '||sum(counted AND NOT won),printf('%.1f%% (%d)',100.0*sum(counted AND won AND NOT rival)/max(sum(counted),1),sum(counted)) FROM selected_rounds s WHERE player IS NOT NULL GROUP BY player".into(),"4 DESC,2 DESC,1,key",vec![],vec![]),
             View::Tournaments => (vec!["Date","Status","Rounds","Players"],
                 "SELECT t.id AS key,COALESCE(t.ended,t.started),t.status,(SELECT count(*) FROM tournament_rounds r WHERE r.tournament=t.id)||' / '||t.planned,(SELECT group_concat(name,', ') FROM tournament_players tp WHERE tp.tournament=t.id) FROM tournaments t WHERE COALESCE(t.ended,t.started)>=?1 AND COALESCE(t.ended,t.started)<?2 AND (?3='' OR ?3='challenge') AND (?12=0 OR t.status='completed') AND (?6='' OR EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament=t.id AND p.player=?6)) AND (?8='' OR EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament=t.id AND instr(lower(p.name),lower(?8))>0)) AND ((?4='' AND ?5='' AND ?7='' AND ?9 IN (0,1)) OR EXISTS(SELECT 1 FROM selected_rounds r WHERE r.tournament=t.id))".into(),"1 DESC,key",vec![0],vec![1]),
             View::Standings => (vec!["Rank","Player","Played","W / D / L","Difference","Points"],
-                "SELECT p.player AS key,COALESCE(p.rank,RANK() OVER(ORDER BY COALESCE(sum(2*(r.score>r.opponent)+(r.score=r.opponent)),0) DESC,COALESCE(sum(r.score-r.opponent),0) DESC)),p.name,count(r.number),COALESCE(sum(r.score>r.opponent),0)||' / '||COALESCE(sum(r.score=r.opponent),0)||' / '||COALESCE(sum(r.score<r.opponent),0),COALESCE(sum(r.score-r.opponent),0),COALESCE(sum(2*(r.score>r.opponent)+(r.score=r.opponent)),0) FROM tournament_players p LEFT JOIN round_scores r ON r.tournament=p.tournament AND r.roster=p.slot WHERE p.tournament=?10 GROUP BY p.slot".into(),"1,2,key",vec![],vec![]),
+                "SELECT p.player AS key,COALESCE(p.rank,RANK() OVER(ORDER BY COALESCE(sum(2*(r.won AND NOT r.rival)+(r.won AND r.rival)),0) DESC,COALESCE(sum(r.score-r.opponent),0) DESC)),p.name,count(r.number),COALESCE(sum(r.won AND NOT r.rival),0)||' / '||COALESCE(sum(r.won AND r.rival),0)||' / '||COALESCE(sum(NOT r.won),0),COALESCE(sum(r.score-r.opponent),0),COALESCE(sum(2*(r.won AND NOT r.rival)+(r.won AND r.rival)),0) FROM tournament_players p LEFT JOIN round_scores r ON r.tournament=p.tournament AND r.roster=p.slot WHERE p.tournament=?10 GROUP BY p.slot".into(),"1,2,key",vec![],vec![]),
             _ => (vec!["Player","Song","Points","Difficulty","Mode","Status","Date",PART],
                 "SELECT json_array(id,player) AS key,name,title,CASE WHEN status='completed' AND hit IS NULL THEN NULL ELSE score END,difficulty,mode,status,COALESCE(ended,started),nullif(part,0) AS part FROM filtered WHERE (?11='' OR id=?11) AND (?10='' OR id IN (SELECT attempt FROM tournament_rounds WHERE tournament=?10))".into(),"7 DESC,key,1",vec![6],vec![3,4,5]),
         };
@@ -428,8 +507,10 @@ impl Store {
                         ids.get(1).cloned().flatten(),
                     )
                 } else {
-                    let profile = if matches!(q.view, View::Players | View::Party | View::Standings)
-                        && !key.is_empty()
+                    let profile = if matches!(
+                        q.view,
+                        View::Players | View::Averages | View::Party | View::Standings
+                    ) && !key.is_empty()
                     {
                         Some(key.clone())
                     } else {

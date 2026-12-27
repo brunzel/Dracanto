@@ -6,7 +6,8 @@ Most of the games on this page read the same kind of songs, so you can use sever
 side. The tables are meant to help you find the game that suits your evening, and they name what
 Dracanto does not have.
 
-As of 24 December 2026. The facts come from the source code, the release pages and the
+As of 24 December 2026; what is said about Dracanto is as of 26 December 2026. The facts come
+from the source code, the release pages and the
 documentation of the programs. They say nothing about how a game feels. A dash means that the program
 does not have it or that we found no sign of it. If something is wrong or out of date, please
 [open an issue](https://github.com/brunzel/Dracanto/issues).
@@ -53,6 +54,9 @@ and an older theme.
 
 ² For songs that you have. It cannot begin a new one.
 
+- **Dracanto** is described here as version 1.1.1. The source code already has what comes with the
+  next version: six singers, a party with teams, 35 modes, playlists, a camera, song files from MIDI
+  files, and a seventh theme.
 - **UltraStar Deluxe** offers 1, 2, 3, 4 or 6 singers. Websites can add plugins for online high
   scores; none comes with the game.
 - **UltraStar Play** marks its current releases as beta. Its phone app is for Android. For online

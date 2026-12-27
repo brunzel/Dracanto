@@ -2,8 +2,8 @@ Dracanto @VERSION@ for Linux (@VARIANT@)
 
 START
   You need a desktop session (X11 or Wayland), a graphics driver with Vulkan or
-  OpenGL, ALSA, and a distribution with glibc 2.31 or later, for example
-  Ubuntu 20.04 or Debian 11.
+  OpenGL, ALSA, libudev, and a distribution with glibc 2.31 or later, for
+  example Ubuntu 20.04 or Debian 11.
 
     ./dracanto                     songs from the folder Songs
     ./dracanto /path/to/songs      songs from another folder
@@ -15,6 +15,7 @@ SONGS
 KEYS
   Arrows choose, Enter selects, Esc goes back, P pauses a song, F11 switches
   full screen. The mouse works everywhere.
+  With a gamepad, the lower button selects and the right one goes back.
 
 MORE
   Guide and source code: https://github.com/brunzel/Dracanto

@@ -55,13 +55,19 @@ fn plan_many_players_round_robin() {
     let devices = vec![dev(0, "quad", 4)];
     assert_eq!(plan(4, &devices, None), [(0, 0), (0, 1), (0, 2), (0, 3)]);
     // More players than slots: degrade to sharing slot 0 (count clamped).
-    let shared = plan(5, &devices, None);
+    let shared = plan(MAX_PLAYERS + 1, &devices, None);
     assert_eq!(shared.len(), MAX_PLAYERS);
-    assert_eq!(shared[3], (0, 3));
+    assert_eq!(shared[3..], [(0, 3), (0, 0), (0, 0)]);
     // One input of each device before second channels, so that an input stays
     // the same whether two or four people sing.
     let two = vec![dev(0, "a", 2), dev(1, "b", 2)];
     assert_eq!(plan(4, &two, None), [(0, 0), (1, 0), (0, 1), (1, 1)]);
+    // Three USB receivers with two microphones each serve six singers.
+    let three = vec![dev(0, "a", 2), dev(1, "b", 2), dev(2, "c", 2)];
+    assert_eq!(
+        plan(6, &three, None),
+        [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)]
+    );
 }
 
 #[test]

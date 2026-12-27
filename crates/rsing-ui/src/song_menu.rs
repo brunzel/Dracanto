@@ -1,0 +1,188 @@
+//! The menu of the selected song. It lists only what can be done now.
+
+use crate::i18n::tr;
+use crate::list_panel::{Cursor, Line, Press, View};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Entry {
+    Sing,
+    /// Choose who sings before this song starts.
+    Together,
+    /// Begin a medley with it; more songs can follow.
+    Medley,
+    /// Put the song into the queue of the medley.
+    Queue,
+    /// Fill the queue with the whole group.
+    GroupMedley,
+    Playlist,
+    Favourite,
+    RandomSong,
+    CheckFile,
+    Editor,
+}
+
+impl Entry {
+    const ALL: [Self; 10] = [
+        Self::Sing,
+        Self::Together,
+        Self::Medley,
+        Self::Queue,
+        Self::GroupMedley,
+        Self::Playlist,
+        Self::Favourite,
+        Self::RandomSong,
+        Self::CheckFile,
+        Self::Editor,
+    ];
+}
+
+/// What the menu has to know about the song and the screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Offers {
+    /// "Artist – Title"
+    pub song: String,
+    pub favourite: bool,
+    /// The song has an excerpt that a medley can use.
+    pub medley: bool,
+    /// Songs are chosen for a medley, not for a round of their own.
+    pub queueing: bool,
+    /// Songs of the shown group that a medley can use.
+    pub group_songs: usize,
+    /// A controller is used. The song editor needs a keyboard and a mouse.
+    pub gamepad: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SongMenu {
+    offers: Offers,
+    entries: Vec<Entry>,
+    pub cursor: Cursor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Stay,
+    Close,
+    Chosen(Entry),
+}
+
+impl SongMenu {
+    pub fn new(offers: Offers) -> Self {
+        let shown = |entry: &Entry| match entry {
+            Entry::Sing | Entry::Together => !offers.queueing,
+            Entry::Editor => !offers.queueing && !offers.gamepad,
+            Entry::Medley => offers.medley && !offers.queueing,
+            Entry::Queue => offers.medley && offers.queueing,
+            Entry::GroupMedley => offers.group_songs > 1,
+            Entry::Playlist | Entry::Favourite | Entry::RandomSong | Entry::CheckFile => true,
+        };
+        Self {
+            entries: Entry::ALL.into_iter().filter(shown).collect(),
+            cursor: Cursor::default(),
+            offers,
+        }
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    pub fn press(&mut self, press: Press) -> Outcome {
+        match press {
+            Press::Back => Outcome::Close,
+            Press::Enter => Outcome::Chosen(self.entries[self.cursor.at]),
+            press => {
+                self.cursor.press(press, self.entries.len());
+                Outcome::Stay
+            }
+        }
+    }
+
+    pub fn view(&self) -> View {
+        let offers = &self.offers;
+        let line = |i: usize| {
+            let (icon, text) = match self.entries[i] {
+                Entry::Sing => ("mic", "Sing"),
+                Entry::Together => ("users", "Sing together"),
+                Entry::Medley => ("music_note", "Medley with this song"),
+                Entry::Queue => ("music_note", "Add to the queue"),
+                Entry::GroupMedley if offers.queueing => ("disc", "Add the whole group"),
+                Entry::GroupMedley => ("disc", "Medley from this group"),
+                Entry::Playlist => ("star", "Playlists"),
+                Entry::Favourite if offers.favourite => ("heart", "Remove from favorites"),
+                Entry::Favourite => ("heart_outline", "Add to favorites"),
+                Entry::RandomSong => ("dice", "Random song from all groups"),
+                Entry::CheckFile => ("check", "Check song file"),
+                Entry::Editor => ("gear", "Edit song"),
+            };
+            let detail = match self.entries[i] {
+                Entry::Sing | Entry::Queue => crate::pad::key_name("Enter"),
+                Entry::Together => tr("Choose who sings").into(),
+                Entry::GroupMedley => {
+                    crate::i18n::counted("1 song", "{n} songs", offers.group_songs)
+                }
+                Entry::Favourite => "F3".into(),
+                Entry::RandomSong => crate::pad::key_name("Shift+Tab"),
+                _ => String::new(),
+            };
+            Line::new(icon, tr(text)).detail(detail)
+        };
+        View {
+            title: tr("Song menu").into(),
+            note: offers.song.clone(),
+            ..Default::default()
+        }
+        .rows(&self.cursor, self.entries.len(), line)
+        .button("Enter", tr("Select"), Press::Enter)
+        .button("Esc", tr("Close"), Press::Back)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn menu(medley: bool, queueing: bool, group_songs: usize) -> SongMenu {
+        SongMenu::new(Offers {
+            medley,
+            queueing,
+            group_songs,
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn the_menu_offers_only_what_is_possible() {
+        let all = menu(true, false, 5);
+        assert!(all.entries().contains(&Entry::Medley));
+        assert!(all.entries().contains(&Entry::GroupMedley));
+        assert!(!all.entries().contains(&Entry::Queue));
+        let plain = menu(false, false, 1);
+        for entry in [Entry::Medley, Entry::Queue, Entry::GroupMedley] {
+            assert!(!plain.entries().contains(&entry));
+        }
+        // While a medley is put together nothing else can begin.
+        let queue = menu(true, true, 5);
+        assert_eq!(queue.entries()[0], Entry::Queue);
+        for entry in [Entry::Sing, Entry::Together, Entry::Medley, Entry::Editor] {
+            assert!(!queue.entries().contains(&entry));
+        }
+        let gamepad = SongMenu::new(Offers {
+            gamepad: true,
+            ..Default::default()
+        });
+        assert!(!gamepad.entries().contains(&Entry::Editor));
+    }
+
+    #[test]
+    fn keys_choose_and_leave() {
+        let mut menu = menu(true, false, 5);
+        assert_eq!(menu.press(Press::Enter), Outcome::Chosen(Entry::Sing));
+        assert_eq!(menu.press(Press::Up), Outcome::Stay);
+        assert_eq!(menu.press(Press::Enter), Outcome::Chosen(Entry::Editor));
+        assert_eq!(menu.press(Press::Back), Outcome::Close);
+        let view = menu.view();
+        assert_eq!(view.selected, menu.entries().len() - 1);
+        assert_eq!(view.first + view.lines.len(), view.count);
+    }
+}

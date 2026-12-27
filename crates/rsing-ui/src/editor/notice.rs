@@ -167,7 +167,7 @@ impl Notice {
                 without_medley,
                 became,
             } => {
-                let first = place(first, *duet);
+                let first = mistake(first, *duet);
                 let args = [("n", count.to_string()), ("first", first)];
                 let text = if *became == Some(Became::Duet) {
                     "Saved. As a duet the song no longer appears in Challenge and Medley. \
@@ -267,7 +267,7 @@ fn dissolved(text: &str) -> String {
 }
 
 /// A mistake and where it is, counted from 1.
-fn place(problem: &Problem, duet: bool) -> String {
+pub fn mistake(problem: &Problem, duet: bool) -> String {
     let what = match problem.kind {
         ProblemKind::NoLines => "There are no notes.",
         ProblemKind::EmptyLine => "The line has no notes.",

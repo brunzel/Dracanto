@@ -66,6 +66,15 @@ impl GameplaySession {
 impl App {
     /// Confirmed leaving, also by closing the window. Everything that could be
     /// scored is sung in the outro, so the result stays.
+    /// The question can be switched off, but a tournament always asks.
+    pub(super) fn ask_or_leave_song(&mut self) {
+        if self.settings.ask_to_leave || self.in_contest() {
+            self.open_confirmation(AppState::ConfirmExit);
+        } else {
+            self.leave_song();
+        }
+    }
+
     pub(super) fn leave_song(&mut self) {
         match &mut self.screen {
             Screen::Gameplay(session)
@@ -84,6 +93,49 @@ impl App {
 mod tests {
     use super::*;
     use crate::tests::{app_with, long_session};
+
+    #[test]
+    fn singers_hide_notes_and_lyrics_until_the_song_ends() {
+        let session = long_session();
+        let mut app = app_with(&session.song);
+        app.screen = Screen::Gameplay(Box::new(session));
+        app.game.state = AppState::Gameplay;
+        let saved = app.settings.clone();
+        app.key_down(KeyCode::KeyL, None);
+        let hidden = app.hidden_parts();
+        assert!(hidden.lyrics && !hidden.notes);
+        app.key_down(KeyCode::KeyL, None);
+        app.key_down(KeyCode::KeyN, None);
+        let hidden = app.hidden_parts();
+        assert!(hidden.notes && !hidden.lyrics);
+        assert_eq!(app.settings, saved, "nothing is kept");
+        // The question whether to leave can be switched off.
+        app.settings.ask_to_leave = false;
+        app.key_down(KeyCode::Escape, None);
+        assert!(!app.on_stage());
+    }
+
+    #[test]
+    fn the_pause_leaves_without_a_question_if_that_is_switched_off() {
+        for (ask, by_mouse) in [(true, false), (true, true), (false, false), (false, true)] {
+            let session = long_session();
+            let mut app = app_with(&session.song);
+            app.settings.ask_to_leave = ask;
+            app.screen = Screen::Gameplay(Box::new(session));
+            app.game.state = AppState::Gameplay;
+            app.key_down(KeyCode::KeyP, None);
+            assert!(app.user_paused());
+            if by_mouse {
+                app.mouse_action(rsing_ui::pointer::Action::Command(
+                    rsing_ui::pointer::Command::Back,
+                ));
+            } else {
+                app.key_down(KeyCode::KeyY, None);
+            }
+            assert_eq!(app.game.state == AppState::ConfirmExit, ask, "{by_mouse}");
+            assert_eq!(app.on_stage(), ask);
+        }
+    }
 
     /// A song whose last note is behind the singers, but which still plays.
     fn sung_to_the_end() -> App {

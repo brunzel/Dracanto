@@ -469,6 +469,7 @@ const TAGS: &[(&str, &str, Option<&str>)] = &[
 /// The takes have their own tests.
 const EFFECTS: &[(&str, &str)] = &[
     ("Tab", "OpenHelp"),
+    ("F1", "OpenHelp"),
     ("Escape", "AskToLeave { unsaved: false }"),
     ("G Escape", "AskToLeave { unsaved: true }"),
     ("G G Escape", "AskToLeave { unsaved: false }"),

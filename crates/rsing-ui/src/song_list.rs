@@ -4,11 +4,12 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rsing_library::search::fold;
+use rsing_library::search::{fold, Hit, SongQuery};
 use rsing_library::stats::SongHistory;
-use rsing_library::{SongIndexEntry, SongSort, UNCATEGORIZED};
+use rsing_library::{GroupBy, SongIndexEntry, SongSort, UNCATEGORIZED};
 
 use crate::i18n::tr;
+use crate::rng::Lcg;
 use crate::screens::{CarouselState, CAROUSEL_MOVE_TAU_MS, CAROUSEL_RANDOM_TAU_MS};
 
 /// A chart counts as new for this long after its file was written.
@@ -18,8 +19,9 @@ const MOST_SUNG: usize = 50;
 /// it has this many songs. So does a list without letters.
 const SECTION_SONGS: usize = 10;
 
-/// What a tab of the song selection shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a tab of the song selection shows. Its code tells it from others: the
+/// spelling of a label can change with the first song.
+#[derive(Clone, Debug)]
 pub enum Group {
     Favourites,
     New,
@@ -27,10 +29,38 @@ pub enum Group {
     MostSung,
     Duets,
     All,
+    /// A list of the player, in the order that the player gave it.
+    Playlist {
+        /// `/playlist/Party`, for the settings.
+        code: String,
+        name: String,
+    },
     Folder(String),
+    /// Songs with one value of something else than the folder.
+    Shared {
+        /// `/genre/pop`, for the settings.
+        code: String,
+        /// Empty for songs that do not say it.
+        label: String,
+    },
 }
 
+impl PartialEq for Group {
+    fn eq(&self, other: &Self) -> bool {
+        self.code() == other.code()
+    }
+}
+
+impl Eq for Group {}
+
 impl Group {
+    pub fn playlist(name: &str) -> Self {
+        Self::Playlist {
+            code: format!("/playlist/{name}"),
+            name: name.into(),
+        }
+    }
+
     pub fn label(&self) -> &str {
         match self {
             Self::Favourites => tr("Favorites"),
@@ -40,7 +70,9 @@ impl Group {
             Self::Duets => tr("Duets"),
             Self::All => tr("All songs"),
             Self::Folder(name) if name == UNCATEGORIZED => tr("Uncategorized"),
-            Self::Folder(name) => name,
+            Self::Folder(name) | Self::Playlist { name, .. } => name,
+            Self::Shared { label, .. } if label.is_empty() => tr("Unknown"),
+            Self::Shared { label, .. } => label,
         }
     }
 
@@ -54,12 +86,24 @@ impl Group {
             Self::Duets => "/duets",
             Self::All => "/all",
             Self::Folder(name) => name,
+            Self::Shared { code, .. } | Self::Playlist { code, .. } => code,
         }
     }
 
-    /// Groups that the game fills itself, in contrast to the user's folders.
+    /// Groups that share the whole library among themselves, so that every song
+    /// is in one of them.
+    pub fn shares_library(&self) -> bool {
+        matches!(self, Self::Folder(_) | Self::Shared { .. })
+    }
+
+    /// Groups that the game fills itself, in contrast to the user's folders and
+    /// playlists.
     pub fn smart(&self) -> bool {
-        !matches!(self, Self::Folder(_))
+        !self.shares_library() && !self.is_playlist()
+    }
+
+    fn is_playlist(&self) -> bool {
+        matches!(self, Self::Playlist { .. })
     }
 }
 
@@ -177,6 +221,16 @@ pub struct SongSelectState {
     pub filter: String,
     pub carousel: CarouselState,
     pub sort: SongSort,
+    /// What the groups behind the smart ones stand for.
+    pub group_by: GroupBy,
+    /// The playlists with their songs, for the next [`Self::refresh`].
+    pub playlists: Vec<(String, Vec<usize>)>,
+    /// The search leaves the lyrics alone.
+    pub names_only: bool,
+    /// Only songs whose chart names its medley excerpt, see [`suits_medley`].
+    tagged_only: bool,
+    /// Where the songs stand in a random order.
+    shuffled: Vec<u64>,
     names: Vec<Names>,
     /// Best score per song at the current difficulty, for the order.
     best: Vec<Option<i64>>,
@@ -208,7 +262,7 @@ impl SongSelectState {
             travel: 1,
             ..Default::default()
         };
-        state.tabs = state.folder_tabs(songs);
+        state.tabs = state.library_tabs(songs);
         state.rebuild(songs);
         state.mark_current_seen();
         state
@@ -216,8 +270,14 @@ impl SongSelectState {
 
     /// Only the songs that have a medley part.
     pub fn for_medley(songs: &[SongIndexEntry]) -> Self {
+        Self::for_medley_of(songs, false)
+    }
+
+    /// The same. With `tagged_only`, the chart has to name the part.
+    pub fn for_medley_of(songs: &[SongIndexEntry], tagged_only: bool) -> Self {
         let mut state = Self::new(songs);
         state.medley_only = true;
+        state.tagged_only = tagged_only;
         state.placed = true;
         state.limit(songs);
         state
@@ -234,7 +294,7 @@ impl SongSelectState {
     /// The same kind of list for a library that has just been read.
     pub fn for_library(&self, songs: &[SongIndexEntry]) -> Self {
         match (self.medley_only, self.challenge_only) {
-            (true, _) => Self::for_medley(songs),
+            (true, _) => Self::for_medley_of(songs, self.tagged_only),
             (_, true) => Self::for_challenge(songs),
             _ => Self::new(songs),
         }
@@ -244,9 +304,42 @@ impl SongSelectState {
     fn limit(&mut self, songs: &[SongIndexEntry]) {
         self.categories = folders(songs.iter().filter(|song| self.offers(song)));
         self.seen.clear();
-        self.tabs = self.folder_tabs(songs);
+        self.tabs = self.library_tabs(songs);
         self.rebuild(songs);
         self.mark_current_seen();
+    }
+
+    /// The groups that share all offered songs among themselves.
+    fn library_tabs(&self, songs: &[SongIndexEntry]) -> Vec<Tab> {
+        if self.group_by == GroupBy::Folder {
+            return self.folder_tabs(songs);
+        }
+        // Pop and POP are the same; the first spelling is shown.
+        let mut groups: HashMap<String, (String, Vec<usize>)> = HashMap::new();
+        for (index, song) in songs.iter().enumerate().filter(|(_, s)| self.offers(s)) {
+            for value in shared_values(self.group_by, song, &self.names[index].by_artist) {
+                let (_, list) = groups
+                    .entry(fold(&value))
+                    .or_insert_with(|| (value, Vec::new()));
+                if list.last() != Some(&index) {
+                    list.push(index);
+                }
+            }
+        }
+        let mut groups: Vec<_> = groups.into_iter().collect();
+        // Songs that do not say it come last.
+        groups.sort_by(|(a, _), (b, _)| (a.is_empty(), a).cmp(&(b.is_empty(), b)));
+        let tab = |(key, (value, songs)): (String, (String, Vec<usize>))| Tab {
+            group: Group::Shared {
+                code: format!("/{}/{key}", self.group_by.code()),
+                label: match (self.group_by, value.parse::<i64>()) {
+                    (GroupBy::Decade, Ok(first)) => format!("{first}–{}", first + 9),
+                    _ => value,
+                },
+            },
+            songs,
+        };
+        groups.into_iter().map(tab).collect()
     }
 
     fn folder_tabs(&self, songs: &[SongIndexEntry]) -> Vec<Tab> {
@@ -272,7 +365,7 @@ impl SongSelectState {
     pub fn refresh(&mut self, songs: &[SongIndexEntry], context: &ListContext) {
         // The first visit starts with the whole library, not with a folder.
         let returning = std::mem::replace(&mut self.grouped, true);
-        let group = self.group().filter(|_| returning).cloned();
+        let group = self.kept_group().filter(|_| returning);
         let song = self.selected(songs).filter(|_| returning);
         let past = |song: &SongIndexEntry| context.history.and_then(|h| h.get(&song.facts.key));
         self.plays = songs
@@ -322,17 +415,65 @@ impl SongSelectState {
         })
         .map(|(group, songs)| Tab { group, songs })
         .collect();
-        let folders = self.folder_tabs(songs);
-        if folders.len() > 1 {
-            tabs.push(Tab {
-                group: Group::All,
-                songs: offered,
-            });
-        }
-        tabs.extend(folders);
+        tabs.extend(self.other_tabs(songs));
         self.tabs = tabs;
         // A search shows its results whatever the group below it is.
         let group = group.filter(|group| !self.filter.is_empty() || remains(songs, group, song));
+        self.enter(songs, group.as_ref(), song);
+    }
+
+    /// The groups that do not depend on marks and results: the whole library, the
+    /// playlists, and the groups that share the library.
+    fn other_tabs(&self, songs: &[SongIndexEntry]) -> Vec<Tab> {
+        let offered = |i: &usize| songs.get(*i).is_some_and(|song| self.offers(song));
+        let shared = self.library_tabs(songs);
+        let mut tabs = Vec::new();
+        if shared.len() > 1 {
+            tabs.push(Tab {
+                group: Group::All,
+                songs: (0..songs.len()).filter(offered).collect(),
+            });
+        }
+        let lists = self.playlists.iter().map(|(name, listed)| Tab {
+            group: Group::playlist(name),
+            songs: listed.iter().copied().filter(offered).collect(),
+        });
+        tabs.extend(lists.filter(|tab| !tab.songs.is_empty()));
+        tabs.extend(shared);
+        tabs
+    }
+
+    /// The group to return to when the groups are made again. If a single one has
+    /// the whole library, it stands for all songs.
+    fn kept_group(&self) -> Option<Group> {
+        let group = self.group()?;
+        let shared = self.tabs.iter().filter(|tab| tab.group.shares_library());
+        if group.shares_library() && shared.count() == 1 {
+            return Some(Group::All);
+        }
+        Some(group.clone())
+    }
+
+    /// Other groups for the library. The groups that the game fills stay as they
+    /// are, also with songs that have just lost their mark, and the selected song
+    /// stays selected.
+    pub fn set_grouping(&mut self, by: GroupBy, songs: &[SongIndexEntry]) {
+        self.group_by = by;
+        self.renew_groups(songs);
+    }
+
+    /// The playlists have changed. Nothing else does.
+    pub fn set_playlists(&mut self, lists: Vec<(String, Vec<usize>)>, songs: &[SongIndexEntry]) {
+        self.playlists = lists;
+        self.renew_groups(songs);
+    }
+
+    fn renew_groups(&mut self, songs: &[SongIndexEntry]) {
+        let (group, song) = (self.kept_group(), self.selected(songs));
+        self.tabs
+            .retain(|tab| tab.group.smart() && tab.group != Group::All);
+        let others = self.other_tabs(songs);
+        self.tabs.extend(others);
         self.enter(songs, group.as_ref(), song);
     }
 
@@ -363,23 +504,28 @@ impl SongSelectState {
         // A search result can be from anywhere.
         let group = self.tabs.get(self.group_index);
         let group = group.filter(|tab| tab.songs.contains(&song));
-        let group = group.map_or(category_of(&songs[song]), |tab| tab.group.code());
-        Some((group.to_string(), songs[song].facts.key.clone()))
+        let group = group.or_else(|| self.home(Some(song)));
+        let group = group.map_or(String::new(), |tab| tab.group.code().to_string());
+        Some((group, songs[song].facts.key.clone()))
+    }
+
+    /// The first group with the song that is one of the library.
+    fn home(&self, song: Option<usize>) -> Option<&Tab> {
+        let mut own = self.tabs.iter().filter(|tab| tab.group.shares_library());
+        own.find(|tab| song.is_some_and(|song| tab.songs.contains(&song)))
     }
 
     /// Show `group`, or without it the folder of `song`, or the whole library,
     /// with the cursor on `song` where it is listed.
     fn enter(&mut self, songs: &[SongIndexEntry], group: Option<&Group>, song: Option<usize>) {
-        let folder = song
-            .and_then(|i| songs.get(i))
-            .map(|song| Group::Folder(category_of(song).into()));
+        let folder = self.home(song).map(|tab| tab.group.clone());
         self.group_index = [group, folder.as_ref()]
             .into_iter()
             .flatten()
             .find_map(|wanted| self.tabs.iter().position(|t| t.group == *wanted))
             .or_else(|| self.tabs.iter().position(|t| t.group == Group::All))
-            // A single folder is the whole library, and no smart group is.
-            .or_else(|| self.tabs.iter().position(|t| !t.group.smart()))
+            // A single folder is the whole library, and no other group is.
+            .or_else(|| self.tabs.iter().position(|t| t.group.shares_library()))
             .unwrap_or(0);
         self.rebuild(songs);
         self.cursor = song
@@ -397,9 +543,33 @@ impl SongSelectState {
         self.tabs.get(self.group_index).map(|tab| &tab.group)
     }
 
-    /// The most sung songs are a ranking, everything else can be sorted.
+    /// The most sung songs are a ranking and a playlist has the order of the
+    /// player, everything else can be sorted.
     pub fn sortable(&self) -> bool {
-        !self.filter.is_empty() || self.group() != Some(&Group::MostSung)
+        let ranked = |group: &Group| *group == Group::MostSung || group.is_playlist();
+        !self.filter.is_empty() || !self.group().is_some_and(ranked)
+    }
+
+    /// Number of songs that a search has found.
+    pub fn search_hits(&self) -> Option<usize> {
+        let searching = !SongQuery::new(&self.filter).is_empty();
+        searching.then_some(self.visible.len())
+    }
+
+    /// Show the group with this code, if there is one, and stay on the song.
+    pub fn show_group(&mut self, songs: &[SongIndexEntry], code: &str) -> bool {
+        let tab = self.tabs.iter().find(|tab| tab.group.code() == code);
+        let Some(group) = tab.map(|tab| tab.group.clone()) else {
+            return false;
+        };
+        let song = self.selected(songs);
+        if self.group() != Some(&group) {
+            self.drop_unmarked();
+        }
+        self.filter.clear();
+        self.cursor = 0;
+        self.enter(songs, Some(&group), song);
+        true
     }
 
     /// Library indices of the songs that can be navigated, in their order.
@@ -548,6 +718,8 @@ impl SongSelectState {
                 Some(score) => format!("{}", score / 1000),
                 None => "?".into(),
             },
+            // Nothing stands together, so the page keys go in even steps.
+            SongSort::Random => String::new(),
         }
     }
 
@@ -557,8 +729,12 @@ impl SongSelectState {
         let Some(index) = self.selected(songs) else {
             return String::new();
         };
+        let place = || (self.cursor + 1).to_string();
         if !self.sortable() {
-            return format!("{}×", self.plays[index]);
+            return match self.group() {
+                Some(Group::MostSung) => format!("{}×", self.plays[index]),
+                _ => place(),
+            };
         }
         let unknown = || "–".to_string();
         match self.sort {
@@ -569,6 +745,7 @@ impl SongSelectState {
                 .map_or_else(unknown, |year| year.to_string()),
             SongSort::Length => clock(songs[index].facts.length_ms),
             SongSort::Best => self.best[index].map_or_else(unknown, crate::starlight::score_label),
+            SongSort::Random => place(),
         }
     }
 
@@ -578,6 +755,7 @@ impl SongSelectState {
             return;
         }
         self.sort = sort;
+        self.shuffled.clear();
         let song = self.selected(songs);
         self.rebuild(songs);
         self.cursor = song.and_then(|song| self.position(song)).unwrap_or(0);
@@ -690,18 +868,58 @@ impl SongSelectState {
         self.carousel.tau_ms = CAROUSEL_RANDOM_TAU_MS;
     }
 
+    /// A random song of the whole library that was not seen yet. The list stays
+    /// in its group if the song is there, and shows all songs otherwise. A search
+    /// ends.
+    pub fn random_anywhere(&mut self, songs: &[SongIndexEntry], rng: &mut dyn FnMut() -> f64) {
+        let current = self.selected(songs);
+        let offered: Vec<usize> = (0..songs.len())
+            .filter(|i| self.offers(&songs[*i]) && !self.excluded_indices.contains(i))
+            .filter(|&i| Some(i) != current)
+            .collect();
+        if offered.is_empty() {
+            return;
+        }
+        let unseen = |state: &Self| -> Vec<usize> {
+            let fresh = |i: &usize| !state.seen.contains(i);
+            offered.iter().copied().filter(fresh).collect()
+        };
+        let mut candidates = unseen(self);
+        if candidates.is_empty() {
+            self.seen.clear();
+            candidates = unseen(self);
+        }
+        let pick = (rng() * candidates.len() as f64) as usize % candidates.len();
+        let song = candidates[pick];
+        let here = self.tabs.get(self.group_index);
+        let here = here.filter(|tab| tab.songs.contains(&song));
+        let group = here.map_or(Group::All, |tab| tab.group.clone());
+        if self.group() != Some(&group) {
+            self.drop_unmarked();
+        }
+        self.filter.clear();
+        self.before_search = None;
+        self.picked = false;
+        self.cursor = 0;
+        self.enter(songs, Some(&group), Some(song));
+    }
+
     fn mark_current_seen(&mut self) {
         self.seen.extend(self.visible.get(self.cursor));
     }
 
     /// Whether the song can be chosen here at all.
     fn offers(&self, song: &SongIndexEntry) -> bool {
-        (!self.medley_only || song.medley.is_some())
+        (!self.medley_only || suits_medley(song, self.tagged_only))
             && (!self.challenge_only || suits_challenge(song))
     }
 
     /// Collect and order the visible songs again.
     fn rebuild(&mut self, songs: &[SongIndexEntry]) {
+        if self.sort == SongSort::Random && self.shuffled.len() != songs.len() {
+            let mut random = Lcg::from_system();
+            self.shuffled = songs.iter().map(|_| random.next_u64()).collect();
+        }
         let free = |i: &usize| !self.excluded_indices.contains(i);
         let mut visible: Vec<usize>;
         if self.filter.is_empty() {
@@ -715,23 +933,26 @@ impl SongSelectState {
         } else {
             // Whoever types a title wants that song before all the songs that
             // only sing the word.
-            let query = fold(&self.filter);
-            let mut sung = Vec::new();
-            visible = Vec::new();
+            let query = SongQuery::new(&self.filter);
+            let mut found = [Vec::new(), Vec::new(), Vec::new()];
             for index in (0..songs.len()).filter(free) {
                 let (song, names) = (&songs[index], &self.names[index]);
                 if query.is_empty() || !self.offers(song) {
                     continue;
                 }
-                if names.title.contains(&query) || names.artist.contains(&query) {
-                    visible.push(index);
-                } else if song.lyrics.contains_folded(&query) {
-                    sung.push(index);
+                let lyrics = || query.in_lyrics(&song.lyrics).filter(|_| !self.names_only);
+                let hit = query.in_names(&names.title, &names.artist);
+                match hit.or_else(lyrics) {
+                    Some(Hit::Name) => found[0].push(index),
+                    Some(Hit::Words) => found[1].push(index),
+                    Some(Hit::Lyrics) => found[2].push(index),
+                    None => {}
                 }
             }
-            self.order(&mut visible, songs);
-            self.order(&mut sung, songs);
-            visible.append(&mut sung);
+            for list in &mut found {
+                self.order(list, songs);
+            }
+            visible = found.concat();
         }
         self.visible = visible;
     }
@@ -754,14 +975,44 @@ impl SongSelectState {
                     .length_ms
                     .total_cmp(&songs[b].facts.length_ms),
                 SongSort::Best => self.best[b].cmp(&self.best[a]),
+                SongSort::Random => self.shuffled[a].cmp(&self.shuffled[b]),
             };
             by_value.then(artist).then(title).then(a.cmp(&b))
         });
     }
 }
 
+/// The values of a song that it is grouped by; one empty value if it has none.
+fn shared_values(by: GroupBy, song: &SongIndexEntry, artist: &str) -> Vec<String> {
+    let data = &song.metadata;
+    let listed = |values: &[String]| -> Vec<String> {
+        let named = values.iter().map(|value| value.trim());
+        named.filter(|v| !v.is_empty()).map(Into::into).collect()
+    };
+    let mut values = match by {
+        GroupBy::Folder => vec![category_of(song).into()],
+        GroupBy::Genre => listed(&data.genre),
+        GroupBy::Language => listed(&data.language),
+        GroupBy::Edition => listed(&data.edition),
+        GroupBy::Decade => {
+            let year = data.year.filter(|year| (1000..10_000).contains(year));
+            let decade = year.map(|year| (year / 10 * 10).to_string());
+            decade.into_iter().collect()
+        }
+        // One group for every Chinese character would be no help.
+        GroupBy::Letter => match initial(artist) {
+            letter if is_han(&letter) => vec!["漢".into()],
+            letter => vec![letter],
+        },
+    };
+    if values.is_empty() {
+        values.push(String::new());
+    }
+    values
+}
+
 /// Category of a library entry; empty categories map to `Uncategorized`.
-fn category_of(entry: &SongIndexEntry) -> &str {
+pub(crate) fn category_of(entry: &SongIndexEntry) -> &str {
     if entry.category.is_empty() {
         UNCATEGORIZED
     } else {
@@ -773,6 +1024,13 @@ fn category_of(entry: &SongIndexEntry) -> &str {
 /// different notes, so they are no duel.
 pub fn suits_challenge(song: &SongIndexEntry) -> bool {
     !song.facts.duet
+}
+
+/// Whether a medley can use this song: its chart names an excerpt, or one was
+/// found in the notes and nobody insists on a named one.
+pub fn suits_medley(song: &SongIndexEntry, tagged_only: bool) -> bool {
+    let excerpt = song.medley.as_ref();
+    excerpt.is_some_and(|excerpt| !tagged_only || !excerpt.automatic)
 }
 
 /// What a Challenge can draw: from the whole library or from one folder.
@@ -1256,6 +1514,263 @@ mod tests {
         };
         state.refresh(lib, &context);
         state
+    }
+
+    #[test]
+    fn songs_can_be_grouped_by_what_they_say_about_themselves() {
+        let mut lib = library();
+        for song in &mut lib {
+            song.facts.key = format!("v1:{}", song.title);
+        }
+        let genres: [&[&str]; 4] = [&["Rock", "Pop"], &["pop "], &[], &[" "]];
+        for (song, genres) in lib.iter_mut().zip(genres) {
+            song.metadata.genre = genres.iter().map(|g| g.to_string()).collect();
+        }
+        for (song, year) in lib
+            .iter_mut()
+            .zip([Some(1989), Some(1990), None, Some(1999)])
+        {
+            song.metadata.year = year;
+        }
+        let context = |favourites| ListContext {
+            favourites,
+            history: None,
+            level: 0,
+            now: 0,
+        };
+        let none = BTreeSet::new();
+        let tabs = |state: &SongSelectState| -> Vec<(String, Vec<usize>)> {
+            let own = state.tabs.iter().filter(|tab| !tab.group.smart());
+            own.map(|t| (t.group.label().into(), t.songs.clone()))
+                .collect()
+        };
+        let mut ss = SongSelectState::new(&lib);
+        ss.group_by = GroupBy::Genre;
+        ss.refresh(&lib, &context(&none));
+        // Two genres are two groups, and the spelling makes no difference.
+        let unknown = tr("Unknown").to_string();
+        let expected = [
+            ("Pop".into(), vec![0, 1]),
+            ("Rock".into(), vec![0]),
+            (unknown.clone(), vec![2, 3, 4]),
+        ];
+        assert_eq!(tabs(&ss), expected);
+        assert_eq!(
+            ss.categories,
+            ["Pop", "Rock", UNCATEGORIZED],
+            "a Challenge still draws from folders"
+        );
+        ss.group_by = GroupBy::Decade;
+        ss.refresh(&lib, &context(&none));
+        let expected = [
+            ("1980–1989".into(), vec![0]),
+            ("1990–1999".into(), vec![1, 3]),
+            (unknown, vec![2, 4]),
+        ];
+        assert_eq!(tabs(&ss), expected);
+        // The place of the settings is found again, and the song leads to its
+        // group when the kind of the groups changes.
+        ss.restore(&lib, "/decade/1990", &lib[1].facts.key);
+        assert_eq!(ss.visible_indices(), [3, 1]);
+        assert_eq!((folder(&ss), ss.selected(&lib)), ("/decade/1990", Some(1)));
+        ss.set_grouping(GroupBy::Letter, &lib);
+        assert_eq!((folder(&ss), ss.selected(&lib)), ("/letter/y", Some(1)));
+    }
+
+    #[test]
+    fn a_group_is_found_again_however_its_first_song_spells_it() {
+        let mut lib = vec![keyed("A", "A", "Pop"), keyed("B", "B", "Pop")];
+        lib[0].metadata.genre = vec!["Dance".into(), "Pop".into()];
+        lib[1].metadata.genre = vec!["POP".into()];
+        let mut ss = SongSelectState::new(&lib);
+        ss.set_grouping(GroupBy::Genre, &lib);
+        assert!(ss.show_group(&lib, "/genre/pop"));
+        let (group, song) = ss.place(&lib).unwrap();
+        assert_eq!(ss.group().unwrap().label(), "Pop");
+        lib.swap(0, 1);
+        let mut ss = SongSelectState::new(&lib);
+        ss.set_grouping(GroupBy::Genre, &lib);
+        ss.restore(&lib, &group, &song);
+        assert_eq!((folder(&ss), ss.selected(&lib)), ("/genre/pop", Some(1)));
+        assert_eq!(ss.group().unwrap().label(), "POP");
+    }
+
+    #[test]
+    fn another_grouping_keeps_all_songs_and_songs_without_their_mark() {
+        let lib: Vec<_> = ["A", "B", "C", "D"]
+            .map(|title| keyed(title, title, if title < "C" { "Pop" } else { "Rock" }))
+            .into();
+        let marked: BTreeSet<_> = lib[..2].iter().map(|s| s.facts.key.clone()).collect();
+        let context = ListContext {
+            favourites: &marked,
+            history: None,
+            level: 0,
+            now: 0,
+        };
+        let mut ss = SongSelectState::new(&lib);
+        ss.refresh(&lib, &context);
+        ss.move_cursor(2, &lib);
+        assert_eq!((folder(&ss), ss.selected(&lib)), ("/all", Some(2)));
+        // No song names its edition, so one group has them all.
+        ss.set_grouping(GroupBy::Edition, &lib);
+        assert_eq!((folder(&ss), ss.selected(&lib)), ("/edition/", Some(2)));
+        ss.set_grouping(GroupBy::Letter, &lib);
+        assert_eq!((folder(&ss), ss.selected(&lib)), ("/all", Some(2)));
+        // From one of several groups the song leads to its next one.
+        ss.show_group(&lib, "/letter/c");
+        ss.set_grouping(GroupBy::Folder, &lib);
+        assert_eq!((folder(&ss), ss.selected(&lib)), ("Rock", Some(2)));
+
+        // A slip can still be taken back.
+        ss.show_group(&lib, "/favourites");
+        assert_eq!(ss.selected(&lib), Some(0));
+        ss.mark_favourite(&lib, 0, false);
+        ss.set_grouping(GroupBy::Letter, &lib);
+        ss.set_playlists(vec![("Party".into(), vec![3])], &lib);
+        let now = (folder(&ss), ss.selected(&lib));
+        assert_eq!(now, ("/favourites", Some(0)));
+        assert!(ss.groups().any(|group| group.label() == "Party"));
+        // It goes with the group.
+        ss.show_group(&lib, "/all");
+        ss.show_group(&lib, "/favourites");
+        assert_eq!(ss.visible_indices(), [1]);
+    }
+
+    #[test]
+    fn words_in_any_order_are_found_behind_the_phrase_and_before_the_lyrics() {
+        let mut lib = vec![
+            entry("Moon", "Blue Band", "Pop"),
+            entry("Blue Moon", "Ann", "Pop"),
+            entry("Other", "Ben", "Pop"),
+            entry("Moon", "Cleo", "Pop"),
+        ];
+        lib[2].lyrics = rsing_library::search::SearchText::new("a blue moon above".into());
+        let mut ss = SongSelectState::new(&lib);
+        assert_eq!(ss.search_hits(), None);
+        ss.set_filter("blue moon".into(), &lib);
+        assert_eq!(ss.visible_indices(), [1, 0, 2]);
+        assert_eq!(ss.search_hits(), Some(3));
+        ss.set_filter("moon blue ".into(), &lib);
+        assert_eq!(ss.visible_indices(), [1, 0]);
+        // The setting leaves the lyrics alone.
+        ss.names_only = true;
+        ss.set_filter("blue moon".into(), &lib);
+        assert_eq!(ss.visible_indices(), [1, 0]);
+        ss.set_filter("nothing".into(), &lib);
+        assert_eq!(ss.search_hits(), Some(0));
+    }
+
+    #[test]
+    fn a_playlist_is_a_group_in_its_own_order() {
+        let lib: Vec<_> = ["A", "B", "C", "D"]
+            .map(|title| keyed(title, title, if title < "C" { "Pop" } else { "Rock" }))
+            .into();
+        let none = BTreeSet::new();
+        let context = ListContext {
+            favourites: &none,
+            history: None,
+            level: 0,
+            now: 0,
+        };
+        let mut ss = SongSelectState::new(&lib);
+        ss.playlists = vec![
+            ("Party".into(), vec![3, 0, 2]),
+            ("Empty".into(), Vec::new()),
+        ];
+        ss.refresh(&lib, &context);
+        let codes: Vec<_> = ss.groups().map(Group::code).collect();
+        assert_eq!(codes, ["/all", "/playlist/Party", "Pop", "Rock"]);
+        assert!(ss.show_group(&lib, "/playlist/Party"));
+        assert_eq!(ss.visible_indices(), [3, 0, 2]);
+        assert_eq!(ss.selected(&lib), Some(0), "the song stays selected");
+        assert_eq!((ss.sortable(), ss.heading(&lib)), (false, "2".into()));
+        assert!(!ss.show_group(&lib, "/playlist/Empty"));
+        // The next start finds the place again.
+        let (group, song) = ss.place(&lib).unwrap();
+        ss.restore(&lib, "", "");
+        ss.restore(&lib, &group, &song);
+        assert_eq!(
+            (folder(&ss), ss.selected(&lib)),
+            ("/playlist/Party", Some(0))
+        );
+        // Without the list, the song leads to its folder, never to a playlist.
+        ss.playlists.truncate(0);
+        ss.refresh(&lib, &context);
+        assert_eq!((folder(&ss), ss.selected(&lib)), ("Pop", Some(0)));
+    }
+
+    #[test]
+    fn the_random_order_stays_until_it_is_chosen_again() {
+        let lib: Vec<_> = (0..40)
+            .map(|i| entry(&format!("Song {i:02}"), "A", "Pop"))
+            .collect();
+        let mut ss = SongSelectState::new(&lib);
+        let sorted = ss.visible_indices().to_vec();
+        ss.set_sort(SongSort::Random, &lib);
+        let first = ss.visible_indices().to_vec();
+        assert_ne!(first, sorted);
+        assert_eq!(ss.selected(&lib), Some(0));
+        assert_eq!(ss.heading(&lib), (ss.cursor + 1).to_string());
+        ss.set_filter("song".into(), &lib);
+        assert_eq!(ss.visible_indices(), first);
+        ss.set_filter(String::new(), &lib);
+        assert_eq!(ss.visible_indices(), first);
+        ss.go_to_end(false);
+        ss.jump(1, &lib);
+        assert_eq!(ss.cursor, SECTION_SONGS);
+        ss.set_sort(SongSort::Artist, &lib);
+        ss.set_sort(SongSort::Random, &lib);
+        assert_ne!(ss.visible_indices(), first);
+        let mut all = ss.visible_indices().to_vec();
+        all.sort();
+        assert_eq!(all, sorted);
+    }
+
+    #[test]
+    fn a_random_song_of_all_groups_is_never_one_that_was_seen() {
+        let lib = library();
+        let none = BTreeSet::new();
+        let context = ListContext {
+            favourites: &none,
+            history: None,
+            level: 0,
+            now: 0,
+        };
+        let mut ss = SongSelectState::new(&lib);
+        ss.refresh(&lib, &context);
+        ss.restore(&lib, "Pop", "");
+        ss.set_filter("a".into(), &lib);
+        let mut seen: HashSet<_> = ss.selected(&lib).into_iter().collect();
+        for _ in 1..lib.len() {
+            ss.random_anywhere(&lib, &mut || 0.99);
+            assert!(ss.filter.is_empty());
+            assert!(seen.insert(ss.selected(&lib).unwrap()));
+        }
+        // Then it starts over, but not with the same song.
+        let last = ss.selected(&lib);
+        ss.random_anywhere(&lib, &mut || 0.0);
+        assert_ne!(ss.selected(&lib), last);
+        assert_eq!(folder(&ss), "/all");
+        let mut alone = SongSelectState::new(&lib[..1]);
+        alone.random_anywhere(&lib[..1], &mut || 0.0);
+        assert_eq!(alone.selected(&lib[..1]), Some(0));
+    }
+
+    #[test]
+    fn a_medley_can_insist_on_named_excerpts() {
+        let mut lib = library();
+        for (song, automatic) in lib.iter_mut().zip([true, false]) {
+            song.medley = Some(rsing_format::medley::Medley {
+                start_beat: 0.0,
+                end_beat: 16.0,
+                automatic,
+            });
+        }
+        let all = SongSelectState::for_medley(&lib);
+        assert_eq!(all.visible_indices(), [0, 1]);
+        let named = SongSelectState::for_medley_of(&lib, true);
+        assert_eq!(named.visible_indices(), [1]);
+        assert_eq!(named.for_library(&lib).visible_indices(), [1]);
     }
 
     #[test]

@@ -10,6 +10,7 @@ pub(super) struct ResultsScreen {
     pub review: rsing_ui::performance::Review,
     pub focus: NextStep,
     pub delay: DelayHint,
+    pub pages: results_pages::Pages,
 }
 
 /// Compares the finished singing with other microphone delays, off the UI
@@ -86,6 +87,7 @@ impl App {
         self.results_screen.review = rsing_ui::performance::Review::new(&self.results);
         self.results_screen.focus = NextStep::default();
         self.results_screen.delay.close();
+        self.results_screen.pages.close();
     }
 
     /// The finished round is saved and shown; its singing may still tell
@@ -117,16 +119,25 @@ impl App {
                 | KeyCode::ArrowRight
                 | KeyCode::ArrowUp
                 | KeyCode::ArrowDown
+                | KeyCode::PageUp
+                | KeyCode::PageDown
                 | KeyCode::KeyR
+                | KeyCode::KeyV
                 | KeyCode::F7
         );
         let policy = rsing_ui::motion::policy();
         if !known || !self.ui_motion.results.press(policy) {
             return;
         }
+        let leaves = matches!(key, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Escape);
+        if leaves && self.top_list_first() {
+            return;
+        }
         let steps = self.results_steps();
         let focus = &mut self.results_screen.focus;
         match key {
+            KeyCode::ArrowUp | KeyCode::PageUp => self.turn_results(-1),
+            KeyCode::ArrowDown | KeyCode::PageDown => self.turn_results(1),
             KeyCode::ArrowLeft => *focus = focus.moved(-1, steps),
             KeyCode::ArrowRight => *focus = focus.moved(1, steps),
             KeyCode::Tab => {
@@ -142,6 +153,7 @@ impl App {
                 self.leave_results(NextStep::Restart)
             }
             KeyCode::F7 => self.apply_mic_delay(),
+            KeyCode::KeyV => self.listen_to_voices(),
             _ => {}
         }
     }
@@ -155,6 +167,7 @@ impl App {
     pub(super) fn leave_results(&mut self, step: NextStep) {
         self.results.clear();
         self.results_screen.delay.close();
+        self.results_screen.pages.close();
         // The same song again does not have to be decoded again.
         let decoded = self
             .results_media
@@ -162,13 +175,15 @@ impl App {
             .and_then(|media| media.audio.as_ref())
             .and_then(|audio| audio.decoded());
         self.stop_results_media();
+        // Nobody listens to the last round while the next one is counted in.
+        self.stage_extras.voices = super::voice_recording::Voices::None;
         self.game.back_to_song_select();
         match step {
             _ if self.medley.enabled => self.game.state = AppState::Medley,
             NextStep::Restart => {
                 self.game.sing_again();
                 if let (Some(path), Some(decoded)) = (self.selected_audio_path(), decoded) {
-                    self.song_audio.provide(path, decoded);
+                    self.reuse_audio(path, decoded);
                 }
             }
             NextStep::Songs => {}
@@ -408,6 +423,18 @@ mod tests {
                 "/nonexistent-rsing-test-themes",
             )),
         )
+    }
+
+    #[test]
+    fn recorded_voices_end_when_the_song_is_sung_again() {
+        use super::super::voice_recording::{Listening, Voices};
+        let mut app = app();
+        finish(&mut app, 0.0);
+        let playing = Listening::Playing(AudioPlayer::new(None));
+        app.stage_extras.voices = Voices::Saved(Vec::new(), playing);
+        app.leave_results(NextStep::Restart);
+        assert_eq!(app.game.state, AppState::Countdown);
+        assert!(matches!(app.stage_extras.voices, Voices::None));
     }
 
     /// Finish the second song of the list, sung `late_ms` behind the notes.

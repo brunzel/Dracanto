@@ -26,6 +26,10 @@ pub enum Command {
     Joker,
     Favourite,
     Sort,
+    GroupBy,
+    SongMenu,
+    /// The settings, while a song waits.
+    Settings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +37,14 @@ pub enum Action {
     Command(Command),
     Menu(usize),
     Setting(usize, i32),
+    SettingCategory(usize),
+    /// One value of the open list of a setting.
+    SettingValue(usize),
+    /// Take back one row, or all rows of the shown category.
+    ResetSetting(usize),
+    ResetSettings,
+    /// A control of the party or of the options of a contest.
+    Party(crate::party_screen::Target),
     Player(usize),
     PlayerDifficulty(usize),
     /// Give this singer the other part of a duet, while it is counted in.
@@ -54,12 +66,24 @@ pub enum Action {
     OpenProfiles,
     ModelTest(usize),
     MedleyQueue(usize),
+    /// Other rows of a long queue.
+    MedleyPage(i32),
+    /// A row or a button of the list that lies over the screen.
+    Panel(crate::list_panel::Target),
     NextStep(crate::results::NextStep),
     ApplyMicDelay,
+    /// The page of the results so many pages on.
+    ResultPage(i32),
+    /// Something on the page that makes a chart from a MIDI file.
+    Converter(crate::converter::Target),
+    /// Something on the page that checks a chart.
+    ChartCheck(crate::chart_check::Target),
     /// Quick setting of the pause screen; 0 only selects it.
     PauseSetting(crate::pause::PauseRow, i32),
     /// A note, a syllable or a line of the song editor.
     Editor(crate::editor::Target),
+    /// The pages of the help and the button that opens them.
+    Help(crate::help::Target),
     /// A command, its keys or a button of the editor's help.
     EditorHelp(crate::editor::help::Target),
     /// A button of the song editor. It does what a key does.

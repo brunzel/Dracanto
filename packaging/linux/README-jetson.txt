@@ -34,6 +34,8 @@ VIDEO
 SONGS, KEYS
   Dracanto comes without music. Put your UltraStar song folders into the
   folder Songs. Arrows choose, Enter selects, Esc goes back, P pauses a song.
+  With a gamepad, the lower button selects and the right one goes back. For it
+  your user may also need the group input.
 
 MORE
   Guide and source code: https://github.com/brunzel/Dracanto

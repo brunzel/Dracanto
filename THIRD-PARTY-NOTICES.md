@@ -21,7 +21,10 @@ following work of others.
 |---|---|---|
 | [FFmpeg](https://ffmpeg.org) 7.1.3 | video decoding | LGPL 2.1 or later |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) 0.5 and [option-ext](https://github.com/soc/option-ext) | audio decoding, folders of the system | MPL 2.0, [text](packaging/licenses/MPL-2.0.txt) |
+| [gilrs](https://gitlab.com/gilrs-project/gilrs) | gamepads | MIT or Apache 2.0 |
+| [Button lists of SDL](https://github.com/mdqinc/SDL_GameControllerDB), © 1997-2025 Sam Lantinga, inside gilrs | which button of a gamepad is which | Zlib |
 | [SQLite](https://sqlite.org) | statistics | public domain |
+| Parts of [nokhwa](https://github.com/l1npengtul/nokhwa) (macOS only) | pictures of a camera | Apache 2.0 |
 | Rust crates | see `Rust-crates.txt` in the `licenses` folder of a package | mostly MIT, Apache 2.0, BSD, Zlib |
 | Rust standard library | see `Rust-standard-library.html` in the same folder | MIT or Apache 2.0, and others for parts |
 | Parts of [mingw-w64](https://www.mingw-w64.org) and [Zig](https://ziglang.org) (Windows only) | start of the program | [ZPL 2.1 and others](packaging/licenses/windows/mingw-w64.txt), [MIT](packaging/licenses/windows/Zig-MIT.txt) |
@@ -42,10 +45,10 @@ include such patent rights.
 ## Rules and ideas
 
 The points per beat, the line bonus and the tolerances follow the scoring of
-[Vocaluxe](https://github.com/Vocaluxe/Vocaluxe), and the Challenge follows a
-mod for [UltraStar Deluxe](https://github.com/UltraStar-Deluxe/USDX). Dracanto
-implements these rules with code of its own. See the
-[credits](docs/ARCHITECTURE.md#credits).
+[Vocaluxe](https://github.com/Vocaluxe/Vocaluxe). The Challenge, the game modes
+and the value of a chart follow a mod for
+[UltraStar Deluxe](https://github.com/UltraStar-Deluxe/USDX). Dracanto implements
+these rules with code of its own. See the [credits](docs/ARCHITECTURE.md#credits).
 
 ## Names
 

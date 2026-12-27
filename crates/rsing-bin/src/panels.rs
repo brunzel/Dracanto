@@ -1,0 +1,1213 @@
+//! The lists that lie over the song selection and the settings: the menu of a
+//! song, playlists, song folders, skipped songs. Each of them is a pure state
+//! in `rsing_ui`; here they get keys, files and the library.
+
+use std::collections::HashSet;
+use std::hash::{BuildHasher, Hash};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+
+use rsing_library::folders::Listing;
+use rsing_library::playlists::SongFinder;
+use rsing_library::{Playlists, SkipReason, SkippedSong};
+use rsing_platform::config::display_path;
+use rsing_platform::places::Place;
+use rsing_ui::file_browser::{self, FileBrowser, Wanted};
+use rsing_ui::list_panel::{Cursor, Line, Press, Target, View};
+use rsing_ui::medley_queue::{add_to_queue, medley_songs};
+use rsing_ui::playlist_panel::{self, PlaylistPanel};
+use rsing_ui::song_menu::{self, Entry, Offers, SongMenu};
+use rsing_ui::{song_reports, Group};
+
+use super::*;
+
+/// A list of UltraStar has a few kilobytes. Nothing larger is one.
+const PLAYLIST_FILE_MAX: u64 = 4 * 1024 * 1024;
+
+#[derive(Hash)]
+enum Panel {
+    Menu(SongMenu),
+    Playlists(PlaylistPanel),
+    /// Choose a file or a folder; a list goes there if one is exported.
+    Files(FileBrowser, Option<usize>),
+    /// The song folders, with something that went wrong.
+    Folders(Cursor, Option<String>),
+    Skipped(Cursor),
+}
+
+/// What a worker has found out for the uppermost list.
+enum Answer {
+    Places(Vec<(Place, PathBuf)>),
+    Folder(Listing),
+    /// The content of a playlist file.
+    Read(PathBuf, io::Result<Vec<u8>>),
+    Exported(io::Result<PathBuf>),
+}
+
+#[derive(Default)]
+pub(super) struct Panels {
+    /// The last one can be seen, and Esc leads back to the one below.
+    open: Vec<Panel>,
+    /// The screen below them.
+    screen: Option<AppState>,
+    answer: Option<mpsc::Receiver<Answer>>,
+    pub lists: Playlists,
+    /// Where the playlists are kept. Tests and the model test have no file.
+    pub file: Option<PathBuf>,
+    pub skipped: Vec<SkippedSong>,
+    /// Counts what Enter has changed, for the sounds.
+    changes: u64,
+    /// This song begins after the singers were chosen.
+    pub next_song: Option<PathBuf>,
+}
+
+impl Panels {
+    pub fn load(&mut self, file: PathBuf) {
+        let (lists, problem) = rsing_library::playlists::load_playlists(&file);
+        if let Some(problem) = problem {
+            eprintln!("[rsing] playlists: {problem}");
+        }
+        self.lists = lists;
+        self.file = Some(file);
+    }
+
+    fn save(&self) {
+        let Some(file) = &self.file else { return };
+        if let Err(e) = rsing_library::playlists::save_playlists(&self.lists, file) {
+            eprintln!("[rsing] playlists could not be saved: {e}");
+        }
+    }
+
+    /// The chart of a song has changed.
+    pub fn move_song(&mut self, old: &str, song: &rsing_library::SongIndexEntry) {
+        if self.lists.move_song(old, song) {
+            self.save();
+        }
+    }
+
+    /// The library is another one. Lists of older versions and from other
+    /// programs find their songs in it.
+    pub fn library_changed(&mut self, songs: &[rsing_library::SongIndexEntry]) {
+        // A chart that was left out may be the one that a list means.
+        let missing = |skipped: &SkippedSong| matches!(skipped.reason, SkipReason::FolderMissing);
+        let complete = !self.skipped.iter().any(missing);
+        let left_out = self.skipped.iter().filter_map(|song| song.path.parent());
+        let left_out: HashSet<&Path> = left_out.collect();
+        let certain = |song: &rsing_library::SongIndexEntry| {
+            complete && !left_out.contains(song.folder.as_path())
+        };
+        if self.lists.connect(songs, certain) {
+            self.save();
+        }
+        // The others point into the old library.
+        let settings = |panel: &Panel| {
+            matches!(
+                panel,
+                Panel::Folders(..) | Panel::Skipped(_) | Panel::Files(..)
+            )
+        };
+        if !self.open.iter().all(settings) {
+            self.close();
+        }
+        for panel in &mut self.open {
+            if let Panel::Skipped(cursor) = panel {
+                cursor.go(cursor.at, self.skipped.len());
+            }
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.open.clear();
+        self.answer = None;
+    }
+
+    /// Whether a list lies over this screen.
+    pub fn over(&self, state: AppState) -> bool {
+        !self.open.is_empty() && self.screen == Some(state)
+    }
+
+    /// The page of the help about the list over this screen, and its heading.
+    pub fn help(&self, state: AppState) -> Option<(&'static str, Option<String>)> {
+        use rsing_ui::settings_page::Row;
+        let setting = |row| ("settings", Some(rsing_ui::help::heading_of(row)));
+        let mut open = self.open.iter().rev().filter(|_| self.over(state));
+        open.find_map(|panel| match panel {
+            Panel::Menu(_) => Some(("song-selection", Some("SongMenu".into()))),
+            Panel::Playlists(_) => Some(("playlists", None)),
+            Panel::Folders(..) => Some(setting(Row::SongFolders)),
+            Panel::Skipped(_) => Some(setting(Row::SkippedSongs)),
+            // A file is chosen for the list below.
+            Panel::Files(..) => None,
+        })
+    }
+
+    /// The name of a playlist that is being typed.
+    pub fn name(&self) -> Option<&str> {
+        match self.open.last() {
+            Some(Panel::Playlists(panel)) => panel.name(),
+            _ => None,
+        }
+    }
+
+    /// Length of a text that is being typed, and everything else that a key can
+    /// change.
+    pub fn seen(&self) -> (usize, u64) {
+        let typed = match self.open.last() {
+            Some(Panel::Playlists(panel)) => panel.name().map_or(0, str::len),
+            _ => 0,
+        };
+        let hasher = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default();
+        let looks = (self.open.len(), self.open.last(), self.changes);
+        (typed, hasher.hash_one(looks))
+    }
+
+    /// Ask a worker. Only the last question is answered.
+    fn ask(&mut self, work: impl FnOnce() -> Answer + Send + 'static) {
+        let (sender, receiver) = mpsc::channel();
+        let worker = std::thread::Builder::new().name("rsing-files".into());
+        let started = worker.spawn(move || {
+            let _ = sender.send(work());
+        });
+        match started {
+            Ok(_) => self.answer = Some(receiver),
+            Err(e) => eprintln!("[rsing] no worker for files: {e}"),
+        }
+    }
+
+    fn browse(&mut self, wanted: Wanted, list: Option<usize>) {
+        self.open.push(Panel::Files(FileBrowser::new(wanted), list));
+        self.ask(|| Answer::Places(rsing_platform::places::places()));
+    }
+
+    /// Tell something in the list that is open.
+    fn tell(&mut self, text: String) {
+        match self.open.last_mut() {
+            Some(Panel::Playlists(panel)) => panel.notice = Some(text),
+            Some(Panel::Folders(_, notice)) => *notice = Some(text),
+            _ => {}
+        }
+    }
+}
+
+fn place_name(place: Place) -> String {
+    let name = match place {
+        Place::Disk(name) => return name,
+        Place::Home => "Home folder",
+        Place::Desktop => "Desktop",
+        Place::Documents => "Documents",
+        Place::Downloads => "Downloads",
+        Place::Music => "Music",
+    };
+    tr(name).into()
+}
+
+fn read_playlist(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(path)?.take(PLAYLIST_FILE_MAX);
+    { file }.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+pub(super) fn press_of(key: KeyCode, alt: bool) -> Option<Press> {
+    Some(match key {
+        KeyCode::ArrowUp if alt => Press::Earlier,
+        KeyCode::ArrowDown if alt => Press::Later,
+        KeyCode::ArrowUp => Press::Up,
+        KeyCode::ArrowDown => Press::Down,
+        KeyCode::ArrowLeft => Press::Out,
+        KeyCode::ArrowRight => Press::Into,
+        KeyCode::PageUp => Press::PageUp,
+        KeyCode::PageDown => Press::PageDown,
+        KeyCode::Home => Press::First,
+        KeyCode::End => Press::Last,
+        KeyCode::Enter | KeyCode::NumpadEnter => Press::Enter,
+        // The key that opened the menu closes it again.
+        KeyCode::Escape | KeyCode::F8 => Press::Back,
+        KeyCode::Delete => Press::Remove,
+        KeyCode::Backspace => Press::Erase,
+        KeyCode::F2 => Press::Rename,
+        KeyCode::F3 => Press::New,
+        KeyCode::F4 => Press::Import,
+        KeyCode::F7 => Press::Export,
+        KeyCode::F9 => Press::Medley,
+        _ => return None,
+    })
+}
+
+impl App {
+    pub(super) fn panel_open(&self) -> bool {
+        self.panels.over(self.game.state)
+    }
+
+    fn open_panel(&mut self, panel: Panel) {
+        if !self.panel_open() {
+            self.panels.close();
+            self.panels.screen = Some(self.game.state);
+        }
+        self.browsing.held.stop();
+        self.panels.open.push(panel);
+    }
+
+    /// F8 in the song selection.
+    pub(super) fn open_song_menu(&mut self) {
+        if self.game.state != AppState::SongSelect || self.panel_open() {
+            return;
+        }
+        let library = &self.game.library;
+        let Some(index) = self.song_select.selected(library) else {
+            // Without a song there are still the playlists.
+            return self.open_panel(Panel::Playlists(PlaylistPanel::new(None)));
+        };
+        let song = &library[index];
+        let tagged = self.settings.medley_tagged;
+        let group = self.song_select.visible_indices().iter().copied();
+        let offers = Offers {
+            song: format!("{} – {}", song.artist, song.title),
+            favourite: self.settings.favourites.contains(&song.facts.key),
+            medley: rsing_ui::song_list::suits_medley(song, tagged),
+            queueing: self.medley.enabled,
+            group_songs: medley_songs(group, library, tagged).len(),
+            gamepad: self.gamepad.in_use(),
+        };
+        self.open_panel(Panel::Menu(SongMenu::new(offers)));
+    }
+
+    pub(super) fn open_song_folders(&mut self) {
+        self.open_panel(Panel::Folders(Cursor::default(), None));
+    }
+
+    pub(super) fn open_skipped_songs(&mut self) {
+        self.open_panel(Panel::Skipped(Cursor::default()));
+    }
+
+    /// Keys belong to the open list alone.
+    pub(super) fn panel_key(&mut self, key: KeyCode, typed: Option<char>) -> bool {
+        if !self.panel_open() {
+            return false;
+        }
+        if let Some(press) = press_of(key, self.modifiers.alt_key()) {
+            self.press_panel(press);
+        } else if let (Some(Panel::Playlists(panel)), Some(c)) =
+            (self.panels.open.last_mut(), typed)
+        {
+            panel.type_char(c);
+        }
+        true
+    }
+
+    /// A click on a row selects it, a second one is Enter. In the menu of a song
+    /// one click is enough, as in every menu.
+    pub(super) fn click_panel(&mut self, target: Target) {
+        if !self.panel_open() {
+            return;
+        }
+        let row = match target {
+            Target::Press(press) => return self.press_panel(press),
+            Target::Row(row) => row,
+        };
+        let folders = self.folder_rows();
+        let again = |cursor: &mut Cursor, count: usize| {
+            let same = cursor.at == row;
+            cursor.go(row, count);
+            same
+        };
+        let panels = &mut self.panels;
+        let enter = match panels.open.last_mut() {
+            Some(Panel::Menu(menu)) => {
+                menu.cursor.go(row, menu.entries().len());
+                true
+            }
+            Some(Panel::Playlists(panel)) => panel.go(row, &panels.lists),
+            Some(Panel::Files(browser, _)) => browser.go(row),
+            Some(Panel::Folders(cursor, _)) => again(cursor, folders),
+            Some(Panel::Skipped(cursor)) => again(cursor, panels.skipped.len()),
+            None => false,
+        };
+        if enter {
+            self.press_panel(Press::Enter);
+        }
+    }
+
+    pub(super) fn scroll_panel(&mut self, steps: i32) {
+        let press = if steps < 0 { Press::Up } else { Press::Down };
+        for _ in 0..steps.unsigned_abs().min(20) {
+            self.press_panel(press);
+        }
+    }
+
+    /// The main folder, those of the player, and the row that adds one.
+    fn folder_rows(&self) -> usize {
+        self.settings.song_folders.len() + 2
+    }
+
+    fn press_panel(&mut self, press: Press) {
+        let folders = self.folder_rows();
+        let panels = &mut self.panels;
+        match panels.open.last_mut() {
+            Some(Panel::Menu(menu)) => match menu.press(press) {
+                song_menu::Outcome::Stay => {}
+                song_menu::Outcome::Close => panels.close(),
+                song_menu::Outcome::Chosen(entry) => self.choose_entry(entry),
+            },
+            Some(Panel::Playlists(panel)) => {
+                let outcome = panel.press(press, &mut panels.lists, &self.game.library);
+                self.playlist_outcome(outcome);
+            }
+            Some(Panel::Files(browser, list)) => {
+                let (outcome, list) = (browser.press(press), *list);
+                let extension = browser.wanted.extension();
+                match outcome {
+                    file_browser::Outcome::Stay => {}
+                    file_browser::Outcome::Close => {
+                        panels.open.pop();
+                        panels.answer = None;
+                    }
+                    file_browser::Outcome::Read(folder) => panels.ask(move || {
+                        Answer::Folder(rsing_library::folders::read_folder(&folder, extension))
+                    }),
+                    file_browser::Outcome::Chosen(path) => {
+                        let wanted = browser.wanted;
+                        self.file_chosen(wanted, list, path);
+                    }
+                }
+            }
+            Some(Panel::Folders(cursor, notice)) => {
+                *notice = None;
+                if cursor.press(press, folders) {
+                    return;
+                }
+                let extra = cursor.at.checked_sub(1);
+                match (press, extra) {
+                    (Press::Back, _) => panels.back(),
+                    (Press::New, _) => panels.browse(Wanted::SongFolder, None),
+                    (Press::Enter, _) if cursor.at + 1 == folders => {
+                        panels.browse(Wanted::SongFolder, None)
+                    }
+                    (Press::Remove, Some(extra)) if extra < self.settings.song_folders.len() => {
+                        cursor.go(cursor.at, folders - 1);
+                        self.settings.song_folders.remove(extra);
+                        self.save_settings();
+                    }
+                    _ => {}
+                }
+            }
+            Some(Panel::Skipped(cursor)) => {
+                if !cursor.press(press, panels.skipped.len()) && press == Press::Back {
+                    panels.back();
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn choose_entry(&mut self, entry: Entry) {
+        let songs = &self.game.library;
+        let Some(index) = self.song_select.selected(songs) else {
+            return self.panels.close();
+        };
+        match entry {
+            Entry::Playlist => {
+                return self.open_panel(Panel::Playlists(PlaylistPanel::new(Some(index))));
+            }
+            _ => self.panels.close(),
+        }
+        match entry {
+            Entry::Playlist => {}
+            Entry::CheckFile => self.open_chart_check(index),
+            Entry::Sing | Entry::Queue => self.choose_song(),
+            Entry::Together => {
+                self.panels.next_song = Some(self.game.library[index].txt_path.clone());
+                self.remember_song();
+                self.player_select.reset_entry();
+                if self.player_select.num_players < 2 && self.player_select.max_players > 1 {
+                    self.player_select.num_players = 2;
+                }
+                self.game.state = AppState::PlayerSelect;
+            }
+            Entry::Medley => self.medley_with(vec![index]),
+            Entry::GroupMedley => {
+                let mut group = self.song_select.visible_indices().to_vec();
+                // A playlist has an order on purpose.
+                let ordered = matches!(self.song_select.group(), Some(Group::Playlist { .. }));
+                if !ordered {
+                    self.shuffle_songs(&mut group);
+                }
+                self.fill_medley(group);
+            }
+            Entry::Favourite => self.toggle_favourite(),
+            Entry::RandomSong => self.random_song_anywhere(),
+            // The menu was opened with the keyboard or the mouse.
+            Entry::Editor if self.gamepad.in_use() => {}
+            Entry::Editor => self.editor_button(rsing_ui::editor::Command::Open),
+        }
+    }
+
+    fn shuffle_songs(&mut self, songs: &mut [usize]) {
+        for at in (1..songs.len()).rev() {
+            let other = (self.next_random() * (at + 1) as f64) as usize;
+            songs.swap(at, other.min(at));
+        }
+    }
+
+    /// Put songs into the queue, or begin a medley with them. Returns whether
+    /// any of them suits it.
+    fn fill_medley(&mut self, songs: Vec<usize>) -> bool {
+        let songs = medley_songs(songs, &self.game.library, self.settings.medley_tagged);
+        if songs.is_empty() {
+            return false;
+        }
+        if self.medley.enabled {
+            add_to_queue(&mut self.medley.queue, &songs);
+            self.medley.queue_top = None;
+            self.song_select
+                .set_queued_songs(&self.game.library, &self.medley.queue);
+        } else {
+            self.medley_with(songs);
+        }
+        true
+    }
+
+    fn playlist_outcome(&mut self, outcome: playlist_panel::Outcome) {
+        use playlist_panel::Outcome;
+        match outcome {
+            Outcome::Stay => {}
+            Outcome::Close => self.panels.back(),
+            Outcome::Changed => self.playlists_changed(None),
+            Outcome::Renamed(list) => self.playlists_changed(Some(list)),
+            Outcome::Import => self.panels.browse(Wanted::Playlist, None),
+            Outcome::Export(list) => self.panels.browse(Wanted::ExportFolder, Some(list)),
+            Outcome::Medley(list) => {
+                let songs = self.panels.lists.all().get(list);
+                let songs = songs
+                    .map(|list| rsing_library::playlists::playlist_songs(list, &self.game.library));
+                if self.fill_medley(songs.unwrap_or_default()) {
+                    self.panels.close();
+                } else {
+                    let text = tr("No suitable medley songs found");
+                    self.panels.tell(text.into());
+                }
+            }
+            Outcome::Show(list, song) => {
+                let list = self.panels.lists.all().get(list);
+                let code = list.map(|list| Group::playlist(&list.name).code().to_string());
+                let songs = &self.game.library;
+                let Some(code) = code.filter(|code| self.song_select.show_group(songs, code))
+                else {
+                    return;
+                };
+                if let Some(song) = song {
+                    self.song_select
+                        .restore(songs, &code, &songs[song].facts.key);
+                }
+                self.panels.close();
+            }
+        }
+    }
+
+    /// Keep the lists and show them as groups. A renamed list stays open.
+    fn playlists_changed(&mut self, renamed: Option<usize>) {
+        self.panels.changes += 1;
+        self.panels.save();
+        if self.game.state != AppState::SongSelect {
+            return;
+        }
+        let lists = &self.panels.lists;
+        let shown = match self.song_select.group() {
+            // Another spelling is another group, too.
+            Some(Group::Playlist { name, .. }) => !lists.all().iter().any(|l| l.name == *name),
+            _ => false,
+        };
+        let renamed = renamed.filter(|_| shown).and_then(|at| lists.all().get(at));
+        let code = renamed.map(|list| Group::playlist(&list.name).code().to_string());
+        let lists = self.listed_songs();
+        self.song_select.set_playlists(lists, &self.game.library);
+        if let Some(code) = code {
+            self.song_select.show_group(&self.game.library, &code);
+        }
+    }
+
+    /// The playlists as the song selection wants them.
+    pub(super) fn listed_songs(&self) -> Vec<(String, Vec<usize>)> {
+        let lists = self.panels.lists.all();
+        if lists.is_empty() {
+            return Vec::new();
+        }
+        let finder = SongFinder::new(&self.game.library);
+        let lists = lists.iter();
+        lists
+            .map(|list| (list.name.clone(), finder.songs(list)))
+            .collect()
+    }
+
+    fn file_chosen(&mut self, wanted: Wanted, list: Option<usize>, path: PathBuf) {
+        let panels = &mut self.panels;
+        panels.open.pop();
+        match wanted {
+            Wanted::Playlist => panels.ask(move || {
+                let bytes = read_playlist(&path);
+                Answer::Read(path, bytes)
+            }),
+            Wanted::ExportFolder => {
+                let list = list.and_then(|list| panels.lists.all().get(list));
+                if let Some(list) = list.cloned() {
+                    panels.ask(move || {
+                        let export = rsing_library::playlists::export_playlist;
+                        Answer::Exported(export(&list, &path))
+                    });
+                }
+            }
+            Wanted::SongFolder => self.add_song_folder(path),
+        }
+    }
+
+    fn add_song_folder(&mut self, path: PathBuf) {
+        let extra = &self.settings.song_folders;
+        if path == self.library_root || extra.iter().any(|f| path == Path::new(f)) {
+            let text = tr("This folder is in the list already.");
+            return self.panels.tell(text.into());
+        }
+        let Some(path) = path.to_str() else {
+            // The settings are text.
+            let text = tr("This folder cannot be read.");
+            return self.panels.tell(text.into());
+        };
+        self.settings.song_folders.push(path.into());
+        self.panels.changes += 1;
+        self.save_settings();
+    }
+
+    /// A folder was dropped on the window while a list lies over the settings.
+    pub(super) fn drop_on_panel(&mut self, path: PathBuf) {
+        // Rows move, so a click must not hit what was there before.
+        self.pointer.cancel();
+        self.hit_screen = None;
+        match self.panels.open.last_mut() {
+            Some(Panel::Folders(_, notice)) => {
+                *notice = None;
+                self.add_song_folder(path);
+            }
+            Some(Panel::Files(browser, _)) if browser.wanted == Wanted::SongFolder => {
+                self.file_chosen(Wanted::SongFolder, None, path);
+            }
+            _ => {}
+        }
+    }
+
+    /// Called in every frame: close lists whose screen is gone, and take over
+    /// what the worker has found.
+    pub(super) fn poll_panels(&mut self) {
+        if !self.panels.open.is_empty() && !self.panel_open() {
+            self.panels.close();
+        }
+        let answer = self.panels.answer.as_ref().map(mpsc::Receiver::try_recv);
+        let answer = match answer {
+            None | Some(Err(mpsc::TryRecvError::Empty)) => return,
+            Some(answer) => answer,
+        };
+        self.panels.answer = None;
+        let Ok(answer) = answer else { return };
+        // Rows move, so a click must not hit what was there before.
+        self.pointer.cancel();
+        self.hit_screen = None;
+        match (answer, self.panels.open.last_mut()) {
+            (Answer::Places(places), Some(Panel::Files(browser, _))) => {
+                let places = places.into_iter();
+                let named = places.map(|(place, path)| (place_name(place), path));
+                browser.places = named.collect();
+            }
+            (Answer::Folder(listing), Some(Panel::Files(browser, _))) => browser.show(listing),
+            (Answer::Read(path, bytes), _) => self.playlist_read(&path, bytes),
+            (Answer::Exported(result), _) => {
+                let text = match result {
+                    Ok(path) => message("Exported to {path}", &[("path", display_path(&path))]),
+                    Err(e) => {
+                        eprintln!("[rsing] playlist export: {e}");
+                        tr("The playlist could not be written.").into()
+                    }
+                };
+                self.panels.tell(text);
+            }
+            _ => {}
+        }
+    }
+
+    fn playlist_read(&mut self, path: &Path, bytes: io::Result<Vec<u8>>) {
+        let bytes = bytes.unwrap_or_else(|e| {
+            eprintln!("[rsing] playlist import: {e}");
+            Vec::new()
+        });
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        let imported = rsing_library::playlists::read_upl(&bytes, &name, &self.game.library);
+        let count = imported.list.songs.len();
+        if count == 0 {
+            let text = tr("No songs were found in this file.");
+            return self.panels.tell(text.into());
+        }
+        let at = self.panels.lists.insert(imported.list);
+        self.playlists_changed(None);
+        let panels = &mut self.panels;
+        if let Some(Panel::Playlists(panel)) = panels.open.last_mut() {
+            panel.select(at, &panels.lists);
+        }
+        let numbers = [
+            ("n", count.to_string()),
+            ("missing", imported.missing.to_string()),
+        ];
+        let text = message(
+            "Imported {n} songs, {missing} of them are not in your library",
+            &numbers,
+        );
+        self.panels.tell(text);
+    }
+}
+
+impl Panels {
+    fn back(&mut self) {
+        self.open.pop();
+    }
+}
+
+/// What the lists need to know about the rest of the game.
+pub(super) struct Surroundings<'a> {
+    pub library: &'a [rsing_library::SongIndexEntry],
+    pub root: &'a Path,
+    pub folders: &'a [String],
+    /// The library is being read.
+    pub reading: bool,
+}
+
+impl Panels {
+    /// The list on top, for drawing.
+    pub fn view(&self, around: &Surroundings) -> Option<View> {
+        Some(match self.open.last()? {
+            Panel::Menu(menu) => menu.view(),
+            Panel::Playlists(panel) => panel.view(&self.lists, around.library),
+            Panel::Files(browser, _) => browser.view(display_path),
+            Panel::Folders(cursor, notice) => folders_view(cursor, notice.as_deref(), around),
+            Panel::Skipped(cursor) => self.skipped_view(cursor, around.reading),
+        })
+    }
+
+    fn skipped_view(&self, cursor: &Cursor, reading: bool) -> View {
+        let all = &self.skipped;
+        let selected = all.get(cursor.at);
+        let note = match selected {
+            _ if reading => tr("Loading songs…").into(),
+            Some(song) => format!(
+                "{}\n{}",
+                display_path(&song.path),
+                song_reports::skip_reason(&song.reason)
+            ),
+            None => String::new(),
+        };
+        View {
+            title: tr("Skipped songs").into(),
+            note,
+            empty: tr("Every song file is in the list.").into(),
+            ..Default::default()
+        }
+        .rows(cursor, all.len(), |i| {
+            let path = &all[i].path;
+            // The folder tells more than a file name like "song.txt".
+            let folder = path.parent().and_then(Path::file_name);
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            let text = match folder {
+                Some(folder) => {
+                    format!("{} / {}", folder.to_string_lossy(), name.to_string_lossy())
+                }
+                None => name.to_string_lossy().into_owned(),
+            };
+            Line::new("music_note", text).detail(song_reports::skip_reason(&all[i].reason))
+        })
+        .button("Esc", tr("Back"), Press::Back)
+    }
+}
+
+fn folders_view(cursor: &Cursor, notice: Option<&str>, around: &Surroundings) -> View {
+    let count = around.folders.len() + 2;
+    let line = |i: usize| match i {
+        0 => Line::new("disc", display_path(around.root)).detail(tr("Main folder")),
+        i if i + 1 == count => Line::new("sparkle", tr("Add a song folder")),
+        i => Line::new("disc", display_path(Path::new(&around.folders[i - 1]))),
+    };
+    let note = match notice {
+        Some(notice) => notice.into(),
+        None if around.reading => tr("Loading songs…").into(),
+        None => rsing_ui::i18n::counted("1 song", "{n} songs", around.library.len()),
+    };
+    let view = View {
+        title: tr("Song folders").into(),
+        note,
+        alert: notice.is_some(),
+        ..Default::default()
+    }
+    .rows(cursor, count, line)
+    .button("F3", tr("Add a song folder"), Press::New);
+    let view = match cursor.at {
+        0 => view,
+        at if at + 1 == count => view,
+        _ => view.button("Del", tr("Remove from the list"), Press::Remove),
+    };
+    view.button("Esc", tr("Back"), Press::Back)
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use rsing_library::playlists::Playlist;
+    use rsing_library::{Settings, SongIndexEntry};
+    use rsing_ui::pointer::{Action, Command};
+
+    impl Panels {
+        /// The entries of the open menu of a song.
+        pub(in super::super) fn menu_entries(&self) -> &[Entry] {
+            match self.open.last() {
+                Some(Panel::Menu(menu)) => menu.entries(),
+                _ => panic!("no menu"),
+            }
+        }
+    }
+
+    /// A list for the pictures of the song selection.
+    pub(in super::super) fn scene(name: &str, library: &[SongIndexEntry]) -> View {
+        let mut panels = Panels::default();
+        for (name, songs) in [("Birthday", 0..14), ("Slow evening", 20..23), ("New", 0..0)] {
+            let list = panels.lists.create(name).unwrap();
+            for song in &library[songs] {
+                panels.lists.add(list, song);
+            }
+        }
+        let skip = |file: &str, reason| SkippedSong {
+            path: Path::new("/srv/karaoke/Songs").join(file),
+            reason,
+        };
+        panels.skipped = vec![
+            skip(
+                "Pop/Lost Tune/song.txt",
+                SkipReason::AudioMissing("lost.mp3".into()),
+            ),
+            skip("Rock/Half a Song/notes.txt", SkipReason::Unreadable),
+            skip(
+                "Pop/Twice/twice [old].txt",
+                SkipReason::OtherChart("twice.txt".into()),
+            ),
+        ];
+        let mut lists = PlaylistPanel::new(Some(0));
+        let panel = match name {
+            "menu" => Panel::Menu(SongMenu::new(Offers {
+                song: "Canti & the Embers – Dragonlight".into(),
+                favourite: false,
+                medley: true,
+                queueing: false,
+                group_songs: 42,
+                gamepad: false,
+            })),
+            "playlist" => {
+                lists.press(Press::Into, &mut panels.lists, library);
+                Panel::Playlists(lists)
+            }
+            "name" => {
+                lists.press(Press::New, &mut panels.lists, library);
+                "Summer 2026".chars().for_each(|c| lists.type_char(c));
+                Panel::Playlists(lists)
+            }
+            "folders" => Panel::Folders(Cursor::default(), None),
+            "skipped" => Panel::Skipped(Cursor::default()),
+            "files" => {
+                let mut browser = FileBrowser::new(Wanted::SongFolder);
+                let place = |place, path: &str| (place_name(place), PathBuf::from(path));
+                browser.places = vec![
+                    place(Place::Home, "/home/kim"),
+                    place(Place::Music, "/home/kim/Music"),
+                    place(Place::Disk("Karaoke".into()), "/media/karaoke"),
+                ];
+                Panel::Files(browser, None)
+            }
+            _ => Panel::Playlists(lists),
+        };
+        panels.open.push(panel);
+        let around = Surroundings {
+            library,
+            root: Path::new("/srv/karaoke/Songs"),
+            folders: &["/media/karaoke/Party".into()],
+            reading: false,
+        };
+        panels.view(&around).unwrap()
+    }
+
+    /// Ten songs in two folders; every song but the first suits a medley, and
+    /// the odd ones have their own tags.
+    fn library() -> Vec<SongIndexEntry> {
+        let song = |i: usize| SongIndexEntry {
+            medley: (i > 0).then_some(rsing_format::medley::Medley {
+                start_beat: 0.0,
+                end_beat: 32.0,
+                automatic: i.is_multiple_of(2),
+            }),
+            title: format!("Song {i}"),
+            lyrics: Default::default(),
+            artist: "Band".into(),
+            txt_path: format!("song{i}.txt").into(),
+            folder: ".".into(),
+            metadata: Default::default(),
+            category: ["Pop", "Rock"][i % 2].into(),
+            audio: None,
+            video: None,
+            cover: None,
+            background: None,
+            facts: rsing_library::SongFacts {
+                key: format!("key {i}"),
+                ..Default::default()
+            },
+        };
+        (0..10).map(song).collect()
+    }
+
+    fn app() -> App {
+        let mut app = App::from_library(library(), Settings::default(), theme_catalog());
+        app.game.confirm_players(vec!["Ann".into()]);
+        app.update_song_select(16.0);
+        app
+    }
+
+    fn press(app: &mut App, keys: &[KeyCode]) {
+        for &key in keys {
+            app.keyboard(key, None);
+            app.hold_key(key);
+            app.key_up(key);
+        }
+    }
+
+    fn write(app: &mut App, text: &str) {
+        for c in text.chars() {
+            app.key_down(KeyCode::KeyA, Some(c));
+        }
+    }
+
+    fn view(app: &App) -> View {
+        let around = Surroundings {
+            library: &app.game.library,
+            root: &app.library_root,
+            folders: &app.settings.song_folders,
+            reading: false,
+        };
+        app.panels.view(&around).expect("a list is open")
+    }
+
+    fn choose(app: &mut App, wanted: Entry) {
+        press(app, &[KeyCode::F8]);
+        let Some(Panel::Menu(menu)) = app.panels.open.last() else {
+            panic!("no menu");
+        };
+        let at = menu.entries().iter().position(|entry| *entry == wanted);
+        app.mouse_action(Action::Panel(Target::Row(at.expect("the menu offers it"))));
+    }
+
+    fn group(app: &App) -> &str {
+        app.song_select.group().map_or("", Group::code)
+    }
+
+    fn selected(app: &App) -> Option<usize> {
+        app.song_select.selected(&app.game.library)
+    }
+
+    /// Wait for the worker.
+    fn settle(app: &mut App) {
+        let since = std::time::Instant::now();
+        while app.panels.answer.is_some() && since.elapsed().as_secs() < 10 {
+            app.poll_panels();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn keys_belong_to_the_menu_while_it_is_open() {
+        let mut app = app();
+        let before = selected(&app);
+        app.mouse_action(Action::Command(Command::SongMenu));
+        assert!(app.panel_open() && app.repeats(KeyCode::ArrowDown));
+        write(&mut app, "xyz");
+        press(&mut app, &[KeyCode::ArrowRight, KeyCode::ArrowLeft]);
+        assert!(app.panel_open());
+        press(&mut app, &[KeyCode::F8]);
+        assert!(!app.panel_open() && !app.repeats(KeyCode::ArrowDown));
+        assert!(app.song_select.filter.is_empty());
+        assert_eq!(selected(&app), before);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        // It never lies over another screen.
+        press(&mut app, &[KeyCode::F8]);
+        app.game.state = AppState::MainMenu;
+        app.poll_panels();
+        app.game.state = AppState::SongSelect;
+        assert!(!app.panel_open());
+    }
+
+    #[test]
+    fn a_playlist_becomes_a_group_and_keeps_it_with_another_name() {
+        let mut app = app();
+        let song = selected(&app).unwrap();
+        choose(&mut app, Entry::Playlist);
+        press(&mut app, &[KeyCode::Enter]);
+        write(&mut app, "Party");
+        press(&mut app, &[KeyCode::Enter]);
+        assert_eq!(app.panels.lists.all()[0].songs.len(), 1);
+        assert!(app.song_select.groups().any(|g| g.label() == "Party"));
+        // Into the list, and to its song.
+        press(&mut app, &[KeyCode::ArrowRight, KeyCode::Enter]);
+        assert!(!app.panel_open());
+        assert_eq!(group(&app), "/playlist/Party");
+        assert_eq!(selected(&app), Some(song));
+        choose(&mut app, Entry::Playlist);
+        press(&mut app, &[KeyCode::F2]);
+        write(&mut app, " 2");
+        press(&mut app, &[KeyCode::Enter]);
+        assert_eq!(group(&app), "/playlist/Party 2");
+        // Only another spelling.
+        press(&mut app, &[KeyCode::F2]);
+        press(&mut app, &[KeyCode::Backspace; 7]);
+        write(&mut app, "party 2");
+        press(&mut app, &[KeyCode::Enter]);
+        assert_eq!(app.panels.lists.all()[0].name, "party 2");
+        assert_eq!(group(&app), "/playlist/party 2");
+        // Without songs there is no group.
+        press(&mut app, &[KeyCode::Enter]);
+        assert!(!group(&app).starts_with("/playlist"));
+        press(&mut app, &[KeyCode::Escape, KeyCode::Escape]);
+        assert!(!app.panel_open());
+        assert_eq!(app.game.state, AppState::SongSelect);
+    }
+
+    #[test]
+    fn playlists_survive_a_restart() {
+        let file = std::env::temp_dir().join(format!("rsing-lists-{}.json", std::process::id()));
+        let mut app = app();
+        app.panels.load(file.clone());
+        choose(&mut app, Entry::Playlist);
+        press(&mut app, &[KeyCode::F3]);
+        write(&mut app, "A");
+        press(&mut app, &[KeyCode::Enter]);
+        let mut again = Panels::default();
+        again.load(file.clone());
+        assert_eq!(again.lists.all(), app.panels.lists.all());
+        assert_eq!(again.lists.all().len(), 1);
+        std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn a_group_fills_a_medley_and_escape_leads_back() {
+        let mut app = app();
+        while group(&app) != "Rock" {
+            press(&mut app, &[KeyCode::ArrowDown]);
+        }
+        choose(&mut app, Entry::GroupMedley);
+        assert!(app.medley.enabled && app.song_select.medley_only);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        let mut queue = app.medley.queue.clone();
+        queue.sort();
+        assert_eq!(queue, [1, 3, 5, 7, 9]);
+        app.update_song_select(16.0);
+        // Another song follows from the menu, without a round of its own.
+        let next = selected(&app).unwrap();
+        choose(&mut app, Entry::Queue);
+        assert_eq!(app.medley.queue.last(), Some(&next));
+        press(&mut app, &[KeyCode::Escape]);
+        app.update_song_select(16.0);
+        assert!(!app.medley.enabled && !app.song_select.medley_only);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        assert_eq!(group(&app), "Rock", "where the medley began");
+    }
+
+    #[test]
+    fn a_medley_from_a_playlist_keeps_its_order_and_the_wish_for_tags() {
+        for (tagged, expected) in [(false, vec![7, 2, 5]), (true, vec![7, 5])] {
+            let mut app = app();
+            app.settings.medley_tagged = tagged;
+            let list = app.panels.lists.create("Mix").unwrap();
+            for song in [7, 2, 0, 5] {
+                app.panels.lists.add(list, &app.game.library[song]);
+            }
+            choose(&mut app, Entry::Playlist);
+            press(&mut app, &[KeyCode::F9]);
+            assert_eq!(app.medley.queue, expected);
+            assert!(!app.panel_open());
+        }
+        let mut app = app();
+        let list = app.panels.lists.create("Nothing").unwrap();
+        app.panels.lists.add(list, &app.game.library[0]);
+        choose(&mut app, Entry::Playlist);
+        press(&mut app, &[KeyCode::F9]);
+        assert!(app.panel_open() && view(&app).alert && !app.medley.enabled);
+    }
+
+    #[test]
+    fn singing_together_asks_for_the_singers_and_then_counts_in() {
+        let mut app = app();
+        press(&mut app, &[KeyCode::ArrowRight]);
+        let song = selected(&app).unwrap();
+        choose(&mut app, Entry::Together);
+        assert_eq!(app.game.state, AppState::PlayerSelect);
+        assert!(app.player_select.num_players > 1);
+        app.game.confirm_players(vec!["Ann".into(), "Bob".into()]);
+        app.sing_chosen_song();
+        assert_eq!(app.game.state, AppState::Countdown);
+        assert_eq!(app.game.session.song_index, Some(song));
+        // The next round is chosen in the list again.
+        app.game.confirm_players(vec!["Ann".into()]);
+        app.sing_chosen_song();
+        assert_eq!(app.game.state, AppState::SongSelect);
+        choose(&mut app, Entry::Together);
+        app.start_sing();
+        assert!(app.panels.next_song.is_none());
+    }
+
+    #[test]
+    fn a_playlist_file_is_read_and_written() {
+        let folder = std::env::temp_dir().join(format!("rsing-upl-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("import.upl");
+        std::fs::write(&file, "#Name: Old\nBand : Song 3\nNobody : Nothing\n").unwrap();
+        let mut app = app();
+        choose(&mut app, Entry::Playlist);
+        press(&mut app, &[KeyCode::F4]);
+        settle(&mut app);
+        app.file_chosen(Wanted::Playlist, None, file);
+        settle(&mut app);
+        let list: &Playlist = &app.panels.lists.all()[0];
+        assert_eq!((list.name.as_str(), list.songs.len()), ("Old", 2));
+        assert!(view(&app).alert);
+        assert!(app.song_select.groups().any(|g| g.label() == "Old"));
+
+        press(&mut app, &[KeyCode::F7]);
+        app.file_chosen(Wanted::ExportFolder, Some(0), folder.clone());
+        settle(&mut app);
+        let written = std::fs::read_to_string(folder.join("Old.upl")).unwrap();
+        assert!(written.contains("Band : Song 3") && written.contains("Nobody : Nothing"));
+        // A file without songs changes nothing.
+        let empty = folder.join("empty.upl");
+        std::fs::write(&empty, "no list").unwrap();
+        press(&mut app, &[KeyCode::F4]);
+        app.file_chosen(Wanted::Playlist, None, empty);
+        settle(&mut app);
+        assert_eq!(app.panels.lists.all().len(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn song_folders_are_added_once_and_taken_away() {
+        let mut app = app();
+        app.game.state = AppState::Settings;
+        app.settings_page
+            .focus(rsing_ui::settings_page::Row::SongFolders);
+        press(&mut app, &[KeyCode::Enter]);
+        assert_eq!(view(&app).count, 2);
+        for _ in 0..2 {
+            press(&mut app, &[KeyCode::F3]);
+            app.file_chosen(Wanted::SongFolder, None, "/srv/more".into());
+        }
+        assert_eq!(app.settings.song_folders, ["/srv/more"]);
+        assert!(view(&app).alert, "it is there already");
+        // The main folder stays.
+        press(&mut app, &[KeyCode::Home, KeyCode::Delete]);
+        assert_eq!(app.settings.song_folders.len(), 1);
+        press(&mut app, &[KeyCode::ArrowDown, KeyCode::Delete]);
+        assert!(app.settings.song_folders.is_empty());
+        press(&mut app, &[KeyCode::Escape]);
+        assert!(!app.panel_open());
+        assert_eq!(app.game.state, AppState::Settings);
+    }
+
+    #[test]
+    fn a_folder_dropped_on_the_song_folders_is_added_there() {
+        let folder = std::env::temp_dir().join(format!("rsing-drop-{}", std::process::id()));
+        let (one, two) = (folder.join("one"), folder.join("two"));
+        for folder in [&one, &two] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let mut app = app();
+        app.game.state = AppState::Settings;
+        app.open_song_folders();
+        app.dropped(one.clone());
+        // Also while a folder is being chosen for the list.
+        press(&mut app, &[KeyCode::F3]);
+        app.dropped(two.clone());
+        let expected = [&one, &two].map(|folder| folder.to_str().unwrap());
+        assert_eq!(app.settings.song_folders, expected);
+        assert!(!view(&app).alert);
+        assert_eq!(view(&app).count, 4);
+        app.dropped(one);
+        assert!(view(&app).alert, "it is there already");
+        // The other lists have no use for a folder.
+        press(&mut app, &[KeyCode::Escape]);
+        app.open_skipped_songs();
+        app.dropped(two);
+        assert_eq!(app.settings.song_folders.len(), 2);
+        assert_eq!(app.settings.output_folder, "");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_changed_chart_keeps_its_place_in_a_list() {
+        let mut app = app();
+        for i in 1..3 {
+            app.game.library[i].folder = format!("folder {i}").into();
+        }
+        let list = app.panels.lists.create("Mix").unwrap();
+        for song in 1..3 {
+            app.panels.lists.add(list, &app.game.library[song]);
+            app.game.library[song].facts.key = format!("new {song}");
+        }
+        let skipped = |path: &str, reason| SkippedSong {
+            path: path.into(),
+            reason,
+        };
+        let listed = |app: &App| {
+            let list = &app.panels.lists.all()[0];
+            [1, 2].map(|song| list.position(&app.game.library[song]))
+        };
+        // The old chart may be on a disk that is not connected.
+        app.panels.skipped = vec![skipped("/disk", SkipReason::FolderMissing)];
+        app.panels.library_changed(&app.game.library);
+        assert_eq!(listed(&app), [None, None]);
+        // Or it is the one that was left out of its folder.
+        let other = SkipReason::OtherChart("song.txt".into());
+        app.panels.skipped = vec![skipped("folder 1/old.txt", other)];
+        app.panels.library_changed(&app.game.library);
+        assert_eq!(listed(&app), [None, Some(1)]);
+        app.panels.skipped.clear();
+        app.panels.library_changed(&app.game.library);
+        assert_eq!(listed(&app), [Some(0), Some(1)]);
+        assert_eq!(app.panels.lists.all()[0].songs.len(), 2);
+    }
+
+    #[test]
+    fn another_library_closes_only_what_points_into_the_old_one() {
+        let mut app = app();
+        choose(&mut app, Entry::Playlist);
+        app.panels.library_changed(&app.game.library);
+        assert!(!app.panel_open());
+
+        app.game.state = AppState::Settings;
+        app.panels.skipped = vec![SkippedSong {
+            path: "Pop/song.txt".into(),
+            reason: SkipReason::Unreadable,
+        }];
+        app.open_skipped_songs();
+        assert_eq!(view(&app).lines[0].text, "Pop / song.txt");
+        app.panels.skipped.clear();
+        app.panels.library_changed(&app.game.library);
+        assert!(app.panel_open());
+        assert_eq!(view(&app).count, 0);
+    }
+
+    #[test]
+    fn the_page_about_a_song_file_leads_back_to_the_list() {
+        let mut app = app();
+        choose(&mut app, Entry::CheckFile);
+        assert_eq!(app.game.state, AppState::ChartCheck);
+        assert!(!app.panel_open());
+        press(&mut app, &[KeyCode::Escape]);
+        assert_eq!(app.game.state, AppState::SongSelect);
+        assert!(!app.panel_open());
+    }
+}

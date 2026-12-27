@@ -98,7 +98,7 @@ macro_rules! commands {
 
 // The ids are in the shortcut files of the players: never change one.
 commands! {
-    Help "help" General "Open or close this help" "" ["Tab"];
+    Help "help" General "Open or close this help" "" ["Tab" "F1"];
     Leave "leave" General "Leave the editor" "" ["Escape"];
     Undo "undo" General "Undo" "" ["Ctrl+'Z'"];
     Redo "redo" General "Redo" "" ["Ctrl+'Y'"];

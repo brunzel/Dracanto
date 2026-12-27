@@ -4,14 +4,14 @@
 
 # Dracanto
 
-### Canti bringt das Feuer. Du bringst die Stimme.
+Karaoke für Songs im UltraStar-Format, für eine bis sechs Stimmen (vier in Version 1.1.1),
+auf macOS, Windows und Linux.
 
-Ein Karaokespiel für deine UltraStar-Songs, für eine bis vier Stimmen. Gastgeber
-ist **Canti**, ein Plüschdrache, der mitsingt, deine Serien bejubelt, sich nach
-jedem Song verbeugt und ab und zu die Deko in Brand setzt.
-
-Vom Entwickler von [Vocaluxe](https://vocaluxe.org) und der Challenge-Mod für
-[UltraStar Deluxe](https://usdx.eu).
+Mit Dracanto stellt der Entwickler der CMD-Version von [UltraStar Deluxe](https://usdx.eu)
+(Challenge, Medley & Duet Mod) diese Version auf eine neue technische Stufe. Dracanto ist ein
+neues Programm in Rust: Die Grafikkarte zeichnet das Bild und dekodiert die Videos, wo sie das
+kann. Übernommen sind Regeln und Funktionen der Mod, nicht ihr Code. Vom selben Entwickler
+stammt [Vocaluxe](https://vocaluxe.org). An beiden früheren Projekten haben auch andere mitgewirkt.
 
 ![Version](https://img.shields.io/badge/Version-1.1.1-FF82BD)
 ![Systeme](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/d19dc5fc-79ae-46f9-a87d-590e397c7089
 https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 
 <sub>GitHub spielt die Videos zuerst ohne Ton ab: Schalte ihn im Player ein. Beide gibt es
-hier auch in voller Qualität: [das Spiel](promo/Dracanto-de.mp4), [Song-Editor und
+hier auch in 1920×1080: [das Spiel](promo/Dracanto-de.mp4), [Song-Editor und
 Duette](promo/Dracanto-editor-de.mp4). Programm, Texte, Bilder, Musik und Videos wurden
 [mit KI erstellt](#mit-ki-erstellt).</sub>
 
@@ -35,55 +35,76 @@ Duette](promo/Dracanto-editor-de.mp4). Programm, Texte, Bilder, Musik und Videos
 
 ## Funktionen
 
-- **Zusammen singen.** 1 bis 4 Leute gleichzeitig, und alle wählen ihre eigene
-  Schwierigkeit: *Leicht* lässt Töne gelten, die bis zu zwei Halbtöne danebenliegen,
-  *Schwer* nur den richtigen. Die Oktave ist egal. Jeder Song bringt bis zu 10.000
-  Punkte, ob lang oder kurz.
-- **Hilfe beim Singen.** Pfeile zeigen dir, ob du höher oder tiefer singen musst. Eine
-  Anzeige verrät, wie viel dir noch zum vollen Bonus für die Zeile fehlt. Ein Pokal
-  erscheint, wenn du den Rekord des Songs schlägst.
-- **Duette.** Zwei Stimmen, jede mit eigenen Noten und eigenem Text, übereinander auf
-  dem Bildschirm. Wer welche singt, wählt ihr, während der Countdown läuft.
-- **Licht, das dem Song folgt.** Die Bühne wird heller, wenn der Refrain kommt und wenn
-  du gut singst. Als Refrain gelten Zeilen, deren Text sich wiederholt, und der
-  Medley-Teil, falls die Songdatei einen markiert. Das ist nur fürs Auge und bringt
-  keine Extrapunkte.
-- **Ergebnisse.** Deine Punkte für Noten, goldene Noten und Zeilenbonus, wie gut du jede
-  Zeile gesungen hast, und bei mehreren Leuten, wer wann vorne lag.
-- **Den passenden Song finden.** Tippe einfach los, um in Titeln, Interpreten und
-  Songtexten zu suchen. Es gibt Gruppen für Favoriten, neue Songs, Duette, die 50
-  meistgesungenen und alle, die noch niemand gesungen hat. `Tab` wählt einen
-  zufälligen Song.
-- **Challenge.** Ein Turnier für 2 bis 9 Leute, die sich zwei Mikrofone teilen. In jeder
-  Runde singen zwei von ihnen denselben Song gegeneinander, dann ist das nächste Paar
-  dran. Die Paare sind kein Zufall: Normalerweise trifft jeder zweimal auf jeden. Die
-  Songs werden ausgelost, aus einer Gruppe, die einer der beiden aussucht, und mit fünf
-  Jokern pro Runde könnt ihr neu ziehen. Ein Sieg bringt 2 Punkte, ein Unentschieden 1.
-  Die Regeln stammen aus der Challenge-Mod für UltraStar Deluxe.
-- **Medley.** Ausschnitte von etwa einer Minute aus mehreren Songs hintereinander. Das
-  Spiel lost 5, 10 oder 20 aus, oder du suchst dir bis zu zehn selbst aus.
-- **Song-Editor.** Verbessere Noten, Text und Timing, während der Song läuft. Sing einen
-  Ton, und der Editor übernimmt deine Tonhöhe. Du kannst aus einem Song auch ein Duett
-  machen. Beim ersten Speichern bleibt eine Kopie der alten Datei erhalten.
-- **Statistiken.** Rekorde für jeden Song, ein Verlauf für alle, die mitsingen, und die
-  Siege in der Challenge. Alles bleibt auf deinem Computer.
-- **Einstellungen nach Geschmack.** Sechs Farbthemes oder ein eigenes in einer kleinen
-  Textdatei. 21 Sprachen, von Deutsch und Español bis 日本語, हिन्दी und Kiswahili. Sind
-  dir die Animationen zu viel, verringere sie; ist es Canti, schick ihn weg.
+Einträge mit **(neu)** sind nicht in Version 1.1.1. Sie stehen im Quelltext und kommen mit der
+nächsten Version.
+
+**Singen**
+
+- 1 bis 4 Leute gleichzeitig, 5 und 6 **(neu)**. Alle haben ihre eigene Schwierigkeit: *Leicht*
+  lässt Töne gelten, die bis zu zwei Halbtöne danebenliegen, *Mittel* einen, *Schwer* keinen.
+  Die Oktave ist egal. Jeder Song bringt bis zu 10.000 Punkte.
+- Pfeile zeigen, ob du höher oder tiefer singen musst. Eine Anzeige zeigt, wie viel vom Bonus
+  für die Zeile du hast. Ein Pokal erscheint, wenn du den gespeicherten Rekord deiner
+  Schwierigkeit schlägst.
+- Duette: zwei Stimmen mit eigenen Noten und eigenem Text, übereinander. Wer welche singt,
+  wählt ihr während des Countdowns.
+- Ein Notenblatt für alle oder eines für jede Person **(neu)**. Mit `V` zeigt der Song nur noch
+  den Text. `N` blendet Noten, Punkte, Text und Zeit nacheinander aus **(neu)**.
+- Ein Kamerabild anstelle des Videos und eine Aufnahme jeder Stimme als WAV-Datei. Beides ist
+  aus, bis du es einschaltest **(neu)**.
+- Die Ergebnisse zeigen die Punkte für Noten, goldene Noten und Zeilenbonus, wie gut jede Zeile
+  gesungen war, und bei mehreren Leuten, wer wann vorne lag.
+
+**Songauswahl**
+
+- Die Suche findet Titel, Interpreten und Songtexte. Es gibt Gruppen für Favoriten, Duette, die
+  50 meistgesungenen Songs, Songs, die noch niemand zu Ende gesungen hat, und Songs, deren
+  Textdatei sich in den letzten 30 Tagen geändert hat.
+- Danach kommen die Ordner deiner Bibliothek. Statt für Ordner können die Gruppen auch für Genre,
+  Jahrzehnt, Sprache, Edition oder Anfangsbuchstabe stehen **(neu)**.
+- Playlists, mit Import und Export von `.upl`-Dateien **(neu)**.
+
+**Zusammen spielen**
+
+- Challenge: ein Turnier für 2 bis 9 Leute mit zwei Mikrofonen. Normalerweise trifft jeder
+  zweimal auf jeden. Die Songs werden ausgelost, mit Jokern zieht ihr neu. Ein Sieg bringt
+  2 Punkte, ein Unentschieden 1. Die Regeln folgen der Mod für UltraStar Deluxe, die
+  Reihenfolge der Paare ist anders.
+- Party: zwei oder drei Teams mit je einer bis vier Personen, 2 bis 32 Runden **(neu)**.
+- 35 Modi für Party und Challenge, zum Beispiel ohne sichtbare Noten, wer zuerst 5.000 Punkte
+  hat, oder mit einem Bewertungsbalken, der nicht zu tief fallen darf. Ihr wählt, welche davon
+  drankommen **(neu)**.
+- Medley: Ausschnitte aus mehreren Songs hintereinander. Es nimmt den Teil, den die Songdatei
+  markiert, sonst 20 bis 75 Sekunden, die das Spiel aussucht. Bis zu 90 Songs **(neu)**, in
+  Version 1.1.1 bis zu 20.
+
+**Werkzeuge und Einstellungen**
+
+- Song-Editor: Noten, Text und Timing ändern, während der Song läuft. Sing einen Ton und drücke
+  `N`: Die gewählte Note bekommt die gesungene Tonhöhe, in ihrer eigenen Oktave. Aus einem Song
+  lässt sich ein Duett machen. Beim ersten Speichern bleibt eine Kopie der alten Datei erhalten.
+- Aus einer MIDI-Datei wird eine Songdatei, und eine Prüfung nennt die Fehler in einer Songdatei
+  **(neu)**.
+- Statistiken auf deinem Computer: Rekorde für jeden Song, ein Verlauf für Leute mit Profil und
+  die Siege in der Challenge.
+- Sechs Designs, ein siebtes **(neu)** oder ein eigenes in einer YAML-Datei. 21 Sprachen, mit
+  KI übersetzt.
+- Einstellungen in zwölf Kategorien, Steuerung mit dem Gamepad überall außer im Song-Editor und
+  eine Hilfe mit Bildern unter `F1`, auf Deutsch und Englisch **(neu)**.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/de/song-select.jpg" alt="Songauswahl mit Suche und Vorschau"><br><sub><b>Auswählen</b>: Cover, Kategorien, Schwierigkeit und eine Vorschau</sub></td>
+    <td width="50%"><img src="docs/screenshots/de/song-select.jpg" alt="Songauswahl mit Suche und Vorschau"><br><sub><b>Auswählen</b>: Cover, Gruppen, Schwierigkeit und eine Vorschau</sub></td>
     <td width="50%"><img src="docs/screenshots/de/gameplay.jpg" alt="Zwei singen, mit Noten, Serien und Canti"><br><sub><b>Singen</b>: Noten, Stimmen, Sterne und Serien</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/de/results.jpg" alt="Ergebnisse von vier Leuten"><br><sub><b>Vergleichen</b>: Punkte, Sterne und der Verlauf der Runde</sub></td>
-    <td width="50%"><img src="docs/screenshots/de/themes.jpg" alt="Die sechs eingebauten Themes"><br><sub><b>Sechs Themes</b>: Starlight, Aurora, Afterglow, Midnight, Warm Sand und Sage</sub></td>
+    <td width="50%"><img src="docs/screenshots/de/themes.jpg" alt="Die sechs eingebauten Designs"><br><sub><b>Sechs Designs</b>: Starlight, Aurora, Afterglow, Midnight, Warm Sand und Sage</sub></td>
   </tr>
 </table>
 
-<sub>Bilder und Videos zeigen Songs, Interpreten und Stimmen, die erfunden und
-[mit KI erstellt](#mit-ki-erstellt) sind. Dracanto kommt ohne Musik.</sub>
+<sub>Songs, Interpreten und Stimmen in den Bildern und Videos sind erfunden und
+[mit KI erstellt](#mit-ki-erstellt).</sub>
 
 ## Download
 
@@ -100,11 +121,14 @@ Installation ist nicht nötig: entpacken und starten.
 | Linux-PC mit Prozessor von Intel oder AMD | `Dracanto-1.1.1-linux-x64.tar.gz` |
 | Linux auf ARM mit 64 Bit | `Dracanto-1.1.1-linux-arm64.tar.gz` |
 
-Die Programme sind nicht von einem registrierten Entwickler signiert, deshalb
-fragt das System vor dem ersten Start nach:
+Linux braucht glibc ab 2.31, zum Beispiel Ubuntu 20.04.
 
-- **macOS:** Öffne **Systemeinstellungen → Datenschutz & Sicherheit** und wähle
-  **Dennoch öffnen**. Erlaube den Zugriff auf das Mikrofon, wenn macOS danach fragt.
+Die Programme sind nicht von einem registrierten Entwickler signiert. macOS und Windows
+blockieren deshalb möglicherweise den ersten Start:
+
+- **macOS:** Öffne Dracanto einmal und schließe die Meldung. Öffne dann
+  **Systemeinstellungen → Datenschutz & Sicherheit** und wähle **Dennoch öffnen**. Erlaube den
+  Zugriff auf das Mikrofon, wenn macOS danach fragt.
 - **Windows:** Wähle **Weitere Informationen → Trotzdem ausführen**.
 
 Alle Schritte und [Hilfe bei Problemen](docs/GUIDE.md#troubleshooting) stehen im
@@ -133,24 +157,23 @@ Songs/
     └── …
 ```
 
-Das Spiel liest deine Dateien nur. Verändert werden sie allein durch den
-[Song-Editor](docs/GUIDE.md#edit-a-song), wenn du speicherst. Beim Start kannst du
-auch einen anderen Ordner angeben, siehe [Song library](docs/GUIDE.md#song-library).
+Nur der [Song-Editor](docs/GUIDE.md#edit-a-song) ändert Songdateien, und nur, wenn du
+speicherst. Andere Ordner gehen auch, siehe [Song library](docs/GUIDE.md#song-library).
 
 ### Woher bekomme ich Songs?
 
-Dracanto kommt ohne Musik. Diese zwei Wege sind sicher:
+Dracanto kommt ohne Musik. Zwei Quellen:
 
 1. **Songs, deren Urheber es erlauben.** Das Projekt Performous bietet
    [Songs](https://performous.org/songs) mit Musik und Noten unter Creative Commons
    und ähnlichen Lizenzen an. Die meisten sind nur für nichtkommerzielle Zwecke frei.
-2. **Noten, die du selbst schreibst,** zu Musik, die dir gehört oder von dir ist.
+2. **Noten, die du selbst schreibst,** zu Musik, die von dir ist oder die du
+   benutzen darfst.
    Einen neuen Song beginnst du zum Beispiel mit dem Editor von
-   [UltraStar Deluxe](https://usdx.eu). Nimm den Ton von deiner eigenen CD oder aus
-   einem gekauften Download ohne Kopierschutz.
+   [UltraStar Deluxe](https://usdx.eu).
 
 Stimmen die Noten irgendwo nicht, oder beginnt deine Aufnahme früher oder später als
-sie, verbessere sie im [Song-Editor](docs/GUIDE.md#edit-a-song) von Dracanto: `Ctrl+E`
+sie, verbessere sie im [Song-Editor](docs/GUIDE.md#edit-a-song) von Dracanto: `Strg+E`
 öffnet den gewählten Song, und `9` und `0` verschieben den Anfang (GAP).
 
 Die Community sammelt außerdem Notendateien in der UltraStar Song Database,
@@ -165,45 +188,50 @@ Projekt keine geschützten Dateien.
 
 ### Mikrofone
 
-Stecke deine Mikrofone vor dem Start an. Dracanto teilt sie selbst zu;
-**Einstellungen → Mikrofone** zeigt, ob jedes dich hört.
+Du kannst Mikrofone vor oder nach dem Start anstecken. Dracanto teilt sie selbst zu. Pegel und
+Tonhöhe jedes Mikrofons stehen unter **Einstellungen → Mikrofone**, ab der nächsten Version unter
+**Einstellungen → Mikrofone → Mikrofone zuordnen und testen**.
 
 ## Steuerung
 
 | Wo | Tasten |
 |---|---|
 | Menüs | `↑` `↓` wählen · `Enter` bestätigen · `Esc` zurück |
-| Songauswahl | `←` `→` blättern · `↑` `↓` Kategorie · tippen zum Suchen · `Tab` Zufall · `Enter` singen · `Ctrl+E` Song bearbeiten |
-| Beim Singen | `P` oder `Leertaste` Pause · `S` Gesangspause überspringen · `D` Schwierigkeit · `Esc` beenden |
-| Überall | `F11`, am Mac `Cmd+F`: Vollbild |
+| Songauswahl | `←` `→` blättern · `↑` `↓` Gruppe · tippen zum Suchen · `Tab` Zufall · `Enter` singen · `Strg+E` Song bearbeiten |
+| Beim Singen | `P` oder `Leertaste` Pause · `S` Gesangspause überspringen · `D` Schwierigkeit für alle · `Esc` beenden |
+| Überall | `F1` Hilfe (nächste Version, nicht im Song-Editor) · `F11`, am Mac `Cmd+F`: Vollbild |
 
-Die Maus geht auf jeder Seite. Im Handbuch stehen
-[alle Tasten](docs/GUIDE.md#controls).
+Die Maus geht auf jeder Seite. Weitere Tasten stehen im [Handbuch](docs/GUIDE.md#controls)
+(Englisch) und in der [Tastenliste](docs/help/de/keys.md).
 
 Das Spiel startet auf Englisch. Deutsch stellst du unter **Settings → Language**
-ein, es gilt sofort.
+ein, ab der nächsten Version unter **Settings → General → Language**. Es gilt sofort.
 
 ## Canti
 
 <p align="center"><img src="docs/screenshots/canti.jpg" alt="Canti hält sein Mikrofon, singt, springt vor Freude und speit Feuer" width="900"></p>
 
-Canti singt bei den Vorschauen mit, zählt dich ein, springt bei deinen Serien und
-verbeugt sich am Ende. Lässt du ihn eine Weile allein, setzt er sich hin und hält
-ein Nickerchen. In jedem eingebauten Theme trägt er etwas anderes. Alle 18
-Animationen siehst du unter **Einstellungen → Lerne Canti kennen**. Wer lieber
-ohne ihn singt, schickt ihn in den Einstellungen weg. Er fragt aber vorher nach.
+Canti ist ein animierter 3D-Drache mit 18 Animationen. Er erscheint in den Menüs und, bei einer
+oder zwei Stimmen, neben den Noten. Er singt bei den Vorschauen mit, zählt den Song ein, springt
+nach zehn Treffern in Folge und verbeugt sich bei den Ergebnissen. Nach 45 Sekunden ohne Eingabe
+schläft er in den meisten Menüs ein. In jedem eingebauten Design trägt er etwas anderes.
+
+Du kannst ihn in den Einstellungen abschalten. Alle Animationen stehen unter **Einstellungen →
+Lerne Canti kennen**, ab der nächsten Version unter **Einstellungen → Allgemein → Lerne Canti
+kennen**.
 
 ## Community
 
-Triff andere, stell Fragen und erzähl uns deine Ideen auf Discord, in der
+Fragen und Ideen: auf Discord, in der
 [UltraStar / Vocaluxe / Performous Community](https://discord.gg/M9FuYY3gCr).
 Fehler meldest du unter [Issues](https://github.com/brunzel/Dracanto/issues),
 gern auch auf Deutsch.
 
 ## Selbst bauen
 
-Du brauchst [Rust](https://rustup.rs) ab Version 1.89 und die Entwicklungsdateien
-von FFmpeg. Auf einem Mac mit [Homebrew](https://brew.sh):
+Auf einem Mac brauchst du [Rust](https://rustup.rs) ab Version 1.89,
+[Homebrew](https://brew.sh) und die Kommandozeilenwerkzeuge von Apple
+(`xcode-select --install`):
 
 ```sh
 brew install ffmpeg pkg-config
@@ -213,11 +241,12 @@ cargo run --release -p rsing-bin -- /pfad/zu/den/songs
 ```
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) beschreibt Windows und Linux, die Tests
-und die Skripte für die Pakete. Alle weiteren Dokumente sind auf Englisch:
+und die Skripte für die Pakete. Diese Dokumente sind auf Englisch, die
+[Hilfe](docs/help/de/getting-started.md) gibt es auch auf Deutsch:
 
 | Dokument | Inhalt |
 |---|---|
-| [Handbuch](docs/GUIDE.md) | alle Modi, Einstellungen und Tasten |
+| [Handbuch](docs/GUIDE.md) | Installation, erste Schritte und Links zu allen Seiten der Hilfe |
 | [Entwicklung](docs/DEVELOPMENT.md) | Bauen, Testen, Pakete |
 | [Architektur](docs/ARCHITECTURE.md) | Crates, Regeln und Entscheidungen |
 | [Songformat](docs/SONG-FORMAT.md) | das UltraStar-Format und was Dracanto davon liest |
@@ -232,21 +261,24 @@ und die Skripte für die Pakete. Alle weiteren Dokumente sind auf Englisch:
 Dracanto wurde mit künstlicher Intelligenz erstellt. KI-Werkzeuge haben erzeugt:
 
 - den Programmcode und die Tests,
-- die Texte: diese Seite, die Dokumente und die 21 Sprachen des Spiels,
+- die Texte: diese Seite, die Dokumente und die 21 Sprachen des Spiels. Die Abschnitte 1 bis 7 im
+  [Songformat](docs/SONG-FORMAT.md) beruhen auf dem Projekt UltraStar Format,
 - die Bilder: das 3D-Modell von Canti, die Symbole und das Aussehen des Spiels,
-- die Promo-Videos samt Songs: Musik, Texte, Singstimmen, Cover, Interpreten und die
-  Leute, deren Punkte du siehst. Nichts davon ist echt.
+- die Promo-Videos samt Songs: Musik, Texte, Singstimmen, Cover. Die Interpreten
+  und die Leute, deren Punkte du siehst, sind erfunden.
 
 Der Autor hat die Vorgaben gemacht, die Entscheidungen getroffen und die Ergebnisse
-ausprobiert. KI macht Fehler, auch beim Übersetzen. Wenn du einen findest,
+ausprobiert. KI macht Fehler, auch beim Übersetzen: Teile des deutschen Textes hat
+jemand mit Deutsch als Muttersprache überarbeitet, bei den anderen Übersetzungen ist das nicht
+geschehen. Wenn du einen Fehler findest,
 [sag uns bitte Bescheid](https://github.com/brunzel/Dracanto/issues).
 
-Im Spiel selbst steckt keine KI: Es misst deine Stimme mit gewöhnlicher Mathematik
-auf deinem Computer und schickt nichts weg. Die Schriften, der Applaus, FFmpeg
+Im Spiel selbst steckt keine KI. Es misst die Tonhöhe deiner Stimme auf deinem Computer mit dem
+YIN-Algorithmus und verschickt keine Daten. Die Schriften, der Applaus, FFmpeg
 und die Bibliotheken sind das Werk [anderer Menschen](THIRD-PARTY-NOTICES.md).
 
 ## Lizenz
 
 Dracanto steht unter der [MIT-Lizenz](LICENSE). Schriften, FFmpeg und andere Werke
-Dritter behalten ihre eigenen Lizenzen, siehe
+Dritter behalten ihre eigenen Lizenzen; die Lizenz des Applauses ist nicht bekannt. Siehe
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

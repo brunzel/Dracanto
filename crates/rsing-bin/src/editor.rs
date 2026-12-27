@@ -15,6 +15,7 @@ mod sound;
 mod tests;
 
 use super::*;
+pub(super) use files::refusal;
 use files::{Answer, Copies, Job, Worker};
 use film::Film;
 pub(super) use film::Window as VideoWindow;
@@ -692,6 +693,7 @@ impl App {
             song.txt_path.clone(),
             audio.clone(),
             charts.collect(),
+            self.settings.every_version,
             self.editor_setup.recovery.clone(),
             self.editor_setup.closing.take(),
         );
@@ -1085,6 +1087,7 @@ impl App {
             self.settings.copy_favourite(&change.old, &change.new);
         } else {
             self.settings.move_song(&change.old, &change.new);
+            self.panels.move_song(&change.old, song);
         }
         if let Some(history) = &mut self.statistics.songs {
             history.move_song(&change);

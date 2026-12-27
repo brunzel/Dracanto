@@ -50,7 +50,11 @@ impl CountdownMotion {
         self.wave = None;
         self.opening = None;
     }
+    /// Forget the numbers. A song that has begun does not begin again.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            start: self.start,
+            ..Self::default()
+        };
     }
 }

@@ -628,13 +628,19 @@ mod tests {
         let costume_meshes: Vec<_> = (0..a.meshes.len())
             .filter(|&i| a.nodes[a.meshes[i].node].name.starts_with("costume_"))
             .collect();
-        assert_eq!(costume_meshes.len(), 6);
-        for theme in [Some("starlight"), Some("my_custom_theme"), None] {
+        assert_eq!(costume_meshes.len(), crate::BUILTIN_THEME_NAMES.len());
+        for theme in [
+            Some("starlight"),
+            Some("retro_blue"),
+            Some("my_custom_theme"),
+            None,
+        ] {
             let drawn = costume_meshes
                 .iter()
                 .filter(|&&i| super::super::costume_visible(&a, i, theme))
                 .count();
-            assert_eq!(drawn, usize::from(theme == Some("starlight")));
+            let built_in = theme.is_some_and(|name| crate::BUILTIN_THEME_NAMES.contains(&name));
+            assert_eq!(drawn, usize::from(built_in));
         }
         assert!(
             super::super::costume_visible(&a, a.meshes.len(), None),

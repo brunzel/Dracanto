@@ -1,7 +1,7 @@
 //! Screen-edge reactions with read-only audio phase and game events.
 //! Presentation timers never advance song time.
 use crate::stage_layout::StageLayout;
-use crate::AppState;
+use crate::{AppState, MAX_PLAYERS};
 use rsing_render::scene3d::MASCOT_FLOOR;
 use rsing_render::{draw_icon, DrawList, Rect, ACCENT, GOLD, SCRIM, TEXT_MUTED};
 use std::f32::consts::PI;
@@ -110,7 +110,7 @@ pub struct Mascot {
     result_step: u8,
     profile_seen: Option<u64>,
     profile_cooldown: f32,
-    last_streak: [Option<usize>; 4],
+    last_streak: [Option<usize>; MAX_PLAYERS],
     song: SongMood,
     rested: bool,
     glowing: bool,
@@ -173,11 +173,11 @@ fn setup_spot(screen: AppState, w: f32, h: f32) -> Option<[f32; 3]> {
     let x = |x: f32| w / 2. + (x - 640.) * s;
     match screen {
         // Between the singers and the button row.
-        AppState::PlayerSelect => Some([230. * s, 600. * s, x(1060.)]),
+        AppState::PlayerSelect => Some([206. * s, 600. * s, x(1060.)]),
         AppState::ChallengeSetup => Some([138. * s, 611. * s, x(1100.)]),
         // Below the options, beside the button back.
         AppState::Medley => Some([112. * s, 704. * s, x(1100.)]),
-        // On the edge of the pitch card, beside the four players.
+        // On the edge of the pitch card, beside the players.
         AppState::PitchTest => Some([150. * s, h * 0.2, x(1120.)]),
         _ => None,
     }
@@ -227,7 +227,7 @@ impl Mascot {
             result_step: 0,
             profile_seen: None,
             profile_cooldown: 0.,
-            last_streak: [None; 4],
+            last_streak: [None; MAX_PLAYERS],
             song: SongMood::default(),
             rested: false,
             glowing: false,
@@ -309,7 +309,7 @@ impl Mascot {
             self.inactive = 0.;
             self.result_step = 0;
             if !same_session {
-                self.last_streak = [None; 4];
+                self.last_streak = [None; MAX_PLAYERS];
                 self.reaction_cooldown = 0.;
                 (self.rested, self.glowing) = (false, false);
             }
@@ -330,7 +330,7 @@ impl Mascot {
             self.visit = None;
             self.synchronized = None;
             self.result_step = 2;
-            if let Some((player, note)) = context.streak.filter(|(p, _)| *p < 4) {
+            if let Some((player, note)) = context.streak.filter(|(p, _)| *p < MAX_PLAYERS) {
                 self.last_streak[player] = Some(note);
             }
             if context.profile_confirmation.is_some() {
@@ -387,7 +387,7 @@ impl Mascot {
             self.start(Antic::Lap);
         }
         if screen == AppState::Gameplay {
-            if let Some((player, note)) = context.streak.filter(|(p, _)| *p < 4) {
+            if let Some((player, note)) = context.streak.filter(|(p, _)| *p < MAX_PLAYERS) {
                 if self.last_streak[player] != Some(note) {
                     self.last_streak[player] = Some(note);
                     if self.reaction_cooldown <= 0. {
@@ -733,6 +733,8 @@ impl Visit {
                 AppState::Stats
                 | AppState::Results
                 | AppState::ChallengeTable
+                | AppState::Party
+                | AppState::ConfirmPartyExit
                 | AppState::ConfirmChallengeExit => "trophy",
                 _ => "star",
             },
@@ -757,7 +759,7 @@ impl Visit {
             frame.yaw = facing(if left { 0. } else { 1. }, PERFORMING);
         }
         if screen == AppState::Results {
-            // Keep the four-player score cards and the centered next-song button clear.
+            // Keep the score cards of all players and the centered next-song button clear.
             let s = crate::viewport_scale(w, h);
             frame.rect = Rect::new(w * 0.91 - 76. * s, h - 78. * s, 152. * s, 76. * s);
         }
@@ -1169,7 +1171,7 @@ mod tests {
             let frame = m.frame(w, h).unwrap();
             assert!(frame.rect.right() < w * 0.35 && frame.rect.bottom() < h * 0.92);
             assert_eq!(frame.yaw, facing(1., PERFORMING));
-            // Singing with three or four players keeps the lyrics clear: no
+            // Singing with three or more players keeps the lyrics clear: no
             // permanent place. With one or two he stands beside their cards.
             let singers = |players| Context {
                 players,
@@ -1282,7 +1284,7 @@ mod tests {
             let left = (w - 1280. * s) / 2.;
             let on_page = |r: &Rect| Rect::new(left + r.x * s, r.y * s, r.w * s, r.h * s);
             for (screen, challenge, players) in [
-                (AppState::PlayerSelect, false, 1..=4),
+                (AppState::PlayerSelect, false, 1..=MAX_PLAYERS),
                 (AppState::ChallengeSetup, true, 2..=9),
                 (AppState::PitchTest, false, 0..=0),
             ] {

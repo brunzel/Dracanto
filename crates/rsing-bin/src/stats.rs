@@ -39,8 +39,16 @@ pub(super) struct Statistics {
     pub songs: Option<data::SongHistory>,
     songs_request: u64,
     songs_profile: Option<String>,
+    /// The song and the kind of its list of best results, and the list itself
+    /// once it is known.
+    leaders_wish: Option<(String, bool)>,
+    leaders: Option<data::Leaders>,
+    leaders_request: u64,
 }
 const RESULT_REJECTED: &str = "A result could not be saved.";
+const PAUSED: &str = "Recording paused · F5: retry";
+/// Somebody is in the setup twice.
+pub(super) const TWICE: &str = "This player is already in the roster.";
 const UNAVAILABLE: &str = "Statistics unavailable. Retry saving.";
 pub(super) const SETTINGS_RESET: &str = "Damaged settings were reset. A backup was kept.";
 #[derive(Clone)]
@@ -50,12 +58,17 @@ pub(super) struct Recording {
     pub initial: Vec<rsing_scoring::Difficulty>,
 }
 impl Statistics {
-    pub fn status(&self) -> &str {
+    /// Results could not be saved, and somebody has to say what happens now.
+    pub fn asks(&self) -> bool {
+        let failed = self.worker.as_ref().is_some_and(|w| w.error.is_some());
+        failed && !self.suspended
+    }
+    pub fn status(&self) -> &'static str {
         if let Some(notice) = self.notice {
             return notice;
         }
         if self.suspended {
-            return "Recording paused · F5: retry";
+            return PAUSED;
         }
         match &self.worker {
             Some(w) if w.error.is_some() => "F5: retry saving · F6: continue without recording",
@@ -97,6 +110,44 @@ impl Statistics {
             worker.read(self.songs_request, Read::Songs(self.songs_profile.clone()));
         }
     }
+    /// Look up the three best results of a song, or with `once` its three best
+    /// singers. The same question again costs nothing.
+    pub fn request_leaders(&mut self, song: &str, once: bool) {
+        let asked = self.leaders_wish.as_ref();
+        if asked.is_some_and(|(known, kind)| known == song && *kind == once) {
+            return;
+        }
+        self.forget_leaders();
+        self.leaders_wish = Some((song.into(), once));
+        if let Some(worker) = &mut self.worker {
+            let read = Read::Leaders {
+                song: song.into(),
+                once,
+                count: 3,
+            };
+            worker.read(self.leaders_request, read);
+        }
+    }
+
+    /// New results may have come, or the answer is not wanted any more.
+    pub fn forget_leaders(&mut self) {
+        self.leaders_request += 1;
+        self.leaders_wish = None;
+        self.leaders = None;
+    }
+
+    /// The best results of this song at the difficulty of the first singer.
+    pub fn leaders_of(
+        &self,
+        song: Option<&rsing_library::SongIndexEntry>,
+        settings: &rsing_library::Settings,
+    ) -> &[data::BestResult] {
+        let asked = self.leaders_wish.as_ref().map(|(key, _)| key);
+        let known = song.is_some_and(|song| Some(&song.facts.key) == asked);
+        let leaders = self.leaders.as_ref().filter(|_| known);
+        leaders.map_or(&[], |leaders| &leaders[song_select::level(settings)])
+    }
+
     /// Players read a general text; the cause goes to the terminal.
     fn profile_failed(&mut self, cause: &str) {
         eprintln!("[rsing] statistics: {cause}");
@@ -177,6 +228,11 @@ impl App {
                 // After a failed read the last answer is still the best one.
                 Reply::Songs(id, Ok(songs)) if id == self.statistics.songs_request => {
                     self.statistics.songs = Some(songs);
+                    self.refresh_library_page();
+                }
+                Reply::Averages(id, Ok(averages)) => self.accept_averages(id, averages),
+                Reply::Leaders(id, result) if id == self.statistics.leaders_request => {
+                    self.statistics.leaders = result.ok();
                 }
                 Reply::DeletedProfiles(ids) => {
                     self.clear_deleted_selections(&ids);
@@ -195,8 +251,10 @@ impl App {
                         }
                     }
                 }
+                Reply::Top(id, lists) => self.accept_top_list(id, lists),
                 Reply::Saved => {
                     self.statistics.notice = None;
+                    self.refresh_top_list();
                     refresh = true;
                 }
                 Reply::Ready => {
@@ -225,6 +283,8 @@ impl App {
             // Results arrive here long before the song list is open again.
             let profile = self.statistics.songs_profile.clone();
             self.statistics.request_songs(profile);
+            self.statistics.forget_leaders();
+            self.request_averages();
         }
         if refresh && self.game.state == AppState::Stats {
             self.refresh_stats();
@@ -250,7 +310,11 @@ impl App {
         if ids.is_empty() {
             return;
         }
-        for players in [&mut self.player_select, &mut self.challenge_setup.players] {
+        for players in [
+            &mut self.player_select,
+            &mut self.challenge_setup.players,
+            &mut self.contest.setup.players,
+        ] {
             for (i, id) in players.profile_ids.iter_mut().enumerate() {
                 if id.as_ref().is_some_and(|id| ids.contains(id)) {
                     *id = None;
@@ -268,6 +332,10 @@ impl App {
             (
                 &mut self.settings.challenge_player_names,
                 &mut self.settings.challenge_player_ids,
+            ),
+            (
+                &mut self.settings.party_player_names,
+                &mut self.settings.party_player_ids,
             ),
         ] {
             for (i, id) in profiles.iter_mut().enumerate() {
@@ -306,6 +374,7 @@ impl App {
         if matches!(self.screen, Screen::Gameplay(_)) {
             self.leave_song();
             self.stop_results_media();
+            self.forget_song_settings();
         }
         if let Some(t) = self.statistics.tournament.take() {
             self.statistics
@@ -324,10 +393,47 @@ impl App {
     }
     pub(super) fn refresh_stats(&mut self) {
         let (id, q) = self.statistics.ui.refresh();
+        if q.view.of_library() {
+            return self.show_library_page(id, &q);
+        }
         if let Some(w) = &mut self.statistics.worker {
             w.read(id, Read::Page(Box::new(q)));
         } else {
             self.statistics.ui.accept(id, Ok(Default::default()));
+        }
+    }
+    /// A page about the songs of the library. What was sung comes from the history
+    /// of the song selection; until it is known the page keeps loading.
+    fn show_library_page(&mut self, id: u64, q: &data::Query) {
+        let unread = self.library_reading.is_some();
+        let songs = &self.game.library;
+        let page = match &self.statistics.songs {
+            Some(_) if unread => return,
+            Some(history) => data::library_page(songs, history, q),
+            None if self.statistics.worker.is_none() => {
+                data::library_page(songs, &Default::default(), q)
+            }
+            None if self
+                .statistics
+                .worker
+                .as_ref()
+                .is_some_and(|w| w.error.is_some()) =>
+            {
+                let unavailable = Err(UNAVAILABLE.to_string());
+                self.statistics.ui.accept(id, unavailable);
+                return;
+            }
+            None => {
+                let profile = self.statistics.songs_profile.clone();
+                return self.statistics.request_songs(profile);
+            }
+        };
+        self.statistics.ui.accept(id, Ok(page));
+    }
+    /// The library or the history has arrived.
+    pub(super) fn refresh_library_page(&mut self) {
+        if self.game.state == AppState::Stats && self.statistics.ui.query.view.of_library() {
+            self.refresh_stats();
         }
     }
     pub(super) fn open_stats(&mut self) {
@@ -413,7 +519,7 @@ impl App {
                 }
                 ui.query.page = 0;
             }
-            _ => return,
+            rsing_ui::stats::FIRST_PAGE.. => ui.show_page(action - rsing_ui::stats::FIRST_PAGE),
         }
         self.refresh_stats();
     }
@@ -530,6 +636,10 @@ impl App {
             || self.game.state == AppState::ChallengeSetup
         {
             &mut self.challenge_setup.players
+        } else if self.statistics.profile_parent == Some(AppState::Party)
+            || self.game.state == AppState::Party
+        {
+            &mut self.contest.setup.players
         } else {
             &mut self.player_select
         }
@@ -582,10 +692,13 @@ impl App {
                     players.adjusting = true;
                 } else if players.focus == players.start_focus() {
                     return false;
+                } else if challenge && players.focus > players.start_focus() + 1 {
+                    self.open_contest_options(false);
                 } else {
                     self.game.state = AppState::MainMenu;
                 }
             }
+            KeyCode::KeyO if challenge => self.open_contest_options(false),
             KeyCode::KeyD if !challenge => self.change_setup_difficulty(),
             _ => {}
         }
@@ -607,7 +720,7 @@ impl App {
         self.statistics.ui.adjusting = false;
         if !matches!(
             self.game.state,
-            AppState::PlayerSelect | AppState::ChallengeSetup | AppState::Stats
+            AppState::PlayerSelect | AppState::ChallengeSetup | AppState::Party | AppState::Stats
         ) {
             return;
         }
@@ -712,6 +825,11 @@ impl App {
     }
     /// Persist the selected identities immediately, including explicit guests.
     pub(super) fn save_setup_profiles(&mut self) {
+        if self.game.state == AppState::Party {
+            self.save_party_setup();
+            self.save_settings();
+            return;
+        }
         let challenge = self.game.state == AppState::ChallengeSetup;
         let players = self.setup_players();
         let names = players.names[..players.num_players].to_vec();
@@ -989,7 +1107,7 @@ impl App {
             {
                 players.focus = i;
                 players.editing = i;
-                self.statistics.notice = Some("This player is already in the roster.");
+                self.statistics.notice = Some(TWICE);
                 return false;
             }
         }
@@ -1022,6 +1140,8 @@ impl App {
                 .iter()
                 .map(|&p| t.players[p].clone())
                 .collect()
+        } else if let Some(singers) = self.party_singers() {
+            singers
         } else {
             self.statistics.roster.clone()
         };
@@ -1045,7 +1165,8 @@ impl App {
         })));
         Some(Recording {
             id,
-            changed: false,
+            // Other rules than the usual ones: no record and no ranking.
+            changed: !engine.ranked(),
             initial: difficulties.to_vec(),
         })
     }
@@ -1055,28 +1176,36 @@ impl App {
             return;
         };
         let changed = recording.changed || recording.initial != session.engine.difficulties();
-        if status == "completed" && self.challenge.is_none() && !changed {
+        if status == "completed" && !self.in_contest() && !changed {
             self.statistics.request_records(recording);
+            self.request_top_list(&recording.id);
         }
+        // A mode that changes the scoring gives no record.
+        let (contest, normal) = match status {
+            "completed" => self.contest_record(),
+            _ => (None, true),
+        };
         let scores = session
             .engine
             .results(&session.voices)
             .iter()
             .zip(&session.engine.uncounted)
             .map(|(r, &uncounted)| Score {
-                counted: !uncounted,
+                counted: !uncounted && normal,
                 score: r.score,
                 hit: r.hit_count,
                 scored: r.scored_count,
                 streak: r.longest_streak,
             })
             .collect();
+        let recorded = |round: &rsing_ui::challenge::Round| round.mode.medley().is_none();
         let round = if status == "completed" {
             if let (Some(t), Some(c)) = (&self.statistics.tournament, &self.challenge) {
                 c.completed.checked_sub(1).and_then(|n| {
                     c.rounds.get(n).map(|r| data::RoundResult {
                         tournament: t.id.clone(),
-                        number: n,
+                        // The rounds before it that have a record.
+                        number: c.rounds[..n].iter().filter(|r| recorded(r)).count(),
                         players: r.players,
                         category: if r.category == 0 {
                             String::new()
@@ -1087,9 +1216,8 @@ impl App {
                                 .cloned()
                                 .unwrap_or_default()
                         },
-                        jokers: 5 - r.jokers,
-                        ranks: c
-                            .finished()
+                        jokers: c.options.jokers.saturating_sub(r.jokers),
+                        ranks: (!c.rounds[c.completed..].iter().any(recorded))
                             .then(|| (0..c.standings.len()).map(|i| c.rank(i)).collect()),
                     })
                 })
@@ -1099,7 +1227,7 @@ impl App {
         } else {
             None
         };
-        self.statistics.write(Write::Finish(Finish {
+        self.statistics.write(Write::Finish(Box::new(Finish {
             id: recording.id.clone(),
             ended: data::now(),
             status: status.into(),
@@ -1107,7 +1235,8 @@ impl App {
             changed,
             scores,
             round,
-        }));
+            contest,
+        })));
     }
 }
 /// How the statistics number the parts: 0 is a solo song.
@@ -1117,8 +1246,25 @@ pub(super) fn part_number(part: Option<rsing_format::Part>) -> u8 {
 fn level_names(levels: &[rsing_scoring::Difficulty]) -> Vec<String> {
     levels.iter().map(|level| level.as_str().into()).collect()
 }
+/// Whether the screen shows [`Statistics::status`]. The song selection has the
+/// queue of a `medley` in its place.
+pub(super) fn shows_save_status(state: AppState, medley: bool) -> bool {
+    match state {
+        AppState::SongSelect => !medley,
+        AppState::Results
+        | AppState::ChallengeTable
+        | AppState::ChallengeRound
+        | AppState::Stats
+        | AppState::Profiles
+        | AppState::PlayerSelect
+        | AppState::ChallengeSetup
+        | AppState::Party
+        | AppState::MainMenu => true,
+        _ => false,
+    }
+}
 pub(super) fn draw_save_status(
-    status: &str,
+    status: &'static str,
     ink: rsing_render::Color,
     gpu: &Gpu,
     text: &mut TextRenderer,
@@ -1127,11 +1273,17 @@ pub(super) fn draw_save_status(
     h: f32,
 ) {
     let scale = rsing_ui::viewport_scale(w, h);
+    // While the recording rests, the buttons keep their usual meaning.
+    let shown = if status == PAUSED {
+        tr(PAUSED).into()
+    } else {
+        pad::hint(status)
+    };
     rsing_ui::starlight::label(
         text,
         gpu,
         list,
-        tr(status),
+        &shown,
         24.0 * scale,
         h - 24.0 * scale,
         FontSpec::body(13.0 * scale),
@@ -1396,15 +1548,12 @@ pub(super) fn draw_profiles(
             stats.profile_cursor == 54,
         );
     }
+    let choose = pad::hint("Arrows / Tab: choose · Enter: select · PgUp/PgDn: page · Esc: back");
     if let Some(error) = stats.profile_error {
         c.label(tr(error), 80.0, 632.0, 19.0, 1100.0, rsing_render::TEXT);
     }
     c.label(
-        if stats.profile_creating {
-            ""
-        } else {
-            tr("Arrows / Tab: choose · Enter: select · PgUp/PgDn: page · Esc: back")
-        },
+        if stats.profile_creating { "" } else { &choose },
         80.0,
         676.0,
         17.0,
@@ -1444,6 +1593,58 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
+    }
+    #[test]
+    fn the_best_results_belong_to_the_song_that_was_asked_for_last() {
+        let songs = ["a", "b"].map(|name| rsing_library::SongIndexEntry {
+            medley: None,
+            title: name.into(),
+            lyrics: Default::default(),
+            artist: "Test".into(),
+            txt_path: format!("{name}.txt").into(),
+            folder: ".".into(),
+            metadata: Default::default(),
+            category: String::new(),
+            audio: None,
+            video: None,
+            cover: None,
+            background: None,
+            facts: rsing_library::SongFacts {
+                key: name.into(),
+                ..Default::default()
+            },
+        });
+        let mut statistics = Statistics::default();
+        let settings = rsing_library::Settings::default();
+        let best = data::BestResult {
+            score: 7_000,
+            ..Default::default()
+        };
+        statistics.request_leaders(&songs[0].facts.key, false);
+        let asked = statistics.leaders_request;
+        statistics.leaders = Some([vec![best.clone()], vec![best.clone()], vec![best]]);
+        // The same question in every frame.
+        statistics.request_leaders(&songs[0].facts.key, false);
+        assert_eq!(statistics.leaders_request, asked);
+        assert_eq!(statistics.leaders_of(songs.first(), &settings).len(), 1);
+        assert!(statistics.leaders_of(songs.get(1), &settings).is_empty());
+        assert!(statistics.leaders_of(None, &settings).is_empty());
+        // Another kind of list is another question.
+        statistics.request_leaders(&songs[0].facts.key, true);
+        assert_ne!(statistics.leaders_request, asked);
+        assert!(statistics.leaders_of(songs.first(), &settings).is_empty());
+    }
+    #[test]
+    fn opening_another_tab_keeps_the_old_rows_for_a_moment() {
+        let mut app = app();
+        app.open_stats();
+        await_page(&mut app);
+        app.key_down(KeyCode::ArrowRight, None);
+        let ui = &app.statistics.ui;
+        assert_eq!((ui.tab, ui.loading), (1, true));
+        assert_eq!(ui.waited_ms, 0.0);
+        await_page(&mut app);
+        assert!(!app.statistics.ui.page.headers.is_empty());
     }
     fn await_page(app: &mut App) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -2225,6 +2426,7 @@ mod tests {
                     })
                     .collect(),
                 round: None,
+                contest: None,
             })
             .unwrap();
         }
@@ -2272,6 +2474,7 @@ mod tests {
                 jokers: 2,
                 ranks: Some(vec![1, 1]),
             }),
+            contest: None,
         })
         .unwrap();
         db
@@ -2324,6 +2527,7 @@ mod tests {
                 changed: false,
                 scores: scores[..count].iter().map(score).collect(),
                 round: None,
+                contest: None,
             })
             .unwrap();
         }
@@ -2477,6 +2681,7 @@ mod tests {
                     ui.page = db.query(&ui.query).unwrap();
                     if scene == "loading" {
                         ui.loading = true;
+                        ui.waited_ms = 1_000.0;
                     }
                     if scene == "empty" {
                         ui.page.rows.clear();
@@ -2541,11 +2746,9 @@ mod tests {
                         }
                         draw_profiles(&stats, &gpu, &mut text, &mut list, wf, hf, &mut hits);
                     } else if scene == "home" {
-                        super::super::draw_menu(
+                        rsing_ui::starlight::menu(
                             &rsing_ui::main_menu(),
-                            rsing_ui::GAME_NAME,
                             tr("Up/Down = choose   Enter = select   Esc = quit"),
-                            &[],
                             &gpu,
                             &mut text,
                             &mut list,

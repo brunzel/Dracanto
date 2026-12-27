@@ -26,6 +26,8 @@ SUPPLIED = {
     "malloc_buf": "malloc_buf",
     "objc-sys": "objc2",
     "objc2": "objc2",
+    "objc_exception": "malloc_buf",
+    "v4l2-sys-mit": "v4l",
 }
 # Their licenses ask for the text in every copy, and nothing else can be chosen.
 NEED_TEXT = {"MIT", "ISC", "Zlib", "BSD-2-Clause", "BSD-3-Clause"}

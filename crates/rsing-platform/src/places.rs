@@ -1,0 +1,103 @@
+//! Where people keep their files: folders of the user and other disks. They
+//! are the starting points for choosing a folder or a file.
+
+use std::path::{Path, PathBuf};
+
+use crate::config::home_dir;
+use crate::folders::user_folder;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Home,
+    Desktop,
+    Documents,
+    Downloads,
+    Music,
+    /// A disk with its name.
+    Disk(String),
+}
+
+/// All places that exist now. Asking a sleeping disk takes time, so this belongs
+/// on a worker.
+pub fn places() -> Vec<(Place, PathBuf)> {
+    let mut places = user_places(&home_dir(), user_folder);
+    if cfg!(windows) {
+        let drives = ('C'..='Z').map(|letter| format!("{letter}:"));
+        let drives = drives.map(|name| (PathBuf::from(format!("{name}\\")), name));
+        let found = drives.filter(|(path, _)| path.is_dir());
+        places.extend(found.map(|(path, name)| (Place::Disk(name), path)));
+        return places;
+    }
+    let user = home_dir();
+    let user = user.file_name().unwrap_or_default();
+    let mounts = if cfg!(target_os = "macos") {
+        vec![PathBuf::from("/Volumes")]
+    } else {
+        vec![
+            Path::new("/run/media").join(user),
+            Path::new("/media").join(user),
+            PathBuf::from("/mnt"),
+        ]
+    };
+    places.extend(mounts.iter().flat_map(|folder| disks_in(folder)));
+    places
+}
+
+/// `folder` finds a folder by its name in the list of Linux and by its usual one.
+fn user_places(home: &Path, folder: impl Fn(&str, &str) -> PathBuf) -> Vec<(Place, PathBuf)> {
+    let inside = [
+        (Place::Music, folder("XDG_MUSIC_DIR", "Music")),
+        (Place::Desktop, folder("XDG_DESKTOP_DIR", "Desktop")),
+        (Place::Documents, folder("XDG_DOCUMENTS_DIR", "Documents")),
+        (Place::Downloads, folder("XDG_DOWNLOAD_DIR", "Downloads")),
+    ];
+    let all = std::iter::once((Place::Home, home.to_path_buf())).chain(inside);
+    all.filter(|(_, path)| path.is_dir()).collect()
+}
+
+/// Every folder in here is a disk.
+fn disks_in(folder: &Path) -> Vec<(Place, PathBuf)> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut disks: Vec<PathBuf> = entries
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    disks.sort();
+    let name = |path: &PathBuf| {
+        path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into()
+    };
+    let disks = disks.into_iter();
+    disks.map(|path| (Place::Disk(name(&path)), path)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_places_that_exist_are_offered() {
+        let home = std::env::temp_dir().join(format!("rsing-places-{}", std::process::id()));
+        for name in ["Musik", "Downloads", "Disks/b", "Disks/A"] {
+            std::fs::create_dir_all(home.join(name)).unwrap();
+        }
+        std::fs::write(home.join("Disks/file"), "").unwrap();
+        let expected = [
+            (Place::Home, home.clone()),
+            (Place::Music, home.join("Musik")),
+            (Place::Downloads, home.join("Downloads")),
+        ];
+        // The system may call a folder something else.
+        let folder = |xdg: &str, name: &str| match xdg {
+            "XDG_MUSIC_DIR" => home.join("Musik"),
+            _ => home.join(name),
+        };
+        assert_eq!(user_places(&home, folder), expected);
+        let disk = |name: &str| (Place::Disk(name.into()), home.join("Disks").join(name));
+        assert_eq!(disks_in(&home.join("Disks")), [disk("A"), disk("b")]);
+        assert!(disks_in(&home.join("gone")).is_empty());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}

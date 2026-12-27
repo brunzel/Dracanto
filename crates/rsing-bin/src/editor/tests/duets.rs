@@ -359,6 +359,18 @@ fn a_second_song_of_the_same_kind_is_warned_of() {
     assert_eq!(titles(&root), ["First", "Two"]);
 }
 
+#[test]
+fn nothing_goes_if_every_version_is_shown() {
+    let mut home = home(&[("song", SONG)]);
+    fs::write(home.chart("song").with_file_name("b.txt"), DUET).unwrap();
+    home.app.settings.every_version = true;
+    home.open();
+    home.toggle_duet();
+    home.save();
+    let text = "File saved. As a duet the song no longer appears in Challenge and Medley.";
+    assert_eq!(home.message(), text);
+}
+
 /// Another program made the duet, and it is not news of this save.
 #[test]
 fn a_duet_that_was_read_again_is_saved_without_a_word() {

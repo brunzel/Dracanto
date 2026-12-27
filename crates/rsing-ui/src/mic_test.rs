@@ -1,4 +1,4 @@
-//! Mic test / channel-assignment model: players 1-4 pick an input device +
+//! Mic test / channel-assignment model: the players pick an input device +
 //! channel, with live pitch feedback state. Pure logic, headless-testable;
 //! the executable owns capture and rendering.
 
@@ -162,7 +162,7 @@ impl PitchTestState {
         self.assignment.get(player).cloned().unwrap_or_default()
     }
 
-    /// Keys 1-4: select the edited player.
+    /// Keys 1 to 6: select the edited player.
     pub fn select_player(&mut self, player: usize) {
         self.current = player.min(MAX_PLAYERS - 1);
     }

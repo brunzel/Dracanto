@@ -15,13 +15,14 @@ ARG RUST_TOOLCHAIN=1.91.1
 ARG FFMPEG_VERSION=7.1.3
 ARG FFMPEG_SHA256=f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe
 
-# libclang: bindgen for ffmpeg-sys-next. libasound2: cpal (ALSA). nasm: the
-# x64 decoders. python3: the list of licenses. binutils/patchelf/file: checks.
+# libclang: bindgen for ffmpeg-sys-next. libasound2: cpal (ALSA). libudev:
+# finds game controllers; the game uses the one of the system. nasm: the x64
+# decoders. python3: the list of licenses. binutils/patchelf/file: checks.
 # libxkbcommon-x11-0: winit loads it at run time and some images lack it, so
 # the package bundles it with libxkbcommon0 and libxcb-xkb1 of this userland.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl xz-utils build-essential pkg-config nasm python3 \
-        clang libclang-dev libasound2-dev zlib1g-dev \
+        clang libclang-dev libasound2-dev libudev-dev zlib1g-dev \
         patchelf file binutils libxkbcommon-x11-0 \
     && rm -rf /var/lib/apt/lists/*
 

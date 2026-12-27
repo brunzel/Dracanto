@@ -42,7 +42,8 @@ pub(super) struct Saved {
     /// All entries of the library that are this file.
     pub songs: Vec<Renewed>,
     /// The save made a duet or a solo song of the chart, and its folder has more
-    /// than one of this kind now. The next scan takes only this file.
+    /// than one of this kind now. The next scan takes only this file, unless the
+    /// settings want every version.
     pub chosen: Option<String>,
 }
 
@@ -79,12 +80,14 @@ pub(super) struct Worker {
 
 impl Worker {
     /// Open `chart`, which has this `song`. `library` names all charts with
-    /// their categories. The worker `before` this one may still write a copy for
+    /// their categories, and with `every_version` it takes all charts of a folder.
+    /// The worker `before` this one may still write a copy for
     /// the same song.
     pub fn start(
         chart: PathBuf,
         song: Option<PathBuf>,
         library: Vec<(PathBuf, String)>,
+        every_version: bool,
         recovery: Option<PathBuf>,
         before: Option<Worker>,
     ) -> Self {
@@ -98,7 +101,15 @@ impl Worker {
                     let _ = before.join();
                 }
                 let (song, recovery) = (song.as_deref(), recovery.as_deref());
-                let _ = work(&chart, song, &library, recovery, &todo, &done);
+                let _ = work(
+                    &chart,
+                    song,
+                    &library,
+                    every_version,
+                    recovery,
+                    &todo,
+                    &done,
+                );
             })
             .expect("spawn editor worker");
         Self {
@@ -154,6 +165,7 @@ fn work(
     path: &Path,
     song: Option<&Path>,
     library: &[(PathBuf, String)],
+    every_version: bool,
     recovery: Option<&Path>,
     jobs: &mpsc::Receiver<Job>,
     done: &mpsc::Sender<Answer>,
@@ -195,7 +207,7 @@ fn work(
                         unconfirmed = saved.unconfirmed;
                         tidy(&chart, unconfirmed, recovery);
                         let before = std::mem::replace(&mut duet, is_duet(&chart));
-                        let chosen = (duet != before).then(|| {
+                        let chosen = (duet != before && !every_version).then(|| {
                             let chosen = rsing_library::chosen_of_its_kind(&chart.path)?;
                             Some(chosen.file_name()?.to_string_lossy().into_owned())
                         });
@@ -288,7 +300,7 @@ fn is_duet(chart: &ChartFile) -> bool {
     ChartDoc::parse(&chart.bytes).is_ok_and(|doc| doc.is_duet())
 }
 
-fn refusal(error: &DocError) -> String {
+pub(crate) fn refusal(error: &DocError) -> String {
     let (text, line) = match error {
         DocError::NoNotes => ("The file has no notes.", 0),
         DocError::FractionalBeat { line } => (

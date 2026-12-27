@@ -4,7 +4,7 @@
 use bytemuck::cast_slice;
 use rsing_render::{Color, Gpu, Target};
 
-use crate::frame::{chroma_size, VideoFrame};
+use crate::frame::{chroma_size, Chroma, VideoFrame};
 
 #[cfg(target_os = "macos")]
 mod zero_copy {
@@ -141,7 +141,7 @@ struct Uniforms {
     target_size: [f32; 2],
     _pad0: [f32; 2],
     rect: [f32; 4],
-    /// x: NV12, y: opacity, z: circular mask.
+    /// x: layout (see the shader), y: opacity, z: circular mask.
     flags: [f32; 4],
     uv_offset: [f32; 2],
     uv_scale: [f32; 2],
@@ -154,6 +154,26 @@ struct PlaneTex {
     view: wgpu::TextureView,
     w: u32,
     h: u32,
+}
+
+/// How a picture with other proportions is put into a place.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fit {
+    /// It fills the place, and what stands out is cropped.
+    #[default]
+    Cover,
+    /// It fills the place and loses its proportions.
+    Stretch,
+    /// It is seen as a whole, with bars beside it.
+    Contain,
+}
+
+/// The place of a whole picture of `size` in the middle of `rect`.
+fn contained(size: (f32, f32), rect: [f32; 4]) -> [f32; 4] {
+    let [x, y, w, h] = rect;
+    let scale = (w / size.0).min(h / size.1);
+    let (fw, fh) = (size.0 * scale, size.1 * scale);
+    [x + (w - fw) / 2.0, y + (h - fh) / 2.0, fw, fh]
 }
 
 /// Renders one video frame per draw call (full background pass; UI is
@@ -396,6 +416,28 @@ impl VideoRenderer {
         alpha: f32,
     ) {
         self.draw_cover_composited(gpu, target, None, frame, rect, alpha, false);
+    }
+
+    /// Fit one frame into `rect` and blend it over the existing target.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_fitted(
+        &mut self,
+        gpu: &Gpu,
+        target: &Target<'_>,
+        frame: &VideoFrame,
+        rect: [f32; 4],
+        fit: Fit,
+        alpha: f32,
+    ) {
+        let whole = ([0.0, 0.0], [1.0, 1.0]);
+        let rect = match fit {
+            Fit::Cover => return self.draw_cover_alpha(gpu, target, frame, rect, alpha),
+            Fit::Stretch => rect,
+            Fit::Contain => contained(frame.display_size(), rect),
+        };
+        self.draw_with_uv(
+            gpu, target, None, frame, rect, whole.0, whole.1, alpha, false,
+        );
     }
 
     /// Cover-crop one frame into a circular slot and alpha-blend it over the
@@ -648,12 +690,20 @@ impl VideoRenderer {
         alpha: f32,
         circle_mask: bool,
     ) {
-        let (cw, ch) = (chroma_size(frame.width), chroma_size(frame.height));
+        use wgpu::TextureFormat::{R8Unorm, Rg8Unorm, Rgba8Unorm};
 
-        let chroma_fmt = if frame.nv12 {
-            wgpu::TextureFormat::Rg8Unorm
-        } else {
-            wgpu::TextureFormat::R8Unorm
+        let (cw, ch) = (chroma_size(frame.width), frame.chroma_height() as u32);
+        let (luma, chroma) = (&frame.planes[0], frame.planes.get(1));
+        let (luma_fmt, luma_row) = match frame.chroma {
+            Chroma::Packed { row_bytes } => (Rg8Unorm, row_bytes),
+            _ => (R8Unorm, frame.width),
+        };
+        let chroma_row = frame.chroma_row_bytes() as u32;
+        let (chroma_fmt, chroma, chroma_row) = match (frame.chroma, chroma) {
+            (Chroma::Packed { row_bytes }, _) => (Rgba8Unorm, luma, row_bytes),
+            (_, None) => return,
+            (_, Some(chroma)) if frame.nv12 => (Rg8Unorm, chroma, chroma_row),
+            (_, Some(chroma)) => (R8Unorm, chroma, chroma_row),
         };
 
         let mut old_y = self.y.take();
@@ -664,9 +714,9 @@ impl VideoRenderer {
             old_y.take(),
             frame.width,
             frame.height,
-            wgpu::TextureFormat::R8Unorm,
-            &frame.planes[0],
-            frame.width,
+            luma_fmt,
+            luma,
+            luma_row,
         ));
         self.uv_u = Some(Self::upload_plane(
             gpu,
@@ -674,26 +724,17 @@ impl VideoRenderer {
             cw,
             ch,
             chroma_fmt,
-            &frame.planes[1],
-            frame.chroma_row_bytes() as u32,
+            chroma,
+            chroma_row,
         ));
-        self.v = if frame.nv12 {
-            None
-        } else {
-            Some(Self::upload_plane(
-                gpu,
-                old_v.take(),
-                cw,
-                ch,
-                wgpu::TextureFormat::R8Unorm,
-                &frame.planes[2],
-                frame.chroma_row_bytes() as u32,
-            ))
-        };
+        self.v =
+            frame.planes.get(2).filter(|_| !frame.nv12).map(|plane| {
+                Self::upload_plane(gpu, old_v.take(), cw, ch, R8Unorm, plane, chroma_row)
+            });
 
         let y_ref = self.y.as_ref().expect("y uploaded");
         let uv_ref = self.uv_u.as_ref().expect("uv uploaded");
-        // NV12 reuses the luma view for the (unused) third binding.
+        // The others reuse the luma view for the (unused) third binding.
         let v_view = match &self.v {
             Some(v) => &v.view,
             None => &y_ref.view,
@@ -736,6 +777,20 @@ fn submit_frame(
 ) {
     let device = &gpu.device;
     let queue = &gpu.queue;
+    // From the right edge to the left.
+    let (uv_offset, uv_scale) = if frame.mirrored {
+        (
+            [uv_offset[0] + uv_scale[0], uv_offset[1]],
+            [-uv_scale[0], uv_scale[1]],
+        )
+    } else {
+        (uv_offset, uv_scale)
+    };
+    let layout = match frame.chroma {
+        Chroma::Packed { .. } => 2.0,
+        _ if frame.nv12 => 1.0,
+        _ => 0.0,
+    };
     queue.write_buffer(
         uniform_buf,
         0,
@@ -744,7 +799,7 @@ fn submit_frame(
             _pad0: [0.0; 2],
             rect,
             flags: [
-                if frame.nv12 { 1.0 } else { 0.0 },
+                layout,
                 alpha.clamp(0.0, 1.0),
                 if circle_mask { 1.0 } else { 0.0 },
                 0.0,

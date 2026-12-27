@@ -56,6 +56,7 @@ impl App {
             {
                 self.pause.row = row.step(1);
             }
+            KeyCode::KeyE => self.open_song_settings(),
             // There is nothing to confirm: values apply at once.
             KeyCode::Enter | KeyCode::NumpadEnter => return row != PauseRow::Buttons,
             _ => return false,
@@ -86,7 +87,7 @@ impl App {
     /// The song that is being sung also ends later or earlier, because the last
     /// notes arrive that much later or earlier. What is decided stays decided:
     /// singing goes on at the same place of the song.
-    fn shift_song_end(&mut self, change_ms: f64) {
+    pub(super) fn shift_song_end(&mut self, change_ms: f64) {
         let Screen::Gameplay(session) = &mut self.screen else {
             return;
         };
@@ -117,11 +118,18 @@ impl App {
             .or(session.audio_duration_ms)
             .unwrap_or_else(|| session.audio.duration_ms());
         let medley = &self.medley;
+        // The same points as on the cards, and only where those show them.
+        let referee = self.contest.referee();
+        let points = referee.map_or_else(|| session.engine.live_scores(), |r| r.points());
+        let hidden = self.hidden_parts().scores;
+        let points = points.into_iter().map(|score| (!hidden).then_some(score));
         let names = session.names.iter().cloned();
         PauseScene {
             title: session.song.metadata.title.clone(),
             artist: session.song.metadata.artist.clone(),
-            note: if medley.enabled {
+            note: if let Some(note) = self.gamepad.pause_note() {
+                note.into()
+            } else if medley.enabled {
                 song_start::medley_place(medley.played, medley.total)
             } else {
                 String::new()
@@ -129,7 +137,7 @@ impl App {
             has_cover: self.song_pictures.has_cover(),
             elapsed_ms: session.audio.position_ms() - start,
             total_ms: end - start,
-            singers: names.zip(session.engine.live_scores()).collect(),
+            singers: names.zip(points).collect(),
             // Not those of the stopped stage: the notice goes when it is solved.
             mics: session.mic.states(),
             mic_delay_ms: self.settings.mic_delay_ms,
@@ -162,6 +170,7 @@ pub(super) fn draw(
     let selected = (scene.row == PauseRow::Buttons).then_some(focus);
     let mut buttons = vec![
         (tr("Resume"), Command::Pause, ConfirmChoice::Resume),
+        (tr("Settings"), Command::Settings, ConfirmChoice::Settings),
         (tr("Leave"), Command::Back, ConfirmChoice::Abort),
     ];
     if can_restart {
@@ -222,15 +231,16 @@ mod tests {
         // Tab visits everything once.
         app.reset_dialog_focus();
         let mut seen = Vec::new();
-        for _ in 0..5 {
+        for _ in 0..6 {
             seen.push((app.pause.row, app.dialog_focus));
             app.key_down(KeyCode::Tab, None);
         }
         assert_eq!((app.pause.row, app.dialog_focus), seen[0]);
         assert_eq!(seen[1], (PauseRow::Buttons, ConfirmChoice::Restart));
-        assert_eq!(seen[2], (PauseRow::Buttons, ConfirmChoice::Abort));
-        assert_eq!(seen[3].0, PauseRow::MicDelay);
-        assert_eq!(seen[4].0, PauseRow::LyricsSize);
+        assert_eq!(seen[2], (PauseRow::Buttons, ConfirmChoice::Settings));
+        assert_eq!(seen[3], (PauseRow::Buttons, ConfirmChoice::Abort));
+        assert_eq!(seen[4].0, PauseRow::MicDelay);
+        assert_eq!(seen[5].0, PauseRow::LyricsSize);
 
         // Resuming works from every row, and the next pause starts afresh.
         app.key_down(KeyCode::ArrowDown, None);
@@ -303,6 +313,12 @@ mod tests {
         assert_eq!(scene.elapsed_ms, 20_000.0);
         assert_eq!(scene.singers.len(), session(&app).num_players);
         assert!(scene.note.is_empty());
+        assert!(scene.singers.iter().all(|(_, score)| score.is_some()));
+        app.hidden.scores = true;
+        let (secret, _) = app.update_pause(16.0).unwrap();
+        assert!(secret.singers.iter().all(|(_, score)| score.is_none()));
+        app.hidden.scores = false;
+        app.update_pause(16.0);
 
         app.key_down(KeyCode::Escape, None);
         let (leaving, alpha) = app.update_pause(40.0).unwrap();
@@ -361,8 +377,10 @@ mod tests {
             assert_eq!(note, if medley { "Medley 2/5" } else { "" });
             app.key_down(KeyCode::KeyR, None);
             assert!(app.user_paused());
-            app.key_down(KeyCode::ArrowRight, None);
-            assert_eq!(app.dialog_focus, ConfirmChoice::Abort);
+            for next in [ConfirmChoice::Settings, ConfirmChoice::Abort] {
+                app.key_down(KeyCode::ArrowRight, None);
+                assert_eq!(app.dialog_focus, next);
+            }
             app.key_down(KeyCode::Escape, None);
             // The run-up never leaves the excerpt.
             assert_eq!(session(&app).audio.position_ms(), 18_500.0);

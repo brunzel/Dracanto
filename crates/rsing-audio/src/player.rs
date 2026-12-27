@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::clock::SongClock;
 use crate::decode::DecodedAudio;
+use crate::extras::Extras;
 use crate::output::{Output, Source, Stream};
 
 /// Fade-out applied when a playing stream is stopped, so the output ramps
@@ -85,6 +86,10 @@ pub struct PlayerCore {
     /// The place that was heard before a jump or a pause. The next block fades
     /// it out; that sound does not count on the clock.
     leaving: Option<Leaving>,
+    /// Without the voice, and with clicks.
+    extras: Extras,
+    /// This block fades out the place that was left.
+    ending: bool,
     /// Visualizer ring buffer (pre-volume samples, interleaved).
     viz: Vec<f32>,
     viz_channels: usize,
@@ -113,6 +118,8 @@ impl Default for PlayerCore {
             heard: false,
             held: false,
             leaving: None,
+            extras: Extras::default(),
+            ending: false,
             viz: vec![0.0; VIZ_LEN],
             viz_channels: 1,
             viz_pos: 0,
@@ -149,6 +156,8 @@ impl PlayerCore {
         self.revision = self.revision.wrapping_add(1);
         self.done = false;
         self.swell = None;
+        // Both belong to the song that was played before.
+        self.extras = Extras::default();
         self.gain = self.volume;
         self.fade_start = 0;
         self.fade_frames = 0.0;
@@ -245,6 +254,14 @@ impl PlayerCore {
                 volume * gain as f32,
                 &mut self.gain,
             );
+            let heard = &mut out[..chunk_frames * channels];
+            self.extras.apply(
+                heard,
+                channels,
+                audio.sample_rate,
+                self.frame_pos,
+                gain as f32,
+            );
             self.viz_push(chunk, chunk_frames, channels);
             // The stream is retired: freeze the clock here (no more clock
             // writes from this dying callback; the caller owns the clock).
@@ -255,6 +272,11 @@ impl PlayerCore {
             }
         } else {
             apply_gain(out, chunk, chunk_frames, channels, volume, &mut self.gain);
+            // The end of what was left by a jump or a pause is silence.
+            let loud = if self.ending { 0.0 } else { 1.0 };
+            let heard = &mut out[..chunk_frames * channels];
+            self.extras
+                .apply(heard, channels, audio.sample_rate, self.frame_pos, loud);
             self.viz_push(chunk, chunk_frames, channels);
             self.frame_pos = end;
         }
@@ -339,7 +361,9 @@ impl CallbackState {
             let place = (core.frame_pos, core.revision, core.volume, core.done);
             (core.frame_pos, core.revision, core.volume) = (old.frame_pos, old.revision, 0.0);
             core.gain = old.gain;
+            core.ending = true;
             self.advance(core, data, dev_rate, dev_ch, None);
+            core.ending = false;
             (core.frame_pos, core.revision, core.volume, core.done) = place;
             core.gain = 0.0;
         } else if core.held {
@@ -593,6 +617,32 @@ impl AudioPlayer {
         self.core.lock().expect("audio core").swell = Some(swell);
     }
 
+    /// Take the voice out of the middle of the loaded stereo song, or bring it
+    /// back. Returns whether the song has two channels; with one, nothing can
+    /// be told apart. The choice lasts until another song is loaded.
+    pub fn set_without_voice(&self, without: bool) -> bool {
+        let mut core = self.core.lock().expect("audio core");
+        let stereo = core.audio.as_ref().is_some_and(|a| a.channels == 2);
+        core.extras.without_voice = without && stereo;
+        stereo
+    }
+
+    pub fn is_without_voice(&self) -> bool {
+        let core = self.core.lock().expect("audio core");
+        core.extras.without_voice
+    }
+
+    /// Play a click at every one of these places of the loaded song, until
+    /// another song is loaded. They exist in the loudspeakers only.
+    pub fn set_clicks(&self, clicks_ms: Vec<f64>) {
+        let clicks = crate::extras::in_order(clicks_ms);
+        let mut core = self.core.lock().expect("audio core");
+        let old = core.extras.set_clicks(clicks);
+        // The callback must not wait until the old ones are freed.
+        drop(core);
+        drop(old);
+    }
+
     /// Start playback on the default output device. Without a usable device
     /// the player stops playing again as soon as that is known; the game still
     /// runs, just without sound.
@@ -697,6 +747,7 @@ impl AudioPlayer {
                 frame_pos: core.frame_pos,
                 volume: core.volume,
                 swell: core.swell,
+                extras: core.extras.renewed(),
                 ..PlayerCore::default()
             };
             match fade_ms.filter(|fade| *fade > 0.0 && core.audible()) {
@@ -799,6 +850,62 @@ mod tests {
         // Another song starts without it.
         core.lock().unwrap().load(ramp_audio(10, 1, 1000));
         assert!(core.lock().unwrap().swell.is_none());
+    }
+
+    #[test]
+    fn clicks_and_the_removed_voice_are_heard_without_touching_clock_and_picture() {
+        for (rate, dev_rate, dev_ch) in [
+            (48_000, 48_000, 2),
+            (44_100, 48_000, 2),
+            (48_000, 44_100, 1),
+        ] {
+            let player = AudioPlayer::new(None);
+            // The same on both sides, as a voice.
+            let samples = (0..rate as usize)
+                .flat_map(|i| [(i as f32 * 0.13).sin() * 0.5; 2])
+                .collect();
+            let audio = DecodedAudio {
+                samples,
+                channels: 2,
+                sample_rate: rate,
+            };
+            let core = player.core();
+            core.lock().unwrap().load(Arc::new(audio));
+            assert!(player.set_without_voice(true) && player.is_without_voice());
+            player.set_clicks(vec![500.0]);
+            let mut callback = CallbackState::default();
+            let mut heard = Vec::new();
+            for block in 1..=9 {
+                let mut data = vec![0.0; dev_rate as usize / 10 * dev_ch];
+                let clock = player.clock();
+                callback.render(
+                    &mut core.lock().unwrap(),
+                    &mut data,
+                    dev_rate,
+                    dev_ch,
+                    clock,
+                );
+                assert!((clock.position_ms() - block as f64 * 100.0).abs() < 1.0);
+                heard.extend(data);
+            }
+            let peak = |from: f64, to: f64| {
+                let at = |ms: f64| (ms / 1000.0 * dev_rate as f64) as usize * dev_ch;
+                let part = heard[at(from)..at(to)].iter();
+                part.fold(0.0f32, |peak, s| peak.max(s.abs()))
+            };
+            assert!(peak(0.0, 20.0) > 0.3, "the voice fades out");
+            assert!(peak(200.0, 499.0) < 0.05, "{}", peak(200.0, 499.0));
+            assert!(peak(499.0, 514.0) > 0.12, "the click");
+            assert!(peak(520.0, 900.0) < 0.05);
+            // The visualizer shows the song itself.
+            let shown = core.lock().unwrap().viz_recent(None);
+            assert!(shown.iter().fold(0.0f32, |peak, s| peak.max(s.abs())) > 0.45);
+            // The next song starts as it is.
+            core.lock().unwrap().load(ramp_audio(10, 1, 1000));
+            assert!(!player.is_without_voice());
+            assert!(!player.set_without_voice(true), "one channel");
+            assert!(!player.is_without_voice());
+        }
     }
 
     #[test]

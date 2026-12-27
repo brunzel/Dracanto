@@ -381,7 +381,7 @@ impl ModelTest {
             list,
             34. * s,
             h - 40. * s,
-            tr("Tab / arrows: select · Enter: activate · Esc / right-click: settings"),
+            &pad::hint("Tab / arrows: select · Enter: activate · Esc / right-click: settings"),
             FontSpec::body(16. * s),
             rsing_render::TEXT_DIM,
             Some(w - 68. * s),
@@ -403,8 +403,8 @@ impl App {
             let audio_ms = self.song_preview.audio_position_ms(&entry.txt_path)?;
             preview_beat_phase(audio_ms, entry.metadata.bpm, entry.metadata.gap_ms as f64)
         });
-        let paused = matches!(&self.screen, Screen::Gameplay(s) if s.paused)
-            || self.game.state == AppState::ConfirmExit;
+        let paused =
+            (self.user_paused() && !self.song_rests()) || self.game.state == AppState::ConfirmExit;
         let streak = if self.game.state == AppState::Gameplay {
             if let Screen::Gameplay(session) = &self.screen {
                 session
@@ -569,7 +569,8 @@ mod tests {
     fn empty_library_navigation_and_controls() {
         let mut app = App::from_library(Vec::new(), Default::default(), theme_catalog());
         app.game.state = AppState::Settings;
-        app.settings_menu.list.cursor = rsing_ui::SettingsMenu::ROW_MODEL_TEST;
+        app.settings_page
+            .focus(rsing_ui::settings_page::Row::MeetCanti);
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ModelTest);
         app.key_down(KeyCode::Escape, None);

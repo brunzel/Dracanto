@@ -3,7 +3,7 @@
 
 use crate::motion;
 use crate::sheet::x_for;
-use crate::stage_layout::{StageLayout, Storey};
+use crate::stage_layout::{Field, StageLayout};
 use rsing_render::{
     draw_icon, DrawList, FontSpec, Gpu, Rect, TextRenderer, ACCENT2, ON_SCRIM, SCRIM,
 };
@@ -20,9 +20,17 @@ pub fn number(remaining_ms: f64) -> u32 {
     (remaining_ms / 1_000.0).ceil().max(1.0) as u32
 }
 
-/// Draw over the note sheets of the voices `storeys`: what lies before
-/// `goal_ms` is dimmed, and a number at the playhead counts down to it. Without
-/// sheets only the number is there, where no words are.
+/// The size of a number at the playhead of a sheet. A low sheet gets a smaller
+/// one, so that the sheets above and below stay free.
+pub(crate) fn dial_size(layout: &StageLayout, field: &Field) -> f32 {
+    let small = layout.voices > 1 || layout.own_sheets();
+    let size = if small { SMALL } else { 1.0 } * DISC * layout.scale;
+    size.min(field.panel.h * 0.86)
+}
+
+/// Draw over the note sheets `fields`: what lies before `goal_ms` is dimmed, and
+/// a number at the playhead counts down to it. Without sheets only the number is
+/// there, where no words are.
 pub(crate) fn draw(
     text: &mut TextRenderer,
     gpu: &Gpu,
@@ -30,13 +38,12 @@ pub(crate) fn draw(
     clock_ms: f64,
     goal_ms: f64,
     layout: &StageLayout,
-    storeys: Option<&[usize]>,
+    fields: Option<&[Field]>,
 ) {
     let remaining = goal_ms - clock_ms;
     if remaining <= 0.0 {
         return;
     }
-    let s = layout.scale;
     let mut dial = |center: [f32; 2], size: f32, list: &mut DrawList| {
         let dial = Dial {
             center,
@@ -49,29 +56,22 @@ pub(crate) fn draw(
         };
         draw_dial(&dial, text, gpu, list);
     };
-    let Some(storeys) = storeys else {
+    let Some(fields) = fields else {
         let (center, size) = layout.run_up();
         dial(center, size, list);
         return;
     };
-    let size = if layout.voices > 1 { SMALL } else { 1.0 } * DISC * s;
-    for &storey in storeys {
-        draw_veil(list, clock_ms, goal_ms, layout, storey);
-        let sheet = layout.storey(storey).sheet;
+    for field in fields {
+        draw_veil(list, clock_ms, goal_ms, field);
+        let sheet = field.sheet;
         let center = [sheet.playhead_x, sheet.top + sheet.height / 2.0];
-        dial(center, size, list);
+        dial(center, dial_size(layout, field), list);
     }
 }
 
 /// Dim the notes that are sung already, up to the goal.
-fn draw_veil(
-    list: &mut DrawList,
-    clock_ms: f64,
-    goal_ms: f64,
-    layout: &StageLayout,
-    storey: usize,
-) {
-    let Storey { sheet, panel, .. } = layout.storey(storey);
+fn draw_veil(list: &mut DrawList, clock_ms: f64, goal_ms: f64, field: &Field) {
+    let Field { sheet, panel } = *field;
     let s = sheet.scale;
     let goal = x_for(goal_ms, clock_ms, &sheet).min(sheet.left + sheet.width);
     let start = list.items.len();
@@ -155,5 +155,19 @@ mod tests {
             [3_000.0, 2_000.1, 2_000.0, 1_000.0, 999.0, 1.0].map(number),
             [3, 3, 2, 1, 1, 1]
         );
+    }
+
+    #[test]
+    fn the_number_fits_into_the_lowest_sheet() {
+        let stage = |voices, singers: [usize; 2]| {
+            let players = singers.iter().sum();
+            let layout = StageLayout::with_voices(players, voices, false, 1280.0, 720.0);
+            layout.with_own_sheets(singers)
+        };
+        let size = |layout: StageLayout| dial_size(&layout, &layout.field(0, 0));
+        assert_eq!(size(stage(1, [1, 0])), DISC);
+        assert_eq!(size(stage(2, [1, 1])), DISC * SMALL);
+        let low = stage(2, [4, 2]);
+        assert!(size(low) < low.field(0, 0).panel.h && size(low) >= 48.0);
     }
 }

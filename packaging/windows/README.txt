@@ -17,6 +17,7 @@ SONGS
 KEYS
   Arrows choose, Enter selects, Esc goes back, P pauses a song, F11 switches
   full screen. The mouse works everywhere.
+  With a gamepad, the lower button selects and the right one goes back.
 
 IF SOMETHING GOES WRONG
   Start the game in a command prompt and read the messages in log.txt:

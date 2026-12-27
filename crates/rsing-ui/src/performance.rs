@@ -4,7 +4,7 @@
 use crate::feedback::LineGrade;
 use rsing_format::Song;
 use rsing_render::{Color, GOLD, INFO, SUCCESS, TEXT_MUTED};
-use rsing_scoring::{line_bonus_factor, PlayerResult, LINE_BONUS_POINTS, NOTE_POINTS};
+use rsing_scoring::{line_bonus_factor, PlayerResult};
 
 /// Longer songs and medleys merge neighboring lines, or the blocks would get
 /// too thin to tell apart from across the room.
@@ -105,6 +105,7 @@ impl Performance {
         }
 
         let total: f64 = lines.iter().map(|l| l.weight).sum();
+        let [for_notes, for_lines] = result.worth;
         let mut points = Vec::with_capacity(notes.len());
         let mut sung = vec![0.0; all.len()];
         let (mut position, mut score) = (0.0_f64, 0.0);
@@ -114,10 +115,10 @@ impl Performance {
             sung[line] += weight;
             let share = sung[line] / all[line].weight;
             position = position.max(place[line] as f64 + share);
-            score += NOTE_POINTS * weight * r.score / total;
+            score += for_notes * weight * r.score / total;
             if share > 1.0 - 1e-9 && complete[line] {
                 let coverage = all[line].hit / all[line].weight;
-                score += LINE_BONUS_POINTS / lines.len() as f64 * line_bonus_factor(coverage);
+                score += for_lines / lines.len() as f64 * line_bonus_factor(coverage);
             }
             points.push((position, score));
             if r.hit {
@@ -260,7 +261,7 @@ impl Strip {
     }
 }
 
-/// How two to four singers followed each other. Sums that only ever grow all
+/// How two to six singers followed each other. Sums that only ever grow all
 /// look like the same diagonal, so the race shows the distance to the leader.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Race {

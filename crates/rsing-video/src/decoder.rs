@@ -675,7 +675,12 @@ unsafe fn color_matrix(frame: *const sys::AVFrame) -> ColorMatrix {
 }
 
 /// Copy plane `i` row-by-row (dropping stride padding).
-unsafe fn copy_plane(frame: *mut sys::AVFrame, i: usize, width: usize, height: usize) -> Vec<u8> {
+pub(crate) unsafe fn copy_plane(
+    frame: *mut sys::AVFrame,
+    i: usize,
+    width: usize,
+    height: usize,
+) -> Vec<u8> {
     let src = (*frame).data[i];
     // Negative for bottom-up images.
     let stride = (*frame).linesize[i] as isize;
@@ -701,7 +706,7 @@ fn eagain() -> i32 {
     }
 }
 
-fn err_str(what: &str, ret: i32) -> String {
+pub(crate) fn err_str(what: &str, ret: i32) -> String {
     // `c_char` is signed on x86_64/macOS but unsigned on aarch64 Linux.
     let mut buf = [0 as std::ffi::c_char; sys::AV_ERROR_MAX_STRING_SIZE];
     unsafe { sys::av_strerror(ret, buf.as_mut_ptr(), buf.len()) };

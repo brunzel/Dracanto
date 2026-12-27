@@ -2,14 +2,14 @@
 //! The caller draws the note sheet and the first line below it, as they will
 //! stand at the start.
 
-use crate::i18n::{numbered, tr};
+use crate::i18n::tr;
 use crate::mic_test::mic_notice;
 use crate::motion;
 use crate::pointer::{Action, Command, HitRegion};
 use crate::run_up::{draw_dial, Dial};
-use crate::stage_layout::StageLayout;
+use crate::stage_layout::{Field, StageLayout};
 use crate::starlight::{fit_width, label, name_and_part, panel, score_label};
-use rsing_platform::mic::MicState;
+use rsing_platform::mic::{MicState, MAX_PLAYERS};
 use rsing_render::{
     draw_icon, DrawList, FontSpec, Gpu, Rect, TextRenderer, DANGER, GOLD, ON_SCRIM, PANEL,
     PANEL_BORDER, PLAYER_COLORS, SCRIM, TEXT, TEXT_DIM,
@@ -65,6 +65,9 @@ pub struct CountIn<'a> {
     pub record: Option<(i64, &'a str)>,
     pub singers: &'a [Singer<'a>],
     pub duet: Option<Duet>,
+    /// How many singers of each voice have an own note sheet; zeros if they
+    /// share one.
+    pub own_sheets: [usize; 2],
     pub large_lyrics: bool,
     pub has_cover: bool,
     pub remaining_ms: f64,
@@ -109,7 +112,7 @@ impl Layout {
         let sheet = StageLayout::new(singers, false, w, h).sheet;
         let s = sheet.scale;
         let bottom = sheet.top - 30.0 * s;
-        let singers = singers.min(4);
+        let singers = singers.min(MAX_PLAYERS);
         let columns = singers.div_ceil(2);
         // The gap after the last column is the margin of the screen.
         let chips = columns as f32 * (Self::chip_width(columns) + CHIP_GAP);
@@ -129,10 +132,11 @@ impl Layout {
     }
 
     fn chip_width(columns: usize) -> f32 {
-        if columns < 2 {
-            264.0
-        } else {
-            224.0
+        match columns {
+            0 | 1 => 264.0,
+            2 => 224.0,
+            // The title keeps its room.
+            _ => 184.0,
         }
     }
 
@@ -202,7 +206,7 @@ pub fn draw(
     let start = list.items.len();
     draw_card(scene, &layout, leaving, text, gpu, list);
     list.present_since(start, [-slide(entry(0)), 0.0], entry(0));
-    for (i, singer) in scene.singers.iter().take(4).enumerate() {
+    for (i, singer) in scene.singers.iter().take(MAX_PLAYERS).enumerate() {
         let start = list.items.len();
         draw_chip(singer, i, layout.chip(i), layout.scale, text, gpu, list);
         let shown = entry(i + 1);
@@ -247,16 +251,17 @@ pub fn draw(
 
 /// The keys that a duet adds to its count-in.
 fn key_hints(duet: Duet, singers: usize) -> String {
+    use crate::pad::hint;
     let count = if duet.paused {
-        tr("Space = continue")
+        hint("Space = continue")
     } else {
-        tr("Space = pause")
+        hint("Space = pause")
     };
     if singers < 2 {
-        return format!("{}   {count}", tr("Tab = change part"));
+        return format!("{}   {count}", hint("Tab = change part"));
     }
-    let one = numbered("1-{n} = change one part", singers.min(4));
-    format!("{}   {one}   {count}", tr("Tab = swap parts"))
+    let one = crate::pad::numbered_hint("1-{n} = change one part", singers.min(MAX_PLAYERS));
+    format!("{}   {one}   {count}", hint("Tab = swap parts"))
 }
 
 /// Where the time bar stands during the song.
@@ -418,7 +423,7 @@ fn draw_chip(
     gpu: &Gpu,
     list: &mut DrawList,
 ) {
-    let color = PLAYER_COLORS[index];
+    let color = PLAYER_COLORS[index % PLAYER_COLORS.len()];
     panel(list, r, s, color);
     let notice = mic_notice(singer.mic);
     let level = match notice {
@@ -510,31 +515,39 @@ fn draw_count(
     h: f32,
 ) {
     let sung = scene.duet.map_or(1, |duet| duet.sung);
-    let stage = StageLayout::with_voices(scene.singers.len(), sung, scene.large_lyrics, w, h);
-    for storey in 0..stage.voices {
-        let start = list.items.len();
-        draw_count_in(scene, &stage, storey, text, gpu, list);
-        let left = if scene.status.is_none() {
-            1.0 - handover(scene.remaining_ms)
-        } else {
-            1.0
-        };
-        list.present_since(start, [0.0; 2], left * motion::ease(scene.age_ms / 160.0));
+    // As long as nothing is known about the song, there are no sheets.
+    let own = scene.status.map_or(scene.own_sheets, |_| [0; 2]);
+    let stage = StageLayout::with_voices(scene.singers.len(), sung, scene.large_lyrics, w, h)
+        .with_own_sheets(own);
+    for (storey, own) in own.into_iter().enumerate().take(stage.voices) {
+        let sheets = if stage.own_sheets() { own } else { 1 };
+        for place in 0..sheets.max(1) {
+            let start = list.items.len();
+            draw_count_in(scene, &stage, stage.field(storey, place), text, gpu, list);
+            let left = if scene.status.is_none() {
+                1.0 - handover(scene.remaining_ms)
+            } else {
+                1.0
+            };
+            list.present_since(start, [0.0; 2], left * motion::ease(scene.age_ms / 160.0));
+        }
     }
 }
 
 fn draw_count_in(
     scene: &CountIn<'_>,
     stage: &StageLayout,
-    storey: usize,
+    Field { sheet, panel }: Field,
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
 ) {
-    let sheet = stage.storey(storey).sheet;
     let s = sheet.scale;
     let center = [sheet.playhead_x, sheet.top + sheet.height / 2.0];
-    let size = if stage.voices > 1 { SMALL_DIAL } else { DIAL };
+    let low = stage.voices > 1 || stage.own_sheets();
+    let size = if low { SMALL_DIAL } else { DIAL };
+    // Sheets above and below stay free.
+    let size = size.min(panel.h / s * 0.9);
     let d = size * s;
     if let Some(status) = scene.status {
         // Nothing is known about the song yet, so there is no sheet.
@@ -662,7 +675,7 @@ mod tests {
             (1728.0, 1117.0),
         ] {
             let sheet = StageLayout::new(1, false, w, h).sheet;
-            for singers in 1..=4 {
+            for singers in 1..=MAX_PLAYERS {
                 let layout = Layout::new(singers, w, h);
                 let s = layout.scale;
                 let (x, floor) = canti(singers, w, h);
@@ -747,7 +760,7 @@ mod tests {
             for (w, h) in [(1280.0, 720.0), (1024.0, 768.0), (640.0, 360.0)] {
                 let (s, line) = (crate::viewport_scale(w, h), key_line(w, h));
                 for paused in [false, true] {
-                    let hints = key_hints(Duet { sung: 2, paused }, 4);
+                    let hints = key_hints(Duet { sung: 2, paused }, MAX_PLAYERS);
                     let width = text.measure(&hints, FontSpec::body(18.0 * s), None).0;
                     assert!(width <= line.w - 36.0 * s, "{language:?} {w}x{h}: {hints}");
                 }

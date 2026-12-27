@@ -1,7 +1,7 @@
 use rsing_scoring::ScoreParts;
 use rsing_ui::{
     carousel_motion::CarouselMotion, countdown_motion::CountdownMotion, motion::*,
-    results_motion::ResultsMotion,
+    results_motion::ResultsMotion, MAX_PLAYERS,
 };
 const NORMAL: MotionPolicy = MotionPolicy {
     mode: rsing_library::MotionMode::Normal,
@@ -191,17 +191,17 @@ fn repeated_sessions_keep_effect_state_bounded() {
         let mut result = ResultsMotion::open(&[PERFECT]);
         let mut feedback = PerformanceFeedback::default();
         for note in 0..100 {
-            for player in 0..4 {
+            for player in 0..MAX_PLAYERS {
                 feedback.observe(player, sung(note));
                 assert!(feedback.events().len() <= MAX_EVENTS);
             }
         }
         let quotas = particle_quotas(feedback.events(), MotionPolicy::default());
         assert!(quotas.iter().sum::<usize>() <= 192);
-        feedback.settle(&[10000; 4]);
+        feedback.settle(&[10000; MAX_PLAYERS]);
         feedback.observe(0, sung(99));
         assert!(feedback.events().is_empty());
-        assert_eq!(feedback.displayed_scores, [10000.; 4]);
+        assert_eq!(feedback.displayed_scores, [10000.; MAX_PLAYERS]);
         result.advance(f64::MAX);
         assert_eq!(result.celebration_age_ms(NORMAL), None);
         assert!(result.reveal_complete(NORMAL));

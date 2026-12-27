@@ -40,6 +40,19 @@ pub(crate) enum ThemeToken {
     Player2,
     Player3,
     Player4,
+    Player5,
+    Player6,
+}
+
+/// What the background behind the screens shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scenery {
+    /// Soft lights, drifting bubbles and stars everywhere.
+    #[default]
+    Stage,
+    /// A blue gradient with bright bars and stars that twinkle near the lower
+    /// edge.
+    StarBand,
 }
 
 /// Complete runtime palette. It is `Copy`, so selecting a palette once per
@@ -69,6 +82,9 @@ pub struct ThemePalette {
     /// Canti's rim light. Custom themes may set `CANTI_GLOW`; otherwise it
     /// follows `ACCENT`. Built-ins pick a hue that separates from his ember fabric.
     pub canti_glow: Color,
+    /// Not a color, but it belongs to the look of a built-in theme. A theme from
+    /// a file has that of the theme from which it starts.
+    pub scenery: Scenery,
 }
 
 impl ThemePalette {
@@ -99,6 +115,8 @@ impl ThemePalette {
             ThemeToken::Player2 => self.mic_color(PLAYER2_ON_LIGHT, PLAYER2_ON_DARK),
             ThemeToken::Player3 => self.mic_color(PLAYER3_ON_LIGHT, PLAYER3_ON_DARK),
             ThemeToken::Player4 => self.mic_color(PLAYER4_ON_LIGHT, PLAYER4_ON_DARK),
+            ThemeToken::Player5 => self.mic_color(PLAYER5_ON_LIGHT, PLAYER5_ON_DARK),
+            ThemeToken::Player6 => self.mic_color(PLAYER6_ON_LIGHT, PLAYER6_ON_DARK),
         }
     }
 
@@ -114,10 +132,11 @@ impl ThemePalette {
 }
 
 /// Fixed microphone colors (blue = player 1, red = player 2), as on
-/// two-channel wireless microphone sets. Players 3 and 4 have an amber and a
-/// mint that also stay apart from them, and from each other, with a red-green
-/// deficiency. Themes cannot override them; only the shade follows the
-/// background so they stay readable.
+/// two-channel wireless microphone sets. Players 3 to 6 have an amber, a mint,
+/// a magenta and a green that also stay apart from them, and from each other,
+/// with a red-green deficiency. Themes cannot override them, so that a theme
+/// from a folder has all six as well; only the shade follows the background so
+/// they stay readable.
 const PLAYER1_ON_LIGHT: Color = rgb(0x2F6FD6);
 const PLAYER1_ON_DARK: Color = rgb(0x5E9EFF);
 const PLAYER2_ON_LIGHT: Color = rgb(0xD13B3B);
@@ -126,6 +145,10 @@ const PLAYER3_ON_LIGHT: Color = rgb(0xD9A43B);
 const PLAYER3_ON_DARK: Color = rgb(0xFFDB91);
 const PLAYER4_ON_LIGHT: Color = rgb(0x7BA88F);
 const PLAYER4_ON_DARK: Color = rgb(0x71E9DF);
+const PLAYER5_ON_LIGHT: Color = rgb(0xC82A92);
+const PLAYER5_ON_DARK: Color = rgb(0xEE4FB4);
+const PLAYER6_ON_LIGHT: Color = rgb(0x47806A);
+const PLAYER6_ON_DARK: Color = rgb(0x46940F);
 
 fn relative_luminance(color: Color) -> f32 {
     let channel = |c: f32| {
@@ -169,6 +192,7 @@ pub const WARM_SAND_PALETTE: ThemePalette = ThemePalette {
     on_scrim: rgb(0xD0C7BD),
     lyrics_next: rgb(0xD0C7BD),
     canti_glow: rgb(0x7BA88F),
+    scenery: Scenery::Stage,
 };
 
 pub const SAGE_PALETTE: ThemePalette = ThemePalette {
@@ -193,6 +217,7 @@ pub const SAGE_PALETTE: ThemePalette = ThemePalette {
     on_scrim: rgb(0xD2DCD0),
     lyrics_next: rgb(0x9AA79B),
     canti_glow: rgb(0x5F8F74),
+    scenery: Scenery::Stage,
 };
 
 pub const MIDNIGHT_PALETTE: ThemePalette = ThemePalette {
@@ -217,6 +242,7 @@ pub const MIDNIGHT_PALETTE: ThemePalette = ThemePalette {
     on_scrim: rgb(0xE8E0D4),
     lyrics_next: rgb(0xB5A996),
     canti_glow: rgb(0x8FC0A6),
+    scenery: Scenery::Stage,
 };
 
 /// Starlight: the concert-stage palette. All graphics use these
@@ -243,6 +269,7 @@ pub const STARLIGHT_PALETTE: ThemePalette = ThemePalette {
     on_scrim: rgb(0xF5F2FF),
     lyrics_next: rgb(0xB6B2CF),
     canti_glow: rgb(0xAD94FF),
+    scenery: Scenery::Stage,
 };
 pub const AURORA_PALETTE: ThemePalette = ThemePalette {
     bg: rgb(0x0C2023),
@@ -268,13 +295,40 @@ pub const AFTERGLOW_PALETTE: ThemePalette = ThemePalette {
     canti_glow: rgb(0xFFDB91),
     ..STARLIGHT_PALETTE
 };
-pub const BUILTIN_THEME_NAMES: [&str; 6] = [
+/// Retro Blue: the look of the karaoke games of the 2000s, drawn anew. Deep blue
+/// behind light blue bars and light text.
+pub const RETRO_BLUE_PALETTE: ThemePalette = ThemePalette {
+    bg: rgb(0x0A2870),
+    surface: rgb(0x0F2F7A),
+    surface_soft: rgb(0x12337F),
+    text: rgb(0xF4F9FF),
+    text_dim: rgb(0xBCD3F8),
+    text_muted: rgb(0x9DBBEC),
+    accent: rgb(0x7CC4FF),
+    accent2: rgb(0xC4E9FF),
+    accent_hot: rgb(0x4C9BFF),
+    success: rgb(0xC4E9FF),
+    gold: rgb(0xFFDB91),
+    danger: rgb(0xFF9BA8),
+    info: rgb(0x9CCBFF),
+    panel: rgb(0x0F2F7A),
+    panel_soft: rgb(0x12337F),
+    panel_border: rgb(0x3D6CC6),
+    border: rgb(0x3D6CC6),
+    scrim: rgb(0x06143A),
+    on_scrim: rgb(0xF4F9FF),
+    lyrics_next: rgb(0xBCD3F8),
+    canti_glow: rgb(0x8FD3FF),
+    scenery: Scenery::StarBand,
+};
+pub const BUILTIN_THEME_NAMES: [&str; 7] = [
     "starlight",
     "aurora",
     "afterglow",
     "warm_sand",
     "sage",
     "midnight",
+    "retro_blue",
 ];
 
 const THEME_SCREENS: [&str; 10] = [
@@ -384,6 +438,7 @@ impl ThemeCatalog {
             ("warm_sand", WARM_SAND_PALETTE),
             ("sage", SAGE_PALETTE),
             ("midnight", MIDNIGHT_PALETTE),
+            ("retro_blue", RETRO_BLUE_PALETTE),
         ] {
             let screens = THEME_SCREENS
                 .iter()
@@ -542,6 +597,7 @@ fn builtin_palette_for(name: &str, screen: &str) -> ThemePalette {
         "afterglow" => AFTERGLOW_PALETTE,
         "sage" => SAGE_PALETTE,
         "midnight" => MIDNIGHT_PALETTE,
+        "retro_blue" => RETRO_BLUE_PALETTE,
         _ => WARM_SAND_PALETTE,
     };
     match (name, screen) {
@@ -603,10 +659,12 @@ pub const PLAYER1: Color = Color::themed(0x2F, 0x6F, 0xD6, ThemeToken::Player1);
 pub const PLAYER2: Color = Color::themed(0xD1, 0x3B, 0x3B, ThemeToken::Player2);
 pub const PLAYER3: Color = Color::themed(0xD9, 0xA4, 0x3B, ThemeToken::Player3);
 pub const PLAYER4: Color = Color::themed(0x7B, 0xA8, 0x8F, ThemeToken::Player4);
+pub const PLAYER5: Color = Color::themed(0xC8, 0x2A, 0x92, ThemeToken::Player5);
+pub const PLAYER6: Color = Color::themed(0x47, 0x80, 0x6A, ThemeToken::Player6);
 
 /// Player 1 is blue and player 2 red in every theme, matching the
-/// microphones; players 3 and 4 are amber and mint.
-pub const PLAYER_COLORS: [Color; 4] = [PLAYER1, PLAYER2, PLAYER3, PLAYER4];
+/// microphones; players 3 to 6 are amber, mint, magenta and green.
+pub const PLAYER_COLORS: [Color; 6] = [PLAYER1, PLAYER2, PLAYER3, PLAYER4, PLAYER5, PLAYER6];
 
 /// Fonts available in the design system (embedded OFL TTFs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -688,6 +746,7 @@ mod tests {
         assert_eq!(palette_for("warm_sand", "settings"), WARM_SAND_PALETTE);
         assert_eq!(palette_for("sage", "settings"), SAGE_PALETTE);
         assert_eq!(palette_for("midnight", "settings"), MIDNIGHT_PALETTE);
+        assert_eq!(palette_for("retro_blue", "settings"), RETRO_BLUE_PALETTE);
         assert_eq!(palette_for("sage", "gameplay").scrim, rgb(0x1A2117));
         assert_eq!(
             palette_for("midnight", "main_menu").surface_soft,
@@ -714,14 +773,71 @@ mod tests {
                 let red = palette.color(ThemeToken::Player2);
                 assert!(blue.0[2] > blue.0[0] && blue.0[2] > blue.0[1], "{name}");
                 assert!(red.0[0] > red.0[1] && red.0[0] > red.0[2], "{name}");
+                let last = [ThemeToken::Player5, ThemeToken::Player6];
+                let [magenta, green] = last.map(|token| palette.color(token));
                 for surface in [palette.bg, palette.panel, palette.surface_soft] {
-                    assert!(contrast(blue, surface) >= 3.0, "{name}/{screen}");
-                    assert!(contrast(red, surface) >= 3.0, "{name}/{screen}");
+                    for color in [blue, red, magenta, green] {
+                        assert!(contrast(color, surface) >= 3.0, "{name}/{screen}");
+                    }
                 }
             }
         }
         assert_eq!(PLAYER_COLORS[0], PLAYER1);
         assert_eq!(PLAYER_COLORS[1], PLAYER2);
+    }
+
+    #[test]
+    fn every_name_has_its_own_palette_and_text_that_can_be_read() {
+        let contrast = |a: Color, b: Color| {
+            let (a, b) = (relative_luminance(a), relative_luminance(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        let catalog = ThemeCatalog::builtins();
+        assert_eq!(catalog.names().len(), BUILTIN_THEME_NAMES.len());
+        for name in BUILTIN_THEME_NAMES {
+            assert!(catalog.contains(name));
+            let warm = palette_for(name, "settings") == WARM_SAND_PALETTE;
+            assert_eq!(warm, name == "warm_sand", "{name} has no palette");
+            for screen in THEME_SCREENS {
+                let palette = catalog.palette_for(name, screen);
+                assert_eq!(palette, palette_for(name, screen), "{name}/{screen}");
+                for ground in [palette.bg, palette.panel, palette.surface_soft] {
+                    assert!(contrast(palette.text, ground) >= 7.0, "{name}/{screen}");
+                }
+                assert!(contrast(palette.on_scrim, palette.scrim) >= 7.0, "{name}");
+            }
+        }
+        // The blue theme has blue behind all of its text, also the quiet one.
+        let blue = RETRO_BLUE_PALETTE;
+        for ground in [blue.bg, blue.panel, blue.surface_soft] {
+            for ink in [
+                blue.text_dim,
+                blue.text_muted,
+                blue.accent,
+                blue.gold,
+                blue.danger,
+            ] {
+                assert!(contrast(ink, ground) >= 4.5);
+            }
+            assert!(ground.0[2] > ground.0[1] && ground.0[1] > ground.0[0]);
+        }
+        assert!(contrast(blue.scrim, blue.accent) >= 4.5, "a selected row");
+    }
+
+    #[test]
+    fn a_theme_from_a_file_keeps_the_scenery_of_the_one_it_starts_from() {
+        let root = std::env::temp_dir().join(format!("rsing-scenery-{}", std::process::id()));
+        for theme in ["retro_blue", "ocean"] {
+            let folder = root.join(theme);
+            std::fs::create_dir_all(&folder).expect("create theme fixture");
+            std::fs::write(folder.join("base.yaml"), "BG: \"#123\"\n").expect("write base");
+        }
+        let catalog = ThemeCatalog::from_dir(&root);
+        for (theme, scenery) in [("retro_blue", Scenery::StarBand), ("ocean", Scenery::Stage)] {
+            let palette = catalog.palette_for(theme, "main_menu");
+            assert_eq!((palette.bg, palette.scenery), (rgb(0x112233), scenery));
+        }
+        std::fs::remove_dir_all(root).expect("remove theme fixture");
     }
 
     /// CIELAB as seen with a color vision matrix (Machado et al. 2009).
@@ -774,7 +890,7 @@ mod tests {
     }
 
     #[test]
-    fn four_singers_are_told_apart_with_a_red_green_deficiency_too() {
+    fn six_singers_are_told_apart_with_a_red_green_deficiency_too() {
         // A published pair of the CIEDE2000 test data.
         let known = difference([50.0, 2.6772, -79.7751], [50.0, 0.0, -82.7485]);
         assert!((known - 2.0425).abs() < 0.001, "{known}");
@@ -796,12 +912,15 @@ mod tests {
             ThemeToken::Player2,
             ThemeToken::Player3,
             ThemeToken::Player4,
+            ThemeToken::Player5,
+            ThemeToken::Player6,
         ];
+        assert_eq!(tokens.len(), PLAYER_COLORS.len());
         for name in BUILTIN_THEME_NAMES {
             let colors = tokens.map(|token| palette_for(name, "gameplay").color(token));
             for (sight, matrix) in sights.iter().enumerate() {
-                for a in 0..4 {
-                    for b in a + 1..4 {
+                for a in 0..colors.len() {
+                    for b in a + 1..colors.len() {
                         let gap = difference(lab(colors[a], *matrix), lab(colors[b], *matrix));
                         assert!(gap >= 12.0, "{name}, sight {sight}: {a}/{b} {gap:.1}");
                     }

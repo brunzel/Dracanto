@@ -107,6 +107,7 @@ fn script_family(ch: char, font: FontSpec) -> &'static str {
 use cosmic_text::{Attrs, Buffer, Family, Metrics, Shaping, SwashCache, SwashContent};
 
 use crate::draw::{Color, DrawList};
+use crate::pad_signs;
 use crate::theme::{FontFamily, Weight};
 
 /// Font request: family + weight + pixel size.
@@ -578,6 +579,20 @@ impl TextRenderer {
         ranges: &[std::ops::Range<usize>],
         max_width: Option<f32>,
     ) {
+        // The signs of a game controller take the place of a letter that is as
+        // wide as high, and as long in bytes. `emit` draws them.
+        let written = text;
+        let filled = written.contains(pad_signs::is_sign).then(|| {
+            let fill = |ch| {
+                if pad_signs::is_sign(ch) {
+                    pad_signs::FILLER
+                } else {
+                    ch
+                }
+            };
+            written.chars().map(fill).collect::<String>()
+        });
+        let text = filled.as_deref().unwrap_or(written);
         // Text without a size never ends in the shaping library.
         let size = font.size.max(1.0);
         self.buffer
@@ -600,7 +615,7 @@ impl TextRenderer {
         let mut spans = Vec::new();
         let mut start = 0;
         let mut previous = None;
-        for (index, ch) in text.char_indices() {
+        for ((index, ch), sign) in text.char_indices().zip(written.chars()) {
             let family = if matches!(ch, '\u{200c}' | '\u{200d}' | '\u{fe0f}') {
                 previous.map_or(font.family.family_name(), |(family, _)| family)
             } else if let Some(lender) = self.borrowed[font.family as usize].get(&ch) {
@@ -608,29 +623,31 @@ impl TextRenderer {
             } else {
                 script_family(ch, font)
             };
-            let highlighted = ranges.iter().any(|r| r.contains(&index));
-            let current = (family, highlighted);
-            if let Some((old_family, old_highlighted)) = previous {
-                if current != (old_family, old_highlighted) {
+            // What `emit` has to know: a highlight, or the sign to draw.
+            let mark = if pad_signs::is_sign(sign) {
+                sign as usize
+            } else {
+                usize::from(ranges.iter().any(|r| r.contains(&index)))
+            };
+            let current = (family, mark);
+            if let Some((old_family, old_mark)) = previous {
+                if current != (old_family, old_mark) {
                     spans.push((
                         &text[start..index],
                         attrs
                             .clone()
                             .family(Family::Name(old_family))
-                            .metadata(usize::from(old_highlighted)),
+                            .metadata(old_mark),
                     ));
                     start = index;
                 }
             }
             previous = Some(current);
         }
-        if let Some((family, highlighted)) = previous {
+        if let Some((family, mark)) = previous {
             spans.push((
                 &text[start..],
-                attrs
-                    .clone()
-                    .family(Family::Name(family))
-                    .metadata(usize::from(highlighted)),
+                attrs.clone().family(Family::Name(family)).metadata(mark),
             ));
         }
         // Raster cache is independent of the atlas: clearing it cannot invalidate
@@ -676,6 +693,16 @@ impl TextRenderer {
                 } else {
                     color
                 };
+                if glyph.metadata > 1 {
+                    let start = list.items.len();
+                    let at = [x + glyph.x, y + run.line_y];
+                    pad_signs::draw(list, glyph.metadata, at, font_size, color);
+                    if let Some((left, right)) = clip {
+                        let room = crate::Rect::new(left, 0.0, right - left, f32::MAX);
+                        list.clip_since(start, room);
+                    }
+                    continue;
+                }
                 let physical = glyph.physical((x, y + run.line_y), 1.0);
                 let image = self
                     .swash
@@ -784,6 +811,25 @@ mod tests {
             assert!(text.has_glyphs(value, FontSpec::body(28.)), "{value}");
         }
         set_text_language("en");
+    }
+
+    #[test]
+    fn signs_of_a_controller_have_their_own_room_in_the_line() {
+        use crate::pad_signs::{PadSign, PadStyle};
+        let mut text = TextRenderer::embedded_only();
+        let font = FontSpec::body(20.0);
+        let sign = |sign: PadSign| sign.text(PadStyle::Xbox);
+        let (a, lb) = (sign(PadSign::South), sign(PadSign::LeftShoulder));
+        let width = |text: &mut TextRenderer, value: &str| text.measure(value, font, None).0;
+        assert!((width(&mut text, &a) - 20.0).abs() < 0.5);
+        assert!((width(&mut text, &lb) - 40.0).abs() < 0.5);
+        let line = format!("{a} = choose");
+        text.shape(&line, font, None);
+        let runs: Vec<_> = text.buffer.layout_runs().collect();
+        let marks: Vec<_> = runs[0].glyphs.iter().map(|g| g.metadata).collect();
+        assert_eq!(marks[0], a.chars().next().unwrap() as usize);
+        assert!(marks[1..].iter().all(|mark| *mark == 0), "{marks:?}");
+        assert!(text.has_glyphs(&line, font));
     }
 
     #[test]

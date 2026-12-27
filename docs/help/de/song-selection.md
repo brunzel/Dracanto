@@ -1,0 +1,90 @@
+# Songauswahl
+
+![Die Songauswahl mit Covern in der Mitte, Gruppen oben links und der Suche oben rechts](pictures/song-selection.jpg)
+
+1. **Gruppen** von Songs. `↑` und `↓` wechseln die Gruppe.
+2. **Suche.** Tippe einfach los, ein Klick ist nicht nötig.
+3. **Reihenfolge** der Songs in einer Gruppe. `F6` ändert sie.
+4. **Der gewählte Song.** `Enter` startet ihn, `F3` merkt ihn als Favorit.
+5. **Über den Song:** Jahr, Sprache, Genre und Länge. Wurde er schon gesungen, stehen hier auch
+   der Rekord mit seinem Halter und der Bestwert des ersten Spielers. Du kannst dort auch
+   [andere Ergebnisse](settings.md#bestenliste-am-song) zeigen lassen.
+6. **Schwierigkeit** des Songs selbst, ein bis fünf Punkte. Das Spiel schätzt sie aus Umfang,
+   Sprüngen, Tempo, langen Tönen und Rap-Teilen.
+
+## Blättern
+
+- `←` und `→` gehen durch die Cover. Halte die Taste, um schneller zu werden.
+- `Bild ↑` und `Bild ↓` springen zum vorherigen oder nächsten Buchstaben, `Pos1` und `Ende` zum
+  ersten oder letzten Song.
+- `Tab` wählt einen zufälligen Song der Gruppe. Jeder kommt einmal dran, bevor sich einer
+  wiederholt. `Umschalt+Tab` wählt einen aus allen Gruppen.
+- Bleibst du auf einem Song, spielt eine Vorschau.
+- Mit [Zufallswiedergabe](settings.md#zufallswiedergabe) geht die Songauswahl von selbst weiter.
+- Ein Zeichen mit zwei Personen auf dem Cover steht für ein [Duett](duets.md). Dort siehst du den
+  Rekord jeder Stimme.
+
+## Suche
+
+Tippe einen Teil von Titel, Interpret oder Liedtext. Die Suche schaut in alle Gruppen. Akzente und
+Apostrophe sind egal. Du kannst auch mehrere Wörter aus Titel und Interpret tippen, in beliebiger
+Reihenfolge. Die Zahl der Treffer steht neben deinem Text. Wurde ein Song über seinen Liedtext
+gefunden, steht die Zeile unter dem Cover. `Esc` löscht die Suche.
+
+<!-- id: SongMenu -->
+## Das Songmenü
+
+`F8` öffnet ein Menü für den gewählten Song. Es zeigt nur, was gerade möglich ist.
+
+![Das Songmenü mit allem, was sich mit dem gewählten Song machen lässt](pictures/song-menu.jpg)
+
+| Eintrag | Was er macht |
+|---|---|
+| **Singen** | startet den Song, wie `Enter` |
+| **Gemeinsam singen** | erst wählt ihr, wer singt, dann startet dieser Song |
+| **Medley mit diesem Song** | beginnt ein [Medley](medley.md) mit diesem Song |
+| **Medley aus dieser Gruppe** | singt bis zu 90 Songs der Gruppe in zufälliger Reihenfolge, eine Playlist in ihrer eigenen |
+| **Playlists** | nimmt den Song in eine [Playlist](playlists.md) auf oder heraus |
+| **Zu den Favoriten** | merkt den Song, wie `F3` |
+| **Zufälliger Song aus allen Gruppen** | geht zu einem anderen Song, wie `Umschalt+Tab` |
+| **Songdatei prüfen** | [sucht Fehler](editor.md#eine-songdatei-prüfen) in den Noten |
+| **Song bearbeiten** | öffnet den [Song-Editor](editor.md) |
+
+## Gruppen
+
+Diese Gruppen stehen vorn. Leere sind ausgeblendet, ebenso **Neu**, **Nie gesungen** und **Duette**, solange
+jeder Song darin wäre. **Alle Songs** gibt es nur, wenn deine Sammlung mehr als eine Gruppe hat.
+
+| Gruppe | Inhalt |
+|---|---|
+| **Favoriten** | die Songs, die du dir gemerkt hast |
+| **Neu** | Songs, deren Textdatei sich in den letzten 30 Tagen geändert hat |
+| **Nie gesungen** | Songs, die noch niemand zu Ende gesungen hat |
+| **Meistgesungen** | eure 50 meistgesungenen Songs |
+| **Duette** | Songs mit zwei Stimmen |
+| **Alle Songs** | die ganze Sammlung |
+
+Danach kommen deine [Playlists](playlists.md) und die Gruppen deiner Sammlung. `F4` ändert, wofür sie stehen:
+
+| Gruppieren nach | Woher es kommt |
+|---|---|
+| **Ordner** | aus den Ordnern deiner Sammlung |
+| **Genre**, **Sprache**, **Edition** | aus den Angaben im Song. Ein Song mit zwei Genres ist in beiden Gruppen. |
+| **Jahrzehnt** | aus seinem Jahr |
+| **Anfangsbuchstabe** | vom Interpreten |
+
+Songs ohne diese Angabe stehen am Ende in der Gruppe **Unbekannt**.
+
+## Reihenfolge
+
+`F6` sortiert die Songs in einer Gruppe nach Interpret, Titel, Jahr, Länge oder Bestwert
+oder bringt sie in eine zufällige Reihenfolge.
+
+## Einen Song bearbeiten
+
+`Strg+E` öffnet den gewählten Song im [Song-Editor](editor.md), am Mac auch `Cmd+E`. `Strg+M`
+öffnet die Seite für Songs [aus MIDI-Dateien](editor.md#songs-aus-midi-dateien).
+
+---
+
+*Diese Seite wurde mit KI geschrieben. Siehe [Mit KI erstellt](about.md#mit-ki-erstellt).*

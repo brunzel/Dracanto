@@ -8,13 +8,14 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
 use crate::decode::{decode_audio_limited, DecodedAudio};
 
 /// Loudness that every song is brought to, in LUFS.
-const TARGET_LUFS: f64 = -16.0;
+pub(crate) const TARGET_LUFS: f64 = -16.0;
 /// Extreme songs keep some of their character, and noise is not blown up.
 const GAIN_DB: std::ops::RangeInclusive<f64> = -12.0..=6.0;
 /// The loudest sample may reach this level (dB below full scale).
@@ -60,8 +61,19 @@ impl Loudness {
     pub fn gain(&self) -> f32 {
         let Some(lufs) = self.lufs else { return 1.0 };
         let wanted = (TARGET_LUFS - lufs).clamp(*GAIN_DB.start(), *GAIN_DB.end());
-        let headroom = PEAK_DB - 20.0 * (self.peak.max(1e-6) as f64).log10();
-        10f64.powf(wanted.min(headroom) / 20.0) as f32
+        self.amplify(wanted, PEAK_DB)
+    }
+
+    /// Factor for exactly this loudness, as long as the loudest sample stays
+    /// below `peak_db`.
+    pub(crate) fn gain_to(&self, target_lufs: f64, peak_db: f64) -> f32 {
+        self.lufs
+            .map_or(1.0, |lufs| self.amplify(target_lufs - lufs, peak_db))
+    }
+
+    fn amplify(&self, wanted_db: f64, peak_db: f64) -> f32 {
+        let headroom = peak_db - 20.0 * (self.peak.max(1e-6) as f64).log10();
+        10f64.powf(wanted_db.min(headroom) / 20.0) as f32
     }
 }
 
@@ -187,6 +199,15 @@ fn k_weighting(sample_rate: f64) -> (Biquad, Biquad) {
 /// Gains of recently loaded files; a changed file is measured again.
 static GAINS: Mutex<VecDeque<(PathBuf, SystemTime, f32)>> = Mutex::new(VecDeque::new());
 
+/// Many workers load songs, and none of them knows the settings.
+static MATCHING: AtomicBool = AtomicBool::new(true);
+
+/// Bring songs that are loaded from now on to a similar loudness, or leave them
+/// as loud as their files are.
+pub fn match_loudness(on: bool) {
+    MATCHING.store(on, Ordering::Relaxed);
+}
+
 /// Decode a song for playback, at the loudness that all songs share.
 pub fn decode_song(path: impl AsRef<Path>) -> Result<DecodedAudio, String> {
     decode_song_limited(path, usize::MAX)
@@ -198,6 +219,9 @@ pub fn decode_song_limited(
     max_bytes: usize,
 ) -> Result<DecodedAudio, String> {
     let path = path.as_ref();
+    if !MATCHING.load(Ordering::Relaxed) {
+        return decode_audio_limited(path, max_bytes);
+    }
     let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
     let mut audio = decode_audio_limited(path, max_bytes)?;
     let known = modified.and_then(|time| {
@@ -362,6 +386,12 @@ mod tests {
         assert!((peak() - quiet).abs() < 0.005, "{}", peak());
         assert_eq!(decode_song(&path).unwrap().frames(), 16_000);
         assert!(decode_song_limited(&path, 1_000).is_err());
+        // Nobody else loads songs in the tests of this crate.
+        match_loudness(false);
+        let own = peak();
+        match_loudness(true);
+        assert!((own - 10f32.powf(-6.0 / 20.0)).abs() < 0.005, "{own}");
+        assert!((peak() - quiet).abs() < 0.005, "again");
         std::fs::remove_file(&path).unwrap();
     }
 

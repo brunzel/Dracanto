@@ -210,7 +210,7 @@ fn a_change_brings_back_a_command_that_was_scrolled_away() {
 
 #[test]
 fn these_keys_close_the_help() {
-    for key in ["Tab", "Escape", "Enter", "Backspace", "Shift+Tab"] {
+    for key in ["Tab", "F1", "Escape", "Enter", "Backspace", "Shift+Tab"] {
         let mut player = Player::at(Command::Golden);
         assert_eq!(player.keys(key), Outcome::Closed, "{key}");
         assert_eq!(player.keymap, Keymap::default());
@@ -390,16 +390,16 @@ fn help_and_leaving_keep_their_keys() {
     let mut player = Player::at(Command::Help);
     assert_eq!(player.keys("Delete"), Outcome::Nothing);
     assert_eq!(player.text(), "This key always has the same meaning.");
-    player.keys("F2 F1");
-    assert_eq!(player.shortcuts(Command::Help), ["Tab", "F1"]);
+    player.keys("F2 F7");
+    assert_eq!(player.shortcuts(Command::Help), ["Tab", "F1", "F7"]);
     player.keys("F2 Tab");
-    assert_eq!(player.shortcuts(Command::Help), ["Tab"]);
+    assert_eq!(player.shortcuts(Command::Help), ["Tab", "F1"]);
 }
 
 #[test]
 fn the_players_own_key_for_the_help_closes_it_too() {
     let mut player = Player::at(Command::Help);
-    player.keys("Shift+F2 F1 Shift+F2 Ctrl+G Shift+F2 Down Enter Shift+F2 F9");
+    player.keys("Shift+F2 Ctrl+G Shift+F2 Down Enter Shift+F2 F9");
     let own = ["Tab", "F1", "Ctrl+G", "Down", "F9"];
     assert_eq!(player.shortcuts(Command::Help), own);
     for key in ["F1", "Ctrl+G"] {

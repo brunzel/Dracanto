@@ -488,7 +488,7 @@ impl Default for Keymap {
     }
 }
 
-/// The chords of the original.
+/// The chords of the original, and F1 for the help as everywhere in the game.
 pub(super) fn original() -> &'static Keymap {
     static ORIGINAL: OnceLock<Keymap> = OnceLock::new();
     ORIGINAL.get_or_init(|| {
@@ -520,9 +520,9 @@ fn fixed_chord(command: Command) -> Option<Shortcut> {
 }
 
 /// Keys with one meaning in every mode, also with modifiers. F11 is the full
-/// screen everywhere in the game.
+/// screen everywhere in the game, and F12 takes a picture of it.
 fn is_fixed(key: Key) -> bool {
-    matches!(key, Key::Tab | Key::Escape | Key::F11)
+    matches!(key, Key::Tab | Key::Escape | Key::F11 | Key::F12)
 }
 
 /// Whether the song list uses this chord. Everything that writes goes into its
@@ -543,15 +543,19 @@ fn in_song_list(chord: Chord) -> bool {
             | PageDown
             | Home
             | End
+            | F1
             | F3
+            | F4
             | F5
             | F6
+            | F8
             | F9
             | Tab
             | Backspace
             | Enter
             | Escape
             | F11
+            | F12
     )
 }
 
@@ -1446,21 +1450,41 @@ mod tests {
     #[test]
     fn some_keys_are_fixed() {
         let mut keymap = Keymap::default();
-        for chord in ["Escape", "Ctrl+Escape", "Tab", "Shift+Tab", "F11"] {
+        for chord in ["Escape", "Ctrl+Escape", "Tab", "Shift+Tab", "F11", "F12"] {
             let refused = keymap.assign(Command::Golden, press(chord), None);
             assert_eq!(refused, Err(Refusal::Fixed), "{chord}");
         }
         let (tab, fixed) = (press("Tab"), Some(shortcut("Tab")));
         assert_eq!(keymap.assign(Command::Help, tab, fixed), Ok(vec![]));
-        assert_eq!(keymap.chords(Command::Help), [shortcut("Tab")]);
+        let both = [shortcut("Tab"), shortcut("F1")];
+        assert_eq!(keymap.chords(Command::Help), both);
         assert_eq!(
             keymap.remove(Command::Help, shortcut("Tab")),
             Err(Refusal::Fixed)
         );
-        // A second key is possible, and the first one stays.
-        keymap.assign(Command::Help, press("F1"), fixed).unwrap();
-        assert_eq!(keymap.command(tab), Some(Command::Help));
-        assert_eq!(keymap.command(press("F1")), Some(Command::Help));
+        // Another key is possible, and the first one stays.
+        keymap.assign(Command::Help, press("F7"), fixed).unwrap();
+        for key in ["Tab", "F1", "F7"] {
+            assert_eq!(keymap.command(press(key)), Some(Command::Help), "{key}");
+        }
+    }
+
+    #[test]
+    fn f1_belongs_to_the_help_unless_the_player_gave_it_away() {
+        let mut keymap = Keymap::default();
+        let losers = keymap.assign(Command::Golden, press("F1"), None);
+        assert_eq!(losers, Ok(vec![Command::Help]));
+        assert_eq!(keymap.command(press("F1")), Some(Command::Golden));
+        assert_eq!(keymap.command(press("Tab")), Some(Command::Help));
+        // A file from before F1 had a meaning of its own.
+        let old = Keymap::from_stored([("golden", ["G", "F1"])]);
+        assert_eq!(old.command(press("F1")), Some(Command::Golden));
+        assert_eq!(old.chords(Command::Help), [shortcut("Tab")]);
+        // In the song list F1 opens the help of the game.
+        let refused = keymap.assign(Command::Open, press("F1"), None);
+        assert_eq!(refused, Err(Refusal::SongList));
+        let old = Keymap::from_stored([("open", ["F1"])]);
+        assert_eq!(old.chords(Command::Open), [shortcut("Ctrl+E")]);
     }
 
     #[test]
@@ -1481,8 +1505,10 @@ mod tests {
             "PageDown",
             "Home",
             "F3",
+            "F4",
             "F5",
             "F6",
+            "F8",
             "F9",
             "Backspace",
             "Enter",
@@ -1492,11 +1518,12 @@ mod tests {
         }
         let open = shortcut("Ctrl+E");
         assert_eq!(keymap.remove(Command::Open, open), Err(Refusal::OnlyWayIn));
-        // Inside the editor F4 means something else; that is no conflict.
-        let f4 = keymap.assign(Command::Open, press("F4"), Some(open));
-        assert_eq!(f4, Ok(vec![]));
-        assert!(keymap.opens(press("F4")) && !keymap.opens(press("Ctrl+E")));
-        assert_eq!(keymap.command(press("F4")), Some(Command::EditText));
+        // Inside the editor this means something else; that is no conflict.
+        let slash = press("Ctrl+Slash");
+        let assigned = keymap.assign(Command::Open, slash, Some(open));
+        assert_eq!(assigned, Ok(vec![]));
+        assert!(keymap.opens(slash) && !keymap.opens(press("Ctrl+E")));
+        assert_eq!(keymap.command(slash), Some(Command::SplitNote));
         assert_eq!(
             keymap.assign(Command::Golden, press("Ctrl+E"), None),
             Ok(vec![])
@@ -1514,7 +1541,7 @@ mod tests {
         let mut keymap = Keymap::default();
         keymap.assign(Command::Golden, press("F"), None).unwrap();
         let open = Some(shortcut("Ctrl+E"));
-        keymap.assign(Command::Open, press("F8"), open).unwrap();
+        keymap.assign(Command::Open, press("F7"), open).unwrap();
         keymap
             .assign(Command::Undo, printed("Ctrl+Y", 'x'), None)
             .unwrap();
@@ -1528,7 +1555,7 @@ mod tests {
             keymap.stored(),
             [
                 text("undo", &["Ctrl+'Z'", "Ctrl+'X'"]),
-                text("open", &["F8"]),
+                text("open", &["F7"]),
                 text("golden", &["G", "F"]),
                 text("freestyle", &[]),
             ]

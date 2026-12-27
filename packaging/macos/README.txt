@@ -17,6 +17,7 @@ SONGS
 KEYS
   Arrows choose, Enter selects, Esc goes back, P pauses a song, Command-F
   switches full screen. The mouse works everywhere.
+  With a gamepad, the lower button selects and the right one goes back.
 
 MORE
   Guide and source code: https://github.com/brunzel/Dracanto

@@ -380,6 +380,27 @@ fn save(l: &mut DrawList, r: Rect, color: Color) {
     l.circle(x + (size - hole) / 2.0, y + size * 0.53, hole, color);
 }
 
+/// Camera: a body with a finder on top and a lens in it.
+fn camera(l: &mut DrawList, r: Rect, color: Color) {
+    let size = r.w.min(r.h);
+    let lw = (size * 0.09).max(1.5);
+    let (x, y) = (r.centerx() - size / 2.0, r.centery() - size / 2.0);
+    l.rrect(
+        x + size * 0.32,
+        y + size * 0.13,
+        size * 0.36,
+        size * 0.18,
+        size * 0.06,
+        color,
+    );
+    let body = (size * 0.88, size * 0.6);
+    let (left, top) = (x + size * 0.06, y + size * 0.25);
+    l.rrect_stroke(left, top, body.0, body.1, size * 0.12, lw, color);
+    let lens = size * 0.34;
+    let (cx, cy) = (left + body.0 / 2.0, top + body.1 / 2.0);
+    l.circle_stroke(cx - lens / 2.0, cy - lens / 2.0, lens, lw, color);
+}
+
 /// Help: a question mark.
 fn help(l: &mut DrawList, r: Rect, color: Color) {
     use std::f32::consts::PI;
@@ -738,6 +759,38 @@ fn language_flag(l: &mut DrawList, r: Rect, code: &str) {
     );
 }
 
+/// Game controller: a body with two grips, a cross and two buttons.
+fn gamepad(l: &mut DrawList, r: Rect, color: Color) {
+    let at = |x: f32, y: f32| (r.x + r.w * x, r.y + r.h * y);
+    let width = (r.w * 0.075).max(1.0);
+    let body = [
+        (0.24, 0.27),
+        (0.76, 0.27),
+        (0.88, 0.36),
+        (0.97, 0.7),
+        (0.92, 0.8),
+        (0.82, 0.79),
+        (0.68, 0.62),
+        (0.32, 0.62),
+        (0.18, 0.79),
+        (0.08, 0.8),
+        (0.03, 0.7),
+        (0.12, 0.36),
+        (0.24, 0.27),
+    ];
+    let cross = [[(0.23, 0.45), (0.41, 0.45)], [(0.32, 0.36), (0.32, 0.54)]];
+    let paths = std::iter::once(&body[..]).chain(cross.iter().map(|line| &line[..]));
+    for pair in paths.flat_map(|path| path.windows(2)) {
+        let (a, b) = (at(pair[0].0, pair[0].1), at(pair[1].0, pair[1].1));
+        l.line(a.0, a.1, b.0, b.1, width, color);
+    }
+    let d = r.w * 0.11;
+    for (x, y) in [(0.62, 0.5), (0.73, 0.4)] {
+        let (x, y) = at(x, y);
+        l.circle(x - d / 2.0, y - d / 2.0, d, color);
+    }
+}
+
 /// Draw a named icon centered in `rect`.
 pub fn draw_icon(l: &mut DrawList, name: &str, rect: Rect, color: Color) {
     match name {
@@ -768,6 +821,8 @@ pub fn draw_icon(l: &mut DrawList, name: &str, rect: Rect, color: Color) {
         "undo" => undo(l, rect, color),
         "save" => save(l, rect, color),
         "help" => help(l, rect, color),
+        "camera" => camera(l, rect, color),
+        "gamepad" => gamepad(l, rect, color),
         name if name.starts_with("flag_") => language_flag(l, rect, &name[5..]),
         _ => {}
     }
@@ -829,6 +884,8 @@ mod tests {
             "undo",
             "save",
             "help",
+            "camera",
+            "gamepad",
             "flag_en",
             "flag_de",
             "flag_es",

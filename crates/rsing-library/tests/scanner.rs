@@ -514,3 +514,16 @@ fn measure_scan_of_a_large_library() {
         );
     }
 }
+
+#[test]
+fn a_new_chart_gets_the_category_that_a_scan_would_give_it() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("Pop").join("New");
+    write_song(&folder, Some("New"), None, true, false, false);
+    let scanned = scan_library(root.path()).songs.remove(0);
+    let read = rsing_library::read_new_song(root.path(), &scanned.txt_path).unwrap();
+    assert_eq!(read, scanned);
+    assert_eq!(read.category, "Pop");
+    let elsewhere = root.path().join("Rock");
+    assert!(rsing_library::read_new_song(&elsewhere, &scanned.txt_path).is_err());
+}

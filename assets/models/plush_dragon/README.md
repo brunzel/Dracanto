@@ -21,7 +21,7 @@ blender --background art/dragon/dragon.blend --python tools/export-dragon.py
 
 ## Format
 
-- glTF 2.0 binary with 22 nodes, 21 mesh parts and 21,890 triangles. The loader
+- glTF 2.0 binary with 23 nodes, 22 mesh parts and 23,474 triangles. The loader
   accepts at most 24,000 triangles and 24 clips.
 - Canti faces -X, and +Y is up. The parts are rigid and move with their nodes;
   there are no skins and no textures.

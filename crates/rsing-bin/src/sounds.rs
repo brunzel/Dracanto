@@ -4,7 +4,7 @@
 //! countdown and results are watched while they run, so sounds cannot disagree
 //! with the picture. While a song is on, everything is silent: microphones
 //! would hear it. Only the applause of a medley begins in it, behind the last
-//! note.
+//! note, and the bell of Pitch Perfect rings after a line.
 
 use super::*;
 use rsing_audio::{Effects, Sound};
@@ -25,10 +25,17 @@ pub(super) struct Sounds {
 }
 
 impl Sounds {
-    fn set_volume(&mut self, percent: i64) {
+    fn set_volumes(&mut self, settings: &rsing_library::Settings) {
         // Tests must not open an audio device.
-        let percent = if cfg!(test) { 0 } else { percent };
-        self.effects.set_volume(percent as f32 / 100.0);
+        let share = |percent: i64| {
+            if cfg!(test) {
+                0.0
+            } else {
+                percent as f32 / 100.0
+            }
+        };
+        let (sounds, applause) = (settings.sound_volume, settings.applause_volume);
+        self.effects.set_volumes(share(sounds), share(applause));
     }
 
     fn play(&mut self, sound: Sound) {
@@ -68,11 +75,20 @@ impl Sounds {
         self.applauded
     }
 
+    /// What was played since the last call.
+    #[cfg(test)]
+    pub(super) fn take_played(&mut self) -> Vec<Sound> {
+        std::mem::take(&mut self.played)
+    }
+
     #[cfg(test)]
     pub(super) fn count(&self) -> usize {
         self.played.len()
     }
 }
+
+/// A full bar in Pitch Perfect: the highest star, which rings like a bell.
+const BELL: Sound = Sound::Star(4);
 
 /// How an input asks for something.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -179,7 +195,7 @@ impl App {
         let before = self.seen(input);
         act(self);
         let after = self.seen(input);
-        self.sounds.set_volume(self.settings.sound_volume);
+        self.sounds.set_volumes(&self.settings);
         if self.settings.sound_volume == 0
             || matches!(self.screen, Screen::Gameplay(_))
             || self.pitch_test.is_some()
@@ -194,7 +210,10 @@ impl App {
         {
             return;
         }
-        let volume = |seen: &Seen| seen.settings.as_ref().map(|s| s.sound_volume);
+        let volume = |seen: &Seen| {
+            let settings = seen.settings.as_ref();
+            settings.map(|s| (s.sound_volume, s.applause_volume))
+        };
         let went = before.state != after.state || before.dialog != after.dialog;
         let back = input != Input::Hover && self.ui_motion.back;
         self.sounds.play(if back {
@@ -215,6 +234,7 @@ impl App {
         }
         let songs = &self.song_select;
         let medley = &self.medley;
+        let (typed, panels) = self.panels.seen();
         let stats = &self.statistics;
         let page = &stats.ui;
         let round = self.challenge.as_ref().map(|c| {
@@ -223,7 +243,11 @@ impl App {
         });
         let hasher = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default();
         let focus = hasher.hash_one((
-            (self.main_menu.cursor, self.settings_menu.list.cursor),
+            (
+                self.main_menu.cursor,
+                self.main_menu.quits(),
+                &self.settings_page,
+            ),
             (self.dialog_focus as u8, self.results_screen.focus as u8),
             (
                 (songs.group_index, songs.cursor, songs.sort as u8),
@@ -235,17 +259,18 @@ impl App {
                 players(&self.challenge_setup.players),
                 self.challenge_setup.rounds,
             ),
-            round,
+            (round, self.contest.seen()),
             (page.tab, page.focus, page.selected, page.days),
             (page.filters_open, page.adjusting, page.sort_focus),
             (page.history.len(), page.query.page),
             (stats.profile_cursor, stats.profile_page),
-            (stats.profile_creating, stats.profile_deleting),
+            (stats.profile_creating, stats.profile_deleting, panels),
         ));
         Seen {
             state: self.game.state,
-            dialog: self.dialog_open(),
-            typed: songs.filter.len()
+            dialog: self.dialog_open() || self.panel_open() || self.setting_list_open(),
+            typed: typed
+                + songs.filter.len()
                 + stats.profile_search.len()
                 + stats.profile_name.len()
                 + page.query.search.len(),
@@ -258,14 +283,23 @@ impl App {
     pub(super) fn observe_sounds(&mut self) {
         let state = self.game.state;
         let audible = self.settings.sound_volume > 0;
-        self.sounds.set_volume(self.settings.sound_volume);
-        if matches!(state, AppState::Splash | AppState::Countdown) {
+        self.sounds.set_volumes(&self.settings);
+        // A device that has to start first would be too late for the bell.
+        let bell = self.contest.take_bell();
+        let referee = self.contest.referee();
+        let may_ring = audible
+            && matches!(&self.screen, Screen::Gameplay(session) if !session.paused)
+            && referee.is_some_and(|r| r.mode() == rsing_ui::rules::Mode::PitchPerfect);
+        if may_ring || matches!(state, AppState::Splash | AppState::Countdown) {
             self.sounds.effects.wake();
         } else {
             self.sounds.effects.rest();
         }
 
         self.applaud_medley();
+        if audible && bell {
+            self.sounds.play(BELL);
+        }
 
         let number = (state == AppState::Countdown && self.game.countdown_ms > 0.0)
             .then(|| (self.game.countdown_ms / 1000.0).ceil().clamp(1.0, 3.0) as u8);
@@ -355,7 +389,7 @@ mod tests {
     fn the_pointer_sounds_only_when_it_reaches_something_else() {
         let mut app = app();
         let hover = |app: &mut App, row: usize| {
-            app.with_sound(Input::Hover, |app| app.main_menu.cursor = row);
+            app.with_sound(Input::Hover, |app| app.main_menu.focus_row(row));
             std::mem::take(&mut app.sounds.played)
         };
         assert_eq!(hover(&mut app, 2), [Sound::Move]);

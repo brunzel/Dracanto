@@ -2,9 +2,11 @@
 use super::*;
 use rsing_audio::DecodedAudio;
 use rsing_format::{medley::Medley, Song};
+use rsing_ui::song_list::suits_medley;
 use std::{collections::VecDeque, sync::mpsc};
 
-pub(super) const QUEUE_LIMIT: usize = 10;
+use rsing_ui::medley_queue::{queue_window, QUEUE_LIMIT, QUEUE_ROWS};
+
 pub(super) const BROWSER_FRACTION: f32 = 0.72;
 
 /// The song fades away behind the last note of an excerpt, and people clap. The
@@ -22,12 +24,22 @@ const LEAD: usize = 4;
 const APPLAUSE: usize = 5;
 const BACK: usize = 6;
 
+/// The rows that change a setting.
+fn setting_of(row: usize) -> Option<rsing_ui::settings_page::Row> {
+    use rsing_ui::settings_page::Row;
+    match row {
+        LEAD => Some(Row::MedleyLead),
+        APPLAUSE => Some(Row::Applause),
+        _ => None,
+    }
+}
+
 pub(super) struct Prepared {
     pub(super) song: Song,
     audio: Arc<DecodedAudio>,
     video: Option<rsing_video::VideoPlayer>,
-    /// For opening the video again at another position.
-    video_path: Option<PathBuf>,
+    /// The video of the song, whether it is shown or not.
+    video_file: Option<PathBuf>,
     clock: Arc<SongClock>,
     /// The first note of the excerpt and the end of its last one.
     sung_ms: [f64; 2],
@@ -48,8 +60,9 @@ enum Job {
         entry: Box<rsing_library::SongIndexEntry>,
         /// How long the excerpt plays before its first note.
         lead_ms: f64,
-        /// How far the video runs ahead, see [`App::video_gap_ms`].
-        ahead_ms: f64,
+        /// How far the video runs ahead, see [`App::video_gap_ms`]; without a
+        /// number the players do not want to see it.
+        ahead_ms: Option<f64>,
     },
     Retire(rsing_video::VideoPlayer),
 }
@@ -59,10 +72,16 @@ pub(super) struct MedleyMode {
     pub cursor: usize,
     pub browser_focus: Option<usize>,
     pub queue: Vec<usize>,
+    /// The first shown song of a long queue; without it the end is shown.
+    pub queue_top: Option<usize>,
+    /// The song list was open before, and Esc leads back to it.
+    from_songs: bool,
     pub remaining: VecDeque<usize>,
     pub total: usize,
     pub played: usize,
     totals: Vec<rsing_ui::ResultRow>,
+    /// The songs so far, to leaf through at the end.
+    songs: Vec<results_pages::SongPage>,
     pub error: Option<&'static str>,
     pub end_ms: Option<f64>,
     /// The first note of the running excerpt and the end of its last one, where
@@ -112,9 +131,12 @@ impl MedleyMode {
             cursor: 0,
             browser_focus: None,
             queue: Vec::new(),
+            queue_top: None,
+            from_songs: false,
             remaining: VecDeque::new(),
             total: 0,
             played: 0,
+            songs: Vec::new(),
             totals: Vec::new(),
             error: None,
             end_ms: None,
@@ -128,6 +150,21 @@ impl MedleyMode {
             rx,
         }
     }
+    /// Show other rows of a long queue.
+    pub fn turn_queue(&mut self, pages: i32) {
+        self.browser_focus = None;
+        self.queue_top =
+            rsing_ui::medley_queue::turn_queue(self.queue.len(), self.queue_top, pages);
+    }
+    /// Prepare the next excerpt anew: its video would come at the wrong time, or
+    /// although nobody wants to see it. A job that runs is answered first.
+    pub fn renew_next(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+        if let Some(mut ready) = self.ready.take() {
+            self.retire_video(ready.video.take());
+        }
+    }
+
     pub fn cancel(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
         self.remaining.clear();
@@ -179,7 +216,7 @@ impl MedleyMode {
 fn prepare(
     entry: &rsing_library::SongIndexEntry,
     lead_ms: f64,
-    ahead_ms: f64,
+    ahead_ms: Option<f64>,
 ) -> Result<Prepared, String> {
     let source = rsing_format::read_song(&entry.txt_path).map_err(|e| e.to_string())?;
     if !rsing_format::validate(&source).is_empty() {
@@ -221,27 +258,31 @@ fn prepare(
     let audio = Arc::new(audio);
     let clock = Arc::new(SongClock::new());
     clock.set_position_ms(start_ms);
-    let video_name = rsing_library::resolve_name(&entry.folder, source.metadata.video.as_ref());
-    let video_path = video_name.map(|name| entry.folder.join(name));
-    let gap_ms = source.metadata.video_gap * 1000.0 + ahead_ms;
-    let video = video_path.clone().and_then(|path| {
-        rsing_video::VideoPlayer::open_at(
-            path,
-            clock.clone(),
-            gap_ms,
-            rsing_video::WindowConfig {
-                max_buffer_bytes: 64 * 1024 * 1024,
-                ..Default::default()
-            },
-            (start_ms + gap_ms).max(0.0),
-        )
-        .ok()
-    });
+    let video_name = source.metadata.video.as_ref();
+    let video_name = rsing_library::resolve_name(&entry.folder, video_name);
+    let video_file = video_name.map(|name| entry.folder.join(name));
+    let video = video_file
+        .clone()
+        .zip(ahead_ms)
+        .and_then(|(path, ahead_ms)| {
+            let gap_ms = source.metadata.video_gap * 1000.0 + ahead_ms;
+            rsing_video::VideoPlayer::open_at(
+                path,
+                clock.clone(),
+                gap_ms,
+                rsing_video::WindowConfig {
+                    max_buffer_bytes: 64 * 1024 * 1024,
+                    ..Default::default()
+                },
+                (start_ms + gap_ms).max(0.0),
+            )
+            .ok()
+        });
     Ok(Prepared {
         song,
         audio,
         video,
-        video_path,
+        video_file,
         clock,
         sung_ms,
         end_ms,
@@ -255,23 +296,60 @@ impl App {
         self.medley.enabled = true;
         self.medley.cancel();
         self.medley.queue.clear();
+        self.medley.from_songs = false;
         self.medley.error = None;
         self.medley.cursor = 0;
     }
-    /// Another value for one of the rows below the ways to start.
-    pub(super) fn change_medley_option(&mut self, row: usize, delta: i64) {
-        use rsing_library::{MEDLEY_LEAD_MAX, MEDLEY_LEAD_MIN};
-        self.medley.cursor = row;
-        let settings = &mut self.settings;
-        match row {
-            LEAD => {
-                let count = MEDLEY_LEAD_MAX - MEDLEY_LEAD_MIN + 1;
-                let place = settings.medley_lead - MEDLEY_LEAD_MIN + delta;
-                settings.medley_lead = MEDLEY_LEAD_MIN + place.rem_euclid(count);
-            }
-            APPLAUSE => settings.medley_applause = !settings.medley_applause,
-            _ => return,
+    /// Begin a medley from the song list. The singers are known already.
+    pub(super) fn medley_with(&mut self, songs: Vec<usize>) {
+        self.remember_song();
+        self.medley.enabled = true;
+        self.medley.cancel();
+        self.medley.queue = songs;
+        self.medley.from_songs = true;
+        self.medley.error = None;
+        self.medley.cursor = 0;
+        self.open_medley_browser();
+    }
+    fn open_medley_browser(&mut self) {
+        self.medley.browser_focus = None;
+        self.medley.queue_top = None;
+        self.song_select = rsing_ui::SongSelectState::for_medley_of(
+            &self.game.library,
+            self.settings.medley_tagged,
+        );
+        self.song_select
+            .set_queued_songs(&self.game.library, &self.medley.queue);
+        self.game.state = AppState::SongSelect;
+        // The next frame fills the groups, also if a song list was open before.
+        self.browsing.open = false;
+    }
+    /// Esc in the song list of a medley.
+    pub(super) fn leave_medley_browser(&mut self) {
+        if !self.medley.from_songs {
+            self.game.state = AppState::Medley;
+            return;
         }
+        self.medley.enabled = false;
+        self.medley.from_songs = false;
+        self.medley.cancel();
+        self.medley.queue.clear();
+        self.song_select = rsing_ui::SongSelectState::new(&self.game.library);
+        self.browsing.open = false;
+    }
+    /// Whether the pointer is over the queue beside the song list.
+    pub(super) fn over_queue(&self) -> bool {
+        let width = self.view_size().map_or(0.0, |size| size.width as f32);
+        let x = self.pointer.position.map_or(0.0, |[x, _]| x);
+        self.medley.enabled && width > 0.0 && x > width * BROWSER_FRACTION
+    }
+    /// Another value for one of the rows below the ways to start.
+    pub(super) fn change_medley_option(&mut self, row: usize, delta: i32) {
+        self.medley.cursor = row;
+        let Some(setting) = setting_of(row) else {
+            return;
+        };
+        setting.change(&mut self.settings, delta, &[]);
         self.save_settings();
     }
     pub(super) fn medley_key(&mut self, key: KeyCode) {
@@ -313,13 +391,7 @@ impl App {
                     % count
             }
             KeyCode::Enter | KeyCode::NumpadEnter => match self.medley.cursor {
-                0 => {
-                    self.medley.browser_focus = None;
-                    self.song_select = rsing_ui::SongSelectState::for_medley(&self.game.library);
-                    self.song_select
-                        .set_queued_songs(&self.game.library, &self.medley.queue);
-                    self.game.state = AppState::SongSelect;
-                }
+                0 => self.open_medley_browser(),
                 1..=3 => {
                     let count = [5, 10, 20][self.medley.cursor - 1];
                     let pool: Vec<_> = self
@@ -327,7 +399,8 @@ impl App {
                         .library
                         .iter()
                         .enumerate()
-                        .filter_map(|(i, e)| e.medley.is_some().then_some(i))
+                        .filter(|(_, song)| suits_medley(song, self.settings.medley_tagged))
+                        .map(|(i, _)| i)
                         .collect();
                     let mut bag = Vec::new();
                     let mut songs = Vec::new();
@@ -351,6 +424,12 @@ impl App {
                     }
                 }
                 BACK => self.game.state = AppState::PlayerSelect,
+                APPLAUSE => {
+                    let volume = &mut self.settings.applause_volume;
+                    let loud = rsing_library::Settings::default().applause_volume;
+                    *volume = if *volume > 0 { 0 } else { loud };
+                    self.save_settings();
+                }
                 row => self.change_medley_option(row, 1),
             },
             _ => {}
@@ -381,20 +460,31 @@ impl App {
             return false;
         }
         self.medley.browser_focus = None;
-        if key == KeyCode::F9 {
-            self.medley_queue_action(0);
+        let pages = match key {
+            KeyCode::F9 => {
+                self.medley_queue_action(0);
+                return true;
+            }
+            KeyCode::PageUp => -1,
+            KeyCode::PageDown => 1,
+            _ => return false,
+        };
+        if self.modifiers.shift_key() {
+            self.medley.turn_queue(pages);
             return true;
         }
         // Keep navigation and random selection on the normal song-browser path.
         false
     }
 
-    fn start_medley_round(&mut self, songs: Vec<usize>) {
+    pub(super) fn start_medley_round(&mut self, songs: Vec<usize>) {
         self.medley.cancel();
         self.medley.error = None;
+        self.medley.from_songs = false;
         self.medley.total = songs.len();
         self.medley.played = 0;
         self.medley.totals.clear();
+        self.medley.songs.clear();
         self.medley.remaining = songs.into();
         self.next_medley();
     }
@@ -408,9 +498,12 @@ impl App {
                 // immediately, normally from the excerpt prefetched during play.
                 self.game.countdown_ms = 0.0;
             }
+        } else if self.in_contest() {
+            self.finish_contest_medley();
         } else {
             self.game.state = AppState::Results;
             self.open_results();
+            self.results_screen.pages.songs = std::mem::take(&mut self.medley.songs);
         }
     }
     pub(super) fn prepare_medley(&mut self) {
@@ -421,8 +514,7 @@ impl App {
         let entry = match self.game.state {
             AppState::Countdown => {
                 if self.medley.error.is_some() {
-                    self.medley.cancel();
-                    self.game.state = AppState::Medley;
+                    self.leave_medley(self.game.session.song_index, true);
                     return;
                 }
                 self.game.selected_song()
@@ -440,6 +532,8 @@ impl App {
         if !self.medley.pending && self.medley.ready.is_none() {
             if let Some(entry) = entry {
                 let lead_ms = self.settings.medley_lead as f64 * 1000.0;
+                let shown = self.settings.singing.video.while_singing();
+                let ahead_ms = self.settings.picture_offset_ms as f64;
                 self.medley.pending = self
                     .medley
                     .tx
@@ -447,7 +541,7 @@ impl App {
                         epoch: self.medley.epoch,
                         entry: Box::new(entry.clone()),
                         lead_ms,
-                        ahead_ms: self.settings.picture_offset_ms as f64,
+                        ahead_ms: shown.then_some(ahead_ms),
                     })
                     .is_ok();
                 if !self.medley.pending {
@@ -474,6 +568,8 @@ impl App {
         audio.seek_softly(start);
         let num_players = self.game.session.num_players.max(1);
         let mut mic = self.take_mic(num_players);
+        // Excerpts are not recorded.
+        mic.keep_all(false);
         let difficulties = self.round_difficulties(num_players);
         let mut engine = rsing_ui::GameplayEngine::new(
             &ready.song,
@@ -484,24 +580,27 @@ impl App {
             difficulties[0],
         );
         self.configure_engine(&mut engine);
+        self.appoint_referee(&engine, ready.song.lines.len());
+        let song_start::Stage { voices, mut show } = {
+            let view = self.stage_view();
+            self.counting.take_stage(&ready.song, view)
+        };
+        show.start_hidden(self.hidden_parts());
+        self.set_the_stage(&audio, &engine, &voices, &mut show, ready.end_ms);
         audio.start();
         if !audio.is_playing() {
             mic.stop();
             self.medley.retire_video(ready.video.take());
-            self.medley.cancel();
             self.medley.error = Some("Medley unavailable. Choose another song or retry.");
-            self.game.state = AppState::Medley;
+            self.leave_medley(None, true);
             return;
         }
         let video_gap_ms = self.video_gap_ms(&ready.song.metadata);
+        let shown = self.settings.singing.video.while_singing();
         self.ui_motion.start_revision = self.ui_motion.start_revision.wrapping_add(1);
         self.medley.end_ms = Some(ready.end_ms.min(audio.duration_ms()));
         self.medley.sung_ms = Some([first_note_ms, last_note_ms]);
         self.medley.applauded = false;
-        let song_start::Stage { voices, show } = {
-            let view = self.stage_view();
-            self.counting.take_stage(&ready.song, view)
-        };
         self.screen = Screen::Gameplay(Box::new(GameplaySession {
             song: ready.song,
             voices,
@@ -520,7 +619,8 @@ impl App {
                 start_ms: start,
                 // The seconds before the first note are counted down.
                 continues_at_ms: Some(first_note_ms),
-                video_path: ready.video_path,
+                video_path: ready.video_file.clone().filter(|_| shown),
+                video_file: ready.video_file,
                 video_gap_ms,
                 ..Default::default()
             },
@@ -536,13 +636,15 @@ impl App {
         let mut may_go_on = match self.game.state {
             AppState::Gameplay => sounding.is_some() || matches!(self.screen, Screen::None),
             AppState::Countdown | AppState::Results => true,
+            // The same in a contest.
+            AppState::ChallengeTable | AppState::Party => true,
             _ => false,
         };
         let medley = &mut self.medley;
         if let (AppState::Gameplay, Some(now_ms), Some([first_ms, last_ms])) =
             (self.game.state, sounding, medley.sung_ms)
         {
-            let wanted = self.settings.medley_applause;
+            let wanted = self.settings.applause_volume > 0;
             if now_ms < last_ms {
                 // After a pause the end may be sung once more.
                 medley.applauded = false;
@@ -569,11 +671,14 @@ impl App {
         self.results = session.result_rows();
         session.mic.stop();
         if !completed {
-            self.medley.cancel();
             self.medley.error = Some("Medley unavailable. Choose another song or retry.");
-            self.game.state = AppState::Medley;
+            self.leave_medley(None, true);
             return;
         }
+        self.log_round(&session);
+        let label = song_label(&self.game);
+        let page = results_pages::SongPage::new(label, self.results.clone());
+        self.medley.songs.push(page);
         for (i, result) in self.results.iter().enumerate() {
             if let Some(total) = self.medley.totals.get_mut(i) {
                 total.score += result.score;
@@ -718,7 +823,7 @@ pub(super) fn draw(
                 text,
                 gpu,
                 list,
-                tr("Build your own queue · up to 10 songs"),
+                tr("Build your own queue · up to 90 songs"),
                 r.x + 150.0 * scale,
                 r.y + 91.0 * scale,
                 FontSpec::body(23.0 * scale),
@@ -780,18 +885,14 @@ pub(super) fn draw(
         scale,
         left,
     };
-    let applause = if settings.medley_applause {
-        "On"
-    } else {
-        "Off"
-    };
+    let applause = rsing_ui::settings_page::volume(settings.applause_volume);
     for (row, name, value) in [
         (
             LEAD,
             "Time to the first note",
             format!("{} s", settings.medley_lead),
         ),
-        (APPLAUSE, "Applause between songs", tr(applause).into()),
+        (APPLAUSE, "Applause between songs", applause),
     ] {
         let [x, y, w, h] = bounds(row);
         let color = rsing_render::TEXT;
@@ -814,13 +915,16 @@ pub(super) fn draw(
         Action::Menu(BACK),
         mode.cursor == BACK,
     );
-    let hint = mode
-        .error
-        .unwrap_or(if library.iter().any(|e| e.medley.is_some()) {
+    let hint = mode.error.unwrap_or(
+        if library
+            .iter()
+            .any(|song| suits_medley(song, settings.medley_tagged))
+        {
             "Medley scores are shown for this round only"
         } else {
             "No suitable medley songs found"
-        });
+        },
+    );
     c.label(tr(hint), 290.0, 653.0, 19.0, 910.0, rsing_render::TEXT_DIM);
 }
 
@@ -851,7 +955,7 @@ pub(super) fn draw_queue(
         left: x,
     };
     c.label(
-        &numbered("Your queue · {n}/10", mode.queue.len()),
+        &numbered("Your queue · {n}/90", mode.queue.len()),
         22.0,
         35.0,
         25.0,
@@ -859,18 +963,49 @@ pub(super) fn draw_queue(
         rsing_render::TEXT,
     );
     c.label(
-        tr("Enter adds the selected song"),
+        &pad::hint("Enter adds the selected song"),
         22.0,
         78.0,
         17.0,
         width - 44.0,
         rsing_render::TEXT_DIM,
     );
-    for (i, &index) in mode.queue.iter().enumerate() {
-        if let Some(song) = library.get(index) {
+    let window = queue_window(mode.queue.len(), mode.queue_top);
+    let row_y = |row: usize| 119.0 + row as f32 * 42.0;
+    if window.len() < mode.queue.len() {
+        // The last row turns the pages.
+        let y = row_y(QUEUE_ROWS - 1);
+        for (icon, bx, pages) in [("arrow_left", 22.0, -1), ("arrow_right", width - 67.0, 1)] {
+            let rect = Rect::new(x + bx * scale, y * scale, 45.0 * scale, 35.0 * scale);
+            let radius = 10.0 * scale;
+            let size = 18.0 * scale;
+            c.list.rrect(
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                radius,
+                rsing_render::SURFACE,
+            );
+            let place = Rect::new(
+                rect.centerx() - size / 2.0,
+                rect.centery() - size / 2.0,
+                size,
+                size,
+            );
+            rsing_render::draw_icon(c.list, icon, place, rsing_render::TEXT_DIM);
+            let action = Action::MedleyPage(pages);
+            c.hits.push(HitRegion::new(rect, action).rounded(radius));
+        }
+        let shown = format!("{}–{}", window.start + 1, window.end);
+        let room = width - 160.0;
+        c.label(&shown, 80.0, y + 7.0, 17.0, room, rsing_render::TEXT_DIM);
+    }
+    for (row, i) in window.enumerate() {
+        if let Some(song) = mode.queue.get(i).and_then(|&index| library.get(index)) {
             c.button(
                 &format!("{}. {}", i + 1, song.title),
-                [22.0, 119.0 + i as f32 * 42.0, width - 44.0, 35.0],
+                [22.0, row_y(row), width - 44.0, 35.0],
                 Action::MedleyQueue(i + 2),
                 mode.browser_focus == Some(i + 2),
             );
@@ -954,7 +1089,7 @@ pub(super) fn draw_queue(
         mode.browser_focus == Some(1),
     );
     c.label(
-        tr("F9: sing now"),
+        &pad::hint("F9: sing now"),
         22.0,
         694.0,
         14.0,
@@ -1002,7 +1137,7 @@ mod tests {
     #[test]
     fn queue_is_bounded_editable_and_sing_remains_unfiltered() {
         let mut app = app();
-        app.game.library = (0..12)
+        app.game.library = (0..QUEUE_LIMIT + 2)
             .map(|i| {
                 let mut song = entry(i);
                 song.medley = entry(0).medley;
@@ -1014,14 +1149,14 @@ mod tests {
         app.game.state = AppState::Medley;
         app.medley_key(KeyCode::Enter);
         app.song_select
-            .set_filter("Synthetic 3".into(), &app.game.library);
+            .set_filter("Synthetic 33".into(), &app.game.library);
         for _ in 0..12 {
             app.key_down(KeyCode::Enter, None);
         }
         assert_eq!(app.game.state, AppState::SongSelect);
-        assert_eq!(app.medley.queue, vec![3]);
-        assert_eq!(app.song_select.filter, "Synthetic 3");
-        for i in 0..12 {
+        assert_eq!(app.medley.queue, vec![33]);
+        assert_eq!(app.song_select.filter, "Synthetic 33");
+        for i in (0..QUEUE_LIMIT + 2).rev() {
             app.song_select
                 .set_filter(format!("Synthetic {i}"), &app.game.library);
             app.key_down(KeyCode::Enter, None);
@@ -1035,8 +1170,8 @@ mod tests {
                 .len(),
             QUEUE_LIMIT
         );
-        app.medley_queue_action(11);
-        assert_eq!(app.medley.queue.len(), 9);
+        app.medley_queue_action(QUEUE_LIMIT + 1);
+        assert_eq!(app.medley.queue.len(), QUEUE_LIMIT - 1);
         // The first Esc ends the search.
         app.key_down(KeyCode::Escape, None);
         assert_eq!(app.game.state, AppState::SongSelect);
@@ -1044,10 +1179,10 @@ mod tests {
         assert_eq!(app.game.state, AppState::Medley);
         app.medley.cursor = 0;
         app.medley_key(KeyCode::Enter);
-        assert_eq!(app.medley.queue.len(), 9);
+        assert_eq!(app.medley.queue.len(), QUEUE_LIMIT - 1);
         app.key_down(KeyCode::F9, None);
         assert_eq!(app.game.state, AppState::Countdown);
-        assert_eq!(app.medley.remaining.len(), 8);
+        assert_eq!(app.medley.remaining.len(), QUEUE_LIMIT - 2);
         app.key_down(KeyCode::Escape, None);
         assert_eq!(app.game.state, AppState::Medley);
         assert!(app.medley.remaining.is_empty());
@@ -1285,6 +1420,49 @@ mod tests {
         }
     }
     #[test]
+    fn the_next_excerpt_follows_a_video_that_was_changed_in_the_settings() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0, 1]);
+        app.screen = Screen::Gameplay(session(true));
+        app.game.state = AppState::Gameplay;
+        let (tx, jobs) = mpsc::channel();
+        app.medley.tx = tx;
+        let (results, rx) = mpsc::sync_channel(2);
+        app.medley.rx = rx;
+        app.medley.remaining = [1].into();
+        (app.medley.pending, app.medley.ready) = (false, None);
+        let asked = |jobs: &mpsc::Receiver<Job>| {
+            let jobs = jobs.try_iter().filter_map(|job| match job {
+                Job::Prepare {
+                    epoch, ahead_ms, ..
+                } => Some((epoch, ahead_ms)),
+                Job::Retire(_) => None,
+            });
+            jobs.collect::<Vec<_>>()
+        };
+        app.prepare_medley();
+        let first = asked(&jobs);
+        assert_eq!(first.len(), 1);
+        app.open_song_settings();
+        app.settings.picture_offset_ms += 40;
+        app.leave_settings();
+        app.prepare_medley();
+        assert!(asked(&jobs).is_empty(), "one job at a time");
+        // The answer to the first question comes late and is not used.
+        results.send((first[0].0, Err("late".into()))).unwrap();
+        app.prepare_medley();
+        assert!(app.medley.pending && app.medley.error.is_none());
+        let second = asked(&jobs);
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].1, first[0].1.map(|ahead_ms| ahead_ms + 40.0));
+        // Nobody has changed the video: what is ready stays.
+        app.open_song_settings();
+        app.leave_settings();
+        app.prepare_medley();
+        assert!(asked(&jobs).is_empty());
+    }
+    #[test]
     fn a_prepared_excerpt_clears_an_earlier_failure() {
         let mut app = app();
         app.open_medley();
@@ -1299,7 +1477,7 @@ mod tests {
                 sample_rate: 1000,
             }),
             video: None,
-            video_path: None,
+            video_file: None,
             clock: Arc::new(SongClock::new()),
             sung_ms: [2.0, 8.0],
             end_ms: 10.0,
@@ -1383,7 +1561,7 @@ mod tests {
         app.applaud_medley();
         assert_eq!((app.sounds.applauded(), app.sounds.hushed()), (4, 4));
         // Nobody claps where it is switched off.
-        app.settings.medley_applause = false;
+        app.settings.applause_volume = 0;
         app.game.state = AppState::Gameplay;
         app.screen = Screen::Gameplay(session(true));
         app.medley.sung_ms = Some([2000.0, 6000.0]);
@@ -1439,8 +1617,13 @@ mod tests {
         app.medley_key(KeyCode::ArrowLeft);
         assert_eq!(app.settings.medley_lead, 15);
         app.medley.cursor = APPLAUSE;
+        app.medley_key(KeyCode::ArrowLeft);
+        assert_eq!(app.settings.applause_volume, 35);
+        // Enter turns it off, and on again as it is out of the box.
         app.medley_key(KeyCode::Enter);
-        assert!(!app.settings.medley_applause);
+        assert_eq!(app.settings.applause_volume, 0);
+        app.medley_key(KeyCode::Enter);
+        assert_eq!(app.settings.applause_volume, 40);
         app.medley_key(KeyCode::ArrowDown);
         assert_eq!(app.medley.cursor, BACK);
         app.medley_key(KeyCode::Enter);
@@ -1509,20 +1692,20 @@ mod tests {
         std::fs::write(&e.txt_path, "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n#AUDIO:audio.wav\n#MEDLEYSTARTBEAT:32\n#MEDLEYENDBEAT:48\n: 0 16 0 Intro\n- 16\n: 32 16 0 Chorus\nE\n").unwrap();
         let path = folder.join("audio.wav");
         let _ = std::fs::remove_file(&path);
-        assert!(prepare(&e, LEAD_MS, 0.0).is_err());
+        assert!(prepare(&e, LEAD_MS, Some(0.0)).is_err());
         std::fs::write(&path, b"corrupt audio").unwrap();
-        assert!(prepare(&e, LEAD_MS, 0.0).is_err());
+        assert!(prepare(&e, LEAD_MS, Some(0.0)).is_err());
         let write_audio = |frames: u32| {
             std::fs::write(&path, crate::tests::silent_wav(frames)).unwrap();
         };
         write_audio(5000);
         assert!(
-            prepare(&e, LEAD_MS, 0.0).is_err(),
+            prepare(&e, LEAD_MS, Some(0.0)).is_err(),
             "truncated media must not count as completed"
         );
         write_audio(6000);
         e.audio = Some("stale-index.wav".into());
-        let ready = prepare(&e, LEAD_MS, 0.0).unwrap();
+        let ready = prepare(&e, LEAD_MS, Some(0.0)).unwrap();
         assert_eq!(ready.clock.position_ms(), 2000.0);
         assert_eq!((ready.sung_ms, ready.end_ms), ([4000.0, 6000.0], 8000.0));
         assert_eq!(
@@ -1531,13 +1714,13 @@ mod tests {
             "EOF has an audio-clock-driven latency tail"
         );
         // More time than the song has before that note: from the beginning.
-        let early = prepare(&e, 9_000.0, 0.0).unwrap();
+        let early = prepare(&e, 9_000.0, Some(0.0)).unwrap();
         assert_eq!((early.clock.position_ms(), early.sung_ms[0]), (0.0, 4000.0));
         assert_eq!(ready.song.lines[0].start_beat(), 32.0);
         assert_eq!(ready.song.lines.len(), 1);
         // Tags beside the notes: the notes count.
         std::fs::write(&e.txt_path, "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n#AUDIO:audio.wav\n#MEDLEYSTARTBEAT:24\n#MEDLEYENDBEAT:60\n: 0 16 0 Intro\n- 16\n: 32 16 0 Chorus\n- 48\n: 80 16 0 Outro\nE\n").unwrap();
-        let loose = prepare(&e, LEAD_MS, 0.0).unwrap();
+        let loose = prepare(&e, LEAD_MS, Some(0.0)).unwrap();
         assert_eq!((loose.sung_ms, loose.end_ms), ([4000.0, 6000.0], 8000.0));
         std::fs::remove_dir_all(folder).unwrap();
     }

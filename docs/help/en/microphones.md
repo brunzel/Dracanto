@@ -1,0 +1,59 @@
+# Microphones
+
+You can connect microphones before or after the start of the game. Dracanto looks for
+them in the player selection and on the microphone page, and assigns them on its own:
+every device gets one player first. A second channel is used only if there are more
+players than devices. Players without a microphone share the first one.
+Three wireless sets with two microphones each are enough for six singers.
+
+## Assign and test
+
+Open **Settings → Microphones → Assign and test microphones**.
+
+![The page that shows the level and pitch of every microphone](pictures/microphones.jpg)
+
+1. Choose the player with `1`–`6`.
+2. Choose the device with `↑` and `↓`.
+3. Choose the channel with `←` and `→`. A wireless set with two microphones often
+   sends one on each channel of a single device.
+4. Sing a note. The page shows the level and the pitch. Green means that you are
+   within 10 cents of a clean note, gold within 25. A cent is a hundredth of a
+   semitone.
+
+The game remembers your choice, even while a device is unplugged.
+
+In the player selection you can check the microphones as well: the symbol of each
+singer fills with their voice.
+
+## Three values for all players
+
+`Tab` moves from the channel to three values below it. They are also in the
+[settings](settings.md#microphones).
+
+| Value | Range | Change it when |
+|---|---|---|
+| **Noise gate** | −60 to −20 dB, normally −40 | The loudspeakers score points: raise it. A quiet voice is not heard: lower it. |
+| **Mic delay** | 0 to 500 ms, normally 200 | Your voice appears too late on the notes, for example with a wireless microphone: raise it. |
+| **Picture offset** | −300 to +300 ms, normally 0 | The picture does not fit the sound, for example on a television. |
+
+**How to set the picture offset:** watch the flashing disc and listen to the click.
+Raise the value if the disc flashes too late, lower it if it flashes too early. The
+offset moves notes, lyrics and video. It never changes the scoring.
+
+If all microphones are too quiet for the game, raise the
+[microphone gain](settings.md#microphone-gain). After a song, the game may suggest a better [mic delay](scoring.md#mic-delay).
+
+## Messages about microphones
+
+| Message | Meaning | What to do |
+|---|---|---|
+| **Microphone is muted** | The device sends complete silence. | Check the switch of the microphone, the input volume and the permission in the settings of your system. |
+| **Microphone not working** | The device could not be opened, or it stopped sending. | Plug it in again or choose another one. The game tries again by itself. |
+
+Both messages disappear as soon as the microphone works. If a microphone was **not
+working** during a song, the result of its player does not count for records and
+statistics.
+
+---
+
+*This page was written with AI. See [Made with AI](about.md#made-with-ai).*

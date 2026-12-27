@@ -11,6 +11,7 @@ Crates, binary target and environment variables carry the short name `rsing`.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | always: crates, invariants and the reasons for design decisions |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | building, testing, exporting scenes, packaging |
 | [docs/GUIDE.md](docs/GUIDE.md) | changing anything that players see |
+| [docs/help](docs/help/en/getting-started.md) | the same: these pages are the help in the game |
 | [docs/SONG-FORMAT.md](docs/SONG-FORMAT.md) | parsing, timing or metadata of songs |
 | [docs/LOCALIZATION.md](docs/LOCALIZATION.md) | adding or changing text on the screen |
 | [docs/CANTI.md](docs/CANTI.md) | the 3D model and its animations |
@@ -60,8 +61,9 @@ without a window; keep GPU, device and media access at the edges.
 - Add a test for every bug you fix and every rule you add.
 - Use synthetic fixtures only. Never commit real songs, covers, lyrics or videos;
   `Songs/` is for playing and is not tracked.
-- Write code, comments, documents and commit messages in English. The one exception is
-  `README.de.md`: change it together with `README.md`.
+- Write code, comments, documents and commit messages in English. The two exceptions are
+  `README.de.md` and `docs/help/de`: change them together with `README.md` and `docs/help/en`.
+- Change both languages of `docs/help` together with what players see.
 - Add a dependency only when it is really needed, and say why.
 - Update the documents together with the behavior they describe.
 - Dracanto is made with AI and says so. Keep the notices on the first pages of the

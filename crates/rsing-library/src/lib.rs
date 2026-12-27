@@ -2,9 +2,15 @@
 //! settings persistence, the local singing statistics, and the files of the song
 //! editor.
 
+// All settings are written by one `json!`.
+#![recursion_limit = "512"]
+
 pub mod chart_files;
+pub mod check;
 pub mod facts;
 mod files;
+pub mod folders;
+pub mod playlists;
 pub mod scanner;
 pub mod search;
 pub mod settings;
@@ -17,9 +23,10 @@ pub use chart_files::{
 };
 pub use facts::SongFacts;
 pub use files::real_path;
+pub use playlists::{playlist_songs, Playlist, Playlists};
 pub use scanner::{
-    chosen_of_its_kind, read_song_entry, resolve_name, scan_library, Library, SongIndexEntry,
-    UNCATEGORIZED,
+    chosen_of_its_kind, read_new_song, read_song_entry, resolve_name, scan_folders, scan_library,
+    version_name, Library, SkipReason, SkippedSong, SongIndexEntry, UNCATEGORIZED,
 };
 pub use settings::{
     load_settings, load_settings_reported, save_settings, Settings, BACKGROUND_MODES,
@@ -39,4 +46,13 @@ pub mod motion;
 pub use motion::MotionMode;
 
 pub mod preferences;
-pub use preferences::{CantiPlace, SongSort, StageView};
+pub use preferences::{
+    BestList, CameraSize, CantiPlace, GroupBy, NoteSize, PadSigns, SheetMode, ShuffleTime,
+    SongSort, StageView,
+};
+
+pub mod singing_prefs;
+pub use singing_prefs::{
+    Clicks, ExtraDisplay, LinePraise, LyricEffect, NoteNames, SingingPrefs, VideoFit, VideoShow,
+    MIC_GAIN_MAX_DB, MIC_GAIN_STEP_DB, SONG_VOLUME_STEP,
+};

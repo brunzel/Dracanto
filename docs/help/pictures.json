@@ -1,0 +1,159 @@
+{
+  "note": "Pictures of the help. tools/help-pictures.py renews them from the scenes of rsing-bin. The marks are in points of the finished picture, 1280 wide.",
+  "width": 1280,
+  "pictures": [
+    {
+      "name": "song-selection",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "songs",
+      "file": "{language}-songs-1920x1080.png",
+      "marks": [[36, 122], [732, 52], [1040, 122], [506, 188], [470, 570], [1000, 442]]
+    },
+    {
+      "name": "singing",
+      "exporter": "export_singing_scenes",
+      "variable": "RSING_SING_OUTPUT",
+      "scene": "golden-duel",
+      "file": "golden-duel-1080.png",
+      "marks": [[352, 498], [640, 254], [628, 90], [244, 206], [352, 560], [144, 657]]
+    },
+    {
+      "name": "results",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "results4",
+      "file": "{language}-results4-1920x1080.png",
+      "marks": [[88, 224], [94, 305], [38, 441], [296, 475], [38, 556], [340, 671]]
+    },
+    {
+      "name": "song-menu",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "songs-panel-menu",
+      "file": "{language}-songs-panel-menu-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "playlists",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "songs-panel-playlists",
+      "file": "{language}-songs-panel-playlists-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "party-setup",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-setup-three",
+      "file": "{language}-party-setup-three-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "party-round",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-round",
+      "file": "{language}-party-round-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "party-table",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-table",
+      "file": "{language}-party-table-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "modes",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-modes",
+      "file": "{language}-party-modes-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "six-singers",
+      "exporter": "export_singing_scenes",
+      "variable": "RSING_SING_OUTPUT",
+      "scene": "golden-six",
+      "file": "golden-six-1080.png",
+      "marks": []
+    },
+    {
+      "name": "duet",
+      "exporter": "export_singing_scenes",
+      "variable": "RSING_SING_OUTPUT",
+      "scene": "duet-verse",
+      "file": "duet-verse-1080.png",
+      "marks": []
+    },
+    {
+      "name": "microphones",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "mic-test-sing",
+      "file": "{language}-mic-test-sing-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "gamepad",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "letters",
+      "file": "{language}-letters-1920x1080.png",
+      "marks": [],
+      "environment": {"RSING_SCENE_PAD": "xbox"}
+    },
+    {
+      "name": "settings",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "settings-singing",
+      "file": "{language}-settings-singing-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "skipped-songs",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "songs-panel-skipped",
+      "file": "{language}-songs-panel-skipped-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "medley-queue",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "songs-medley",
+      "file": "{language}-songs-medley-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "challenge-round",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "challenge-round",
+      "file": "{language}-challenge-round-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "statistics",
+      "exporter": "export_stats_scenes",
+      "variable": "RSING_STATS_SCENES",
+      "scene": "overview",
+      "file": "{language}-overview-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "editor",
+      "exporter": "export_editor_scenes",
+      "variable": "RSING_EDITOR_OUTPUT",
+      "scene": "editor",
+      "file": "editor-1080.png",
+      "marks": []
+    }
+  ]
+}

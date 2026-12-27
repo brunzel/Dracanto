@@ -33,6 +33,14 @@ pub(super) const SCENES: &[&str] = &[
     "songs-duet-one-record",
     "songs-duet-long-names",
     "songs-duet-group",
+    "songs-leaders",
+    "songs-panel-menu",
+    "songs-panel-playlists",
+    "songs-panel-playlist",
+    "songs-panel-name",
+    "songs-panel-folders",
+    "songs-panel-skipped",
+    "songs-panel-files",
 ];
 
 const DAY: i64 = 86_400;
@@ -170,6 +178,7 @@ impl Fixture {
             root: std::path::Path::new("/srv/karaoke/Songs"),
             reading: false,
             edit_hint: Some(editor::song_list_hint("Ctrl+E".into())),
+            leaders: &[],
             eq_levels: &[0.3; 16],
             motion: None,
         }
@@ -368,11 +377,24 @@ pub(super) fn draw<'a>(
     } else {
         w
     };
+    if scene == "songs-leaders" {
+        fixture.settings.best_list = rsing_library::BestList::PerPlayer;
+        fixture.settings.song_counter = true;
+    }
+    let leaders = [("Kim", 8_450), ("Alexandra", 7_310), ("Robin", 6_120)].map(|(name, score)| {
+        let (name, part) = (name.into(), 0);
+        BestResult { name, score, part }
+    });
     let mut view = fixture.view(&state, &browsing);
     view.reading = scene == "songs-scanning";
+    view.leaders = &leaders;
     let layers = draw_song_select(&view, &fixture.covers, gpu, text, list, browser_w, h, hits);
     if medley {
         medley::draw_queue(&mode, &fixture.library, gpu, text, overlay, w, h, hits);
+    }
+    if let Some(panel) = scene.strip_prefix("songs-panel-") {
+        let view = panels::tests::scene(panel, &fixture.library);
+        rsing_ui::list_panel::draw(&view, gpu, text, list, w, h, hits);
     }
     layers
 }

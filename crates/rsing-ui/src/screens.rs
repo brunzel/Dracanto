@@ -2,8 +2,10 @@
 //! results summary; the song list itself is in `song_list`. The executable
 //! wires these to keyboard events and rendering.
 
-/// Maximum number of players (mirrors `rsing_platform::mic::MAX_PLAYERS`).
-pub const MAX_PLAYERS: usize = 4;
+/// The most people who sing at once.
+pub use rsing_platform::mic::MAX_PLAYERS;
+// Every one of them has an own color.
+const _: () = assert!(rsing_render::PLAYER_COLORS.len() == MAX_PLAYERS);
 
 /// Player setup: selected identities or guests, with explicit focus on player
 /// buttons, count, optional Challenge rounds, Start and Back.
@@ -26,9 +28,9 @@ pub struct PlayerSelectState {
 
 impl PlayerSelectState {
     /// Fresh screen state. Saved names prefill the slots and set the initial
-    /// player count (1..=4).
+    /// player count, 1 to [`MAX_PLAYERS`].
     pub fn new(saved_names: &[String]) -> Self {
-        let max_players = rsing_platform::mic::MAX_PLAYERS;
+        let max_players = MAX_PLAYERS;
         let mut names = vec![String::new(); max_players];
         let num_players = saved_names.len().clamp(1, max_players);
         for (slot, name) in names.iter_mut().zip(saved_names) {
@@ -52,7 +54,7 @@ impl PlayerSelectState {
 
     pub fn navigate_setup(&mut self, delta: i32, wrap: bool) {
         self.adjusting = false;
-        let count = self.start_focus() as i32 + 2;
+        let count = self.layout().targets.len() as i32;
         let next = self.focus as i32 + delta;
         self.focus = if wrap {
             next.rem_euclid(count)
@@ -76,8 +78,8 @@ impl PlayerSelectState {
         }
     }
 
-    pub fn setup_hint(&self) -> &str {
-        crate::i18n::tr(if self.adjusting {
+    pub fn setup_hint(&self) -> std::borrow::Cow<'static, str> {
+        crate::pad::hint(if self.adjusting {
             "Left/Right: change value · Enter / Esc: done"
         } else {
             "Arrows / Tab: choose · Enter: select or edit · Esc: back"
@@ -173,6 +175,9 @@ pub fn category_window(
             if end - start > 1 {
                 content_width += gap;
             }
+            if content_width > available_width {
+                break;
+            }
             if end <= selected {
                 continue;
             }
@@ -203,6 +208,49 @@ pub fn category_window(
         }
     }
     best.map_or(selected..selected + 1, |(window, _, _)| window)
+}
+
+/// The same for `count` categories of which only those around `selected` are
+/// measured, because a library can have hundreds of them. Returns the range and
+/// the widths in it.
+pub fn measured_category_window(
+    count: usize,
+    selected: usize,
+    available_width: f32,
+    gap: f32,
+    indicator_width: f32,
+    mut width: impl FnMut(usize) -> f32,
+) -> (std::ops::Range<usize>, Vec<f32>) {
+    if count == 0 {
+        return (0..0, Vec::new());
+    }
+    let selected = selected.min(count - 1);
+    // More than the row holds on one side alone can never be shown.
+    let mut side = |indices: &mut dyn Iterator<Item = usize>| {
+        let (mut widths, mut used) = (Vec::new(), 0.0);
+        for index in indices {
+            if used > available_width {
+                break;
+            }
+            widths.push(width(index));
+            used += widths[widths.len() - 1] + gap;
+        }
+        widths
+    };
+    let mut widths = side(&mut (0..selected).rev());
+    let first = selected - widths.len();
+    widths.reverse();
+    widths.extend(side(&mut (selected..selected + 1)));
+    widths.extend(side(&mut (selected + 1..count)));
+    let window = category_window(
+        &widths,
+        selected - first,
+        available_width,
+        gap,
+        indicator_width,
+    );
+    let shown = widths[window.clone()].to_vec();
+    (window.start + first..window.end + first, shown)
 }
 
 /// Cover-card geometry for the current viewport: big card size, horizontal
@@ -365,6 +413,10 @@ pub struct ResultRow {
     pub part: Option<rsing_format::Part>,
     /// What the screen calls this part.
     pub part_name: String,
+    /// The score is the average of everybody who sang.
+    pub together: bool,
+    /// Name the title that belongs to the score.
+    pub old_title: bool,
     /// The course of the round, line by line.
     pub performance: crate::performance::Performance,
 }
@@ -389,6 +441,8 @@ impl ResultRow {
             difficulty: None,
             part: None,
             part_name: String::new(),
+            together: false,
+            old_title: false,
             performance: crate::performance::Performance::new(song, result),
         }
     }
@@ -493,9 +547,12 @@ pub fn shared_record(records: &[Option<i64>]) -> Option<i64> {
 }
 
 /// Whether these results can be compared. The parts of a duet are different
-/// tasks, so nobody wins as soon as both were sung.
+/// tasks, so nobody wins as soon as both were sung. Whoever sings together has
+/// the same score as the others.
 pub fn is_contest(results: &[ResultRow]) -> bool {
-    results.len() > 1 && results.windows(2).all(|pair| pair[0].part == pair[1].part)
+    results.len() > 1
+        && !results.iter().any(|row| row.together)
+        && results.windows(2).all(|pair| pair[0].part == pair[1].part)
 }
 
 /// Who won: the best counted score of at least two singers. A tie is shared; a
@@ -638,6 +695,12 @@ mod tests {
         assert_eq!(result_winners(&rows), [false; 3]);
         rows[1].part = Some(One);
         assert!(is_contest(&rows));
+        // Whoever sings together shares the points and does not compete.
+        let mut together = rows.clone();
+        together.iter_mut().for_each(|row| row.together = true);
+        assert!(!is_contest(&together));
+        assert!(duet_average(&together).is_some());
+        assert!(!result_winners(&together).contains(&true));
         assert_eq!(result_winners(&rows), [false, false, true]);
         assert!(!is_contest(&rows[..1]));
     }
@@ -738,7 +801,7 @@ mod tests {
 
     #[test]
     fn entry_focus_prefers_start_only_for_ready_rosters() {
-        for count in 1..=4 {
+        for count in 1..=MAX_PLAYERS {
             let mut ps = PlayerSelectState::new(
                 &(0..count)
                     .map(|i| format!("Singer {i}"))
@@ -789,6 +852,29 @@ mod tests {
         assert!(last.start > 0);
         assert_eq!(last.end, widths.len());
         assert!(last.contains(&9));
+    }
+
+    #[test]
+    fn categories_out_of_reach_are_not_measured() {
+        let widths: Vec<f32> = (0..600).map(|i| 40.0 + (i * 37 % 90) as f32).collect();
+        for count in [1, 2, 7, 600] {
+            for selected in [0, 1, 3, 300, 598, 599] {
+                for available in [30.0, 200.0, 900.0] {
+                    let mut measured = 0;
+                    let (window, shown) =
+                        measured_category_window(count, selected, available, 10.0, 30.0, |i| {
+                            measured += 1;
+                            widths[i]
+                        });
+                    let all = category_window(&widths[..count], selected, available, 10.0, 30.0);
+                    assert_eq!(window, all, "{count} {selected} {available}");
+                    assert_eq!(shown, widths[all]);
+                    assert!(measured < 50, "{measured}");
+                }
+            }
+        }
+        let nothing = measured_category_window(0, 0, 100.0, 10.0, 30.0, |_| 1.0);
+        assert_eq!(nothing, (0..0, Vec::new()));
     }
 
     #[test]

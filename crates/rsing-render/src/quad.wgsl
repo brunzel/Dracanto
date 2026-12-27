@@ -35,7 +35,11 @@ fn vs_main(@builtin(vertex_index) vi: u32,
     );
     let c = corners[vi];
     let ps = instances[ii].pos_size;
-    let px = ps.xy + c * ps.zw;
+    var px = ps.xy + c * ps.zw;
+    // Slanted letters: their top and bottom edges move sideways.
+    if (instances[ii].params.x == KIND_TEXT) {
+        px.x += mix(instances[ii].params.y, instances[ii].params.z, c.y);
+    }
     var out: VSOut;
     let ndc = px / uniforms.target_size * 2.0 - vec2(1.0, 1.0);
     out.pos = vec4(ndc.x, -ndc.y, 0.0, 1.0);

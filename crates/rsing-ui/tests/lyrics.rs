@@ -183,3 +183,74 @@ fn unsung_current_lyrics_are_bright_on_midnight_scrim() {
     rsing_render::set_active_palette(rsing_render::palette_for("warm_sand", "gameplay"));
     assert!(bright_unsung > 100, "bright unsung pixels: {bright_unsung}");
 }
+
+/// Everything that is drawn for a line in the middle of its free syllable.
+fn drawn(look: rsing_ui::lyric_look::LyricLook) -> Option<Vec<rsing_render::Instance>> {
+    let gpu = rsing_render::create_gpu()?;
+    let song = parse_song("#BPM:120\n#GAP:0\n: 0 4 0 La\nF 4 4 0  free\n* 8 4 7  gold\n- 12\nE");
+    let layout = rsing_ui::stage_layout::StageLayout::new(1, false, 1280.0, 720.0);
+    let mut list = rsing_render::DrawList::new();
+    let mut cache = rsing_ui::lyrics::LyricsCache::default();
+    cache.set_look(look);
+    let scene = rsing_ui::lyrics::LyricsScene {
+        lines: &song.lines,
+        bpm: 120.0,
+        gap_ms: 0.0,
+        now_ms: 750.0,
+        layout: &layout,
+        storey: 0,
+        large: false,
+        alone: false,
+        over_video: false,
+        rest: 0.0,
+        alpha: 1.0,
+    };
+    let mut text = rsing_render::TextRenderer::new();
+    rsing_ui::lyrics::draw_lyrics(&mut text, &gpu, &mut list, &mut cache, &scene);
+    Some(list.items)
+}
+
+#[test]
+fn free_words_lean_and_every_effect_looks_different() {
+    use rsing_library::{LyricEffect, NoteNames};
+    use rsing_ui::lyric_look::LyricLook;
+    let look = |effect| LyricLook {
+        effect,
+        ..Default::default()
+    };
+    let Some(slide) = drawn(look(LyricEffect::Slide)) else {
+        eprintln!("no GPU adapter - skipping");
+        return;
+    };
+    let leaning = |items: &[rsing_render::Instance]| {
+        let text = items
+            .iter()
+            .filter(|i| i.params[0] == rsing_render::draw::KIND_TEXT);
+        let (free, upright): (Vec<&rsing_render::Instance>, Vec<_>) =
+            text.partition(|i| i.params[1] != 0.0 || i.params[2] != 0.0);
+        (free.len(), upright.len())
+    };
+    let (free, upright) = leaning(&slide);
+    assert!(free > 0 && upright > 0);
+    let mut seen = vec![format!("{slide:?}")];
+    for effect in [LyricEffect::Simple, LyricEffect::Zoom, LyricEffect::Ball] {
+        let items = drawn(look(effect)).unwrap();
+        assert!(leaning(&items).0 > 0, "{effect:?}");
+        seen.push(format!("{items:?}"));
+    }
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 4);
+
+    let plain = LyricLook {
+        golden: false,
+        ..Default::default()
+    };
+    assert_eq!(drawn(plain).unwrap().len(), slide.len() - 1, "no gold line");
+    let named = LyricLook {
+        names: NoteNames::European,
+        ..Default::default()
+    };
+    let (free, _) = leaning(&drawn(named).unwrap());
+    assert!(free > 0, "free words keep their text");
+}

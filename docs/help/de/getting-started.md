@@ -1,0 +1,53 @@
+# Erste Schritte
+
+Dracanto ist ein Karaokespiel. Es spielt Songs im UltraStar-Format, hört auf bis zu sechs
+Mikrofone und zeigt, wie gut jeder von euch die Töne trifft.
+
+## Vor dem ersten Song
+
+1. **Songs hinzufügen.** Dracanto kommt ohne Musik. Lege deine Songordner in die
+   Songsammlung und starte das Spiel neu. Wo die Sammlung liegt und was in einen
+   Songordner gehört, steht unter [Songs](songs.md).
+2. **Mikrofone prüfen.** Öffne **Einstellungen → Mikrofone → Mikrofone zuordnen und
+   testen** und sprich in jedes Mikrofon. Der Pegel des Spielers muss sich bewegen. Mehr
+   dazu steht auf der Seite [Mikrofone](microphones.md).
+3. **Sprache wählen** unter **Einstellungen → Allgemein → Sprache**.
+4. **Singen.** Wähle im Hauptmenü **Singen**, dann die Spieler, dann einen Song.
+
+## Das Hauptmenü
+
+| Eintrag | Was er macht |
+|---|---|
+| **Singen** | ein Song für 1–6 [Spieler](players.md) |
+| **Challenge** | ein [Turnier](challenge.md) für 2–9 Leute |
+| **Party** | ein Abend mit [zwei oder drei Teams](party.md) |
+| **Medley** | [Ausschnitte](medley.md) aus mehreren Songs hintereinander |
+| **Statistiken** | [Rekorde, Verlauf und Spieler](statistics.md) |
+| **Einstellungen** | [alles, was sich ändern lässt](settings.md) |
+
+Neben dem Namen des Spiels steht die Version.
+
+## So findest du dich zurecht
+
+Du kannst die Tastatur, die Maus oder ein [Gamepad](gamepad.md) benutzen.
+
+- Die Pfeiltasten wählen etwas aus, `Enter` öffnet es.
+- `Esc` oder ein Rechtsklick führt zurück.
+- `F1` öffnet auf jeder Seite diese Hilfe, und zwar bei dem, was du gerade siehst. Ein laufender Song macht
+  Pause. Im [Song-Editor](editor.md) zeigt `F1` stattdessen alle Befehle mit ihren Tasten.
+- `F11` schaltet das Vollbild ein und aus, am Mac `Cmd+F`.
+- `F12` speichert ein [Bild vom Bildschirm](camera-and-recording.md#bilder-vom-bildschirm).
+
+Der Mauszeiger verschwindet nach drei Sekunden ohne Bewegung. Alle Tasten stehen auf der
+Seite [Tasten im Überblick](keys.md).
+
+## Diese Hilfe
+
+Tippe ein Wort, um in allen Seiten zu suchen. `↑` und `↓` rollen den Text, `←` und `→`
+blättern um. `Tab` geht von Link zu Link und zu den Bildern, `Enter` öffnet sie. Ein Bild
+füllt dann das ganze Fenster. `Esc` führt Seite für Seite zurück und am Ende aus der Hilfe
+hinaus. `F1` schließt sie sofort.
+
+---
+
+*Diese Seite wurde mit KI geschrieben. Siehe [Mit KI erstellt](about.md#mit-ki-erstellt).*

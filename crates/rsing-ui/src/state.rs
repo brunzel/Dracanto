@@ -19,6 +19,10 @@ pub enum AppState {
     ChallengeRound,
     ChallengeTable,
     ConfirmChallengeExit,
+    /// Team party, and the options that it shares with a Challenge. Its pages
+    /// are in [`crate::party_screen::Page`].
+    Party,
+    ConfirmPartyExit,
     Settings,
     PitchTest,
     ModelTest,
@@ -32,11 +36,17 @@ pub enum AppState {
     ConfirmQuit,
     /// Canti asks whether he shall really go, on the settings page.
     ConfirmCanti,
+    /// Whether all settings shall be reset, on the settings page.
+    ConfirmReset,
     Results,
     /// The song editor, opened from the song selection.
     Editor,
     /// A question of the editor over its picture.
     ConfirmEditor,
+    /// Makes a chart from a MIDI file.
+    Converter,
+    /// Shows how good a chart is.
+    ChartCheck,
 }
 
 impl AppState {

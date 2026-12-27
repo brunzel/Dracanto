@@ -3,8 +3,11 @@
 
 use std::path::PathBuf;
 
+use rsing_platform::camera::{Layout, TestPattern};
 use rsing_render::{create_gpu, offscreen_target, readback_rgba8, Target, BG};
-use rsing_video::{ColorMatrix, VideoDecoder, VideoFrame, VideoRenderer};
+use rsing_video::{
+    CameraPictures, Chroma, ColorMatrix, Fit, VideoDecoder, VideoFrame, VideoRenderer,
+};
 
 fn tmp_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rsing-video-{}", std::process::id()));
@@ -528,5 +531,117 @@ fn cover_crop_respects_the_pixel_aspect() {
         let img = readback_rgba8(&gpu, &texture, w, h);
         assert_pixel(&img, w, 3, 16, color(left), "left");
         assert_pixel(&img, w, 28, 16, color(right), "right");
+    }
+}
+
+/// The first picture of the test camera, drawn as a singer would see it.
+fn camera_image(layout: Layout, mirrored: bool) -> Option<Vec<u8>> {
+    let gpu = create_gpu()?;
+    let (width, height) = (96, 48);
+    let (texture, view) = offscreen_target(&gpu.device, width, height);
+    let target = Target {
+        view: &view,
+        width,
+        height,
+    };
+    let mut raw = TestPattern::new(width, height, layout).picture(0);
+    raw.hd_colors = true;
+    let frame = CameraPictures::new(mirrored).convert(raw).unwrap();
+    let mut video = VideoRenderer::new(&gpu);
+    // Twice, so that the textures are also used again.
+    for _ in 0..2 {
+        video.draw_cover(&gpu, &target, BG, &frame, [0.0, 0.0, 96.0, 48.0]);
+    }
+    Some(readback_rgba8(&gpu, &texture, width, height))
+}
+
+#[test]
+fn camera_formats_show_the_same_picture_and_mirroring_swaps_the_sides() {
+    let red = yuv_to_rgb(81, 90, 240);
+    let gray = yuv_to_rgb(126, 128, 128);
+    let blue = yuv_to_rgb(41, 240, 110);
+    for layout in [Layout::Yuyv, Layout::Nv12] {
+        for (mirrored, colors) in [(false, [red, gray, blue]), (true, [blue, gray, red])] {
+            let Some(image) = camera_image(layout, mirrored) else {
+                eprintln!("no GPU adapter - skipping");
+                return;
+            };
+            for (x, color) in [16, 48, 80].into_iter().zip(colors) {
+                let what = format!("{layout:?}, mirrored: {mirrored}");
+                assert_pixel(&image, 96, x, 24, color, &what);
+            }
+        }
+    }
+}
+
+#[test]
+fn planar_half_chroma_has_a_row_for_every_line() {
+    let Some(gpu) = create_gpu() else {
+        eprintln!("no GPU adapter - skipping");
+        return;
+    };
+    let (width, height) = (32u32, 24u32);
+    let (texture, view) = offscreen_target(&gpu.device, width, height);
+    let target = Target {
+        view: &view,
+        width,
+        height,
+    };
+    // Another color in the lower half.
+    let halves = |top: u8, bottom: u8| [vec![top; 16 * 12], vec![bottom; 16 * 12]].concat();
+    let frame = VideoFrame {
+        width,
+        height,
+        chroma: Chroma::Half,
+        planes: vec![vec![126; 32 * 24], halves(90, 170), halves(180, 100)],
+        ..Default::default()
+    };
+    let mut video = VideoRenderer::new(&gpu);
+    video.draw(&gpu, &target, BG, &frame, [0.0, 0.0, 32.0, 24.0]);
+    let image = readback_rgba8(&gpu, &texture, width, height);
+    assert_pixel(&image, width, 16, 4, yuv_to_rgb(126, 90, 180), "top");
+    assert_pixel(&image, width, 16, 20, yuv_to_rgb(126, 170, 100), "bottom");
+}
+
+#[test]
+fn a_picture_can_fill_stretch_or_show_as_a_whole() {
+    let Some(gpu) = create_gpu() else {
+        eprintln!("no GPU adapter - skipping");
+        return;
+    };
+    let stripes = [
+        [126u8, 90, 180],
+        [64, 128, 128],
+        [200, 128, 128],
+        [100, 160, 90],
+    ];
+    let color = |i: usize| yuv_to_rgb(stripes[i][0], stripes[i][1], stripes[i][2]);
+    // A picture of 2:1 in a square place of 32 pixels, 16 from the left.
+    let frame = stripes_frame(64, 32, true, stripes);
+    let (w, h) = (64u32, 32u32);
+    let (texture, view) = offscreen_target(&gpu.device, w, h);
+    let target = Target {
+        view: &view,
+        width: w,
+        height: h,
+    };
+    let black = [0, 0, 0];
+    let mut video = VideoRenderer::new(&gpu);
+    for (fit, left, right, edge) in [
+        (Fit::Cover, color(1), color(2), color(1)),
+        (Fit::Stretch, color(0), color(3), color(0)),
+        (Fit::Contain, color(0), color(3), black),
+    ] {
+        // Start with black everywhere.
+        let dark = stripes_frame(64, 32, true, [[16, 128, 128]; 4]);
+        video.draw(&gpu, &target, BG, &dark, [0.0, 0.0, 64.0, 32.0]);
+        video.draw_fitted(&gpu, &target, &frame, [16.0, 0.0, 32.0, 32.0], fit, 1.0);
+        let img = readback_rgba8(&gpu, &texture, w, h);
+        let ctx = format!("{fit:?}");
+        assert_pixel(&img, w, 19, 16, left, &ctx);
+        assert_pixel(&img, w, 44, 16, right, &ctx);
+        assert_pixel(&img, w, 19, 3, edge, &ctx);
+        assert_pixel(&img, w, 8, 16, black, &ctx);
+        assert_pixel(&img, w, 56, 16, black, &ctx);
     }
 }

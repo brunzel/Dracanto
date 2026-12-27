@@ -76,7 +76,7 @@ impl Color {
 pub const KIND_RRECT: f32 = 0.0; // rounded rect (radius = params.y)
 pub const KIND_ARC: f32 = 1.0; // progress ring (thickness = params.z, fraction = params.w)
 pub const KIND_VFADE: f32 = 2.0; // vertical fade rect (end alpha = params.w, up = params.y)
-pub const KIND_TEXT: f32 = 3.0; // glyph quad (uv rect in `aux`)
+pub const KIND_TEXT: f32 = 3.0; // glyph quad (uv rect in `aux`, slant in `params`)
 pub const KIND_RRECT_STROKE: f32 = 4.0; // rounded outline (rect in `aux`, border = params.z)
 pub const KIND_LINE: f32 = 5.0; // line segment (endpoints in `aux`, thickness = params.y)
 pub const KIND_TRI: f32 = 6.0; // filled triangle (p0/p1 in `aux`, p2 in `params.zw`)
@@ -209,6 +209,10 @@ impl DrawList {
                 }
                 KIND_RRECT | KIND_GRADIENT => item.params[1] *= factor,
                 KIND_ARC | KIND_STAR => item.params[2] *= factor,
+                KIND_TEXT => {
+                    item.params[1] *= factor;
+                    item.params[2] *= factor;
+                }
                 _ => {}
             }
             for (i, bound) in item.clip.iter_mut().enumerate() {
@@ -242,6 +246,19 @@ impl DrawList {
                 })
             });
         self.items.splice(start..start, copies);
+    }
+
+    /// Lean the letters of `range` to the right, as italics do: no embedded font
+    /// has them. What stands on `baseline` keeps its place; every pixel above it
+    /// moves by `slant`.
+    pub fn slant_range(&mut self, range: std::ops::Range<usize>, baseline: f32, slant: f32) {
+        for item in self.items.iter_mut().take(range.end).skip(range.start) {
+            if item.params[0] == KIND_TEXT {
+                let [_, y, _, h] = item.pos_size;
+                item.params[1] = (baseline - y) * slant;
+                item.params[2] = (baseline - y - h) * slant;
+            }
+        }
     }
 
     pub fn clear(&mut self) {
@@ -525,6 +542,28 @@ impl DrawList {
 #[cfg(test)]
 mod scale_tests {
     use super::*;
+
+    #[test]
+    fn letters_lean_on_their_baseline_and_keep_that_when_they_grow() {
+        let mut list = DrawList::new();
+        for _ in 0..2 {
+            list.glyph(10.0, 20.0, 8.0, 12.0, [0.0; 4], Color::WHITE);
+        }
+        list.rrect(0.0, 0.0, 10.0, 10.0, 3.0, Color::WHITE);
+        list.slant_range(1..3, 30.0, 0.2);
+        assert_eq!(list.items[0].params, [KIND_TEXT, 0.0, 0.0, 0.0]);
+        let leaning = list.items[1].params;
+        assert!((leaning[1] - 2.0).abs() < 1e-6 && (leaning[2] + 0.4).abs() < 1e-6);
+        assert_eq!(list.items[2].params[1], 3.0, "only letters lean");
+        list.scale_since(1, [0.0, 0.0], 2.0);
+        assert!((list.items[1].params[1] - 4.0).abs() < 1e-6);
+        // The outline leans with them.
+        list.items.truncate(2);
+        list.outline_since(1, 2.0, Color::BLACK);
+        assert!(list.items[1..]
+            .iter()
+            .all(|i| i.params[1] == list.items[1].params[1]));
+    }
 
     #[test]
     fn scaling_moves_and_resizes_every_kind_of_shape_around_the_origin() {

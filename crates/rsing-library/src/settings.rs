@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rsing_platform::config::settings_path as default_path;
+use rsing_platform::mic::MAX_PLAYERS;
 
 use crate::files::{read_json, replace};
 
@@ -30,6 +31,30 @@ pub const COLLAGE_TENURE_STEP: i64 = 5;
 pub const MEDLEY_LEAD_MIN: i64 = 3;
 pub const MEDLEY_LEAD_MAX: i64 = 15;
 
+/// Bounds and step of [`Settings::preview_fade_ms`].
+pub const PREVIEW_FADE_MAX_MS: i64 = 5000;
+pub const PREVIEW_FADE_STEP_MS: i64 = 250;
+/// Folders that [`Settings::song_folders`] keeps.
+const SONG_FOLDERS_MAX: usize = 32;
+
+/// Standard of [`Settings::applause_volume`]: about 8 dB below the song.
+pub const APPLAUSE_VOLUME: i64 = 40;
+
+/// Step of [`Settings::duel_share`] in percent.
+pub const DUEL_SHARE_STEP: i64 = 10;
+
+/// Upper bound and standard of [`Settings::challenge_jokers`].
+pub const CHALLENGE_JOKERS_MAX: i64 = 5;
+
+/// Bounds of a team party.
+pub const PARTY_TEAMS_MIN: usize = 2;
+pub const PARTY_TEAMS_MAX: usize = 3;
+pub const PARTY_TEAM_SIZE_MAX: i64 = 4;
+pub const PARTY_ROUNDS_MIN: i64 = 2;
+pub const PARTY_ROUNDS_MAX: i64 = 32;
+/// Standard of [`Settings::party_rounds`].
+pub const PARTY_ROUNDS: i64 = 10;
+
 /// Bounds and step of [`Settings::mic_delay_ms`].
 pub const MIC_DELAY_MAX_MS: i64 = 500;
 pub const MIC_DELAY_STEP_MS: i64 = 10;
@@ -44,8 +69,15 @@ pub const PICTURE_OFFSET_MIN_MS: i64 = -300;
 pub const PICTURE_OFFSET_MAX_MS: i64 = 300;
 pub const PICTURE_OFFSET_STEP_MS: i64 = 10;
 
+/// Bounds of [`Settings::stick_sensitivity`].
+pub const STICK_SENSITIVITY_MIN: i64 = 1;
+pub const STICK_SENSITIVITY_MAX: i64 = 5;
+
 /// Upper bound for [`Settings::favourites`], so a damaged file stays harmless.
 const FAVOURITES_MAX: usize = 10_000;
+
+/// Upper bound for [`Settings::challenge_modes`] and the ones of a party, so a damaged file stays harmless.
+const CONTEST_MODES_MAX: usize = 100;
 
 /// Menu background modes.
 pub const BACKGROUND_MODES: [&str; 2] = ["animation", "collage"];
@@ -91,8 +123,32 @@ pub struct Settings {
     pub sound_volume: i64,
     /// Seconds from the beginning of a medley excerpt to its first note.
     pub medley_lead: i64,
-    /// People clap after every excerpt of a medley.
-    pub medley_applause: bool,
+    /// Volume (0..100) of the people who clap after every excerpt of a medley.
+    /// At 100 they are as loud as a song.
+    pub applause_volume: i64,
+    /// Codes of the modes that a Challenge draws. Without any, all rounds are
+    /// normal duels.
+    pub challenge_modes: Vec<String>,
+    /// The same for a party. None means the standard selection.
+    pub party_modes: Option<Vec<String>>,
+    /// Share (0..100) of normal duels in a contest with modes.
+    pub duel_share: i64,
+    /// Jokers of a Challenge round (0..5).
+    pub challenge_jokers: i64,
+    /// The better singer gets fewer points in a contest.
+    pub contest_handicap: bool,
+    /// Pairings of a Challenge are drawn instead of planned.
+    pub drawn_pairs: bool,
+    /// A contest round that is left counts with the points so far.
+    pub aborted_counts: bool,
+    /// The higher score wins a contest round, whatever its mode says.
+    pub points_by_score: bool,
+    /// Singers of a team party, team after team.
+    pub party_player_names: Vec<String>,
+    pub party_player_ids: Vec<Option<String>>,
+    /// How many of them each team has.
+    pub party_teams: Vec<i64>,
+    pub party_rounds: i64,
     pub canti: crate::CantiPlace,
     /// How much later (or earlier) the television shows the picture than the
     /// loudspeaker plays the sound. It moves drawings and the song video, never
@@ -100,6 +156,40 @@ pub struct Settings {
     pub picture_offset_ms: i64,
     /// What the singing screen shows besides the lyrics.
     pub stage_view: crate::StageView,
+    /// One note sheet for all, or one per singer.
+    pub sheet_mode: crate::SheetMode,
+    pub note_size: crate::NoteSize,
+    /// The running number of notes hit without a miss is shown.
+    pub show_streaks: bool,
+    /// Leaving a song and quitting the game need a second answer.
+    pub ask_to_leave: bool,
+    /// The game window opens in full screen.
+    /// `None` until the player chooses: the platform decides.
+    pub fullscreen: Option<bool>,
+    /// Name of the camera; empty for the first one that works.
+    pub camera: String,
+    pub camera_size: crate::CameraSize,
+    /// The camera picture is shown as in a mirror.
+    pub camera_mirror: bool,
+    /// The camera comes by itself in a song without a video.
+    pub camera_auto: bool,
+    /// Game controllers work.
+    pub gamepad: bool,
+    /// Which signs the hints show for the buttons of a controller.
+    pub pad_signs: crate::PadSigns,
+    /// The lower button of a controller goes back and the right one confirms.
+    pub pad_swapped: bool,
+    /// From 1, a far push, to 5, a slight one.
+    pub stick_sensitivity: i64,
+    /// The best results of the song are listed after it.
+    pub top_list: bool,
+    /// Every session leaves a text file with the songs and results.
+    pub session_log: bool,
+    /// Folder for screenshots, recordings and session logs: a choice of
+    /// `rsing_platform::folders`, or a path.
+    pub output_folder: String,
+    /// Videos are decoded by the graphics hardware if it can.
+    pub hardware_decoding: bool,
     /// Own difficulty per player position; a missing or empty entry uses
     /// [`Settings::difficulty`].
     pub player_difficulties: Vec<String>,
@@ -107,9 +197,32 @@ pub struct Settings {
     pub favourites: BTreeSet<String>,
     /// Order of the songs inside a category.
     pub song_sort: crate::SongSort,
+    /// What the groups of the song selection stand for.
+    pub group_by: crate::GroupBy,
+    /// Folders with songs besides the one that the game was started with.
+    pub song_folders: Vec<String>,
+    /// All different charts of a folder are songs, not only one of each kind.
+    pub every_version: bool,
+    /// The search looks into the lyrics, too.
+    pub search_lyrics: bool,
+    /// When the song selection goes on to a random song by itself.
+    pub shuffle: crate::ShuffleTime,
+    /// What stands beside a song.
+    pub best_list: crate::BestList,
+    /// Place of the selected song and number of songs.
+    pub song_counter: bool,
+    /// Volume (0..100) of the preview, how long it takes to get there, and
+    /// whether it has a picture.
+    pub preview_volume: i64,
+    pub preview_fade_ms: i64,
+    pub preview_video: bool,
+    /// Medleys use only songs whose chart names the excerpt.
+    pub medley_tagged: bool,
     /// Where the song selection was left: category name and song key.
     pub last_category: String,
     pub last_song: String,
+    /// Singing screen, song sound, song picture and microphones.
+    pub singing: crate::SingingPrefs,
 }
 
 impl Settings {
@@ -127,6 +240,7 @@ impl Settings {
         self.copy_favourite(old, new);
         if !new.is_empty() && old != new {
             self.favourites.remove(old);
+            self.singing.song_fits.remove(old);
         }
     }
 
@@ -140,6 +254,7 @@ impl Settings {
         if self.favourites.contains(old) {
             self.favourites.insert(new.into());
         }
+        self.singing.copy_fit(old, new);
         if self.last_song == old {
             self.last_song = new.into();
         }
@@ -175,15 +290,56 @@ impl Default for Settings {
             lyrics_large: false,
             sound_volume: 60,
             medley_lead: 8,
-            medley_applause: true,
+            applause_volume: APPLAUSE_VOLUME,
+            challenge_modes: Vec::new(),
+            party_modes: None,
+            duel_share: 0,
+            challenge_jokers: CHALLENGE_JOKERS_MAX,
+            contest_handicap: false,
+            drawn_pairs: false,
+            aborted_counts: false,
+            points_by_score: false,
+            party_player_names: Vec::new(),
+            party_player_ids: Vec::new(),
+            party_teams: vec![2, 2],
+            party_rounds: PARTY_ROUNDS,
             canti: crate::CantiPlace::Everywhere,
             picture_offset_ms: 0,
             stage_view: crate::StageView::Full,
+            sheet_mode: crate::SheetMode::Shared,
+            note_size: crate::NoteSize::Normal,
+            show_streaks: true,
+            ask_to_leave: true,
+            fullscreen: None,
+            camera: String::new(),
+            camera_size: crate::CameraSize::default(),
+            camera_mirror: true,
+            camera_auto: false,
+            gamepad: true,
+            pad_signs: crate::PadSigns::default(),
+            pad_swapped: false,
+            stick_sensitivity: 3,
+            top_list: false,
+            session_log: false,
+            output_folder: String::new(),
+            hardware_decoding: true,
             player_difficulties: Vec::new(),
             favourites: BTreeSet::new(),
             song_sort: crate::SongSort::default(),
+            group_by: crate::GroupBy::default(),
+            song_folders: Vec::new(),
+            every_version: false,
+            search_lyrics: true,
+            shuffle: crate::ShuffleTime::default(),
+            best_list: crate::BestList::default(),
+            song_counter: false,
+            preview_volume: 100,
+            preview_fade_ms: 750,
+            preview_video: true,
+            medley_tagged: false,
             last_category: String::new(),
             last_song: String::new(),
+            singing: crate::SingingPrefs::default(),
         }
     }
 }
@@ -219,7 +375,7 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
     if let Some(ids) = data.get("player_ids").and_then(|v| v.as_array()) {
         settings.player_ids = ids
             .iter()
-            .take(4)
+            .take(MAX_PLAYERS)
             .map(|v| v.as_str().map(str::to_string))
             .collect();
     }
@@ -296,8 +452,51 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
     if let Some(lead) = int_field(data, "medley_lead") {
         settings.medley_lead = lead.clamp(MEDLEY_LEAD_MIN, MEDLEY_LEAD_MAX);
     }
-    if let Some(applause) = data.get("medley_applause").and_then(|v| v.as_bool()) {
-        settings.medley_applause = applause;
+    if let Some(volume) = int_field(data, "applause_volume") {
+        settings.applause_volume = volume.clamp(0, 100);
+    } else if settings.sound_volume == 0
+        || data.get("medley_applause").and_then(|v| v.as_bool()) == Some(false)
+    {
+        // Up to version 1.1 it had a switch, and was silent without the sounds.
+        settings.applause_volume = 0;
+    }
+    let modes = |name| {
+        let codes = data.get(name)?.as_array()?.iter().take(CONTEST_MODES_MAX);
+        let codes = codes.filter_map(|v| v.as_str().map(str::to_string));
+        Some(codes.collect::<Vec<_>>())
+    };
+    settings.challenge_modes = modes("challenge_modes").unwrap_or_default();
+    settings.party_modes = modes("party_modes");
+    if let Some(share) = int_field(data, "duel_share") {
+        settings.duel_share = share.clamp(0, 100);
+    }
+    if let Some(jokers) = int_field(data, "challenge_jokers") {
+        settings.challenge_jokers = jokers.clamp(0, CHALLENGE_JOKERS_MAX);
+    }
+    let party = PARTY_TEAMS_MAX * PARTY_TEAM_SIZE_MAX as usize;
+    if let Some(names) = data.get("party_player_names").and_then(|v| v.as_array()) {
+        settings.party_player_names = names
+            .iter()
+            .take(party)
+            .map(|v| v.as_str().unwrap_or_default().to_string())
+            .collect();
+    }
+    if let Some(ids) = data.get("party_player_ids").and_then(|v| v.as_array()) {
+        settings.party_player_ids = ids
+            .iter()
+            .take(party)
+            .map(|v| v.as_str().map(str::to_string))
+            .collect();
+    }
+    if let Some(teams) = data.get("party_teams").and_then(|v| v.as_array()) {
+        let size = |v: &serde_json::Value| v.as_i64().unwrap_or(1).clamp(1, PARTY_TEAM_SIZE_MAX);
+        let teams: Vec<_> = teams.iter().take(PARTY_TEAMS_MAX).map(size).collect();
+        if teams.len() >= PARTY_TEAMS_MIN {
+            settings.party_teams = teams;
+        }
+    }
+    if let Some(rounds) = int_field(data, "party_rounds") {
+        settings.party_rounds = rounds.clamp(PARTY_ROUNDS_MIN, PARTY_ROUNDS_MAX);
     }
     if let Some(place) = data.get("canti").and_then(|v| v.as_str()) {
         settings.canti = crate::CantiPlace::from_code(place);
@@ -308,10 +507,54 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
     if let Some(view) = data.get("stage_view").and_then(|v| v.as_str()) {
         settings.stage_view = crate::StageView::from_code(view);
     }
+    if let Some(mode) = data.get("sheet_mode").and_then(|v| v.as_str()) {
+        settings.sheet_mode = crate::SheetMode::from_code(mode);
+    }
+    if let Some(size) = data.get("note_size").and_then(|v| v.as_str()) {
+        settings.note_size = crate::NoteSize::from_code(size);
+    }
+    for (key, value) in [
+        ("show_streaks", &mut settings.show_streaks),
+        ("ask_to_leave", &mut settings.ask_to_leave),
+        ("camera_mirror", &mut settings.camera_mirror),
+        ("camera_auto", &mut settings.camera_auto),
+        ("gamepad", &mut settings.gamepad),
+        ("pad_swapped", &mut settings.pad_swapped),
+        ("top_list", &mut settings.top_list),
+        ("session_log", &mut settings.session_log),
+        ("hardware_decoding", &mut settings.hardware_decoding),
+        ("contest_handicap", &mut settings.contest_handicap),
+        ("drawn_pairs", &mut settings.drawn_pairs),
+        ("aborted_counts", &mut settings.aborted_counts),
+        ("points_by_score", &mut settings.points_by_score),
+        ("every_version", &mut settings.every_version),
+        ("search_lyrics", &mut settings.search_lyrics),
+        ("song_counter", &mut settings.song_counter),
+        ("preview_video", &mut settings.preview_video),
+        ("medley_tagged", &mut settings.medley_tagged),
+    ] {
+        if let Some(saved) = data.get(key).and_then(|v| v.as_bool()) {
+            *value = saved;
+        }
+    }
+    settings.fullscreen = data.get("fullscreen").and_then(|v| v.as_bool());
+    if let Some(name) = data.get("camera").and_then(|v| v.as_str()) {
+        settings.camera = name.to_string();
+    }
+    if let Some(size) = data.get("camera_size").and_then(|v| v.as_str()) {
+        settings.camera_size = crate::CameraSize::from_code(size);
+    }
+    if let Some(signs) = data.get("pad_signs").and_then(|v| v.as_str()) {
+        settings.pad_signs = crate::PadSigns::from_code(signs);
+    }
+    if let Some(sensitivity) = int_field(data, "stick_sensitivity") {
+        settings.stick_sensitivity =
+            sensitivity.clamp(STICK_SENSITIVITY_MIN, STICK_SENSITIVITY_MAX);
+    }
     if let Some(own) = data.get("player_difficulties").and_then(|v| v.as_array()) {
         settings.player_difficulties = own
             .iter()
-            .take(4)
+            .take(MAX_PLAYERS)
             .map(|v| {
                 let own = v.as_str().unwrap_or_default();
                 let known = DIFFICULTIES.contains(&own);
@@ -329,12 +572,36 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
     if let Some(sort) = data.get("song_sort").and_then(|v| v.as_str()) {
         settings.song_sort = crate::SongSort::from_code(sort);
     }
+    if let Some(by) = data.get("group_by").and_then(|v| v.as_str()) {
+        settings.group_by = crate::GroupBy::from_code(by);
+    }
+    if let Some(folders) = data.get("song_folders").and_then(|v| v.as_array()) {
+        let folders = folders.iter().filter_map(|v| v.as_str());
+        let folders = folders.filter(|folder| !folder.is_empty());
+        settings.song_folders = folders.take(SONG_FOLDERS_MAX).map(Into::into).collect();
+    }
+    if let Some(time) = data.get("shuffle").and_then(|v| v.as_str()) {
+        settings.shuffle = crate::ShuffleTime::from_code(time);
+    }
+    if let Some(list) = data.get("best_list").and_then(|v| v.as_str()) {
+        settings.best_list = crate::BestList::from_code(list);
+    }
+    if let Some(volume) = int_field(data, "preview_volume") {
+        settings.preview_volume = volume.clamp(0, 100);
+    }
+    if let Some(fade) = int_field(data, "preview_fade_ms") {
+        settings.preview_fade_ms = fade.clamp(0, PREVIEW_FADE_MAX_MS);
+    }
+    if let Some(folder) = data.get("output_folder").and_then(|v| v.as_str()) {
+        settings.output_folder = known_folder(folder).unwrap_or_default().to_string();
+    }
     if let Some(category) = data.get("last_category").and_then(|v| v.as_str()) {
         settings.last_category = category.to_string();
     }
     if let Some(song) = data.get("last_song").and_then(|v| v.as_str()) {
         settings.last_song = song.to_string();
     }
+    settings.singing = crate::SingingPrefs::from_json(data);
     // A file without `appearance_version` moves from one of these built-in
     // themes to the default theme once. Every save writes the version, so a
     // later choice stays, and so does a custom theme.
@@ -350,9 +617,20 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
     settings
 }
 
+/// A choice of the settings page or an absolute path. A relative one would lead
+/// to another place with every start.
+fn known_folder(folder: &str) -> Option<&str> {
+    use rsing_platform::folders::{DESKTOP, DOCUMENTS, PICTURES};
+    let choice = [PICTURES, DESKTOP, DOCUMENTS].contains(&folder);
+    (choice || Path::new(folder).is_absolute()).then_some(folder)
+}
+
 /// A tolerant integer: floats and numeric strings are accepted, anything else
 /// (bools, objects, non-numeric strings) yields None and the default survives.
-fn int_field(data: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<i64> {
+pub(crate) fn int_field(
+    data: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Option<i64> {
     let v = data.get(key)?;
     if let Some(i) = v.as_i64() {
         return Some(i);
@@ -367,7 +645,7 @@ fn int_field(data: &serde_json::Map<String, serde_json::Value>, key: &str) -> Op
 /// is replaced in one step, so an interrupted save keeps the previous one.
 pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Result<()> {
     let path: PathBuf = path.map_or_else(default_path, Path::to_path_buf);
-    let data = serde_json::json!({
+    let mut data = serde_json::json!({
         "motion_mode": settings.motion_mode.code(),
         "language": settings.language.code(),
         "player_names": settings.player_names,
@@ -390,18 +668,74 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
         "lyrics_size": if settings.lyrics_large { "large" } else { "normal" },
         "sound_volume": settings.sound_volume,
         "medley_lead": settings.medley_lead,
-        "medley_applause": settings.medley_applause,
+        "applause_volume": settings.applause_volume,
+        // For version 1.1, if somebody goes back to it.
+        "medley_applause": settings.applause_volume > 0,
         "canti": settings.canti.code(),
         "picture_offset_ms": settings.picture_offset_ms,
         "stage_view": settings.stage_view.code(),
+        "sheet_mode": settings.sheet_mode.code(),
+        "note_size": settings.note_size.code(),
+        "show_streaks": settings.show_streaks,
+        "ask_to_leave": settings.ask_to_leave,
+        "fullscreen": settings.fullscreen,
+        "camera": settings.camera,
+        "camera_size": settings.camera_size.code(),
+        "camera_mirror": settings.camera_mirror,
+        "camera_auto": settings.camera_auto,
+        "gamepad": settings.gamepad,
+        "pad_signs": settings.pad_signs.code(),
+        "pad_swapped": settings.pad_swapped,
+        "stick_sensitivity": settings.stick_sensitivity,
+        "top_list": settings.top_list,
+        "session_log": settings.session_log,
+        "output_folder": settings.output_folder,
+        "hardware_decoding": settings.hardware_decoding,
         "player_difficulties": settings.player_difficulties,
         "favourites": settings.favourites,
         "song_sort": settings.song_sort.code(),
+        "group_by": settings.group_by.code(),
+        "song_folders": settings.song_folders,
+        "every_version": settings.every_version,
+        "search_lyrics": settings.search_lyrics,
+        "shuffle": settings.shuffle.code(),
+        "best_list": settings.best_list.code(),
+        "song_counter": settings.song_counter,
+        "preview_volume": settings.preview_volume,
+        "preview_fade_ms": settings.preview_fade_ms,
+        "preview_video": settings.preview_video,
+        "medley_tagged": settings.medley_tagged,
         "last_category": settings.last_category,
         "last_song": settings.last_song,
         "appearance_version": 1,
     });
+    if let Some(data) = data.as_object_mut() {
+        settings.singing.write_json(data);
+    }
+    save_contest(settings, &mut data);
     // serde_json's Map is a BTreeMap, so the keys are sorted.
     let text = serde_json::to_string_pretty(&data).expect("serializable");
     replace(&path, text.as_bytes())
+}
+
+/// The choices of Challenge and party. One macro call with all settings would
+/// be too deep for the compiler.
+fn save_contest(settings: &Settings, data: &mut serde_json::Value) {
+    let contest = serde_json::json!({
+        "challenge_modes": settings.challenge_modes,
+        "party_modes": settings.party_modes,
+        "duel_share": settings.duel_share,
+        "challenge_jokers": settings.challenge_jokers,
+        "contest_handicap": settings.contest_handicap,
+        "drawn_pairs": settings.drawn_pairs,
+        "aborted_counts": settings.aborted_counts,
+        "points_by_score": settings.points_by_score,
+        "party_player_names": settings.party_player_names,
+        "party_player_ids": settings.party_player_ids,
+        "party_teams": settings.party_teams,
+        "party_rounds": settings.party_rounds,
+    });
+    if let (Some(data), serde_json::Value::Object(contest)) = (data.as_object_mut(), contest) {
+        data.extend(contest);
+    }
 }

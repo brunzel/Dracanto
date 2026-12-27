@@ -6,7 +6,9 @@ use rsing_audio::SongClock;
 use rsing_format::{beat_to_ms, Part, Song};
 use rsing_pitch::PitchDetector;
 use rsing_platform::mic::{FakeMic, MicState};
-use rsing_scoring::{Difficulty, LineProgress, PitchSample, PlayerResult, ScoringEngine};
+use rsing_scoring::{
+    rounded_score, Difficulty, LineProgress, PitchSample, PlayerResult, ScoringEngine,
+};
 
 use crate::voices::{voice_index, SongVoice};
 
@@ -44,6 +46,9 @@ pub struct GameplayEngine {
     /// Finished lines per player that `update` has reported.
     line_taken: Vec<usize>,
     pub feedback: crate::feedback::PerformanceFeedback,
+    /// Rules of this round that are not the usual ones.
+    line_bonus: bool,
+    together: bool,
     pub finished: bool,
     pub song_end_ms: f64,
 }
@@ -150,6 +155,8 @@ impl GameplayEngine {
             taken: vec![0; num_players],
             line_taken: vec![0; num_players],
             feedback: crate::feedback::PerformanceFeedback::default(),
+            line_bonus: true,
+            together: false,
             finished: false,
             song_end_ms: compute_end_ms(whole),
             duet: whole.is_duet(),
@@ -265,16 +272,67 @@ impl GameplayEngine {
         }
     }
 
+    /// Without the bonus for lines the notes alone make the 10,000 points. Call
+    /// this before the first sample.
+    pub fn set_line_bonus(&mut self, on: bool) {
+        self.line_bonus = on;
+        for scoring in &mut self.scoring {
+            scoring.set_line_bonus(on);
+        }
+    }
+
+    /// Let all singers share the average of their scores.
+    pub fn set_together(&mut self, together: bool) {
+        self.together = together;
+    }
+
+    /// Whether everybody shares one score.
+    pub fn together(&self) -> bool {
+        self.together && self.num_players > 1
+    }
+
+    /// Whether the scores can be compared with those of other rounds. Only then
+    /// they may become records.
+    pub fn ranked(&self) -> bool {
+        self.line_bonus && !self.together()
+    }
+
+    /// The average over the singers whose microphones worked, or over all if
+    /// none did.
+    fn average(&self, points: impl Fn(usize) -> f64) -> f64 {
+        let none = self.uncounted.iter().all(|uncounted| *uncounted);
+        let counted = (0..self.num_players).filter(|&p| none || !self.uncounted[p]);
+        let (sum, count) = counted.fold((0.0, 0), |(sum, count), p| (sum + points(p), count + 1));
+        sum / f64::from(count.max(1))
+    }
+
     /// One result per player, on the notes of their own voice in `voices`.
+    /// Whoever sings together gets the shared points and keeps the own notes.
     pub fn results<'a>(&self, voices: &'a [SongVoice]) -> Vec<PlayerResult<'a>> {
-        self.scoring
+        let mut results: Vec<_> = self
+            .scoring
             .iter()
             .zip(&self.voice_of)
             .map(|(scoring, &voice)| scoring.results(&voices[voice].song))
-            .collect()
+            .collect();
+        if self.together() {
+            let notes = self.average(|p| results[p].note_points);
+            let golden = self.average(|p| results[p].golden_points);
+            let bonus = self.average(|p| results[p].line_bonus);
+            for result in &mut results {
+                (result.note_points, result.golden_points) = (notes, golden);
+                result.line_bonus = bonus;
+                result.score = rounded_score(notes + bonus);
+            }
+        }
+        results
     }
 
     pub fn live_scores(&self) -> Vec<i64> {
+        if self.together() {
+            let shared = rounded_score(self.average(|p| self.scoring[p].points()));
+            return vec![shared; self.num_players];
+        }
         self.scoring.iter().map(ScoringEngine::live_score).collect()
     }
 
@@ -372,6 +430,10 @@ impl GameplayEngine {
 
     /// The best score that each player can still reach.
     pub fn attainable_scores(&self) -> Vec<i64> {
+        if self.together() {
+            let shared = self.average(|p| self.scoring[p].attainable_score() as f64);
+            return vec![rounded_score(shared); self.num_players];
+        }
         let scoring = self.scoring.iter();
         scoring.map(ScoringEngine::attainable_score).collect()
     }

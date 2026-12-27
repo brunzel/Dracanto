@@ -1,0 +1,258 @@
+//! The keys of the game, screen by screen, in the language of the game. The
+//! song editor has a page of its own for its keys.
+//!
+//! `docs/help/en/keys.md` and its German sister are for the wiki; tests compare
+//! them with this table.
+
+use rsing_library::Language;
+
+use crate::i18n::translate;
+
+/// Keys that do the same, and what they do.
+type Row = (&'static [&'static str], &'static str);
+
+pub const SECTIONS: &[(&str, &[Row])] = &[
+    (
+        "Everywhere",
+        &[
+            (&["↑", "↓", "←", "→", "Tab"], "Move the selection"),
+            (&["Enter"], "Choose"),
+            (&["Esc"], "Back"),
+            (&["F1"], "Help for this screen"),
+            (&["F11", "Cmd+F"], "Full screen on or off"),
+            (&["F12"], "Save a picture of the screen"),
+        ],
+    ),
+    (
+        "Players",
+        &[
+            (&["←", "→"], "Change the number of players, after Enter"),
+            (&["D"], "Change the difficulty"),
+            (&["F2"], "Choose a profile"),
+            (&["F3"], "Create profile"),
+            (&["F4"], "Play as a guest"),
+            (&["PageUp", "PageDown"], "Previous or next page"),
+        ],
+    ),
+    (
+        "Song selection",
+        &[
+            (&["←", "→"], "Browse through the songs"),
+            (&["↑", "↓"], "Change the group"),
+            (&["PageUp", "PageDown"], "Previous or next letter"),
+            (&["Home", "End"], "First or last song"),
+            (&["A–Z"], "Search in titles, artists and lyrics"),
+            (&["Tab"], "Random song"),
+            (&["Shift+Tab"], "Random song from all groups"),
+            (&["F3"], "Favorite on or off"),
+            (&["F4"], "Change what the groups stand for"),
+            (&["F6"], "Change the order"),
+            (&["F8"], "Song menu"),
+            (&["Enter"], "Sing"),
+            (&["Ctrl+E"], "Edit the song"),
+            (&["Ctrl+M"], "Song from a MIDI file"),
+        ],
+    ),
+    (
+        "Playlists",
+        &[
+            (&["Enter"], "Put the song into the list or take it out"),
+            (&["→"], "Show the songs of the list"),
+            (&["F2"], "Rename playlist"),
+            (&["F3"], "New playlist"),
+            (&["F4"], "Import a playlist"),
+            (&["F7"], "Export the playlist"),
+            (&["F9"], "Sing the list as a medley"),
+            (&["Alt+↑", "Alt+↓"], "Move the song up or down"),
+            (&["Delete"], "Delete the list, or take the song out"),
+        ],
+    ),
+    (
+        "Countdown of a duet",
+        &[
+            (&["Tab"], "All singers change to the other part"),
+            (&["1–6"], "This singer changes to the other part"),
+            (&["Space"], "Stop the countdown or let it go on"),
+        ],
+    ),
+    (
+        "Singing",
+        &[
+            (&["P", "Space"], "Pause or continue"),
+            (&["S"], "Skip a long break or the end"),
+            (&["V"], "Change the view"),
+            (
+                &["N"],
+                "Hide notes, points, lyrics and time, one after the other",
+            ),
+            (&["L"], "Hide or show the lyrics"),
+            (&["K"], "Remove the voice or bring it back"),
+            (&["PageUp", "PageDown"], "Song volume"),
+            (&["W"], "Camera on or off"),
+            (&["A"], "Picture format"),
+            (&["E"], "Settings, without losing the song"),
+            (&["D"], "Change the difficulty"),
+            (&["Esc"], "Leave the song"),
+            (&["R"], "Start again, during a pause"),
+            (&["Y", "N"], "Answer a question with yes or no"),
+        ],
+    ),
+    (
+        "Results",
+        &[
+            (&["Space"], "Show everything at once"),
+            (&["PageUp", "PageDown"], "Previous or next page"),
+            (&["V"], "Listen to the voices"),
+            (&["R"], "Sing again"),
+            (&["F7"], "Accept the suggested mic delay"),
+        ],
+    ),
+    (
+        "Challenge",
+        &[
+            (&["O"], "Options"),
+            (&["←", "→"], "Change the group"),
+            (&["R", "J"], "Draw a song or use a joker"),
+            (&["Esc"], "Standings"),
+        ],
+    ),
+    (
+        "Party",
+        &[
+            (&["R"], "Draw a song"),
+            (&["1–3"], "Use a joker of this team"),
+            (&["F2"], "Choose a profile"),
+            (&["Esc"], "Standings"),
+        ],
+    ),
+    (
+        "Medley",
+        &[
+            (&["Enter"], "Enter adds the selected song"),
+            (&["F9"], "Sing now"),
+            (
+                &["Shift+PageUp", "Shift+PageDown"],
+                "Turn the pages of the queue",
+            ),
+        ],
+    ),
+    (
+        "Stats",
+        &[
+            (&["Enter"], "Open, or sort by this column"),
+            (&["A–Z"], "Search"),
+            (&["F2"], "Show one player only"),
+            (&["PageUp", "PageDown"], "Previous or next page"),
+            (&["F5"], "Retry saving"),
+            (&["F6"], "Continue without recording"),
+        ],
+    ),
+    (
+        "Settings",
+        &[
+            (&["PageUp", "PageDown", "Tab"], "Previous or next category"),
+            (&["←", "→"], "Change the value"),
+            (&["Delete"], "Take the change back"),
+        ],
+    ),
+    (
+        "Microphones",
+        &[
+            (&["1–6"], "Choose the player"),
+            (&["↑", "↓"], "Choose the microphone"),
+            (&["Tab"], "Next setting"),
+            (&["←", "→"], "Change the value"),
+        ],
+    ),
+    (
+        "Help",
+        &[
+            (&["A–Z"], "Search"),
+            (&["↑", "↓"], "Scroll"),
+            (&["←", "→"], "Previous or next page"),
+            (&["Tab"], "Next link or picture"),
+            (&["Esc"], "Back"),
+            (&["F1"], "Close"),
+        ],
+    ),
+    ("Song editor", &[(&["F1", "Tab"], "Commands and keys")]),
+];
+
+pub const TITLE: &str = "Keys at a glance";
+
+/// `Ctrl+E` as it is printed on the keys of this language.
+fn printed(keys: &str, language: Language) -> String {
+    let names = keys.split('+').map(|name| match (name, language) {
+        // Written as one word, it is a key of the catalog.
+        ("PageUp", Language::English) => "Page Up",
+        ("PageDown", Language::English) => "Page Down",
+        _ => translate(language, name),
+    });
+    names.collect::<Vec<_>>().join("+")
+}
+
+/// The page, as it stands in `docs/help`, without the notice at its end.
+pub fn markdown(language: Language) -> String {
+    let tr = |text| translate(language, text);
+    let mut page = format!("# {}\n", tr(TITLE));
+    for (title, rows) in SECTIONS {
+        let heads = (tr("Key"), tr("Effect"));
+        page += &format!(
+            "\n## {}\n\n| {} | {} |\n|---|---|\n",
+            tr(title),
+            heads.0,
+            heads.1
+        );
+        for (keys, effect) in *rows {
+            let keys = keys.iter().map(|k| format!("`{}`", printed(k, language)));
+            let keys = keys.collect::<Vec<_>>().join(" ");
+            page += &format!("| {keys} | {} |\n", tr(effect));
+        }
+    }
+    page
+}
+
+/// Whether a piece of code on a page is a key, or keys that are pressed
+/// together, and not the name of a file.
+pub fn is_key(code: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "Page Up",
+        "Page Down",
+        "PageUp",
+        "PageDown",
+        "Home",
+        "End",
+        "Insert",
+        "Delete",
+        "Backspace",
+        "Enter",
+        "Space",
+        "Tab",
+        "Esc",
+        "Shift",
+        "Ctrl",
+        "Alt",
+        "Cmd",
+        "A–Z",
+    ];
+    let single = |name: &str| {
+        let mut chars = name.chars();
+        let one = chars.next().is_some() && chars.next().is_none();
+        let function = name.strip_prefix('F').and_then(|n| n.parse::<u8>().ok());
+        let mut range = name.split('–');
+        let digits = |part: Option<&str>| part.is_some_and(|p| p.parse::<u8>().is_ok());
+        one || function.is_some_and(|n| (1..=24).contains(&n))
+            || (digits(range.next()) && digits(range.next()))
+            || NAMES.contains(&name)
+            || Language::ALL
+                .into_iter()
+                .any(|language| NAMES.iter().any(|key| translate(language, key) == name))
+    };
+    // The key + stands behind a + of its own.
+    single(code)
+        || code
+            .strip_suffix("++")
+            .unwrap_or(code)
+            .split('+')
+            .all(single)
+}
