@@ -17,7 +17,7 @@ program, written in Rust.
 
 [Download](#download) · [Features](#features) · [Songs](#songs) · [Controls](#controls) · [Community](#community) · [Player guide](docs/GUIDE.md) · [Build it yourself](#build-it-yourself) · [Made with AI](#made-with-ai)
 
-**The game in version 1.0**
+**The game**
 
 https://github.com/user-attachments/assets/0a627fd4-d880-4357-bcfe-998c5b7427e5
 

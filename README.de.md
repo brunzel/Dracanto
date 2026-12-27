@@ -17,7 +17,7 @@ Programm in Rust.
 
 [Download](#download) · [Funktionen](#funktionen) · [Songs](#songs) · [Steuerung](#steuerung) · [Community](#community) · [Handbuch (Englisch)](docs/GUIDE.md) · [Selbst bauen](#selbst-bauen) · [Mit KI erstellt](#mit-ki-erstellt)
 
-**Das Spiel in Version 1.0**
+**Das Spiel**
 
 https://github.com/user-attachments/assets/d19dc5fc-79ae-46f9-a87d-590e397c7089
 
