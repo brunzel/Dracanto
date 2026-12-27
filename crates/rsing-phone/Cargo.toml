@@ -1,0 +1,22 @@
+[package]
+name = "rsing-phone"
+description = "Prototype: phones as microphones through their browsers, with a measurement of the delay."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rsing-audio = { path = "../rsing-audio" }
+rsing-platform = { path = "../rsing-platform" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.151"
+# Browsers give a page the microphone only over HTTPS: a certificate of our own, and
+# TLS in pure Rust with ring, so that no system library is needed.
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# The lasting connection of each phone. It works on plain threads.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# The picture that the guests scan.
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }

@@ -41,6 +41,7 @@ graph TD
 | `rsing-ui` | State and layout of all screens, rules of Challenge and party, logic of the song editor, help, texts, motion; writes draw lists only |
 | `rsing-platform` | System differences: paths, disks, microphones, cameras, gamepads, hardware choice, display |
 | `rsing-bin` | The program `rsing`: window, input, and ownership of all live media and devices |
+| `rsing-phone`, `rsing-phone-web` | Prototype beside the game: phones as microphones through their browsers, see [PHONES.md](PHONES.md) |
 
 A frame runs like this: `rsing-bin` polls its workers, reads the song clock, advances the
 state in `rsing-ui`, collects one draw list, and gives it to `rsing-render`. Microphone blocks

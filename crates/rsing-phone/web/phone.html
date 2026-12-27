@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dracanto</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --singer: #9aa3b5; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100dvh; padding: 24px; display: flex; flex-direction: column;
+    gap: 16px; background: #10131c; color: #f3f1ea; font: 18px/1.45 system-ui, sans-serif;
+  }
+  h1 { margin: 0; font-size: 26px; }
+  p { margin: 0; }
+  [hidden] { display: none !important; }
+  input, button {
+    width: 100%; padding: 16px; border: 0; border-radius: 14px; font: inherit;
+  }
+  input { background: #1e2433; color: inherit; margin: 6px 0 16px; }
+  button { background: #f0b43c; color: #17130a; font-weight: 700; }
+  button:disabled { opacity: .5; }
+  #voice {
+    flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px;
+    border-radius: 24px; border: 4px solid var(--singer); min-height: 260px;
+  }
+  #note { font-size: 96px; font-weight: 700; line-height: 1; color: var(--singer); }
+  #meter { width: 220px; height: 10px; border-radius: 5px; background: #1e2433; overflow: hidden; }
+  #level { height: 100%; width: 100%; background: var(--singer); transform-origin: left; transform: scaleX(0); }
+  .small { font-size: 14px; color: #a9b0c0; }
+  #error { color: #ff9a8c; }
+</style>
+</head>
+<body>
+<h1>Dracanto</h1>
+<form id="join">
+  <label><span data-text="name"></span>
+    <input id="name" maxlength="20" autocomplete="nickname" required></label>
+  <button id="start" data-text="start"></button>
+</form>
+<p id="status" role="status"></p>
+<p id="error" role="alert"></p>
+<div id="voice" hidden>
+  <div id="note">–</div>
+  <div id="meter"><div id="level"></div></div>
+</div>
+<p id="figures" class="small" hidden></p>
+<p class="small" data-text="privacy"></p>
+<p class="small" data-text="ai"></p>
+<script>
+"use strict";
+const TEXTS = {
+  en: {
+    name: "Your name", start: "Sing with this phone",
+    privacy: "Your voice stays on this phone. Only pitch and loudness go to the computer in your network.",
+    ai: "Dracanto was made with AI.",
+    connecting: "Connecting …", ready: "Hold the lower end of the phone close to your mouth.",
+    lost: "No connection to the computer. Trying again …",
+    paused: "The microphone is paused. Tap here to go on.",
+    tones: "Please be quiet: the phone is listening to the tones of the computer.",
+    full: "All places are taken.", key: "Please scan the picture on the screen again.",
+    denied: "Without the microphone it does not work. Allow it for this page and load the page again.",
+    nomic: "This browser does not give out the microphone. Open the page in Safari or Chrome.",
+    delay: "Measured delay", way: "Way to the computer and back",
+  },
+  de: {
+    name: "Dein Name", start: "Mit diesem Handy singen",
+    privacy: "Deine Stimme bleibt auf dem Handy. Nur Tonhöhe und Lautstärke gehen an den Computer in deinem Netz.",
+    ai: "Dracanto wurde mit KI erstellt.",
+    connecting: "Verbinde …", ready: "Halte das untere Ende des Handys nah an den Mund.",
+    lost: "Keine Verbindung zum Computer. Neuer Versuch …",
+    paused: "Das Mikrofon macht Pause. Tippe hier, um weiterzusingen.",
+    tones: "Bitte leise sein: Das Handy hört auf die Töne des Computers.",
+    full: "Alle Plätze sind besetzt.", key: "Bitte scanne das Bild auf dem Schirm noch einmal.",
+    denied: "Ohne Mikrofon geht es nicht. Erlaube es für diese Seite und lade sie neu.",
+    nomic: "Dieser Browser gibt das Mikrofon nicht frei. Öffne die Seite in Safari oder Chrome.",
+    delay: "Gemessene Verzögerung", way: "Weg zum Computer und zurück",
+  },
+};
+const language = navigator.language.startsWith("de") ? "de" : "en";
+const text = TEXTS[language];
+document.documentElement.lang = language;
+for (const element of document.querySelectorAll("[data-text]")) {
+  element.textContent = text[element.dataset.text];
+}
+const COLORS = ["#5e9eff", "#ff6e6e", "#ffdb91", "#71e9df", "#ee4fb4", "#46940f"];
+const NOTES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const PING_MS = 500;
+const RETRY_MS = 1000;
+const $ = (id) => document.getElementById(id);
+
+const key = location.hash.slice(1);
+let wasm, audio, stream, socket, device = "";
+let waiting = [], failures = 0, ended = false, calibrating = false, connected = false;
+
+// The same phone keeps its place when the page is loaded again.
+function own(name, make) {
+  let value = sessionStorage.getItem(name);
+  if (!value) sessionStorage.setItem(name, value = make());
+  return value;
+}
+const id = own("id", () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16)).join(""));
+$("name").value = sessionStorage.getItem("name") || "";
+
+function stop(message) {
+  ended = true;
+  $("error").textContent = message;
+  $("status").textContent = "";
+  $("voice").hidden = true;
+  if (stream) for (const track of stream.getTracks()) track.stop();
+  if (audio) audio.close();
+  if (socket) socket.close();
+}
+
+function show() {
+  if (ended) return;
+  $("status").textContent = audio.state !== "running" ? text.paused
+    : !connected ? text.lost : calibrating ? text.tones : text.ready;
+}
+
+async function start() {
+  if (!navigator.mediaDevices || !window.AudioWorkletNode) return stop(text.nomic);
+  // Browsers let sound begin only within a tap, so this comes before any wait.
+  audio = new AudioContext({ latencyHint: "interactive" });
+  audio.resume();
+  try {
+    // Every one of these would bend the voice or take away what sounds like music.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1,
+    } });
+  } catch (error) {
+    return stop(`${text.denied} (${error.name})`);
+  }
+  $("status").textContent = text.connecting;
+  const module = await fetch("/phone.wasm").then((answer) => answer.arrayBuffer());
+  wasm = (await WebAssembly.instantiate(module, {})).instance.exports;
+  wasm.start(audio.sampleRate);
+  await audio.audioWorklet.addModule("/worklet.js");
+  const recorder = new AudioWorkletNode(audio, "recorder", { channelCount: 1, channelCountMode: "explicit" });
+  recorder.port.onmessage = ({ data }) => hear(data);
+  audio.createMediaStreamSource(stream).connect(recorder);
+  // Some browsers run only what leads to the loudspeaker. The recorder stays silent.
+  recorder.connect(audio.destination);
+
+  const used = stream.getAudioTracks()[0].getSettings();
+  const kept = ["echoCancellation", "noiseSuppression", "autoGainControl"].filter((name) => used[name]);
+  device = `${audio.sampleRate} Hz; still on: ${kept.join(", ") || "nothing"}; ` +
+    `latency: ${used.latency ?? "unknown"}; ${navigator.userAgent}`.slice(0, 200);
+
+  audio.onstatechange = show;
+  $("join").hidden = true;
+  $("voice").hidden = $("figures").hidden = false;
+  document.addEventListener("visibilitychange", stayAwake);
+  // After a call the sound goes on only with a new tap.
+  document.addEventListener("click", () => ended || audio.resume());
+  stayAwake();
+  connect();
+  setInterval(ping, PING_MS);
+}
+
+// A phone that locks its screen also stops the microphone.
+async function stayAwake() {
+  if (ended || document.visibilityState !== "visible") return;
+  try { await navigator.wakeLock?.request("screen"); } catch { /* A low battery forbids it. */ }
+}
+
+function send(message) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function ping() {
+  const way = wasm.round_trip();
+  send({ type: "ping", sent: performance.now(), round_trip: Number.isFinite(way) ? way : null });
+}
+
+function connect() {
+  if (ended) return;
+  socket = new WebSocket(`${location.origin.replace("http", "ws")}/mic?key=${encodeURIComponent(key)}`);
+  let opened = false;
+  socket.onopen = () => {
+    opened = true;
+    send({ type: "hello", id, name: $("name").value, device });
+    ping();
+  };
+  socket.onmessage = ({ data }) => {
+    const now = performance.now();
+    const message = JSON.parse(data);
+    if (message.full) return stop(text.full);
+    wasm.answered(message.sent, message.host, now);
+    connected = true;
+    $("error").textContent = "";
+    calibrating = message.calibration !== null;
+    document.documentElement.style.setProperty("--singer", COLORS[message.place]);
+    const result = message.outcome;
+    $("figures").textContent = `${text.way}: ${wasm.round_trip().toFixed(0)} ms` +
+      (result?.result === "measured" ? ` · ${text.delay}: ${result.arrival_ms.toFixed(0)} ms` : "");
+    show();
+  };
+  socket.onclose = () => {
+    if (ended) return;
+    connected = false;
+    // The browser does not say why it was refused. The usual reason is an old picture.
+    failures = opened ? 0 : failures + 1;
+    show();
+    if (failures > 3) $("error").textContent = text.key;
+    setTimeout(connect, RETRY_MS);
+  };
+}
+
+function hear({ block, end }) {
+  const now = performance.now();
+  if (ended) return;
+  // The memory may have moved, so the view is made anew.
+  new Float32Array(wasm.memory.buffer, wasm.block(), block.length).set(block);
+  if (!wasm.hear(block.length, end * 1000 / audio.sampleRate, now)) return;
+  const pitch = wasm.reading_pitch();
+  const level = wasm.reading_level();
+  const sung = Number.isFinite(pitch) ? pitch : null;
+  waiting.push([wasm.reading_time(), sung, level]);
+  // Two at a time: half the messages for 11 ms.
+  if (waiting.length >= 2) {
+    if (connected) send({ type: "voice", readings: waiting });
+    waiting = [];
+  }
+  const loud = level > -45;
+  $("note").textContent = sung !== null && loud ? NOTES[((Math.round(sung) % 12) + 12) % 12] : "–";
+  $("level").style.transform = `scaleX(${Math.min(1, Math.max(0, (level + 60) / 50))})`;
+}
+
+if (!key) {
+  $("start").disabled = true;
+  $("error").textContent = text.key;
+}
+$("join").addEventListener("submit", (event) => {
+  event.preventDefault();
+  $("start").disabled = true;
+  sessionStorage.setItem("name", $("name").value);
+  start().catch((error) => stop(String(error)));
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dracanto: phones</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 32px; background: #10131c; color: #f3f1ea; font: 17px/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  main { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+  #join { width: 280px; }
+  #picture { background: #fff; border-radius: 16px; padding: 8px; }
+  #picture svg { display: block; width: 100%; height: auto; }
+  #address { overflow-wrap: anywhere; }
+  #side { flex: 1; min-width: 320px; }
+  button { padding: 12px 20px; border: 0; border-radius: 12px; background: #f0b43c; color: #17130a; font: inherit; font-weight: 700; }
+  button:disabled { opacity: .5; }
+  .small { font-size: 14px; color: #a9b0c0; }
+  .phone { margin-top: 20px; padding: 16px; border-radius: 16px; background: #1a1f2d; border-left: 6px solid var(--singer); }
+  .phone.away { opacity: .5; }
+  .phone h2 { margin: 0; font-size: 20px; display: flex; justify-content: space-between; }
+  .phone h2 span:last-child { color: var(--singer); }
+  canvas { display: block; width: 100%; height: 110px; margin: 8px 0; }
+  .result { font-weight: 700; }
+</style>
+</head>
+<body>
+<h1 data-text="title"></h1>
+<p class="small" data-text="ai"></p>
+<main>
+  <section id="join">
+    <div id="picture"></div>
+    <p class="small" id="address"></p>
+    <p class="small" data-text="warning"></p>
+  </section>
+  <section id="side">
+    <button id="measure" data-text="measure"></button>
+    <p class="small" data-text="how"></p>
+    <p id="status" role="status"></p>
+    <div id="phones"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const TEXTS = {
+  en: {
+    title: "Phones as microphones", ai: "A prototype. Dracanto was made with AI.",
+    warning: "The phone has to be in the same Wi-Fi. It warns once, because this computer signs its certificate itself. iPhone: Show Details, visit this website. Android: Advanced, Proceed.",
+    measure: "Measure the delay",
+    how: "Plays twelve tones for about ten seconds. Hold the phones as for singing, near the loudspeakers, and be quiet.",
+    measuring: "Measuring …", none: "No phone yet.", stopped: "The program does not run any more.",
+    transfer: "Pitch detection and network", usual: "usually", most: "95 % below", worst: "worst",
+    trip: "shortest way there and back", away: "away",
+    measured: (r) => `A sung note arrives after ${r.arrival_ms.toFixed(0)} ms (slowest ${r.slowest_ms.toFixed(0)} ms). Constant part for the scoring: ${r.offset_ms.toFixed(0)} ms ± ${r.spread_ms.toFixed(0)} ms, ${r.tones} of 12 tones.`,
+    too_quiet: (r) => `Heard only ${r.tones} of 12 tones. Turn up the volume or go nearer.`,
+    unsteady: (r) => `The tones came too unevenly (± ${r.spread_ms.toFixed(0)} ms). Please try again.`,
+  },
+  de: {
+    title: "Handys als Mikrofone", ai: "Ein Prototyp. Dracanto wurde mit KI erstellt.",
+    warning: "Das Handy muss im selben WLAN sein. Es warnt einmal, weil dieser Computer sein Zertifikat selbst ausstellt. iPhone: Details einblenden, diese Website besuchen. Android: Erweitert, Weiter.",
+    measure: "Verzögerung messen",
+    how: "Spielt etwa zehn Sekunden lang zwölf Töne. Haltet die Handys wie beim Singen, nah an den Lautsprechern, und seid leise.",
+    measuring: "Messung läuft …", none: "Noch kein Handy.", stopped: "Das Programm läuft nicht mehr.",
+    transfer: "Tonhöhe erkennen und Netz", usual: "meist", most: "95 % unter", worst: "schlechtester Wert",
+    trip: "kürzester Weg hin und zurück", away: "weg",
+    measured: (r) => `Ein gesungener Ton kommt nach ${r.arrival_ms.toFixed(0)} ms an (langsamster ${r.slowest_ms.toFixed(0)} ms). Fester Anteil für die Wertung: ${r.offset_ms.toFixed(0)} ms ± ${r.spread_ms.toFixed(0)} ms, ${r.tones} von 12 Tönen.`,
+    too_quiet: (r) => `Nur ${r.tones} von 12 Tönen gehört. Mach lauter oder geh näher heran.`,
+    unsteady: (r) => `Die Töne kamen zu ungleichmäßig an (± ${r.spread_ms.toFixed(0)} ms). Bitte noch einmal.`,
+  },
+};
+const language = navigator.language.startsWith("de") ? "de" : "en";
+const text = TEXTS[language];
+document.documentElement.lang = language;
+document.title = `Dracanto: ${text.title}`;
+for (const element of document.querySelectorAll("[data-text]")) {
+  element.textContent = text[element.dataset.text];
+}
+const COLORS = ["#5e9eff", "#ff6e6e", "#ffdb91", "#71e9df", "#ee4fb4", "#46940f"];
+const NOTES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const CURVE_MS = 6000;
+const $ = (id) => document.getElementById(id);
+const cards = [];
+
+function card(place) {
+  if (cards[place]) return cards[place];
+  const box = document.createElement("article");
+  box.className = "phone";
+  box.style.setProperty("--singer", COLORS[place]);
+  const add = (parent, tag, name = "") => {
+    const element = parent.appendChild(document.createElement(tag));
+    element.className = name;
+    return element;
+  };
+  const head = add(box, "h2");
+  const parts = {
+    box, name: add(head, "span"), note: add(head, "span"), curve: add(box, "canvas"),
+    transfer: add(box, "div", "small"), result: add(box, "div", "result"), device: add(box, "div", "small"),
+  };
+  parts.curve.width = 1200;
+  parts.curve.height = 220;
+  $("phones").append(box);
+  return cards[place] = parts;
+}
+
+function draw(canvas, curve, color) {
+  const pen = canvas.getContext("2d");
+  pen.clearRect(0, 0, canvas.width, canvas.height);
+  pen.fillStyle = color;
+  // From G2 to C6, the range of singing voices.
+  for (const [age, pitch] of curve) {
+    if (pitch === null) continue;
+    const x = canvas.width * (1 - age / CURVE_MS);
+    const y = canvas.height * (1 - (pitch + 17) / 41);
+    pen.fillRect(x - 3, y - 4, 6, 8);
+  }
+}
+
+function show(state) {
+  $("measure").disabled = state.calibrating || !state.phones.some((phone) => phone.connected);
+  $("status").textContent = state.calibrating ? text.measuring : state.phones.length ? "" : text.none;
+  for (const phone of state.phones) {
+    const parts = card(phone.place);
+    parts.box.classList.toggle("away", !phone.connected);
+    parts.name.textContent = phone.name + (phone.connected ? "" : ` (${text.away})`);
+    parts.note.textContent = phone.pitch === null ? "–" : NOTES[((Math.round(phone.pitch) % 12) + 12) % 12];
+    draw(parts.curve, phone.curve, COLORS[phone.place]);
+    parts.transfer.textContent = `${text.transfer}: ${text.usual} ${phone.transfer_ms.toFixed(0)} ms, ` +
+      `${text.most} ${phone.transfer_95_ms.toFixed(0)} ms, ${text.worst} ${phone.transfer_max_ms.toFixed(0)} ms` +
+      (phone.round_trip_ms === null ? "" : ` · ${text.trip} ${phone.round_trip_ms.toFixed(0)} ms`);
+    parts.result.textContent = phone.outcome ? text[phone.outcome.result](phone.outcome) : "";
+    parts.device.textContent = phone.device;
+  }
+}
+
+async function follow() {
+  try {
+    show(await fetch("/state").then((answer) => answer.json()));
+  } catch {
+    $("status").textContent = text.stopped;
+  }
+  setTimeout(follow, 100);
+}
+
+$("measure").onclick = () => {
+  $("measure").disabled = true;
+  fetch("/calibrate", { method: "POST", headers: { "X-Dracanto": "1" } });
+};
+fetch("/join").then((answer) => answer.json()).then(({ address, picture }) => {
+  $("picture").innerHTML = picture;
+  $("address").textContent = address;
+});
+follow();
+</script>
+</body>
+</html>

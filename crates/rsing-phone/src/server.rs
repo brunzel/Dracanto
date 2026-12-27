@@ -1,0 +1,279 @@
+//! The two pages: one for the phones over HTTPS, one for the computer itself.
+
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
+use tungstenite::handshake::derive_accept_key;
+use tungstenite::protocol::{Role, WebSocketConfig};
+use tungstenite::{Message, WebSocket};
+
+use crate::http::{read_request, respond, Request};
+use crate::room::{FromPhone, Room};
+
+const PHONE_PAGE: &str = include_str!("../web/phone.html");
+const HOST_PAGE: &str = include_str!("../web/host.html");
+const WORKLET: &str = include_str!("../web/worklet.js");
+const WASM: &[u8] = include_bytes!("../web/phone.wasm");
+
+/// A phone asks for the time twice a second, so silence means that it is gone.
+const PATIENCE: Duration = Duration::from_secs(10);
+const MAX_CONNECTIONS: usize = 64;
+const MAX_MESSAGE: usize = 32 * 1024;
+/// How much of the voice the page at the computer shows.
+const CURVE_MS: f64 = 6000.0;
+
+pub struct Shared {
+    pub room: Room,
+    /// Part of the address in the picture. Only who sees the screen can join.
+    pub key: String,
+    pub address: String,
+    /// The page at the computer asks for a calibration.
+    pub calibrate: AtomicBool,
+    pub connections: AtomicUsize,
+}
+
+/// Serve everybody who connects, each on a thread of their own. With `tls` for the
+/// phones, without it for this computer, where the page also controls the program.
+pub fn serve(listener: TcpListener, tls: Option<Arc<ServerConfig>>, shared: Arc<Shared>) {
+    for stream in listener.incoming().flatten() {
+        let (tls, shared) = (tls.clone(), Arc::clone(&shared));
+        if shared.connections.fetch_add(1, Ordering::Relaxed) >= MAX_CONNECTIONS {
+            shared.connections.fetch_sub(1, Ordering::Relaxed);
+            continue;
+        }
+        std::thread::spawn(move || {
+            // Phones come and go; an interrupted connection is nothing special.
+            let _ = accept(stream, tls, &shared);
+            shared.connections.fetch_sub(1, Ordering::Relaxed);
+        });
+    }
+}
+
+fn accept(stream: TcpStream, tls: Option<Arc<ServerConfig>>, shared: &Shared) -> io::Result<()> {
+    stream.set_nodelay(true)?;
+    stream.set_read_timeout(Some(PATIENCE))?;
+    stream.set_write_timeout(Some(PATIENCE))?;
+    match tls {
+        Some(config) => {
+            let connection = ServerConnection::new(config).map_err(io::Error::other)?;
+            let mut stream = StreamOwned::new(connection, stream);
+            handle(&mut stream, false, shared)?;
+            stream.conn.send_close_notify();
+            stream.flush()
+        }
+        None => {
+            let mut stream = stream;
+            handle(&mut stream, true, shared)
+        }
+    }
+}
+
+fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io::Result<()> {
+    const HTML: &str = "text/html; charset=utf-8";
+    let request = read_request(stream)?;
+    let ok = "200 OK";
+    match (request.method.as_str(), request.path.as_str()) {
+        // The computer has the page of the phones too, for tests without a phone.
+        ("GET", "/") if local => respond(stream, ok, HTML, HOST_PAGE.as_bytes()),
+        ("GET", "/" | "/phone") => respond(stream, ok, HTML, PHONE_PAGE.as_bytes()),
+        ("GET", "/worklet.js") => respond(stream, ok, "text/javascript", WORKLET.as_bytes()),
+        ("GET", "/phone.wasm") => respond(stream, ok, "application/wasm", WASM),
+        ("GET", "/mic") => listen(stream, request, shared),
+        ("GET", "/state") if local => {
+            let state = serde_json::to_vec(&shared.room.state(CURVE_MS))?;
+            respond(stream, ok, "application/json", &state)
+        }
+        ("GET", "/join") if local => {
+            let picture = qr_code(&shared.address).map_err(io::Error::other)?;
+            let join = serde_json::json!({ "address": shared.address, "picture": picture });
+            respond(stream, ok, "application/json", join.to_string().as_bytes())
+        }
+        // Another website can send a request here, but not with a header of its own.
+        ("POST", "/calibrate") if local && request.header("x-dracanto").is_some() => {
+            shared.calibrate.store(true, Ordering::Relaxed);
+            respond(stream, ok, "text/plain", b"")
+        }
+        _ => respond(stream, "404 Not Found", "text/plain", b"not found"),
+    }
+}
+
+fn qr_code(address: &str) -> Result<String, qrcode::types::QrError> {
+    let code = qrcode::QrCode::new(address)?;
+    Ok(code.render::<qrcode::render::svg::Color>().build())
+}
+
+/// The lasting connection of a phone.
+fn listen(stream: &mut (impl Read + Write), request: Request, shared: &Shared) -> io::Result<()> {
+    let Some(key) = request.header("sec-websocket-key") else {
+        return respond(stream, "400 Bad Request", "text/plain", b"");
+    };
+    if request.query != format!("key={}", shared.key) {
+        return respond(stream, "403 Forbidden", "text/plain", b"");
+    }
+    write!(
+        stream,
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Accept: {}\r\n\r\n",
+        derive_accept_key(key.as_bytes())
+    )?;
+    stream.flush()?;
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(MAX_MESSAGE))
+        .max_frame_size(Some(MAX_MESSAGE));
+    let mut socket =
+        WebSocket::from_partially_read(stream, request.rest, Role::Server, Some(config));
+    let mut place = None;
+    let end = talk(&mut socket, &shared.room, &mut place);
+    if let Some((place, connection)) = place {
+        shared.room.leave(place, connection);
+    }
+    let _ = socket.close(None);
+    let _ = socket.flush();
+    end
+}
+
+fn talk<S: Read + Write>(
+    socket: &mut WebSocket<S>,
+    room: &Room,
+    place: &mut Option<(usize, u64)>,
+) -> io::Result<()> {
+    loop {
+        let text = match socket.read().map_err(io::Error::other)? {
+            Message::Text(text) => text,
+            Message::Close(_) => return Ok(()),
+            _ => continue,
+        };
+        let stays = match (serde_json::from_str(&text)?, *place) {
+            (FromPhone::Hello { id, name, device }, None) => {
+                *place = room.enter(&id, &name, &device);
+                if place.is_none() {
+                    let full = Message::text(r#"{"full":true}"#);
+                    socket.send(full).map_err(io::Error::other)?;
+                }
+                place.is_some()
+            }
+            (FromPhone::Voice { readings }, Some((place, connection))) => {
+                room.hear(place, connection, &readings)
+            }
+            (FromPhone::Ping { sent, round_trip }, Some((place, connection))) => {
+                match room.answer(place, connection, sent, round_trip) {
+                    Some(pong) => {
+                        let pong = Message::text(serde_json::to_string(&pong)?);
+                        socket.send(pong).map_err(io::Error::other)?;
+                        true
+                    }
+                    None => false,
+                }
+            }
+            _ => false,
+        };
+        if !stays {
+            return Ok(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::room::Pong;
+
+    fn start() -> (String, Arc<Shared>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let shared = Arc::new(Shared {
+            room: Room::default(),
+            key: "secret".into(),
+            address: "https://192.0.2.1:8443/#secret".into(),
+            calibrate: AtomicBool::new(false),
+            connections: AtomicUsize::new(0),
+        });
+        let served = Arc::clone(&shared);
+        std::thread::spawn(move || serve(listener, None, served));
+        (address, shared)
+    }
+
+    fn ask(address: &str, head: &str) -> String {
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(stream, "{head}\r\n\r\n").unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        String::from_utf8_lossy(&answer).into_owned()
+    }
+
+    fn join(address: &str, key: &str) -> Option<WebSocket<TcpStream>> {
+        let stream = TcpStream::connect(address).unwrap();
+        let url = format!("ws://{address}/mic?key={key}");
+        tungstenite::client(url, stream)
+            .ok()
+            .map(|(socket, _)| socket)
+    }
+
+    #[test]
+    fn a_phone_joins_with_the_key_and_reports_its_voice() {
+        let (address, shared) = start();
+        assert!(join(&address, "wrong").is_none());
+        let mut phone = join(&address, "secret").unwrap();
+        for message in [
+            r#"{"type":"hello","id":"a","name":"Ada","device":"test"}"#,
+            r#"{"type":"voice","readings":[[1.5,9.0,-20.0],[12.0,null,-80.0]]}"#,
+            r#"{"type":"ping","sent":7.25,"round_trip":null}"#,
+        ] {
+            phone.send(Message::text(message)).unwrap();
+        }
+        let pong: Pong = serde_json::from_str(phone.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!((pong.sent, pong.place), (7.25, 0));
+        assert!((0.0..=shared.room.now_ms()).contains(&pong.host));
+        let state = ask(&address, "GET /state HTTP/1.1");
+        assert!(state.contains(r#""name":"Ada""#), "{state}");
+        assert!(state.contains(r#""connected":true"#), "{state}");
+    }
+
+    #[test]
+    fn nonsense_ends_the_connection_and_not_the_server() {
+        let (address, _) = start();
+        let mut phone = join(&address, "secret").unwrap();
+        phone.send(Message::text("nonsense")).unwrap();
+        assert!(matches!(phone.read(), Err(_) | Ok(Message::Close(_))));
+        assert!(ask(&address, "GET / HTTP/1.1").starts_with("HTTP/1.1 200"));
+        assert!(ask(&address, "GET /../secret HTTP/1.1").starts_with("HTTP/1.1 404"));
+    }
+
+    #[test]
+    fn other_websites_cannot_start_the_tones() {
+        let (address, shared) = start();
+        assert!(ask(&address, "POST /calibrate HTTP/1.1").starts_with("HTTP/1.1 404"));
+        assert!(!shared.calibrate.load(Ordering::Relaxed));
+        let own = ask(&address, "POST /calibrate HTTP/1.1\r\nX-Dracanto: 1");
+        assert!(own.starts_with("HTTP/1.1 200"));
+        assert!(shared.calibrate.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn the_join_picture_is_for_this_computer_only() {
+        let (address, shared) = start();
+        assert!(ask(&address, "GET /join HTTP/1.1").contains("<svg"));
+        let mut answer = Vec::new();
+        let mut request = io::Cursor::new(b"GET /join HTTP/1.1\r\n\r\n".to_vec());
+        struct Both<'a>(&'a mut io::Cursor<Vec<u8>>, &'a mut Vec<u8>);
+        impl Read for Both<'_> {
+            fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
+                self.0.read(data)
+            }
+        }
+        impl Write for Both<'_> {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                self.1.write(data)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        handle(&mut Both(&mut request, &mut answer), false, &shared).unwrap();
+        assert!(answer.starts_with(b"HTTP/1.1 404"));
+    }
+}
