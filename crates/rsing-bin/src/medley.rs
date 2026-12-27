@@ -12,7 +12,7 @@ pub(super) const BROWSER_FRACTION: f32 = 0.72;
 /// The song fades away behind the last note of an excerpt, and people clap. The
 /// microphones, however late, have heard that note long before the end.
 const LEAVE_MS: f64 = 2_000.0;
-const _: () = assert!(rsing_library::MIC_DELAY_MAX_MS as f64 + 300.0 <= LEAVE_MS);
+const _: () = assert!(LATEST_PITCH_MS + 300.0 <= LEAVE_MS);
 /// The output needs up to a second to wake up for the applause.
 const WAKE_MS: f64 = 2_000.0;
 /// The applause is gone this long before somebody sings. A short intro leaves

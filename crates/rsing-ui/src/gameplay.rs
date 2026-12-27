@@ -15,6 +15,21 @@ use crate::voices::{voice_index, SongVoice};
 /// Compensate microphone pipeline latency before evaluating beat midpoints.
 pub const MIC_DELAY_MS: f64 = 200.0;
 
+/// So long the scoring waits for a pitch that carries its own time and comes through a
+/// network. The slowest one of a phone in Wi-Fi was 107 ms behind its delay.
+pub const LATE_PITCH_MS: f64 = 150.0;
+/// Clocks may be this much apart. A pitch from further ahead is a mistake.
+const EARLY_PITCH_MS: f64 = 100.0;
+
+/// A pitch from an input that knows when it was recorded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StampedPitch {
+    /// Where the song stood during the recording, see [`rsing_audio::SongTimeline`].
+    pub song_ms: f64,
+    pub pitch: Option<f64>,
+    pub level_db: f64,
+}
+
 pub struct GameplayEngine {
     pub num_players: usize,
     pub sample_rate: u32,
@@ -22,6 +37,8 @@ pub struct GameplayEngine {
     pub clock: Arc<SongClock>,
     /// How late the microphone of every player is.
     mic_delays_ms: Vec<f64>,
+    /// Whose pitches come through a network and carry their own time.
+    stamped: Vec<bool>,
     block_duration_ms: f64,
     /// What the microphone of every player does right now.
     pub mics: Vec<MicState>,
@@ -140,6 +157,7 @@ impl GameplayEngine {
             block_size,
             clock,
             mic_delays_ms: vec![MIC_DELAY_MS; num_players],
+            stamped: vec![false; num_players],
             block_duration_ms,
             mics: vec![MicState::Works; num_players],
             uncounted: vec![false; num_players],
@@ -202,9 +220,28 @@ impl GameplayEngine {
         self.mic_delays_ms.get(player).copied().unwrap_or(0.0)
     }
 
-    /// The delay of the slowest microphone: everybody has been heard by then.
+    /// Players whose pitches come by [`Self::process_stamped`] instead of
+    /// [`Self::process_block`].
+    pub fn set_stamped(&mut self, stamped: &[bool]) {
+        for (own, stamped) in self.stamped.iter_mut().zip(stamped) {
+            *own = *stamped;
+        }
+    }
+
+    /// How long the scoring waits for a pitch of this player beyond the delay.
+    fn patience_of(&self, player: usize) -> f64 {
+        if self.stamped[player] {
+            LATE_PITCH_MS
+        } else {
+            0.0
+        }
+    }
+
+    /// The delay of the slowest microphone, with the time that the scoring waits for
+    /// late pitches: everybody has been heard by then.
     pub fn mic_delay_ms(&self) -> f64 {
-        self.mic_delays_ms.iter().copied().fold(0.0, f64::max)
+        let waits = |player| self.mic_delay_of(player) + self.patience_of(player);
+        (0..self.num_players).map(waits).fold(0.0, f64::max)
     }
 
     /// Input below this level is silence.
@@ -241,14 +278,40 @@ impl GameplayEngine {
             return;
         }
         for i in 0..self.num_players {
-            if let Some(block) = blocks.get(i).filter(|b| !b.is_empty()) {
+            let block = blocks.get(i).filter(|b| !b.is_empty());
+            if let Some(block) = block.filter(|_| !self.stamped[i]) {
                 let level = rsing_pitch::level_db(block);
                 self.hear(i, crate::mic_test::level_fraction(level, self.mic_gate_db));
                 let pitch = self.detectors[i].detect(block);
                 self.record_pitch(i, pitch);
             } else {
-                let heard_ms = self.clock.position_ms() - self.mic_delay_of(i);
+                let waits_ms = self.mic_delay_of(i) + self.patience_of(i);
+                let heard_ms = self.clock.position_ms() - waits_ms;
                 self.scoring[i].advance_without_input(heard_ms);
+            }
+        }
+    }
+
+    /// Pitches of a player with [`Self::set_stamped`], in the order of their recording.
+    /// Each counts where it was sung, no matter how long it was on its way. One that comes
+    /// later than [`LATE_PITCH_MS`] is lost: its beat is decided, so it is not shown either.
+    pub fn process_stamped(&mut self, player: usize, pitches: &[StampedPitch]) {
+        if player >= self.num_players || !self.stamped[player] {
+            return;
+        }
+        if let Some(newest) = pitches.last() {
+            self.hear(
+                player,
+                crate::mic_test::level_fraction(newest.level_db, self.mic_gate_db),
+            );
+        }
+        let delay_ms = self.mic_delay_of(player);
+        let heard_ms = self.clock.position_ms() - delay_ms;
+        for stamped in pitches {
+            let time_ms = stamped.song_ms - delay_ms;
+            if (heard_ms - LATE_PITCH_MS..=heard_ms + EARLY_PITCH_MS).contains(&time_ms) {
+                let loud = stamped.level_db >= self.mic_gate_db;
+                self.take_sample(player, time_ms, stamped.pitch.filter(|_| loud));
             }
         }
     }
@@ -263,11 +326,16 @@ impl GameplayEngine {
     /// Feed one freshly detected pitch, stamped only by the shared audio clock.
     /// Also serves synthetic tests without replacing the scorer or its history.
     pub fn record_pitch(&mut self, player: usize, pitch: Option<f64>) {
+        let time_ms = self.clock.position_ms() - self.mic_delay_of(player);
+        self.take_sample(player, time_ms, pitch);
+    }
+
+    fn take_sample(&mut self, player: usize, time_ms: f64, pitch: Option<f64>) {
         if self.finished || player >= self.num_players {
             return;
         }
         let sample = PitchSample {
-            time_ms: self.clock.position_ms() - self.mic_delay_of(player),
+            time_ms,
             pitch: pitch.filter(|p| p.is_finite()),
         };
         if self.samples[player]

@@ -222,6 +222,14 @@ have no second copy. All functions here block, so they run on a worker.
   the song clock minus the delay of the singer's microphone. A beat stays open for one beat or two microphone
   blocks (93 ms), whichever is longer; otherwise fast charts could not reach full points even
   with perfect singing. Longer gaps earn nothing, so lost input is never filled in.
+- **Pitches with their own time.** An input behind a network, such as a phone, stamps every pitch, and
+  the stamp counts instead of the arrival (`GameplayEngine::process_stamped`). `SongTimeline` turns the
+  time of the computer into song time. It is no second clock: it only relates the two, from about a
+  second of looks at the song clock, and nothing from a pause or from before a jump gets a song time.
+  For such a player the beats stay open 150 ms longer (`LATE_PITCH_MS`), and all that waits for the
+  slowest microphone waits for that, too. What comes later is lost, and it is not drawn either, since a
+  hit without points would be a lie. Other microphones are decided as early as before. No
+  input of the game uses this yet, see [Phones as microphones](PHONES.md).
 - **Without the line bonus** the notes alone make the 10,000 points, so the scale stays the same.
   **Sing together** gives everybody the average of the group. Both change what a score means. So such
   a round is stored like one with a changed difficulty (`ranked()` is false), and that keeps it out

@@ -12,6 +12,7 @@ mod output;
 mod piano;
 pub mod player;
 pub mod resample;
+mod timeline;
 mod wav;
 
 pub use applause::{prepare_applause, APPLAUSE_MS};
@@ -25,4 +26,5 @@ pub use output::bench::Bench;
 pub use output::finish_output;
 pub use piano::prepare_piano;
 pub use player::{AudioPlayer, PlayerCore, Swell, FADE_OUT_MS};
+pub use timeline::SongTimeline;
 pub use wav::WavWriter;

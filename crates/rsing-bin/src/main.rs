@@ -154,6 +154,9 @@ fn report_crashes() {
     }));
 }
 
+/// The slowest microphone, with the wait for pitches from a network.
+const LATEST_PITCH_MS: f64 =
+    rsing_library::MIC_DELAY_MAX_MS as f64 + rsing_ui::gameplay::LATE_PITCH_MS;
 const NO_GRAPHICS: &str =
     "Dracanto needs a graphics driver with Metal, Direct3D 12, Vulkan or OpenGL. \
      Install the current driver of your graphics card and start the game again.";
@@ -1443,8 +1446,7 @@ impl App {
                 Ok(mut decoded) => {
                     let last_note_ms = rsing_ui::gameplay::last_note_ms(&song);
                     // The delay may still be raised in the middle of the song.
-                    let delay_ms = rsing_library::MIC_DELAY_MAX_MS as f64;
-                    song_audio::sing_out(&mut decoded, last_note_ms, delay_ms);
+                    song_audio::sing_out(&mut decoded, last_note_ms, LATEST_PITCH_MS);
                     audio.load_decoded(decoded);
                     if start_ms > 0.0 && start_ms < audio.duration_ms() {
                         audio.seek_softly(start_ms);

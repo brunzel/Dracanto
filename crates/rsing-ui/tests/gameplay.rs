@@ -744,3 +744,146 @@ fn every_player_is_heard_with_the_delay_of_their_own_microphone() {
     let times: Vec<_> = engine.samples.iter().map(|s| s[0].time_ms).collect();
     assert_eq!(times, [920.0, 650.0, 800.0]);
 }
+
+/// How late a pitch arrives beyond the delay, for the `i`th packet of a phone.
+type Network = fn(usize) -> f64;
+
+/// Mostly fast, now and then as slow as the slowest one of a real phone.
+fn wifi(i: usize) -> f64 {
+    match i % 23 {
+        5 => 107.0,
+        11 | 12 => 80.0,
+        _ => 36.0 + (i * 7 % 5) as f64,
+    }
+}
+
+/// Sing `melody` perfectly into a phone with a delay of 124 ms: 50 pitches a second.
+/// `by_stamp` decides whether the time of the recording or of the arrival counts.
+fn sing_into_a_phone(bpm: u32, by_stamp: bool, network: Network) -> GameplayEngine {
+    const DELAY_MS: f64 = 124.0;
+    /// The clock of the computer runs since long before the song.
+    const BEGAN_MS: f64 = 50_000.0;
+    /// On average, the song clock lags by half a buffer.
+    const BUFFER_MS: f64 = 512.0 / 44.1;
+    let melody = |beat: usize| [0.0, 4.0, 9.0, 2.0][beat / 2 % 4];
+    let mut chart = format!("#TITLE:T\n#ARTIST:A\n#BPM:{bpm}\n#GAP:500\n");
+    for beat in (0..200).step_by(2) {
+        chart += &format!(": {beat} 2 {} la\n", melody(beat));
+    }
+    chart += "E\n";
+    let song = parse_song(&chart);
+    let beat_ms = 15000.0 / bpm as f64;
+    let clock = Arc::new(SongClock::new());
+    let difficulty = rsing_scoring::Difficulty::Easy;
+    let mut engine = GameplayEngine::new(&song, 1, SAMPLE_RATE, BLOCK, clock.clone(), difficulty);
+    engine.set_stamped(&[by_stamp]);
+    engine.set_mic_delays(&[DELAY_MS]);
+    let mut timeline = rsing_audio::SongTimeline::default();
+    let mut packets = Vec::new();
+    let mut arrival: f64 = 0.0;
+    for i in 0.. {
+        let recorded = i as f64 * 20.0;
+        let sung = recorded - DELAY_MS - BUFFER_MS / 2.0 - 500.0;
+        if sung > 201.0 * beat_ms {
+            break;
+        }
+        let pitch = (sung >= 0.0).then(|| melody((sung / beat_ms) as usize));
+        // The connection keeps the order: behind a late packet, the others wait.
+        arrival = arrival.max(recorded + network(i));
+        packets.push((arrival, recorded, pitch));
+    }
+    let mut packets = packets.into_iter().peekable();
+    for frame in 0.. {
+        let now = frame as f64 * 1000.0 / 60.0;
+        clock.set_position_ms((now / BUFFER_MS).floor() * BUFFER_MS);
+        timeline.look(BEGAN_MS + now, clock.position_ms());
+        while let Some((_, recorded, pitch)) = packets.next_if(|(arrival, ..)| *arrival <= now) {
+            if by_stamp {
+                let stamped = timeline.song_ms(BEGAN_MS + recorded).map(|song_ms| {
+                    let level_db = -20.0;
+                    rsing_ui::gameplay::StampedPitch {
+                        song_ms,
+                        pitch,
+                        level_db,
+                    }
+                });
+                engine.process_stamped(0, stamped.as_slice());
+            } else {
+                engine.record_pitch(0, pitch);
+            }
+        }
+        engine.process_block(&[Vec::new()]);
+        if packets.peek().is_none() && engine.all_decided() {
+            return engine;
+        }
+    }
+    unreachable!()
+}
+
+fn phone_score(engine: &GameplayEngine) -> i64 {
+    engine.live_scores()[0]
+}
+
+#[test]
+fn late_packets_of_a_phone_cost_nothing() {
+    let score = |bpm, by_stamp, network| phone_score(&sing_into_a_phone(bpm, by_stamp, network));
+    for bpm in [120, 280, 360] {
+        assert_eq!(score(bpm, true, wifi), 10_000, "BPM {bpm}");
+    }
+    // A beat of 37.5 ms is too short for a pitch every 20 ms. That is not the network.
+    assert_eq!(score(400, true, wifi), score(400, true, |_| 0.0));
+    // The same song by the time of the arrival.
+    let by_arrival = score(280, false, wifi);
+    assert!(by_arrival < 7_000, "{by_arrival}");
+}
+
+#[test]
+fn a_gap_in_the_network_costs_only_what_was_sung_in_it() {
+    // One second of 25 is stuck and comes at once. The 150 ms at its end are in time.
+    let stuck = |i: usize| match i {
+        400..450 => (450 - i) as f64 * 20.0 + 36.0,
+        _ => 36.0,
+    };
+    let engine = sing_into_a_phone(120, true, stuck);
+    let score = phone_score(&engine);
+    assert!((9_500..9_750).contains(&score), "{score}");
+    // What came too late is not drawn as a hit either.
+    let times: Vec<_> = engine.samples[0].iter().map(|s| s.time_ms).collect();
+    let gap = times.windows(2).map(|t| t[1] - t[0]).fold(0.0, f64::max);
+    assert!((850.0..950.0).contains(&gap), "{gap}");
+}
+
+#[test]
+fn only_a_stamped_player_waits_for_late_pitches() {
+    use rsing_ui::gameplay::{StampedPitch, LATE_PITCH_MS};
+    let song = parse_song(SONG);
+    let clock = Arc::new(SongClock::new());
+    let difficulty = rsing_scoring::Difficulty::Easy;
+    let mut engine = GameplayEngine::new(&song, 2, SAMPLE_RATE, BLOCK, clock.clone(), difficulty);
+    engine.set_mic_delays(&[100.0, 100.0]);
+    assert_eq!(engine.mic_delay_ms(), 100.0);
+    engine.set_stamped(&[false, true]);
+    assert_eq!(engine.mic_delay_ms(), 100.0 + LATE_PITCH_MS);
+
+    clock.set_position_ms(1_000.0);
+    let at = |song_ms, level_db| StampedPitch {
+        song_ms,
+        pitch: Some(0.0),
+        level_db,
+    };
+    // Too late, just in time, too quiet, and from the future.
+    let heard = [
+        at(849.0, -20.0),
+        at(850.0, -20.0),
+        at(900.0, -80.0),
+        at(1_200.0, -20.0),
+    ];
+    engine.process_stamped(0, &heard);
+    assert!(engine.samples[0].is_empty(), "this one has a microphone");
+    engine.process_stamped(1, &heard);
+    let taken: Vec<_> = engine.samples[1]
+        .iter()
+        .map(|s| (s.time_ms, s.pitch))
+        .collect();
+    assert_eq!(taken, [(750.0, Some(0.0)), (800.0, None)]);
+}

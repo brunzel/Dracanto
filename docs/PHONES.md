@@ -60,8 +60,16 @@ apart is in the way.
   arrival after 160 ms, slowest tone 231 ms, 12 of 12 tones.
 - **Not checked:** Android, Safari on a real iPhone, calls, and going on after standby on a real phone.
 
-Missing for the game: phones as inputs beside the microphones with a delay for each phone, scoring by
-the time stamps, and the pages for guests and an organizer of a party.
+## The way into the game
+
+The scoring is ready for phones. It counts a pitch by its time stamp and waits up to 150 ms longer for
+it than for a microphone: with the 124 ms of the iPhone, about 275 ms after the song. In a simulation
+with packets as late as those measured, a perfect singer gets the same points as without a network,
+and 10,000 up to 360 BPM. By the time of the arrival it would be little more than half of them from
+280 BPM on. What is later than that, for example in a gap of the Wi-Fi, is lost.
+
+Still missing: phones as inputs beside the microphones with a delay for each phone, and the pages for
+guests and an organizer of a party.
 
 ---
 
