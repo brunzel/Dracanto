@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "Tumia jokari ya timu hii"),
     ("Turn the pages of the queue", "Fungua kurasa za orodha"),
     ("Take the last song out of the queue", "Toa wimbo wa mwisho kwenye orodha"),
+    ("Measure", "Pima"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "Toni kumi na mbili zinaonyesha maikrofoni hii inasikia spika kwa kuchelewa kiasi gani. Ishike kama unaimba na unyamaze."),
+    ("Measuring … Please be quiet.", "Inapima… Tafadhali nyamaza."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "Uchelewaji wa maikrofoni sasa ni {new} ms. Awali ulikuwa {old} ms."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "Toni {n} kati ya {all} zimesikika. Ongeza sauti au sogeza maikrofoni karibu na spika."),
+    ("The tones arrived too unevenly. Please measure again.", "Toni zimefika bila mpangilio sawa. Tafadhali pima tena."),
+    ("No sound comes out of the loudspeakers.", "Hakuna sauti inayotoka kwenye spika."),
+    ("Measure the mic delay", "Pima uchelewaji wa maikrofoni"),
 ]

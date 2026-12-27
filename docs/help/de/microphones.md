@@ -45,6 +45,18 @@ Sind alle Mikrofone zu leise für das Spiel, erhöhe die
 [Verstärkung](settings.md#verstärkung). Nach einem Song schlägt das Spiel manchmal eine bessere
 [Mikrofonverzögerung](scoring.md#mikrofonverzögerung) vor.
 
+### Die Verzögerung messen
+
+1. Wähle mit `1`–`6` den Spieler, dessen Mikrofon du messen willst.
+2. Halte das Mikrofon wie beim Singen und sei leise. Benutze keine Kopfhörer.
+3. Drücke `Enter`. Die Lautsprecher spielen etwa zehn Sekunden lang zwölf Töne.
+
+Danach stellt das Spiel die Verzögerung dieses Mikrofons ein. `Enter` bricht eine laufende Messung ab.
+
+Hören andere Mikrofone die Töne auch, stehen ihre Verzögerungen darunter. Das Spiel hat einen Wert
+für alle Spieler. Miss deshalb die Art von Mikrofon, die ihr am meisten benutzt. Hört es zu wenige
+Töne, mache die [Klangeffekte](settings.md#klangeffekte) oder die Lautsprecher lauter oder geh näher heran.
+
 ## Meldungen zu Mikrofonen
 
 | Meldung | Bedeutung | Was du tun kannst |

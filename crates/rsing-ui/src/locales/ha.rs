@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "Yi amfani da damar sauyawa ta wannan ƙungiya"),
     ("Turn the pages of the queue", "Juya shafukan jerin"),
     ("Take the last song out of the queue", "Cire waƙar ƙarshe daga jerin"),
+    ("Measure", "Auna"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "Sautuka goma sha biyu suna nuna yadda wannan makirufo yake jin lasifika a makare. Riƙe shi kamar kana waƙa, ka yi shiru."),
+    ("Measuring … Please be quiet.", "Ana aunawa… Don Allah a yi shiru."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "Jinkirin makirufo yanzu {new} ms ne. A da {old} ms ne."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "An ji sautuka {n} cikin {all}. Ƙara ƙarar sauti ko matso da makirufo kusa da lasifika."),
+    ("The tones arrived too unevenly. Please measure again.", "Sautukan ba su iso daidai ba. Don Allah sake aunawa."),
+    ("No sound comes out of the loudspeakers.", "Babu sauti da ke fitowa daga lasifika."),
+    ("Measure the mic delay", "Auna jinkirin makirufo"),
 ]

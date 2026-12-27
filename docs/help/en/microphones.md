@@ -44,6 +44,18 @@ offset moves notes, lyrics and video. It never changes the scoring.
 If all microphones are too quiet for the game, raise the
 [microphone gain](settings.md#microphone-gain). After a song, the game may suggest a better [mic delay](scoring.md#mic-delay).
 
+### Measure the delay
+
+1. Choose the player whose microphone you want to measure, with `1`–`6`.
+2. Hold the microphone as if you were singing, and be quiet. Do not use headphones.
+3. Press `Enter`. The loudspeakers play twelve tones for about ten seconds.
+
+The game then sets the delay of this microphone. `Enter` stops a running measurement.
+
+If other microphones hear the tones too, their delays stand below. The game has one value for all
+players, so measure the kind of microphone that you use most. If it hears too few tones, turn up
+the [sound effects](settings.md#sound-effects) or the loudspeakers, or go closer to them.
+
 ## Messages about microphones
 
 | Message | Meaning | What to do |

@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "Usar um coringa desta equipe"),
     ("Turn the pages of the queue", "Virar as páginas da fila"),
     ("Take the last song out of the queue", "Tirar a última música da fila"),
+    ("Measure", "Medir"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "Doze tons mostram com quanto atraso este microfone ouve os alto-falantes. Segure-o como se fosse cantar e faça silêncio."),
+    ("Measuring … Please be quiet.", "Medindo… Silêncio, por favor."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "O atraso do microfone agora é de {new} ms. Antes, era de {old} ms."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{n} de {all} tons ouvidos. Aumente o volume ou aproxime o microfone dos alto-falantes."),
+    ("The tones arrived too unevenly. Please measure again.", "Os tons chegaram de forma muito irregular. Meça de novo."),
+    ("No sound comes out of the loudspeakers.", "Os alto-falantes não emitem som."),
+    ("Measure the mic delay", "Medir o atraso do microfone"),
 ]

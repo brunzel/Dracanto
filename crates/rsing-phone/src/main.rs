@@ -3,7 +3,6 @@
 //! It answers one question on real phones: how late and how reliably does a voice
 //! arrive? The game itself does not use it yet.
 
-mod calibration;
 mod certificate;
 mod http;
 mod room;
@@ -15,9 +14,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rsing_audio::AudioPlayer;
+use rsing_audio::{AudioPlayer, DecodedAudio};
+use rsing_scoring::delay_tones::{self, Outcome};
 
-use calibration::Outcome;
 use server::Shared;
 
 const HELP: &str = "\
@@ -121,20 +120,24 @@ fn run() -> Result<(), String> {
 /// Play the tones and judge what the phones have heard.
 fn calibrate(room: &room::Room, volume: f32) {
     let mut player = AudioPlayer::new(None);
-    player.load_decoded(Arc::new(calibration::track(48_000)));
+    player.load_decoded(Arc::new(DecodedAudio {
+        samples: delay_tones::track(48_000),
+        channels: 2,
+        sample_rate: 48_000,
+    }));
     player.set_volume(volume);
     player.start();
     // The song clock advances in steps of a device buffer. The scoring reads it at any
     // moment, so the middle of many looks is what a delay has to refer to.
     let mut starts = Vec::new();
-    let deadline = room.now_ms() + calibration::duration_ms() + 3000.0;
+    let deadline = room.now_ms() + delay_tones::duration_ms() + 3000.0;
     while !player.reached_eof() && room.now_ms() < deadline {
         std::thread::sleep(Duration::from_millis(2));
         let position = player.position_ms();
         if position > 0.0 && !player.reached_eof() {
             starts.push(room.now_ms() - position);
             if starts.len() % 50 == 0 {
-                room.set_calibration(Some(calibration::median(starts.iter().copied())));
+                room.set_calibration(Some(delay_tones::median(starts.iter().copied())));
             }
         }
     }
@@ -144,21 +147,22 @@ fn calibrate(room: &room::Room, volume: f32) {
         println!("The loudspeakers of this computer do not play.");
         return;
     }
-    let began_ms = calibration::median(starts);
+    let began_ms = delay_tones::median(starts);
     for (name, device, outcome) in room.evaluate(began_ms) {
         let result = match outcome {
-            Outcome::Measured {
-                offset_ms,
+            Some(Outcome::Measured {
+                delay_ms,
                 spread_ms,
                 arrival_ms,
                 slowest_ms,
                 tones,
-            } => format!(
-                "offset {offset_ms:.0} ms (± {spread_ms:.0}), arrival {arrival_ms:.0} ms, \
+            }) => format!(
+                "delay {delay_ms:.0} ms (± {spread_ms:.0}), arrival {arrival_ms:.0} ms, \
                  slowest {slowest_ms:.0} ms, {tones} tones"
             ),
-            Outcome::TooQuiet { tones } => format!("heard only {tones} tones"),
-            Outcome::Unsteady { spread_ms } => format!("unsteady (± {spread_ms:.0} ms)"),
+            Some(Outcome::TooQuiet { tones }) => format!("heard only {tones} tones"),
+            Some(Outcome::Unsteady { spread_ms }) => format!("unsteady (± {spread_ms:.0} ms)"),
+            None => "paused, nothing recorded".into(),
         };
         println!("{name}: {result}\n  {device}");
     }

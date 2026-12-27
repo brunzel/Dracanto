@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "Bu takımın bir jokerini kullan"),
     ("Turn the pages of the queue", "Sıranın sayfalarını çevir"),
     ("Take the last song out of the queue", "Sıradaki son şarkıyı çıkar"),
+    ("Measure", "Ölç"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "On iki ses, bu mikrofonun hoparlörleri ne kadar geç duyduğunu gösterir. Şarkı söyler gibi tut ve sessiz ol."),
+    ("Measuring … Please be quiet.", "Ölçülüyor… Lütfen sessiz ol."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "Mikrofon gecikmesi şimdi {new} ms. Önceden {old} ms idi."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{all} sesten {n} tanesi duyuldu. Sesi aç veya mikrofonu hoparlörlere yaklaştır."),
+    ("The tones arrived too unevenly. Please measure again.", "Sesler çok düzensiz ulaştı. Lütfen yeniden ölç."),
+    ("No sound comes out of the loudspeakers.", "Hoparlörlerden ses çıkmıyor."),
+    ("Measure the mic delay", "Mikrofon gecikmesini ölç"),
 ]

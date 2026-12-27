@@ -25,7 +25,7 @@ apart is in the way.
 | Number | Meaning |
 |---|---|
 | Arrival | from a tone at the loudspeaker to its pitch at the computer: so late a sung note can appear |
-| Constant part (offset) | what remains in the time stamps; the scoring would subtract it for each phone |
+| Mic delay | the constant part that remains in the time stamps; it compares with the **Mic delay** of the game, and the scoring would subtract it for each phone |
 | Pitch detection and network | from the middle of the analyzed sound to its arrival, without the recording of the phone |
 
 ## How it works
@@ -41,6 +41,11 @@ apart is in the way.
 - **The address contains a random key** that changes with every start, so only who sees the screen can
   join. The page for the computer answers only on the computer itself.
 - **Up to six phones.** Each keeps its place when its connection breaks.
+- **Standby stops the recording.** The page keeps the screen on. If somebody locks the phone anyway, the
+  computer shows it as paused, and the page goes on by itself when it is visible again. If the browser
+  insists on a tap, the page asks for one.
+- **The measurement is that of the game.** The microphone page uses the same tones and the same
+  comparison (`delay_tones` in `rsing-scoring`).
 
 `crates/rsing-phone/web/phone.wasm` is built by `tools/build-phone-wasm.sh`. Run it after a change of
 `rsing-phone-web` or `rsing-pitch`, and check in the result.
@@ -51,7 +56,9 @@ apart is in the way.
   spread of 4 ms.
 - Checked in Safari of iOS 27 in the simulator: the page, the certificate and the question for the
   microphone.
-- **Not checked: real phones,** and with them the delay of a recording, screen locks and calls.
+- Measured on an iPhone with Brave, on 27 December 2026: mic delay 124 ms with a spread of 5 ms,
+  arrival after 160 ms, slowest tone 231 ms, 12 of 12 tones.
+- **Not checked:** Android, Safari on a real iPhone, calls, and going on after standby on a real phone.
 
 Missing for the game: phones as inputs beside the microphones, a delay for each singer, scoring by
 the time stamps, and the pages for guests and an organizer of a party.

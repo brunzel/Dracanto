@@ -1,26 +1,20 @@
-//! How late does a phone hear the loudspeakers?
+//! How late does a microphone hear the loudspeakers?
 //!
-//! The computer plays a row of tones the same way as a song, and each phone reports
-//! the pitches that it hears. The comparison gives two numbers. The **offset** remains
-//! in the time stamps: output, air and the recording of the phone, whose delay no
-//! browser tells. It is constant, so scoring can subtract it. The **arrival** also
-//! holds pitch detection and network: so late a sung note can appear on the screen.
-
-use serde::Serialize;
-
-use rsing_audio::DecodedAudio;
+//! The game plays a row of tones the same way as a song and listens. The comparison
+//! tells the microphone delay: output, air and input together, exactly what the scoring
+//! has to subtract. Other than [`crate::delay_fit`], it does not depend on a singer.
 
 /// Semitones above C4. Neighbors are far apart, so that no tone passes for another.
-const TONES: [i32; 12] = [9, 16, 4, 12, 19, 7, 14, 5, 17, 10, 21, 6];
+pub const TONES: [i32; 12] = [9, 16, 4, 12, 19, 7, 14, 5, 17, 10, 21, 6];
 const TONE_MS: f64 = 260.0;
 const SPACING_MS: f64 = 600.0;
-/// The phones learn in this time that it begins, and people fall silent.
+/// People fall silent in this time.
 pub const LEAD_MS: f64 = 2000.0;
 /// The latest answer that is still looked for.
 const LATEST_MS: f64 = 550.0;
 /// Clocks may be a little apart, so a tone may seem to come early.
 const EARLIEST_MS: f64 = -40.0;
-/// How long after the last tone the phones may still answer.
+/// How long after the last tone an answer may still come.
 pub const TAIL_MS: f64 = 1200.0;
 const TOLERANCE: f64 = 0.6;
 /// A tone counts after so many matching pitches in a row, about 30 ms.
@@ -29,23 +23,24 @@ const MIN_TONES: usize = 9;
 /// A larger spread means that the result is good for nothing.
 const MAX_SPREAD_MS: f64 = 25.0;
 
-/// A pitch from a phone, with times in the clock of the computer.
+/// A pitch that was heard. Both times are in the same clock.
 #[derive(Clone, Copy, Debug)]
 pub struct Heard {
-    /// When it was sung, as the phone says.
+    /// Middle of the sound behind the pitch, as late as it was recorded.
     pub time_ms: f64,
+    /// When the game knew it.
     pub arrived_ms: f64,
     pub pitch: Option<f64>,
-    pub level_db: f64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "result", rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
     Measured {
-        offset_ms: f64,
-        /// Middle distance of the single tones from the offset.
+        /// The microphone delay.
+        delay_ms: f64,
+        /// Middle distance of the single tones from the delay.
         spread_ms: f64,
+        /// The same until the arrival of the pitch: so late a note can be drawn.
         arrival_ms: f64,
         slowest_ms: f64,
         tones: usize,
@@ -67,8 +62,8 @@ pub fn duration_ms() -> f64 {
     onset_ms(TONES.len()) + TAIL_MS
 }
 
-/// The tones as a song of the game.
-pub fn track(sample_rate: u32) -> DecodedAudio {
+/// The tones in stereo, to be played like a song.
+pub fn track(sample_rate: u32) -> Vec<f32> {
     let rate = f64::from(sample_rate);
     let mut samples = vec![0.0; (duration_ms() / 1000.0 * rate) as usize * 2];
     for (tone, &pitch) in TONES.iter().enumerate() {
@@ -84,14 +79,10 @@ pub fn track(sample_rate: u32) -> DecodedAudio {
             samples[2 * (first + frame) + 1] = value as f32;
         }
     }
-    DecodedAudio {
-        samples,
-        channels: 2,
-        sample_rate,
-    }
+    samples
 }
 
-/// Compare what a phone heard with the tones; song time 0 was at `began_ms`.
+/// Compare what a microphone heard with the tones; song time 0 was at `began_ms`.
 pub fn evaluate(heard: &[Heard], began_ms: f64) -> Outcome {
     let first_match = |(tone, &pitch): (usize, &i32)| {
         let onset = began_ms + onset_ms(tone);
@@ -110,13 +101,13 @@ pub fn evaluate(heard: &[Heard], began_ms: f64) -> Outcome {
     if tones < MIN_TONES {
         return Outcome::TooQuiet { tones };
     }
-    let offset_ms = median(found.iter().map(|(offset, _)| *offset));
-    let spread_ms = median(found.iter().map(|(offset, _)| (offset - offset_ms).abs()));
+    let delay_ms = median(found.iter().map(|(delay, _)| *delay));
+    let spread_ms = median(found.iter().map(|(delay, _)| (delay - delay_ms).abs()));
     if spread_ms > MAX_SPREAD_MS {
         return Outcome::Unsteady { spread_ms };
     }
     Outcome::Measured {
-        offset_ms,
+        delay_ms,
         spread_ms,
         arrival_ms: median(found.iter().map(|(_, arrival)| *arrival)),
         slowest_ms: found
@@ -146,7 +137,7 @@ mod tests {
 
     const BEGAN_MS: f64 = 50_000.0;
 
-    /// A phone with an offset of 90 ms that hears the tones in `audible`.
+    /// A microphone with a delay of 90 ms that hears the tones in `audible`.
     fn listen(audible: impl Fn(usize) -> bool, jitter: impl Fn(usize) -> f64) -> Vec<Heard> {
         let mut heard = Vec::new();
         for step in 0..(duration_ms() / 10.0) as usize {
@@ -162,17 +153,16 @@ mod tests {
                 time_ms,
                 arrived_ms: time_ms + 45.0,
                 pitch: sounds.then(|| f64::from(TONES[tone as usize]) + 0.2),
-                level_db: -30.0,
             });
         }
         heard
     }
 
     #[test]
-    fn finds_the_offset_and_the_arrival() {
+    fn finds_the_delay_and_the_arrival() {
         let outcome = evaluate(&listen(|_| true, |_| 0.0), BEGAN_MS);
         let expected = Outcome::Measured {
-            offset_ms: 90.0,
+            delay_ms: 90.0,
             spread_ms: 0.0,
             arrival_ms: 135.0,
             slowest_ms: 135.0,
@@ -188,7 +178,7 @@ mod tests {
             |tone| if tone == 3 { 150.0 } else { 0.0 },
         );
         let Outcome::Measured {
-            offset_ms,
+            delay_ms,
             slowest_ms,
             tones,
             ..
@@ -196,7 +186,7 @@ mod tests {
         else {
             panic!("not measured");
         };
-        assert_eq!((offset_ms, slowest_ms, tones), (90.0, 285.0, 9));
+        assert_eq!((delay_ms, slowest_ms, tones), (90.0, 285.0, 9));
     }
 
     #[test]
@@ -216,11 +206,11 @@ mod tests {
         let track = track(48_000);
         let at = |ms: f64| {
             let first = (ms * 48.0) as usize * 2;
-            let part = &track.samples[first..first + 960];
+            let part = &track[first..first + 960];
             part.iter()
                 .fold(0.0f32, |peak, value| peak.max(value.abs()))
         };
-        assert!((track.duration_ms() - duration_ms()).abs() < 1.0);
+        assert!((track.len() as f64 / 96.0 - duration_ms()).abs() < 1.0);
         for tone in 0..TONES.len() {
             assert_eq!(at(onset_ms(tone) - 30.0), 0.0);
             assert!(at(onset_ms(tone) + 100.0) > 0.2);

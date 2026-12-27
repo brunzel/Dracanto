@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "Dùng một lượt đổi bài của đội này"),
     ("Turn the pages of the queue", "Lật trang danh sách liên khúc"),
     ("Take the last song out of the queue", "Bỏ bài hát cuối khỏi danh sách liên khúc"),
+    ("Measure", "Đo"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "Mười hai âm cho biết micro này nghe tiếng loa trễ bao nhiêu. Hãy cầm micro như khi hát và giữ im lặng."),
+    ("Measuring … Please be quiet.", "Đang đo… Xin giữ im lặng."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "Độ trễ micro bây giờ là {new} ms. Trước đó là {old} ms."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "Nghe được {n} trên {all} âm. Hãy tăng âm lượng hoặc đưa micro lại gần loa."),
+    ("The tones arrived too unevenly. Please measure again.", "Các âm đến quá không đều. Hãy đo lại."),
+    ("No sound comes out of the loudspeakers.", "Loa không phát ra tiếng."),
+    ("Measure the mic delay", "Đo độ trễ micro"),
 ]

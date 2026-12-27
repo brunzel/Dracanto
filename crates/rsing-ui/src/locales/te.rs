@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "ఈ జట్టు జోకర్‌ను వాడు"),
     ("Turn the pages of the queue", "మెడ్లీ జాబితా పేజీలు మార్చు"),
     ("Take the last song out of the queue", "మెడ్లీ జాబితా నుండి చివరి పాటను తీసివేయి"),
+    ("Measure", "కొలువు"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "ఈ మైక్ స్పీకర్ల శబ్దాన్ని ఎంత ఆలస్యంగా వింటుందో పన్నెండు స్వరాలు చూపిస్తాయి. పాడేటప్పుడు పట్టుకున్నట్టే పట్టుకుని నిశ్శబ్దంగా ఉండండి."),
+    ("Measuring … Please be quiet.", "కొలుస్తోంది… దయచేసి నిశ్శబ్దంగా ఉండండి."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "మైక్ ఆలస్యం ఇప్పుడు {new} ms. ఇంతకు ముందు {old} ms."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{all} స్వరాలలో {n} వినిపించాయి. శబ్దం పెంచండి లేదా మైక్‌ను స్పీకర్లకు దగ్గరగా పట్టుకోండి."),
+    ("The tones arrived too unevenly. Please measure again.", "స్వరాలు చాలా అసమానంగా చేరాయి. దయచేసి మళ్లీ కొలవండి."),
+    ("No sound comes out of the loudspeakers.", "స్పీకర్ల నుండి శబ్దం రావడం లేదు."),
+    ("Measure the mic delay", "మైక్ ఆలస్యాన్ని కొలువు"),
 ]

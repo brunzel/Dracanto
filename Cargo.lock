@@ -2825,6 +2825,7 @@ dependencies = [
  "rcgen",
  "rsing-audio",
  "rsing-platform",
+ "rsing-scoring",
  "rustls",
  "serde",
  "serde_json",

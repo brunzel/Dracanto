@@ -151,6 +151,7 @@
 | `↑` `↓` | Mikrofon wählen |
 | `Tab` | Nächste Einstellung |
 | `←` `→` | Wert ändern |
+| `Enter` | Mikrofonverzögerung messen |
 
 ## Hilfe
 

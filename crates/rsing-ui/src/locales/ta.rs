@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "இந்த அணியின் ஒரு ஜோக்கரைப் பயன்படுத்து"),
     ("Turn the pages of the queue", "வரிசையின் பக்கங்களை மாற்று"),
     ("Take the last song out of the queue", "வரிசையின் கடைசிப் பாடலை எடுத்துவிடு"),
+    ("Measure", "அளவிடு"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "இந்த மைக் ஒலிபெருக்கியை எவ்வளவு தாமதமாகக் கேட்கிறது என்பதைப் பன்னிரண்டு சுரங்கள் காட்டும். பாடுவது போல் பிடித்து அமைதியாக இருக்கவும்."),
+    ("Measuring … Please be quiet.", "அளவிடப்படுகிறது… அமைதியாக இருக்கவும்."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "மைக் தாமதம் இப்போது {new} ms. முன்பு {old} ms."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{all} சுரங்களில் {n} கேட்டன. ஒலியைக் கூட்டவும் அல்லது மைக்கை ஒலிபெருக்கிக்கு அருகில் கொண்டு வரவும்."),
+    ("The tones arrived too unevenly. Please measure again.", "சுரங்கள் மிகவும் சீரற்று வந்தன. மீண்டும் அளவிடவும்."),
+    ("No sound comes out of the loudspeakers.", "ஒலிபெருக்கியிலிருந்து ஒலி வரவில்லை."),
+    ("Measure the mic delay", "மைக் தாமதத்தை அளவிடு"),
 ]

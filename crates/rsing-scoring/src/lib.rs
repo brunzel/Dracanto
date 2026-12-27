@@ -5,6 +5,7 @@
 use rsing_format::{beat_to_ms, Note, Song};
 
 pub mod delay_fit;
+pub mod delay_tones;
 
 pub const NOTE_POINTS: f64 = 9000.0;
 pub const LINE_BONUS_POINTS: f64 = 1000.0;

@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "Use one joker of dis team"),
     ("Turn the pages of the queue", "Turn di pages of di list"),
     ("Take the last song out of the queue", "Remove di last song from di list"),
+    ("Measure", "Measure"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "Twelve tones go show how late dis microphone dey hear di loudspeakers. Hold am like say you dey sing, and keep quiet."),
+    ("Measuring … Please be quiet.", "E dey measure … Abeg keep quiet."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "Mic delay na {new} ms now. Before, e be {old} ms."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "E hear {n} of {all} tones. Increase di volume or bring di microphone near di loudspeakers."),
+    ("The tones arrived too unevenly. Please measure again.", "Di tones no come steady at all. Abeg measure again."),
+    ("No sound comes out of the loudspeakers.", "No sound dey comot from di loudspeakers."),
+    ("Measure the mic delay", "Measure di mic delay"),
 ]

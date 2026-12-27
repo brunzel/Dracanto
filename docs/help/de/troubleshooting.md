@@ -46,7 +46,7 @@ Hast du die [Verstärkung](settings.md#verstärkung) erhöht, verringere sie.
 
 ## Meine Stimme erscheint zu spät
 
-Erhöhe die [Mikrofonverzögerung](settings.md#mikrofonverzögerung). Kommt das Bild selbst zu spät, wie bei manchen
+[Miss die Mikrofonverzögerung](microphones.md#die-verzögerung-messen) oder erhöhe sie. Kommt das Bild selbst zu spät, wie bei manchen
 Fernsehern, stelle den [Bildversatz](settings.md#bildversatz) ein.
 
 ## Die Kamera zeigt kein Bild

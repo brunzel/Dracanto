@@ -168,6 +168,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["↑", "↓"], "Choose the microphone"),
             (&["Tab"], "Next setting"),
             (&["←", "→"], "Change the value"),
+            (&["Enter"], "Measure the mic delay"),
         ],
     ),
     (

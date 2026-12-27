@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "Gumamit ng joker ng team na ito"),
     ("Turn the pages of the queue", "Lumipat ng pahina sa pila"),
     ("Take the last song out of the queue", "Alisin ang huling kanta sa pila"),
+    ("Measure", "Sukatin"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "Ipinapakita ng labindalawang tono kung gaano kahuli naririnig ng mikroponong ito ang mga speaker. Hawakan ito na parang kumakanta at tumahimik."),
+    ("Measuring … Please be quiet.", "Sinusukat… Tumahimik muna."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "Ang antala ng mikropono ay {new} ms na ngayon. Dati, {old} ms ito."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{n} sa {all} tono ang narinig. Lakasan ang volume o ilapit ang mikropono sa mga speaker."),
+    ("The tones arrived too unevenly. Please measure again.", "Masyadong hindi pantay ang dating ng mga tono. Sukatin ulit."),
+    ("No sound comes out of the loudspeakers.", "Walang tunog na lumalabas sa mga speaker."),
+    ("Measure the mic delay", "Sukatin ang antala ng mikropono"),
 ]

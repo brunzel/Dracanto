@@ -53,6 +53,10 @@ struct Answer {
     offset_ms: f64,
 }
 
+/// Two answers may disagree by this much more than their round trips allow, because
+/// the clocks drift a little.
+const DRIFT_MS: f64 = 10.0;
+
 /// Relation between the page clock and the clock of the computer. The answer with
 /// the shortest round trip had the least room for an error: at most half of it.
 #[derive(Clone, Debug, Default)]
@@ -69,10 +73,19 @@ impl HostClock {
         if !(round_trip_ms >= 0.0 && host_ms.is_finite()) {
             return;
         }
-        self.answers[self.next] = Some(Answer {
+        let new = Answer {
             round_trip_ms,
             offset_ms: host_ms + round_trip_ms / 2.0 - now_ms,
-        });
+        };
+        // In standby, the page clock of some phones stands still. Then all older
+        // answers are wrong, no matter how short their way was.
+        if self.best().is_some_and(|old| {
+            let room = (old.round_trip_ms + new.round_trip_ms) / 2.0 + DRIFT_MS;
+            (old.offset_ms - new.offset_ms).abs() > room
+        }) {
+            *self = Self::default();
+        }
+        self.answers[self.next] = Some(new);
         self.next = (self.next + 1) % SAMPLES;
     }
 
@@ -148,5 +161,15 @@ mod tests {
             clock.answered(500.0, 1210.0, 510.0);
         }
         assert_eq!(clock.round_trip_ms(), Some(10.0));
+    }
+
+    #[test]
+    fn a_page_clock_that_stood_still_in_standby_starts_anew() {
+        let mut clock = HostClock::default();
+        clock.answered(100.0, 802.0, 104.0);
+        // A minute passed at the computer only. This answer took a longer way.
+        clock.answered(200.0, 60_915.0, 230.0);
+        assert_eq!(clock.host_ms(230.0), Some(60_930.0));
+        assert_eq!(clock.round_trip_ms(), Some(30.0));
     }
 }

@@ -57,6 +57,8 @@ pub enum Action {
     MicDevice(usize),
     MicChannel(usize, usize),
     MicSetting(crate::MicField, i32),
+    /// Start or stop the measurement of the microphone delay.
+    MicMeasure,
     Search,
     ClearSearch,
     SetupCount(i32),

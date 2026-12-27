@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "Использовать джокер этой команды"),
     ("Turn the pages of the queue", "Листать страницы очереди"),
     ("Take the last song out of the queue", "Убрать последнюю песню из очереди"),
+    ("Measure", "Измерить"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "Двенадцать звуков покажут, с какой задержкой этот микрофон слышит колонки. Держите его как при пении и соблюдайте тишину."),
+    ("Measuring … Please be quiet.", "Идёт измерение… Пожалуйста, тише."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "Задержка микрофона теперь {new} мс. Раньше было {old} мс."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "Услышано звуков: {n} из {all}. Прибавьте громкость или поднесите микрофон ближе к колонкам."),
+    ("The tones arrived too unevenly. Please measure again.", "Звуки дошли слишком неравномерно. Повторите измерение."),
+    ("No sound comes out of the loudspeakers.", "Из колонок не идёт звук."),
+    ("Measure the mic delay", "Измерить задержку микрофона"),
 ]

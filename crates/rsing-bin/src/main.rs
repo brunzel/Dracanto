@@ -17,6 +17,7 @@ mod challenge;
 mod collage;
 mod command_line;
 mod covers;
+mod delay_test;
 #[cfg(test)]
 mod duet_rounds;
 mod editor;
@@ -1206,6 +1207,7 @@ impl App {
                             }
                         }
                         KeyCode::Tab => session.state.field = session.state.field.next(),
+                        KeyCode::Enter => self.measure_mic_delay(),
                         KeyCode::ArrowLeft | KeyCode::ArrowRight => {
                             let delta = if key == KeyCode::ArrowLeft { -1 } else { 1 };
                             let field = session.state.field;
@@ -2467,6 +2469,7 @@ impl App {
                         &session.state,
                         &self.settings,
                         session.flash(&self.settings),
+                        session.delay_card().as_ref(),
                         gpu,
                         text,
                         &mut list,
@@ -4133,6 +4136,10 @@ mod starlight_visual_tests {
                 "mic-test-empty",
                 "mic-test-sing",
                 "mic-test-offset",
+                "mic-test-delay",
+                "mic-test-delay-running",
+                "mic-test-delay-done",
+                "mic-test-delay-quiet",
                 "mic-test-dead",
                 "mic-test-muted",
                 "players1",
@@ -4666,6 +4673,17 @@ mod starlight_visual_tests {
                         if scene == "mic-test-muted" {
                             state.observe_mics(&[Muted]);
                         }
+                        let findings = delay_test::samples();
+                        let delay_card = match scene {
+                            "mic-test-delay" => Some(delay_test::Card::Offer),
+                            "mic-test-delay-running" => Some(delay_test::Card::Running(0.4)),
+                            "mic-test-delay-done" => Some(delay_test::Card::Done(&findings[0])),
+                            "mic-test-delay-quiet" => Some(delay_test::Card::Done(&findings[1])),
+                            _ => None,
+                        };
+                        if delay_card.is_some() {
+                            state.field = rsing_ui::MicField::Delay;
+                        }
                         let offset_test = scene == "mic-test-offset";
                         if offset_test {
                             state.field = rsing_ui::MicField::PictureOffset;
@@ -4674,9 +4692,15 @@ mod starlight_visual_tests {
                             &state,
                             &rsing_library::Settings {
                                 picture_offset_ms: if offset_test { 130 } else { 0 },
+                                mic_delay_ms: if scene == "mic-test-delay-done" {
+                                    120
+                                } else {
+                                    200
+                                },
                                 ..Default::default()
                             },
                             offset_test.then_some(1.0),
+                            delay_card.as_ref(),
                             &gpu,
                             &mut text,
                             &mut list,

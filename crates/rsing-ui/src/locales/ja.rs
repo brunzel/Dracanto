@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "このチームのジョーカーを使う"),
     ("Turn the pages of the queue", "曲リストのページをめくる"),
     ("Take the last song out of the queue", "曲リストの最後の曲を外す"),
+    ("Measure", "測定"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "12 個の音で、このマイクにスピーカーの音がどれだけ遅れて届くかを調べます。歌うときのように持ち、静かにしてください。"),
+    ("Measuring … Please be quiet.", "測定中… 静かにしてください。"),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "マイクの遅延は {new} ms になりました。以前は {old} ms でした。"),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{all} 個中 {n} 個の音が聞こえました。音量を上げるか、マイクをスピーカーに近づけてください。"),
+    ("The tones arrived too unevenly. Please measure again.", "音の届き方にばらつきがありすぎます。もう一度測定してください。"),
+    ("No sound comes out of the loudspeakers.", "スピーカーから音が出ていません。"),
+    ("Measure the mic delay", "マイクの遅延を測定"),
 ]

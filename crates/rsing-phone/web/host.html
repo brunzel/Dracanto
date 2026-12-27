@@ -53,8 +53,9 @@ const TEXTS = {
     measuring: "Measuring …", none: "No phone yet.", stopped: "The program does not run any more.",
     transfer: "Pitch detection and network", usual: "usually", most: "95 % below", worst: "worst",
     trip: "shortest way there and back", away: "away",
-    measured: (r) => `A sung note arrives after ${r.arrival_ms.toFixed(0)} ms (slowest ${r.slowest_ms.toFixed(0)} ms). Constant part for the scoring: ${r.offset_ms.toFixed(0)} ms ± ${r.spread_ms.toFixed(0)} ms, ${r.tones} of 12 tones.`,
+    measured: (r) => `A sung note arrives after ${r.arrival_ms.toFixed(0)} ms (slowest ${r.slowest_ms.toFixed(0)} ms). Mic delay for the scoring: ${r.delay_ms.toFixed(0)} ms ± ${r.spread_ms.toFixed(0)} ms, ${r.tones} of 12 tones.`,
     too_quiet: (r) => `Heard only ${r.tones} of 12 tones. Turn up the volume or go nearer.`,
+    paused: "paused: wake up the phone",
     unsteady: (r) => `The tones came too unevenly (± ${r.spread_ms.toFixed(0)} ms). Please try again.`,
   },
   de: {
@@ -65,8 +66,9 @@ const TEXTS = {
     measuring: "Messung läuft …", none: "Noch kein Handy.", stopped: "Das Programm läuft nicht mehr.",
     transfer: "Tonhöhe erkennen und Netz", usual: "meist", most: "95 % unter", worst: "schlechtester Wert",
     trip: "kürzester Weg hin und zurück", away: "weg",
-    measured: (r) => `Ein gesungener Ton kommt nach ${r.arrival_ms.toFixed(0)} ms an (langsamster ${r.slowest_ms.toFixed(0)} ms). Fester Anteil für die Wertung: ${r.offset_ms.toFixed(0)} ms ± ${r.spread_ms.toFixed(0)} ms, ${r.tones} von 12 Tönen.`,
+    measured: (r) => `Ein gesungener Ton kommt nach ${r.arrival_ms.toFixed(0)} ms an (langsamster ${r.slowest_ms.toFixed(0)} ms). Mikrofonverzögerung für die Wertung: ${r.delay_ms.toFixed(0)} ms ± ${r.spread_ms.toFixed(0)} ms, ${r.tones} von 12 Tönen.`,
     too_quiet: (r) => `Nur ${r.tones} von 12 Tönen gehört. Mach lauter oder geh näher heran.`,
+    paused: "macht Pause: Handy aufwecken",
     unsteady: (r) => `Die Töne kamen zu ungleichmäßig an (± ${r.spread_ms.toFixed(0)} ms). Bitte noch einmal.`,
   },
 };
@@ -118,12 +120,13 @@ function draw(canvas, curve, color) {
 }
 
 function show(state) {
-  $("measure").disabled = state.calibrating || !state.phones.some((phone) => phone.connected);
+  $("measure").disabled = state.calibrating || !state.phones.some((phone) => phone.connected && !phone.paused);
   $("status").textContent = state.calibrating ? text.measuring : state.phones.length ? "" : text.none;
   for (const phone of state.phones) {
     const parts = card(phone.place);
-    parts.box.classList.toggle("away", !phone.connected);
-    parts.name.textContent = phone.name + (phone.connected ? "" : ` (${text.away})`);
+    const absent = !phone.connected ? text.away : phone.paused ? text.paused : "";
+    parts.box.classList.toggle("away", absent !== "");
+    parts.name.textContent = phone.name + (absent && ` (${absent})`);
     parts.note.textContent = phone.pitch === null ? "–" : NOTES[((Math.round(phone.pitch) % 12) + 12) % 12];
     draw(parts.curve, phone.curve, COLORS[phone.place]);
     parts.transfer.textContent = `${text.transfer}: ${text.usual} ${phone.transfer_ms.toFixed(0)} ms, ` +

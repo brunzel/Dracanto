@@ -344,6 +344,7 @@ impl App {
                 }
             }
             Action::MicSetting(field, delta) => self.change_mic_setting(field, delta),
+            Action::MicMeasure => self.measure_mic_delay(),
             Action::PauseSetting(row, delta) => self.change_pause_setting(row, delta),
             Action::Editor(target) => self.editor_click(target),
             Action::EditorHelp(target) => self.help_click(target),

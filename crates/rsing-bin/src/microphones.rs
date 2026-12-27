@@ -1,5 +1,6 @@
 //! The microphone page, and the microphones that listen before a song.
 
+use super::delay_test::{self, Card, DelayTest, Finding};
 use super::*;
 use rsing_library::{
     MIC_DELAY_MAX_MS, MIC_DELAY_STEP_MS, MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB,
@@ -95,6 +96,10 @@ pub(super) struct PitchTestSession {
     next_search_ms: f64,
     /// Plays the clicks of the picture offset while that value is chosen.
     clicks: Option<AudioPlayer>,
+    /// Runs while the microphone delay is measured.
+    delay_test: Option<DelayTest>,
+    /// The last result, until something changes.
+    finding: Option<Finding>,
 }
 
 impl PitchTestSession {
@@ -106,6 +111,8 @@ impl PitchTestSession {
             devices: None,
             next_search_ms: 0.0,
             clicks: None,
+            delay_test: None,
+            finding: None,
         }
     }
 
@@ -129,7 +136,67 @@ impl PitchTestSession {
         })
     }
 
-    fn update(&mut self, dt_ms: f64, settings: &rsing_library::Settings) {
+    /// The measurement of the delay, `None` while the page shows something else. A
+    /// microphone without a voice cannot be measured; the page helps with that first.
+    pub(super) fn delay_card(&self) -> Option<Card<'_>> {
+        let chosen = self.state.field == MicField::Delay;
+        (chosen && self.can_measure())
+            .then(|| Card::new(self.delay_test.as_ref(), self.finding.as_ref()))
+    }
+
+    fn can_measure(&self) -> bool {
+        let works = self.state.mics[self.state.current] == MicState::Works;
+        works && !self.state.devices.is_empty()
+    }
+
+    fn inputs(&self) -> Vec<mic_test::Assignment> {
+        let players = 0..MAX_PLAYERS;
+        players.map(|p| self.state.assignment_for(p)).collect()
+    }
+
+    fn start_delay_test(&mut self) {
+        // What was heard before does not belong to the tones.
+        self.mic.keep_all(true);
+        self.finding = None;
+        self.delay_test = Some(DelayTest::start(self.inputs(), self.state.current));
+    }
+
+    fn stop_delay_test(&mut self) {
+        self.mic.keep_all(false);
+        self.delay_test = None;
+    }
+
+    /// Follow the measurement. Returns the new delay at its end.
+    fn run_delay_test(&mut self, dt_ms: f64, settings: &rsing_library::Settings) -> Option<i64> {
+        if self.delay_test.is_none() && self.finding.is_none() {
+            return None;
+        }
+        // A result is good for the microphones that were there.
+        let inputs = self.inputs();
+        let elsewhere = self.state.field != MicField::Delay;
+        if elsewhere
+            || self
+                .finding
+                .as_ref()
+                .is_some_and(|f| !f.belongs_to(&inputs))
+        {
+            self.finding = None;
+        }
+        let test = self.delay_test.as_mut()?;
+        if elsewhere || !test.belongs_to(&inputs) {
+            self.stop_delay_test();
+            return None;
+        }
+        test.set_volume(test_volume(settings));
+        let finding = test.listen(&self.mic.take_all(), dt_ms, settings.mic_delay_ms)?;
+        self.stop_delay_test();
+        let delay_ms = finding.delay_ms();
+        self.finding = Some(finding);
+        delay_ms
+    }
+
+    /// Returns a newly measured microphone delay.
+    fn update(&mut self, dt_ms: f64, settings: &rsing_library::Settings) -> Option<i64> {
         self.next_search_ms -= dt_ms;
         if self.next_search_ms <= 0.0 {
             self.next_search_ms = SEARCH_INTERVAL_MS;
@@ -147,6 +214,7 @@ impl PitchTestSession {
         }
         self.state.observe_mics(&self.mic.states());
         self.run_clicks(settings);
+        self.run_delay_test(dt_ms, settings)
     }
 
     /// Take over a new search result; `None` while the first one is running.
@@ -176,17 +244,20 @@ impl PitchTestSession {
             }
             player
         });
-        // The comparison needs a sound, even with the menu sounds off.
-        let volume = match settings.sound_volume {
-            0 => 0.6,
-            percent => percent as f32 / 100.0,
-        };
-        clicks.set_volume(volume);
+        clicks.set_volume(test_volume(settings));
         // Go back by whole seconds in the silence between two clicks.
         let position = clicks.position_ms();
         if position >= CLICKS as f64 * OFFSET_TEST_MS - 100.0 {
             clicks.seek_softly(position - (CLICKS - 1) as f64 * OFFSET_TEST_MS);
         }
+    }
+}
+
+/// The tests of this page need a sound, even with the menu sounds off.
+fn test_volume(settings: &rsing_library::Settings) -> f32 {
+    match settings.sound_volume {
+        0 => 0.6,
+        percent => percent as f32 / 100.0,
     }
 }
 
@@ -268,7 +339,21 @@ impl App {
             }
         }
         if delta != 0 {
+            session.finding = None;
             self.save_settings();
+        }
+    }
+
+    /// Start the measurement of the microphone delay, or stop the running one.
+    pub(super) fn measure_mic_delay(&mut self) {
+        let Some(session) = &mut self.pitch_test else {
+            return;
+        };
+        session.state.field = MicField::Delay;
+        if session.delay_test.is_some() {
+            session.stop_delay_test();
+        } else if session.can_measure() {
+            session.start_delay_test();
         }
     }
 
@@ -287,7 +372,10 @@ impl App {
     /// Follow the microphones on every screen that listens without a song.
     pub(super) fn update_microphones(&mut self, dt_ms: f64) {
         if let Some(session) = &mut self.pitch_test {
-            session.update(dt_ms, &self.settings);
+            if let Some(delay_ms) = session.update(dt_ms, &self.settings) {
+                self.settings.mic_delay_ms = delay_ms;
+                self.save_settings();
+            }
         }
         let players = match self.game.state {
             AppState::PlayerSelect => self.player_select.num_players,
@@ -317,13 +405,14 @@ impl App {
 
 /// Mic test screen: player chips with level meters, the device panel with
 /// per-channel squares, the settings, and above them the absolute + relative
-/// pitch cards. Their place also holds the help for a muted microphone and
-/// the test of the picture offset.
+/// pitch cards. Their place also holds the help for a muted microphone, the
+/// measurement of the delay and the test of the picture offset.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_pitch_test(
     st: &rsing_ui::PitchTestState,
     settings: &rsing_library::Settings,
     flash: Option<f32>,
+    delay: Option<&Card>,
     gpu: &Gpu,
     text: &mut TextRenderer,
     list: &mut DrawList,
@@ -593,6 +682,9 @@ pub(super) fn draw_pitch_test(
     draw_mic_settings(st, settings, gpu, text, list, page.settings, s, hits);
     if let Some(flash) = flash {
         draw_offset_test(flash, gpu, text, list, page.top, s);
+    } else if let Some(delay) = delay {
+        draw_card(list, page.top, s);
+        delay_test::draw(delay, gpu, text, list, page.top, s, hits);
     } else if st.mics[st.current] == MicState::Muted {
         draw_muted(gpu, text, list, page.top, s);
     } else {
@@ -611,9 +703,9 @@ fn channel_label(channel: i64) -> String {
 }
 
 /// The cards on the right side of the page.
-struct Page {
+pub(super) struct Page {
     /// What the microphone of the selected player hears.
-    top: Rect,
+    pub(super) top: Rect,
     /// The two halves of `top`.
     pitch: Rect,
     tuning: Rect,
@@ -621,7 +713,7 @@ struct Page {
 }
 
 impl Page {
-    fn new(w: f32, h: f32) -> Self {
+    pub(super) fn new(w: f32, h: f32) -> Self {
         let gap = h * 0.015;
         let top = Rect::new(w * 0.40, h * 0.20, w * 0.56, h * 0.205);
         let half = (top.w - gap) / 2.0;
@@ -1218,6 +1310,7 @@ mod tests {
                 state,
                 &app.settings,
                 None,
+                None,
                 &gpu,
                 &mut text,
                 list,
@@ -1259,6 +1352,45 @@ mod tests {
         assert_eq!(session.flash(&app.settings), None);
         app.update_microphones(16.0);
         assert!(app.pitch_test.as_ref().unwrap().clicks.is_none());
+    }
+
+    #[test]
+    fn enter_measures_the_delay_and_every_change_ends_that() {
+        let mut game = Saving::new("measure");
+        let app = &mut game.0;
+        app.start_pitch_test();
+        app.key_down(KeyCode::Enter, None);
+        let session = app.pitch_test.as_mut().unwrap();
+        assert!(session.delay_test.is_none(), "without a microphone");
+        assert!(session.delay_card().is_none());
+
+        session.show_devices(devices(&["Built-in", "USB"]));
+        let running = |app: &App| {
+            let session = app.pitch_test.as_ref().unwrap();
+            matches!(session.delay_card(), Some(Card::Running(_)))
+        };
+        for end in [KeyCode::Enter, KeyCode::Tab, KeyCode::ArrowDown] {
+            app.key_down(KeyCode::Enter, None);
+            app.update_microphones(16.0);
+            assert!(running(app), "{end:?}");
+            app.key_down(end, None);
+            app.update_microphones(16.0);
+            assert!(!running(app), "{end:?}");
+        }
+
+        // The loudspeakers of a test do not play. That changes no setting.
+        let before = app.settings.mic_delay_ms;
+        app.key_down(KeyCode::Enter, None);
+        app.update_microphones(5000.0);
+        let done = |app: &App| {
+            let session = app.pitch_test.as_ref().unwrap();
+            matches!(session.delay_card(), Some(Card::Done(_)))
+        };
+        assert!(done(app));
+        assert_eq!(app.settings.mic_delay_ms, before);
+        // A result does not stand beside a value that somebody has changed since.
+        app.key_down(KeyCode::ArrowRight, None);
+        assert!(!done(app));
     }
 
     #[test]

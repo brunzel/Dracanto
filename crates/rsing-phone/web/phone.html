@@ -88,10 +88,12 @@ const COLORS = ["#5e9eff", "#ff6e6e", "#ffdb91", "#71e9df", "#ee4fb4", "#46940f"
 const NOTES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const PING_MS = 500;
 const RETRY_MS = 1000;
+// After a standby, a dead connection can look open for a long time.
+const SILENCE_MS = 5000;
 const $ = (id) => document.getElementById(id);
 
 const key = location.hash.slice(1);
-let wasm, audio, stream, socket, device = "";
+let wasm, audio, stream, source, recorder, socket, device = "", answered = 0, opening = false;
 let waiting = [], failures = 0, ended = false, calibrating = false, connected = false;
 
 // The same phone keeps its place when the page is loaded again.
@@ -113,10 +115,32 @@ function stop(message) {
   if (socket) socket.close();
 }
 
+// Without a recording, the page may still get blocks, but they are empty.
+function resting() {
+  const track = stream.getAudioTracks()[0];
+  return audio.state !== "running" || track.readyState === "ended" || track.muted;
+}
+
 function show() {
   if (ended) return;
-  $("status").textContent = audio.state !== "running" ? text.paused
+  $("status").textContent = resting() ? text.paused
     : !connected ? text.lost : calibrating ? text.tones : text.ready;
+}
+
+// Every one of these would bend the voice or take away what sounds like music.
+async function openMicrophone() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1,
+  } });
+  const track = stream.getAudioTracks()[0];
+  track.onmute = track.onunmute = show;
+  track.onended = wake;
+}
+
+function record() {
+  source?.disconnect();
+  source = audio.createMediaStreamSource(stream);
+  source.connect(recorder);
 }
 
 async function start() {
@@ -125,10 +149,7 @@ async function start() {
   audio = new AudioContext({ latencyHint: "interactive" });
   audio.resume();
   try {
-    // Every one of these would bend the voice or take away what sounds like music.
-    stream = await navigator.mediaDevices.getUserMedia({ audio: {
-      echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1,
-    } });
+    await openMicrophone();
   } catch (error) {
     return stop(`${text.denied} (${error.name})`);
   }
@@ -137,9 +158,9 @@ async function start() {
   wasm = (await WebAssembly.instantiate(module, {})).instance.exports;
   wasm.start(audio.sampleRate);
   await audio.audioWorklet.addModule("/worklet.js");
-  const recorder = new AudioWorkletNode(audio, "recorder", { channelCount: 1, channelCountMode: "explicit" });
+  recorder = new AudioWorkletNode(audio, "recorder", { channelCount: 1, channelCountMode: "explicit" });
   recorder.port.onmessage = ({ data }) => hear(data);
-  audio.createMediaStreamSource(stream).connect(recorder);
+  record();
   // Some browsers run only what leads to the loudspeaker. The recorder stays silent.
   recorder.connect(audio.destination);
 
@@ -151,18 +172,31 @@ async function start() {
   audio.onstatechange = show;
   $("join").hidden = true;
   $("voice").hidden = $("figures").hidden = false;
-  document.addEventListener("visibilitychange", stayAwake);
-  // After a call the sound goes on only with a new tap.
-  document.addEventListener("click", () => ended || audio.resume());
-  stayAwake();
+  document.addEventListener("visibilitychange", wake);
+  // After a call, some browsers go on only with a new tap.
+  document.addEventListener("click", wake);
+  wake();
   connect();
   setInterval(ping, PING_MS);
 }
 
-// A phone that locks its screen also stops the microphone.
-async function stayAwake() {
+// A phone that locks its screen also stops the microphone. Keep it awake, and go on
+// recording when it comes back.
+async function wake() {
   if (ended || document.visibilityState !== "visible") return;
-  try { await navigator.wakeLock?.request("screen"); } catch { /* A low battery forbids it. */ }
+  navigator.wakeLock?.request("screen").catch(() => { /* A low battery forbids it. */ });
+  // Without a tap this may wait forever, so nobody waits for it.
+  audio.resume().then(show, show);
+  if (stream.getAudioTracks()[0].readyState === "ended" && !opening) {
+    opening = true;
+    try {
+      await openMicrophone();
+      if (ended) for (const track of stream.getTracks()) track.stop();
+      else record();
+    } catch { /* The page asks for a tap, which tries it again. */ }
+    opening = false;
+  }
+  show();
 }
 
 function send(message) {
@@ -170,6 +204,13 @@ function send(message) {
 }
 
 function ping() {
+  if (!ended && socket && performance.now() - answered > SILENCE_MS) {
+    socket.onclose = socket.onmessage = socket.onopen = null;
+    socket.close();
+    connected = false;
+    show();
+    return connect();
+  }
   const way = wasm.round_trip();
   send({ type: "ping", sent: performance.now(), round_trip: Number.isFinite(way) ? way : null });
 }
@@ -178,6 +219,7 @@ function connect() {
   if (ended) return;
   socket = new WebSocket(`${location.origin.replace("http", "ws")}/mic?key=${encodeURIComponent(key)}`);
   let opened = false;
+  answered = performance.now();
   socket.onopen = () => {
     opened = true;
     send({ type: "hello", id, name: $("name").value, device });
@@ -187,6 +229,7 @@ function connect() {
     const now = performance.now();
     const message = JSON.parse(data);
     if (message.full) return stop(text.full);
+    answered = now;
     wasm.answered(message.sent, message.host, now);
     connected = true;
     $("error").textContent = "";
@@ -210,7 +253,8 @@ function connect() {
 
 function hear({ block, end }) {
   const now = performance.now();
-  if (ended) return;
+  // The computer takes the silence for a pause and says so.
+  if (ended || resting()) return;
   // The memory may have moved, so the view is made anew.
   new Float32Array(wasm.memory.buffer, wasm.block(), block.length).set(block);
   if (!wasm.hear(block.length, end * 1000 / audio.sampleRate, now)) return;

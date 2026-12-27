@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "使用本队的一次换歌机会"),
     ("Turn the pages of the queue", "翻阅队列的页面"),
     ("Take the last song out of the queue", "移除队列中的最后一首歌"),
+    ("Measure", "测量"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "十二个音会显示这支麦克风听到扬声器的声音有多晚。像唱歌时那样拿着它，并保持安静。"),
+    ("Measuring … Please be quiet.", "正在测量……请保持安静。"),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "麦克风延迟现在是 {new} 毫秒，之前是 {old} 毫秒。"),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{all} 个音中听到了 {n} 个。请调高音量，或让麦克风靠近扬声器。"),
+    ("The tones arrived too unevenly. Please measure again.", "这些音到达的时间太不均匀，请重新测量。"),
+    ("No sound comes out of the loudspeakers.", "扬声器没有声音。"),
+    ("Measure the mic delay", "测量麦克风延迟"),
 ]

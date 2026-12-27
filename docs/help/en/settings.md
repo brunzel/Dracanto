@@ -412,7 +412,8 @@ heard. See [Assign and test](microphones.md#assign-and-test).
 ### Mic delay
 
 How late a sung note arrives, 0–500 ms, normally 200. If your voice appears behind the
-notes, raise it. The results may [suggest a better value](scoring.md#mic-delay).
+notes, raise it. The microphone page can [measure it](microphones.md#measure-the-delay), and the
+results may [suggest a better value](scoring.md#mic-delay).
 
 <!-- id: MicGate -->
 ### Noise gate

@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "এই দলের একটি জোকার ব্যবহার করুন"),
     ("Turn the pages of the queue", "মেডলি তালিকার পৃষ্ঠা বদলান"),
     ("Take the last song out of the queue", "মেডলি তালিকার শেষ গান বাদ দিন"),
+    ("Measure", "মাপুন"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "বারোটি সুর দেখায় এই মাইক স্পিকারের শব্দ কত দেরিতে শোনে। গান গাওয়ার মতো করে ধরুন আর চুপ থাকুন।"),
+    ("Measuring … Please be quiet.", "মাপা হচ্ছে… দয়া করে চুপ থাকুন।"),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "মাইকের বিলম্ব এখন {new} ms। আগে ছিল {old} ms।"),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{all}টির মধ্যে {n}টি সুর শোনা গেছে। আওয়াজ বাড়ান বা মাইক স্পিকারের কাছে আনুন।"),
+    ("The tones arrived too unevenly. Please measure again.", "সুরগুলো খুব অসমান সময়ে পৌঁছেছে। আবার মাপুন।"),
+    ("No sound comes out of the loudspeakers.", "স্পিকার থেকে কোনো শব্দ আসছে না।"),
+    ("Measure the mic delay", "মাইকের বিলম্ব মাপুন"),
 ]

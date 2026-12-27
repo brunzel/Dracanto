@@ -399,7 +399,8 @@ Zeigt in der Ecke, wie viele Bilder das Spiel pro Sekunde zeichnet. Normalerweis
 ### Mikrofonverzögerung
 
 Wie spät ein gesungener Ton ankommt, 0–500 ms, normal 200. Erscheint deine Stimme hinter den Noten, erhöhe
-den Wert. Manchmal [schlagen die Ergebnisse einen besseren vor](scoring.md#mikrofonverzögerung).
+den Wert. Die Mikrofonseite kann ihn [messen](microphones.md#die-verzögerung-messen), und manchmal
+[schlagen die Ergebnisse einen besseren vor](scoring.md#mikrofonverzögerung).
 
 <!-- id: MicGate -->
 ### Rauschschwelle

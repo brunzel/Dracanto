@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "इस टीम का एक जोकर इस्तेमाल करें"),
     ("Turn the pages of the queue", "मेडली सूची के पृष्ठ बदलें"),
     ("Take the last song out of the queue", "मेडली सूची से आख़िरी गाना हटाएँ"),
+    ("Measure", "मापें"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "बारह सुर दिखाते हैं कि यह माइक स्पीकर की आवाज़ कितनी देर से सुनता है। इसे गाते समय की तरह पकड़ें और शांत रहें।"),
+    ("Measuring … Please be quiet.", "माप चल रहा है… कृपया शांत रहें।"),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "माइक की देरी अब {new} ms है। पहले {old} ms थी।"),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{all} में से {n} सुर सुनाई दिए। आवाज़ बढ़ाएँ या माइक को स्पीकर के पास लाएँ।"),
+    ("The tones arrived too unevenly. Please measure again.", "सुर बहुत असमान समय पर पहुँचे। कृपया फिर से मापें।"),
+    ("No sound comes out of the loudspeakers.", "स्पीकर से कोई आवाज़ नहीं आ रही है।"),
+    ("Measure the mic delay", "माइक की देरी मापें"),
 ]

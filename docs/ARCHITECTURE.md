@@ -36,7 +36,7 @@ graph TD
 | `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, removal of the voice and clicks, sound of the song editor, WAV files, visualizer |
 | `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader, pictures of the camera as frames |
 | `rsing-pitch` | Pitch detection (YIN) in pure Rust |
-| `rsing-scoring` | Matching of voice and notes, points, estimate of the microphone delay |
+| `rsing-scoring` | Matching of voice and notes, points, estimate and measurement of the microphone delay |
 | `rsing-render` | 2D renderer on wgpu, text, icons, signs of gamepads, images, themes, 3D scene of the mascot |
 | `rsing-ui` | State and layout of all screens, rules of Challenge and party, logic of the song editor, help, texts, motion; writes draw lists only |
 | `rsing-platform` | System differences: paths, disks, microphones, cameras, gamepads, hardware choice, display |
@@ -362,6 +362,14 @@ readable, but nothing writes them. Other rules need version 3.
   with one name are numbered. Swapping two identical ones cannot be detected.
 - **Gate and delay apply to all singers.** People in one room share the loudspeakers and usually
   the kind of microphone; separate values would be harder to set.
+- **Measuring the delay.** The microphone page plays twelve tones the way of a song and compares them
+  with the pitches that arrive (`delay_tones` in `rsing-scoring`, `delay_test.rs` in `rsing-bin`).
+  The page looks at the microphones once per frame and stamps with the song clock, exactly as a song
+  does, so the result is the setting without any correction. Overlapping windows within a block find
+  the beginning of a tone to about 12 ms, and the median of the tones removes the rest. Tones below
+  the noise gate count, because the gate exists to keep the loudspeakers out. All microphones are
+  shown, but only the one of the selected player sets the value: an unused one in the laptop
+  must not change it. Fewer than 9 tones or uneven ones change nothing.
 - **The gain** is applied before the gate, the pitch detection and the recording, so all three hear the
   same voice. Loud samples are bent instead of cut off: clipping would add tones that nobody sang.
 - **The picture offset** (−300 to +300 ms) is separate from the microphone delay. It moves notes,
@@ -1082,7 +1090,7 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 | Practicing a passage | Needs its own scoring for every repetition |
 | Chinese characters on the keyboard for gamepads | Need a dictionary |
 | Vibration of gamepads | Costs a second thread that wakes up all the time |
-| Automatic microphone delay | A late singer looks like a late microphone |
+| Microphone delay that sets itself while singing | A late singer looks like a late microphone. The microphone page measures it with tones instead |
 | Preventing display sleep on Linux | Needs another dependency, and every desktop has its own way |
 
 ## Credits

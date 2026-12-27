@@ -1155,4 +1155,12 @@
     ("Use a joker of this team", "Gunakan satu joker tim ini"),
     ("Turn the pages of the queue", "Balik halaman antrean"),
     ("Take the last song out of the queue", "Keluarkan lagu terakhir dari antrean"),
+    ("Measure", "Ukur"),
+    ("Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.", "Dua belas nada menunjukkan seberapa terlambat mikrofon ini mendengar speaker. Pegang seperti saat bernyanyi dan jangan bersuara."),
+    ("Measuring … Please be quiet.", "Mengukur… Mohon tenang."),
+    ("The mic delay is now {new} ms. Before, it was {old} ms.", "Jeda mikrofon sekarang {new} ms. Sebelumnya {old} ms."),
+    ("Heard {n} of {all} tones. Turn up the volume or hold the microphone closer to the loudspeakers.", "{n} dari {all} nada terdengar. Keraskan volume atau dekatkan mikrofon ke speaker."),
+    ("The tones arrived too unevenly. Please measure again.", "Nada-nadanya tiba terlalu tidak teratur. Ukur sekali lagi."),
+    ("No sound comes out of the loudspeakers.", "Tidak ada suara dari speaker."),
+    ("Measure the mic delay", "Ukur jeda mikrofon"),
 ]

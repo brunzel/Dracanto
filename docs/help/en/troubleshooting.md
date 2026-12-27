@@ -47,7 +47,7 @@ lower it.
 
 ## My voice appears too late
 
-Raise the [mic delay](settings.md#mic-delay). If the picture itself comes late, as on some
+[Measure the mic delay](microphones.md#measure-the-delay) or raise it. If the picture itself comes late, as on some
 televisions, set the [picture offset](settings.md#picture-offset).
 
 ## The camera shows no picture
