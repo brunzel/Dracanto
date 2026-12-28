@@ -73,7 +73,7 @@ if [ "$arch" = x64 ]; then need_nasm "$build" "$tools"; fi
 
 ffmpeg="$build/ffmpeg"
 source="$build/ffmpeg-$ffmpeg_version"
-if [ ! -f "$ffmpeg/bin/avcodec-61.dll" ]; then
+if ! built_ffmpeg "$ffmpeg"; then
     unpack_ffmpeg "$build"
     (
         cd "$source"
@@ -90,6 +90,7 @@ if [ ! -f "$ffmpeg/bin/avcodec-61.dll" ]; then
     for library in avcodec avformat avutil swresample swscale; do
         cp "$ffmpeg/lib/lib$library.dll.a" "$ffmpeg/lib/$library.lib"
     done
+    remember_ffmpeg "$ffmpeg"
 fi
 
 # The icon and the version, linked into the executable as a resource.

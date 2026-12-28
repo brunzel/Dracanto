@@ -26,8 +26,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         patchelf file binutils libxkbcommon-x11-0 \
     && rm -rf /var/lib/apt/lists/*
 
-# The same checksum-pinned FFmpeg as in the macOS and Windows packages, LGPL
-# and decode-only. Every library gets the run path $ORIGIN, so the copies in
+# The same checksum-pinned FFmpeg as in the macOS and Windows packages, LGPL,
+# with AAC and MP4 as the only encoder and muxer. Every library gets the run path $ORIGIN, so the copies in
 # the package's lib/ find each other. VAAPI is left out: it would make libva a
 # hard requirement of every system.
 RUN set -eux; \
@@ -51,6 +51,7 @@ RUN set -eux; \
         --disable-gpl --disable-nonfree --disable-doc --disable-programs \
         --disable-avdevice --disable-avfilter --disable-postproc \
         --disable-network --disable-encoders --disable-muxers \
+        --enable-encoder=aac --enable-muxer=mp4 \
         --disable-autodetect --enable-pthreads --enable-zlib; \
     make -j"$(nproc)"; \
     make install; \

@@ -70,11 +70,26 @@
   .card.turn { border: 2px solid var(--accent); }
   .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; text-align: start;
     background: var(--panel); border: 1px solid var(--border); border-radius: 14px; }
-  .row.mine { border-color: var(--accent); }
+  /* Browsers that cannot mix colors keep the frame. */
+  .row.mine { border-color: var(--accent); box-shadow: inset 5px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+  .row.wanted:not(.mine) { border-color: var(--gold); box-shadow: inset 5px 0 0 var(--gold); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+  .chip { display: flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 11px; font-size: 14px;
+    border: 1px solid var(--border); overflow-wrap: anywhere; }
+  .chip svg { width: 14px; height: 14px; }
+  .chip.wanted { border-color: var(--gold); }
+  .chip.wanted svg { color: var(--gold); }
+  .chip.mine { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
   .row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .row > .small { flex: none; }
   .cover { width: 52px; height: 52px; flex: none; border-radius: 9px; object-fit: cover; background: var(--soft); }
   .cover.large { width: 96px; height: 96px; border-radius: 14px; }
+  /* A medley shows the covers of its first four songs. */
+  .cover.four { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
+  .four .cover { width: 100%; height: auto; aspect-ratio: 1; border-radius: 0; }
+  .song { display: flex; align-items: center; gap: 14px; }
+  .song > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .place { min-width: 1.4em; font-family: Title, serif; font-size: 20px; color: var(--accent); }
   .wait { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
   .wait svg { width: 15px; height: 15px; }
@@ -113,7 +128,7 @@
   #still, #picturing { grid-area: 1 / 1; }
   #still .cover { width: auto; height: min(30dvh, 50vw); aspect-ratio: 1; opacity: .45; }
   #picturing { position: relative; text-shadow: 0 1px 4px #000; }
-  #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   #bars { width: 100%; height: 120px; flex: none; }
   #words { display: none; }
   #lyrics { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: 0 16px; text-align: center; font-size: 20px; }
@@ -256,7 +271,8 @@ const TEXTS = {
     count: (n) => n === 1 ? "1 song" : `${n} songs`, none: "No song has these words.",
     wish: "I want to sing this", join: "Sing along", withdraw: "Not any more",
     alone: "I also sing alone", others: "Only with others", listen: "Listen and see", assign: "Enter others",
-    seeks: (names) => `${names} would like company`, inqueue: (n, names) => `Number ${n} in the queue: ${names}`,
+    seeks: (names) => `${names} would like company`, inqueue: (n, names) => `Number ${n} in the queue: ${names}`, spot: (n, names) => `Number ${n}: ${names}`,
+    in: "You sing this", onstage: (names) => `On the stage: ${names}`, sung: (n) => `Sung ${n}× at this party`,
     most: "You already wait for five songs. Take one back to choose another.",
     medley: "Medley", mixhelp: "Make a medley", mixing: (n) => `Medley: ${n} of 5 songs`, fill: "Fill up at random", cancel: "Cancel",
     on: "Turn the microphone on", off: "Turn the microphone off",
@@ -304,7 +320,8 @@ const TEXTS = {
     count: (n) => n === 1 ? "1 Song" : `${n} Songs`, none: "Kein Song enthält diese Wörter.",
     wish: "Will ich singen", join: "Mitsingen", withdraw: "Doch nicht",
     alone: "Ich singe auch allein", others: "Nur mit anderen", listen: "Anhören und ansehen", assign: "Andere eintragen",
-    seeks: (names) => `${names} sucht noch jemanden`, inqueue: (n, names) => `Platz ${n} in der Warteschlange: ${names}`,
+    seeks: (names) => `${names} sucht noch jemanden`, inqueue: (n, names) => `Platz ${n} in der Warteschlange: ${names}`, spot: (n, names) => `Platz ${n}: ${names}`,
+    in: "Du singst mit", onstage: (names) => `Auf der Bühne: ${names}`, sung: (n) => `${n}× auf dieser Party gesungen`,
     most: "Du wartest schon auf fünf Songs. Nimm einen zurück, um einen anderen zu wählen.",
     medley: "Medley", mixhelp: "Medley bauen", mixing: (n) => `Medley: ${n} von 5 Songs`, fill: "Zufällig auffüllen", cancel: "Abbrechen",
     on: "Mikrofon einschalten", off: "Mikrofon ausschalten",
@@ -371,7 +388,7 @@ let wasm, socket, answered = 0, failures = 0, ended = false, connected = false, 
 // The microphone: only for singing.
 let audio, stream, source, recorder, device = "", opening = false, waiting = [], calibrating = false;
 // What the computer last told: the wishes of everybody, and about this phone.
-let board = { open: [], queue: [], now: null, check: null, microphones: [], microphone: null, singers: [], profiles: [], organizer: false, accepting: false };
+let board = { open: [], queue: [], now: null, check: null, microphones: [], microphone: null, singers: [], profiles: [], sung: {}, organizer: false, accepting: false };
 let told = { people: [], person: null, singer: null, instead: null, outcome: null };
 let seen = null, boardAt = 0, songsSeen = 0, me = "";
 
@@ -483,6 +500,10 @@ async function loadCover(id) {
 }
 
 const place = (at) => make("span", "place", String(at + 1));
+
+// Small signs below a line of a list.
+const chip = (sign, words, kind = "") => make("span", `chip ${kind}`, icon(sign), make("span", "", words));
+const chips = (...all) => all.some(Boolean) && make("div", "chips", ...all);
 
 // How long somebody waits, as the game writes it. It goes on without the computer.
 const waited = (ms) => {
@@ -710,9 +731,21 @@ function named(wish) {
   return titles.length > 1 ? `${text.medley}: ${titles.join(", ")}` : titles[0];
 }
 
-function group(entry, first, act = () => show(() => songSheet(entry.song))) {
-  return row(first, named(entry.song), withYou(entry), wait(entry), act, entry.mine);
+// The picture of a wish: its cover, or several for a medley.
+function picture(wish) {
+  const found = parts(wish).map((part) => byId.get(part) ?? {});
+  return found.length > 1 ? make("span", "cover four", ...found.slice(0, 4).map((song) => cover(song))) : cover(found[0]);
 }
+
+function group(entry, first, act = () => show(() => songSheet(entry.song))) {
+  const line = row(first, named(entry.song), withYou(entry), null, act, entry.mine);
+  line.querySelector("div").before(picture(entry.song));
+  line.querySelector("div").append(chips(entry.mine && chip("sing", text.in, "mine")) || "", entry.waits_ms === undefined ? "" : wait(entry));
+  return line;
+}
+
+// The song of the own card, with its cover.
+const withPicture = (entry, below) => make("div", "song", picture(entry.song), make("div", "", named(entry.song), below && make("div", "small", below)));
 
 // Whether the microphones of everybody on the stage work.
 const readiness = () => (board.check ?? []).map(({ name, ready }) =>
@@ -726,14 +759,14 @@ function fill(name, title, rows) {
 function showHome() {
   const at = board.queue.findIndex((entry) => entry.mine), wish = board.open.find((entry) => entry.mine);
   const turn = board.now?.mine, queued = board.queue[at];
-  $("next").className = turn ? "card turn" : "card";
+  $("next").className = turn || queued ? "card turn" : "card";
   const say = (title, below, ...more) => $("next").replaceChildren(
     ...[make("h2", "", title), below && make("p", "", below), ...more].filter(Boolean));
-  if (turn) say(board.check ? text.soon : text.singing, named(board.now.song), button(text.test, () => open("sing"), "main"));
-  else if (queued) say(text.queued(at + 1), `${named(queued.song)} · ${withYou(queued)}`, wait(queued));
-  else if (wish) say(text.seeking(named(wish.song)), text.seekhelp, wait(wish), aloneButton(wish.song, true), button(text.find, () => open("songs")));
+  if (turn) say(board.check ? text.soon : text.singing, null, withPicture(board.now, withYou(board.now)), button(text.test, () => open("sing"), "main"));
+  else if (queued) say(text.queued(at + 1), null, withPicture(queued, withYou(queued)), wait(queued));
+  else if (wish) say(text.seeking(named(wish.song)), null, withPicture(wish, text.seekhelp), wait(wish), aloneButton(wish.song, true), button(text.find, () => open("songs")));
   else say(text.pick, text.pickhelp, button(text.find, () => open("songs"), "main"));
-  fill("now", text.now, board.now && !turn ? [row(icon("sing"), named(board.now.song), withYou(board.now))] : []);
+  fill("now", text.now, board.now && !turn ? [group({ ...board.now, waits_ms: undefined }, null)] : []);
   fill("queue", text.queue, board.queue.map((entry, at) => group(entry, place(at))));
   // The wishes of others come first: they wait for somebody.
   const open_ = [...board.open].sort((a, b) => a.mine - b.mine);
@@ -826,15 +859,22 @@ new IntersectionObserver(([end]) => { if (end.isIntersecting && made < rows.leng
   { rootMargin: "600px" }).observe($("more"));
 function fromTop() { made = 0; showSongs(); }
 
+const sungChip = (id) => board.sung[id] && chip("check", text.sung(board.sung[id]));
 function songRow(song, excerpt) {
   const { id } = song;
-  const at = board.queue.findIndex((entry) => entry.song === id), seeks = board.open.find((entry) => entry.song === id);
-  const state = at >= 0 ? text.inqueue(at + 1, withYou(board.queue[at])) : seeks && !seeks.mine ? text.seeks(seeks.names[0]) : null;
+  // Also somebody's medley with this song.
+  const has = (entry) => parts(entry.song).includes(id);
+  const at = board.queue.findIndex(has), seeks = board.open.find(has), now = board.now && has(board.now) && board.now;
+  const chosen = now || board.queue[at] || seeks, own = [now, ...board.queue.filter(has), ...board.open.filter(has)].some((entry) => entry?.mine);
+  const state = now ? text.onstage(withYou(now)) : at >= 0 ? text.spot(at + 1, withYou(board.queue[at]))
+    : seeks && !seeks.mine ? text.seeks(seeks.names[0]) : null;
   const value = { year: song.year, length: clock(song.length), best: song.best }[sort];
-  const mine = mix ? mix.includes(id) : board.queue[at]?.mine || seeks?.mine;
+  const mine = mix ? mix.includes(id) : own;
   const last = mix ? icon(mine ? "check" : "plus") : value != null ? make("span", "small", String(value)) : icon("next");
-  const line = row(cover(song), song.title, [song.artist, state, excerpt].filter(Boolean).join(" · "), last,
+  const line = row(cover(song), song.title, [song.artist, excerpt].filter(Boolean).join(" · "), last,
     mix ? () => mixed(id) : () => show(() => songSheet(id)), mine);
+  line.querySelector("div").append(chips(own && chip("sing", text.in, "mine"), state && chip("lead", state, "wanted"), sungChip(id)) || "");
+  if (chosen) line.classList.add("wanted");
   if (mix) line.setAttribute("aria-pressed", String(mine));
   return line;
 }
@@ -908,6 +948,7 @@ function songSheet(id) {
     : !seeks ? null : seeks.mine ? text.seekhelp : text.seeks(seeks.names.join(" & "));
   const listen = (id) => { shut(); play(id); };
   return [sheetTop(named(id), about, song && cover(song, "large")),
+    chips(sungChip(id)) || "",
     ...(state ? [make("p", "", state), wait(board.queue[at] ?? seeks)] : []),
     ...choices(id),
     ...(song ? [button(text.listen, () => listen(id))]
@@ -1315,6 +1356,9 @@ function showChoice() {
   $("choice").replaceChildren(first);
 }
 
+// Whether the browser plays a video while it arrives. Asked once: the answer may take
+// seconds, and it is the same for every song.
+let streams = true;
 const wantsFilm = () => localStorage.getItem("film") !== "no";
 async function showFilm() {
   const song = byId.get(heard), signal = loads.signal;
@@ -1334,12 +1378,15 @@ async function showFilm() {
     video.load();
   });
   try {
-    await opened(url).catch(async () => {
+    await (streams ? opened(url) : Promise.reject()).catch(async () => {
       if (signal.aborted) return;
       const answer = await fetch(url, { signal });
       if (!answer.ok || Number(answer.headers.get("content-length")) > MOST_BYTES) throw new Error(answer.status);
       const film = await answer.blob();
-      if (!signal.aborted) await opened(URL.createObjectURL(film));
+      if (signal.aborted) return;
+      await opened(URL.createObjectURL(film));
+      // The file was not the reason.
+      streams = false;
     });
     if (signal.aborted || !wantsFilm()) return;
     video.onerror = () => { video.hidden = true; say(text.nofilm); };
@@ -1509,7 +1556,8 @@ function drawWhole(now) {
   const picture = film ? video : $("still").querySelector("img");
   const [wide, high] = film ? [video.videoWidth, video.videoHeight] : [picture?.naturalWidth, picture?.naturalHeight];
   if (wide > 1 && high > 1) {
-    const scale = Math.min(w / wide, h / high) * (film ? 1 : 0.6);
+    // A video fills the picture and loses its edges; a cover stays whole.
+    const scale = film ? Math.max(w / wide, h / high) : 0.6 * Math.min(w / wide, h / high);
     pen.globalAlpha = film ? 1 : 0.6;
     pen.drawImage(picture, (w - wide * scale) / 2, film ? (h - high * scale) / 2 : 40, wide * scale, high * scale);
     pen.globalAlpha = 1;

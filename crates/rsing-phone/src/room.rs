@@ -11,6 +11,7 @@ use rsing_platform::mic::{self, RemoteInput, RemotePitch};
 use rsing_scoring::delay_tones::{evaluate, median, quantile, Heard, Outcome};
 
 use crate::songs::Songs;
+use crate::sounds::{Shrink, Sounds};
 use crate::wishes::{Board, Check, Group, Guest, Microphone, Singer, Wishes};
 
 /// Enough for everybody at the largest party. Only some of them sing at once.
@@ -594,6 +595,8 @@ impl Inside {
 pub struct Room {
     began: Instant,
     inside: Mutex<Inside>,
+    /// Outside, so that nobody waits for a copy but who wants to listen.
+    pub(crate) sounds: Sounds,
 }
 
 /// One phone for the page at the computer.
@@ -629,6 +632,7 @@ impl Default for Room {
         Self {
             began: Instant::now(),
             inside: Mutex::default(),
+            sounds: Sounds::default(),
         }
     }
 }
@@ -955,6 +959,11 @@ impl Room {
         inside.songs_revision += 1;
     }
 
+    /// What makes a small copy of a song that is too large for a phone.
+    pub fn set_shrink(&self, shrink: Shrink) {
+        self.sounds.set(shrink);
+    }
+
     /// Whether guests can wish for songs now.
     pub fn accept(&self, accepting: bool) {
         let mut inside = self.inside();
@@ -1033,6 +1042,16 @@ impl Room {
 
     pub fn leave_stage(&self) {
         self.inside().wishes.leave_stage();
+    }
+
+    /// The group on the stage has sung to the end.
+    pub fn count_songs(&self) {
+        self.inside().wishes.count();
+    }
+
+    /// The evening begins again: no song was sung yet.
+    pub fn start_over(&self) {
+        self.inside().wishes.start_over();
     }
 
     /// The microphone of a phone is off. It stays the one of its person.

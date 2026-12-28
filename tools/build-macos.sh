@@ -45,7 +45,7 @@ fi
 
 ffmpeg="$build/ffmpeg"
 source="$build/ffmpeg-$ffmpeg_version"
-if [ ! -f "$ffmpeg/lib/libavcodec.dylib" ]; then
+if ! built_ffmpeg "$ffmpeg"; then
     unpack_ffmpeg "$build"
     (
         cd "$source"
@@ -61,6 +61,7 @@ if [ ! -f "$ffmpeg/lib/libavcodec.dylib" ]; then
     )
     rm -rf "${build:?}/ffmpeg"
     mv "$build/install/ffmpeg" "$ffmpeg"
+    remember_ffmpeg "$ffmpeg"
 fi
 
 # A target folder of its own: the everyday build links another FFmpeg.

@@ -35,6 +35,10 @@ Die Seite **Songs** hat die ganze Bibliothek:
   daneben sortiert sie. Im Spiel ändert sich dadurch nichts.
 - Tippe auf einen Song, um zu sehen, was du damit machen kannst. **Will ich singen** ist dein Wunsch.
   Du kannst fünf offene Wünsche haben.
+- Songs, die schon jemand singen will, sind umrandet, und darunter steht, wer es ist. Deine eigenen
+  sind farbig und tragen das Schild **Du singst mit**.
+- Wurde ein Song an diesem Abend schon gesungen, steht da, wie oft. Es zählt, was zu Ende gesungen
+  wurde, in einem Medley jeder Song. Beginnt ihr neu, beginnt auch diese Zahl neu.
 - **Medley bauen** stellt fünf Songs zusammen. Such sie selbst aus oder lass mit **Zufällig auffüllen**
   den Rest wählen.
 
@@ -47,14 +51,19 @@ Die Seite **Party** sagt dir, was als Nächstes kommt:
   wenn erst später jemand dazukommt.
 - Unter **Hier fehlt noch jemand** siehst du die Wünsche der anderen. Tippe auf einen und wähle
   **Mitsingen**. Ein Song hat Platz für sechs Sänger.
-- Neben jedem Wunsch steht, wie lange er schon wartet, auch im Spiel.
+- Unter jedem Wunsch steht, wie lange er schon wartet, auch im Spiel. Wo du mitsingst, ist die Zeile
+  farbig und trägt das Schild **Du singst mit**.
 
 ### Anhören und ansehen
 
 **Anhören und ansehen** spielt einen Song auf deinem Handy, mit Video, Noten und Liedtext. **Vollbild**
-zeigt das Video hinter den Noten wie im Spiel: Dreh das Handy dafür quer. Der Knopf daneben schaltet das
+zeigt das Video hinter den Noten wie im Spiel: Dreh das Handy dafür quer. Das Video füllt immer die
+ganze Fläche, dafür fehlt manchmal ein Stück am Rand. Der Knopf daneben schaltet das
 Video aus, das spart in einem langsamen WLAN Zeit. Auf dem iPhone ist das Vollbild das seines
 Videoplayers: Ein Tippen auf das Bild bringt die Knöpfe für Pause und Schließen.
+
+Für Handys macht der Computer aus großen Dateien wie FLAC eine kleine Kopie. Beim ersten Mal dauert das
+ein bis zwei Sekunden.
 
 Handys spielen Videos in MP4 und WebM. Bei anderen siehst du nur Noten und Liedtext. War dein Mikrofon
 an, macht es solange Pause und geht danach weiter.

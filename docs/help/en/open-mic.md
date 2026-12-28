@@ -34,6 +34,10 @@ The page **Songs** has the whole library:
   sorts them. This changes nothing in the game.
 - Tap a song to see what you can do with it. **I want to sing this** makes a wish. You can have five
   open wishes.
+- Songs that somebody wants to sing have a frame, and below them you see who it is. Your own ones are
+  colored and have the sign **You sing this**.
+- If a song was sung this evening already, you see how often. What was sung to its end counts, and in a
+  medley every song does. When you start over, this number starts over as well.
 - **Make a medley** puts five songs together. Choose your own, or let **Fill up at random** choose the
   rest.
 
@@ -46,14 +50,19 @@ The page **Party** tells you what comes next:
   only later.
 - Under **Looking for others** you see the wishes of others. Tap one and choose **Sing along** to join.
   A song has room for six singers.
-- Beside every wish you see how long it has waited, in the game as well.
+- Below every wish you see how long it has waited, in the game as well. Where you sing, the line is
+  colored and has the sign **You sing this**.
 
 ### Listen and see
 
 **Listen and see** plays a song on your phone, with its video, its notes and its lyrics. **Full screen**
-shows the video behind the notes, as in the game: turn the phone sideways for it. The button beside it
+shows the video behind the notes, as in the game: turn the phone sideways for it. The video always
+fills the whole area, so a piece of its edge may be missing. The button beside it
 switches the video off, which saves time in a slow Wi-Fi. On an iPhone the full screen is that of its video
 player: a tap on the picture brings the buttons to pause and to leave.
+
+For phones, the computer makes a small copy of large files such as FLAC. The first time, this takes a
+second or two.
 
 Phones play MP4 and WebM videos. For others you see the notes and the lyrics only. If your microphone was
 on, it pauses meanwhile and goes on afterwards.

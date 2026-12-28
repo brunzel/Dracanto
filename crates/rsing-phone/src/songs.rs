@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -323,11 +323,33 @@ pub fn send(
     wanted: Option<&str>,
     sings: impl Fn() -> bool,
 ) -> io::Result<()> {
-    let Ok(mut file) = File::open(&path) else {
+    let Ok(file) = File::open(&path) else {
         return respond(stream, "404 Not Found", "text/plain", b"not found");
     };
     let length = file.metadata()?.len();
-    let kind = kind_of(&path);
+    send_part(stream, file, length, kind_of(&path), wanted, sings)
+}
+
+/// The same with the small copy of a song.
+pub fn send_copy(
+    stream: &mut impl Write,
+    copy: &[u8],
+    wanted: Option<&str>,
+    sings: impl Fn() -> bool,
+) -> io::Result<()> {
+    let length = copy.len() as u64;
+    let kind = crate::sounds::KIND;
+    send_part(stream, Cursor::new(copy), length, kind, wanted, sings)
+}
+
+fn send_part(
+    stream: &mut impl Write,
+    mut file: impl Read + Seek,
+    length: u64,
+    kind: &str,
+    wanted: Option<&str>,
+    sings: impl Fn() -> bool,
+) -> io::Result<()> {
     let part = range(wanted, length);
     let (first, last) = part.unwrap_or((0, length.saturating_sub(1)));
     let count = if length == 0 { 0 } else { last - first + 1 };
@@ -381,6 +403,11 @@ mod tests {
         assert!(answer.starts_with("HTTP/1.1 206") && answer.ends_with("\r\n\r\n234"));
         assert!(answer.contains("Content-Range: bytes 2-4/10"), "{answer}");
         assert!(answer.contains("audio/mpeg"));
+        let mut answer = Vec::new();
+        send_copy(&mut answer, b"0123456789", Some("bytes=7-"), || false).unwrap();
+        let answer = String::from_utf8(answer).unwrap();
+        assert!(answer.contains("Content-Range: bytes 7-9/10"), "{answer}");
+        assert!(answer.contains("audio/mp4") && answer.ends_with("\r\n\r\n789"));
         let _ = std::fs::remove_file(path);
     }
 

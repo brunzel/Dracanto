@@ -2,6 +2,7 @@
 //! order of their first wishes: whoever waited long for others does not lose the place.
 //! Until they sing, others can join them.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use rsing_library::stats::Person;
@@ -93,6 +94,9 @@ pub struct Board {
     pub accepting: bool,
     /// The microphones of the group on the stage, until its song begins.
     pub check: Option<Vec<Check>>,
+    /// How often songs were sung this evening. The others are not in here.
+    #[serde(default)]
+    pub sung: BTreeMap<String, u32>,
     /// The colors of the game, as a style sheet.
     pub theme: String,
 }
@@ -139,6 +143,8 @@ pub struct Wishes {
     /// Everybody who waits, in the order of the first wishes.
     groups: Vec<Group>,
     now: Option<Group>,
+    /// Song and how often it was sung to its end.
+    sung: BTreeMap<String, u32>,
     revision: u64,
     created: u64,
 }
@@ -341,6 +347,22 @@ impl Wishes {
         }
     }
 
+    /// The group on the stage has sung to the end. In a medley, every song counts.
+    pub fn count(&mut self) {
+        if let Some(group) = &self.now {
+            for song in crate::songs::parts(&group.song) {
+                *self.sung.entry(song.to_string()).or_default() += 1;
+            }
+            self.revision += 1;
+        }
+    }
+
+    /// A new evening: nothing was sung yet. The wishes stay.
+    pub fn start_over(&mut self) {
+        self.sung.clear();
+        self.revision += 1;
+    }
+
     /// The song of the group is over.
     pub fn leave_stage(&mut self) {
         if self.now.take().is_some() {
@@ -363,6 +385,7 @@ impl Wishes {
             open: self.open().map(group).collect(),
             queue: self.queue().map(group).collect(),
             now: self.now.as_ref().map(group),
+            sung: self.sung.clone(),
             ..Board::default()
         }
     }
@@ -531,6 +554,30 @@ mod tests {
         assert!(open(&wishes).is_empty());
         wishes.join(99, vec![guest("Hal")]);
         assert_eq!(queue(&wishes).len(), 3);
+    }
+
+    #[test]
+    fn songs_count_when_they_were_sung_to_the_end() {
+        let mut wishes = Wishes::default();
+        let sung = |wishes: &Wishes| {
+            let sung = wishes.board("", 0).sung.into_iter();
+            sung.map(|(song, times)| format!("{song}{times}"))
+                .collect::<Vec<_>>()
+        };
+        for song in ["x", "x+y", "z"] {
+            wishes.assign(song, vec![guest("Ada")]);
+            wishes.take_first();
+            if song != "z" {
+                let revision = wishes.revision();
+                wishes.count();
+                assert_ne!(wishes.revision(), revision, "the phones ask again");
+            }
+            wishes.leave_stage();
+        }
+        wishes.count();
+        assert_eq!(sung(&wishes), ["x2", "y1"], "z was not finished");
+        wishes.start_over();
+        assert!(sung(&wishes).is_empty());
     }
 
     #[test]

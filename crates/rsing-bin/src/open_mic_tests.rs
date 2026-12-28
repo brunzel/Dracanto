@@ -95,6 +95,8 @@ fn a_group_is_checked_sings_and_leaves_its_points() {
     );
     app.leave_results(rsing_ui::results::NextStep::Songs);
     assert_eq!(app.game.state, AppState::OpenMic);
+    let sung = |app: &App| app.phone_desk.room().unwrap().board().sung;
+    assert_eq!(sung(&app).get("keyTwo"), Some(&1), "the phones tell it");
     let standings = &app.open_mic.page.standings;
     assert_eq!(
         (standings[0].name.as_str(), standings[0].best_song.as_str()),
@@ -104,6 +106,8 @@ fn a_group_is_checked_sings_and_leaves_its_points() {
     app.follow_open_mic(16.0);
     let board = app.phone_desk.room().unwrap().board();
     assert!(board.now.is_none() && board.queue.is_empty());
+    app.open_mic_target(Target::StartOver);
+    assert!(sung(&app).is_empty(), "a new evening");
 }
 
 /// The phone sends silence: its microphone is on.
@@ -310,6 +314,9 @@ fn the_organizer_is_named_at_the_computer_and_starts_from_the_phone() {
     order(&app, Order::Start);
     app.follow_open_mic(16.0);
     assert_eq!(app.game.state, AppState::Countdown);
+    app.follow_open_mic(16.0);
+    let room = app.phone_desk.room().unwrap();
+    assert!(room.sings(), "her phone says that she is on the stage");
     app.return_to_open_mic();
     app.follow_open_mic(16.0);
     order(&app, assign());

@@ -126,14 +126,19 @@ fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io:
         ("GET", kind @ ("/audio" | "/video")) => {
             let song = parameter(&request.query, "song").unwrap_or_default();
             let songs = shared.room.songs();
-            let path = match kind {
-                "/audio" => songs.audio(&song),
-                _ => songs.video(&song),
+            let (path, small) = match kind {
+                "/audio" => {
+                    let path = songs.audio(&song);
+                    let small = path.as_ref().and_then(|path| shared.room.sounds.get(path));
+                    (path, small)
+                }
+                _ => (songs.video(&song), None),
             };
-            let sings = || shared.room.sings();
-            match path {
-                Some(path) => songs::send(stream, path, request.header("range"), sings),
-                None => respond(stream, "404 Not Found", "text/plain", b"not found"),
+            let (range, sings) = (request.header("range"), || shared.room.sings());
+            match (small, path) {
+                (Some(small), _) => songs::send_copy(stream, &small, range, sings),
+                (None, Some(path)) => songs::send(stream, path, range, sings),
+                (None, None) => respond(stream, "404 Not Found", "text/plain", b"not found"),
             }
         }
         ("GET", "/state") if local => {

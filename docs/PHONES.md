@@ -67,9 +67,15 @@ apart is in the way.
   the queue and the organizers. A page gets it only when its number has changed. `Wishes` has the
   rules and knows nothing of phones or the network.
 - **The song on the phone** is loaded whole and then played. Safari plays no media over a certificate that
-  was only accepted by hand. The lines of its lyrics come with their notes and times from the chart.
+  was only accepted by hand. MP3 and M4A go as they are. Of everything else the computer makes a small
+  AAC copy in MP4 (`small_sound` in `rsing-video`, kept for eight songs). A FLAC file has 40 MB, and most
+  have no table of places: a jump to 40 s landed at 29.5 s on Apple systems, while the player claimed 40 s,
+  so words and video were ten seconds off. In the copy, jumps are exact. The lines of its lyrics come with their notes and times from the chart.
 - **The video** is tried as a stream first. If the browser refuses that or says nothing for five seconds, it
   is loaded whole as well, up to 200 MB. The files are sent as they are: MP4 and WebM play, others do not.
+  The picture always fills its area; what does not fit is cut off.
+- **What was sung this evening** is counted by `Wishes` when a round came to its end, and starts over with
+  the standings. The counts belong to the board that every phone gets.
 - **The full screen** is that of the browser where a page may use it. Safari on the iPhone gives it only to a
   video. So the page draws video, notes and words into a canvas and plays that as the video `#whole`. It has
   to run before, in full size below the preview: with 2 pixels or without opacity the whole screen stayed

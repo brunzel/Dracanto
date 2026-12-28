@@ -18,7 +18,7 @@ mod wav;
 pub use applause::{prepare_applause, APPLAUSE_MS};
 pub use audition::{Audition, Take, Tone};
 pub use clock::SongClock;
-pub use decode::{audio_format, decode_audio, DecodedAudio};
+pub use decode::{audio_format, decode_audio, decode_audio_limited, DecodedAudio};
 pub use effects::{Effects, Sound};
 pub use loudness::{decode_song, decode_song_limited, match_loudness};
 #[cfg(any(test, feature = "bench"))]

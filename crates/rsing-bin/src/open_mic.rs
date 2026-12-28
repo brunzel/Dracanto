@@ -256,7 +256,12 @@ impl App {
             Target::Start => self.check_next_group(),
             Target::Table => self.open_mic.page.table ^= true,
             Target::Rounds(delta) => self.open_mic.page.change_rounds(delta),
-            Target::StartOver => self.open_mic.page.start_over(),
+            Target::StartOver => {
+                self.open_mic.page.start_over();
+                if let Some(room) = self.phone_desk.room() {
+                    room.start_over();
+                }
+            }
             Target::Print => self.print_picture(),
             Target::Organizer(guest) => {
                 self.open_mic.page.guest = guest;
@@ -370,7 +375,8 @@ impl App {
                 }
             }
         }
-        if !on_page {
+        // A phone may have started the song just now: its group stays on the stage.
+        if self.game.state != AppState::OpenMic {
             return;
         }
         if self.phone_desk.room().is_none() {
@@ -429,6 +435,9 @@ impl App {
                 .map_or(String::new(), |song| song.title.clone())
         };
         self.open_mic.page.record(&song, &points);
+        if let Some(room) = self.phone_desk.room() {
+            room.count_songs();
+        }
     }
 
     /// Back to the page of the mode, however the song ended. Returns whether it runs.

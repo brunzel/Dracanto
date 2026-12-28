@@ -10,12 +10,14 @@ pub mod window;
 pub mod decoder;
 pub mod hwaccel;
 pub mod render;
+mod sound;
 
 pub use camera::CameraPictures;
 pub use decoder::VideoDecoder;
 pub use frame::{Chroma, ColorMatrix, VideoFrame};
 pub use player::VideoPlayer;
 pub use render::{Fit, VideoRenderer};
+pub use sound::small_sound;
 pub use window::{FrameWindow, Reach, WindowConfig};
 
 #[cfg(all(test, target_os = "macos"))]

@@ -87,6 +87,20 @@ fn folder() -> std::path::PathBuf {
     config::user_config_dir().join("phones")
 }
 
+/// Ten minutes in the best usual quality. More is no song.
+const MAX_SOUND_BYTES: usize = 512 << 20;
+
+/// A small copy of a song for the preview on a phone, decoded as for the game.
+fn small_copy(path: &std::path::Path) -> Option<Vec<u8>> {
+    let sound = rsing_audio::decode_audio_limited(path, MAX_SOUND_BYTES);
+    let small = sound.and_then(|sound| {
+        rsing_video::small_sound(&sound.samples, sound.channels, sound.sample_rate)
+    });
+    small
+        .map_err(|error| eprintln!("[phones] {}: sent as it is: {error}", path.display()))
+        .ok()
+}
+
 impl PhoneDesk {
     pub(super) fn phones(&self) -> Option<&Phones> {
         self.phones.as_ref()
@@ -95,6 +109,7 @@ impl PhoneDesk {
     /// A page that a test has opened.
     #[cfg(test)]
     pub(super) fn set_phones(&mut self, phones: Phones) {
+        phones.room().set_shrink(small_copy);
         self.phones = Some(phones);
     }
 
@@ -128,7 +143,8 @@ impl PhoneDesk {
         }
         let opened = address
             .ok_or_else(|| "this computer is in no network".to_string())
-            .and_then(|address| Phones::open(&folder(), address, rsing_phone::PORT));
+            .and_then(|address| Phones::open(&folder(), address, rsing_phone::PORT))
+            .inspect(|phones| phones.room().set_shrink(small_copy));
         self.phones = opened
             .map_err(|error| eprintln!("[phones] {error}"))
             .ok()

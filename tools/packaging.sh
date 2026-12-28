@@ -7,13 +7,24 @@ version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 jobs="${RSING_BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 packages="$PWD/target/packages"
 
-# Decode-only and LGPL. Nothing is picked up from the build computer.
+# LGPL. It only decodes, apart from the small copies of songs for phones (AAC in MP4).
+# Nothing is picked up from the build computer.
 ffmpeg_options=(
     --enable-shared --disable-static --disable-gpl --disable-nonfree
     --disable-doc --disable-programs --disable-avdevice --disable-avfilter
     --disable-postproc --disable-network --disable-encoders --disable-muxers
-    --disable-autodetect
+    --enable-encoder=aac --enable-muxer=mp4 --disable-autodetect
 )
+
+# built_ffmpeg FOLDER: whether an earlier build with the same version and options is there.
+# remember_ffmpeg FOLDER: note what it was built with.
+ffmpeg_stamp="$ffmpeg_version ${ffmpeg_options[*]}"
+built_ffmpeg() {
+    [ "$(cat "$1/built-with.txt" 2>/dev/null)" = "$ffmpeg_stamp" ]
+}
+remember_ffmpeg() {
+    echo "$ffmpeg_stamp" > "$1/built-with.txt"
+}
 
 need() {
     local tool
