@@ -130,6 +130,7 @@ fn meaning(place: Place, button: Button) -> Meaning {
         (AppState::PitchTest, West) => Key(KeyCode::Tab),
         (AppState::OpenMic, North) => Key(KeyCode::Space),
         (AppState::OpenMic, West) => Key(KeyCode::Delete),
+        (AppState::OpenMic, LeftStick | RightStick) => Key(KeyCode::F2),
         (AppState::PitchTest, North) => Key(phones::KEY),
         (AppState::PitchTest, LeftShoulder) => Player(-1),
         (AppState::PitchTest, RightShoulder) => Player(1),

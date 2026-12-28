@@ -31,6 +31,10 @@ pub(super) struct OpenMic {
     check: Option<(Group, f64)>,
     /// The places of the songs in the library, by their ids for the phones.
     songs: HashMap<String, usize>,
+    /// The profiles of the statistics, for guests who have one.
+    profiles: Vec<Person>,
+    /// The id of the guest who gets a profile now.
+    assigned: String,
     /// Without a network, since the last try.
     alone_ms: f64,
 }
@@ -56,6 +60,61 @@ impl App {
         self.game.state = AppState::OpenMic;
         self.phone_desk.connect();
         self.offer_songs();
+        self.statistics.ask_open_profiles();
+    }
+
+    /// The statistics know these profiles. The organizer can give them to guests.
+    pub(super) fn offer_profiles(&mut self, profiles: Vec<Person>) {
+        let shown = |person: &Person| {
+            let same = profiles.iter().filter(|other| other.name == person.name);
+            let mut shown = person.clone();
+            if let (true, Some(id)) = (same.count() > 1, &person.id) {
+                let short = rsing_library::stats::short_id(id);
+                shown.name = format!("{short} · {}", person.name);
+            }
+            shown
+        };
+        let shown = profiles.iter().map(shown).collect();
+        if let Some(room) = self.phone_desk.room() {
+            room.set_profiles(shown);
+        }
+        self.open_mic.profiles = profiles;
+    }
+
+    /// The guest whose profile is chosen on the page of the profiles.
+    pub(super) fn assigned_guest(&self) -> String {
+        let guests = self.phone_guests();
+        let guest = guests
+            .iter()
+            .find(|guest| guest.id == self.open_mic.assigned);
+        guest.map_or(String::new(), |guest| guest.name.clone())
+    }
+
+    /// The results of the guest belong to this person from now on, or to the name.
+    pub(super) fn assign_profile(&mut self, person: Person) {
+        let new = |known: &&Person| known.id == person.id;
+        if person.id.is_some() && !self.open_mic.profiles.iter().any(|p| new(&p)) {
+            let mut profiles = self.open_mic.profiles.clone();
+            profiles.push(person.clone());
+            self.offer_profiles(profiles);
+        }
+        if let Some(room) = self.phone_desk.room() {
+            room.assign_profile(&self.open_mic.assigned, person.id);
+        }
+    }
+
+    /// Whose results the singers of a group sing: a profile, or only a name.
+    fn people_of(&self, group: &Group) -> Vec<Person> {
+        let everybody = self.phone_desk.room().map(|room| room.everybody());
+        let everybody = everybody.unwrap_or_default();
+        let person = |guest: &rsing_phone::wishes::Guest| {
+            let singer = everybody.iter().find(|singer| singer.id == guest.id);
+            let id = singer.and_then(|singer| singer.profile.as_ref()?.id.as_ref());
+            let mut profiles = self.open_mic.profiles.iter();
+            let known = profiles.find(|person| id.is_some() && person.id.as_ref() == id);
+            known.cloned().unwrap_or(Person::guest(guest.name.clone()))
+        };
+        group.guests.iter().map(person).collect()
     }
 
     /// Tell the phones which songs there are.
@@ -172,6 +231,7 @@ impl App {
                 return;
             }
             KeyCode::Space => Target::Organizer(self.open_mic.page.guest),
+            KeyCode::F2 => Target::Profile(self.open_mic.page.guest),
             KeyCode::Delete | KeyCode::Backspace => Target::Dissolve,
             KeyCode::KeyP => Target::Print,
             KeyCode::Escape => Target::Back,
@@ -204,6 +264,14 @@ impl App {
                     (self.phone_desk.room(), self.phone_guests().get(guest))
                 {
                     room.toggle_organizer(&guest.id);
+                }
+            }
+            Target::Profile(guest) => {
+                self.open_mic.page.guest = guest;
+                let guest = self.phone_guests().into_iter().nth(guest);
+                if let Some(guest) = guest.filter(|_| self.open_mic.check.is_none()) {
+                    self.open_mic.assigned = guest.id;
+                    self.open_profiles();
                 }
             }
             Target::Dissolve => {
@@ -275,7 +343,7 @@ impl App {
         let place = |id| self.open_mic.songs.get(id).copied();
         let songs: Vec<_> = parts(&group.song).filter_map(place).collect();
         let names = group.names();
-        self.statistics.roster = names.iter().cloned().map(Person::guest).collect();
+        self.statistics.roster = self.people_of(&group);
         self.game.confirm_players(names);
         self.medley.enabled = songs.len() > 1;
         if self.medley.enabled {
@@ -446,6 +514,7 @@ impl App {
                     name: singer.name,
                     here: singer.here,
                     organizer: singer.organizer,
+                    profile: singer.profile.map(|person| person.name),
                 })
                 .collect(),
             check,

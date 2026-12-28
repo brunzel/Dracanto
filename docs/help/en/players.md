@@ -38,8 +38,11 @@ A name has up to 24 characters.
 
 ## Guests
 
-A player without a profile sings as a guest. Guests can set song records, but they have
-no history of their own.
+A player without a profile sings as a guest. In the [statistics](statistics.md), the name counts
+just like a profile, with records, average and a page of its own.
+
+The same name is the same person: what a guest named Alex sings belongs to the profile Alex. If
+another Alex sings with you, enter a different name, for example Alex B.
 
 ---
 

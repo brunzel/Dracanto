@@ -1,5 +1,6 @@
 use super::*;
 mod lists;
+mod people;
 mod released;
 mod ultrastar;
 use released::Released;
@@ -358,8 +359,12 @@ fn filters_pagination_guests_and_same_name_profiles_are_independent() {
         ..Default::default()
     };
     let rows = db.query(&q).unwrap();
-    assert_eq!(rows.total, 2);
-    assert_eq!(rows.rows[0].cells[2].text(), "124");
+    // Two profiles have the name, so nobody knows which of them the third singer is.
+    assert_eq!(rows.total, 3);
+    assert_eq!(rows.rows[0].cells[1].text(), "Same");
+    assert_eq!(rows.rows[0].cells[2].text(), "9999");
+    assert!(rows.rows[1].cells[1].text().ends_with(" · Same"));
+    assert_eq!(rows.rows[1].cells[2].text(), "124");
     // The song record counts guests, but neither the round itself nor another
     // difficulty.
     let mut now = start("now", vec![a.clone(), Person::guest("Child".into())]);
@@ -858,7 +863,7 @@ fn song_records_choose_one_winner_and_activity_combines_difficulties() {
     db.start(&a).unwrap();
     db.finish(&finish("guest-record", &[9500])).unwrap();
     let records = db.query(&q).unwrap();
-    assert!(matches!(&records.rows[0].cells[2], Cell::Guest(name) if name == "Visitor"));
+    assert!(matches!(&records.rows[0].cells[2], Cell::Text(name) if name == "Visitor"));
     assert_eq!(records.rows[0].cells[3].text(), "9500");
     assert_eq!(
         db.query(&Query {
@@ -867,7 +872,7 @@ fn song_records_choose_one_winner_and_activity_combines_difficulties() {
         })
         .unwrap()
         .total,
-        2
+        3
     );
 }
 
@@ -1450,7 +1455,7 @@ fn both_record_tables_name_the_part_only_where_a_duet_is_listed() {
             ..Default::default()
         })
         .unwrap();
-    assert!(matches!(&page.rows[0].cells[2], Cell::Guest(name) if name == "Kim"));
+    assert!(matches!(&page.rows[0].cells[2], Cell::Text(name) if name == "Kim"));
 }
 
 #[test]

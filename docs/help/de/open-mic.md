@@ -98,10 +98,19 @@ Jemand sollte den Abend im Blick haben. Wähle rechts mit `↑` und `↓` einen 
 - einer bis sechs Personen einen Song oder ein Medley zuweisen
 - Sänger zu einer Gruppe oder einem offenen Wunsch hinzufügen
 - allen ein Mikrofon geben
+- das Profil wählen, zu dem die Ergebnisse eines Sängers gehören
 - Gruppen nach vorn holen oder entfernen
 - die nächste Gruppe auf die Bühne rufen, ihre Mikrofone sehen und den Song starten.
 
 Das Bild allein macht niemanden zum Organisator. Ohne ihn geht alles auch am Computer.
+
+## Ergebnisse und Profile
+
+Alles, was Gäste singen, steht unter ihrem Namen in den [Statistiken](statistics.md). Hat jemand
+ein [Profil](players.md) mit einem anderen Namen, wähle rechts den Gast und drücke `F2`, oder
+klicke auf das Symbol neben dem Namen. Dann gehören die Ergebnisse zu diesem Profil, und das Spiel
+merkt es sich für dieses Handy. Es vergisst das, sobald sich dort jemand mit einem anderen Namen
+anmeldet.
 
 ## Handys im übrigen Spiel
 

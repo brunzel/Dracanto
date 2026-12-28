@@ -467,7 +467,6 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
                 let value = match cell {
                     Cell::Text(s) => s.clone(),
                     Cell::Label(s) => tr(s).into(),
-                    Cell::Guest(s) => format!("{} · {}", s, tr("Guest")),
                     Cell::Date(t) => rsing_platform::config::format_local_date(*t),
                 };
                 let first = state.page.headers[i] == "Rank" && cell.text() == "1";

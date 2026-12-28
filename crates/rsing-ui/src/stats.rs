@@ -1216,7 +1216,6 @@ mod tests {
                 detail: "Song".into(),
                 value: 9_000,
                 part,
-                ..Default::default()
             };
             let mut page = overview_page();
             page.highlights[2] = vec![best];
@@ -1252,7 +1251,7 @@ mod tests {
             rows: vec![rsing_library::stats::Row {
                 key: "attempt".into(),
                 cells: vec![
-                    Cell::Guest("Visitor".into()),
+                    Cell::Text("Visitor".into()),
                     Cell::Text("Song title".into()),
                 ],
             }],

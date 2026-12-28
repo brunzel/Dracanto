@@ -77,8 +77,9 @@ Du findest sie hier, außer UltraStar wurde nur entpackt. Dann liegt sie neben d
 
 Bevor etwas gespeichert wird, siehst du, was passt:
 
-- UltraStar kennt Sänger nur mit Namen. Wähle für jeden Namen eins deiner Profile, ein neues Profil oder
-  **Gast**. Ein Profil mit dem gleichen Namen wird vorgeschlagen.
+- UltraStar kennt Sänger nur mit Namen. Wähle für jeden Namen eins deiner Profile oder ein neues Profil, oder
+  behalte den Namen. In den Statistiken zählt ein Name genauso wie ein Profil. Ein Profil mit dem gleichen Namen
+  wird vorgeschlagen.
 - Songs werden an Interpret und Titel erkannt. Haben mehrere deiner Songs die gleichen Namen, wählst du den
   richtigen.
 - Ergebnisse ohne Song bleiben erhalten und warten, bis der Song in deinen Ordnern ist.
@@ -89,9 +90,9 @@ wurde.
 
 Am Ende öffnet **Ergebnisse ansehen** die importierten Ergebnisse. In den Statistiken haben sie eine eigene
 Seite. Rekorde, Diagramme und die Zahlen, wie oft ein Song lief und wie oft jemand gesungen hat, umfassen beide
-Spiele. Ergebnisse eines Songs mit der gleichen Zeit gehören dabei zu einer Runde. Wen du beim Import als Gast
-gelassen hast, der steht nicht unter **Aktivste Spieler**. **Bester Durchschnitt** und **Verlauf** enthalten nur,
-was hier gesungen wurde. Auf der Seite eines Spielers oder Songs stehen auch die Ergebnisse aus UltraStar.
+Spiele. Ergebnisse eines Songs mit der gleichen Zeit gehören dabei zu einer Runde. **Bester
+Durchschnitt** und **Verlauf** enthalten nur, was hier gesungen wurde. Auf der Seite eines Spielers oder Songs stehen
+auch die Ergebnisse aus UltraStar.
 
 Du kannst dieselbe Datei noch einmal importieren, zum Beispiel nach einem weiteren Abend mit UltraStar. Nichts
 erscheint doppelt. **Importierte Ergebnisse entfernen** nimmt alle wieder heraus.

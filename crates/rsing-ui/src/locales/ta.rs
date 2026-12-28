@@ -1147,7 +1147,7 @@
     ("Who sings next?", "அடுத்து யார் பாடுவார்?"),
     ("Go on without an end", "முடிவின்றித் தொடரவும்"),
     ("Queue", "வரிசை"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: பாடு · Tab: தரவரிசை · Space: ஒருங்கிணைப்பாளர் · Delete: நீக்கு · P: அச்சிடு"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: பாடு · Tab: தரவரிசை · Space: ஒருங்கிணைப்பாளர் · F2: சுயவிவரம் · Delete: நீக்கு · P: அச்சிடு"),
     ("Print the picture", "படத்தை அச்சிடு"),
     ("Open end", "முடிவு இல்லை"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "இன்னும் யாரும் காத்திருக்கவில்லை. ஃபோன்களில் பாடல்களைத் தேர்ந்தெடுக்கவும்: ஒரே பாடலை விரும்புவோர் சேர்ந்து பாடுவர்."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "ஏற்றுமதி முடிந்தது"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "புதிய கோப்பு {file} எல்லா முடிவுகளையும் கொண்டுள்ளது ({n}). அது {folder} இல் உள்ளது."),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
+    ("Keep the name", "பெயரை வைத்திரு"),
 ]

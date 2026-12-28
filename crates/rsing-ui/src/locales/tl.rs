@@ -1147,7 +1147,7 @@
     ("Who sings next?", "Sino ang susunod na kakanta?"),
     ("Go on without an end", "Magpatuloy nang walang katapusan"),
     ("Queue", "Pila"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: kumanta · Tab: ranggo · Space: tagapag-ayos · Delete: alisin · P: i-print"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: kumanta · Tab: ranggo · Space: tagapag-ayos · F2: profile · Delete: alisin · P: i-print"),
     ("Print the picture", "I-print ang larawan"),
     ("Open end", "Walang takda"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Wala pang naghihintay. Pumili ng kanta sa telepono: magkasamang kakanta ang may parehong gusto."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "Tapos na ang pag-export"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Nasa bagong file na {file} ang lahat ng resulta ({n}). Makikita ito sa {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} sa {total}"),
+    ("Keep the name", "Panatilihin ang pangalan"),
 ]

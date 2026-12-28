@@ -1147,7 +1147,7 @@
     ("Who sings next?", "次に歌うのは？"),
     ("Go on without an end", "終わりを決めずに続ける"),
     ("Queue", "順番待ち"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter：歌う · Tab：順位表 · Space：進行役 · Delete：外す · P：印刷"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter：歌う · Tab：順位表 · Space：進行役 · F2：プロフィール · Delete：外す · P：印刷"),
     ("Print the picture", "画像を印刷"),
     ("Open end", "終わりなし"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "まだ誰も待っていません。スマホで曲を選んでください。同じ曲を選んだ人が一緒に歌います。"),
@@ -1212,4 +1212,5 @@
     ("Export finished", "書き出し完了"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "新しいファイル {file} にすべての結果（{n}）が入っています。場所：{folder}"),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
+    ("Keep the name", "名前のまま"),
 ]

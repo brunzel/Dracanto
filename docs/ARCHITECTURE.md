@@ -1093,8 +1093,12 @@ SQLite, bundled with the program, in the folder of the settings.
   it, and newer ones remove it when they open the file. Its dates
   are the clock of the computer counted as if it were UTC (`clock_to_utc`, `utc_to_clock`). An own result
   that comes back with such a file is recognized by date, points, difficulty and voice.
-- **Profiles are chosen, never guessed from a name:** two people may share one. Guests belong to
-  their round only. A deleted profile disappears from the choice, but its results stay.
+- **A singer is a profile or a name, and both count alike.** The views in `people.sql` give every result one
+  singer: its profile, or else the only profile of the same name, or else the name. All pages, records
+  and averages read these views and never `performances` itself. The views belong to the connection, so nothing about it is
+  stored, and a result without a profile stays one in the file. Two profiles may share a name; then nobody
+  knows which of them a bare name is, and it is a singer of its own. A deleted profile disappears from the
+  choice, but its results stay.
 - **A Challenge round is stored together with its result,** so the table can never disagree with
   the duels.
 - **Temporary errors are shown and can be retried** or ignored. A record that can never be stored

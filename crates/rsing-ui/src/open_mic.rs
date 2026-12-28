@@ -33,6 +33,8 @@ pub enum Target {
     Rounds(i32),
     /// Give this guest the queue into the hands, or take it away.
     Organizer(usize),
+    /// Choose the profile to which the results of this guest belong.
+    Profile(usize),
     /// Take the first group off the queue.
     Dissolve,
     Print,
@@ -171,6 +173,8 @@ pub struct Guest {
     pub name: String,
     pub here: bool,
     pub organizer: bool,
+    /// The profile that gets the results, if somebody chose one.
+    pub profile: Option<String>,
 }
 
 pub struct Scene<'a> {
@@ -313,7 +317,7 @@ pub fn draw(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         TEXT_DIM
     };
     let hint = crate::pad::hint(
-        "Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print",
+        "Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print",
     );
     let value = mode.notice.map_or(hint.as_ref(), tr);
     let r = c.rect(80.0, 681.0, 1_120.0, 26.0);
@@ -489,14 +493,33 @@ fn draw_guests(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     let first = scene.mode.guest.saturating_sub(GUEST_ROWS - 1);
     let rows = scene.party.guests.iter().enumerate().skip(first);
     for (line, (at, guest)) in rows.take(GUEST_ROWS).enumerate() {
-        let r = [916.0, 180.0 + line as f32 * 46.0, 272.0, 40.0];
+        let r = [916.0, 180.0 + line as f32 * 46.0, 228.0, 40.0];
         let role = match guest.organizer {
             true => format!("{} · {}", guest.name, tr("Organizer")),
             false if guest.here => guest.name.clone(),
             false => format!("({})", guest.name),
         };
         let chosen = at == scene.mode.guest;
-        c.button(&role, r, act(Target::Organizer(at)), chosen);
+        // With a profile, its name stands below.
+        let caption = if guest.profile.is_some() { "" } else { &role };
+        c.button(caption, r, act(Target::Organizer(at)), chosen);
+        if let Some(profile) = &guest.profile {
+            let place = c.rect(r[0] + 26.0, r[1] + 2.0, r[2] - 34.0, 22.0);
+            let font = FontSpec::body(16.0 * c.scale);
+            starlight::button_content(c.text, c.gpu, c.list, &role, place, font, TEXT, None);
+            let place = c.rect(r[0] + 26.0, r[1] + 21.0, r[2] - 34.0, 17.0);
+            let font = FontSpec::body(12.0 * c.scale);
+            starlight::button_content(c.text, c.gpu, c.list, profile, place, font, GOLD, None);
+        }
+        let own = [r[0] + r[2] + 4.0, r[1], 40.0, r[3]];
+        c.button("", own, act(Target::Profile(at)), false);
+        let icon = c.rect(own[0] + 10.0, own[1] + 10.0, 20.0, 20.0);
+        let ink = if guest.profile.is_some() {
+            GOLD
+        } else {
+            TEXT_DIM
+        };
+        draw_icon(c.list, "users", icon, ink);
         // Whether the phone is connected.
         let dot = c.rect(r[0] + 12.0, r[1] + 15.0, 10.0, 10.0);
         let ink = if guest.here { SUCCESS } else { TEXT_MUTED };

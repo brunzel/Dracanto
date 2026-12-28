@@ -1147,7 +1147,7 @@
     ("Who sings next?", "Кто поёт следующим?"),
     ("Go on without an end", "Продолжать без конца"),
     ("Queue", "Очередь"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: петь · Tab: таблица · Пробел: ведущий · Delete: убрать · P: печать"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: петь · Tab: таблица · Пробел: ведущий · F2: профиль · Delete: убрать · P: печать"),
     ("Print the picture", "Распечатать картинку"),
     ("Open end", "Без ограничения"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Пока никто не ждёт. Выбирайте песни на телефонах: кто хочет одну и ту же, поёт вместе."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "Экспорт завершён"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "В новом файле {file} все результаты ({n}). Он лежит в {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} из {total}"),
+    ("Keep the name", "Оставить имя"),
 ]

@@ -27,7 +27,7 @@ one person stays the organizer.
 | Waiting time | Shown beside every wish and group, in the game and on the phone. For a group, that of its first guest counts. |
 | The page on the phone | Four parts: what comes next, songs, microphone, and for the organizer the evening. It has the theme of the game and always shows the connection. |
 | Delay | One value for each phone model. A model without a measurement gets the default of 120 ms. Measuring happens only when somebody asks for it on the microphone page, never during a song or a party. |
-| Organizer | Somebody at the computer gives a signed-in phone or tablet this role. The printed picture alone never does. The organizer enters singers without a phone, assigns songs to one to six people, adds singers to groups and open wishes, gives out microphones, orders the queue and starts the next song. |
+| Organizer | Somebody at the computer gives a signed-in phone or tablet this role. The printed picture alone never does. The organizer enters singers without a phone, assigns songs to one to six people, adds singers to groups and open wishes, gives out microphones, chooses the profiles that get the results, orders the queue and starts the next song. |
 | After each round | The usual results, then the standings of the evening. The average of a singer decides, because nobody sings equally often. A song with a failed microphone does not count for its singer. |
 | Length | An open end, or a number of rounds with a winner at the end. |
 | Who joins when | People can come and go at any time between songs. Nobody is added to a song that already runs, but a phone that was away works again at once. |

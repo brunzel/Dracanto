@@ -1147,7 +1147,7 @@
     ("Who sings next?", "Nani anaimba baadaye?"),
     ("Go on without an end", "Endelea bila mwisho"),
     ("Queue", "Foleni"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: imba · Tab: msimamo · Space: mwandaaji · Delete: ondoa · P: chapisha"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: imba · Tab: msimamo · Space: mwandaaji · F2: wasifu · Delete: ondoa · P: chapisha"),
     ("Print the picture", "Chapisha picha"),
     ("Open end", "Bila mwisho"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Bado hakuna anayesubiri. Chagueni nyimbo kwenye simu: wanaotaka wimbo mmoja wanaimba pamoja."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "Uhamishaji umekamilika"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Faili mpya {file} ina matokeo yote ({n}). Utaipata katika {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} kati ya {total}"),
+    ("Keep the name", "Baki na jina"),
 ]

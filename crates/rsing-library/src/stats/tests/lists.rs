@@ -26,15 +26,15 @@ fn the_top_list_marks_the_round_and_shares_places() {
     let rows: Vec<_> = lists[0]
         .rows
         .iter()
-        .map(|r| (r.place, r.name.as_str(), r.score, r.new, r.guest))
+        .map(|r| (r.place, r.name.as_str(), r.score, r.new))
         .collect();
     assert_eq!(
         rows,
         [
-            (1, "Ann", 7000, false, false),
-            (1, "Ann", 7000, false, false),
-            (3, "Bob", 6000, true, true),
-            (4, "Ann", 5000, false, false),
+            (1, "Ann", 7000, false),
+            (1, "Ann", 7000, false),
+            (3, "Bob", 6000, true),
+            (4, "Ann", 5000, false),
         ]
     );
     assert!(lists[0].rows.iter().all(|row| row.date == 110));

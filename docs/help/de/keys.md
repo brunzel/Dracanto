@@ -124,6 +124,7 @@
 | `Tab` | Rangliste |
 | `←` `→` | Runden |
 | `Leertaste` | Einen Gast zum Organisator machen |
+| `F2` | Profil wählen |
 | `Entf` | Nächste Gruppe aus der Warteschlange nehmen |
 | `P` | Bild drucken |
 

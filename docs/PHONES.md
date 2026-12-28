@@ -52,6 +52,10 @@ apart is in the way.
   so it is in the list after the next start, as not connected. Only somebody at the computer removes it. If
   the browser has forgotten who it is, a phone that signs in with the same name takes its place. The role of
   the organizer is not kept. If phones are registered, the game opens the page when it starts.
+- **A phone keeps the profile that it was given.** The same file holds its id, also for a phone that was never a
+  microphone. It belongs to the name that was entered there, so another name ends it. The results get the
+  profile only when a group begins to sing (`people_of` in `rsing-bin/src/open_mic.rs`); on the stage and in the
+  standings everybody keeps the name of the evening. Only the organizer's page gets the list of the profiles.
 - **A lost phone pauses the song** (`Watch` in `rsing-bin/src/phones.rs`) after two seconds without pitches, once
   for every loss. Nobody gets another microphone without asking. Who goes on without the phone gets no
   counted result.

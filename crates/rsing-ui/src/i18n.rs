@@ -1171,7 +1171,7 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Who sings next?", "Wer singt als Nächstes?", "¿Quién canta ahora?", "Qui chante ensuite ?", "Chi canta adesso?"],
     ["Go on without an end", "Ohne Ende weitermachen", "Seguir sin final", "Continuer sans fin", "Continua senza fine"],
     ["Queue", "Warteschlange", "Cola", "File d’attente", "Coda"],
-    ["Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: singen · Tab: Rangliste · Leertaste: Organisator · Entf: entfernen · P: drucken", "Intro: cantar · Tab: clasificación · Espacio: organizador · Supr: quitar · P: imprimir", "Entrée : chanter · Tab : classement · Espace : organisateur · Suppr : retirer · P : imprimer", "Invio: canta · Tab: classifica · Spazio: organizzatore · Canc: togli · P: stampa"],
+    ["Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: singen · Tab: Rangliste · Leertaste: Organisator · F2: Profil · Entf: entfernen · P: drucken", "Intro: cantar · Tab: clasificación · Espacio: organizador · F2: perfil · Supr: quitar · P: imprimir", "Entrée : chanter · Tab : classement · Espace : organisateur · F2 : profil · Suppr : retirer · P : imprimer", "Invio: canta · Tab: classifica · Spazio: organizzatore · F2: profilo · Canc: togli · P: stampa"],
     ["Print the picture", "Bild drucken", "Imprimir la imagen", "Imprimer l’image", "Stampa l’immagine"],
     ["Open end", "Offenes Ende", "Sin final fijo", "Fin ouverte", "Senza fine fissa"],
     ["Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Noch wartet niemand. Sucht am Handy Songs aus: Wer denselben will, singt zusammen.", "Aún no espera nadie. Elegid canciones en los móviles: quienes quieran la misma cantan juntos.", "Personne n’attend encore. Choisissez des chansons sur les téléphones : ceux qui veulent la même chantent ensemble.", "Non aspetta ancora nessuno. Scegliete i brani sui telefoni: chi vuole lo stesso canta insieme."],
@@ -1573,6 +1573,7 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Export finished", "Export abgeschlossen", "Exportación terminada", "Exportation terminée", "Esportazione completata"],
     ["The new file {file} holds all results ({n}). You will find it in {folder}.", "Die neue Datei {file} enthält alle Ergebnisse ({n}). Du findest sie in {folder}.", "El nuevo archivo {file} contiene todos los resultados ({n}). Lo encontrarás en {folder}.", "Le nouveau fichier {file} contient tous les résultats ({n}). Il se trouve dans {folder}.", "Il nuovo file {file} contiene tutti i risultati ({n}). Lo trovi in {folder}."],
     ["{first}–{last} of {total}", "{first}–{last} von {total}", "{first}–{last} de {total}", "{first}–{last} sur {total}", "{first}–{last} di {total}"],
+    ["Keep the name", "Name behalten", "Conservar el nombre", "Garder le nom", "Mantieni il nome"],
 ];
 
 /// Keys and translations of one language.

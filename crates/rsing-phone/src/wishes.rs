@@ -4,6 +4,7 @@
 
 use std::time::Instant;
 
+use rsing_library::stats::Person;
 use serde::{Deserialize, Serialize};
 
 /// Nobody may fill the list alone.
@@ -84,6 +85,9 @@ pub struct Board {
     pub microphone: Option<Microphone>,
     /// Everybody, for the organizer. Others get an empty list.
     pub singers: Vec<Singer>,
+    /// The profiles that the organizer can give to them. Others get an empty list.
+    #[serde(default)]
+    pub profiles: Vec<Person>,
     pub organizer: bool,
     /// Wishes count: the game is in the mode for them.
     pub accepting: bool,
@@ -110,6 +114,9 @@ pub struct Singer {
     pub here: bool,
     pub organizer: bool,
     pub microphone: Option<Microphone>,
+    /// The results belong to it. Without one, the name counts.
+    #[serde(default)]
+    pub profile: Option<Person>,
 }
 
 /// Device and channel.

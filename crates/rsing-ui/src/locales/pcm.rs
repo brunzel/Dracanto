@@ -1147,7 +1147,7 @@
     ("Who sings next?", "Who go sing next?"),
     ("Go on without an end", "Continue without end"),
     ("Queue", "Queue"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: sing · Tab: table · Space: organizer · Delete: comot · P: print"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: sing · Tab: table · Space: organizer · F2: profile · Delete: comot · P: print"),
     ("Print the picture", "Print the picture"),
     ("Open end", "Open end"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Nobody dey wait yet. Choose songs for the phones: people wey want the same one go sing together."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "Export don finish"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "The new file {file} get all the results ({n}). You go see am for {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} out of {total}"),
+    ("Keep the name", "Keep di name"),
 ]

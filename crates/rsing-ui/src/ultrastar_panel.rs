@@ -13,11 +13,14 @@ use crate::list_panel::{Cursor, Line, Press, View};
 
 /// The longest name of a profile.
 const NAME_MAX: usize = 24;
+/// Without a profile, a name counts for itself.
+pub const KEEP_NAME: &str = "Keep the name";
 
 /// Who a name of UltraStar is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Who {
-    Guest,
+    /// The name says enough. In the statistics, it counts like a profile.
+    Name,
     New,
     Profile(Person),
 }
@@ -121,7 +124,7 @@ impl Hash for UltraStarPanel {
             asking.hash(state);
             for singer in &plan.singers {
                 match &singer.who {
-                    Who::Guest => 0.hash(state),
+                    Who::Name => 0.hash(state),
                     Who::New => 1.hash(state),
                     Who::Profile(person) => person.id.hash(state),
                 }
@@ -146,7 +149,7 @@ impl Plan {
         let singers = preview.singers.iter().map(|(name, results)| Singer {
             name: name.clone(),
             results: *results,
-            who: suggest(name).map_or(Who::Guest, Who::Profile),
+            who: suggest(name).map_or(Who::Name, Who::Profile),
         });
         let songs = preview.unclear.iter().map(|unclear| Song {
             charts: unclear.charts.iter().map(|key| chart(key)).collect(),
@@ -179,7 +182,7 @@ impl Plan {
         match asking {
             Asking::Who(at) => {
                 let given = match &self.singers[at].who {
-                    Who::Guest => 0,
+                    Who::Name => 0,
                     Who::New => 1,
                     Who::Profile(person) => {
                         let at = self.profiles.iter().position(|p| p == person);
@@ -199,13 +202,13 @@ impl Plan {
         match asking {
             Asking::Who(at) => {
                 self.singers[at].who = match answer {
-                    0 => Who::Guest,
+                    0 => Who::Name,
                     1 => Who::New,
                     at => self
                         .profiles
                         .get(at - 2)
                         .cloned()
-                        .map_or(Who::Guest, Who::Profile),
+                        .map_or(Who::Name, Who::Profile),
                 };
             }
             Asking::Chart(at) => self.songs[at].chosen = answer.checked_sub(1),
@@ -215,7 +218,7 @@ impl Plan {
     fn import(self) -> Import {
         let person = |singer: Singer| {
             let person = match singer.who {
-                Who::Guest => return None,
+                Who::Name => return None,
                 Who::Profile(person) => person,
                 Who::New => {
                     let name: String = singer.name.chars().take(NAME_MAX).collect();
@@ -249,7 +252,7 @@ impl Plan {
             Some(Asking::Who(at)) => {
                 let singer = &self.singers[at];
                 let detail = match &singer.who {
-                    Who::Guest => tr("Guest"),
+                    Who::Name => tr(KEEP_NAME),
                     Who::New => tr("New profile"),
                     Who::Profile(person) => &person.name,
                 };
@@ -283,7 +286,7 @@ impl Plan {
             }
         };
         let text = |row: usize| match (asking, row) {
-            (Asking::Who(_), 0) => tr("Guest"),
+            (Asking::Who(_), 0) => tr(KEEP_NAME),
             (Asking::Who(_), 1) => tr("New profile"),
             (Asking::Who(_), row) => &self.profiles[row - 2].name,
             (Asking::Chart(_), 0) => tr("Decide later"),
@@ -616,10 +619,13 @@ mod tests {
         let person = |name: &str| Person::named(name.into());
         let (ada, kim) = (person("ADA"), person("Kim"));
         let panel = panel(&[&ada, &kim], &[("Bo", &kim)]);
-        assert_eq!(details(&panel), ["", "ADA", "Kim", "Guest", "Decide later"]);
+        assert_eq!(
+            details(&panel),
+            ["", "ADA", "Kim", tr(KEEP_NAME), "Decide later"]
+        );
         // With two of them nobody is suggested.
         let twice = self::panel(&[&ada, &person("Ada")], &[]);
-        assert_eq!(details(&twice)[1], "Guest");
+        assert_eq!(details(&twice)[1], tr(KEEP_NAME));
     }
 
     #[test]
@@ -641,7 +647,7 @@ mod tests {
         );
         assert_eq!(
             details(&panel),
-            ["", "Kim", "New profile", "Guest", "folder 2b"]
+            ["", "Kim", "New profile", tr(KEEP_NAME), "folder 2b"]
         );
         // Esc leaves only the question.
         press(&mut panel, &[Press::Enter, Press::First, Press::Back]);

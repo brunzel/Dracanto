@@ -77,8 +77,8 @@ You find it here, unless UltraStar was only unpacked. Then it is beside the prog
 
 Before anything is saved, you see what fits:
 
-- UltraStar knows singers only by name. Choose for each name one of your profiles, a new profile, or **Guest**.
-  A profile with the same name is suggested.
+- UltraStar knows singers only by name. Choose for each name one of your profiles or a new profile, or
+  keep the name. A name counts in the statistics just like a profile. A profile with the same name is suggested.
 - Songs are found by artist and title. If several of your songs have the same names, you choose the right one.
 - Results without a song are kept and wait until the song is in your folders.
 
@@ -87,8 +87,7 @@ have to beat. UltraStar has slightly other rules for points. A duet counts for t
 
 When the import is finished, **Show the results** opens them. They have their own page in the
 statistics. Records, charts and the numbers that say how often a song was played and how often somebody sang cover
-both games. Results of one song with the same time belong to one round. Whoever stayed a guest in the import is not
-listed under **Singing stars**. **Best average** and **History** contain only what was sung here. The page of a
+both games. Results of one song with the same time belong to one round. **Best average** and **History** contain only what was sung here. The page of a
 player or a song also lists the results from UltraStar.
 
 You can import the same file again, for example after another evening with UltraStar. Nothing appears twice.

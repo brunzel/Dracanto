@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use rsing_library::stats::Person;
 use rsing_platform::mic::{self, RemoteInput, RemotePitch};
 use rsing_scoring::delay_tones::{evaluate, median, quantile, Heard, Outcome};
 
@@ -106,6 +107,11 @@ pub enum Order {
         singer: String,
         choice: Option<Microphone>,
     },
+    /// The results of a singer belong to this profile, or only to the name.
+    Profile {
+        singer: String,
+        profile: Option<String>,
+    },
     Prefer {
         group: u64,
     },
@@ -164,6 +170,11 @@ struct Reading {
 struct Phone {
     id: String,
     name: String,
+    /// The name as this person has written it, without a number.
+    signed: String,
+    /// Whose results are sung here: the id of a profile. Only somebody at the computer or
+    /// the organizer assigns it.
+    profile: Option<String>,
     device: String,
     /// Which connection owns this place; `None` while the phone is away.
     connection: Option<u64>,
@@ -202,6 +213,8 @@ impl Phone {
         Phone {
             id: hello.id.to_string(),
             name,
+            signed: clean(hello.name, MAX_NAME),
+            profile: None,
             device: clean(hello.device, MAX_DEVICE),
             connection: Some(connection),
             entered_ms,
@@ -286,13 +299,20 @@ struct Inside {
     /// People whom the organizer entered. They have no phone.
     singers: Vec<Entered>,
     entered: u64,
+    /// The profiles of the statistics.
+    profiles: Vec<Person>,
     /// The organizer wants the next song to begin.
     start: bool,
     /// The game is in the mode for wishes.
     accepting: bool,
 }
 
-/// A phone that was a microphone, as it is kept for the next start of the game.
+fn yes() -> bool {
+    true
+}
+
+/// A phone that was a microphone or has a profile, as it is kept for the next start of the
+/// game.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct Known {
     id: String,
@@ -302,6 +322,13 @@ struct Known {
     model: String,
     person: Option<String>,
     microphone: Option<Microphone>,
+    #[serde(default)]
+    signed: String,
+    #[serde(default)]
+    profile: Option<String>,
+    /// It was a microphone. Version 1.2 kept no others.
+    #[serde(default = "yes")]
+    registered: bool,
 }
 
 /// Everything about the phones that outlives the game.
@@ -312,14 +339,16 @@ pub struct Register {
 }
 
 impl Register {
+    /// Whether no phone was a microphone.
     pub fn is_empty(&self) -> bool {
-        self.phones.is_empty()
+        !self.phones.iter().any(|phone| phone.registered)
     }
 }
 
 struct Entered {
     guest: Guest,
     microphone: Option<Microphone>,
+    profile: Option<String>,
 }
 
 impl Inside {
@@ -332,6 +361,7 @@ impl Inside {
             here: phone.connection.is_some(),
             organizer: phone.organizer,
             microphone: phone.microphone.clone(),
+            profile: self.profile(phone.profile.as_ref()),
         });
         let entered = self.singers.iter().map(|singer| Singer {
             id: singer.guest.id.clone(),
@@ -340,8 +370,33 @@ impl Inside {
             here: true,
             organizer: false,
             microphone: singer.microphone.clone(),
+            profile: self.profile(singer.profile.as_ref()),
         });
         phones.chain(entered).collect()
+    }
+
+    /// A profile that still exists.
+    fn profile(&self, id: Option<&String>) -> Option<Person> {
+        let mut profiles = self.profiles.iter();
+        profiles
+            .find(|person| id.is_some() && person.id.as_ref() == id)
+            .cloned()
+    }
+
+    /// The results of `singer` belong to `profile`, and to nobody else from now on.
+    fn assign_profile(&mut self, singer: &str, profile: Option<String>) {
+        let phones = self.phones.iter_mut().filter(|phone| !phone.vacant());
+        let phones = phones.map(|phone| (phone.id.as_str(), &mut phone.profile));
+        let entered = self.singers.iter_mut();
+        let entered = entered.map(|s| (s.guest.id.as_str(), &mut s.profile));
+        for (id, own) in phones.chain(entered) {
+            if id == singer {
+                own.clone_from(&profile);
+            } else if *own == profile {
+                *own = None;
+            }
+        }
+        self.others_revision += 1;
     }
 
     fn guest(&self, id: &str) -> Option<Guest> {
@@ -369,6 +424,7 @@ impl Inside {
                 self.singers.push(Entered {
                     guest: Guest::new(id, name),
                     microphone: None,
+                    profile: None,
                 });
             }
             Order::Remove { singer } => {
@@ -395,6 +451,11 @@ impl Inside {
                     entered.microphone = choice;
                 } else if let Some(phone) = phone {
                     phone.microphone = choice;
+                }
+            }
+            Order::Profile { singer, profile } => {
+                if profile.is_none() || self.profile(profile.as_ref()).is_some() {
+                    self.assign_profile(&singer, profile);
                 }
             }
             Order::Prefer { group } => self.wishes.prefer(group),
@@ -426,6 +487,10 @@ impl Inside {
             theme: self.theme.clone(),
             singers: match phone.organizer {
                 true => self.everybody(),
+                false => Vec::new(),
+            },
+            profiles: match phone.organizer {
+                true => self.profiles.clone(),
                 false => Vec::new(),
             },
             ..self.wishes.board(&phone.id, self.songs_revision)
@@ -623,6 +688,11 @@ impl Room {
                     }
                     known.input = phone.input;
                 }
+                // Somebody else has this phone now.
+                if known.signed.to_lowercase() != phone.signed.to_lowercase() {
+                    known.profile = None;
+                }
+                known.signed = phone.signed;
                 known.input.set_here(true);
                 known.id = phone.id;
                 known.name = phone.name;
@@ -677,6 +747,21 @@ impl Room {
             phone.organizer ^= true;
             inside.others_revision += 1;
         }
+    }
+
+    /// The profiles that a singer can get.
+    pub fn set_profiles(&self, profiles: Vec<Person>) {
+        let mut inside = self.inside();
+        if inside.profiles != profiles {
+            inside.profiles = profiles;
+            inside.others_revision += 1;
+        }
+    }
+
+    /// Somebody at the computer decides to whom the results of a singer belong: to a
+    /// profile, or to the name. A phone keeps its profile until another name signs in.
+    pub fn assign_profile(&self, singer: &str, profile: Option<String>) {
+        self.inside().assign_profile(singer, profile);
     }
 
     pub fn organize(&self, place: usize, connection: u64, order: Order) -> bool {
@@ -783,9 +868,19 @@ impl Room {
             away && !phone.registered && !phone.vacant()
         };
         for place in 0..inside.phones.len() {
-            if gone(&inside.phones[place]) {
-                inside.remove(place);
+            let phone = &mut inside.phones[place];
+            if !gone(phone) || phone.absent {
+                continue;
             }
+            if phone.profile.is_none() {
+                inside.remove(place);
+                continue;
+            }
+            // Its profile waits for the next evening.
+            phone.absent = true;
+            let id = phone.id.clone();
+            inside.wishes.forget(&id);
+            inside.others_revision += 1;
         }
     }
 
@@ -803,7 +898,8 @@ impl Room {
     /// What to keep for the next start.
     pub fn register(&self) -> Register {
         let inside = self.inside();
-        let known = inside.phones.iter().filter(|phone| phone.registered);
+        let known = inside.phones.iter();
+        let known = known.filter(|phone| phone.registered || phone.profile.is_some());
         let known = known.map(|phone| Known {
             id: phone.id.clone(),
             name: phone.name.clone(),
@@ -812,6 +908,9 @@ impl Room {
             model: phone.input.model().to_string(),
             person: phone.person.clone(),
             microphone: phone.microphone.clone(),
+            signed: phone.signed.clone(),
+            profile: phone.profile.clone(),
+            registered: phone.registered,
         });
         Register {
             phones: known.collect(),
@@ -836,8 +935,10 @@ impl Room {
             phone.input = Arc::new(RemoteInput::new(known.input, known.model));
             phone.input.set_here(false);
             phone.input.rest();
-            phone.registered = true;
+            phone.registered = known.registered;
             phone.absent = true;
+            phone.signed = known.signed;
+            phone.profile = known.profile;
             phone.person = known.person;
             phone.microphone = known.microphone;
             inside.phones.push(phone);
@@ -1298,6 +1399,73 @@ mod tests {
         send(&format!(r#""order":"remove","singer":"{opa}""#));
         assert_eq!(room.everybody().len(), 2);
         assert_eq!(room.board().open[0].names, ["Ada"]);
+    }
+
+    #[test]
+    fn a_phone_keeps_its_profile_until_another_name_signs_in() {
+        let person = |id: &str, name: &str| Person {
+            id: Some(id.into()),
+            name: name.into(),
+        };
+        let profiles = || vec![person("1", "Alexander"), person("2", "Bob")];
+        let of = |room: &Room, id: &str| {
+            let everybody = room.everybody();
+            let singer = everybody.into_iter().find(|singer| singer.id == id);
+            singer.unwrap().profile.map(|profile| profile.name)
+        };
+        let mut room = Room::default();
+        room.set_profiles(profiles());
+        room.accept(true);
+        let (place, connection) = room.enter(hello("a", "Alex")).unwrap();
+        let other = room.enter(hello("b", "Alex")).unwrap();
+        let send = |order: &str| {
+            let order: Order = serde_json::from_str(order).unwrap();
+            room.organize(place, connection, order);
+        };
+        let give = r#"{"order":"profile","singer":"b","profile":"1"}"#;
+        send(give);
+        assert_eq!(of(&room, "b"), None, "a guest may not do that");
+        let board = || room.answer(place, connection, 0.0, None, None);
+        let board = || board().unwrap().board.unwrap();
+        assert!(board().profiles.is_empty());
+        room.toggle_organizer("a");
+        assert_eq!(board().profiles, profiles());
+        send(give);
+        send(r#"{"order":"add","name":"Opa"}"#);
+        send(r#"{"order":"profile","singer":"singer 1","profile":"2"}"#);
+        send(r#"{"order":"profile","singer":"b","profile":"nobody"}"#);
+        assert_eq!(of(&room, "b").as_deref(), Some("Alexander"));
+        assert_eq!(of(&room, "singer 1").as_deref(), Some("Bob"));
+        // A profile belongs to one of them.
+        room.assign_profile("a", Some("1".into()));
+        assert_eq!(
+            (of(&room, "a"), of(&room, "b")),
+            (Some("Alexander".into()), None)
+        );
+        room.assign_profile("b", Some("1".into()));
+
+        // The phone was no microphone, but its profile stays, also for the next start.
+        room.leave(other.0, other.1);
+        room.began -= std::time::Duration::from_secs(3601);
+        room.tidy();
+        assert_eq!(room.everybody().len(), 2, "it has left");
+        let kept = serde_json::to_string(&room.register()).unwrap();
+        let kept: Register = serde_json::from_str(&kept).unwrap();
+        assert!(kept.is_empty(), "no microphone");
+        let again = Room::default();
+        again.set_profiles(profiles());
+        again.restore(kept.clone());
+        assert!(again.everybody().is_empty());
+        again.enter(hello("b", "Alex")).unwrap();
+        assert_eq!(of(&again, "b").as_deref(), Some("Alexander"));
+        // The profile was deleted.
+        again.set_profiles(vec![person("2", "Bob")]);
+        assert_eq!(of(&again, "b"), None);
+        let lent = Room::default();
+        lent.set_profiles(profiles());
+        lent.restore(kept);
+        lent.enter(hello("b", "Kim")).unwrap();
+        assert_eq!(of(&lent, "b"), None, "somebody else has the phone now");
     }
 
     #[test]

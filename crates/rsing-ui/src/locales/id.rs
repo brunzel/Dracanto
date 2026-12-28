@@ -1147,7 +1147,7 @@
     ("Who sings next?", "Siapa bernyanyi berikutnya?"),
     ("Go on without an end", "Lanjut tanpa batas"),
     ("Queue", "Antrean"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: nyanyi · Tab: klasemen · Space: penyelenggara · Delete: hapus · P: cetak"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: nyanyi · Tab: klasemen · Space: penyelenggara · F2: profil · Delete: hapus · P: cetak"),
     ("Print the picture", "Cetak gambar"),
     ("Open end", "Tanpa batas"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Belum ada yang menunggu. Pilih lagu di ponsel: yang memilih lagu sama bernyanyi bersama."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "Ekspor selesai"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "File baru {file} berisi semua hasil ({n}). File itu ada di {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} dari {total}"),
+    ("Keep the name", "Tetap pakai nama"),
 ]

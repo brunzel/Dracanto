@@ -11,8 +11,8 @@ pub const TOP_ROWS: usize = 8;
 
 /// One row per singer of a round, from the tables of the first four and of the
 /// others. It can stand behind `FROM` and `JOIN`.
-const SINGERS: &str = "(SELECT attempt,slot,player,name,difficulty,score,hit,part FROM performances
-    UNION ALL SELECT attempt,slot,player,name,difficulty,score,hit,part FROM more_performances)";
+const SINGERS: &str = "(SELECT attempt,slot,name,difficulty,score,hit,part FROM performances
+    UNION ALL SELECT attempt,slot,name,difficulty,score,hit,part FROM more_performances)";
 
 /// Best results of a song in one part and at one difficulty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -30,8 +30,6 @@ pub struct TopRow {
     /// Equal scores share a place.
     pub place: u32,
     pub name: String,
-    /// Sung without a profile.
-    pub guest: bool,
     pub score: i64,
     /// Seconds since 1970, or 0 if nobody knows.
     pub date: i64,
@@ -59,21 +57,21 @@ impl Store {
             .collect::<rusqlite::Result<Vec<(u8, String)>>>()?;
         let mut list = self.db.prepare(&format!(
             "WITH results AS (
-               SELECT a.id AS id,p.name AS name,p.player AS player,p.score AS score,
+               SELECT a.id AS id,p.name AS name,p.score AS score,
                a.ended AS ended,p.part AS part,p.slot AS slot,0 AS imported
                FROM attempts a JOIN {SINGERS} p ON p.attempt=a.id
                JOIN attempts now ON now.id=?1
                WHERE a.song=now.song AND a.version=now.version AND a.status='completed'
                AND p.hit IS NOT NULL AND p.part=?2 AND p.difficulty=?3
                UNION ALL
-               SELECT '',name,player,score,ended,part,slot,1 FROM ({IMPORTED})
+               SELECT '',name,score,ended,part,slot,1 FROM ({IMPORTED})
                WHERE song=(SELECT song FROM attempts WHERE id=?1)
                AND part=?2 AND difficulty=?3),
              ranked AS (
                SELECT *,RANK() OVER(ORDER BY score DESC) AS place,
                ROW_NUMBER() OVER(ORDER BY score DESC,imported,ended,id,slot) AS row
                FROM results)
-             SELECT place,name,player IS NULL,score,ended,part,id=?1 FROM ranked
+             SELECT place,name,score,ended,part,id=?1 FROM ranked
              WHERE row<=?4 OR (id=?1 AND row=(SELECT min(row) FROM ranked WHERE id=?1))
              ORDER BY row"
         ))?;
@@ -95,10 +93,9 @@ fn top_row(row: &rusqlite::Row) -> rusqlite::Result<TopRow> {
     Ok(TopRow {
         place: row.get(0)?,
         name: row.get(1)?,
-        guest: row.get(2)?,
-        score: row.get(3)?,
-        date: row.get(4)?,
-        part: row.get(5)?,
-        new: row.get(6)?,
+        score: row.get(2)?,
+        date: row.get(3)?,
+        part: row.get(4)?,
+        new: row.get(5)?,
     })
 }

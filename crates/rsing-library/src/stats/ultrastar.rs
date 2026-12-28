@@ -30,13 +30,13 @@ pub(super) const TABLE: &str = "CREATE TABLE IF NOT EXISTS imported_scores (
 CREATE INDEX IF NOT EXISTS imported_song ON imported_scores(song);";
 /// The results that belong to a song, for the lists of best results.
 pub(super) const IMPORTED: &str = "SELECT song,title,artist,part,difficulty,player,
- coalesce((SELECT p.name FROM players p WHERE p.id=player),name) AS name,score,ended,
- rowid AS slot FROM imported_scores WHERE song IS NOT NULL";
+ name,score,ended,line AS slot FROM known_imports WHERE song IS NOT NULL";
 /// Every result with its song and its round. A song that is not there is known by
 /// its names. Who sang together has the same date; without a date everybody sang
 /// alone.
-pub(super) const ROUNDS: &str = "SELECT *,chart||CASE ended WHEN 0 THEN ' #'||line ELSE ' @'||ended END AS round
- FROM (SELECT *,rowid AS line,coalesce(song,lower(artist)||' / '||lower(title)) AS chart FROM imported_scores)";
+pub(super) const ROUNDS: &str =
+    "SELECT *,chart||CASE ended WHEN 0 THEN ' #'||line ELSE ' @'||ended END AS round
+ FROM (SELECT *,coalesce(song,lower(artist)||' / '||lower(title)) AS chart FROM known_imports)";
 /// The extension of the file `Ultrastar.db`.
 pub const EXTENSION: &str = "db";
 /// More rows than anybody has sung are a damaged or a strange file.
@@ -280,7 +280,7 @@ impl Preview {
     }
 
     /// The answers of the person: who a name is, and which chart an unclear song. A
-    /// name without an answer stays a guest, a song without one is stored for later.
+    /// name without an answer stays as it is, a song without one is stored for later.
     pub fn import(
         self,
         people: HashMap<String, Person>,
@@ -533,7 +533,7 @@ impl Store {
         }
         let mut rows = self.db.prepare(&both(
             "SELECT a.song,a.artist,a.title,p.player,p.name,p.difficulty,p.score,a.ended,p.part
-             FROM attempts a JOIN performances p ON p.attempt=a.id
+             FROM attempts a JOIN known_performances p ON p.attempt=a.id
              WHERE a.status='completed' AND p.hit IS NOT NULL AND p.score>0 AND p.difficulty!='mixed'
              AND NOT (p.part=2 AND a.song IN (SELECT song FROM dissolved_duets))",
         ))?;

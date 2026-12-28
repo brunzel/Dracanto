@@ -1147,7 +1147,7 @@
     ("Who sings next?", "Ai hát tiếp theo?"),
     ("Go on without an end", "Tiếp tục không giới hạn"),
     ("Queue", "Hàng đợi"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: hát · Tab: xếp hạng · Space: người tổ chức · Delete: bỏ · P: in"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: hát · Tab: xếp hạng · Space: người tổ chức · F2: hồ sơ · Delete: bỏ · P: in"),
     ("Print the picture", "In hình"),
     ("Open end", "Không giới hạn"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Chưa có ai chờ. Hãy chọn bài trên điện thoại: ai muốn cùng một bài thì hát chung."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "Đã xuất xong"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Tệp mới {file} chứa tất cả kết quả ({n}). Bạn sẽ thấy nó trong {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} trên {total}"),
+    ("Keep the name", "Giữ tên"),
 ]

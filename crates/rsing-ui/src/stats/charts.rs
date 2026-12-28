@@ -212,9 +212,6 @@ pub(super) fn overview(state: &StatsState, c: &mut Canvas<'_>) {
             } else {
                 // Records are all about the same length. Who sang them says more.
                 let mut singer = item.detail.clone();
-                if item.guest {
-                    singer = format!("{singer} · {}", tr("Guest"));
-                }
                 if item.part > 0 {
                     let part = crate::i18n::numbered("Part {n}", item.part.into());
                     singer = format!("{singer} · {part}");

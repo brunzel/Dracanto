@@ -43,6 +43,7 @@ If a result cannot be saved, X tries again and Y goes on without recording, on e
 shows this question. Elsewhere they keep their usual meaning.
 
 On the results, pressing one of the sticks plays the recorded voices, or stops them.
+In Open Mic, it chooses a profile for the guest.
 
 ## In the song selection
 

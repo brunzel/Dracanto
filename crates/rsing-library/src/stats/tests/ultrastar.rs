@@ -277,10 +277,10 @@ fn imported_results_stand_in_the_lists_and_count_as_records_and_plays() {
     let artists = table(&db, View::Artists, "");
     let artists: Vec<_> = artists.iter().map(|row| row[1..5].join("|")).collect();
     assert_eq!(artists, ["Test|7|2|7", "Nobody|1|1|1"]);
-    // Guests have no page. Whoever has one finds there what was counted.
+    // Everybody has a page and finds there what was counted.
     let players = table(&db, View::Players, "");
     let players: Vec<_> = players.iter().map(|row| row[1..4].join("|")).collect();
-    assert_eq!(players, ["Ada K|2|1", "Kim|2|1"]);
+    assert_eq!(players, ["Bo|4|3", "Ada K|2|1", "Kim|2|1"]);
     let page = |song: &str, player: &Person| {
         let query = Query {
             song: song.into(),
@@ -312,7 +312,7 @@ fn imported_results_stand_in_the_lists_and_count_as_records_and_plays() {
     assert_eq!(sung.iter().map(|s| s.ultrastar).sum::<i64>(), 4);
     assert_eq!(overview.summary[5], ("Results from UltraStar", 6));
     let totals: Vec<_> = overview.summary.iter().map(|(_, n)| *n).collect();
-    assert_eq!(totals, [8, 8, 2, 3, 0, 6], "both games");
+    assert_eq!(totals, [8, 8, 3, 3, 0, 6], "both games");
     assert_eq!(overview.highlights[0][0].value, 6);
 
     // Who sang in both games is there once, with the better result of the two.

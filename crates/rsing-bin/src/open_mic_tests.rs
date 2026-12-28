@@ -325,6 +325,42 @@ fn the_organizer_is_named_at_the_computer_and_starts_from_the_phone() {
     assert_eq!(app.open_mic.page.rounds, None);
 }
 
+#[test]
+fn a_guest_sings_for_the_profile_that_was_chosen_at_the_computer() {
+    let (mut app, _evening) = evening(&["One"]);
+    let alex = Person::named("Alexander".into());
+    app.offer_profiles(vec![alex.clone()]);
+    let (papa, bob) = (join(&app, "Papa"), join(&app, "Bob"));
+    app.key_down(KeyCode::ArrowDown, None);
+    app.key_down(KeyCode::ArrowUp, None);
+    app.key_down(KeyCode::F2, None);
+    assert_eq!(app.game.state, AppState::Profiles);
+    assert_eq!(app.statistics.profile_target, "Papa");
+    app.key_down(KeyCode::Escape, None);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    app.key_down(KeyCode::F2, None);
+    app.statistics.profiles = vec![alex.clone()];
+    app.statistics.profile_loading = false;
+    app.choose_profile(0);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    let shown = app.open_mic_party().guests;
+    let shown: Vec<_> = shown.iter().map(|guest| guest.profile.as_deref()).collect();
+    assert_eq!(shown, [Some("Alexander"), None]);
+    wish(&app, papa, "keyOne");
+    wish(&app, bob, "keyOne");
+    app.key_down(KeyCode::Enter, None);
+    app.key_down(KeyCode::Enter, None);
+    // On the stage they keep their names. Only the statistics know better.
+    assert_eq!(app.game.players.names, ["Papa", "Bob"]);
+    assert_eq!(app.statistics.roster, [alex, Person::guest("Bob".into())]);
+    // Without a profile again.
+    app.return_to_open_mic();
+    app.follow_open_mic(16.0);
+    app.open_mic_target(Target::Profile(0));
+    app.choose_profile(51);
+    assert_eq!(app.open_mic_party().guests[0].profile, None);
+}
+
 /// The page for the exported pictures.
 pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
     let picture: Vec<Vec<bool>> = (0..33_u32)
@@ -370,6 +406,11 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
             name: name.to_string(),
             here: at != 3,
             organizer: at == 1,
+            profile: match at {
+                1 => Some("Samantha".into()),
+                5 => Some("Lotte".into()),
+                _ => None,
+            },
         };
         party.guests = singers.iter().enumerate().map(guest).collect();
     }

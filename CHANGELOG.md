@@ -17,6 +17,8 @@
   the file on the window; they count for records, plays and performances
 - A file `portable.txt` beside the program keeps all data there
 - Every singer stands only once in the best list of a song
+- Singers without a profile count in the statistics like all others; the same name is the same person
+- Open Mic: choose the profile of a guest at the computer (`F2`) or on the phone of the organizer
 
 ## 1.2.1
 

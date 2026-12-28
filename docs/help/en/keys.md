@@ -124,6 +124,7 @@
 | `Tab` | Standings |
 | `←` `→` | Rounds |
 | `Space` | Make a guest the organizer |
+| `F2` | Choose a profile |
 | `Delete` | Take the next group off the queue |
 | `P` | Print the picture |
 

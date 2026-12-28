@@ -1147,7 +1147,7 @@
     ("Who sings next?", "తర్వాత ఎవరు పాడతారు?"),
     ("Go on without an end", "ముగింపు లేకుండా కొనసాగించు"),
     ("Queue", "క్యూ"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: పాడు · Tab: స్థానాలు · Space: నిర్వాహకుడు · Delete: తీసివేయి · P: ముద్రించు"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: పాడు · Tab: స్థానాలు · Space: నిర్వాహకుడు · F2: ప్రొఫైల్ · Delete: తీసివేయి · P: ముద్రించు"),
     ("Print the picture", "చిత్రాన్ని ముద్రించు"),
     ("Open end", "ముగింపు లేదు"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "ఇంకా ఎవరూ వేచి లేరు. ఫోన్లలో పాటలు ఎంచుకోండి: ఒకే పాట కోరినవారు కలిసి పాడతారు."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "ఎగుమతి పూర్తయింది"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "కొత్త ఫైల్ {file}లో అన్ని ఫలితాలు ఉన్నాయి ({n}). అది {folder}లో ఉంటుంది."),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
+    ("Keep the name", "పేరును అలాగే ఉంచు"),
 ]

@@ -37,8 +37,11 @@ Spielers bleiben erhalten.
 
 ## Gäste
 
-Ein Spieler ohne Profil singt als Gast. Gäste können Songrekorde aufstellen, haben aber keinen
-eigenen Verlauf.
+Ein Spieler ohne Profil singt als Gast. In den [Statistiken](statistics.md) zählt der Name genauso
+wie ein Profil, mit Rekorden, Durchschnitt und einer eigenen Seite.
+
+Gleicher Name heißt gleiche Person: Was ein Gast namens Alex singt, gehört zum Profil Alex. Singt
+ein anderer Alex mit, gib ihm einen anderen Namen, zum Beispiel Alex B.
 
 ---
 

@@ -95,10 +95,18 @@ tablet. There the organizer can
 - assign a song or a medley to one to six people
 - add singers to a group or to an open wish
 - give everybody a microphone
+- choose the profile to which the results of a singer belong
 - move groups to the front or remove them
 - call the next group to the stage, see whether its microphones work, and start the song.
 
 The picture alone makes nobody an organizer. Without one, everything also works at the computer.
+
+## Results and profiles
+
+Everything that guests sing is in the [statistics](statistics.md) under their names. If somebody
+has a [profile](players.md) with another name, choose the guest on the right and press `F2`, or
+click on the symbol beside the name. The results belong to that profile then, and the game remembers
+it for this phone. It forgets it when somebody signs in there with another name.
 
 ## Phones in the rest of the game
 

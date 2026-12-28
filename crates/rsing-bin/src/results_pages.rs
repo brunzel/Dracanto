@@ -144,7 +144,6 @@ mod tests {
             rows: vec![TopRow {
                 place: 1,
                 name: name.into(),
-                guest: false,
                 score: 5000,
                 date: 0,
                 part: 0,

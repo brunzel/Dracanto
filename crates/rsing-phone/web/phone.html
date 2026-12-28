@@ -272,6 +272,7 @@ const TEXTS = {
     singers: "Singers", add: "Add", newname: "Name without a phone",
     whom: "Who sings? One to six.", free: (n) => n === 1 ? "Who sings too? One more." : `Who sings too? Up to ${n} more.`, enqueue: "Put in the queue",
     away: "not connected", phone: "own phone", any: "any microphone", nophone: "without a phone",
+    profile: "Results go to the profile", noprofile: "none, only the name counts",
     loading: "Loading …", film: "The video is loading …", nofilm: "No video for phones", filmoff: "Video off",
     close: "Close", play: "Play", pause: "Pause", place: "Place in the song", showfilm: "Video on or off", full: "Full screen", lyrics: "Lyrics",
     silent: "This phone can't play the song.", stage: "Sing first, then listen.",
@@ -319,6 +320,7 @@ const TEXTS = {
     singers: "Sänger", add: "Hinzufügen", newname: "Name ohne Handy",
     whom: "Wer singt? Eine bis sechs Personen.", free: (n) => n === 1 ? "Wer singt mit? Eine Person noch." : `Wer singt mit? Bis zu ${n} Personen noch.`, enqueue: "In die Warteschlange",
     away: "nicht verbunden", phone: "eigenes Handy", any: "irgendein Mikrofon", nophone: "ohne Handy",
+    profile: "Ergebnisse gehören zum Profil", noprofile: "keinem, nur der Name zählt",
     loading: "Lade …", film: "Das Video lädt …", nofilm: "Kein Video fürs Handy", filmoff: "Video aus",
     close: "Schließen", play: "Abspielen", pause: "Pause", place: "Stelle im Song", showfilm: "Video an oder aus", full: "Vollbild", lyrics: "Liedtext",
     silent: "Dieses Handy kann den Song nicht abspielen.", stage: "Erst singen, dann anhören.",
@@ -369,7 +371,7 @@ let wasm, socket, answered = 0, failures = 0, ended = false, connected = false, 
 // The microphone: only for singing.
 let audio, stream, source, recorder, device = "", opening = false, waiting = [], calibrating = false;
 // What the computer last told: the wishes of everybody, and about this phone.
-let board = { open: [], queue: [], now: null, check: null, microphones: [], microphone: null, singers: [], organizer: false, accepting: false };
+let board = { open: [], queue: [], now: null, check: null, microphones: [], microphone: null, singers: [], profiles: [], organizer: false, accepting: false };
 let told = { people: [], person: null, singer: null, instead: null, outcome: null };
 let seen = null, boardAt = 0, songsSeen = 0, me = "";
 
@@ -1172,7 +1174,8 @@ function showLead() {
   $("singers").replaceChildren(...singers.map((singer) => {
     const dot = singer.phone && make("i", singer.here ? "dot good" : "dot bad");
     const with_ = singer.microphone?.[0] ?? (singer.phone ? singer.here ? text.phone : text.away : text.nophone);
-    return row(dot || null, singer.name, with_, icon("next"), () => show(() => singerSheet(singer.id)));
+    const below = singer.profile ? `${with_} · ${singer.profile.name}` : with_;
+    return row(dot || null, singer.name, below, icon("next"), () => show(() => singerSheet(singer.id)));
   }));
 }
 
@@ -1182,8 +1185,13 @@ function singerSheet(id) {
   const select = make("select");
   microphones(select, singer.phone ? text.phone : text.any, singer.microphone);
   select.onchange = () => order("give", { singer: id, choice: JSON.parse(select.value) });
+  const whose = make("select");
+  whose.replaceChildren(new Option(text.noprofile, ""), ...board.profiles.map(({ id, name }) => new Option(name, id)));
+  whose.value = singer.profile?.id ?? "";
+  whose.onchange = () => order("profile", { singer: id, profile: whose.value || null });
   return [sheetTop(singer.name, singer.phone ? singer.here ? text.online : text.away : text.nophone),
     make("label", "", make("span", "", text.sing), select),
+    ...(board.profiles.length ? [make("label", "", make("span", "", text.profile), whose)] : []),
     ...(singer.phone ? [] : [button(text.remove, () => { order("remove", { singer: id }); shut(); })])];
 }
 

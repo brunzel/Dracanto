@@ -1147,7 +1147,7 @@
     ("Who sings next?", "Sırada kim var?"),
     ("Go on without an end", "Sonu olmadan devam et"),
     ("Queue", "Sıra"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: söyle · Tab: sıralama · Boşluk: düzenleyen · Delete: çıkar · P: yazdır"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: söyle · Tab: sıralama · Boşluk: düzenleyen · F2: profil · Delete: çıkar · P: yazdır"),
     ("Print the picture", "Resmi yazdır"),
     ("Open end", "Açık uçlu"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Henüz bekleyen yok. Telefonlardan şarkı seçin: aynı şarkıyı isteyenler birlikte söyler."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "Dışa aktarma tamamlandı"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Yeni dosya {file} tüm sonuçları içeriyor ({n}). Bulunduğu yer: {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
+    ("Keep the name", "Adı koru"),
 ]

@@ -43,6 +43,7 @@ Lässt sich ein Ergebnis nicht speichern, versucht X es noch einmal, und Y macht
 gilt auf jeder Seite, die diese Frage zeigt. Sonst behalten beide ihre übliche Wirkung.
 
 Auf der Ergebnisseite spielt ein Druck auf einen der Sticks die aufgenommenen Stimmen ab oder hält sie an.
+Bei Open Mic wählt er ein Profil für den Gast.
 
 ## In der Songauswahl
 

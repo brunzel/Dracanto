@@ -152,15 +152,17 @@ fn draw_row(c: &mut Canvas<'_>, row: &TopRow, rect: Rect) {
     let points = score_label(row.score);
     let at = [rect.right() - 12.0 * s, middle - 12.0 * s];
     let taken = c.line(&points, at, font, ink, 90.0 * s, Align::Right);
-    let name = match (row.name.as_str(), row.guest) {
-        ("", _) => tr("Guest").to_string(),
-        (name, true) => format!("{name} · {}", tr("Guest")),
-        (name, false) => name.to_string(),
-    };
     let x = rect.x + 42.0 * s;
     let room = rect.right() - 24.0 * s - taken - x;
     let font = c.body(17.0);
-    c.line(&name, [x, middle - 19.0 * s], font, TEXT, room, Align::Left);
+    c.line(
+        &row.name,
+        [x, middle - 19.0 * s],
+        font,
+        TEXT,
+        room,
+        Align::Left,
+    );
     // Old files of UltraStar have no dates.
     let date = match row.date {
         0 => String::new(),

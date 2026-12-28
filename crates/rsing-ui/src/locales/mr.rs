@@ -1147,7 +1147,7 @@
     ("Who sings next?", "पुढे कोण गाणार?"),
     ("Go on without an end", "शेवट न ठरवता सुरू ठेवा"),
     ("Queue", "रांग"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: गा · Tab: क्रमवारी · Space: आयोजक · Delete: काढा · P: प्रिंट"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: गा · Tab: क्रमवारी · Space: आयोजक · F2: प्रोफाइल · Delete: काढा · P: प्रिंट"),
     ("Print the picture", "चित्र प्रिंट करा"),
     ("Open end", "ठरलेला शेवट नाही"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "अजून कोणी थांबलेले नाही. फोनवर गाणी निवडा: ज्यांना तेच गाणे हवे, ते एकत्र गातात."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "निर्यात पूर्ण झाली"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "नवीन फाइल {file} मध्ये सर्व निकाल आहेत ({n}). ती {folder} मध्ये सापडेल."),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
+    ("Keep the name", "नाव तसेच ठेवा"),
 ]

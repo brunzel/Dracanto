@@ -1147,7 +1147,7 @@
     ("Who sings next?", "Quem canta agora?"),
     ("Go on without an end", "Continuar sem fim"),
     ("Queue", "Fila"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: cantar · Tab: classificação · Espaço: organizador · Delete: remover · P: imprimir"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: cantar · Tab: classificação · Espaço: organizador · F2: perfil · Delete: remover · P: imprimir"),
     ("Print the picture", "Imprimir a imagem"),
     ("Open end", "Sem fim definido"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Ninguém está esperando. Escolham músicas nos celulares: quem quer a mesma canta junto."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "Exportação concluída"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "O novo arquivo {file} contém todos os resultados ({n}). Ele está em {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} de {total}"),
+    ("Keep the name", "Manter o nome"),
 ]

@@ -34,6 +34,14 @@ const PARTS: &str = "ALTER TABLE performances ADD COLUMN part INTEGER NOT NULL D
 /// and 1.1 read the first four singers of such a round and leave the others alone.
 /// Every read of results takes both tables, see `both`.
 const MORE_PERFORMANCES: &str = include_str!("more_performances.sql");
+/// The singers of all results, see the file.
+const PEOPLE: &str = include_str!("people.sql");
+/// How the singer of a result begins whom only the name tells.
+const BY_NAME: &str = "name ";
+/// Whether the singer of a result is known by a profile.
+pub(super) fn has_profile(singer: &str) -> bool {
+    !singer.is_empty() && !singer.starts_with(BY_NAME)
+}
 /// The players for whom `performances` has room.
 const FIRST_SLOTS: usize = 4;
 /// The table with the results of a player.
@@ -135,6 +143,7 @@ impl Store {
         sql(db.execute_batch(CONTESTS))?;
         // Dracanto 1.0 does not look at this one either.
         sql(db.execute_batch(super::ultrastar::TABLE))?;
+        sql(db.execute_batch(PEOPLE))?;
         sql(db.execute_batch("BEGIN IMMEDIATE; UPDATE attempts SET status='interrupted' WHERE status='in_progress'; UPDATE tournaments SET status='interrupted' WHERE status='in_progress'; COMMIT;"))?;
         Ok(Self {
             db,
@@ -566,8 +575,9 @@ impl Store {
     }
     /// Average of the latest `window` results that count, if there are `least`.
     pub fn average(&self, player: &str, window: usize, least: usize) -> Result<Option<f64>> {
-        let own =
-            both("SELECT attempt,score FROM performances WHERE player=?1 AND hit IS NOT NULL");
+        let own = both(
+            "SELECT attempt,score FROM known_performances WHERE player=?1 AND hit IS NOT NULL",
+        );
         let query = format!(
             "SELECT count(*),avg(score) FROM (
                SELECT p.score FROM ({own}) p JOIN attempts a ON a.id=p.attempt

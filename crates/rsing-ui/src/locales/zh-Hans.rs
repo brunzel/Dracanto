@@ -1147,7 +1147,7 @@
     ("Who sings next?", "接下来谁唱？"),
     ("Go on without an end", "不限轮数继续"),
     ("Queue", "队列"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter：开唱 · Tab：排名 · Space：组织者 · Delete：移除 · P：打印"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter：开唱 · Tab：排名 · Space：组织者 · F2：档案 · Delete：移除 · P：打印"),
     ("Print the picture", "打印图片"),
     ("Open end", "不限轮数"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "还没有人排队。请在手机上选歌：想唱同一首的人一起唱。"),
@@ -1212,4 +1212,5 @@
     ("Export finished", "导出完成"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "新文件 {file} 包含全部成绩（{n}）。它位于 {folder}。"),
     ("{first}–{last} of {total}", "{first}–{last}，共 {total}"),
+    ("Keep the name", "保留名字"),
 ]

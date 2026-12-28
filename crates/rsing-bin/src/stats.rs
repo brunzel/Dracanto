@@ -56,6 +56,8 @@ pub(super) struct Statistics {
 const RESULT_REJECTED: &str = "A result could not be saved.";
 const PAUSED: &str = "Recording paused · F5: retry";
 /// Somebody is in the setup twice.
+/// The question of Open Mic for the profiles. All others count from 0.
+const OPEN_MIC: u64 = u64::MAX;
 pub(super) const TWICE: &str = "This player is already in the roster.";
 /// How long the screen says that the results are saved.
 const SAVED_FOR: std::time::Duration = std::time::Duration::from_secs(4);
@@ -111,6 +113,13 @@ impl Statistics {
         if let (Some(worker), Ok(song)) = (&mut self.worker, data::fingerprint(song)) {
             let read = Read::Holders { song, of: singers };
             worker.read(self.holder_request, read);
+        }
+    }
+
+    /// Ask for all profiles, which the guests of Open Mic can get.
+    pub fn ask_open_profiles(&mut self) {
+        if let Some(worker) = &mut self.worker {
+            worker.read(OPEN_MIC, Read::Singers);
         }
     }
 
@@ -290,6 +299,7 @@ impl App {
                     self.statistics.singers = Some(singers.unwrap_or_default());
                     self.show_ultrastar();
                 }
+                Reply::Singers(OPEN_MIC, Ok(singers)) => self.offer_profiles(singers.profiles),
                 Reply::Exported(_, result) => match result {
                     Ok((path, results)) => self.ultrastar_exported(&path, results),
                     Err(e) => {
@@ -331,6 +341,9 @@ impl App {
             self.statistics.request_songs(profile);
             self.statistics.forget_leaders();
             self.request_averages();
+            if self.open_mic.page.running {
+                self.statistics.ask_open_profiles();
+            }
             if let Some(worker) = &mut self.statistics.worker {
                 worker.read(0, Read::Imported);
             }
@@ -808,18 +821,22 @@ impl App {
         self.statistics.ui.adjusting = false;
         if !matches!(
             self.game.state,
-            AppState::PlayerSelect | AppState::ChallengeSetup | AppState::Party | AppState::Stats
+            AppState::PlayerSelect
+                | AppState::ChallengeSetup
+                | AppState::Party
+                | AppState::Stats
+                | AppState::OpenMic
         ) {
             return;
         }
-        if self.game.state != AppState::Stats {
-            self.setup_players().adjusting = false;
-        }
         self.statistics.profile_parent = Some(self.game.state);
-        self.statistics.profile_target = if self.game.state == AppState::Stats {
-            tr("Player").to_string()
-        } else {
-            numbered("Player {n}", self.setup_players().editing + 1)
+        self.statistics.profile_target = match self.game.state {
+            AppState::Stats => tr("Player").to_string(),
+            AppState::OpenMic => self.assigned_guest(),
+            _ => {
+                self.setup_players().adjusting = false;
+                numbered("Player {n}", self.setup_players().editing + 1)
+            }
         };
         self.statistics.profile_search.clear();
         self.statistics.profile_name.clear();
@@ -1054,6 +1071,19 @@ impl App {
             self.statistics.profile_parent = None;
             self.game.state = AppState::Stats;
             self.refresh_stats();
+            return;
+        }
+        if self.statistics.profile_parent == Some(AppState::OpenMic) {
+            if p.id.is_some() {
+                if p.id == self.statistics.profile_pending_delete {
+                    return;
+                }
+                self.statistics.write(Write::Profile(p.clone()));
+            }
+            self.assign_profile(p);
+            self.statistics.profile_creating = false;
+            self.statistics.profile_parent = None;
+            self.game.state = AppState::OpenMic;
             return;
         }
         if p.id.is_some() {
@@ -1602,7 +1632,11 @@ pub(super) fn draw_profiles(
         }
         if !stats.profile_deleting {
             c.button(
-                tr(if filter { "All players" } else { "Guest" }),
+                tr(match stats.profile_parent {
+                    Some(AppState::Stats) => "All players",
+                    Some(AppState::OpenMic) => rsing_ui::ultrastar_panel::KEEP_NAME,
+                    _ => "Guest",
+                }),
                 [380.0, 568.0, 240.0, 48.0],
                 Action::Profile(51),
                 stats.profile_cursor == 51,

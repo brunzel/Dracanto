@@ -1147,7 +1147,7 @@
     ("Who sings next?", "Wa zai yi waƙa na gaba?"),
     ("Go on without an end", "Ci gaba ba tare da ƙarshe ba"),
     ("Queue", "Layi"),
-    ("Enter: sing · Tab: standings · Space: organizer · Delete: remove · P: print", "Enter: waƙa · Tab: matsayi · Space: mai shirya · Delete: cire · P: buga"),
+    ("Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print", "Enter: waƙa · Tab: matsayi · Space: mai shirya · F2: bayanan ɗan wasa · Delete: cire · P: buga"),
     ("Print the picture", "Buga hoton"),
     ("Open end", "Babu iyaka"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Babu mai jira tukuna. Zaɓi waƙoƙi a wayoyi: masu son iri ɗaya za su yi tare."),
@@ -1212,4 +1212,5 @@
     ("Export finished", "An gama fitarwa"),
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Sabon fayil {file} yana ɗauke da duk sakamako ({n}). Za ka same shi a {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} cikin {total}"),
+    ("Keep the name", "Bar sunan"),
 ]
