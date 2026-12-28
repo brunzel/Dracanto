@@ -78,9 +78,9 @@ Phones of the same model are equally late, so the delay belongs to the model. A 
 never measured gets 120 ms. Measure it once here, as above, with the phone of the chosen player,
 and every phone of that model has the right value. During a party the game does not measure.
 
-You can give somebody another microphone here, also the phone of somebody else. This holds for the
-evening. All phones stay in the list, and each of them says who sings into it. Whoever wants the own
-phone back taps **Sing with this phone** there.
+You can give somebody another microphone here, also the phone of somebody else. This holds until
+somebody changes it. All phones stay in the list, and each of them says who sings into it. Whoever
+wants the own phone back taps **Sing with this phone** there.
 
 A phone that has been a microphone once stays in the list and keeps its person, also when it is
 switched off and after the next start of the game. Until it is back, the list says what is missing.

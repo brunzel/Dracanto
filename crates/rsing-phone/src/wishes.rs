@@ -280,17 +280,18 @@ impl Wishes {
         self.revision += u64::from(!left.is_empty());
     }
 
-    /// Who remains alone sings with others who want the same song by now.
+    /// Who remains alone sings with others who want the same song by now, and a free place
+    /// in a group is for whoever waits alone for it.
     fn merge(&mut self, id: u64) {
         let Some(at) = self.groups.iter().position(|group| group.id == id) else {
             return;
         };
-        if self.groups[at].guests.len() != 1 || self.groups[at].ready() {
-            return;
-        }
-        let song = &self.groups[at].song;
+        let free = |group: &Group| !group.guests.is_empty() && !group.full();
+        let waits = |group: &Group| !group.guests.is_empty() && !group.ready();
+        let own = &self.groups[at];
         let others = |(other, group): &(usize, &Group)| {
-            *other != at && group.song == *song && !group.full() && !group.guests.is_empty()
+            let same = *other != at && group.song == own.song;
+            same && free(own) && free(group) && (waits(own) || waits(group))
         };
         let other = self.groups.iter().enumerate().find(others);
         if let Some((other, _)) = other {
@@ -299,6 +300,14 @@ impl Wishes {
             let later = std::mem::take(&mut self.groups[from].guests);
             self.groups[to].guests.extend(later);
         }
+    }
+
+    /// Whether `id` waits for a song or sings.
+    pub fn concern(&self, id: &str) -> bool {
+        self.groups
+            .iter()
+            .chain(&self.now)
+            .any(|group| group.has(id))
     }
 
     /// Drop everything that `keeps` refuses: songs that are gone.
@@ -432,13 +441,15 @@ mod tests {
         wishes.withdraw("x", "b");
         assert_eq!(
             queue(&wishes),
-            ["x: A & C & D & E & F"],
-            "they stay together"
+            ["x: A & C & D & E & F & G"],
+            "G has waited for this place"
         );
+        wishes.withdraw("x", "c");
+        assert_eq!(queue(&wishes), ["x: A & D & E & F & G"], "they stay");
         wishes.wish("x", guest("H"));
-        assert_eq!(queue(&wishes), ["x: A & C & D & E & F & H"]);
         wishes.wish("x", guest("I"));
-        assert_eq!(queue(&wishes)[1], "x: G & I");
+        assert_eq!(queue(&wishes), ["x: A & D & E & F & G & H"]);
+        assert_eq!(open(&wishes), ["x: I"]);
     }
 
     #[test]

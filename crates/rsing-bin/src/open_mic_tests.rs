@@ -1,13 +1,14 @@
 use super::*;
 use rsing_phone::room::Hello;
 use rsing_phone::Phones;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// The mode with a real page for phones, which only this computer can reach.
 fn evening(songs: &[&str]) -> (App, Evening) {
     static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let folder = std::env::temp_dir().join(format!("rsing-open-{}-{count}", std::process::id()));
-    let address = std::net::Ipv4Addr::LOCALHOST.into();
+    let address = Ipv4Addr::LOCALHOST.into();
     let phones = Phones::open(&folder, address, 18_443).unwrap();
     let mut app = crate::medley::tests::app();
     app.game.library = songs
@@ -239,11 +240,27 @@ fn another_microphone_on_the_page_leaves_the_phones_alone() {
 
 #[test]
 fn works_only_with_proof() {
-    assert_eq!(check_of(MicState::Works, true, false), Ok(()));
-    assert_eq!(check_of(MicState::Works, false, false), Err(SILENT));
-    assert_eq!(check_of(MicState::Works, true, true), Err(UNDECIDED));
-    assert!(check_of(MicState::Failed, true, false).is_err());
-    assert!(check_of(MicState::Muted, true, false).is_err());
+    assert_eq!(check_of(MicState::Works, true), Ok(()));
+    assert_eq!(check_of(MicState::Works, false), Err(SILENT));
+    assert!(check_of(MicState::Failed, true).is_err());
+    assert!(check_of(MicState::Muted, true).is_err());
+}
+
+#[test]
+fn the_evening_goes_on_at_another_address() {
+    let (mut app, _evening) = evening(&["One"]);
+    wish(&app, join(&app, "Ada"), "keyOne");
+    let guests = |app: &App| app.phone_desk.room().unwrap().everybody().len();
+    let host = |app: &App| app.phone_desk.phones().unwrap().host();
+    let first = host(&app);
+    let port = first.port();
+    app.phone_desk.move_to(Ipv6Addr::LOCALHOST.into(), port);
+    assert_ne!(host(&app), first);
+    assert_eq!(guests(&app), 1);
+    // Back in the first network, the printed picture is right again.
+    app.phone_desk.move_to(Ipv4Addr::LOCALHOST.into(), port);
+    assert_eq!(host(&app), first);
+    assert_eq!(guests(&app), 1);
 }
 
 #[test]

@@ -46,6 +46,9 @@ pub(super) fn set_delay(settings: &mut Settings, input: &Assignment, delay_ms: i
 pub(super) struct PhoneDesk {
     /// Nobody can connect before somebody asks for the picture.
     phones: Option<Phones>,
+    /// The same room at the addresses that the computer had before. It may get one of them
+    /// again, and then the printed picture has to work.
+    before: Vec<Phones>,
     shown: bool,
     tidy_ms: f64,
     /// The inputs of the song that is sung.
@@ -114,7 +117,11 @@ impl PhoneDesk {
     }
 
     pub(super) fn room(&self) -> Option<&Room> {
-        self.phones.as_ref().map(Phones::room)
+        self.phones
+            .iter()
+            .chain(&self.before)
+            .next()
+            .map(Phones::room)
     }
 
     /// At the start of the game: the phones of the last time look for their page.
@@ -133,22 +140,31 @@ impl PhoneDesk {
         // With several networks, the automatic choice may be the wrong one.
         let wanted = std::env::var("RSING_PHONE_ADDRESS").ok();
         let wanted = wanted.and_then(|address| address.parse().ok());
-        let address = wanted.or_else(rsing_phone::local_address);
-        let same = |phones: &Phones| Some(phones.host().ip()) == address;
+        match wanted.or_else(rsing_phone::local_address) {
+            Some(address) => self.move_to(address, rsing_phone::PORT),
+            // The page stays: the network may come back.
+            None if self.phones.is_some() => {}
+            None => eprintln!("[phones] this computer is in no network"),
+        }
+    }
+
+    /// The phones find the page at this address from now on.
+    pub(super) fn move_to(&mut self, address: std::net::IpAddr, port: u16) {
+        let same = |phones: &Phones| phones.host().ip() == address;
         if self.phones.as_ref().is_some_and(same) {
             return;
         }
-        if let Some(phones) = &self.phones {
-            phones.keep();
+        self.before.extend(self.phones.take());
+        if let Some(at) = self.before.iter().position(same) {
+            self.phones = Some(self.before.swap_remove(at));
+            return;
         }
-        let opened = address
-            .ok_or_else(|| "this computer is in no network".to_string())
-            .and_then(|address| Phones::open(&folder(), address, rsing_phone::PORT))
-            .inspect(|phones| phones.room().set_shrink(small_copy));
-        self.phones = opened
-            .map_err(|error| eprintln!("[phones] {error}"))
-            .ok()
-            .or(self.phones.take().filter(|_| address.is_none()));
+        let opened = match self.before.first() {
+            Some(known) => known.open_also(address, port),
+            None => Phones::open(&folder(), address, port)
+                .inspect(|phones| phones.room().set_shrink(small_copy)),
+        };
+        self.phones = opened.map_err(|error| eprintln!("[phones] {error}")).ok();
     }
 }
 
@@ -231,7 +247,17 @@ impl App {
     pub(super) fn toggle_phones(&mut self) {
         self.phone_desk.shown = !self.phone_desk.shown;
         if self.phone_desk.shown {
-            self.phone_desk.connect();
+            self.connect_phones();
+        }
+    }
+
+    /// Open the page of the phones. A new room gets everything that guests can choose.
+    pub(super) fn connect_phones(&mut self) {
+        let known = self.phone_desk.room().is_some();
+        self.phone_desk.connect();
+        if !known && self.phone_desk.room().is_some() && self.open_mic.page.running {
+            self.offer_songs();
+            self.offer_profiles(self.open_mic.profiles.clone());
         }
     }
 
@@ -323,6 +349,12 @@ impl App {
     pub(super) fn follow_phones(&mut self, dt_ms: f64) {
         if self.phone_desk.phones.is_none() {
             return;
+        }
+        // The picture on the screen leads nowhere once the computer has left the network.
+        let seen = self.phone_desk.shown || self.open_mic.page.running;
+        let due = seen && self.phone_desk.tidy_ms + dt_ms >= TIDY_MS;
+        if due && self.phone_desk.phones.as_ref().is_some_and(Phones::gone) {
+            self.connect_phones();
         }
         let (people, theme) = (self.people(), self.phone_theme());
         let measured = self.pitch_test.as_ref().is_some_and(|page| page.measures());

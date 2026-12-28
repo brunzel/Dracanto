@@ -34,7 +34,7 @@ const MAX_MESSAGE: usize = 32 * 1024;
 const CURVE_MS: f64 = 6000.0;
 
 pub struct Shared {
-    pub room: Room,
+    pub room: Arc<Room>,
     /// Part of the address in the picture. Only who sees the screen can join.
     pub key: String,
     pub address: String,
@@ -308,7 +308,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let shared = Arc::new(Shared {
-            room: Room::default(),
+            room: Arc::default(),
             key: "secret".into(),
             address: "https://192.0.2.1:8443/#secret".into(),
             calibrate: AtomicBool::new(false),

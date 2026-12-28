@@ -52,6 +52,10 @@ apart is in the way.
   so it is in the list after the next start, as not connected. Only somebody at the computer removes it. If
   the browser has forgotten who it is, a phone that signs in with the same name takes its place. The role of
   the organizer is not kept. If phones are registered, the game opens the page when it starts.
+- **One room for the whole evening.** If the computer gets another address, a second page opens at it with the
+  same room (`Phones::open_also`), and the old one stays open for whoever is still there. Names, wishes, the
+  queue and the organizers stay. A phone keeps its name for the evening, also while it is gone, and nobody
+  who waits, sings or organizes loses the place to somebody new.
 - **A phone keeps the profile that it was given.** The same file holds its id, also for a phone that was never a
   microphone. It belongs to the name that was entered there, so another name ends it. The results get the
   profile only when a group begins to sing (`people_of` in `rsing-bin/src/open_mic.rs`); on the stage and in the
@@ -85,6 +89,9 @@ apart is in the way.
 - **Standby stops the recording.** The page keeps the screen on. If somebody locks the phone anyway, the
   computer shows it as paused, and the page goes on by itself when it is visible again. If the browser
   insists on a tap, the page asks for one.
+- **A short stop is no delay.** A call or a busy phone can stop the recording for a moment, and all later
+  frames would seem early or late by that time. The page compares the last half second with what it knew
+  and starts anew if they differ by more than 30 ms (`timing.rs` in `rsing-phone-web`).
 - **The measurement is that of the game.** The microphone page uses the same tones and the same
   comparison (`delay_tones` in `rsing-scoring`).
 

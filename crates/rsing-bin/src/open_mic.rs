@@ -32,7 +32,7 @@ pub(super) struct OpenMic {
     /// The places of the songs in the library, by their ids for the phones.
     songs: HashMap<String, usize>,
     /// The profiles of the statistics, for guests who have one.
-    profiles: Vec<Person>,
+    pub profiles: Vec<Person>,
     /// The id of the guest who gets a profile now.
     assigned: String,
     /// Without a network, since the last try.
@@ -40,10 +40,7 @@ pub(super) struct OpenMic {
 }
 
 /// What is known about the microphone of one singer before the song.
-fn check_of(state: MicState, heard: bool, undecided: bool) -> Result<(), &'static str> {
-    if undecided {
-        return Err(UNDECIDED);
-    }
+fn check_of(state: MicState, heard: bool) -> Result<(), &'static str> {
     match rsing_ui::mic_test::mic_notice(state) {
         Some(notice) => Err(notice),
         // It may still be opening.
@@ -58,7 +55,7 @@ impl App {
         self.open_mic.page.running = true;
         self.open_mic.page.notice = None;
         self.game.state = AppState::OpenMic;
-        self.phone_desk.connect();
+        self.connect_phones();
         self.offer_songs();
         self.statistics.ask_open_profiles();
     }
@@ -328,10 +325,15 @@ impl App {
             let mic = self.setup_mic.as_ref();
             let state = mic.map_or(MicState::Works, |mic| mic.states[player]);
             let heard = mic.is_some_and(|mic| mic.heard[player]);
-            (
-                name.clone(),
-                check_of(state, heard, undecided.contains(name)),
-            )
+            // Without a choice, somebody would sing into a microphone of the computer
+            // without knowing it.
+            let waits = undecided.iter().find(|(other, _)| other == name);
+            let checked = match waits {
+                Some((_, MicState::Off)) => Err(UNDECIDED),
+                Some((_, state)) => check_of(*state, false),
+                None => check_of(state, heard),
+            };
+            (name.clone(), checked)
         };
         singers
             .iter()
@@ -379,12 +381,11 @@ impl App {
         if self.game.state != AppState::OpenMic {
             return;
         }
-        if self.phone_desk.room().is_none() {
+        if self.phone_desk.phones().is_none() {
             self.open_mic.alone_ms += dt_ms;
             if self.open_mic.alone_ms >= RETRY_MS {
                 self.open_mic.alone_ms = 0.0;
-                self.phone_desk.connect();
-                self.offer_songs();
+                self.connect_phones();
             }
         }
         if self.open_mic.check.is_none() {

@@ -10,6 +10,11 @@ const HALF_WINDOW_MS: f64 = 3000.0;
 /// A block this much behind the others means that the recording stood still, for
 /// example during a call. Then the old relation is void.
 const BREAK_MS: f64 = 400.0;
+/// A shorter stop shows only over time: for so long, not one block came as early as the
+/// known ones. A page that was busy gets all blocks at once afterwards, so its last one is
+/// early again.
+const LOOK_MS: f64 = 500.0;
+const SHIFT_MS: f64 = 30.0;
 
 /// Relation between the frame counter of the audio device and the page clock.
 #[derive(Clone, Copy, Debug, Default)]
@@ -18,6 +23,9 @@ pub struct FrameClock {
     now: Option<f64>,
     before: Option<f64>,
     half_began_ms: f64,
+    /// Smallest lag since the last look, and when that was.
+    newest: Option<f64>,
+    looked_ms: f64,
 }
 
 impl FrameClock {
@@ -27,6 +35,16 @@ impl FrameClock {
         let lag = page_ms - frame_ms;
         if self.lag().is_some_and(|known| lag > known + BREAK_MS) {
             *self = Self::default();
+        }
+        let newest = self.newest.map_or(lag, |known| known.min(lag));
+        self.newest = Some(newest);
+        if page_ms - self.looked_ms > LOOK_MS {
+            if self.lag().is_some_and(|known| newest > known + SHIFT_MS) {
+                (self.now, self.before) = (Some(newest), None);
+                self.half_began_ms = page_ms;
+            }
+            self.newest = None;
+            self.looked_ms = page_ms;
         }
         if self.now.is_none() || page_ms - self.half_began_ms > HALF_WINDOW_MS {
             self.before = self.now;
@@ -144,6 +162,38 @@ mod tests {
         // The recording stood still for ten seconds.
         assert_eq!(clock.arrived(1010.0, 11_010.0), 11_010.0);
         assert_eq!(clock.arrived(1020.0, 11_020.0), 11_020.0);
+    }
+
+    #[test]
+    fn a_short_stop_of_the_recording_is_noticed_within_a_second() {
+        for stop_ms in [50.0, 150.0, 300.0, 390.0] {
+            let mut clock = FrameClock::default();
+            for block in 0..3000 {
+                let frame_ms = f64::from(block) * 10.0;
+                let halted = if block >= 1000 { stop_ms } else { 0.0 };
+                // Every block needs 8 to 20 ms.
+                let page_ms = frame_ms + halted + 8.0 + f64::from(block * 7 % 13);
+                let wrong = clock.arrived(frame_ms, page_ms) - (frame_ms + halted + 8.0);
+                if !(1000..1110).contains(&block) {
+                    assert!(wrong.abs() < 15.0, "{stop_ms}, {block}: {wrong}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_busy_page_does_not_move_the_time_of_a_recording() {
+        let mut clock = FrameClock::default();
+        for block in 0..3000 {
+            let frame_ms = f64::from(block) * 10.0;
+            // For 350 ms of every second, nothing gets through. Then all comes at once.
+            let within = frame_ms % 1000.0;
+            let page_ms = frame_ms.max(frame_ms - within + 350.0) + 8.0;
+            let time = clock.arrived(frame_ms, page_ms);
+            if block > 40 {
+                assert!((time - frame_ms - 8.0).abs() < 1.0, "{block}: {time}");
+            }
+        }
     }
 
     #[test]

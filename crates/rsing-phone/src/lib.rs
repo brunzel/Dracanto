@@ -85,11 +85,12 @@ pub fn expects_phones(folder: &Path) -> bool {
     !read_register(folder).is_empty()
 }
 
-/// The page for the phones. It is there until the program ends.
+/// The page for the phones at one address of this computer. It is there until the program
+/// ends.
 pub struct Phones {
     folder: PathBuf,
     /// What the file of the registered phones says.
-    kept: Mutex<Register>,
+    kept: Arc<Mutex<Register>>,
     shared: Arc<Shared>,
     host: SocketAddr,
     picture: Vec<Vec<bool>>,
@@ -99,6 +100,27 @@ impl Phones {
     /// Open the page at `address` on the port of the last time, or on the first free one
     /// from `port` on. `folder` keeps the certificate, the key and the port.
     pub fn open(folder: &Path, address: IpAddr, port: u16) -> Result<Self, String> {
+        let register = read_register(folder);
+        let room = Room::default();
+        room.restore(register.clone());
+        let kept = Arc::new(Mutex::new(register));
+        Self::open_room(folder, address, port, Arc::new(room), kept)
+    }
+
+    /// The same room at another address, because the computer is in another network now.
+    /// Guests, wishes and songs stay, and the page at the old address does, too.
+    pub fn open_also(&self, address: IpAddr, port: u16) -> Result<Self, String> {
+        let (room, kept) = (Arc::clone(&self.shared.room), Arc::clone(&self.kept));
+        Self::open_room(&self.folder, address, port, room, kept)
+    }
+
+    fn open_room(
+        folder: &Path,
+        address: IpAddr,
+        port: u16,
+        room: Arc<Room>,
+        kept: Arc<Mutex<Register>>,
+    ) -> Result<Self, String> {
         let tls = certificate::server_config(folder, address)?;
         let known = Door::read(folder);
         let usual = port..=port.saturating_add(MORE_PORTS);
@@ -117,9 +139,6 @@ impl Phones {
         let key = door.key;
         let link = format!("https://{host}/#{key}");
         let picture = server::picture(&link)?;
-        let register = read_register(folder);
-        let room = Room::default();
-        room.restore(register.clone());
         let shared = Arc::new(Shared {
             room,
             address: link,
@@ -134,7 +153,7 @@ impl Phones {
             .map_err(|e| e.to_string())?;
         Ok(Phones {
             folder: folder.to_path_buf(),
-            kept: Mutex::new(register),
+            kept,
             shared,
             host,
             picture,
@@ -169,6 +188,11 @@ impl Phones {
     /// Where the page is. The computer may have moved to another network since.
     pub fn host(&self) -> SocketAddr {
         self.host
+    }
+
+    /// Whether this computer has lost the address of the page.
+    pub fn gone(&self) -> bool {
+        UdpSocket::bind((self.host.ip(), 0)).is_err()
     }
 
     /// A page to print and hang up. `lines` stand below the picture.
@@ -254,6 +278,12 @@ mod tests {
         let again = Phones::open(&folder, address, port).unwrap();
         assert_eq!(again.shared().key, phones.shared().key);
         assert_eq!(again.room().register(), phones.room().register());
+        // In another network it is the same evening, and the key is the same.
+        let moved = phones.open_also(address, port).unwrap();
+        assert_ne!(moved.host(), phones.host());
+        assert_eq!(moved.shared().key, phones.shared().key);
+        assert_eq!(moved.room().everybody().len(), 1);
+        assert!(!phones.gone());
         std::fs::write(folder.join(REGISTER), "nonsense").unwrap();
         assert!(!expects_phones(&folder));
         let _ = std::fs::remove_dir_all(folder);

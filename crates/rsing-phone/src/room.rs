@@ -1,13 +1,13 @@
 //! Who is connected, and what their phones have reported.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use rsing_library::stats::Person;
-use rsing_platform::mic::{self, RemoteInput, RemotePitch};
+use rsing_platform::mic::{self, MicState, RemoteInput, RemotePitch};
 use rsing_scoring::delay_tones::{evaluate, median, quantile, Heard, Outcome};
 
 use crate::songs::Songs;
@@ -28,6 +28,7 @@ const RECENT_MS: f64 = 10_000.0;
 const AWAY_MS: f64 = 60.0 * 60_000.0;
 const MAX_NAME: usize = 20;
 const MAX_DEVICE: usize = 200;
+const MAX_ID: usize = 64;
 
 /// What a phone sends.
 #[derive(Debug, Deserialize)]
@@ -451,6 +452,11 @@ impl Inside {
                 if let Some(entered) = entered {
                     entered.microphone = choice;
                 } else if let Some(phone) = phone {
+                    if choice.is_none() {
+                        // Whoever got this phone meanwhile gives it back.
+                        let own = phone.input.name();
+                        self.given.retain(|(_, input)| input.0 != own);
+                    }
                     phone.microphone = choice;
                 }
             }
@@ -506,7 +512,9 @@ impl Inside {
 
     /// What a phone says counts more than what was given at the computer before.
     fn decide_anew(&mut self, place: usize) {
-        let phone = &self.phones[place];
+        let Some(phone) = self.phones.get(place) else {
+            return;
+        };
         let (person, own) = (self.person(phone).cloned(), phone.input.name().to_string());
         self.given
             .retain(|(other, input)| Some(other) != person.as_ref() && input.0 != own);
@@ -547,9 +555,10 @@ impl Inside {
         found
     }
 
-    /// The person who sings into a phone.
+    /// The person who sings into a phone. At a party, everybody has a phone of their own,
+    /// and what somebody chose before does not count.
     fn person(&self, phone: &Phone) -> Option<&String> {
-        let chosen = phone.person.as_ref();
+        let chosen = phone.person.as_ref().filter(|_| !self.accepting);
         let named = |name: &String| {
             let mut people = self.people.iter();
             people.find(|person| person.to_lowercase() == name.trim().to_lowercase())
@@ -578,10 +587,20 @@ impl Inside {
     /// The name of the phone `id`, with a number if another phone has it.
     fn own_name(&self, id: &str, name: &str) -> String {
         let name = if name.is_empty() { "?" } else { name };
+        let known = self.phones.iter().find(|phone| phone.id == id);
+        // Nobody gets another name while the evening goes on, also if a better one is free
+        // by now: the game may have this singer on the stage.
+        let stays = known
+            .filter(|phone| !phone.absent && phone.signed.to_lowercase() == name.to_lowercase());
+        if let Some(phone) = stays {
+            return phone.name.clone();
+        }
         let taken = |wanted: &str| {
-            // Who has not come yet gives way, see [`Room::enter`].
-            let here = self.phones.iter().filter(|phone| !phone.absent);
-            let phones = here.map(|phone| (&phone.id, &phone.name));
+            // Who has not come yet gives way to a new phone, see [`Room::enter`], but not
+            // to another one that is known.
+            let phones = self.phones.iter();
+            let phones = phones.filter(|phone| known.is_some() || !phone.absent);
+            let phones = phones.map(|phone| (&phone.id, &phone.name));
             let entered = self.singers.iter().map(|s| (&s.guest.id, &s.guest.name));
             let mut others = phones.chain(entered).filter(|(other, _)| *other != id);
             others.any(|(_, name)| name.to_lowercase() == wanted.to_lowercase())
@@ -589,6 +608,11 @@ impl Inside {
         let numbered = (2..).map(|n| format!("{name} {n}"));
         let mut names = std::iter::once(name.to_string()).chain(numbered);
         names.find(|name| !taken(name)).unwrap_or_default()
+    }
+
+    /// Whether the evening needs this phone, also while it is locked for a long time.
+    fn needed(&self, phone: &Phone) -> bool {
+        phone.organizer || self.wishes.concern(&phone.id)
     }
 }
 
@@ -644,13 +668,19 @@ impl Room {
     }
 
     fn inside(&self) -> MutexGuard<'_, Inside> {
-        self.inside.lock().expect("room")
+        // An error on the thread of one phone must not end the game.
+        self.inside.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Give a phone its place back or a free one. `None` if the room is full.
     pub fn enter(&self, hello: Hello) -> Option<(usize, u64)> {
         let entered_ms = self.now_ms();
         let id = hello.id;
+        // No page has such an id. An empty one would be a free place, and one with a space
+        // could be that of somebody without a phone.
+        if id.is_empty() || id.len() > MAX_ID || id.contains(char::is_whitespace) {
+            return None;
+        }
         let name = clean(hello.name, MAX_NAME);
         let mut guard = self.inside();
         let inside = &mut *guard;
@@ -658,6 +688,8 @@ impl Room {
         inside.wishes.rename(id, &name);
         inside.connections += 1;
         let connection = inside.connections;
+        let needed = inside.phones.iter().filter(|phone| inside.needed(phone));
+        let needed: Vec<String> = needed.map(|phone| phone.id.clone()).collect();
         let phones = &mut inside.phones;
         let find = |wanted: &dyn Fn(&Phone) -> bool| phones.iter().position(wanted);
         // A new address of the computer or another browser gives a phone a new id. The
@@ -666,7 +698,7 @@ impl Room {
         let same_name = |phone: &Phone| {
             phone.absent && !wanted.is_empty() && phone.name.to_lowercase() == wanted
         };
-        let free = |phone: &Phone| phone.connection.is_none();
+        let free = |phone: &Phone| phone.connection.is_none() && !needed.contains(&phone.id);
         let place = find(&|phone| phone.id == id)
             .or_else(|| find(&same_name))
             .or_else(|| find(&Phone::vacant))
@@ -696,6 +728,8 @@ impl Room {
                 if known.signed.to_lowercase() != phone.signed.to_lowercase() {
                     known.profile = None;
                 }
+                // Only somebody at the computer gives this role, and not to a name.
+                known.organizer &= known.id == phone.id;
                 known.signed = phone.signed;
                 known.input.set_here(true);
                 known.id = phone.id;
@@ -871,11 +905,12 @@ impl Room {
             let away = phone.connection.is_none() && now - phone.entered_ms > AWAY_MS;
             away && !phone.registered && !phone.vacant()
         };
-        for place in 0..inside.phones.len() {
-            let phone = &mut inside.phones[place];
-            if !gone(phone) || phone.absent {
+        for place in (0..inside.phones.len()).rev() {
+            let concerns = |phone: &&Phone| gone(phone) && !phone.absent && !inside.needed(phone);
+            if inside.phones.get(place).filter(concerns).is_none() {
                 continue;
             }
+            let phone = &mut inside.phones[place];
             if phone.profile.is_none() {
                 inside.remove(place);
                 continue;
@@ -956,7 +991,11 @@ impl Room {
         let mut inside = self.inside();
         inside.wishes.keep_songs(|song| songs.has(song));
         inside.songs = Arc::new(songs);
-        inside.songs_revision += 1;
+        // A page may stay open while the game starts again. So the number says when, and no
+        // two starts have the same one.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |now| now.as_millis() as u64);
+        inside.songs_revision = now.max(inside.songs_revision + 1);
     }
 
     /// What makes a small copy of a song that is too large for a phone.
@@ -1019,7 +1058,15 @@ impl Room {
 
     /// The group on the stage goes back to the head of the queue.
     pub fn return_group(&self) {
-        self.inside().wishes.take_back();
+        let mut inside = self.inside();
+        inside.wishes.take_back();
+        // Whoever was removed meanwhile does not come back with the others.
+        let guests = inside.wishes.queue().flat_map(|group| group.guests.iter());
+        let gone = guests.filter(|guest| inside.guest(&guest.id).is_none());
+        let gone: Vec<_> = gone.map(|guest| guest.id.clone()).collect();
+        for id in gone {
+            inside.wishes.forget(&id);
+        }
     }
 
     pub fn dissolve_group(&self, id: u64) {
@@ -1027,17 +1074,24 @@ impl Room {
     }
 
     /// Who of `singers` has a phone but no microphone that is on: neither this phone nor
-    /// another one.
-    pub fn undecided(&self, singers: &[String]) -> Vec<String> {
+    /// another one. The phone is off, or away.
+    pub fn undecided(&self, singers: &[String]) -> Vec<(String, MicState)> {
         let inside = self.inside();
         let mut decided = inside.chosen();
         decided.retain(|(_, input)| inside.phone_of(input).is_none_or(|phone| phone.sings));
-        let phones = inside.phones.iter().filter(|p| p.connection.is_some());
-        let names = phones.map(|phone| &phone.name);
-        let waits = |name: &&String| {
-            singers.contains(name) && !decided.iter().any(|(person, _)| person == *name)
+        let phones = inside.phones.iter().filter(|p| !p.vacant() && !p.absent);
+        let waits = |phone: &&Phone| {
+            let decided = decided.iter().any(|(person, _)| *person == phone.name);
+            singers.contains(&phone.name) && !decided
         };
-        names.filter(waits).cloned().collect()
+        let state = |phone: &Phone| match phone.connection {
+            Some(_) => MicState::Off,
+            None => MicState::Away,
+        };
+        phones
+            .filter(waits)
+            .map(|phone| (phone.name.clone(), state(phone)))
+            .collect()
     }
 
     pub fn leave_stage(&self) {
@@ -1326,7 +1380,8 @@ mod tests {
         let singers = ["Ada", "Bob"].map(String::from);
         assert!(room.undecided(&singers).is_empty());
         room.rest(ada, one);
-        assert_eq!(room.undecided(&singers), ["Ada"], "hers is off");
+        let off = [("Ada".to_string(), MicState::Off)];
+        assert_eq!(room.undecided(&singers), off, "hers is off");
         room.hear(ada, one, &[]);
         assert!(room.give("Bob", &wired(0)));
         assert!(room.microphones().contains(&bob_has(wired(0))));
@@ -1678,5 +1733,200 @@ mod tests {
         );
         let shaky = for_pages(Outcome::Unsteady { spread_ms: 40.0 });
         assert_eq!(shaky["result"], "unsteady");
+    }
+
+    fn party() -> Room {
+        let room = Room::default();
+        let song = |id: &str| crate::songs::Song {
+            id: id.into(),
+            ..Default::default()
+        };
+        let songs = ["x", "y", "z"].map(song).to_vec();
+        room.set_songs(Songs::new(songs, Default::default()));
+        room.accept(true);
+        room
+    }
+
+    fn names(room: &Room) -> Vec<String> {
+        let everybody = room.everybody().into_iter();
+        everybody.map(|singer| singer.name).collect()
+    }
+
+    fn an_hour_later(room: &mut Room) {
+        room.began -= std::time::Duration::from_millis(AWAY_MS as u64 + 1);
+        room.tidy();
+    }
+
+    #[test]
+    fn two_people_of_one_name_stay_who_they_are_after_a_restart() {
+        let room = party();
+        for id in ["a", "b"] {
+            let (place, connection) = room.enter(hello(id, "Alex")).unwrap();
+            room.hear(place, connection, &[]);
+        }
+        assert_eq!(names(&room), ["Alex", "Alex 2"]);
+        let register = room.register();
+        let room = party();
+        room.restore(register);
+        // The second one comes first.
+        let (b, second) = room.enter(hello("b", "Alex")).unwrap();
+        room.hear(b, second, &[]);
+        assert_eq!(names(&room), ["Alex 2"]);
+        room.set_people(names(&room));
+        let phone = ("Alex 2 (iPhone)".to_string(), 0);
+        assert_eq!(room.microphones(), [("Alex 2".to_string(), phone)]);
+        assert!(room.undecided(&names(&room)).is_empty());
+        room.enter(hello("a", "Alex")).unwrap();
+        assert_eq!(names(&room), ["Alex", "Alex 2"]);
+    }
+
+    #[test]
+    fn nobody_is_renamed_while_the_evening_goes_on() {
+        let room = party();
+        let (organizer, one) = room.enter(hello("o", "Olga")).unwrap();
+        room.toggle_organizer("o");
+        room.organize(organizer, one, Order::Add { name: "Max".into() });
+        room.enter(hello("m", "Max")).unwrap();
+        assert_eq!(names(&room), ["Olga", "Max 2", "Max"]);
+        let entered = room.everybody()[2].id.clone();
+        room.organize(organizer, one, Order::Remove { singer: entered });
+        // Turning the microphone on says hello again.
+        let (place, two) = room.enter(hello("m", "Max")).unwrap();
+        assert_eq!(names(&room), ["Olga", "Max 2"]);
+        assert_eq!(
+            room.answer(place, two, 0.0, None, None).unwrap().name,
+            "Max 2"
+        );
+        // Another name is another matter.
+        room.enter(hello("m", "Maxi")).unwrap();
+        assert_eq!(names(&room), ["Olga", "Maxi"]);
+    }
+
+    #[test]
+    fn who_waits_for_a_song_or_organizes_may_lock_the_phone_for_hours() {
+        let mut room = party();
+        for (id, name) in [("o", "Olga"), ("a", "Ada"), ("b", "Bob"), ("c", "Cleo")] {
+            let (place, connection) = room.enter(hello(id, name)).unwrap();
+            if ["a", "b"].contains(&id) {
+                room.wish(place, connection, "x");
+            }
+            room.leave(place, connection);
+        }
+        room.toggle_organizer("o");
+        an_hour_later(&mut room);
+        assert_eq!(names(&room), ["Olga", "Ada", "Bob"]);
+        assert_eq!(room.queue()[0].names(), ["Ada", "Bob"]);
+        room.take_group().unwrap();
+        an_hour_later(&mut room);
+        assert_eq!(names(&room).len(), 3, "on the stage");
+        room.leave_stage();
+        an_hour_later(&mut room);
+        assert_eq!(names(&room), ["Olga"]);
+    }
+
+    #[test]
+    fn nobody_inherits_the_role_of_the_organizer_by_name() {
+        let room = party();
+        let (place, connection) = room.enter(hello("a", "Alex")).unwrap();
+        room.hear(place, connection, &[]);
+        let register = room.register();
+        let room = party();
+        room.restore(register);
+        room.toggle_organizer("a");
+        let (place, connection) = room.enter(hello("stranger", "alex")).unwrap();
+        let pong = room.answer(place, connection, 0.0, None, None).unwrap();
+        assert!(!pong.board.unwrap().organizer);
+    }
+
+    #[test]
+    fn strange_ids_get_no_place() {
+        let mut room = party();
+        let (place, connection) = room.enter(hello("a", "Ada")).unwrap();
+        let long = "x".repeat(MAX_ID + 1);
+        for id in ["", "singer 1", &long] {
+            assert!(room.enter(hello(id, "Bob")).is_none(), "{id:?}");
+        }
+        room.enter(hello("b", "Bob")).unwrap();
+        room.leave(place, connection);
+        an_hour_later(&mut room);
+        assert_eq!(names(&room), ["Bob"]);
+    }
+
+    #[test]
+    fn at_a_party_everybody_sings_into_the_own_phone() {
+        let room = Room::default();
+        room.set_people(vec!["Ada".into(), "Anna".into()]);
+        let (anna, one) = room.enter(hello("n", "Anna")).unwrap();
+        room.hear(anna, one, &[]);
+        // In another mode, Ada sang into the phone of Anna.
+        room.choose(anna, one, "Ada".into());
+        assert_eq!(room.microphones()[0].0, "Ada");
+        room.accept(true);
+        let (ada, two) = room.enter(hello("a", "Ada")).unwrap();
+        room.hear(ada, two, &[]);
+        let mut chosen = room.microphones();
+        chosen.sort();
+        let own = |name: &str| (name.to_string(), (format!("{name} (iPhone)"), 0));
+        assert_eq!(chosen, [own("Ada"), own("Anna")]);
+    }
+
+    #[test]
+    fn the_organizer_gives_somebody_the_own_phone_back() {
+        let room = party();
+        for (id, name) in [("a", "Ada"), ("b", "Bob")] {
+            let (place, connection) = room.enter(hello(id, name)).unwrap();
+            room.hear(place, connection, &[]);
+        }
+        room.set_people(names(&room));
+        room.toggle_organizer("b");
+        let phone = ("Ada (iPhone)".to_string(), 0);
+        let of = |name: &str| (name.to_string(), phone.clone());
+        room.give("Bob", &phone);
+        assert!(room.microphones().contains(&of("Bob")));
+        let (bob, connection) = room.enter(hello("b", "Bob")).unwrap();
+        let own = Order::Give {
+            singer: "a".into(),
+            choice: None,
+        };
+        room.organize(bob, connection, own);
+        assert!(room.microphones().contains(&of("Ada")));
+        assert_eq!(room.microphones().len(), 2);
+    }
+
+    #[test]
+    fn a_locked_phone_is_named_before_the_song() {
+        let room = party();
+        let (place, connection) = room.enter(hello("a", "Ada")).unwrap();
+        room.set_people(names(&room));
+        let ada = |state| [("Ada".to_string(), state)];
+        assert_eq!(room.undecided(&names(&room)), ada(MicState::Off));
+        room.leave(place, connection);
+        assert_eq!(room.undecided(&names(&room)), ada(MicState::Away));
+    }
+
+    #[test]
+    fn who_was_removed_does_not_come_back_from_the_stage() {
+        let room = party();
+        let (olga, one) = room.enter(hello("o", "Olga")).unwrap();
+        room.toggle_organizer("o");
+        room.organize(olga, one, Order::Add { name: "Opa".into() });
+        let opa = room.everybody()[1].id.clone();
+        for singers in [vec![opa.clone()], vec!["o".into(), opa.clone()]] {
+            let song = ["x", "y"][singers.len() - 1].to_string();
+            room.organize(olga, one, Order::Assign { song, singers });
+        }
+        room.take_group().unwrap();
+        room.organize(olga, one, Order::Remove { singer: opa });
+        room.return_group();
+        assert!(room.queue().is_empty());
+        assert_eq!(room.board().open[0].names, ["Olga"]);
+    }
+
+    #[test]
+    fn a_page_that_stayed_open_notices_the_songs_of_a_new_game() {
+        let earlier = party().board().songs;
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert!(party().board().songs > earlier);
+        assert_eq!(Room::default().board().songs, 0);
     }
 }

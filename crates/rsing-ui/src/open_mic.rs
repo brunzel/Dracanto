@@ -115,7 +115,10 @@ impl OpenMic {
         self.rounds = match self.rounds {
             None if delta > 0 => Some(fewest),
             None => None,
-            Some(rounds) if delta > 0 => Some((rounds + ROUNDS_STEP).clamp(fewest, ROUNDS_MAX)),
+            Some(rounds) if delta > 0 => {
+                // Whoever has sung more than the usual end goes on in the same steps.
+                Some((rounds + ROUNDS_STEP).clamp(fewest, ROUNDS_MAX.max(fewest)))
+            }
             Some(rounds) => rounds.checked_sub(ROUNDS_STEP).filter(|&r| r >= fewest),
         };
     }
@@ -616,6 +619,10 @@ mod tests {
         assert_eq!(mode.rounds, Some(10));
         mode.change_rounds(-1);
         assert_eq!(mode.rounds, None, "five are already sung");
+        // A very long evening goes on beyond the usual end.
+        (mode.played, mode.rounds) = (100, Some(100));
+        mode.change_rounds(1);
+        assert_eq!(mode.rounds, Some(105));
         mode.start_over();
         assert!(mode.standings.is_empty() && mode.played == 0);
     }
