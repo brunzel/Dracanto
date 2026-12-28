@@ -21,7 +21,7 @@ does not have it or that we found no sign of it. If something is wrong or out of
 | a big party with many kinds of games | Dracanto, UltraStar Deluxe, Vocaluxe, UltraStar WorldParty |
 | no microphones, only phones | Dracanto, UltraStar Play, Melody Mania, AllKaraoke, Tune Perfect |
 | instruments and dancing too | Performous |
-| to write new songs | UltraStar Deluxe, UltraStar Play, Melody Mania |
+| to write new songs | UltraStar Play, Melody Mania, Performous with its program Composer |
 | to correct songs that you have | Dracanto, UltraStar Deluxe, UltraStar Play, Melody Mania |
 | nothing to install | AllKaraoke |
 | a tournament on two microphones, a stage that reacts, and a dragon | Dracanto |
@@ -43,7 +43,7 @@ does not have it or that we found no sign of it. If something is wrong or out of
 | **Online high scores** | – | with plugins from websites | – | – | – | with plugins from websites |
 | **Phone as microphone** | ✓ | – | – | ✓ | – | – |
 | **Phone as remote control** | ✓ | – | ✓ | ✓ | ✓ | – |
-| **Song editor** | ✓ ² | ✓ | – | ✓ | separate program | – |
+| **Song editor** | ✓ ² | ✓ ² | – | ✓ | separate program | – |
 | **Webcam** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Other song formats** | MIDI and KAR, as the start of a song file | MIDI and KAR, in the editor | – | MIDI and KAR | SingStar, Frets on Fire, StepMania | – |
 | **Themes** | 7 | 2 with 8 skins | 1 with 6 skins ¹ | 6 | 4 | 2 with 14 skins |

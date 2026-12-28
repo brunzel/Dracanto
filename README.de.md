@@ -133,8 +133,8 @@ Dracanto kommt ohne Musik.
 - **Freie Songs:** [Performous](https://performous.org/songs) bietet Songs unter Creative Commons
   und ähnlichen Lizenzen an, die meisten nur für nichtkommerzielle Zwecke.
 - **Eigene Songs:** Aus einer MIDI-Datei macht Dracanto eine Songdatei (`Strg+M` in der
-  Songauswahl). Ohne MIDI-Datei beginnst du zum Beispiel mit dem Editor von
-  [UltraStar Deluxe](https://usdx.eu).
+  Songauswahl). Ohne MIDI-Datei beginnst du zum Beispiel mit
+  [Karedi](https://github.com/Nianna/Karedi), einem freien Editor für neue Songs.
 - **Notendateien der Community:** [usdb.animux.de](https://usdb.animux.de), mit kostenlosem Konto
   und ohne Musik. Die Seite nennt keine Lizenz für die Songtexte: Prüfe vorher, ob du sie
   benutzen darfst.
