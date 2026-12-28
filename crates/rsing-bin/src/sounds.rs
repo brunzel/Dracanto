@@ -262,7 +262,7 @@ impl App {
             (round, self.contest.seen()),
             (page.tab, page.focus, page.selected, page.days),
             (page.filters_open, page.adjusting, page.sort_focus),
-            (page.history.len(), page.query.page),
+            (page.history.len(), page.top),
             (stats.profile_cursor, stats.profile_page),
             (stats.profile_creating, stats.profile_deleting, panels),
         ));

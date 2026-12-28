@@ -32,6 +32,11 @@ CREATE INDEX IF NOT EXISTS imported_song ON imported_scores(song);";
 pub(super) const IMPORTED: &str = "SELECT song,title,artist,part,difficulty,player,
  coalesce((SELECT p.name FROM players p WHERE p.id=player),name) AS name,score,ended,
  rowid AS slot FROM imported_scores WHERE song IS NOT NULL";
+/// Every result with its song and its round. A song that is not there is known by
+/// its names. Who sang together has the same date; without a date everybody sang
+/// alone.
+pub(super) const ROUNDS: &str = "SELECT *,chart||CASE ended WHEN 0 THEN ' #'||line ELSE ' @'||ended END AS round
+ FROM (SELECT *,rowid AS line,coalesce(song,lower(artist)||' / '||lower(title)) AS chart FROM imported_scores)";
 /// The extension of the file `Ultrastar.db`.
 pub const EXTENSION: &str = "db";
 /// More rows than anybody has sung are a damaged or a strange file.
@@ -462,10 +467,11 @@ impl Store {
 
     /// Write all results into a new file `Ultrastar.db` in this folder, or with a number
     /// if there is one. The file of UltraStar itself is never touched.
-    pub fn export_into(&self, folder: &Path) -> Result<PathBuf> {
+    /// Returns it, and how many results are in it.
+    pub fn export_into(&self, folder: &Path) -> Result<(PathBuf, usize)> {
         let path = rsing_platform::folders::free_path(folder, "Ultrastar", EXTENSION);
-        self.export(&path)?;
-        Ok(path)
+        let results = self.export(&path)?;
+        Ok((path, results))
     }
 
     /// Write all results into a new database of UltraStar. Returns how many there are.

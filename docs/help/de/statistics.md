@@ -15,7 +15,6 @@ Die Leiste links führt zu jeder Seite:
 | **Meistgesungen** | Songs, geordnet danach, wie oft sie liefen |
 | **Interpreten** | Interpreten, geordnet danach, wie oft ihre Songs liefen |
 | **Nie gesungen** | Songs, die noch niemand zu Ende gesungen hat |
-| **Mit Video** | Songs mit einem Video |
 | **Aktivste Spieler** | Spieler, geordnet nach der Zahl ihrer Auftritte; öffne einen für die Einzelheiten |
 | **Bester Durchschnitt** | Spieler, geordnet nach ihrem Durchschnitt, für jede Schwierigkeit |
 | **Challenge** | Siege und beendete Turniere |
@@ -34,6 +33,8 @@ Wähle in der Übersicht ein Diagramm aus, um die Seite dazu zu öffnen.
 ## Etwas finden
 
 - Tippe, um zu suchen.
+- Lange Listen scrollst du mit dem Mausrad oder mit dem Balken am rechten Rand. `Bild ↑` und `Bild ↓` springen
+  zehn Zeilen weit.
 - `Hoch` und `Runter` in der Leiste links wechseln die Seite, `Rechts` führt hinein, `Links` zurück.
 - `Enter` auf einem Spaltentitel sortiert danach, noch einmal dreht die Reihenfolge um.
 - `Enter` auf einem Interpreten zeigt seine Songs.
@@ -87,15 +88,18 @@ schlagen gilt. UltraStar vergibt die Punkte nach etwas anderen Regeln. Ein Duett
 wurde.
 
 Am Ende öffnet **Ergebnisse ansehen** die importierten Ergebnisse. In den Statistiken haben sie eine eigene
-Seite. **Songrekorde** und die Diagramme der Übersicht umfassen beide Spiele. Wie oft jemand gesungen hat, der Durchschnitt und der Verlauf
-zählen nur, was hier gesungen wurde.
+Seite. Rekorde, Diagramme und die Zahlen, wie oft ein Song lief und wie oft jemand gesungen hat, umfassen beide
+Spiele. Ergebnisse eines Songs mit der gleichen Zeit gehören dabei zu einer Runde. Wen du beim Import als Gast
+gelassen hast, der steht nicht unter **Aktivste Spieler**. **Bester Durchschnitt** und **Verlauf** enthalten nur,
+was hier gesungen wurde. Auf der Seite eines Spielers oder Songs stehen auch die Ergebnisse aus UltraStar.
 
 Du kannst dieselbe Datei noch einmal importieren, zum Beispiel nach einem weiteren Abend mit UltraStar. Nichts
 erscheint doppelt. **Importierte Ergebnisse entfernen** nimmt alle wieder heraus.
 
-**Import / Export → Ergebnisse exportieren** schreibt alles in eine neue Datei `Ultrastar.db`: was hier gesungen wurde und was aus
-UltraStar kam. Darin sind nur Ergebnisse, die hier zählen. Gibt es in dem Ordner schon eine solche Datei, bekommt
-die neue eine Nummer, und die alte bleibt, wie sie ist. Um sie zu benutzen, beende UltraStar, hebe eine Kopie
+**Import / Export → Ergebnisse exportieren** schreibt alles in eine neue Datei `Ultrastar.db`: was hier gesungen
+wurde und was aus UltraStar kam. Darin sind nur Ergebnisse, die hier zählen. Gibt es in dem Ordner schon eine solche
+Datei, bekommt die neue eine Nummer, und die alte bleibt, wie sie ist. Am Ende siehst du den Namen der neuen Datei
+und ihren Ordner. Um sie zu benutzen, beende UltraStar, hebe eine Kopie
 seiner eigenen Datei auf und lege die neue mit dem Namen `Ultrastar.db` an ihre Stelle. Hast du deine Ergebnisse
 aus UltraStar vorher nicht importiert, fehlen sie in der neuen Datei.
 

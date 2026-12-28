@@ -205,7 +205,7 @@ fn the_preview_says_what_would_happen() {
 }
 
 #[test]
-fn imported_results_stand_in_the_lists_and_hold_records_but_are_no_plays() {
+fn imported_results_stand_in_the_lists_and_count_as_records_and_plays() {
     let folder = Folder::new();
     let path = example(&folder);
     let (ada, kim) = (Person::named("Ada K".into()), Person::named("Kim".into()));
@@ -236,14 +236,15 @@ fn imported_results_stand_in_the_lists_and_hold_records_but_are_no_plays() {
     assert_eq!(rows.first(), Some(&(1, "Ada K", false)));
     assert_eq!(rows.last(), Some(&(5, "Kim", true)));
 
-    // They are records and own best results, but nothing was sung here.
+    // They are records, own best results and plays.
     assert_eq!(
         db.record_holder(&song, 0, "easy").unwrap(),
         Some((9000, "Ada K".into()))
     );
     let history = db.song_history(ada.id.as_deref()).unwrap();
     let past = history.get(&song).unwrap();
-    assert_eq!(past.plays, 1);
+    // One here, and there two with a date and two of which nobody knows the date.
+    assert_eq!(past.plays, 5);
     for best in [&past.own, &past.best] {
         let best = best[0][0].as_ref().unwrap();
         assert_eq!((&*best.name, best.score), ("Ada K", 9000));
@@ -254,7 +255,48 @@ fn imported_results_stand_in_the_lists_and_hold_records_but_are_no_plays() {
     sing(&mut db, &start("second", vec![kim]), &[6500]);
     assert_eq!(db.records_before("second").unwrap(), [Some(9000)]);
     assert_eq!(db.average(ada.id.as_ref().unwrap(), 5, 1).unwrap(), None);
-    assert_eq!(table(&db, View::Songs, "").len(), 1);
+    // The duet is a chart of its own. A song that is not there opens nothing.
+    let songs = table(&db, View::Songs, "");
+    let songs: Vec<_> = songs.iter().map(|row| row[1..5].join("|")).collect();
+    assert_eq!(
+        songs,
+        [
+            "Synthetic|Test|6|6",
+            "Gone|Nobody|1|1",
+            "SYNTHETIC|test|1|1"
+        ]
+    );
+    let query = |view| Query {
+        view,
+        ..Default::default()
+    };
+    let keys = db.query(&query(View::Songs)).unwrap().rows;
+    let keys: Vec<_> = keys.iter().map(|row| &*row.key).collect();
+    let two = key(&duet("b", &[(&Person::guest("A".into()), 1)]));
+    assert_eq!(keys, [&*song, "", &*two]);
+    let artists = table(&db, View::Artists, "");
+    let artists: Vec<_> = artists.iter().map(|row| row[1..5].join("|")).collect();
+    assert_eq!(artists, ["Test|7|2|7", "Nobody|1|1|1"]);
+    // Guests have no page. Whoever has one finds there what was counted.
+    let players = table(&db, View::Players, "");
+    let players: Vec<_> = players.iter().map(|row| row[1..4].join("|")).collect();
+    assert_eq!(players, ["Ada K|2|1", "Kim|2|1"]);
+    let page = |song: &str, player: &Person| {
+        let query = Query {
+            song: song.into(),
+            player: player.id.clone().unwrap_or_default(),
+            ..query(View::History)
+        };
+        let rows = db.query(&query).unwrap().rows.into_iter();
+        rows.map(|row| (row.key, row.cells[4].text()))
+            .collect::<Vec<_>>()
+    };
+    let imported = (String::new(), "UltraStar".to_string());
+    assert_eq!(page("", &ada), [imported.clone(), imported]);
+    assert_eq!(page(&song, &Person::guest("all".into())).len(), 6);
+    // The page of everything has its own place for them.
+    assert_eq!(table(&db, View::History, "").len(), 2);
+    assert_eq!(db.average(ada.id.as_ref().unwrap(), 5, 1).unwrap(), None);
 
     // The page of all records has the best of both games, one row for each part.
     let records = table(&db, View::Highscores, "");
@@ -269,7 +311,9 @@ fn imported_results_stand_in_the_lists_and_hold_records_but_are_no_plays() {
     // Of six results two have no date.
     assert_eq!(sung.iter().map(|s| s.ultrastar).sum::<i64>(), 4);
     assert_eq!(overview.summary[5], ("Results from UltraStar", 6));
-    assert_eq!(overview.summary[1].1, 2, "performances of this game");
+    let totals: Vec<_> = overview.summary.iter().map(|(_, n)| *n).collect();
+    assert_eq!(totals, [8, 8, 2, 3, 0, 6], "both games");
+    assert_eq!(overview.highlights[0][0].value, 6);
 
     // Who sang in both games is there once, with the better result of the two.
     let mut both = Store::memory().unwrap();
@@ -420,6 +464,7 @@ fn an_exported_file_has_the_tables_of_ultrastar() {
         .unwrap()
         .export_into(folder.0.path())
         .unwrap();
+    let (ours, _) = ours;
     assert_eq!(ours, folder.file("Ultrastar (2).db"), "nothing is replaced");
     let ours = Connection::open(ours).unwrap();
     for table in ["us_scores", "us_songs", "us_statistics_info"] {
@@ -448,7 +493,7 @@ fn every_version_of_ultrastar_finds_the_songs_of_an_exported_file() {
         &start("a", vec![Person::guest("Ada".into())]),
         &[5000],
     );
-    let path = db.export_into(folder.0.path()).unwrap();
+    let (path, _) = db.export_into(folder.0.path()).unwrap();
     let file = Connection::open(path).unwrap();
     let find = |artist: &str, title: &str| -> i64 {
         let query = "SELECT count(*) FROM us_scores WHERE SongID=(SELECT ID FROM us_songs WHERE Artist=?1 AND Title=?2)";
@@ -470,7 +515,7 @@ fn own_and_imported_results_go_back_and_come_again_without_doubles() {
     let mut db = Store::memory().unwrap();
     import(&mut db, &path, &names(), &[("Ada", &ada)]);
     // Untouched, the file comes back as it was.
-    let same = db.export_into(folder.0.path()).unwrap();
+    let (same, _) = db.export_into(folder.0.path()).unwrap();
     assert_eq!(content(&same), content(&path));
 
     sing(&mut db, &start("solo", vec![ada, kim.clone()]), &[6000, 0]);
@@ -492,7 +537,7 @@ fn own_and_imported_results_go_back_and_come_again_without_doubles() {
         ..finish("left", &[9998])
     })
     .unwrap();
-    let path = db.export_into(folder.0.path()).unwrap();
+    let (path, _) = db.export_into(folder.0.path()).unwrap();
     let all = content(&path);
     assert_eq!(all.len(), 6 + 3);
     let clock = Some(utc_to_clock(110));
@@ -521,4 +566,39 @@ fn own_and_imported_results_go_back_and_come_again_without_doubles() {
     import(&mut other, &path, &names(), &[]);
     assert_eq!(other.imported().unwrap().all, 9);
     assert!(!folder.file("Ultrastar.db.tmp").exists());
+}
+
+#[test]
+fn equal_results_are_neither_lost_nor_doubled_between_two_parts_of_a_list() {
+    let db = Store::memory().unwrap();
+    let count = ROWS_READ + 60;
+    for i in 0..count {
+        let sql =
+            "INSERT INTO imported_scores VALUES('Band',?1,0,'easy','Bo',5000,0,0,NULL,0,NULL,0,1)";
+        db.db
+            .execute(sql, [format!("Song {}", (i * 7) % count)])
+            .unwrap();
+    }
+    for view in [View::Imported, View::Songs] {
+        for sort_column in [None, Some(3)] {
+            let part = |first| {
+                let query = Query {
+                    view,
+                    first,
+                    sort_column,
+                    ..Default::default()
+                };
+                let rows = db.query(&query).unwrap().rows.into_iter();
+                rows.map(|row| row.cells.iter().map(|c| c.text()).collect::<Vec<_>>())
+                    .collect::<Vec<_>>()
+            };
+            let (start, end) = (part(0), part(150));
+            assert_eq!((start.len(), end.len()), (ROWS_READ, count - 150));
+            assert_eq!(
+                start[150..],
+                end[..ROWS_READ - 150],
+                "{view:?} {sort_column:?}"
+            );
+        }
+    }
 }

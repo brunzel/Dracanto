@@ -1076,8 +1076,14 @@ SQLite, bundled with the program, in the folder of the settings.
   song and in a round read the table like the rounds of this game
   (`leaders`, `top_lists`, `song_history`, `record_holder`, `records_before`): somebody who brings old
   results along expects to see them there. So do the records and the charts of the overview in the
-  statistics, which also have a page with everything that was imported. Plays, averages and the history never do.
+  statistics, which also have a page with everything that was imported. How often a song was played or
+  somebody sang has nothing to do with points, so it counts both games: results of one song with the same
+  date are one round (`ROUNDS`). Averages never do, because UltraStar has other rules for points. The history
+  has only the rounds of this game, but the page of one singer or song also lists imported results.
   A result without a song waits there and is connected when the library is read.
+- **A list of the statistics scrolls through all its rows.** The worker reads `ROWS_READ` of them at once, and the next
+  ones before the list gets to the end of those (`StatsState::follow`), so nobody waits. Equal rows are sorted by
+  everything in them. Otherwise one could be missing or be there twice between two reads.
 - **A chart has one color.** Its data come with the page from the same query and the same filters (`Charts`).
   Results from UltraStar are the same color, paler: this can be told apart in every theme and without seeing
   colors. Days, months or years have columns without gaps, whichever fits the time that is covered.

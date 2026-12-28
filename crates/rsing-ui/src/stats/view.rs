@@ -258,7 +258,6 @@ pub(super) fn description(state: &StatsState) -> &'static str {
         View::Artists => "Whose songs you sing most.",
         View::Averages => "The average of all points, at every difficulty.",
         View::NeverSung => "Songs that are still waiting for a voice.",
-        View::WithVideo => "Songs that bring their own picture.",
         View::Imported => "Results from UltraStar. They have other rules.",
         View::PlayerScores => "Personal bests by difficulty. Every voice can shine.",
         View::Party | View::Tournaments | View::Standings => "Great rounds. Shared victories.",
@@ -354,8 +353,6 @@ fn draw_controls(state: &StatsState, c: &mut Canvas<'_>) {
                 "Personal score overview"
             })
             .into(),
-            17 => "‹".into(),
-            18 => "›".into(),
             _ => continue,
         };
         nav_button(
@@ -380,7 +377,7 @@ pub(super) fn starts_part(state: &StatsState, row: usize) -> bool {
         && !state.query.song.is_empty()
         && state.query.sort_column.is_none()
         && state.page.names_parts();
-    let part = |row: usize| state.page.rows.get(row)?.cells.last().map(Cell::text);
+    let part = |row: usize| state.row(row)?.cells.last().map(Cell::text);
     grouped && row > 0 && part(row) != part(row - 1)
 }
 
@@ -445,15 +442,20 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
         draw_message(state, c, top + 200.0);
     } else {
         let row_h = (ROWS_END - top - 39.0) / PAGE_SIZE as f32;
-        for (ri, row) in state.page.rows.iter().take(PAGE_SIZE).enumerate() {
-            let y = top + 39.0 + ri as f32 * row_h;
+        for place in 0..PAGE_SIZE {
+            // Rows that are still being read stay empty for a moment.
+            let ri = state.top + place;
+            let Some(row) = state.row(ri) else {
+                continue;
+            };
+            let y = top + 39.0 + place as f32 * row_h;
             let r = c.rect(LEFT - 2.0, y, RIGHT - LEFT + 4.0, row_h);
             if ri == state.selected && state.focus == 7 {
                 crate::motion::mark_focus(Action::Stats(7, ri as i32), r, 6.0 * c.scale);
                 c.list.rrect(r.x, r.y, r.w, r.h, 6.0 * c.scale, PANEL);
                 c.list
                     .rrect_stroke(r.x, r.y, r.w, r.h, 6.0 * c.scale, 2.0 * c.scale, ACCENT2);
-            } else if ri % 2 == 0 {
+            } else if ri.is_multiple_of(2) {
                 c.list.rrect(r.x, r.y, r.w, r.h, 6.0 * c.scale, PANEL);
             }
             if starts_part(state, ri) {
@@ -488,16 +490,32 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
             c.hits.push(HitRegion::new(r, Action::Stats(7, ri as i32)));
         }
     }
-    let pages = message(
-        "Page {page} · {total} results",
-        &[
-            ("page", (state.query.page + 1).to_string()),
-            ("total", state.page.total.to_string()),
-        ],
-    );
-    // Behind the button that turns back.
-    let beside = if state.query.page > 0 { 64.0 } else { 8.0 };
-    c.label(&pages, LEFT + beside, 635.0, 16.0, 420.0, TEXT_DIM);
+    if let Some([start, length]) = state.thumb() {
+        let (y, h) = (top + 39.0, ROWS_END - top - 39.0);
+        let track = c.rect(RIGHT + 11.0, y, 6.0, h);
+        let radius = track.w / 2.0;
+        c.list
+            .rrect(track.x, track.y, track.w, track.h, radius, SURFACE_SOFT);
+        let thumb = c.rect(RIGHT + 11.0, y + start * h, 6.0, length * h);
+        c.list
+            .rrect(thumb.x, thumb.y, thumb.w, thumb.h, radius, TEXT_MUTED);
+        // Wider than it looks, so that it is easy to take.
+        let around = c.rect(RIGHT + 5.0, y, 20.0, h);
+        c.hits
+            .push(HitRegion::new(around, Action::Stats(SCROLL_BAR, 0)));
+    }
+    let count = state.count();
+    if count > 0 && !state.loading && state.error.is_none() {
+        let shown = message(
+            "{first}–{last} of {total}",
+            &[
+                ("first", (state.top + 1).to_string()),
+                ("last", (state.top + PAGE_SIZE).min(count).to_string()),
+                ("total", count.to_string()),
+            ],
+        );
+        c.label(&shown, LEFT + 8.0, 635.0, 16.0, 420.0, TEXT_DIM);
+    }
     if state.page.created > 0 {
         let since = format!(
             "{} {}",

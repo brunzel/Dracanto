@@ -22,6 +22,8 @@ pub(super) struct Statistics {
     pub profile_pending_delete: Option<String>,
     pub profile_has_next: bool,
     pub profile_target: String,
+    /// The mouse holds the bar beside the table.
+    pub grab: Option<rsing_ui::stats::Grab>,
     pub profile_page: usize,
     pub profile_cursor: usize,
     pub profile_generation: u64,
@@ -205,7 +207,9 @@ impl App {
                     if let Err(e) = &page {
                         eprintln!("[rsing] statistics: {e}");
                     }
-                    if self.statistics.ui.accept(id, page) {
+                    // More rows of the same list leave everything in its place.
+                    let follows = self.statistics.ui.follows();
+                    if self.statistics.ui.accept(id, page) && !follows {
                         self.pointer.cancel();
                         self.hit_screen = None;
                     }
@@ -286,19 +290,14 @@ impl App {
                     self.statistics.singers = Some(singers.unwrap_or_default());
                     self.show_ultrastar();
                 }
-                Reply::Exported(_, result) => {
-                    let text = match result {
-                        Ok(path) => {
-                            let path = rsing_platform::config::display_path(&path);
-                            message("Exported to {path}", &[("path", path)])
-                        }
-                        Err(e) => {
-                            eprintln!("[rsing] export for UltraStar: {e}");
-                            tr("The results could not be written.").into()
-                        }
-                    };
-                    self.ultrastar_done(Some(text));
-                }
+                Reply::Exported(_, result) => match result {
+                    Ok((path, results)) => self.ultrastar_exported(&path, results),
+                    Err(e) => {
+                        eprintln!("[rsing] export for UltraStar: {e}");
+                        let text = tr("The results could not be written.").into();
+                        self.ultrastar_done(Some(text));
+                    }
+                },
                 Reply::Saved => {
                     self.statistics.notice = None;
                     self.refresh_top_list();
@@ -444,6 +443,18 @@ impl App {
     }
     pub(super) fn refresh_stats(&mut self) {
         let (id, q) = self.statistics.ui.refresh();
+        self.read_stats(id, q);
+    }
+    /// Read the next rows before the list gets to them.
+    pub(super) fn follow_stats(&mut self) {
+        if self.game.state != AppState::Stats {
+            return;
+        }
+        if let Some((id, q)) = self.statistics.ui.follow() {
+            self.read_stats(id, q);
+        }
+    }
+    fn read_stats(&mut self, id: u64, q: data::Query) {
         if q.view.of_library() {
             return self.show_library_page(id, &q);
         }
@@ -533,12 +544,12 @@ impl App {
             }
             8 => {
                 ui.query.reverse = !ui.query.reverse;
-                ui.query.page = 0;
+                ui.rewind();
             }
             9 => ui.tournaments(),
             10 => {
                 ui.query.completed_only = !ui.query.completed_only;
-                ui.query.page = 0;
+                ui.rewind();
             }
             11 => {
                 self.statistics.suspended = false;
@@ -547,7 +558,6 @@ impl App {
                     w.retry();
                 }
             }
-            12 => ui.paginate(value),
             14 => {
                 ui.filters_open = !ui.filters_open;
                 ui.focus = 14;
@@ -558,18 +568,15 @@ impl App {
                 self.open_profiles();
                 return;
             }
-            17 => ui.paginate(-1),
-            18 => ui.paginate(1),
             19 => {
                 ui.query.view = if ui.query.view == data::View::PlayerScores {
                     data::View::History
                 } else {
                     data::View::PlayerScores
                 };
-                ui.query.page = 0;
+                ui.rewind();
                 ui.query.sort_column = None;
                 ui.query.reverse = false;
-                ui.selected = 0;
                 ui.focus = 19;
             }
             20 => ui.show(data::View::Songs),
@@ -586,7 +593,7 @@ impl App {
                     ui.query.sort_column = Some(value as usize);
                     ui.query.reverse = false;
                 }
-                ui.query.page = 0;
+                ui.rewind();
             }
             rsing_ui::stats::ULTRASTAR => return self.open_ultrastar(),
             rsing_ui::stats::BACK => {
@@ -685,10 +692,11 @@ impl App {
                     return;
                 }
             }
-            KeyCode::PageUp | KeyCode::PageDown => self
-                .statistics
-                .ui
-                .paginate(if key == KeyCode::PageUp { -1 } else { 1 }),
+            KeyCode::PageUp | KeyCode::PageDown => {
+                let pages = if key == KeyCode::PageUp { -1 } else { 1 };
+                self.statistics.ui.paginate(pages);
+                return;
+            }
             KeyCode::Backspace => self.statistics.ui.backspace(),
             KeyCode::F5 => {
                 self.stats_action(11, 0);
@@ -1042,7 +1050,7 @@ impl App {
                 }
             }
             ui.query.player = p.id.unwrap_or_default();
-            ui.query.page = 0;
+            ui.rewind();
             self.statistics.profile_parent = None;
             self.game.state = AppState::Stats;
             self.refresh_stats();
@@ -2337,6 +2345,66 @@ mod tests {
         assert!(app.statistics.songs.is_some() && app.statistics.ui.error.is_none());
     }
     #[test]
+    fn the_wheel_and_the_bar_move_a_long_list_from_end_to_end() {
+        use winit::event::{MouseButton, MouseScrollDelta};
+        let mut app = app();
+        let count = data::ROWS_READ * 2;
+        let song = |i: usize| rsing_library::SongIndexEntry {
+            medley: None,
+            title: format!("Song {i:03}"),
+            lyrics: Default::default(),
+            artist: "Band".into(),
+            txt_path: "song.txt".into(),
+            folder: ".".into(),
+            metadata: Default::default(),
+            category: String::new(),
+            audio: None,
+            video: None,
+            cover: None,
+            background: None,
+            facts: rsing_library::SongFacts {
+                key: i.to_string(),
+                ..Default::default()
+            },
+        };
+        app.game.library = (0..count).map(song).collect();
+        app.statistics.songs = Some(Default::default());
+        app.game.state = AppState::Stats;
+        app.statistics.ui.show(View::NeverSung);
+        app.refresh_stats();
+        let end = count - data::PAGE_SIZE;
+        // The place for the bar, as the last picture had it.
+        let track = Rect::new(1250.0, 100.0, 20.0, 400.0);
+        let bar = rsing_ui::pointer::Action::Stats(rsing_ui::stats::SCROLL_BAR, 0);
+        app.hit_screen = Some(AppState::Stats);
+        app.hit_regions = vec![rsing_ui::pointer::HitRegion::new(track, bar)];
+        app.mouse_move([600.0, 300.0]);
+        app.mouse_wheel(MouseScrollDelta::LineDelta(0.0, -1.0));
+        assert_eq!(app.statistics.ui.top, 3);
+        for _ in 0..count {
+            app.mouse_wheel(MouseScrollDelta::LineDelta(0.0, -1.0));
+            app.follow_stats();
+        }
+        assert_eq!(app.statistics.ui.top, end);
+        assert!(app.statistics.ui.page.first > 0, "the last rows were read");
+
+        // The next picture says again what is where.
+        app.hit_screen = Some(AppState::Stats);
+        app.mouse_move([1260.0, 499.0]);
+        app.mouse_button(MouseButton::Left, true);
+        // The mouse may leave the bar while it holds it.
+        app.mouse_move([900.0, 0.0]);
+        app.follow_stats();
+        assert_eq!(
+            (app.statistics.ui.top, app.statistics.ui.page.first),
+            (0, 0)
+        );
+        app.mouse_button(MouseButton::Left, false);
+        app.mouse_move([900.0, 400.0]);
+        assert_eq!(app.statistics.ui.top, 0, "nothing holds it any more");
+        assert_eq!(app.game.state, AppState::Stats);
+    }
+    #[test]
     fn database_errors_reach_players_only_as_a_translated_text() {
         let folder =
             std::env::temp_dir().join(format!("rsing-broken-statistics-{}", std::process::id()));
@@ -2755,6 +2823,7 @@ mod tests {
                     "time-edit",
                     "difficulty-edit",
                     "history",
+                    "history-scrolled",
                     "players",
                     "player-scores",
                     "party",
@@ -2832,7 +2901,7 @@ mod tests {
                         "songs" => View::Songs,
                         "records" | "highscores" | "filters" | "time-focus" | "time-edit"
                         | "difficulty-edit" => View::Highscores,
-                        "history" => View::History,
+                        "history" | "history-scrolled" => View::History,
                         "players" => View::Players,
                         "player-scores" => View::PlayerScores,
                         "party" => View::Party,
@@ -2882,6 +2951,9 @@ mod tests {
                         ui.focus = 3;
                     }
                     ui.page = db.query(&ui.query).unwrap();
+                    if scene == "history-scrolled" {
+                        ui.scroll(17);
+                    }
                     if scene == "loading" {
                         ui.loading = true;
                         ui.waited_ms = 1_000.0;

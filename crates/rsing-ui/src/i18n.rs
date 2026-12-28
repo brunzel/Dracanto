@@ -254,7 +254,6 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Performance history", "Ergebnisverlauf", "Historial de resultados", "Historique des résultats", "Cronologia risultati"],
     ["Loading statistics…", "Statistiken werden geladen…", "Cargando estadísticas…", "Chargement des statistiques…", "Caricamento statistiche…"],
     ["Statistics unavailable. Retry saving.", "Statistiken nicht verfügbar. Mit F5 erneut versuchen.", "Estadísticas no disponibles. Reintenta con F5.", "Statistiques indisponibles. Réessaie avec F5.", "Statistiche non disponibili. Riprova con F5."],
-    ["Page {page} · {total} results", "Seite {page} · {total} Ergebnisse", "Página {page} · {total} resultados", "Page {page} · {total} résultats", "Pagina {page} · {total} risultati"],
     ["Recording since", "Erfassung seit", "Registro desde", "Enregistrement depuis", "Registrazione dal"],
     ["Retry saving", "Erneut speichern", "Reintentar guardado", "Réessayer l’enregistrement", "Riprova salvataggio"],
     ["Saving statistics…", "Statistiken werden gespeichert…", "Guardando estadísticas…", "Enregistrement des statistiques…", "Salvataggio statistiche…"],
@@ -1233,12 +1232,10 @@ const MESSAGES: &[[&str; 5]] = &[
     ["The picture could not be saved.", "Das Bild konnte nicht gespeichert werden.", "No se pudo guardar la imagen.", "L’image n’a pas pu être enregistrée.", "Impossibile salvare l’immagine."],
     ["The session log could not be written.", "Das Sitzungsprotokoll konnte nicht geschrieben werden.", "No se pudo escribir el registro de la sesión.", "Le journal de la session n’a pas pu être écrit.", "Impossibile scrivere il registro della sessione."],
     ["Artists", "Interpreten", "Artistas", "Artistes", "Artisti"],
-    ["With video", "Mit Video", "Con vídeo", "Avec vidéo", "Con video"],
     ["Best average", "Bester Durchschnitt", "Mejor promedio", "Meilleure moyenne", "Media migliore"],
     ["Whose songs you sing most.", "Wessen Songs ihr am meisten singt.", "Los artistas que más cantáis.", "Les artistes que vous chantez le plus.", "Gli artisti che cantate di più."],
     ["The average of all points, at every difficulty.", "Der Durchschnitt aller Punkte, auf jeder Schwierigkeit.", "El promedio de todos los puntos, en todas las dificultades.", "La moyenne de tous les points, toutes difficultés confondues.", "La media di tutti i punti, in ogni difficoltà."],
     ["Songs that are still waiting for a voice.", "Songs, die noch auf eine Stimme warten.", "Canciones que aún esperan una voz.", "Des chansons qui attendent encore une voix.", "Brani che aspettano ancora una voce."],
-    ["Songs that bring their own picture.", "Songs, die ihr eigenes Bild mitbringen.", "Canciones que traen sus propias imágenes.", "Des chansons qui ont leurs propres images.", "Brani che portano le proprie immagini."],
     ["Check of the chart", "Prüfung des Songs", "Comprobación de la canción", "Vérification de la chanson", "Controllo del brano"],
     ["Loading…", "Wird geladen…", "Cargando…", "Chargement…", "Caricamento…"],
     ["Quality", "Qualität", "Calidad", "Qualité", "Qualità"],
@@ -1572,6 +1569,10 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Distribution of points", "Verteilung der Punkte", "Distribución de los puntos", "Répartition des points", "Distribuzione dei punti"],
     ["Points in the last {n} songs", "Punkte in den letzten {n} Songs", "Puntos en las últimas {n} canciones", "Points des {n} dernières chansons", "Punti negli ultimi {n} brani"],
     ["Finished challenges", "Abgeschlossene Challenges", "Challenges completados", "Challenges terminés", "Challenge completati"],
+    ["Where should the file go?", "Wohin soll die Datei?", "¿Dónde guardamos el archivo?", "Où enregistrer le fichier ?", "Dove salviamo il file?"],
+    ["Export finished", "Export abgeschlossen", "Exportación terminada", "Exportation terminée", "Esportazione completata"],
+    ["The new file {file} holds all results ({n}). You will find it in {folder}.", "Die neue Datei {file} enthält alle Ergebnisse ({n}). Du findest sie in {folder}.", "El nuevo archivo {file} contiene todos los resultados ({n}). Lo encontrarás en {folder}.", "Le nouveau fichier {file} contient tous les résultats ({n}). Il se trouve dans {folder}.", "Il nuovo file {file} contiene tutti i risultati ({n}). Lo trovi in {folder}."],
+    ["{first}–{last} of {total}", "{first}–{last} von {total}", "{first}–{last} de {total}", "{first}–{last} sur {total}", "{first}–{last} di {total}"],
 ];
 
 /// Keys and translations of one language.

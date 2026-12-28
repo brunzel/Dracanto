@@ -120,20 +120,19 @@ fn user_places(home: &Path, folder: impl Fn(&str, &str) -> PathBuf) -> Vec<(Plac
     all.filter(|(_, path)| path.is_dir()).collect()
 }
 
-/// Every folder in here is a disk.
+/// Every folder in here is a disk. What the system hides is none for people.
 fn disks_in(folder: &Path) -> Vec<(Place, PathBuf)> {
+    let name = |path: &Path| -> String {
+        let name = path.file_name().unwrap_or_default();
+        name.to_string_lossy().into()
+    };
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let mut disks: Vec<PathBuf> = entries
         .map(|entry| entry.path())
         .filter(|path| path.is_dir())
+        .filter(|path| !name(path).starts_with('.'))
         .collect();
     disks.sort();
-    let name = |path: &PathBuf| {
-        path.file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into()
-    };
     let disks = disks.into_iter();
     disks.map(|path| (Place::Disk(name(&path)), path)).collect()
 }

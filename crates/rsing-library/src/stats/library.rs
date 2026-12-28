@@ -1,36 +1,28 @@
-//! Statistics pages about the songs themselves. They are made from the library
+//! The statistics page about songs without results. It is made from the library
 //! in memory, because the database only knows songs that somebody has sung.
 
 use std::cmp::Ordering;
 
-use super::{Cell, Page, Query, Row, SongHistory, View, PAGE_SIZE};
+use super::{Cell, Page, Query, Row, SongHistory, View, ROWS_READ};
 use crate::search::fold;
 use crate::SongIndexEntry;
 
 impl View {
     /// Made by [`library_page`] and not by the database.
     pub fn of_library(self) -> bool {
-        matches!(self, View::NeverSung | View::WithVideo)
+        self == View::NeverSung
     }
 }
 
-/// One page of the songs that nobody has sung to the end, or of those with a
-/// video. Search and category narrow the list; the other filters are about
+/// One page of the songs that nobody has sung to the end. Search and category narrow the list; the other filters are about
 /// performances and mean nothing here.
 pub fn library_page(songs: &[SongIndexEntry], history: &SongHistory, q: &Query) -> Page {
-    let video = q.view == View::WithVideo;
-    let headers = match video {
-        true => vec!["Song", "Artist", "Category", "Length", "Played"],
-        false => vec!["Song", "Artist", "Category", "Length"],
-    };
-    let plays = |song: &SongIndexEntry| history.get(&song.facts.key).map_or(0, |past| past.plays);
+    let headers = vec!["Song", "Artist", "Category", "Length"];
+    let sung = |song: &SongIndexEntry| history.get(&song.facts.key).is_some_and(|p| p.plays > 0);
     let search = fold(&q.search);
     let mut found: Vec<&SongIndexEntry> = songs
         .iter()
-        .filter(|song| match video {
-            true => song.video.is_some(),
-            false => plays(song) == 0,
-        })
+        .filter(|song| !sung(song))
         .filter(|song| q.category.is_empty() || song.category == q.category)
         .filter(|song| {
             search.is_empty() || fold(&format!("{} {}", song.title, song.artist)).contains(&search)
@@ -46,7 +38,6 @@ pub fn library_page(songs: &[SongIndexEntry], history: &SongHistory, q: &Query) 
             Some("Artist") => artist().then_with(title),
             Some("Category") => a.category.cmp(&b.category).then_with(title),
             Some("Length") => a.facts.length_ms.total_cmp(&b.facts.length_ms),
-            Some("Played") => plays(a).cmp(&plays(b)),
             _ => title().then_with(artist),
         };
         let order = if q.reverse { order.reverse() } else { order };
@@ -55,26 +46,21 @@ pub fn library_page(songs: &[SongIndexEntry], history: &SongHistory, q: &Query) 
             order => order,
         }
     });
-    let first = q.page.min(usize::MAX / PAGE_SIZE) * PAGE_SIZE;
-    let rows = found.iter().skip(first).take(PAGE_SIZE).map(|(_, song)| {
-        let mut cells = vec![
+    let rows = found.iter().skip(q.first).take(ROWS_READ).map(|(_, song)| {
+        let cells = vec![
             Cell::Text(song.title.clone()),
             Cell::Text(song.artist.clone()),
             Cell::Text(song.category.clone()),
             Cell::Text(length(song.facts.length_ms)),
         ];
-        let plays = plays(song);
-        if video {
-            cells.push(Cell::Text(plays.to_string()));
-        }
-        // Only a song with results has something to open.
-        let key = (plays > 0).then(|| song.facts.key.clone());
+        // Without results there is nothing to open.
         Row {
-            key: key.unwrap_or_default(),
+            key: String::new(),
             cells,
         }
     });
     Page {
+        first: q.first,
         rows: rows.collect(),
         total: found.len(),
         headers,
@@ -120,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn songs_that_nobody_sang_and_songs_with_a_video_are_found() {
+    fn songs_that_nobody_sang_are_found() {
         let songs = [
             song("Zebra", "Ann", true, 61.0),
             song("Äpfel", "Bob", false, 200.0),
@@ -141,17 +127,11 @@ mod tests {
         let page = library_page(&songs, &history, &q);
         assert_eq!(titles(&page), ["Äpfel", "Moon"]);
         assert!(page.rows.iter().all(|row| row.key.is_empty()));
-        q.view = View::WithVideo;
-        let page = library_page(&songs, &history, &q);
-        assert_eq!(titles(&page), ["Moon", "Zebra"]);
-        assert_eq!(page.rows[1].cells[4].text(), "2");
-        assert_eq!(page.rows[1].cells[3].text(), "1:01");
-        assert_eq!(page.rows[1].key, songs[0].facts.key);
-        q.sort_column = Some(4);
-        q.reverse = true;
+        assert_eq!(page.rows[1].cells[3].text(), "2:05");
+        q.sort_column = Some(3);
         assert_eq!(
             titles(&library_page(&songs, &history, &q)),
-            ["Zebra", "Moon"]
+            ["Moon", "Äpfel"]
         );
         q.search = "CY moon".into();
         assert_eq!(library_page(&songs, &history, &q).total, 0);
@@ -159,23 +139,26 @@ mod tests {
         assert_eq!(library_page(&songs, &history, &q).total, 1);
         q.search.clear();
         q.category = "Radio".into();
-        assert_eq!(library_page(&songs, &history, &q).total, 0);
+        assert_eq!(titles(&library_page(&songs, &history, &q)), ["Äpfel"]);
     }
 
     #[test]
-    fn long_lists_have_pages() {
-        let songs: Vec<_> = (0..25)
-            .map(|i| song(&format!("Song {i:02}"), "A", false, 1.0))
+    fn long_lists_are_read_in_parts() {
+        let songs: Vec<_> = (0..ROWS_READ + 25)
+            .map(|i| song(&format!("Song {i:03}"), "A", false, 1.0))
             .collect();
         let mut q = Query {
             view: View::NeverSung,
-            page: 2,
+            first: 20,
             ..Default::default()
         };
         let page = library_page(&songs, &SongHistory::default(), &q);
-        assert_eq!((page.total, page.rows.len()), (25, 5));
-        assert_eq!(titles(&page)[0], "Song 20");
-        q.page = usize::MAX;
+        assert_eq!((page.total, page.rows.len()), (ROWS_READ + 25, ROWS_READ));
+        assert_eq!((page.first, &*titles(&page)[0]), (20, "Song 020"));
+        q.first = ROWS_READ;
+        let page = library_page(&songs, &SongHistory::default(), &q);
+        assert_eq!(page.rows.len(), 25);
+        q.first = usize::MAX;
         assert!(library_page(&songs, &SongHistory::default(), &q)
             .rows
             .is_empty());

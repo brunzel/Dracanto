@@ -53,6 +53,14 @@ enum Asking {
     Chart(usize),
 }
 
+/// A file with results that was just written, as people read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewFile {
+    pub name: String,
+    pub folder: String,
+    pub results: usize,
+}
+
 #[derive(Debug, Default)]
 enum Step {
     #[default]
@@ -63,6 +71,8 @@ enum Step {
     Working(bool),
     /// The import is done, and somebody has to hear of it.
     Done,
+    /// The export is done.
+    Exported(NewFile),
     Plan(Box<Plan>, Option<(Asking, Cursor)>),
 }
 
@@ -318,6 +328,13 @@ impl UltraStarPanel {
         self.notice = notice.or(self.notice.take());
     }
 
+    /// The new file is there.
+    pub fn exported(&mut self, file: NewFile) {
+        if self.works() {
+            self.step = Step::Exported(file);
+        }
+    }
+
     pub fn works(&self) -> bool {
         matches!(self.step, Step::Working(_))
     }
@@ -332,6 +349,7 @@ impl UltraStarPanel {
         match &self.step {
             Step::Menu => entries(imported).len(),
             Step::Remove | Step::Done => 2,
+            Step::Exported(_) => 1,
             Step::Working(_) => 0,
             Step::Plan(plan, None) => plan.rows(),
             Step::Plan(plan, Some((asking, _))) => plan.answers(*asking).0,
@@ -362,6 +380,7 @@ impl UltraStarPanel {
         let at = cursor.at;
         match (press, &mut self.step) {
             (Press::Back, Step::Menu | Step::Working(_) | Step::Done) => Outcome::Close,
+            (Press::Enter | Press::Back, Step::Exported(_)) => Outcome::Close,
             (Press::Enter, Step::Done) if at == 0 => Outcome::Show,
             (Press::Enter, Step::Done) => Outcome::Close,
             (Press::Back, Step::Plan(_, asking @ Some(_))) => {
@@ -448,6 +467,20 @@ impl UltraStarPanel {
                 0 => Line::new("trophy", tr("Show the results")),
                 _ => Line::new("check", tr("Done")),
             })
+            .button("Enter", tr("Select"), Press::Enter),
+            Step::Exported(file) => View {
+                title: tr("Export finished").into(),
+                note: message(
+                    "The new file {file} holds all results ({n}). You will find it in {folder}.",
+                    &[
+                        ("file", file.name.clone()),
+                        ("n", file.results.to_string()),
+                        ("folder", file.folder.clone()),
+                    ],
+                ),
+                ..Default::default()
+            }
+            .rows(cursor, 1, |_| Line::new("check", tr("Done")))
             .button("Enter", tr("Select"), Press::Enter),
             Step::Remove => View {
                 title: tr("Remove imported results").into(),
@@ -628,6 +661,33 @@ mod tests {
         assert_eq!(panel.press(Press::Back, some), Outcome::Close);
         panel.press(Press::Down, some);
         assert_eq!(panel.press(Press::Enter, some), Outcome::Close);
+    }
+
+    #[test]
+    fn an_export_ends_with_the_name_of_the_new_file() {
+        let file = NewFile {
+            name: "Ultrastar (2).db".into(),
+            folder: "~/Desktop".into(),
+            results: 57,
+        };
+        for press in [Press::Enter, Press::Back] {
+            let mut panel = UltraStarPanel::default();
+            panel.work();
+            panel.exported(file.clone());
+            let view = panel.view(NONE);
+            assert_eq!((view.count, &*view.title), (1, tr("Export finished")));
+            for part in [&file.name, &file.folder, "57"] {
+                assert!(view.note.contains(part), "{}", view.note);
+            }
+            assert!(!view.alert);
+            assert_eq!(panel.press(press, NONE), Outcome::Close);
+        }
+        // A failure stays where one can try again, and says so.
+        let mut panel = UltraStarPanel::default();
+        panel.work();
+        panel.done(Some("Failed".into()), NONE);
+        let view = panel.view(NONE);
+        assert!(view.alert && view.note == "Failed" && view.count == 2);
     }
 
     #[test]

@@ -37,6 +37,11 @@ impl App {
             self.pointer.enter(self.pointer_epoch.elapsed());
             self.pointer.position = Some(position);
             self.pull_note(position);
+            if let Some(grab) = self.statistics.grab {
+                self.statistics.ui.drag(grab, position[1]);
+                self.mouse_activity();
+                return;
+            }
             self.mouse_activity();
             self.wake_controls();
             // Hover may select a menu row but never steals text or song focus.
@@ -119,8 +124,15 @@ impl App {
         if button != winit::event::MouseButton::Left {
             return;
         }
-        let action = self.pointer_hit().map(|h| h.action);
+        let hit = self.pointer_hit();
+        let action = hit.map(|h| h.action);
+        self.statistics.grab = None;
         if pressed {
+            if let (Some(hit), Some([_, y])) = (hit, self.pointer.position) {
+                if hit.action == Action::Stats(rsing_ui::stats::SCROLL_BAR, 0) {
+                    self.statistics.grab = self.statistics.ui.grab(hit.rect, y);
+                }
+            }
             // Beside the list of values a click closes it and does nothing else.
             if action.is_none() && self.setting_list_open() && self.help.is_none() {
                 self.settings_page.list = None;
@@ -377,6 +389,11 @@ impl App {
         if self.pointer.position.is_none() {
             return;
         }
+        // One notch of a wheel moves a table by several rows, as in other programs.
+        let rows = match delta {
+            winit::event::MouseScrollDelta::LineDelta(..) => 3,
+            winit::event::MouseScrollDelta::PixelDelta(_) => 1,
+        };
         let (x, y) = match delta {
             winit::event::MouseScrollDelta::LineDelta(x, y) => (x as f64, y as f64),
             winit::event::MouseScrollDelta::PixelDelta(p) => {
@@ -398,7 +415,7 @@ impl App {
         match self.game.state {
             _ if self.panel_open() => self.scroll_panel(steps),
             _ if self.jukebox.on() => {}
-            AppState::Stats => self.statistics.ui.move_row(steps),
+            AppState::Stats => self.statistics.ui.scroll(steps * rows),
             AppState::Profiles => {
                 for _ in 0..steps.unsigned_abs() {
                     self.move_profile_focus(if steps < 0 {

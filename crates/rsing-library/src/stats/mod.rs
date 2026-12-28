@@ -23,6 +23,9 @@ pub const SCORING_VERSION: i64 = 1;
 /// Version 2 rated the lyrics, too. Such rounds are read but never written.
 pub const LATEST_SCORING_VERSION: i64 = 2;
 pub const PAGE_SIZE: usize = 10;
+/// How many rows of a table are read at once. A list scrolls inside of them, and the
+/// next ones are read before it gets to their end.
+pub const ROWS_READ: usize = 200;
 pub const PROFILE_PAGE_SIZE: usize = 12;
 pub type Result<T> = std::result::Result<T, String>;
 

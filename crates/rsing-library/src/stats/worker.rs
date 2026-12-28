@@ -57,7 +57,8 @@ pub enum Reply {
     Imported(u64, Result<Imported>),
     Singers(u64, Result<Singers>),
     /// The file of an export.
-    Exported(u64, Result<PathBuf>),
+    /// The new file, and how many results are in it.
+    Exported(u64, Result<(PathBuf, usize)>),
 }
 #[derive(Clone)]
 pub enum Read {

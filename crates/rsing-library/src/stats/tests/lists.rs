@@ -163,7 +163,8 @@ fn averages_have_ranks_of_their_own_for_every_difficulty() {
 #[test]
 fn pages_about_the_library_never_ask_the_database() {
     let db = Store::memory().unwrap();
-    for view in [View::NeverSung, View::WithVideo] {
+    {
+        let view = View::NeverSung;
         assert!(view.of_library());
         let q = Query {
             view,

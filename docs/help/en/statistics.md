@@ -16,7 +16,6 @@ The bar on the left leads to every page:
 | **Most sung** | songs by number of plays |
 | **Artists** | artists by number of plays |
 | **Never sung** | songs that nobody has sung to the end |
-| **With video** | songs with a video |
 | **Singing stars** | players by number of performances; open one for the details |
 | **Best average** | players by their average, for each difficulty |
 | **Challenge** | wins and finished tournaments |
@@ -35,6 +34,8 @@ Select a chart in the overview to open the page about it.
 ## Find something
 
 - Type to search.
+- Scroll long lists with the wheel of the mouse or with the bar at the right edge. `Page Up` and `Page Down` jump
+  by ten rows.
 - `Up` and `Down` in the bar on the left change the page, `Right` leads into it, `Left` back.
 - `Enter` on a column title sorts by it, once more reverses the order.
 - `Enter` on an artist shows the songs of this artist.
@@ -85,15 +86,17 @@ The results then count like all others: beside the song, in the lists of best re
 have to beat. UltraStar has slightly other rules for points. A duet counts for the part that was sung.
 
 When the import is finished, **Show the results** opens them. They have their own page in the
-statistics. **Song records** and the charts of the overview cover both games. How often somebody sang, the average
-and the history count only what was sung here.
+statistics. Records, charts and the numbers that say how often a song was played and how often somebody sang cover
+both games. Results of one song with the same time belong to one round. Whoever stayed a guest in the import is not
+listed under **Singing stars**. **Best average** and **History** contain only what was sung here. The page of a
+player or a song also lists the results from UltraStar.
 
 You can import the same file again, for example after another evening with UltraStar. Nothing appears twice.
 **Remove imported results** takes all of them out again.
 
-**Import / Export → Export results** writes everything into a new file `Ultrastar.db`: what was sung here, and what came from
-UltraStar. Only results that count here are in it. If the folder has such a file already, the new one gets a
-number, and the old one stays as it is. To use it, quit UltraStar, keep a copy of its own file, and put the new one
+**Import / Export → Export results** writes everything into a new file `Ultrastar.db`: what was sung here, and what
+came from UltraStar. Only results that count here are in it. If the folder has such a file already, the new one gets
+a number, and the old one stays as it is. At the end you see the name of the new file and its folder. To use it, quit UltraStar, keep a copy of its own file, and put the new one
 in its place with the name `Ultrastar.db`. If you have not imported your results from UltraStar before, they are
 not in the new file.
 

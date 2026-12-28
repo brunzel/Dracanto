@@ -12,8 +12,9 @@
 - Every microphone and every phone model has its own delay, measured on the microphone page (`Enter`)
 - Pitches count by the time at which they were sung
 - Statistics with a bar for all pages and charts: when you sang, how the points spread, the progress of a player
+- Lists in the statistics scroll with the wheel of the mouse and a bar that can be dragged
 - Results from UltraStar: import and export of `Ultrastar.db`, from the statistics, the settings or by dropping
-  the file on the window
+  the file on the window; they count for records, plays and performances
 - A file `portable.txt` beside the program keeps all data there
 - Every singer stands only once in the best list of a song
 

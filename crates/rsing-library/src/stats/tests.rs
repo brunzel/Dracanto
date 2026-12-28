@@ -396,10 +396,11 @@ fn filters_pagination_guests_and_same_name_profiles_are_independent() {
     assert_eq!(db.query(&q).unwrap().total, 10);
     let q = Query {
         view: View::History,
-        page: 1,
+        first: 10,
         ..Default::default()
     };
-    assert_eq!(db.query(&q).unwrap().rows.len(), PAGE_SIZE);
+    let page = db.query(&q).unwrap();
+    assert_eq!((page.first, page.rows.len()), (10, page.total - 10));
     let q = Query {
         view: View::History,
         player: a.id.unwrap(),
@@ -886,11 +887,11 @@ fn record_pages_are_alphabetical_stable_and_filterable() {
         view: View::Highscores,
         ..Default::default()
     };
-    for page in 0..3 {
-        let p = db.query(&Query { page, ..q.clone() }).unwrap();
-        assert_eq!(p.total, 23);
-        assert_eq!(p.rows[0].cells[0].text(), format!("song-{:02}", page * 10));
-        assert_eq!(p.rows.len(), if page == 2 { 3 } else { 10 });
+    for first in [0, 10, 20] {
+        let p = db.query(&Query { first, ..q.clone() }).unwrap();
+        assert_eq!((p.total, p.first), (23, first));
+        assert_eq!(p.rows[0].cells[0].text(), format!("song-{first:02}"));
+        assert_eq!(p.rows.len(), 23 - first);
     }
     assert_eq!(
         db.query(&Query {

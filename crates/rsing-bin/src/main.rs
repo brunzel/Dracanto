@@ -1870,6 +1870,7 @@ impl App {
             .map_or(16.6, |t| t.elapsed().as_secs_f64() * 1000.0);
         self.app_time_ms += dt_ms;
         self.statistics.ui.wait(dt_ms);
+        self.follow_stats();
         if self.game.state == AppState::ModelTest && self.model_test.occluded {
             return;
         }

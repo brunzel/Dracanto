@@ -32,6 +32,11 @@ impl Wanted {
         })
     }
 
+    /// Whether a new file is written there.
+    fn saves(self) -> bool {
+        matches!(self, Self::ExportFolder | Self::UltraStarFolder)
+    }
+
     fn folder(self) -> bool {
         self.extension().is_none()
     }
@@ -215,6 +220,8 @@ impl FileBrowser {
         };
         let place = self.at.as_deref().map(&shown);
         let (note, alert) = match (&self.at, listing) {
+            // A file is found, and a new one is put somewhere.
+            (None, _) if self.wanted.saves() => (tr("Where should the file go?").into(), false),
             (None, _) => (tr("Where shall we look?").into(), false),
             (Some(_), None) => (tr("Reading the folder…").into(), false),
             (Some(_), Some(listing)) if listing.failed => {
@@ -303,6 +310,20 @@ mod tests {
         browser.show(tree(Path::new("/home"), None));
         assert!(browser.listing.is_none(), "an old answer is dropped");
         assert_eq!(follow(&mut browser, opened), Path::new("/home/A"));
+    }
+
+    #[test]
+    fn nobody_searches_for_a_place_to_save() {
+        for (wanted, question) in [
+            (Wanted::SongFolder, "Where shall we look?"),
+            (Wanted::Playlist, "Where shall we look?"),
+            (Wanted::UltraStar, "Where shall we look?"),
+            (Wanted::ExportFolder, "Where should the file go?"),
+            (Wanted::UltraStarFolder, "Where should the file go?"),
+        ] {
+            let view = browser(wanted, "/home").view(|_| String::new());
+            assert_eq!(view.note, tr(question), "{wanted:?}");
+        }
     }
 
     #[test]

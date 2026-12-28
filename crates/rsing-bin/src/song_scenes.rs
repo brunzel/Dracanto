@@ -48,6 +48,8 @@ pub(super) const SCENES: &[&str] = &[
     "songs-panel-files",
     "songs-panel-ultrastar",
     "songs-panel-ultrastar-plan",
+    "songs-panel-ultrastar-exported",
+    "songs-panel-save",
 ];
 
 const DAY: i64 = 86_400;

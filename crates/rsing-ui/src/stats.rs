@@ -3,7 +3,7 @@ use crate::{
     pointer::{Action, HitRegion},
     starlight,
 };
-use rsing_library::stats::{Cell, Page, Query, View, PAGE_SIZE};
+use rsing_library::stats::{Cell, Page, Query, Row, View, PAGE_SIZE, ROWS_READ};
 use rsing_render::*;
 
 mod charts;
@@ -26,7 +26,7 @@ const fn entry(view: View, name: &'static str, icon: &'static str, first: bool) 
         first,
     }
 }
-pub const ENTRIES: [Entry; 11] = [
+pub const ENTRIES: [Entry; 10] = [
     entry(View::Overview, "Overview", "waveform", false),
     entry(View::Highscores, "Song records", "trophy", true),
     // Only after an import.
@@ -34,7 +34,6 @@ pub const ENTRIES: [Entry; 11] = [
     entry(View::Songs, "Most sung", "music_note", true),
     entry(View::Artists, "Artists", "disc", false),
     entry(View::NeverSung, "Never sung", "search", false),
-    entry(View::WithVideo, "With video", "play", false),
     entry(View::Players, "Singing stars", "users", true),
     entry(View::Averages, "Best average", "sparkle", false),
     entry(View::Party, "Challenge", "crown", true),
@@ -44,6 +43,10 @@ pub const ENTRIES: [Entry; 11] = [
 pub const ULTRASTAR: usize = 40;
 /// Id of the button that leaves the details of a row.
 pub const BACK: usize = 41;
+/// Id of the bar beside a table that is longer than the screen.
+pub const SCROLL_BAR: usize = 42;
+/// The next rows are read when so few are left above or below.
+const ROWS_AHEAD: usize = 50;
 /// The bar on the left, and where everything else begins and ends.
 const RAIL: [f32; 4] = [36.0, 24.0, 236.0, 640.0];
 const LEFT: f32 = 292.0;
@@ -52,14 +55,36 @@ const RIGHT: f32 = 1244.0;
 /// nothing says that a page is loading.
 const PATIENCE_MS: f64 = 300.0;
 
+/// A page that was left for the details of a row.
+#[derive(Clone)]
+pub struct Left {
+    query: Query,
+    top: usize,
+    selected: usize,
+    focus: usize,
+    label: String,
+}
+/// The bar beside the table while the mouse holds it.
+#[derive(Clone, Copy, Debug)]
+pub struct Grab {
+    /// The track, from its upper end and with its height.
+    track: [f32; 2],
+    /// Where the mouse holds the thumb.
+    hold: f32,
+}
+
 #[derive(Clone, Default)]
 pub struct StatsState {
     pub query: Query,
     pub page: Page,
     pub tab: usize,
     pub focus: usize,
+    /// The selected row and the first one on the screen, out of all rows.
     pub selected: usize,
+    pub top: usize,
     pub loading: bool,
+    /// More rows of the same list are being read. Nobody has to wait for them.
+    following: bool,
     /// Why reading failed. Players see a general text instead.
     pub error: Option<String>,
     pub generation: u64,
@@ -69,7 +94,7 @@ pub struct StatsState {
     pub filters_open: bool,
     pub adjusting: bool,
     pub sort_focus: usize,
-    pub history: Vec<(Query, usize, usize, String)>,
+    pub history: Vec<Left>,
     pub detail_label: String,
     /// How long the page has been loading.
     pub waited_ms: f64,
@@ -137,10 +162,12 @@ impl StatsState {
     }
     pub fn player_detail(&self) -> bool {
         self.query.view == View::PlayerScores
-            || self
-                .history
-                .iter()
-                .any(|(q, _, _, _)| matches!(q.view, View::Players | View::Averages | View::Party))
+            || self.history.iter().any(|left| {
+                matches!(
+                    left.query.view,
+                    View::Players | View::Averages | View::Party
+                )
+            })
     }
     pub fn filters_active(&self) -> bool {
         !self.query.search.is_empty()
@@ -165,10 +192,9 @@ impl StatsState {
         q.version = rsing_library::stats::SCORING_VERSION;
         q.since = 0;
         q.until = i64::MAX;
-        q.page = 0;
         q.completed_only = false;
         self.days = 0;
-        self.selected = 0;
+        self.rewind();
     }
     /// Whether the overview has something to show.
     fn has_charts(&self) -> bool {
@@ -236,12 +262,6 @@ impl StatsState {
                 let rows = [LEFT, top + 39.0, RIGHT - LEFT, view::ROWS_END - top - 39.0];
                 controls.push((7, rows));
             }
-            if self.query.page > 0 {
-                controls.push((17, [LEFT, 629.0, 50.0, 35.0]));
-            }
-            if (self.query.page + 1) * PAGE_SIZE < self.page.total {
-                controls.push((18, [RIGHT - 50.0, 629.0, 50.0, 35.0]));
-            }
         }
         if self.error.is_some() {
             controls.push((11, [643.0, 440.0, 250.0, 42.0]));
@@ -288,7 +308,7 @@ impl StatsState {
                 self.focus = target.unwrap_or(self.focus);
             }
             (0 | ULTRASTAR, _) => {}
-            (7, Down) if self.selected + 1 < self.page.rows.len() => self.move_row(1),
+            (7, Down) if self.selected + 1 < self.count() => self.move_row(1),
             (7, Up) if self.selected > 0 => self.move_row(-1),
             _ => {
                 let content = controls.iter().filter(|c| !matches!(c.0, 0 | ULTRASTAR));
@@ -326,6 +346,7 @@ impl StatsState {
                 };
         }
         self.generation += 1;
+        self.following = false;
         if !self.loading {
             self.waited_ms = 0.0;
         }
@@ -338,13 +359,15 @@ impl StatsState {
             return false;
         }
         self.loading = false;
+        self.following = false;
         match result {
             Ok(page) => {
                 self.page = page;
                 self.sort_focus = self
                     .sort_focus
                     .min(self.page.headers.len().saturating_sub(1));
-                self.selected = self.selected.min(self.page.rows.len().saturating_sub(1));
+                self.selected = self.selected.min(self.count().saturating_sub(1));
+                self.top = self.top.min(self.last_top());
                 if !self.controls().iter().any(|c| c.0 == self.focus) {
                     self.focus = if !self.overview() && !self.page.rows.is_empty() {
                         7
@@ -370,8 +393,7 @@ impl StatsState {
         self.query.player.clear();
         self.query.tournament.clear();
         self.query.attempt.clear();
-        self.query.page = 0;
-        self.selected = 0;
+        self.rewind();
         self.history.clear();
         self.detail_label.clear();
     }
@@ -402,8 +424,7 @@ impl StatsState {
             }
             _ => {}
         }
-        self.query.page = 0;
-        self.selected = 0;
+        self.rewind();
     }
     pub fn type_char(&mut self, c: char) {
         if c.is_control() {
@@ -418,8 +439,7 @@ impl StatsState {
         if target.chars().count() < 128 {
             target.push(c);
         }
-        self.query.page = 0;
-        self.selected = 0;
+        self.rewind();
     }
     pub fn backspace(&mut self) {
         if self.focus == 2 {
@@ -427,43 +447,151 @@ impl StatsState {
         } else {
             self.query.search.pop();
         }
-        self.query.page = 0;
+        self.rewind();
+    }
+    /// How many rows the list has.
+    fn count(&self) -> usize {
+        let read = match self.page.rows.len() {
+            0 => 0,
+            rows => self.page.first + rows,
+        };
+        self.page.total.max(read)
+    }
+    /// The first row on the screen at the end of the list.
+    fn last_top(&self) -> usize {
+        self.count().saturating_sub(PAGE_SIZE)
+    }
+    /// A row by its place in the list. While it is being read there is none.
+    pub(super) fn row(&self, at: usize) -> Option<&Row> {
+        self.page.rows.get(at.checked_sub(self.page.first)?)
+    }
+    /// Another list begins at its first row.
+    pub fn rewind(&mut self) {
+        self.query.first = 0;
+        self.top = 0;
         self.selected = 0;
     }
+    /// Whether there is a list that can move.
+    fn has_rows(&self) -> bool {
+        !self.overview() && !self.loading && self.error.is_none() && self.count() > 0
+    }
+    fn look_at(&mut self, top: usize) {
+        self.top = top.min(self.last_top());
+        if let Some(settled) = &mut self.settled {
+            settled.top = self.top;
+        }
+    }
+    /// Select a row above or below. The list follows.
     pub fn move_row(&mut self, delta: i32) {
         self.adjusting = false;
-        if self.overview() || self.loading || self.error.is_some() {
+        if !self.has_rows() {
             return;
         }
         self.focus = 7;
-        self.selected = (self.selected as i32 + delta)
-            .clamp(0, self.page.rows.len().saturating_sub(1) as i32)
-            as usize;
+        let to = self.selected.saturating_add_signed(delta as isize);
+        self.selected = to.min(self.count() - 1);
+        let first = (self.selected + 1).saturating_sub(PAGE_SIZE);
+        self.look_at(self.top.clamp(first, self.selected));
     }
+    /// Move the list itself. The selection stays where one can see it.
+    pub fn scroll(&mut self, rows: i32) {
+        self.scroll_to(self.top.saturating_add_signed(rows as isize));
+    }
+    fn scroll_to(&mut self, top: usize) {
+        self.adjusting = false;
+        if !self.has_rows() || self.last_top() == 0 {
+            return;
+        }
+        self.focus = 7;
+        self.look_at(top);
+        self.selected = self.selected.clamp(self.top, self.top + PAGE_SIZE - 1);
+    }
+    /// Move by what fits on the screen.
     pub fn paginate(&mut self, delta: i32) {
-        let max = self.page.total.saturating_sub(1) / PAGE_SIZE;
-        self.query.page = (self.query.page as i64 + delta as i64).clamp(0, max as i64) as usize;
-        self.selected = 0;
+        self.look_at(
+            self.top
+                .saturating_add_signed(delta as isize * PAGE_SIZE as isize),
+        );
+        self.move_row(delta.saturating_mul(PAGE_SIZE as i32));
+    }
+    /// Where the thumb begins and how long it is, as shares of its track. A list that
+    /// fits on the screen has none.
+    pub(super) fn thumb(&self) -> Option<[f32; 2]> {
+        if !self.has_rows() || self.last_top() == 0 {
+            return None;
+        }
+        let length = (PAGE_SIZE as f32 / self.count() as f32).max(0.08);
+        let way = self.top as f32 / self.last_top() as f32;
+        Some([way * (1.0 - length), length])
+    }
+    /// The mouse takes the thumb, or the track beside it. Then the thumb comes to the
+    /// mouse.
+    pub fn grab(&mut self, track: Rect, y: f32) -> Option<Grab> {
+        let [start, length] = self.thumb()?;
+        let (start, length) = (track.y + start * track.h, length * track.h);
+        let on_thumb = (start..=start + length).contains(&y);
+        let grab = Grab {
+            track: [track.y, track.h],
+            hold: if on_thumb { y - start } else { length / 2.0 },
+        };
+        if !on_thumb {
+            self.drag(grab, y);
+        }
+        Some(grab)
+    }
+    /// The mouse has moved with the thumb.
+    pub fn drag(&mut self, grab: Grab, y: f32) {
+        let Some([_, length]) = self.thumb() else {
+            return;
+        };
+        let [start, height] = grab.track;
+        let way = (y - grab.hold - start) / (height * (1.0 - length)).max(1.0);
+        self.scroll_to((way.clamp(0.0, 1.0) * self.last_top() as f32).round() as usize);
+    }
+    /// The rows that have to be read next, before the list gets to the end of those
+    /// that are there.
+    pub fn follow(&mut self) -> Option<(u64, Query)> {
+        if !self.has_rows() || self.following {
+            return None;
+        }
+        let end = self.page.first + self.page.rows.len();
+        let above = self.page.first > 0 && self.top < self.page.first + ROWS_AHEAD;
+        let below = end < self.page.total && self.top + PAGE_SIZE + ROWS_AHEAD > end;
+        let first = self.top.saturating_sub((ROWS_READ - PAGE_SIZE) / 2);
+        if !(above || below) || first == self.page.first {
+            return None;
+        }
+        self.following = true;
+        self.generation += 1;
+        self.query.first = first;
+        Some((self.generation, self.query.clone()))
+    }
+    /// Whether the page that is being read only brings more rows.
+    pub fn follows(&self) -> bool {
+        self.following
+    }
+    /// Remember this page for the way back.
+    fn leave(&mut self) {
+        if self.history.len() == 8 {
+            self.history.remove(0);
+        }
+        self.history.push(Left {
+            query: self.query.clone(),
+            top: self.top,
+            selected: self.selected,
+            focus: self.focus,
+            label: self.detail_label.clone(),
+        });
     }
     pub fn open(&mut self) -> bool {
         if self.loading || self.error.is_some() {
             return false;
         }
-        let Some(row) = self.page.rows.get(self.selected) else {
+        let row = self.row(self.selected).filter(|row| !row.key.is_empty());
+        let Some(row) = row.cloned() else {
             return false;
         };
-        if row.key.is_empty() {
-            return false;
-        }
-        if self.history.len() == 8 {
-            self.history.remove(0);
-        }
-        self.history.push((
-            self.query.clone(),
-            self.selected,
-            self.focus,
-            self.detail_label.clone(),
-        ));
+        self.leave();
         let artists = self.query.view == View::Artists;
         self.detail_label = self
             .page
@@ -488,7 +616,7 @@ impl StatsState {
                 self.query.search = self.detail_label.clone();
                 self.query.view = View::Songs;
             }
-            View::WithVideo | View::Imported => {
+            View::Imported => {
                 self.query.song = row.key.clone();
                 self.query.view = View::Highscores;
             }
@@ -523,17 +651,17 @@ impl StatsState {
         }
         self.query.sort_column = None;
         self.query.reverse = false;
-        self.query.page = 0;
-        self.selected = 0;
+        self.rewind();
         self.focus = 7;
         true
     }
     pub fn back(&mut self) -> bool {
-        if let Some((q, row, focus, label)) = self.history.pop() {
-            self.query = q;
-            self.selected = row;
-            self.focus = focus;
-            self.detail_label = label;
+        if let Some(left) = self.history.pop() {
+            self.query = left.query;
+            self.top = left.top;
+            self.selected = left.selected;
+            self.focus = left.focus;
+            self.detail_label = left.label;
             true
         } else {
             false
@@ -543,19 +671,10 @@ impl StatsState {
         if self.query.view == View::Tournaments {
             return;
         }
-        if self.history.len() == 8 {
-            self.history.remove(0);
-        }
-        self.history.push((
-            self.query.clone(),
-            self.selected,
-            self.focus,
-            self.detail_label.clone(),
-        ));
+        self.leave();
         self.query.sort_column = None;
         self.query.view = View::Tournaments;
-        self.query.page = 0;
-        self.selected = 0;
+        self.rewind();
     }
 }
 fn cycle(value: &mut String, choices: &[&str], delta: i32) {
@@ -851,7 +970,7 @@ mod tests {
             (View::Artists, "a")
         );
 
-        ui.show(View::WithVideo);
+        ui.show(View::NeverSung);
         ui.page.headers = vec!["Song", "Artist"];
         // Filters about performances mean nothing here, and disappear.
         ui.filters_open = true;
@@ -859,6 +978,8 @@ mod tests {
         assert!(controls.contains(&2) && !controls.contains(&3) && !controls.contains(&5));
         ui.page.rows = vec![row("")];
         assert!(!ui.open(), "nobody has sung it");
+        ui.show(View::Imported);
+        ui.page.headers = vec!["Song", "Artist"];
         ui.page.rows = vec![row("song-key")];
         assert!(ui.open());
         assert_eq!(
@@ -1179,15 +1300,133 @@ mod tests {
         assert_eq!(ui.query.category, "Pop");
         assert!(!ui.back());
     }
+    /// A list with so many rows, read as the application does it.
+    fn read(ui: &mut StatsState, (id, query): (u64, Query), total: usize) {
+        let row = |i: usize| Row {
+            key: i.to_string(),
+            cells: vec![Cell::Text(i.to_string())],
+        };
+        let page = Page {
+            headers: vec!["Song"],
+            first: query.first,
+            rows: (query.first..total.min(query.first + ROWS_READ))
+                .map(row)
+                .collect(),
+            total,
+            ..Default::default()
+        };
+        assert!(ui.accept(id, Ok(page)));
+    }
+    fn long_list(total: usize) -> StatsState {
+        let mut ui = StatsState::default();
+        ui.show(View::History);
+        let asked = ui.refresh();
+        read(&mut ui, asked, total);
+        ui
+    }
+    #[test]
+    fn a_long_list_scrolls_from_its_first_row_to_its_last_one() {
+        let total = 3 * ROWS_READ + 7;
+        for steps in [1, 3, 5] {
+            let mut ui = long_list(total);
+            let mut reads = 0;
+            for steps in [steps, -steps] {
+                for _ in 0..total {
+                    ui.scroll(steps);
+                    if let Some(asked) = ui.follow() {
+                        assert!(!ui.loading, "nobody waits");
+                        assert!(ui.follow().is_none(), "one read at a time");
+                        // The rows that are on the screen are there all the time.
+                        assert!((ui.top..ui.top + PAGE_SIZE).all(|at| ui.row(at).is_some()));
+                        read(&mut ui, asked, total);
+                        reads += 1;
+                    }
+                    for at in ui.top..ui.top + PAGE_SIZE {
+                        assert_eq!(ui.row(at).unwrap().key, at.to_string());
+                    }
+                    assert!((ui.top..ui.top + PAGE_SIZE).contains(&ui.selected));
+                }
+                let end = if steps > 0 { total - PAGE_SIZE } else { 0 };
+                assert_eq!(ui.top, end);
+            }
+            assert!(reads < 20, "{reads}");
+        }
+    }
+    #[test]
+    fn the_keys_reach_every_row_and_the_way_back_leads_to_it() {
+        use crate::navigation::Direction::*;
+        let total = ROWS_READ + 80;
+        let mut ui = long_list(total);
+        ui.focus = 7;
+        for at in 1..total {
+            ui.navigate(Down);
+            assert_eq!(ui.selected, at);
+            assert!((ui.top..ui.top + PAGE_SIZE).contains(&at));
+            if let Some(asked) = ui.follow() {
+                read(&mut ui, asked, total);
+            }
+        }
+        let top = ui.top;
+        assert!(ui.open());
+        assert_eq!(ui.query.attempt, (total - 1).to_string());
+        assert_eq!((ui.top, ui.selected, ui.query.first), (0, 0, 0));
+        let asked = ui.refresh();
+        read(&mut ui, asked, 1);
+        assert!(ui.back());
+        let asked = ui.refresh();
+        read(&mut ui, asked, total);
+        assert_eq!((ui.top, ui.selected), (top, total - 1));
+        assert!(ui.row(ui.selected).is_some());
+        ui.paginate(-1);
+        assert_eq!(
+            (ui.top, ui.selected),
+            (top - PAGE_SIZE, total - 1 - PAGE_SIZE)
+        );
+        ui.paginate(1);
+        ui.paginate(1);
+        assert_eq!((ui.top, ui.selected), (top, total - 1));
+        // Fewer rows than before: the list ends at its new end.
+        let asked = ui.refresh();
+        read(&mut ui, asked, 30);
+        assert_eq!((ui.top, ui.selected), (20, 29));
+        let asked = ui.follow().unwrap();
+        read(&mut ui, asked, 30);
+        assert!(ui.row(29).is_some());
+    }
+    #[test]
+    fn a_short_list_does_not_move() {
+        let mut ui = long_list(PAGE_SIZE);
+        ui.scroll(5);
+        assert_eq!((ui.top, ui.selected, ui.focus), (0, 0, 0));
+        assert!(ui.thumb().is_none() && ui.follow().is_none());
+        assert!(ui.grab(Rect::new(0.0, 0.0, 6.0, 100.0), 50.0).is_none());
+        ui.paginate(1);
+        assert_eq!((ui.top, ui.selected), (0, PAGE_SIZE - 1));
+    }
+    #[test]
+    fn the_bar_beside_the_list_can_be_dragged() {
+        let total = 110;
+        let mut ui = long_list(total);
+        let track = Rect::new(0.0, 100.0, 6.0, 400.0);
+        // The thumb does not jump when it is taken.
+        let grab = ui.grab(track, 110.0).unwrap();
+        assert_eq!(ui.top, 0);
+        ui.drag(grab, 110.0);
+        assert_eq!(ui.top, 0);
+        ui.drag(grab, 5_000.0);
+        assert_eq!(ui.top, total - PAGE_SIZE);
+        ui.drag(grab, -5_000.0);
+        assert_eq!(ui.top, 0);
+        // A click beside it brings it there.
+        ui.grab(track, 300.0).unwrap();
+        assert_eq!(ui.top, 50);
+    }
     #[test]
     fn bounded_navigation_and_search() {
-        let mut ui = StatsState::default();
-        ui.page.total = 25;
-        ui.paginate(100);
-        assert_eq!(ui.query.page, 2);
-        ui.paginate(-100);
-        assert_eq!(ui.query.page, 0);
-        ui.focus = 3;
+        let mut ui = StatsState {
+            focus: 3,
+            ..Default::default()
+        };
         ui.cycle(-1);
         assert_eq!(ui.query.difficulty, "mixed");
         ui.focus = 5;

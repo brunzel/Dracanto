@@ -829,6 +829,20 @@ impl App {
         }
     }
 
+    /// The new file for UltraStar is there.
+    pub(super) fn ultrastar_exported(&mut self, path: &Path, results: usize) {
+        if let Some(Panel::UltraStar(panel)) = self.panels.open.last_mut() {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            panel.exported(ultrastar_panel::NewFile {
+                name: name.into(),
+                folder: display_path(path.parent().unwrap_or(path)),
+                results,
+            });
+            self.pointer.cancel();
+            self.hit_screen = None;
+        }
+    }
+
     fn add_song_folder(&mut self, path: PathBuf) {
         let extra = &self.settings.song_folders;
         if path == self.library_root || extra.iter().any(|f| path == Path::new(f)) {
@@ -1138,8 +1152,22 @@ pub(super) mod tests {
                 panel.show(preview, singers, |key| key.into());
                 Panel::UltraStar(panel)
             }
-            "files" => {
-                let mut browser = FileBrowser::new(Wanted::SongFolder);
+            "ultrastar-exported" => {
+                let mut panel = UltraStarPanel::default();
+                panel.work();
+                panel.exported(ultrastar_panel::NewFile {
+                    name: "Ultrastar (2).db".into(),
+                    folder: "~/Library/Application Support/UltraStarDeluxe1.3".into(),
+                    results: 2391,
+                });
+                Panel::UltraStar(panel)
+            }
+            "files" | "save" => {
+                let wanted = match name {
+                    "save" => Wanted::UltraStarFolder,
+                    _ => Wanted::SongFolder,
+                };
+                let mut browser = FileBrowser::new(wanted);
                 let place = |place, path: &str| (place_name(place), PathBuf::from(path));
                 browser.places = vec![
                     place(Place::Home, "/home/kim"),
@@ -1827,7 +1855,7 @@ pub(super) mod tests {
             contest: None,
         };
         store.finish(&finish).unwrap();
-        let file = store.export_into(folder.path()).unwrap();
+        let (file, _) = store.export_into(folder.path()).unwrap();
 
         let mut app = App::from_library(library(), Settings::default(), theme_catalog());
         app.statistics.worker = Some(Worker::open(None));
@@ -1871,8 +1899,16 @@ pub(super) mod tests {
         app.key_down(KeyCode::Enter, None);
         let to = folder.path().to_path_buf();
         app.file_chosen(Wanted::UltraStarFolder, None, to.clone());
-        wait(&mut app, "the export", |app| plan(app) == 3);
+        // It ends with a page of its own that names the file.
+        wait(&mut app, "the export", |app| plan(app) == 1);
         assert!(to.join("Ultrastar (2).db").exists());
+        let Some(Panel::UltraStar(panel)) = app.panels.open.last() else {
+            panic!("the dialog is gone");
+        };
+        let view = panel.view(app.statistics.imported);
+        assert!(!view.alert && view.note.contains("Ultrastar (2).db"));
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!((app.game.state, app.panel_open()), (AppState::Stats, false));
 
         let strange = to.join("strange.DB");
         std::fs::write(&strange, "no database").unwrap();
