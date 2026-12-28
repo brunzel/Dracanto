@@ -15,11 +15,14 @@ pub fn set_data_dir(folder: PathBuf) {
 }
 
 /// Per-user directory for the data of the game (settings, statistics,
-/// files of the song editor), or the one that the command line names.
+/// files of the song editor), or the one that the command line names, or the one of
+/// the [portable game](crate::portable).
 pub fn user_config_dir() -> PathBuf {
-    if let Some(chosen) = DATA_DIR.get() {
-        return chosen.clone();
-    }
+    DATA_DIR.get().cloned().unwrap_or_else(usual_config_dir)
+}
+
+/// Where the data is without any choice.
+pub(crate) fn usual_config_dir() -> PathBuf {
     if cfg!(target_os = "windows") {
         base_data_dir().join("rsing")
     } else if cfg!(target_os = "macos") {
@@ -57,13 +60,16 @@ pub fn recovery_dir() -> PathBuf {
 /// `RSING_RECORDINGS` replaces both.
 pub fn recordings_dir(choice: &str) -> PathBuf {
     let own = std::env::var_os("RSING_RECORDINGS").map(PathBuf::from);
-    let music = crate::folders::user_folder("XDG_MUSIC_DIR", "Music");
-    recordings_dir_from(own, choice, &music)
+    let usual = match crate::portable::home() {
+        Some(_) => user_config_dir().join("Recordings"),
+        None => crate::folders::user_folder("XDG_MUSIC_DIR", "Music").join("Dracanto"),
+    };
+    recordings_dir_from(own, choice, usual)
 }
 
-fn recordings_dir_from(own: Option<PathBuf>, choice: &str, music: &Path) -> PathBuf {
+fn recordings_dir_from(own: Option<PathBuf>, choice: &str, usual: PathBuf) -> PathBuf {
     own.unwrap_or_else(|| match choice {
-        crate::folders::PICTURES => music.join("Dracanto"),
+        crate::folders::PICTURES => usual,
         choice => crate::folders::output_dir(choice),
     })
 }
@@ -145,11 +151,11 @@ mod tests {
     fn recordings_go_to_the_chosen_folder_or_to_the_music() {
         let chosen = PathBuf::from("voices");
         // The music has another name in other languages.
-        let music = Path::new("someone").join("Musik");
-        let folder = |own, choice| recordings_dir_from(own, choice, &music);
+        let music = Path::new("someone").join("Musik").join("Dracanto");
+        let folder = |own, choice| recordings_dir_from(own, choice, music.clone());
         assert_eq!(folder(Some(chosen.clone()), "/party"), chosen);
         assert_eq!(folder(None, "/party"), Path::new("/party"));
-        assert_eq!(folder(None, ""), music.join("Dracanto"));
+        assert_eq!(folder(None, ""), music);
     }
 
     #[test]

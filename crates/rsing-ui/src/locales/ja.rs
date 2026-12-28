@@ -1192,4 +1192,8 @@
     ("Phone not connected", "スマホが未接続です"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "スマホが戻ったら続けるか、設定で別のマイクを選んでください。"),
     ("Remove a phone from the list", "スマホをリストから外す"),
+    ("Take your data along?", "データを持っていきますか？"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Dracanto は今後すべてをプログラムの隣に保存します。このコンピューターの設定、プロフィール、結果をコピーできます。元のデータは残ります。その後ゲームが再起動します。"),
+    ("Start empty", "空の状態で始める"),
+    ("Copy", "コピー"),
 ]

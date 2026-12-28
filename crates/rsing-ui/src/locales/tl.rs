@@ -1192,4 +1192,8 @@
     ("Phone not connected", "Hindi nakakonekta ang telepono"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "Magpatuloy kapag bumalik ang telepono, o pumili ng ibang mikropono sa mga setting."),
     ("Remove a phone from the list", "Alisin ang isang telepono sa listahan"),
+    ("Take your data along?", "Dalhin ang data mo?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Itinatabi na ngayon ng Dracanto ang lahat sa tabi ng programa. Puwedeng kopyahin ang mga setting, profile at resulta ng computer na ito; mananatili ang orihinal. Pagkatapos ay magsisimula ulit ang laro."),
+    ("Start empty", "Magsimula nang walang laman"),
+    ("Copy", "Kopyahin"),
 ]

@@ -1192,4 +1192,8 @@
     ("Phone not connected", "手机未连接"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "手机重新连接后继续，或在设置中选择其他麦克风。"),
     ("Remove a phone from the list", "从列表中移除手机"),
+    ("Take your data along?", "要带上你的数据吗？"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Dracanto 现在把所有内容保存在程序旁边。可以复制这台电脑上的设置、档案和成绩，原件会保留。之后游戏会重新启动。"),
+    ("Start empty", "从空白开始"),
+    ("Copy", "复制"),
 ]

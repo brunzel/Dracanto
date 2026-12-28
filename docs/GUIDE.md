@@ -13,8 +13,9 @@ For a short overview, see the [README](../README.md). To build the game from sou
 
 ## Install
 
-Dracanto is portable: unpack the archive for your computer and start the game.
-It needs no installer and no extra runtime.
+Unpack the archive for your computer and start the game. It needs no installer and no extra
+runtime. Your settings and results are in your user folder; to keep them beside the program
+instead, see [Take the game along](help/en/data.md#take-the-game-along).
 
 | Your computer | The file name contains |
 |---|---|
@@ -104,6 +105,7 @@ Dracanto reads songs in the UltraStar format, which many karaoke games share. Th
 |---|---|
 | macOS, started from the Finder | `Dracanto` in your Music folder (`~/Music/Dracanto`); the game creates it at the first start |
 | Windows, Linux | `Songs` in the folder in which you start the game, otherwise `Songs` beside the program |
+| [Portable game](help/en/data.md#take-the-game-along), every system | `Songs` beside the program; the game creates it |
 
 Your songs can also stay where they are. Add up to 32 more folders under **Settings →
 Song selection → Song folders**, or name them when you start the game:

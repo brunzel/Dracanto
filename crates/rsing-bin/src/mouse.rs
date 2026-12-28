@@ -633,6 +633,18 @@ pub(super) fn draw_controls(
             draw_buttons(rects, &buttons, focus, gpu, text, list, w, h, hits);
             return;
         }
+        AppState::ConfirmCopy => {
+            hits.clear();
+            let buttons = [
+                (tr("Start empty"), Command::Restart, ConfirmChoice::Restart),
+                (tr("Copy"), Command::Confirm, ConfirmChoice::Abort),
+            ];
+            let hint = confirmation_copy(state).1;
+            let rects = confirmation_layout(text, hint, w, h).buttons(buttons.len(), s);
+            let focus = Some(dialog_focus);
+            draw_buttons(rects, &buttons, focus, gpu, text, list, w, h, hits);
+            return;
+        }
         AppState::ConfirmExit
         | AppState::ConfirmQuit
         | AppState::ConfirmReset

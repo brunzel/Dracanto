@@ -1192,4 +1192,8 @@
     ("Phone not connected", "Ponsel tidak tersambung"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "Lanjutkan saat ponsel tersambung lagi, atau pilih mikrofon lain di pengaturan."),
     ("Remove a phone from the list", "Hapus ponsel dari daftar"),
+    ("Take your data along?", "Bawa datamu?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Dracanto kini menyimpan semuanya di samping program. Pengaturan, profil, dan hasil di komputer ini dapat disalin; aslinya tetap ada. Setelah itu game dimulai ulang."),
+    ("Start empty", "Mulai kosong"),
+    ("Copy", "Salin"),
 ]

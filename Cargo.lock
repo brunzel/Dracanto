@@ -2863,6 +2863,7 @@ dependencies = [
  "nokhwa-bindings-macos",
  "nokhwa-core",
  "objc",
+ "tempfile",
  "v4l",
  "windows 0.62.2",
  "windows-core 0.62.2",

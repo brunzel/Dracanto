@@ -1192,4 +1192,8 @@
     ("Phone not connected", "Telefon bağlı değil"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "Telefon geri gelince devam et ya da ayarlardan başka bir mikrofon seç."),
     ("Remove a phone from the list", "Listeden bir telefonu kaldır"),
+    ("Take your data along?", "Verilerin de gelsin mi?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Dracanto artık her şeyi programın yanında saklıyor. Bu bilgisayardaki ayarlar, profiller ve sonuçlar kopyalanabilir; asılları kalır. Ardından oyun yeniden başlar."),
+    ("Start empty", "Boş başla"),
+    ("Copy", "Kopyala"),
 ]

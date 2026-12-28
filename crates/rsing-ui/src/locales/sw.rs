@@ -1192,4 +1192,8 @@
     ("Phone not connected", "Simu haijaunganishwa"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "Endelea simu ikirudi, au chagua maikrofoni nyingine kwenye mipangilio."),
     ("Remove a phone from the list", "Ondoa simu kwenye orodha"),
+    ("Take your data along?", "Uchukue data yako?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Dracanto sasa huhifadhi kila kitu kando ya programu. Mipangilio, wasifu na matokeo ya kompyuta hii yanaweza kunakiliwa; ya asili yanabaki. Kisha mchezo unaanza upya."),
+    ("Start empty", "Anza tupu"),
+    ("Copy", "Nakili"),
 ]

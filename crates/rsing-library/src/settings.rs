@@ -389,13 +389,16 @@ pub fn load_settings(path: Option<&Path>) -> Settings {
 /// the normal first start and is not reported.
 pub fn load_settings_reported(path: Option<&Path>) -> (Settings, Option<String>) {
     let path: PathBuf = path.map_or_else(default_path, Path::to_path_buf);
-    match read_json(&path, |data| Ok(from_json(data))) {
+    match read_json(&path, |data| {
+        Ok(from_json(data, rsing_platform::portable::home()))
+    }) {
         Ok(settings) => (settings.unwrap_or_default(), None),
         Err(report) => (Settings::default(), Some(report)),
     }
 }
 
-fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
+/// `home` is the folder of the portable game.
+fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Path>) -> Settings {
     let mut settings = Settings::default();
 
     if let Some(code) = data.get("language").and_then(|v| v.as_str()) {
@@ -665,7 +668,50 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
     {
         settings.theme = DEFAULT_THEME.into();
     }
+    if let Some(home) = home {
+        find_folders(&mut settings, data, home);
+    }
     settings
+}
+
+/// The portable game remembers how to get to the folders from its own one, because
+/// the disk can have another letter or name on the next computer.
+fn save_ways(settings: &Settings, data: &mut serde_json::Value, home: &Path) {
+    let way = |folder: &String| rsing_platform::portable::way_to(Path::new(folder), home);
+    let ways: Vec<_> = settings.song_folders.iter().map(way).collect();
+    data["song_folder_ways"] = serde_json::json!(ways);
+    let output = Path::new(&settings.output_folder);
+    if output.is_absolute() {
+        data["output_folder_way"] = serde_json::json!(way(&settings.output_folder));
+    }
+}
+
+fn find_folders(
+    settings: &mut Settings,
+    data: &serde_json::Map<String, serde_json::Value>,
+    home: &Path,
+) {
+    let ways = data.get("song_folder_ways").and_then(|v| v.as_array());
+    let ways = ways.filter(|ways| ways.len() == settings.song_folders.len());
+    for (folder, way) in settings
+        .song_folders
+        .iter_mut()
+        .zip(ways.into_iter().flatten())
+    {
+        if let Some(way) = way.as_str() {
+            *folder = rsing_platform::portable::found_at(folder, way, home);
+        }
+    }
+    if let Some(way) = data.get("output_folder_way").and_then(|v| v.as_str()) {
+        let output = &mut settings.output_folder;
+        *output = rsing_platform::portable::found_at(output, way, home);
+    }
+}
+
+/// The language in a settings file, which is only read.
+pub fn language_in(path: &Path) -> Option<crate::Language> {
+    let data: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    data["language"].as_str().map(crate::Language::from_code)
 }
 
 /// A choice of the settings page or an absolute path. A relative one would lead
@@ -770,6 +816,9 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
         settings.singing.write_json(data);
     }
     save_contest(settings, &mut data);
+    if let Some(home) = rsing_platform::portable::home() {
+        save_ways(settings, &mut data, home);
+    }
     // serde_json's Map is a BTreeMap, so the keys are sorted.
     let text = serde_json::to_string_pretty(&data).expect("serializable");
     replace(&path, text.as_bytes())
@@ -794,5 +843,46 @@ fn save_contest(settings: &Settings, data: &mut serde_json::Value) {
     });
     if let (Some(data), serde_json::Value::Object(contest)) = (data.as_object_mut(), contest) {
         data.extend(contest);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_portable_game_finds_its_folders_on_a_disk_with_another_name() {
+        let disks = tempfile::tempdir().unwrap();
+        let at = |place: &str| disks.path().join(place).to_str().unwrap().to_string();
+        let settings = |disk: &str| Settings {
+            song_folders: vec![at(&format!("{disk}/Songs")), at("gone")],
+            output_folder: at(&format!("{disk}/Party")),
+            ..Default::default()
+        };
+        let old = settings("E");
+        let mut data = serde_json::json!({
+            "song_folders": old.song_folders, "output_folder": old.output_folder,
+        });
+        save_ways(&old, &mut data, &disks.path().join("E/Dracanto"));
+        let data = data.as_object().unwrap();
+        for folder in ["F/Dracanto", "F/Songs", "F/Party"] {
+            std::fs::create_dir_all(at(folder)).unwrap();
+        }
+        assert_eq!(from_json(data, None).song_folders, old.song_folders);
+        let found = from_json(data, Some(&disks.path().join("F/Dracanto")));
+        assert_eq!(found.song_folders, settings("F").song_folders);
+        assert_eq!(found.output_folder, settings("F").output_folder);
+    }
+
+    #[test]
+    fn a_damaged_file_has_no_language() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        assert_eq!(language_in(&file), None);
+        std::fs::write(&file, "{").unwrap();
+        assert_eq!(language_in(&file), None);
+        assert!(file.exists());
+        std::fs::write(&file, r#"{"language": "de"}"#).unwrap();
+        assert_eq!(language_in(&file), Some(crate::Language::German));
     }
 }

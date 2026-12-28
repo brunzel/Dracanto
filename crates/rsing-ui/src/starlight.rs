@@ -457,13 +457,16 @@ pub fn screen_decoration(
 ) {
     let s = viewport_scale(w, h);
     match state {
-        crate::AppState::MainMenu | crate::AppState::ConfirmQuit => disco_ball(
-            list,
-            w * 0.76,
-            h * 0.45,
-            175.0 * s,
-            crate::stage::current().map_or(0., |f| if f.policy.reduced() { 0. } else { f.time_ms }),
-        ),
+        crate::AppState::MainMenu | crate::AppState::ConfirmQuit | crate::AppState::ConfirmCopy => {
+            disco_ball(
+                list,
+                w * 0.76,
+                h * 0.45,
+                175.0 * s,
+                crate::stage::current()
+                    .map_or(0., |f| if f.policy.reduced() { 0. } else { f.time_ms }),
+            )
+        }
         crate::AppState::PlayerSelect if players <= 2 => disco_ball(
             list,
             w * 0.78,

@@ -31,9 +31,36 @@ listen to songs and read their lyrics.
 [recorded voices](camera-and-recording.md#record-the-voices) are not in this folder. Normally, they are in
 folders called `Dracanto` inside your pictures and your music.
 
+<!-- id: Portable -->
+## Take the game along
+
+Dracanto can keep everything beside the program, for example on a USB stick:
+
+1. Unpack the game into a folder in which you may write, not into `Program Files`.
+2. Make an empty text file with the name `portable.txt` beside the program. On a Mac, put it beside
+   `Dracanto.app`.
+3. Start the game.
+
+Everything from the table above is now in the folder `Data` beside the program. Unless you choose
+another [folder for pictures and logs](settings.md#folder-for-pictures-and-logs), pictures, recordings
+and the session log go there as well. The main folder of your songs is `Songs` beside the program.
+
+If you have played on this computer before, the game asks at the first start whether it shall copy
+your settings, profiles and results. The original stays where it is. Songs are not copied.
+
+[Song folders](settings.md#song-folders) on the same drive are found again when the drive gets
+another letter or name on the next computer.
+
+If the game cannot write in its folder, it says so and does not start. Then move the folder of the
+game to another place, or delete `portable.txt`. The option `--data` comes before `portable.txt`.
+
+**Mac:** macOS may run an app from the internet at a hidden place until you have moved it. If the game
+does not notice `portable.txt`, move `Dracanto.app` to another folder in the Finder and back.
+
 ## Make a backup
 
-Close the game and copy the whole folder. This does not save your songs, pictures and
+Close the game and copy the whole folder from [above](#where-it-is), or the folder `Data` of a
+[portable game](#take-the-game-along). This does not save your songs, pictures and
 recordings. To move to another computer, put the copy in the
 same place there.
 

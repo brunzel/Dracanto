@@ -42,6 +42,7 @@ the folder Dracanto in your music (macOS app), or the folder Songs.
   --windowed         start in a window
   --language CODE    language of the game for this start, for example de
   --data FOLDER      own place for settings, statistics, profiles and themes
+                     (a file portable.txt beside the program keeps them there)
   --help             show this help
   --version          show the version
 
@@ -134,6 +135,21 @@ pub(super) fn start() {
             tell(&format!("{}: {error}", folder.display()), 2);
         }
         rsing_platform::config::set_data_dir(folder);
+    } else if let Err(problem) = rsing_platform::portable::start() {
+        use rsing_platform::portable::Problem;
+        match problem {
+            Problem::Unwritable(folder, error) => super::stop_with_error(&format!(
+                "The file portable.txt lies beside Dracanto, so everything is kept in\n{}\n\
+                 The game cannot write there: {error}\n\n\
+                 Move the whole folder of the game to a place where you may write, or delete \
+                 portable.txt.",
+                folder.display()
+            )),
+            Problem::NotCopied(error) => rsing_platform::alert::show(
+                rsing_ui::GAME_NAME,
+                &format!("Your data could not be copied: {error}\n\nThe original is unchanged."),
+            ),
+        }
     }
     let _ = OPTIONS.set(options);
 }

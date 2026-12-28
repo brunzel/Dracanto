@@ -36,6 +36,9 @@ pub enum AppState {
     ConfirmExit,
     /// Quit confirmation over the main menu.
     ConfirmQuit,
+    /// Whether the portable game shall copy the data of this computer, over the main
+    /// menu.
+    ConfirmCopy,
     /// Canti asks whether he shall really go, on the settings page.
     ConfirmCanti,
     /// Whether all settings shall be reset, on the settings page.

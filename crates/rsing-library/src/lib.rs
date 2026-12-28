@@ -29,7 +29,7 @@ pub use scanner::{
     version_name, Library, SkipReason, SkippedSong, SongIndexEntry, UNCATEGORIZED,
 };
 pub use settings::{
-    load_settings, load_settings_reported, save_settings, Settings, BACKGROUND_MODES,
+    language_in, load_settings, load_settings_reported, save_settings, Settings, BACKGROUND_MODES,
     COLLAGE_COUNT_MAX, COLLAGE_TENURE_MAX, COLLAGE_TENURE_MIN, COLLAGE_TENURE_STEP,
     DEFAULT_DIFFICULTY, DEFAULT_THEME, DIFFICULTIES, MEDLEY_LEAD_MAX, MEDLEY_LEAD_MIN,
     MIC_DELAY_MAX_MS, MIC_DELAY_STEP_MS, MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB,

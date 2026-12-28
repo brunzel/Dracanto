@@ -161,7 +161,7 @@ pub fn greeting() -> &'static str {
 pub fn resident(screen: AppState) -> bool {
     matches!(
         screen,
-        AppState::MainMenu | AppState::ConfirmQuit | AppState::SongSelect
+        AppState::MainMenu | AppState::ConfirmQuit | AppState::ConfirmCopy | AppState::SongSelect
     )
 }
 
@@ -606,10 +606,13 @@ impl Visit {
         let performance = matches!(screen, AppState::Gameplay | AppState::ConfirmExit);
         let spacious = matches!(
             screen,
-            AppState::MainMenu | AppState::Splash | AppState::ConfirmQuit
+            AppState::MainMenu | AppState::Splash | AppState::ConfirmQuit | AppState::ConfirmCopy
         );
         let settings = screen == AppState::Settings;
-        let menu_stage = matches!(screen, AppState::MainMenu | AppState::ConfirmQuit);
+        let menu_stage = matches!(
+            screen,
+            AppState::MainMenu | AppState::ConfirmQuit | AppState::ConfirmCopy
+        );
         let stats = screen == AppState::Stats;
         let size = if performance {
             76.

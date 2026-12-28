@@ -1192,4 +1192,8 @@
     ("Phone not connected", "Celular não conectado"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "Continue quando o celular voltar ou escolha outro microfone nas configurações."),
     ("Remove a phone from the list", "Tirar um celular da lista"),
+    ("Take your data along?", "Levar seus dados junto?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "O Dracanto agora guarda tudo ao lado do programa. As configurações, os perfis e os resultados deste computador podem ser copiados; o original permanece. Depois o jogo reinicia."),
+    ("Start empty", "Começar vazio"),
+    ("Copy", "Copiar"),
 ]

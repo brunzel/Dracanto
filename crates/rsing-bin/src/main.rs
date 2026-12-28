@@ -93,7 +93,7 @@ fn library_root() -> PathBuf {
     library_root_from(
         given.map(|folder| folder.clone().into_os_string()),
         std::env::var_os("RSING_SONGS"),
-        bundle_library(),
+        rsing_platform::portable::songs().or_else(bundle_library),
         std::env::current_exe().ok(),
     )
 }
@@ -253,7 +253,9 @@ impl Canvas {
 fn theme_screen(state: AppState) -> &'static str {
     match state {
         AppState::Splash => "splash",
-        AppState::MainMenu | AppState::Medley | AppState::ConfirmQuit => "main_menu",
+        AppState::MainMenu | AppState::Medley | AppState::ConfirmQuit | AppState::ConfirmCopy => {
+            "main_menu"
+        }
         AppState::Stats => "stats",
         AppState::Profiles => "player_select",
         AppState::Settings | AppState::ConfirmCanti | AppState::ConfirmReset => "settings",
@@ -283,6 +285,7 @@ fn collage_visible(state: AppState, challenge_song_selected: bool) -> bool {
             | AppState::ConfirmReset
             | AppState::PlayerSelect
             | AppState::ConfirmQuit
+            | AppState::ConfirmCopy
             | AppState::ChallengeSetup
             | AppState::OpenMic
     ) || (matches!(state, AppState::ChallengeRound | AppState::Party) && !challenge_song_selected)
@@ -566,6 +569,8 @@ struct App {
     ui_motion: ui_motion::UiMotion,
     sounds: sounds::Sounds,
     quit_requested: bool,
+    /// Start the game once more after it has ended.
+    start_again: bool,
     dialog_focus: rsing_ui::ConfirmChoice,
     pause: pause_screen::PauseScreen,
     modifiers: ModifiersState,
@@ -615,6 +620,11 @@ impl App {
             let saved = std::mem::replace(&mut settings.language, given);
             tools::OwnLanguage { given, saved }
         });
+        // The question about the copy comes in the language that somebody has chosen.
+        let usual = rsing_platform::portable::asks_for_copy();
+        if let Some(language) = usual.as_deref().and_then(rsing_library::language_in) {
+            settings.language = language;
+        }
         rsing_platform::hwaccel::set_enabled(settings.hardware_decoding);
         rsing_ui::i18n::set_language(settings.language);
         rsing_audio::match_loudness(settings.singing.match_loudness);
@@ -731,6 +741,7 @@ impl App {
             ui_motion: Default::default(),
             sounds: Default::default(),
             quit_requested: false,
+            start_again: false,
             dialog_focus: Default::default(),
             pause: Default::default(),
             modifiers: ModifiersState::empty(),
@@ -1058,7 +1069,7 @@ impl App {
             AppState::Profiles => self.profiles_key(key, typed),
             AppState::Splash => {
                 self.splash.skip();
-                self.game.state = AppState::MainMenu;
+                self.enter_main_menu();
             }
             AppState::MainMenu => match key {
                 KeyCode::Escape if !self.settings.ask_to_leave => self.request_statistics_quit(),
@@ -1197,6 +1208,12 @@ impl App {
                     }
                 }
             }
+            AppState::ConfirmCopy => match self.confirm_choice(key) {
+                Some(rsing_ui::ConfirmChoice::Restart) => self.copy_usual_data(false),
+                Some(rsing_ui::ConfirmChoice::Abort) => self.copy_usual_data(true),
+                // It needs an answer: later there is something to lose.
+                _ => {}
+            },
             AppState::ConfirmCanti => {
                 use rsing_library::CantiPlace;
                 if let Some(choice) = self.confirm_choice(key) {
@@ -1268,6 +1285,7 @@ impl App {
             self.game.state,
             AppState::ConfirmExit
                 | AppState::ConfirmQuit
+                | AppState::ConfirmCopy
                 | AppState::ConfirmCanti
                 | AppState::ConfirmReset
                 | AppState::ConfirmChallengeExit
@@ -1287,7 +1305,31 @@ impl App {
             }
         }
         self.reset_dialog_focus();
+        if state == AppState::ConfirmCopy {
+            self.dialog_focus = rsing_ui::ConfirmChoice::Abort;
+        }
         self.game.state = state;
+    }
+
+    /// After the first screen.
+    fn enter_main_menu(&mut self) {
+        self.game.state = AppState::MainMenu;
+        if rsing_platform::portable::asks_for_copy().is_some() {
+            self.open_confirmation(AppState::ConfirmCopy);
+        }
+    }
+
+    /// The answer to the first question of the portable game.
+    fn copy_usual_data(&mut self, copy: bool) {
+        self.game.state = AppState::MainMenu;
+        if let Err(error) = rsing_platform::portable::answer(copy) {
+            eprintln!("[rsing] portable data: {error}");
+            return;
+        }
+        if copy {
+            self.start_again = true;
+            self.request_statistics_quit();
+        }
     }
 
     /// Leave-confirmation key mapping via the shared pure model.
@@ -1309,6 +1351,7 @@ impl App {
         use rsing_ui::ConfirmChoice::{Abort, Restart, Resume, Settings};
         let choices: &[_] = match self.game.state {
             AppState::ConfirmCanti => &[Resume, Restart, Abort],
+            AppState::ConfirmCopy => &[Restart, Abort],
             AppState::Gameplay if self.gameplay_controls().restart => {
                 &[Resume, Restart, Settings, Abort]
             }
@@ -1831,7 +1874,7 @@ impl App {
         if self.game.state == AppState::Splash {
             self.splash.tick(dt_ms);
             if self.splash.done {
-                self.game.state = AppState::MainMenu;
+                self.enter_main_menu();
             }
         }
         self.song_audio.poll();
@@ -2927,7 +2970,7 @@ impl App {
                     }
                 }
             }
-            AppState::ConfirmQuit => {
+            AppState::ConfirmQuit | AppState::ConfirmCopy => {
                 rsing_ui::starlight::menu(
                     main_menu,
                     &pad::hint("Up/Down = choose   Enter = select   Esc = quit"),
@@ -2938,7 +2981,7 @@ impl App {
                     hf,
                     &mut self.hit_regions,
                 );
-                draw_confirmation(AppState::ConfirmQuit, gpu, text, &mut list, wf, hf);
+                draw_confirmation(game.state, gpu, text, &mut list, wf, hf);
             }
             AppState::Results => {
                 self.results_screen.delay.poll();
@@ -3286,6 +3329,10 @@ fn confirmation_copy(state: AppState) -> (&'static str, &'static str) {
             tr("A party cannot be resumed. The songs that were sung stay in the statistics."),
         ),
         AppState::ConfirmQuit => (tr("Quit Dracanto?"), ""),
+        AppState::ConfirmCopy => (
+            tr("Take your data along?"),
+            tr("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again."),
+        ),
         AppState::ConfirmCanti => (tr("Do you really want me to go?"), ""),
         AppState::ConfirmReset => (
             tr("Reset all settings?"),
@@ -3619,6 +3666,18 @@ impl ApplicationHandler for AppHolder {
     }
 }
 
+/// Now that all files are closed.
+fn start_again() {
+    let program = std::env::current_exe().and_then(|program| {
+        std::process::Command::new(program)
+            .args(std::env::args_os().skip(1))
+            .spawn()
+    });
+    if let Err(error) = program {
+        stop_with_error(&format!("Please start Dracanto again: {error}"));
+    }
+}
+
 fn main() {
     command_line::start();
     report_crashes();
@@ -3637,8 +3696,12 @@ fn main() {
     if let Err(error) = event_loop.run_app(&mut holder) {
         stop_with_error(&format!("The display connection was lost: {error}"));
     }
+    let again = holder.0.start_again;
     drop(holder);
     rsing_audio::finish_output();
+    if again {
+        start_again();
+    }
 }
 
 #[cfg(test)]
@@ -3663,6 +3726,20 @@ mod tests {
         assert!(!collage_visible(AppState::Stats, false));
     }
     #[test]
+    fn the_portable_game_starts_again_only_to_copy() {
+        use winit::keyboard::KeyCode;
+        for (key, copies) in [(KeyCode::Enter, true), (KeyCode::KeyR, false)] {
+            let mut app =
+                super::App::from_library(Vec::new(), Default::default(), super::theme_catalog());
+            app.open_confirmation(AppState::ConfirmCopy);
+            app.key_down(KeyCode::Escape, None);
+            assert_eq!(app.game.state, AppState::ConfirmCopy);
+            app.key_down(key, None);
+            assert_eq!(app.game.state, AppState::MainMenu);
+            assert_eq!((app.start_again, app.quit_requested), (copies, copies));
+        }
+    }
+    #[test]
     fn translated_confirmation_text_and_buttons_fit_inside_the_panel() {
         let mut text = rsing_render::TextRenderer::new();
         let mut wrapped_warning = false;
@@ -3675,6 +3752,7 @@ mod tests {
                 (2560.0, 1440.0),
             ] {
                 for state in [
+                    AppState::ConfirmCopy,
                     AppState::ConfirmChallengeExit,
                     AppState::ConfirmExit,
                     AppState::ConfirmQuit,

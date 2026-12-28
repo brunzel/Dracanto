@@ -1192,4 +1192,8 @@
     ("Phone not connected", "फोन जोडलेला नाही"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "फोन परत आल्यावर पुढे चालू ठेवा, किंवा सेटिंग्जमध्ये दुसरा मायक्रोफोन निवडा."),
     ("Remove a phone from the list", "यादीतून फोन काढा"),
+    ("Take your data along?", "तुमचा डेटा सोबत घ्यायचा?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Dracanto आता सर्व काही प्रोग्रामच्या शेजारी ठेवते. या संगणकावरील सेटिंग्ज, प्रोफाइल आणि निकाल कॉपी करता येतात; मूळ तसेच राहते. त्यानंतर गेम पुन्हा सुरू होतो."),
+    ("Start empty", "रिकामे सुरू करा"),
+    ("Copy", "कॉपी करा"),
 ]

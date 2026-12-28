@@ -14,6 +14,11 @@ SONGS
   folder Songs beside Dracanto.exe, or drag your song folder onto
   Dracanto.exe.
 
+TAKE IT ALONG
+  Settings and results are kept in %APPDATA%\rsing. To keep everything beside
+  the program, for example on a USB stick, make an empty file portable.txt
+  beside Dracanto.exe. The data is then in the folder Data.
+
 KEYS
   Arrows choose, Enter selects, Esc goes back, P pauses a song, F11 switches
   full screen. The mouse works everywhere.

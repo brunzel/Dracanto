@@ -149,6 +149,7 @@ fn library_may_change(state: AppState) -> bool {
             | ConfirmReset
             | ConfirmCanti
             | ConfirmQuit
+            | ConfirmCopy
             | PitchTest
             | ModelTest
             | Stats

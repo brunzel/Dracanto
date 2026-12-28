@@ -641,6 +641,10 @@ impl Row {
                 PadSigns::PlayStation => return "PlayStation".into(),
             },
             Self::OutputFolder => match settings.output_folder.as_str() {
+                // The portable game has a folder of its own for them.
+                PICTURES if rsing_platform::portable::home().is_some() => {
+                    return display_path(&rsing_platform::folders::output_dir(PICTURES))
+                }
                 PICTURES => "Pictures",
                 DESKTOP => "Desktop",
                 DOCUMENTS => "Documents",

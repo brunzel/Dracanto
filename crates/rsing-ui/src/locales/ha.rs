@@ -1192,4 +1192,8 @@
     ("Phone not connected", "Ba a haɗa wayar ba"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "Ci gaba idan wayar ta dawo, ko zaɓi wani makirufo a saituna."),
     ("Remove a phone from the list", "Cire waya daga jerin"),
+    ("Take your data along?", "A ɗauki bayananka tare?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Yanzu Dracanto yana ajiye komai a gefen shirin. Ana iya kwafin saituna, bayanan 'yan wasa da sakamakon wannan kwamfuta; na asali zai tsaya. Sannan wasan zai sake farawa."),
+    ("Start empty", "Fara babu komai"),
+    ("Copy", "Kwafi"),
 ]

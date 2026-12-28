@@ -374,6 +374,7 @@ mod tests {
             Countdown,
             ConfirmExit,
             ConfirmQuit,
+            ConfirmCopy,
             ConfirmCanti,
             ConfirmReset,
             Results,

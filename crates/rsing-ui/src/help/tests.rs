@@ -218,6 +218,7 @@ fn every_setting_and_every_screen_has_a_page() {
             Gameplay,
             ConfirmExit,
             ConfirmQuit,
+            ConfirmCopy,
             ConfirmCanti,
             ConfirmReset,
             Results,

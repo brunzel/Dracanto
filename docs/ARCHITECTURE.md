@@ -1075,6 +1075,15 @@ Settings are a JSON file next to the database. It is saved with every change thr
 file and a rename. A damaged file is kept as `settings.json.bak`. Both files are in the folder
 `rsing`, for example `~/.config/rsing` on Linux. `--data` on the command line names another one.
 
+**The portable game** is a decision of one file: with `portable.txt` beside the program (on macOS
+beside the app), `rsing_platform::portable` puts all data into `Data` there, before anything is
+read. A folder that cannot be written ends the program, because a quiet change to the user folder
+would look like lost results. The data of the user folder is copied only when the player says so, and
+only at the next start, while no database is open; the game starts itself again for that. A copy that
+fails changes nothing. `settings.json` keeps the full paths of the song folders, so an older version
+still finds them, and beside them in `song_folder_ways` the way from the program, for a disk with
+another letter.
+
 The player's own keys of the song editor are in `editor-shortcuts.json` beside them, with the same
 rules. They are not in the settings, because Dracanto 1.0 drops what it does not know there. The
 file lists only the commands that differ from the default, so a better default still reaches

@@ -1192,4 +1192,8 @@
     ("Phone not connected", "Phone no connect"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "Continue when the phone don come back, or choose another microphone for settings."),
     ("Remove a phone from the list", "Remove one phone from the list"),
+    ("Take your data along?", "You wan carry your data come?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Dracanto dey keep everything beside the program now. You fit copy settings, profiles and results of this computer; the original go stay. After that the game go start again."),
+    ("Start empty", "Start empty"),
+    ("Copy", "Copy am"),
 ]

@@ -1192,4 +1192,8 @@
     ("Phone not connected", "Điện thoại chưa kết nối"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "Tiếp tục khi điện thoại kết nối lại, hoặc chọn micro khác trong cài đặt."),
     ("Remove a phone from the list", "Xóa một điện thoại khỏi danh sách"),
+    ("Take your data along?", "Mang theo dữ liệu của bạn?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Dracanto giờ lưu mọi thứ bên cạnh chương trình. Có thể sao chép cài đặt, hồ sơ và kết quả của máy tính này; bản gốc vẫn còn. Sau đó trò chơi khởi động lại."),
+    ("Start empty", "Bắt đầu trống"),
+    ("Copy", "Sao chép"),
 ]

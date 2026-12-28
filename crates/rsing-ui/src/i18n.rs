@@ -1553,6 +1553,10 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Use a joker of this team", "Einen Joker dieses Teams nutzen", "Usar un comodín de este equipo", "Utiliser un joker de cette équipe", "Usa un jolly di questa squadra"],
     ["Turn the pages of the queue", "In der Medley-Liste blättern", "Pasar las páginas de la lista del medley", "Parcourir les pages de la sélection", "Sfoglia le pagine della lista del medley"],
     ["Take the last song out of the queue", "Den letzten Song aus der Medley-Liste nehmen", "Quitar la última canción de la lista del medley", "Retirer la dernière chanson de la sélection", "Togli l’ultimo brano dalla lista del medley"],
+    ["Take your data along?", "Deine Daten mitnehmen?", "¿Llevar tus datos?", "Emporter tes données ?", "Portare con te i tuoi dati?"],
+    ["Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Dracanto bewahrt jetzt alles neben dem Programm auf. Einstellungen, Profile und Ergebnisse dieses Computers lassen sich kopieren; das Original bleibt. Danach startet das Spiel neu.", "Dracanto guarda ahora todo junto al programa. Se pueden copiar los ajustes, perfiles y resultados de este ordenador; el original se conserva. Después, el juego se reinicia.", "Dracanto garde maintenant tout à côté du programme. Les paramètres, profils et résultats de cet ordinateur peuvent être copiés ; l’original reste. Le jeu redémarre ensuite.", "Ora Dracanto conserva tutto accanto al programma. Impostazioni, profili e risultati di questo computer si possono copiare; l’originale resta. Poi il gioco si riavvia."],
+    ["Start empty", "Leer beginnen", "Empezar de cero", "Commencer à vide", "Inizia da zero"],
+    ["Copy", "Kopieren", "Copiar", "Copier", "Copia"],
 ];
 
 /// Keys and translations of one language.

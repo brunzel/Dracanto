@@ -1192,4 +1192,8 @@
     ("Phone not connected", "Телефон не подключён"),
     ("Continue when the phone is back, or choose another microphone in the settings.", "Продолжи, когда телефон вернётся, или выбери другой микрофон в настройках."),
     ("Remove a phone from the list", "Убрать телефон из списка"),
+    ("Take your data along?", "Взять данные с собой?"),
+    ("Dracanto now keeps everything beside the program. Settings, profiles and results of this computer can be copied; the original stays. The game then starts again.", "Теперь Dracanto хранит всё рядом с программой. Настройки, профили и результаты с этого компьютера можно скопировать; оригинал останется. Затем игра перезапустится."),
+    ("Start empty", "Начать с нуля"),
+    ("Copy", "Скопировать"),
 ]

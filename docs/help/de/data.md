@@ -31,9 +31,37 @@ anhören und ihre Texte lesen.
 [aufgenommene Stimmen](camera-and-recording.md#die-stimmen-aufnehmen) liegen nicht in diesem Ordner. Normalerweise sind
 sie in Ordnern namens `Dracanto` bei deinen Bildern und deiner Musik.
 
+<!-- id: Portable -->
+## Das Spiel mitnehmen
+
+Dracanto kann alles neben dem Programm aufbewahren, zum Beispiel auf einem USB-Stick:
+
+1. Entpacke das Spiel in einen Ordner, in den du schreiben darfst, also nicht nach `Programme`.
+2. Lege neben das Programm eine leere Textdatei mit dem Namen `portable.txt`. Auf dem Mac kommt sie neben
+   `Dracanto.app`.
+3. Starte das Spiel.
+
+Alles aus der Tabelle oben liegt jetzt im Ordner `Data` neben dem Programm. Wenn du keinen anderen
+[Ordner für Bilder und Protokolle](settings.md#ordner-für-bilder-und-protokolle) wählst, kommen auch Bilder,
+Aufnahmen und das Sitzungsprotokoll dorthin. Der Hauptordner deiner Songs ist `Songs` neben dem Programm.
+
+Hast du auf diesem Computer schon gespielt, fragt das Spiel beim ersten Start, ob es deine
+Einstellungen, Profile und Ergebnisse kopieren soll. Das Original bleibt, wo es ist. Songs werden nicht kopiert.
+
+[Songordner](settings.md#songordner) auf demselben Laufwerk werden auch dann gefunden, wenn das Laufwerk am
+nächsten Computer einen anderen Buchstaben oder Namen bekommt.
+
+Kann das Spiel in seinem Ordner nicht schreiben, sagt es das und startet nicht. Verschiebe dann den Ordner des
+Spiels an einen anderen Ort oder lösche `portable.txt`. Die Option `--data` hat Vorrang vor `portable.txt`.
+
+**Mac:** macOS führt eine App aus dem Internet manchmal an einem versteckten Ort aus, bis du sie verschoben
+hast. Bemerkt das Spiel `portable.txt` nicht, verschiebe `Dracanto.app` im Finder in einen anderen Ordner und
+wieder zurück.
+
 ## Eine Sicherung machen
 
-Schließe das Spiel und kopiere den ganzen Ordner. Songs, Bilder und Aufnahmen sind darin nicht enthalten. Für
+Schließe das Spiel und kopiere den ganzen Ordner von [oben](#wo-sie-liegen) oder den Ordner `Data` eines
+[Spiels zum Mitnehmen](#das-spiel-mitnehmen). Songs, Bilder und Aufnahmen sind darin nicht enthalten. Für
 einen Umzug auf einen anderen Computer legst du die Kopie
 dort an dieselbe Stelle.
 

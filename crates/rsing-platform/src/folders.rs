@@ -35,6 +35,10 @@ pub fn open(path: &Path) -> std::io::Result<()> {
 /// The folder for a choice of the settings page or a path.
 pub fn output_dir(choice: &str) -> PathBuf {
     match choice {
+        // The portable game leaves nothing on the computer unasked.
+        PICTURES if crate::portable::home().is_some() => {
+            crate::config::user_config_dir().join("Pictures")
+        }
         PICTURES => user_folder("XDG_PICTURES_DIR", "Pictures").join(OWN),
         DESKTOP => user_folder("XDG_DESKTOP_DIR", "Desktop").join(OWN),
         DOCUMENTS => user_folder("XDG_DOCUMENTS_DIR", "Documents").join(OWN),
