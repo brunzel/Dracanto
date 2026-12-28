@@ -48,7 +48,7 @@ The English text is the key. `crates/rsing-ui/src/i18n.rs` offers:
 | `message("{name} picks the song", &[("name", name)])` | a text with named placeholders |
 | `pad::hint("Enter = select   Esc = back")` | a line with keys, see [Hints with keys](#hints-with-keys) |
 
-Each of the 21 catalogs holds 1,213 texts. A text that is in none of them appears in
+Each of the 21 catalogs holds 1,212 texts. A text that is in none of them appears in
 English. No test reports that.
 
 What goes through the catalog:
@@ -63,6 +63,8 @@ What goes through the catalog:
 - **No:** the message box of the system when the game cannot start or has to close, and the
   answers of the command line.
 - **No:** the pages of the help, see [Help pages](#help-pages).
+- **No:** the page on the phone. Its texts are in `TEXTS` in `crates/rsing-phone/web/phone.html`,
+  in English and German only.
 
 Write whole sentences with placeholders. Never join pieces: the order of words differs.
 

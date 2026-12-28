@@ -135,7 +135,7 @@ fn a_song_becomes_a_duet_is_sung_and_becomes_a_solo_song_again() {
     home.press(ModifiersState::empty(), KeyCode::KeyX, Some('x'));
     home.key(KeyCode::Enter);
     home.save();
-    let text = "File saved. As a duet the song no longer appears in Challenge and Medley.";
+    let text = "File saved. As a duet the song no longer appears in Challenge, party and Medley.";
     assert_eq!(home.message(), text);
     let duet = home.read("song");
     let notes = "P1\n: 0 16 1 one\n- 16\n: 320 16 0 two\n- 340\n\
@@ -327,7 +327,7 @@ fn a_second_song_of_the_same_kind_is_warned_of() {
     home.open();
     home.toggle_duet();
     home.save();
-    let first = "File saved. As a duet the song no longer appears in Challenge and Medley. ";
+    let first = "File saved. As a duet the song no longer appears in Challenge, party and Medley. ";
     let others = "The folder has more than one duet now. From the next start on, the song \
                   list shows only a.txt of them.";
     assert_eq!(home.message(), format!("{first}{others}"));
@@ -367,7 +367,7 @@ fn nothing_goes_if_every_version_is_shown() {
     home.open();
     home.toggle_duet();
     home.save();
-    let text = "File saved. As a duet the song no longer appears in Challenge and Medley.";
+    let text = "File saved. As a duet the song no longer appears in Challenge, party and Medley.";
     assert_eq!(home.message(), text);
 }
 

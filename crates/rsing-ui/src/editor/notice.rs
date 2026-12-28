@@ -170,7 +170,7 @@ impl Notice {
                 let first = mistake(first, *duet);
                 let args = [("n", count.to_string()), ("first", first)];
                 let text = if *became == Some(Became::Duet) {
-                    "Saved. As a duet the song no longer appears in Challenge and Medley. \
+                    "Saved. As a duet the song no longer appears in Challenge, party and Medley. \
                      Mistakes in the notes: {n}. {first}"
                 } else if *without_medley {
                     "Saved without the medley. Mistakes in the notes: {n}. {first}"
@@ -207,7 +207,7 @@ impl Notice {
                 "File saved, but without the medley: it does not work with #RELATIVE."
             }
             SavedAsDuet => {
-                "File saved. As a duet the song no longer appears in Challenge and Medley."
+                "File saved. As a duet the song no longer appears in Challenge, party and Medley."
             }
             SavedAsSolo { .. } => "File saved. The song is no longer a duet.",
             Reloaded => "Song loaded again",

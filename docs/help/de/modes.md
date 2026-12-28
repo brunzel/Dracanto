@@ -106,7 +106,7 @@ In diesen Modi gewinnt die höchste Punktzahl, aber nicht alle bekommen für ein
 | **Regulator** | Wer in der Tabelle allein Letzter ist, bekommt 10 % mehr. |
 | **Jokerbonus** | Wer noch vier oder mehr Joker hat, bekommt 5 % mehr. In einer Challenge kann das nur sein, wer den Song zieht. |
 
-## Besondere
+## Spezial
 
 | Modus | Regel |
 |---|---|

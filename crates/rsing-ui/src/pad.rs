@@ -89,7 +89,7 @@ pub fn key(name: &'static str) -> Option<Cow<'static, str>> {
 pub fn caption(name: &'static str, words: &str) -> String {
     match key(name) {
         Some(sign) if active() => format!("{sign} {words}"),
-        Some(name) => format!("{name} · {words}"),
+        Some(_) => format!("{} · {words}", key_name(name)),
         None => words.into(),
     }
 }
