@@ -1199,7 +1199,7 @@
     ("Export results", "結果を書き出す"),
     ("Results from UltraStar", "UltraStar の結果"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "ファイル Ultrastar.db の結果を取り込むか、すべての結果を同じ形式のファイルに書き出します。"),
-    ("Results from UltraStar. They have other rules and hold no record here.", "UltraStar の結果です。ルールが違うため、ここでは記録になりません。"),
+    ("Results from UltraStar. They have other rules.", "UltraStar の結果です。ルールが違います。"),
     ("Import {n} results", "{n} 件の結果を読み込む"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "曲と一致: {fitting} 件、複数の候補あり: {unclear} 件、曲がまだなく待機: {missing} 件。それぞれの名前が誰かを確認してください。"),
     ("Who is {name}?", "{name} は誰ですか？"),

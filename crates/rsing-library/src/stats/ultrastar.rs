@@ -3,7 +3,7 @@
 //!
 //! UltraStar knows a song by artist and title only, and a singer by the name. So a
 //! person decides who is who, and which chart is meant if several have the same names.
-//! Imported results are in a table of their own: they hold no record, can be taken out
+//! Imported results are in a table of their own: they are no plays, can be taken out
 //! again completely, and wait there for songs that the library does not have.
 //!
 //! What UltraStar stores was read in its source (`UDataBase.pas`): the difficulty is 0

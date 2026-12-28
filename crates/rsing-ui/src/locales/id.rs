@@ -1199,7 +1199,7 @@
     ("Export results", "Ekspor hasil"),
     ("Results from UltraStar", "Hasil dari UltraStar"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Ambil hasil dari file Ultrastar.db, atau tulis semua hasil ke file seperti itu."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "Hasil dari UltraStar. Aturannya berbeda dan di sini tidak dihitung sebagai rekor."),
+    ("Results from UltraStar. They have other rules.", "Hasil dari UltraStar. Aturannya berbeda."),
     ("Import {n} results", "Impor {n} hasil"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} cocok dengan lagumu, {unclear} bisa berarti beberapa lagu, {missing} belum punya lagu dan menunggu. Periksa siapa pemilik tiap nama."),
     ("Who is {name}?", "Siapa {name}?"),

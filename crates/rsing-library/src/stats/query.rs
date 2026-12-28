@@ -201,11 +201,14 @@ const RESULTS: &str = "SELECT a.id,a.song,a.title,a.artist,a.category,a.mode,a.s
 impl Store {
     /// The best score that anybody, guests included, reached in the song of
     /// `attempt` before, for every player of the attempt: same scoring rules,
-    /// same part and same difficulty as the player, sung to the end.
+    /// same part and same difficulty as the player, sung to the end. Results from
+    /// UltraStar count, too.
     pub fn records_before(&self, attempt: &str) -> Result<Vec<Option<i64>>> {
         self.db
             .prepare(&format!(
-                "SELECT (SELECT max(best) FROM ({}))
+                "SELECT (SELECT max(best) FROM ({} UNION ALL
+                   SELECT (SELECT max(score) FROM ({IMPORTED}) WHERE song=now.song
+                   AND part=own.part AND difficulty=own.initial)))
                  FROM ({}) own JOIN attempts now ON now.id=?1 ORDER BY own.slot",
                 both(
                     "SELECT (SELECT max(p.score) FROM attempts a
@@ -219,8 +222,8 @@ impl Store {
             .map_err(|e| e.to_string())
     }
     /// The best score of a song, by its fingerprint, and who sang it first:
-    /// same rules, in one part (0 in a solo song) at one difficulty, guests
-    /// included.
+    /// same rules, in one part (0 in a solo song) at one difficulty, guests and
+    /// results from UltraStar included.
     pub fn record_holder(
         &self,
         song: &str,
@@ -230,10 +233,12 @@ impl Store {
         self.db
             .query_row(
                 &format!(
-                    "{} ORDER BY score DESC,ended,id,slot LIMIT 1",
+                    "{} UNION ALL SELECT score,name,ended,'',slot,1 FROM ({IMPORTED})
+                     WHERE song=?1 AND part=?4 AND difficulty=?2
+                     ORDER BY score DESC,imported,ended,id,slot LIMIT 1",
                     both(
-                        "SELECT p.score AS score,p.name,a.ended AS ended,a.id AS id,p.slot AS slot
-                         FROM attempts a JOIN performances p ON p.attempt=a.id
+                        "SELECT p.score AS score,p.name,a.ended AS ended,a.id AS id,p.slot AS slot,
+                         0 AS imported FROM attempts a JOIN performances p ON p.attempt=a.id
                          WHERE a.song=?1 AND a.version=?3 AND a.status='completed'
                          AND p.hit IS NOT NULL AND p.part=?4 AND p.difficulty=?2"
                     )
@@ -244,7 +249,8 @@ impl Store {
             .optional()
             .map_err(|e| e.to_string())
     }
-    /// What the song list tells about every song that was ever sung to the end.
+    /// What the song list tells about every song that was ever sung to the end,
+    /// here or in UltraStar. Only those of this game are plays.
     pub fn song_history(&self, profile: Option<&str>) -> Result<SongHistory> {
         self.limited(|| self.read_songs(profile).map_err(|e| e.to_string()))
     }
@@ -262,10 +268,12 @@ impl Store {
         let mut best = self.db.prepare(&format!(
             "SELECT song,difficulty,name,score,part FROM (
                SELECT song,part,difficulty,name,score,ROW_NUMBER() OVER(
-                 PARTITION BY song,part,difficulty ORDER BY score DESC,ended,id,slot) AS place
-               FROM ({})) WHERE place=1 AND {HOLDS_RECORD}",
+                 PARTITION BY song,part,difficulty ORDER BY score DESC,imported,ended,id,slot) AS place
+               FROM ({} UNION ALL
+                 SELECT song,ended,'',slot,part,difficulty,name,score,1 FROM ({IMPORTED})
+                 WHERE ?2 IS NULL OR player=?2)) WHERE place=1 AND {HOLDS_RECORD}",
             both(
-                "SELECT a.song,a.ended,a.id,p.slot,p.part,p.difficulty,p.name,p.score
+                "SELECT a.song,a.ended,a.id,p.slot,p.part,p.difficulty,p.name,p.score,0 AS imported
                  FROM attempts a JOIN performances p ON p.attempt=a.id
                  WHERE a.status='completed' AND a.version=?1 AND p.hit IS NOT NULL
                  AND (?2 IS NULL OR p.player=?2)"

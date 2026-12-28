@@ -55,7 +55,7 @@ You find it here, unless UltraStar was only unpacked. Then it is beside the prog
 | System | Folder |
 |---|---|
 | Windows | `%APPDATA%\ultrastardx` |
-| macOS | `~/Library/Application Support/UltraStar Deluxe` |
+| macOS | `~/Library/Application Support/UltraStar Deluxe`, in old versions `UltraStarDeluxe` with a number |
 | Linux | `~/.ultrastardx` |
 
 Before anything is saved, you see what fits:
@@ -65,9 +65,11 @@ Before anything is saved, you see what fits:
 - Songs are found by artist and title. If several of your songs have the same names, you choose the right one.
 - Results without a song are kept and wait until the song is in your folders.
 
-The results are then in the lists of best results of the song and of the round, like all others. Where they come
-from is shown only here: **Song records** gets a page **UltraStar** that lists all of them. They are no records and do not count as sung
-here, because UltraStar has other rules for points. A duet counts for the part that was sung.
+The results then count like all others: beside the song, in the lists of best results, and as the record that you
+have to beat. UltraStar has slightly other rules for points. A duet counts for the part that was sung.
+
+The statistics keep both games apart. **Song records** gets a page **UltraStar** that lists all imported results,
+and all other pages count only what was sung here.
 
 You can import the same file again, for example after another evening with UltraStar. Nothing appears twice.
 **Remove imported results** takes all of them out again.

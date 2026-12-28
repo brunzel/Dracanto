@@ -1199,7 +1199,7 @@
     ("Export results", "Экспорт результатов"),
     ("Results from UltraStar", "Результаты из UltraStar"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Возьми результаты из файла Ultrastar.db или запиши все результаты в такой файл."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "Результаты из UltraStar. Там другие правила, поэтому здесь они не считаются рекордами."),
+    ("Results from UltraStar. They have other rules.", "Результаты из UltraStar. Там другие правила."),
     ("Import {n} results", "Импортировать результаты: {n}"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "Подходят к твоим песням: {fitting}, могут относиться к нескольким: {unclear}, пока без песни и ждут её: {missing}. Проверь, кто есть кто."),
     ("Who is {name}?", "Кто такой {name}?"),

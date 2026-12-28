@@ -1199,7 +1199,7 @@
     ("Export results", "ফলাফল রপ্তানি করুন"),
     ("Results from UltraStar", "UltraStar-এর ফলাফল"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Ultrastar.db ফাইলের ফলাফল নিন, অথবা সব ফলাফল এমন একটি ফাইলে লিখুন।"),
-    ("Results from UltraStar. They have other rules and hold no record here.", "UltraStar-এর ফলাফল। সেগুলোর নিয়ম আলাদা, তাই এখানে রেকর্ড হিসেবে গণ্য হয় না।"),
+    ("Results from UltraStar. They have other rules.", "UltraStar-এর ফলাফল। সেগুলোর নিয়ম আলাদা।"),
     ("Import {n} results", "{n}টি ফলাফল আমদানি করুন"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting}টি আপনার গানের সঙ্গে মেলে, {unclear}টি একাধিক গানের হতে পারে, {missing}টির এখনও গান নেই এবং অপেক্ষা করবে। প্রতিটি নাম কার তা দেখে নিন।"),
     ("Who is {name}?", "{name} কে?"),

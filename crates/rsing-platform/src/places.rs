@@ -47,16 +47,28 @@ pub fn places() -> Vec<(Place, PathBuf)> {
 }
 
 /// The folder of UltraStar Deluxe, if it has one for this user. Its name can be hidden
-/// from every list. A game that was only unpacked keeps everything beside itself.
+/// from every list. A game that was only unpacked keeps everything beside itself. On
+/// the Mac old versions had a folder for every number.
 pub fn ultrastar() -> Option<(Place, PathBuf)> {
     let folder = if cfg!(windows) {
         PathBuf::from(std::env::var_os("APPDATA")?).join("ultrastardx")
     } else if cfg!(target_os = "macos") {
-        home_dir().join("Library/Application Support/UltraStar Deluxe")
+        newest_ultrastar(&home_dir().join("Library/Application Support"))?
     } else {
         home_dir().join(".ultrastardx")
     };
     folder.is_dir().then_some((Place::UltraStar, folder))
+}
+
+/// The folder in here whose UltraStar was used last.
+fn newest_ultrastar(folder: &Path) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(folder).ok()?.flatten();
+    let named = entries.filter(|e| e.file_name().to_string_lossy().starts_with("UltraStar"));
+    let dated = named.filter_map(|entry| {
+        let results = std::fs::metadata(entry.path().join("Ultrastar.db")).ok()?;
+        Some((results.modified().ok()?, entry.path()))
+    });
+    dated.max().map(|(_, path)| path)
 }
 
 /// Windows may ask for a disk when a card reader without one is looked at. While
@@ -144,6 +156,28 @@ mod tests {
         assert_eq!(mode() & 1, 1);
         drop(quiet);
         assert_eq!(mode(), before);
+    }
+
+    #[test]
+    fn the_ultrastar_that_was_used_last_is_found_under_any_number() {
+        let home = std::env::temp_dir().join(format!("rsing-ultrastar-{}", std::process::id()));
+        assert_eq!(newest_ultrastar(&home), None);
+        for (name, age) in [
+            ("UltraStarDeluxe1.3", 10),
+            ("UltraStar Deluxe", 90),
+            ("Other", 0),
+        ] {
+            std::fs::create_dir_all(home.join(name)).unwrap();
+            let file = std::fs::File::create(home.join(name).join("Ultrastar.db")).unwrap();
+            let then = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            file.set_modified(then).unwrap();
+        }
+        std::fs::create_dir_all(home.join("UltraStar without results")).unwrap();
+        assert_eq!(
+            newest_ultrastar(&home),
+            Some(home.join("UltraStarDeluxe1.3"))
+        );
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

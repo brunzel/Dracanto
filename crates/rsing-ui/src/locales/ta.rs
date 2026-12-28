@@ -1199,7 +1199,7 @@
     ("Export results", "முடிவுகளை ஏற்றுமதி செய்"),
     ("Results from UltraStar", "UltraStar முடிவுகள்"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Ultrastar.db கோப்பின் முடிவுகளை எடுத்துக்கொள், அல்லது எல்லா முடிவுகளையும் அத்தகைய கோப்பில் எழுது."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "UltraStar முடிவுகள். அவற்றின் விதிகள் வேறு, இங்கே அவை சாதனையாகக் கருதப்படாது."),
+    ("Results from UltraStar. They have other rules.", "UltraStar முடிவுகள். அவற்றின் விதிகள் வேறு."),
     ("Import {n} results", "{n} முடிவுகளை இறக்குமதி செய்"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} உங்கள் பாடல்களுக்குப் பொருந்தும், {unclear} பல பாடல்களைக் குறிக்கலாம், {missing} முடிவுகளுக்கு இன்னும் பாடல் இல்லை, அவை காத்திருக்கும். ஒவ்வொரு பெயரும் யார் என்று பாருங்கள்."),
     ("Who is {name}?", "{name} யார்?"),

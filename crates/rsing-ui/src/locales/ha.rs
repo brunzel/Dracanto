@@ -1199,7 +1199,7 @@
     ("Export results", "Fitar da sakamako"),
     ("Results from UltraStar", "Sakamakon UltraStar"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Ɗauki sakamakon fayil ɗin Ultrastar.db, ko rubuta duk sakamako cikin irin wannan fayil."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "Sakamakon UltraStar. Suna da wasu dokoki kuma a nan ba a ƙidaya su a matsayin tarihi."),
+    ("Results from UltraStar. They have other rules.", "Sakamakon UltraStar. Suna da wasu dokoki."),
     ("Import {n} results", "Shigo da sakamako {n}"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} sun dace da waƙoƙinka, {unclear} za su iya zama na waƙoƙi da yawa, {missing} ba su da waƙa tukuna kuma suna jira. Duba kowane suna na wane ne."),
     ("Who is {name}?", "Wane ne {name}?"),

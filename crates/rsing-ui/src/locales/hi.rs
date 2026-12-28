@@ -1199,7 +1199,7 @@
     ("Export results", "नतीजे निर्यात करें"),
     ("Results from UltraStar", "UltraStar के नतीजे"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Ultrastar.db फ़ाइल के नतीजे लें, या सभी नतीजे ऐसी फ़ाइल में लिखें।"),
-    ("Results from UltraStar. They have other rules and hold no record here.", "UltraStar के नतीजे। उनके नियम अलग हैं और यहाँ वे रिकॉर्ड नहीं माने जाते।"),
+    ("Results from UltraStar. They have other rules.", "UltraStar के नतीजे। उनके नियम अलग हैं।"),
     ("Import {n} results", "{n} नतीजे आयात करें"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} आपके गानों से मेल खाते हैं, {unclear} कई गानों के हो सकते हैं, {missing} का अभी कोई गाना नहीं है और वे इंतज़ार करेंगे। देखें कि हर नाम किसका है।"),
     ("Who is {name}?", "{name} कौन है?"),

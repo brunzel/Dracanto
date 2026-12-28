@@ -1,7 +1,7 @@
 //! Lists of the best results of one song: the top eight after a round.
 //!
 //! Every query here reads the singers of a round through [`SINGERS`]. Results from
-//! UltraStar stand between them and say so.
+//! UltraStar stand between them.
 
 use super::{ultrastar::IMPORTED, Result, Store};
 use rusqlite::params;

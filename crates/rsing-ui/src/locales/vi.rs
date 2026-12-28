@@ -1199,7 +1199,7 @@
     ("Export results", "Xuất kết quả"),
     ("Results from UltraStar", "Kết quả từ UltraStar"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Lấy kết quả từ tệp Ultrastar.db, hoặc ghi mọi kết quả vào một tệp như vậy."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "Kết quả từ UltraStar. Luật ở đó khác nên ở đây không tính là kỷ lục."),
+    ("Results from UltraStar. They have other rules.", "Kết quả từ UltraStar. Luật ở đó khác."),
     ("Import {n} results", "Nhập {n} kết quả"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} khớp với bài hát của bạn, {unclear} có thể thuộc nhiều bài, {missing} chưa có bài hát và sẽ chờ. Hãy kiểm tra mỗi tên là ai."),
     ("Who is {name}?", "{name} là ai?"),

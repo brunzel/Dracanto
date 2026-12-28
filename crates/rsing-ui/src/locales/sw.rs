@@ -1199,7 +1199,7 @@
     ("Export results", "Hamisha matokeo"),
     ("Results from UltraStar", "Matokeo ya UltraStar"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Chukua matokeo ya faili Ultrastar.db, au andika matokeo yote kwenye faili kama hiyo."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "Matokeo ya UltraStar. Yana kanuni nyingine na hapa hayahesabiki kama rekodi."),
+    ("Results from UltraStar. They have other rules.", "Matokeo ya UltraStar. Yana kanuni nyingine."),
     ("Import {n} results", "Leta matokeo {n}"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} yanalingana na nyimbo zako, {unclear} yanaweza kuwa ya nyimbo kadhaa, {missing} bado hayana wimbo na yanasubiri. Angalia kila jina ni la nani."),
     ("Who is {name}?", "{name} ni nani?"),

@@ -1199,7 +1199,7 @@
     ("Export results", "ఫలితాలను ఎగుమతి చేయండి"),
     ("Results from UltraStar", "UltraStar నుండి ఫలితాలు"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Ultrastar.db ఫైల్‌లోని ఫలితాలను తీసుకోండి, లేదా అన్ని ఫలితాలను అలాంటి ఫైల్‌లో రాయండి."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "UltraStar నుండి ఫలితాలు. వాటి నియమాలు వేరు, ఇక్కడ అవి రికార్డుగా లెక్కించబడవు."),
+    ("Results from UltraStar. They have other rules.", "UltraStar నుండి ఫలితాలు. వాటి నియమాలు వేరు."),
     ("Import {n} results", "{n} ఫలితాలను దిగుమతి చేయండి"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} మీ పాటలకు సరిపోతాయి, {unclear} అనేక పాటలవి కావచ్చు, {missing} కు ఇంకా పాట లేదు, అవి వేచి ఉంటాయి. ప్రతి పేరు ఎవరిదో చూడండి."),
     ("Who is {name}?", "{name} ఎవరు?"),

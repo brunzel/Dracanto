@@ -112,8 +112,7 @@ What stands beside the selected song:
 - **Off:** nothing
 
 The results are those at the difficulty of the first singer. A duet shows the record of each
-part instead. [Results from UltraStar](statistics.md#results-from-ultrastar) count for the top 3, but
-they are no records.
+part instead. [Results from UltraStar](statistics.md#results-from-ultrastar) count like all others.
 
 <!-- id: SongCounter -->
 ### Song counter

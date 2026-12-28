@@ -1199,7 +1199,7 @@
     ("Export results", "导出成绩"),
     ("Results from UltraStar", "来自 UltraStar 的成绩"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "从 Ultrastar.db 文件导入成绩，或把所有成绩写入这样的文件。"),
-    ("Results from UltraStar. They have other rules and hold no record here.", "来自 UltraStar 的成绩。规则不同，在这里不算作纪录。"),
+    ("Results from UltraStar. They have other rules.", "来自 UltraStar 的成绩。规则不同。"),
     ("Import {n} results", "导入 {n} 个成绩"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} 个与你的歌曲匹配，{unclear} 个可能对应多首，{missing} 个还没有歌曲，会继续等待。请确认每个名字是谁。"),
     ("Who is {name}?", "{name} 是谁？"),

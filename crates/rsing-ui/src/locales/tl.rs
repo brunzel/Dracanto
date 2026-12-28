@@ -1199,7 +1199,7 @@
     ("Export results", "Mag-export ng resulta"),
     ("Results from UltraStar", "Mga resulta mula sa UltraStar"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Kunin ang mga resulta ng file na Ultrastar.db, o isulat ang lahat ng resulta sa ganoong file."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "Mga resulta mula sa UltraStar. Iba ang mga tuntunin nito at hindi ito rekord dito."),
+    ("Results from UltraStar. They have other rules.", "Mga resulta mula sa UltraStar. Iba ang mga tuntunin nito."),
     ("Import {n} results", "Mag-import ng {n} resulta"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} ang tugma sa mga kanta mo, {unclear} ang maaaring sa ilang kanta, {missing} ang wala pang kanta at naghihintay. Tingnan kung sino ang bawat pangalan."),
     ("Who is {name}?", "Sino si {name}?"),

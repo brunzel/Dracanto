@@ -1199,7 +1199,7 @@
     ("Export results", "Sonuçları dışa aktar"),
     ("Results from UltraStar", "UltraStar sonuçları"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Ultrastar.db dosyasındaki sonuçları al ya da tüm sonuçları böyle bir dosyaya yaz."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "UltraStar sonuçları. Kuralları farklıdır ve burada rekor sayılmazlar."),
+    ("Results from UltraStar. They have other rules.", "UltraStar sonuçları. Kuralları farklıdır."),
     ("Import {n} results", "{n} sonucu içe aktar"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} sonuç şarkılarına uyuyor, {unclear} sonuç birden fazla şarkı olabilir, {missing} sonucun henüz şarkısı yok ve bekliyor. Her adın kim olduğunu kontrol et."),
     ("Who is {name}?", "{name} kim?"),

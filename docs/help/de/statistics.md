@@ -55,7 +55,7 @@ Du findest sie hier, außer UltraStar wurde nur entpackt. Dann liegt sie neben d
 | System | Ordner |
 |---|---|
 | Windows | `%APPDATA%\ultrastardx` |
-| macOS | `~/Library/Application Support/UltraStar Deluxe` |
+| macOS | `~/Library/Application Support/UltraStar Deluxe`, bei alten Versionen `UltraStarDeluxe` mit einer Nummer |
 | Linux | `~/.ultrastardx` |
 
 Bevor etwas gespeichert wird, siehst du, was passt:
@@ -66,9 +66,12 @@ Bevor etwas gespeichert wird, siehst du, was passt:
   richtigen.
 - Ergebnisse ohne Song bleiben erhalten und warten, bis der Song in deinen Ordnern ist.
 
-Danach stehen die Ergebnisse wie alle anderen in den Bestenlisten des Songs und der Runde. Woher sie kommen, steht
-nur hier: **Songrekorde** bekommt eine Seite **UltraStar**, die alle nennt. Sie sind keine Rekorde und zählen nicht als hier
-gesungen, denn UltraStar vergibt Punkte nach anderen Regeln. Ein Duett zählt für die Stimme, die gesungen wurde.
+Danach zählen die Ergebnisse wie alle anderen: neben dem Song, in den Bestenlisten und als Rekord, den es zu
+schlagen gilt. UltraStar vergibt die Punkte nach etwas anderen Regeln. Ein Duett zählt für die Stimme, die gesungen
+wurde.
+
+Die Statistiken halten beide Spiele auseinander. **Songrekorde** bekommt eine Seite **UltraStar**, die alle
+übernommenen Ergebnisse nennt, und alle anderen Seiten zählen nur, was hier gesungen wurde.
 
 Du kannst dieselbe Datei noch einmal übernehmen, zum Beispiel nach einem weiteren Abend mit UltraStar. Nichts
 erscheint doppelt. **Übernommene Ergebnisse entfernen** nimmt alle wieder heraus.

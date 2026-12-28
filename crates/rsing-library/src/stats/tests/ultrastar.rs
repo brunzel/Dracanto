@@ -205,7 +205,7 @@ fn the_preview_says_what_would_happen() {
 }
 
 #[test]
-fn imported_results_stand_in_the_lists_but_hold_no_record() {
+fn imported_results_stand_in_the_lists_and_hold_records_but_are_no_plays() {
     let folder = Folder::new();
     let path = example(&folder);
     let (ada, kim) = (Person::named("Ada K".into()), Person::named("Kim".into()));
@@ -236,17 +236,23 @@ fn imported_results_stand_in_the_lists_but_hold_no_record() {
     assert_eq!(rows.first(), Some(&(1, "Ada K", false)));
     assert_eq!(rows.last(), Some(&(5, "Kim", true)));
 
-    // Nothing of it counts as sung here.
+    // They are records and own best results, but nothing was sung here.
     assert_eq!(
         db.record_holder(&song, 0, "easy").unwrap(),
-        Some((6000, "Kim".into()))
+        Some((9000, "Ada K".into()))
     );
     let history = db.song_history(ada.id.as_deref()).unwrap();
     let past = history.get(&song).unwrap();
-    assert_eq!((past.plays, past.own[0][0].as_ref()), (1, None));
-    assert_eq!(past.best[0][0].as_ref().unwrap().score, 6000);
+    assert_eq!(past.plays, 1);
+    for best in [&past.own, &past.best] {
+        let best = best[0][0].as_ref().unwrap();
+        assert_eq!((&*best.name, best.score), ("Ada K", 9000));
+    }
+    let of_kim = db.song_history(kim.id.as_deref()).unwrap();
+    let own = &of_kim.get(&song).unwrap().own;
+    assert_eq!(own[0][0].as_ref().unwrap().score, 6000);
     sing(&mut db, &start("second", vec![kim]), &[6500]);
-    assert_eq!(db.records_before("second").unwrap(), [Some(6000)]);
+    assert_eq!(db.records_before("second").unwrap(), [Some(9000)]);
     assert_eq!(db.average(ada.id.as_ref().unwrap(), 5, 1).unwrap(), None);
     assert_eq!(table(&db, View::Songs, "").len(), 1);
 

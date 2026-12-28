@@ -108,8 +108,8 @@ Was neben dem gewählten Song steht:
 - **Aus:** nichts
 
 Es zählen die Ergebnisse auf der Schwierigkeit des ersten Spielers. Ein Duett zeigt stattdessen
-den Rekord jeder Stimme. [Ergebnisse aus UltraStar](statistics.md#ergebnisse-aus-ultrastar) zählen für die
-Top 3, sind aber keine Rekorde.
+den Rekord jeder Stimme. [Ergebnisse aus UltraStar](statistics.md#ergebnisse-aus-ultrastar) zählen
+wie alle anderen.
 
 <!-- id: SongCounter -->
 ### Songzähler

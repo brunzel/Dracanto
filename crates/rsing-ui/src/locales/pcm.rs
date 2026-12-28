@@ -1199,7 +1199,7 @@
     ("Export results", "Carry results comot"),
     ("Results from UltraStar", "Results from UltraStar"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Take results from the file Ultrastar.db, or write all results inside that kind file."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "Results from UltraStar. Dem get different rules and dem no be record here."),
+    ("Results from UltraStar. They have other rules.", "Results from UltraStar. Dem get different rules."),
     ("Import {n} results", "Bring {n} results come"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} match your songs, {unclear} fit mean plenty songs, {missing} never get song and dem go wait. Check who each name be."),
     ("Who is {name}?", "Who be {name}?"),

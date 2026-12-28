@@ -1199,7 +1199,7 @@
     ("Export results", "Exportar resultados"),
     ("Results from UltraStar", "Resultados do UltraStar"),
     ("Take over the results of the file Ultrastar.db, or write all results into such a file.", "Traga os resultados do arquivo Ultrastar.db ou grave todos os resultados em um arquivo assim."),
-    ("Results from UltraStar. They have other rules and hold no record here.", "Resultados do UltraStar. Eles têm outras regras e aqui não valem como recorde."),
+    ("Results from UltraStar. They have other rules.", "Resultados do UltraStar. Eles têm outras regras."),
     ("Import {n} results", "Importar {n} resultados"),
     ("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", "{fitting} combinam com suas músicas, {unclear} podem ser de várias, {missing} ainda não têm música e esperam por ela. Confira quem é cada nome."),
     ("Who is {name}?", "Quem é {name}?"),

@@ -721,7 +721,7 @@ fn description(state: &StatsState) -> &'static str {
         View::Averages => "The average of all points, at every difficulty.",
         View::NeverSung => "Songs that are still waiting for a voice.",
         View::WithVideo => "Songs that bring their own picture.",
-        View::Imported => "Results from UltraStar. They have other rules and hold no record here.",
+        View::Imported => "Results from UltraStar. They have other rules.",
         View::PlayerScores => "Personal bests by difficulty. Every voice can shine.",
         View::Party | View::Tournaments | View::Standings => "Great rounds. Shared victories.",
         _ => "Every session has a story. Find yours here.",
