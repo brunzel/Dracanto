@@ -1,0 +1,616 @@
+//! The list that takes over results from UltraStar and writes them for it. Files and
+//! statistics belong to the application; what a result means is decided in
+//! [`rsing_library::stats::ultrastar`].
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+
+use rsing_library::stats::ultrastar::{Import, Imported, Preview, Singers, Unclear};
+use rsing_library::stats::Person;
+
+use crate::i18n::{message, numbered, tr};
+use crate::list_panel::{Cursor, Line, Press, View};
+
+/// The longest name of a profile.
+const NAME_MAX: usize = 24;
+
+/// Who a name of UltraStar is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Who {
+    Guest,
+    New,
+    Profile(Person),
+}
+
+#[derive(Debug)]
+struct Singer {
+    name: String,
+    results: usize,
+    who: Who,
+}
+
+#[derive(Debug)]
+struct Song {
+    unclear: Unclear,
+    /// What the charts are called for people, in the order of their keys.
+    charts: Vec<String>,
+    chosen: Option<usize>,
+}
+
+/// A file that was read, and the answers so far.
+#[derive(Debug)]
+struct Plan {
+    preview: Preview,
+    singers: Vec<Singer>,
+    songs: Vec<Song>,
+    profiles: Vec<Person>,
+}
+
+/// A question about one row of the plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Asking {
+    Who(usize),
+    Chart(usize),
+}
+
+#[derive(Debug, Default)]
+enum Step {
+    #[default]
+    Menu,
+    /// All imported results go away.
+    Remove,
+    /// A worker reads or writes.
+    Working,
+    Plan(Box<Plan>, Option<(Asking, Cursor)>),
+}
+
+#[derive(Debug, Default)]
+pub struct UltraStarPanel {
+    step: Step,
+    cursor: Cursor,
+    /// Something that went wrong or has just happened, already translated.
+    pub notice: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Stay,
+    Close,
+    /// Choose the file to read.
+    Open,
+    /// Choose the folder for a new file.
+    Export,
+    Import(Box<Import>),
+    Remove,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Entry {
+    Import,
+    Export,
+    Remove,
+}
+
+fn entries(imported: Imported) -> &'static [Entry] {
+    match imported.all {
+        0 => &[Entry::Import, Entry::Export],
+        _ => &[Entry::Import, Entry::Export, Entry::Remove],
+    }
+}
+
+/// What can change with a key. The preview itself stays the same.
+impl Hash for UltraStarPanel {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        (&self.cursor, &self.notice).hash(state);
+        std::mem::discriminant(&self.step).hash(state);
+        if let Step::Plan(plan, asking) = &self.step {
+            asking.hash(state);
+            for singer in &plan.singers {
+                match &singer.who {
+                    Who::Guest => 0.hash(state),
+                    Who::New => 1.hash(state),
+                    Who::Profile(person) => person.id.hash(state),
+                }
+            }
+            for song in &plan.songs {
+                song.chosen.hash(state);
+            }
+        }
+    }
+}
+
+impl Plan {
+    fn new(preview: Preview, singers: Singers, chart: impl Fn(&str) -> String) -> Self {
+        let Singers { profiles, known } = singers;
+        let suggest = |name: &str| {
+            let same = |a: &str| rsing_library::search::fold(a.trim());
+            let mut alike = profiles.iter().filter(|p| same(&p.name) == same(name));
+            // Two profiles with this name are nobody in particular.
+            let only = alike.next().filter(|_| alike.next().is_none());
+            known.get(name).or(only).cloned()
+        };
+        let singers = preview.singers.iter().map(|(name, results)| Singer {
+            name: name.clone(),
+            results: *results,
+            who: suggest(name).map_or(Who::Guest, Who::Profile),
+        });
+        let songs = preview.unclear.iter().map(|unclear| Song {
+            charts: unclear.charts.iter().map(|key| chart(key)).collect(),
+            unclear: unclear.clone(),
+            chosen: None,
+        });
+        Self {
+            singers: singers.collect(),
+            songs: songs.collect(),
+            preview,
+            profiles,
+        }
+    }
+
+    /// The import itself, the singers, the songs.
+    fn rows(&self) -> usize {
+        1 + self.singers.len() + self.songs.len()
+    }
+
+    fn question(&self, row: usize) -> Option<Asking> {
+        let row = row.checked_sub(1)?;
+        match row.checked_sub(self.singers.len()) {
+            None => Some(Asking::Who(row)),
+            Some(song) => (song < self.songs.len()).then_some(Asking::Chart(song)),
+        }
+    }
+
+    /// How many answers there are, and which one was given.
+    fn answers(&self, asking: Asking) -> (usize, usize) {
+        match asking {
+            Asking::Who(at) => {
+                let given = match &self.singers[at].who {
+                    Who::Guest => 0,
+                    Who::New => 1,
+                    Who::Profile(person) => {
+                        let at = self.profiles.iter().position(|p| p == person);
+                        at.map_or(0, |at| at + 2)
+                    }
+                };
+                (self.profiles.len() + 2, given)
+            }
+            Asking::Chart(at) => {
+                let song = &self.songs[at];
+                (song.charts.len() + 1, song.chosen.map_or(0, |at| at + 1))
+            }
+        }
+    }
+
+    fn answer(&mut self, asking: Asking, answer: usize) {
+        match asking {
+            Asking::Who(at) => {
+                self.singers[at].who = match answer {
+                    0 => Who::Guest,
+                    1 => Who::New,
+                    at => self
+                        .profiles
+                        .get(at - 2)
+                        .cloned()
+                        .map_or(Who::Guest, Who::Profile),
+                };
+            }
+            Asking::Chart(at) => self.songs[at].chosen = answer.checked_sub(1),
+        }
+    }
+
+    fn import(self) -> Import {
+        let person = |singer: Singer| {
+            let person = match singer.who {
+                Who::Guest => return None,
+                Who::Profile(person) => person,
+                Who::New => {
+                    let name: String = singer.name.chars().take(NAME_MAX).collect();
+                    Person::named(name.trim().into())
+                }
+            };
+            Some((singer.name, person))
+        };
+        let people: HashMap<_, _> = self.singers.into_iter().filter_map(person).collect();
+        let charts = self.songs.into_iter().filter_map(|song| {
+            let chart = song.unclear.charts.get(song.chosen?)?.clone();
+            Some((song.unclear.name, chart))
+        });
+        self.preview.import(people, charts)
+    }
+
+    fn view(&self, cursor: &Cursor) -> View {
+        let preview = &self.preview;
+        let unclear: usize = preview.unclear.iter().map(|song| song.scores).sum();
+        let numbers = [
+            ("fitting", preview.fitting.to_string()),
+            ("unclear", unclear.to_string()),
+            ("missing", preview.missing.to_string()),
+        ];
+        let note = message("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", &numbers);
+        let line = |row: usize| match self.question(row) {
+            None => Line::new(
+                "check",
+                numbered("Import {n} results", preview.source.scores.len()),
+            ),
+            Some(Asking::Who(at)) => {
+                let singer = &self.singers[at];
+                let detail = match &singer.who {
+                    Who::Guest => tr("Guest"),
+                    Who::New => tr("New profile"),
+                    Who::Profile(person) => &person.name,
+                };
+                Line::new("users", format!("{} ({})", singer.name, singer.results)).detail(detail)
+            }
+            Some(Asking::Chart(at)) => {
+                let song = &self.songs[at];
+                let chosen = song.chosen.and_then(|at| song.charts.get(at));
+                let detail = chosen.map_or(tr("Decide later"), String::as_str);
+                Line::new("music_note", song.title()).detail(detail)
+            }
+        };
+        View {
+            title: tr("Import results").into(),
+            note,
+            ..Default::default()
+        }
+        .rows(cursor, self.rows(), line)
+        .button("Enter", tr("Select"), Press::Enter)
+        .button("Esc", tr("Cancel"), Press::Back)
+    }
+
+    fn question_view(&self, asking: Asking, cursor: &Cursor) -> View {
+        let (count, given) = self.answers(asking);
+        let title = match asking {
+            Asking::Who(at) => {
+                message("Who is {name}?", &[("name", self.singers[at].name.clone())])
+            }
+            Asking::Chart(at) => {
+                message("Which song is {song}?", &[("song", self.songs[at].title())])
+            }
+        };
+        let text = |row: usize| match (asking, row) {
+            (Asking::Who(_), 0) => tr("Guest"),
+            (Asking::Who(_), 1) => tr("New profile"),
+            (Asking::Who(_), row) => &self.profiles[row - 2].name,
+            (Asking::Chart(_), 0) => tr("Decide later"),
+            (Asking::Chart(at), row) => &self.songs[at].charts[row - 1],
+        };
+        View {
+            title,
+            ..Default::default()
+        }
+        .rows(cursor, count, |row| Line {
+            text: text(row).into(),
+            icon: (row == given).then_some("check"),
+            ..Default::default()
+        })
+        .button("Enter", tr("Select"), Press::Enter)
+        .button("Esc", tr("Cancel"), Press::Back)
+    }
+}
+
+impl Song {
+    fn title(&self) -> String {
+        let (artist, title, _) = &self.unclear.name;
+        format!("{artist} – {title}")
+    }
+}
+
+impl UltraStarPanel {
+    /// A worker has begun. Until it is done there is nothing to choose.
+    pub fn work(&mut self) {
+        self.notice = None;
+        self.cursor = Cursor::default();
+        self.step = Step::Working;
+    }
+
+    /// The worker is done, or has failed. A plan stays.
+    pub fn done(&mut self, notice: Option<String>) {
+        if matches!(self.step, Step::Working) {
+            self.step = Step::Menu;
+        }
+        self.notice = notice.or(self.notice.take());
+    }
+
+    pub fn works(&self) -> bool {
+        matches!(self.step, Step::Working)
+    }
+
+    /// The results of a file. `chart` says what a chart is called for people.
+    pub fn show(&mut self, preview: Preview, singers: Singers, chart: impl Fn(&str) -> String) {
+        self.cursor = Cursor::default();
+        self.step = Step::Plan(Box::new(Plan::new(preview, singers, chart)), None);
+    }
+
+    fn count(&self, imported: Imported) -> usize {
+        match &self.step {
+            Step::Menu => entries(imported).len(),
+            Step::Remove => 2,
+            Step::Working => 0,
+            Step::Plan(plan, None) => plan.rows(),
+            Step::Plan(plan, Some((asking, _))) => plan.answers(*asking).0,
+        }
+    }
+
+    /// Go to a row, as a click does. Returns whether it was selected already.
+    pub fn go(&mut self, row: usize, imported: Imported) -> bool {
+        let count = self.count(imported);
+        let cursor = match &mut self.step {
+            Step::Plan(_, Some((_, cursor))) => cursor,
+            _ => &mut self.cursor,
+        };
+        let same = cursor.at == row;
+        cursor.go(row, count);
+        same
+    }
+
+    pub fn press(&mut self, press: Press, imported: Imported) -> Outcome {
+        let count = self.count(imported);
+        let cursor = match &mut self.step {
+            Step::Plan(_, Some((_, cursor))) => cursor,
+            _ => &mut self.cursor,
+        };
+        if cursor.press(press, count) {
+            return Outcome::Stay;
+        }
+        let at = cursor.at;
+        match (press, &mut self.step) {
+            (Press::Back, Step::Menu | Step::Working) => Outcome::Close,
+            (Press::Back, Step::Plan(_, asking @ Some(_))) => {
+                *asking = None;
+                Outcome::Stay
+            }
+            (Press::Back, _) => self.menu(),
+            (Press::Enter, Step::Menu) => {
+                self.notice = None;
+                match entries(imported).get(at) {
+                    Some(Entry::Import) => Outcome::Open,
+                    Some(Entry::Export) => Outcome::Export,
+                    Some(Entry::Remove) => {
+                        self.cursor = Cursor::default();
+                        self.step = Step::Remove;
+                        Outcome::Stay
+                    }
+                    None => Outcome::Stay,
+                }
+            }
+            (Press::Enter, Step::Remove) if at == 0 => self.menu(),
+            (Press::Enter, Step::Remove) => {
+                self.work();
+                Outcome::Remove
+            }
+            (Press::Enter, Step::Plan(plan, asking)) => {
+                match (*asking, plan.question(at)) {
+                    (Some((question, _)), _) => {
+                        plan.answer(question, at);
+                        *asking = None;
+                    }
+                    (None, Some(question)) => {
+                        let (count, given) = plan.answers(question);
+                        let mut cursor = Cursor::default();
+                        cursor.go(given, count);
+                        *asking = Some((question, cursor));
+                    }
+                    (None, None) => {
+                        let Step::Plan(plan, _) = std::mem::take(&mut self.step) else {
+                            return Outcome::Stay;
+                        };
+                        self.work();
+                        return Outcome::Import(Box::new(plan.import()));
+                    }
+                }
+                Outcome::Stay
+            }
+            _ => Outcome::Stay,
+        }
+    }
+
+    fn menu(&mut self) -> Outcome {
+        self.cursor = Cursor::default();
+        self.step = Step::Menu;
+        Outcome::Stay
+    }
+
+    pub fn view(&self, imported: Imported) -> View {
+        let title = tr("Results from UltraStar").to_string();
+        let cursor = &self.cursor;
+        match &self.step {
+            Step::Plan(plan, None) => plan.view(cursor),
+            Step::Plan(plan, Some((asking, cursor))) => plan.question_view(*asking, cursor),
+            Step::Working => View {
+                title,
+                empty: tr("Loading…").into(),
+                ..Default::default()
+            }
+            .button("Esc", tr("Back"), Press::Back),
+            Step::Remove => View {
+                title: tr("Remove imported results").into(),
+                note: tr("Only the results from UltraStar go away. What was sung here stays.")
+                    .into(),
+                ..Default::default()
+            }
+            .rows(cursor, 2, |row| match row {
+                0 => Line::new("arrow_left", tr("Keep it")),
+                _ => Line::new("cross", tr("Delete it")),
+            })
+            .button("Enter", tr("Select"), Press::Enter)
+            .button("Esc", tr("Cancel"), Press::Back),
+            Step::Menu => {
+                let numbers = [
+                    ("n", imported.all.to_string()),
+                    ("waiting", imported.without_song.to_string()),
+                ];
+                let note = match (&self.notice, imported.all) {
+                    (Some(notice), _) => notice.clone(),
+                    (None, 0) => tr("Your file of UltraStar is only read, never changed.").into(),
+                    (None, _) => message(
+                        "Imported results: {n}, waiting for their song: {waiting}",
+                        &numbers,
+                    ),
+                };
+                View {
+                    title,
+                    note,
+                    alert: self.notice.is_some(),
+                    ..Default::default()
+                }
+                .rows(cursor, entries(imported).len(), |row| {
+                    match entries(imported)[row] {
+                        Entry::Import => Line::new("arrow_down", tr("Import results")),
+                        Entry::Export => Line::new("arrow_up", tr("Export results")),
+                        Entry::Remove => Line::new("cross", tr("Remove imported results")),
+                    }
+                })
+                .button("Enter", tr("Select"), Press::Enter)
+                .button("Esc", tr("Back"), Press::Back)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rsing_library::stats::ultrastar::{Found, SongNames, Source};
+    use rsing_library::SongIndexEntry;
+
+    const NONE: Imported = Imported {
+        all: 0,
+        without_song: 0,
+    };
+
+    fn found(name: &str, title: &str) -> Found {
+        Found {
+            artist: "Band".into(),
+            title: title.into(),
+            track: 0,
+            difficulty: "easy",
+            name: name.into(),
+            score: 5000,
+            clock: 0,
+            repeat: 0,
+        }
+    }
+
+    fn song(title: &str, key: &str) -> SongIndexEntry {
+        SongIndexEntry {
+            medley: None,
+            title: title.into(),
+            lyrics: Default::default(),
+            artist: "Band".into(),
+            txt_path: "song.txt".into(),
+            folder: ".".into(),
+            metadata: Default::default(),
+            category: String::new(),
+            audio: None,
+            video: None,
+            cover: None,
+            background: None,
+            facts: rsing_library::SongFacts {
+                key: key.into(),
+                ..Default::default()
+            },
+        }
+    }
+
+    /// Ada has two results, Bo and Cy one each. "Two" is there twice.
+    fn panel(profiles: &[&Person], known: &[(&str, &Person)]) -> UltraStarPanel {
+        let source = Source {
+            scores: vec![
+                found("Ada", "One"),
+                found("Ada", "Two"),
+                found("Bo", "One"),
+                found("Cy", "Gone"),
+            ],
+            unusable: 0,
+        };
+        let names = SongNames::new(&[song("One", "1"), song("Two", "2a"), song("Two", "2b")]);
+        let mut panel = UltraStarPanel::default();
+        let singers = Singers {
+            profiles: profiles.iter().map(|p| (*p).clone()).collect(),
+            known: known
+                .iter()
+                .map(|(name, p)| (name.to_string(), (*p).clone()))
+                .collect(),
+        };
+        panel.show(Preview::new(source, &names), singers, |key| {
+            format!("folder {key}")
+        });
+        panel
+    }
+
+    fn details(panel: &UltraStarPanel) -> Vec<String> {
+        let lines = panel.view(NONE).lines;
+        lines.into_iter().map(|line| line.detail).collect()
+    }
+
+    fn press(panel: &mut UltraStarPanel, presses: &[Press]) -> Outcome {
+        let mut outcome = Outcome::Stay;
+        for key in presses {
+            outcome = panel.press(*key, NONE);
+        }
+        outcome
+    }
+
+    #[test]
+    fn the_same_name_is_suggested_and_the_last_import_is_remembered() {
+        let person = |name: &str| Person::named(name.into());
+        let (ada, kim) = (person("ADA"), person("Kim"));
+        let panel = panel(&[&ada, &kim], &[("Bo", &kim)]);
+        assert_eq!(details(&panel), ["", "ADA", "Kim", "Guest", "Decide later"]);
+        // With two of them nobody is suggested.
+        let twice = self::panel(&[&ada, &person("Ada")], &[]);
+        assert_eq!(details(&twice)[1], "Guest");
+    }
+
+    #[test]
+    fn every_answer_can_be_changed_before_the_import() {
+        let kim = Person::named("Kim".into());
+        let mut panel = panel(&[&kim], &[]);
+        // Ada is Kim, Bo gets a new profile, and "Two" is the second chart.
+        press(
+            &mut panel,
+            &[Press::Down, Press::Enter, Press::Last, Press::Enter],
+        );
+        press(
+            &mut panel,
+            &[Press::Down, Press::Enter, Press::Down, Press::Enter],
+        );
+        press(
+            &mut panel,
+            &[Press::Last, Press::Enter, Press::Last, Press::Enter],
+        );
+        assert_eq!(
+            details(&panel),
+            ["", "Kim", "New profile", "Guest", "folder 2b"]
+        );
+        // Esc leaves only the question.
+        press(&mut panel, &[Press::Enter, Press::First, Press::Back]);
+        assert_eq!(details(&panel)[4], "folder 2b");
+        let outcome = press(&mut panel, &[Press::First, Press::Enter]);
+        assert!(matches!(outcome, Outcome::Import(_)));
+        assert!(panel.works());
+        panel.done(None);
+        assert!(!panel.works());
+    }
+
+    #[test]
+    fn imported_results_go_only_after_a_question() {
+        let some = Imported {
+            all: 3,
+            without_song: 1,
+        };
+        let mut panel = UltraStarPanel::default();
+        assert_eq!(panel.view(NONE).count, 2);
+        assert_eq!(panel.view(some).count, 3);
+        panel.press(Press::Last, some);
+        assert_eq!(panel.press(Press::Enter, some), Outcome::Stay);
+        // The first answer keeps them.
+        assert_eq!(panel.press(Press::Enter, some), Outcome::Stay);
+        panel.press(Press::Last, some);
+        panel.press(Press::Enter, some);
+        panel.press(Press::Down, some);
+        assert_eq!(panel.press(Press::Enter, some), Outcome::Remove);
+        assert_eq!(panel.press(Press::Back, some), Outcome::Close);
+    }
+}

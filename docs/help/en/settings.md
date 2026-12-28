@@ -108,12 +108,12 @@ artist.
 What stands beside the selected song:
 
 - **Record and own best:** the record and the best result of the first singer
-- **Top 3:** the three best results
-- **Top 3 singers:** the three best singers, each of them once
+- **Top 3:** the three best singers, each with their best result
 - **Off:** nothing
 
 The results are those at the difficulty of the first singer. A duet shows the record of each
-part instead of the two lists.
+part instead. [Results from UltraStar](statistics.md#results-from-ultrastar) count for the top 3, but
+they are no records.
 
 <!-- id: SongCounter -->
 ### Song counter
@@ -155,6 +155,12 @@ one normal song and one duet stand for the folder.
 ### Skipped songs
 
 Opens a list of the song files that are not in the song selection, each with the reason.
+
+<!-- id: UltraStar -->
+### Results from UltraStar
+
+Takes over the results of [UltraStar Deluxe](statistics.md#results-from-ultrastar), or writes all
+results into a file for it.
 
 <!-- id: Category-Singing -->
 ## Singing

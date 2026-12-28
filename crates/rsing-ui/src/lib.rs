@@ -62,6 +62,7 @@ pub mod stage_extras;
 pub mod star_effects;
 pub mod starlight;
 pub mod state;
+pub mod ultrastar_panel;
 pub mod voices;
 
 pub use background::{advance_bubble, resolve_collisions, BackgroundLayers, Bubble};

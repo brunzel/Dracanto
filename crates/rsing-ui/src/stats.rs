@@ -23,7 +23,12 @@ pub const VIEWS: [View; 6] = [
     View::Party,
     View::History,
 ];
-/// Pages that share a tab: the view, and the name on its button.
+/// Pages that share a tab: the view, and the name on its button. Those of the records
+/// are there once results of UltraStar were imported.
+const RECORD_PAGES: [(View, &str); 2] = [
+    (View::Highscores, "Dracanto"),
+    (View::Imported, "UltraStar"),
+];
 const SONG_PAGES: [(View, &str); 4] = [
     (View::Songs, "Songs"),
     (View::Artists, "Artists"),
@@ -52,6 +57,8 @@ pub struct StatsState {
     pub error: Option<String>,
     pub generation: u64,
     pub days: usize,
+    /// Whether there are results from UltraStar.
+    pub imported: bool,
     pub filters_open: bool,
     pub adjusting: bool,
     pub sort_focus: usize,
@@ -93,6 +100,7 @@ impl StatsState {
             return &[];
         }
         match VIEWS[self.tab] {
+            View::Highscores if self.imported => &RECORD_PAGES,
             View::Songs => &SONG_PAGES,
             View::Players => &SINGER_PAGES,
             _ => &[],
@@ -433,7 +441,7 @@ impl StatsState {
                 self.query.search = self.detail_label.clone();
                 self.query.view = View::Songs;
             }
-            View::WithVideo => {
+            View::WithVideo | View::Imported => {
                 self.query.song = row.key.clone();
                 self.query.view = View::Highscores;
             }
@@ -713,6 +721,7 @@ fn description(state: &StatsState) -> &'static str {
         View::Averages => "The average of all points, at every difficulty.",
         View::NeverSung => "Songs that are still waiting for a voice.",
         View::WithVideo => "Songs that bring their own picture.",
+        View::Imported => "Results from UltraStar. They have other rules and hold no record here.",
         View::PlayerScores => "Personal bests by difficulty. Every voice can shine.",
         View::Party | View::Tournaments | View::Standings => "Great rounds. Shared victories.",
         _ => "Every session has a story. Find yours here.",
@@ -1055,6 +1064,7 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
     let title = if state.detail_label.is_empty() {
         tr(match state.query.view {
             View::Highscores => "Song records",
+            View::Imported => "Results from UltraStar",
             View::Songs => "Most sung",
             View::Players => "Singing stars",
             View::Artists => "Artists",

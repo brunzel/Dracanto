@@ -6,6 +6,8 @@ use std::sync::mpsc;
 use super::*;
 use crate::covers::Covers;
 use rsing_format::Part;
+use rsing_library::stats::ultrastar::SongNames;
+use rsing_library::stats::worker::Write;
 use rsing_library::stats::{BestResult, PartRecords, SongHistory, SongPast};
 use rsing_library::{BestList, GroupBy, SongIndexEntry, SongSort};
 use rsing_render::{BORDER, GOLD, SURFACE, SURFACE_SOFT, TEXT, TEXT_DIM, TEXT_MUTED};
@@ -101,6 +103,8 @@ pub(super) struct ReadLibrary {
     files: Option<rsing_library::SongFiles>,
     /// Charts that another program has changed since the last time.
     changed: Vec<(usize, rsing_library::stats::SongMove)>,
+    /// For results of UltraStar that wait for their song.
+    names: Arc<SongNames>,
 }
 
 #[cfg(test)]
@@ -139,6 +143,7 @@ fn read_library(
             let mut files = list.map(|list| rsing_library::SongFiles::load(&list));
             let changed = files.as_mut().map(|files| files.update(&library));
             let _ = sender.send(ReadLibrary {
+                names: Arc::new(SongNames::new(&library.songs)),
                 library,
                 files,
                 changed: changed.unwrap_or_default(),
@@ -241,9 +246,11 @@ impl App {
                 library,
                 files,
                 changed,
+                names,
             }) => {
                 self.game.library = library.songs;
                 self.follow_changed_charts(changed);
+                self.statistics.write(Write::ConnectImports(names));
                 if let Some(files) = files {
                     self.chart_files.list = files;
                     self.chart_files.unsaved = true;
@@ -289,8 +296,7 @@ impl App {
             }
         }
         let moves = changed.into_iter().map(|(_, change)| change).collect();
-        let write = rsing_library::stats::worker::Write::MoveSongs(moves);
-        self.statistics.write(write);
+        self.statistics.write(Write::MoveSongs(moves));
         self.save_settings();
     }
 
@@ -339,17 +345,15 @@ impl App {
 
     /// The best results of a song are looked up once the selection rests.
     fn look_up_leaders(&mut self) {
-        let once = match self.settings.best_list {
-            BestList::Top3 => false,
-            BestList::PerPlayer => true,
-            BestList::Off | BestList::Record => return,
-        };
+        if self.settings.best_list != BestList::Top3 {
+            return;
+        }
         let songs = &self.game.library;
         let song = self.song_select.selected(songs).map(|index| &songs[index]);
         let rested = self.browsing.rested_ms >= FACTS_REST_MS;
         let song = song.filter(|song| rested && !song.facts.duet && !song.facts.key.is_empty());
         if let Some(song) = song {
-            self.statistics.request_leaders(&song.facts.key, once);
+            self.statistics.request_leaders(&song.facts.key);
         }
     }
 
@@ -1278,7 +1282,7 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
         BestList::Off => {}
         _ if song.facts.duet => draw_part_records(pen, song, past, level, [x, right], y),
         BestList::Record => draw_scores_to_beat(pen, past, level, [x, right], y),
-        BestList::Top3 | BestList::PerPlayer => {
+        BestList::Top3 => {
             for (i, result) in view.leaders.iter().take(3).enumerate() {
                 y += 26.0 * s;
                 let font = FontSpec::body(17.0 * s);

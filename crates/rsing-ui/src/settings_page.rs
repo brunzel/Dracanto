@@ -123,6 +123,8 @@ pub enum Row {
     SearchLyrics,
     Shuffle,
     SkippedSongs,
+    /// Results from UltraStar and back.
+    UltraStar,
     SongCounter,
     SongFolders,
     SingScreen,
@@ -286,7 +288,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 77] = [
+    pub const ALL: [Self; 78] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -305,6 +307,7 @@ impl Row {
         Self::SongFolders,
         Self::EveryVersion,
         Self::SkippedSongs,
+        Self::UltraStar,
         Self::SingScreen,
         Self::StageView,
         Self::Streaks,
@@ -385,7 +388,8 @@ impl Row {
             | Self::PreviewVideo
             | Self::SongFolders
             | Self::EveryVersion
-            | Self::SkippedSongs => Category::Songs,
+            | Self::SkippedSongs
+            | Self::UltraStar => Category::Songs,
             Self::SingScreen
             | Self::StageView
             | Self::Streaks
@@ -461,6 +465,7 @@ impl Row {
             Self::SongFolders => "Song folders",
             Self::EveryVersion => "All versions of a song",
             Self::SkippedSongs => "Skipped songs",
+            Self::UltraStar => "Results from UltraStar",
             Self::SingScreen => "Singing screen",
             Self::StageView => "View",
             Self::Streaks => "Streak",
@@ -536,7 +541,7 @@ impl Row {
             Self::SongSort => "Order of the songs inside a group.",
             Self::Shuffle => "Without a key press, the song selection goes on to a random song after this time or when the song has ended.",
             Self::SearchLyrics => "Typed text finds songs by their lyrics, not only by title and artist.",
-            Self::BestList => "What stands beside a song: its record and your best, the three best results, or the three best singers. Duets show the record of each part.",
+            Self::BestList => "What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.",
             Self::SongCounter => "Show the place of the selected song and the number of songs in the group.",
             Self::PreviewVolume => "Volume of the song that plays in the song selection.",
             Self::PreviewFade => "How long the preview takes to reach its volume.",
@@ -544,6 +549,7 @@ impl Row {
             Self::SongFolders => "Use songs from more than one folder, for example from another disk.",
             Self::EveryVersion => "If a folder has several charts of one song, list all of them. Otherwise one solo chart and one duet stand for the folder.",
             Self::SkippedSongs => "Which files in your song folders are not in the list, and why.",
+            Self::UltraStar => "Take over the results of the file Ultrastar.db, or write all results into such a file.",
             Self::SingScreen => "Retro shows one line at a time, as in the CMD version of UltraStar Deluxe.",
             Self::StageView => "What is shown while you sing. The key V changes it during a song.",
             Self::Streaks => "Show how many notes in a row were hit, beside the notes and on the score cards.",
@@ -666,7 +672,6 @@ impl Row {
                 BestList::Record => "Record and own best",
                 BestList::Off => "Off",
                 BestList::Top3 => "Top 3",
-                BestList::PerPlayer => "Top 3 singers",
             },
             Self::SearchLyrics => on_off(settings.search_lyrics),
             Self::SongCounter => on_off(settings.song_counter),
@@ -779,7 +784,8 @@ impl Row {
             | Self::ChallengeModes
             | Self::PartyModes
             | Self::SongFolders
-            | Self::SkippedSongs => "",
+            | Self::SkippedSongs
+            | Self::UltraStar => "",
         };
         tr(text).into()
     }
@@ -795,6 +801,7 @@ impl Row {
                 | Self::PartyModes
                 | Self::SongFolders
                 | Self::SkippedSongs
+                | Self::UltraStar
         )
     }
 
@@ -833,7 +840,8 @@ impl Row {
             | Self::ChallengeModes
             | Self::PartyModes
             | Self::SongFolders
-            | Self::SkippedSongs => {}
+            | Self::SkippedSongs
+            | Self::UltraStar => {}
             Self::Shuffle => settings.shuffle = settings.shuffle.step(delta),
             Self::SearchLyrics => settings.search_lyrics ^= true,
             Self::BestList => settings.best_list = settings.best_list.cycle(delta),

@@ -1,6 +1,7 @@
 use super::*;
 mod lists;
 mod released;
+mod ultrastar;
 use released::Released;
 fn start(id: &str, players: Vec<Person>) -> Start {
     Start {
@@ -1095,7 +1096,7 @@ fn players_five_and_six_count_like_the_others() {
     let top = db.top_lists("six").unwrap();
     assert_eq!((top.len(), top[0].rows.len()), (1, 6));
     assert_eq!((&*top[0].rows[0].name, top[0].rows[0].score), ("Fay", 9000));
-    let best = &db.leaders(&key, false, 3).unwrap()[0];
+    let best = &db.leaders(&key, 3).unwrap()[0];
     assert_eq!((&*best[0].name, best[0].score), ("Fay", 9000));
     assert_eq!((&*best[1].name, best[1].score), ("Eli", 5000));
     // Every table with players.
@@ -1933,12 +1934,12 @@ fn song_history_counts_rounds_and_keeps_the_best_per_difficulty() {
 }
 
 #[test]
-fn the_leaders_of_a_song_are_results_or_singers() {
+fn everybody_leads_a_song_with_one_result_only() {
     let mut db = Store::memory().unwrap();
     let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
     let kim = Person::guest("Kim".into());
     let key = fingerprint(&start("x", vec![]).song).unwrap();
-    assert_eq!(db.leaders(&key, false, 3).unwrap(), Leaders::default());
+    assert_eq!(db.leaders(&key, 3).unwrap(), Leaders::default());
     for (id, singers, scores) in [
         ("one", [&alex, &sam], [9000, 6000]),
         ("two", [&alex, &kim], [8000, 7000]),
@@ -1947,8 +1948,8 @@ fn the_leaders_of_a_song_are_results_or_singers() {
         let start = start(id, singers.map(Clone::clone).to_vec());
         sing(&mut db, &start, &scores);
     }
-    let names = |once: bool, count: usize| -> Vec<(String, i64)> {
-        let [easy, medium, hard] = db.leaders(&key, once, count).unwrap();
+    let names = |count: usize| -> Vec<(String, i64)> {
+        let [easy, medium, hard] = db.leaders(&key, count).unwrap();
         assert!(medium.is_empty() && hard.is_empty());
         easy.into_iter().map(|r| (r.name, r.score)).collect()
     };
@@ -1957,13 +1958,11 @@ fn the_leaders_of_a_song_are_results_or_singers() {
             .map(|(name, s)| (name.to_string(), *s))
             .collect()
     };
-    let expected = told(&[("Alex", 9000), ("Alex", 8500), ("Alex", 8000)]);
-    assert_eq!(names(false, 3), expected);
     // Guests have no profile, so the name tells them apart.
     let expected = told(&[("Alex", 9000), ("Kim", 7000), ("Sam", 6000)]);
-    assert_eq!(names(true, 3), expected);
-    assert_eq!(names(true, 1), expected[..1]);
-    assert_eq!(db.leaders("v1:other", true, 3).unwrap(), Leaders::default());
+    assert_eq!(names(3), expected);
+    assert_eq!(names(1), expected[..1]);
+    assert_eq!(db.leaders("v1:other", 3).unwrap(), Leaders::default());
 }
 
 #[test]

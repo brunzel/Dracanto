@@ -153,7 +153,17 @@ impl App {
 
     /// Something was dropped on the window.
     pub(super) fn dropped(&mut self, path: PathBuf) {
-        if self.game.state == AppState::Settings && path.is_dir() {
+        let database = rsing_library::stats::ultrastar::EXTENSION;
+        let extension = path.extension().and_then(|own| own.to_str());
+        if extension.is_some_and(|own| own.eq_ignore_ascii_case(database)) {
+            if self.game.state == AppState::MainMenu {
+                self.game.state = AppState::Settings;
+            }
+            // A list that is open there keeps what it was asked.
+            if self.game.state == AppState::Settings && self.panels.takes_ultrastar() {
+                self.read_ultrastar(path);
+            }
+        } else if self.game.state == AppState::Settings && path.is_dir() {
             // The list of song folders wants it for itself.
             if self.panel_open() {
                 return self.drop_on_panel(path);

@@ -2224,6 +2224,7 @@ impl App {
             root: &self.library_root,
             folders: &self.settings.song_folders,
             reading: self.library_reading.is_some(),
+            imported: self.statistics.imported,
         };
         let panel_view = self
             .panels

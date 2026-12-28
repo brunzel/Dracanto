@@ -134,6 +134,26 @@ pub fn statistics_path() -> PathBuf {
     user_config_dir().join("statistics.sqlite3")
 }
 
+/// The time on the clock of this computer, counted as if it were UTC. UltraStar stores
+/// its dates like that.
+pub fn utc_to_clock(seconds: i64) -> i64 {
+    let utc = chrono::DateTime::from_timestamp(seconds, 0);
+    utc.map_or(seconds, |utc| {
+        utc.with_timezone(&chrono::Local)
+            .naive_local()
+            .and_utc()
+            .timestamp()
+    })
+}
+
+/// The reverse of [`utc_to_clock`]. Of an hour that comes twice in autumn it is the
+/// first one.
+pub fn clock_to_utc(seconds: i64) -> i64 {
+    let clock = chrono::DateTime::from_timestamp(seconds, 0).map(|clock| clock.naive_utc());
+    let utc = clock.and_then(|clock| clock.and_local_timezone(chrono::Local).earliest());
+    utc.map_or(seconds, |utc| utc.timestamp())
+}
+
 /// Format persisted UTC timestamps in the user's local timezone.
 pub fn format_local_date(seconds: i64) -> String {
     if seconds == 0 {
@@ -161,6 +181,16 @@ mod tests {
         assert_eq!(folder(Some(chosen.clone()), "/party"), chosen);
         assert_eq!(folder(None, "/party"), Path::new("/party"));
         assert_eq!(folder(None, ""), music);
+    }
+
+    #[test]
+    fn a_clock_and_utc_lead_to_each_other() {
+        // One in winter, one in summer; no zone changes its clock in these hours.
+        for time in [1_768_478_400, 1_784_116_800] {
+            assert_eq!(clock_to_utc(utc_to_clock(time)), time);
+            let zone = utc_to_clock(time) - time;
+            assert!(zone.abs() <= 14 * 3600 && zone % 900 == 0, "{zone}");
+        }
     }
 
     #[test]

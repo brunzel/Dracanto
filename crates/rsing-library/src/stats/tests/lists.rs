@@ -180,7 +180,7 @@ fn a_part_that_the_song_has_lost_is_in_no_list() {
     let second = duet("second", &[(&sam, 2)]);
     sing(&mut db, &second, &[9000]);
     let duet = key(&second);
-    let best = |db: &Store, song: &str| db.leaders(song, false, 3).unwrap()[0].clone();
+    let best = |db: &Store, song: &str| db.leaders(song, 3).unwrap()[0].clone();
     assert_eq!(best(&db, &duet).len(), 1);
     db.move_song(&edit(&duet, "v1:solo", Conversion::DuetToSolo))
         .unwrap();

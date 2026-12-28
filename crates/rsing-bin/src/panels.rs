@@ -10,6 +10,8 @@ use std::sync::mpsc;
 
 use rsing_library::folders::Listing;
 use rsing_library::playlists::SongFinder;
+use rsing_library::stats::ultrastar::{self, Imported, Preview, ReadError, SongNames};
+use rsing_library::stats::worker::{Read as Ask, Write};
 use rsing_library::{Playlists, SkipReason, SkippedSong};
 use rsing_platform::config::display_path;
 use rsing_platform::places::Place;
@@ -18,6 +20,7 @@ use rsing_ui::list_panel::{Cursor, Line, Press, Target, View};
 use rsing_ui::medley_queue::{add_to_queue, medley_songs};
 use rsing_ui::playlist_panel::{self, PlaylistPanel};
 use rsing_ui::song_menu::{self, Entry, Offers, SongMenu};
+use rsing_ui::ultrastar_panel::{self, UltraStarPanel};
 use rsing_ui::{song_reports, Group};
 
 use super::*;
@@ -34,6 +37,7 @@ enum Panel {
     /// The song folders, with something that went wrong.
     Folders(Cursor, Option<String>),
     Skipped(Cursor),
+    UltraStar(UltraStarPanel),
 }
 
 /// What a worker has found out for the uppermost list.
@@ -43,6 +47,7 @@ enum Answer {
     /// The content of a playlist file.
     Read(PathBuf, io::Result<Vec<u8>>),
     Exported(io::Result<PathBuf>),
+    UltraStar(Result<Preview, ReadError>),
 }
 
 #[derive(Default)]
@@ -66,6 +71,8 @@ pub(super) struct Panels {
     trouble: Option<&'static str>,
     /// The lists could not be written the last time.
     unsaved: bool,
+    /// Results of UltraStar, until the profiles are known, too.
+    preview: Option<Preview>,
 }
 
 impl Panels {
@@ -119,7 +126,7 @@ impl Panels {
         let settings = |panel: &Panel| {
             matches!(
                 panel,
-                Panel::Folders(..) | Panel::Skipped(_) | Panel::Files(..)
+                Panel::Folders(..) | Panel::Skipped(_) | Panel::Files(..) | Panel::UltraStar(_)
             )
         };
         if !self.open.iter().all(settings) {
@@ -137,6 +144,11 @@ impl Panels {
         self.answer = None;
     }
 
+    /// Whether a file of UltraStar can be read now: nothing else is asked.
+    pub fn takes_ultrastar(&self) -> bool {
+        matches!(self.open.last(), None | Some(Panel::UltraStar(_)))
+    }
+
     /// Whether a list lies over this screen.
     pub fn over(&self, state: AppState) -> bool {
         !self.open.is_empty() && self.screen == Some(state)
@@ -152,6 +164,7 @@ impl Panels {
             Panel::Playlists(_) => Some(("playlists", None)),
             Panel::Folders(..) => Some(setting(Row::SongFolders)),
             Panel::Skipped(_) => Some(setting(Row::SkippedSongs)),
+            Panel::UltraStar(_) => Some(setting(Row::UltraStar)),
             // A file is chosen for the list below.
             Panel::Files(..) => None,
         })
@@ -192,7 +205,12 @@ impl Panels {
 
     fn browse(&mut self, wanted: Wanted, list: Option<usize>) {
         self.open.push(Panel::Files(FileBrowser::new(wanted), list));
-        self.ask(|| Answer::Places(rsing_platform::places::places()));
+        self.ask(move || {
+            let usual = rsing_platform::places::places();
+            let ultrastar = matches!(wanted, Wanted::UltraStar | Wanted::UltraStarFolder);
+            let first = ultrastar.then(rsing_platform::places::ultrastar).flatten();
+            Answer::Places(first.into_iter().chain(usual).collect())
+        });
     }
 
     /// Tell something in the list that is open.
@@ -200,6 +218,7 @@ impl Panels {
         match self.open.last_mut() {
             Some(Panel::Playlists(panel)) => panel.notice = Some(text),
             Some(Panel::Folders(_, notice)) => *notice = Some(text),
+            Some(Panel::UltraStar(panel)) => panel.done(Some(text)),
             _ => {}
         }
     }
@@ -213,6 +232,8 @@ fn place_name(place: Place) -> String {
         Place::Documents => "Documents",
         Place::Downloads => "Downloads",
         Place::Music => "Music",
+        // A name, the same in every language.
+        Place::UltraStar => return "UltraStar Deluxe".into(),
     };
     tr(name).into()
 }
@@ -322,6 +343,7 @@ impl App {
             Target::Row(row) => row,
         };
         let folders = self.folder_rows();
+        let imported = self.statistics.imported;
         let again = |cursor: &mut Cursor, count: usize| {
             let same = cursor.at == row;
             cursor.go(row, count);
@@ -337,6 +359,7 @@ impl App {
             Some(Panel::Files(browser, _)) => browser.go(row),
             Some(Panel::Folders(cursor, _)) => again(cursor, folders),
             Some(Panel::Skipped(cursor)) => again(cursor, panels.skipped.len()),
+            Some(Panel::UltraStar(panel)) => panel.go(row, imported),
             None => false,
         };
         if enter {
@@ -411,6 +434,10 @@ impl App {
                 if !cursor.press(press, panels.skipped.len()) && press == Press::Back {
                     panels.back();
                 }
+            }
+            Some(Panel::UltraStar(panel)) => {
+                let outcome = panel.press(press, self.statistics.imported);
+                self.ultrastar_outcome(outcome);
             }
             None => {}
         }
@@ -701,6 +728,99 @@ impl App {
                 }
             }
             Wanted::SongFolder => self.add_song_folder(path),
+            Wanted::UltraStar => self.read_ultrastar(path),
+            Wanted::UltraStarFolder => {
+                if let Some(Panel::UltraStar(panel)) = panels.open.last_mut() {
+                    panel.work();
+                }
+                self.statistics.ask_ultrastar(Ask::Export(path));
+            }
+        }
+    }
+
+    pub(super) fn open_ultrastar(&mut self) {
+        self.open_panel(Panel::UltraStar(UltraStarPanel::default()));
+    }
+
+    fn ultrastar_outcome(&mut self, outcome: ultrastar_panel::Outcome) {
+        use ultrastar_panel::Outcome;
+        match outcome {
+            Outcome::Stay => {}
+            Outcome::Close => {
+                self.panels.answer = None;
+                self.panels.back();
+            }
+            Outcome::Open => self.panels.browse(Wanted::UltraStar, None),
+            Outcome::Export => self.panels.browse(Wanted::UltraStarFolder, None),
+            Outcome::Import(import) => self.statistics.write(Write::Import((*import).into())),
+            Outcome::Remove => self.statistics.write(Write::RemoveImports),
+        }
+    }
+
+    /// A database of UltraStar was chosen in the list, or dropped on the window.
+    pub(super) fn read_ultrastar(&mut self, path: PathBuf) {
+        if !matches!(self.panels.open.last(), Some(Panel::UltraStar(_))) {
+            self.open_ultrastar();
+        }
+        if let Some(Panel::UltraStar(panel)) = self.panels.open.last_mut() {
+            panel.work();
+        }
+        let names = SongNames::new(&self.game.library);
+        self.panels.preview = None;
+        self.panels.ask(move || {
+            let source = ultrastar::read(&path);
+            Answer::UltraStar(source.map(|source| Preview::new(source, &names)))
+        });
+        self.statistics.ask_ultrastar(Ask::Singers);
+    }
+
+    /// The file and the profiles come from two workers; both are needed.
+    fn ultrastar_read(&mut self, preview: Result<Preview, ReadError>) {
+        let text = match preview {
+            Ok(preview) if !preview.source.scores.is_empty() => {
+                self.panels.preview = Some(preview);
+                return self.show_ultrastar();
+            }
+            Ok(_) => tr("No results were found in this file.").into(),
+            Err(ReadError::Foreign) => tr("This is no file with results from UltraStar.").into(),
+            Err(ReadError::Unreadable(reason)) => {
+                message("The file cannot be read: {reason}", &[("reason", reason)])
+            }
+        };
+        self.panels.tell(text);
+    }
+
+    pub(super) fn show_ultrastar(&mut self) {
+        let Some(Panel::UltraStar(panel)) = self.panels.open.last_mut() else {
+            return;
+        };
+        if !panel.works() || self.statistics.singers.is_none() {
+            return;
+        }
+        let Some(preview) = self.panels.preview.take() else {
+            return;
+        };
+        let singers = self.statistics.singers.take().unwrap_or_default();
+        let library = &self.game.library;
+        let chart = |key: &str| {
+            let song = library.iter().find(|song| song.facts.key == key);
+            song.map_or_else(String::new, |song| short_path(&song.txt_path))
+        };
+        panel.show(preview, singers, chart);
+        self.pointer.cancel();
+        self.hit_screen = None;
+    }
+
+    /// What was asked of the statistics is done, perhaps with something to say.
+    pub(super) fn ultrastar_done(&mut self, text: Option<String>) {
+        // A file is still being read.
+        if self.panels.answer.is_some() || self.panels.preview.is_some() {
+            return;
+        }
+        if let Some(Panel::UltraStar(panel)) = self.panels.open.last_mut() {
+            panel.done(text);
+            self.pointer.cancel();
+            self.hit_screen = None;
         }
     }
 
@@ -767,6 +887,7 @@ impl App {
             }
             (Answer::Folder(listing), Some(Panel::Files(browser, _))) => browser.show(listing),
             (Answer::Read(path, bytes), _) => self.playlist_read(&path, bytes),
+            (Answer::UltraStar(preview), _) => self.ultrastar_read(preview),
             (Answer::Exported(result), _) => {
                 let text = match result {
                     Ok(path) => message("Exported to {path}", &[("path", display_path(&path))]),
@@ -824,6 +945,8 @@ pub(super) struct Surroundings<'a> {
     pub folders: &'a [String],
     /// The library is being read.
     pub reading: bool,
+    /// Results from UltraStar.
+    pub imported: Imported,
 }
 
 impl Panels {
@@ -835,6 +958,7 @@ impl Panels {
             Panel::Files(browser, _) => browser.view(display_path),
             Panel::Folders(cursor, notice) => folders_view(cursor, notice.as_deref(), around),
             Panel::Skipped(cursor) => self.skipped_view(cursor, around.reading),
+            Panel::UltraStar(panel) => panel.view(around.imported),
         })
     }
 
@@ -858,18 +982,20 @@ impl Panels {
         }
         .rows(cursor, all.len(), |i| {
             let path = &all[i].path;
-            // The folder tells more than a file name like "song.txt".
-            let folder = path.parent().and_then(Path::file_name);
-            let name = path.file_name().unwrap_or(path.as_os_str());
-            let text = match folder {
-                Some(folder) => {
-                    format!("{} / {}", folder.to_string_lossy(), name.to_string_lossy())
-                }
-                None => name.to_string_lossy().into_owned(),
-            };
-            Line::new("music_note", text).detail(song_reports::skip_reason(&all[i].reason))
+            Line::new("music_note", short_path(path))
+                .detail(song_reports::skip_reason(&all[i].reason))
         })
         .button("Esc", tr("Back"), Press::Back)
+    }
+}
+
+/// The folder tells more than a file name like "song.txt".
+fn short_path(path: &Path) -> String {
+    let folder = path.parent().and_then(Path::file_name);
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    match folder {
+        Some(folder) => format!("{} / {}", folder.to_string_lossy(), name.to_string_lossy()),
+        None => name.to_string_lossy().into_owned(),
     }
 }
 
@@ -905,6 +1031,7 @@ fn folders_view(cursor: &Cursor, notice: Option<&str>, around: &Surroundings) ->
 pub(super) mod tests {
     use super::*;
     use rsing_library::playlists::Playlist;
+    use rsing_library::stats::Person;
     use rsing_library::{Settings, SongIndexEntry};
     use rsing_ui::pointer::{Action, Command};
 
@@ -923,6 +1050,27 @@ pub(super) mod tests {
         match rsing_ui::i18n::language() {
             rsing_library::Language::German => [("Geburtstag", 0..14), ("Ruhiger Abend", 20..23)],
             _ => [("Birthday", 0..14), ("Slow evening", 20..23)],
+        }
+    }
+
+    /// Invented results of UltraStar, one of them without a song.
+    fn ultrastar_scores(library: &[SongIndexEntry]) -> ultrastar::Source {
+        let songs = library.iter().filter(|song| !song.facts.duet).take(40);
+        let names = songs.map(|song| (song.artist.clone(), song.title.clone()));
+        let names = names.chain([("Nobody".into(), "A Song that is not there".into())]);
+        let score = |(i, (artist, title)): (usize, (String, String))| ultrastar::Found {
+            artist,
+            title,
+            track: 0,
+            difficulty: "easy",
+            name: ["KIM", "Alexandra", "Party guest", "Robin"][i * i % 4].into(),
+            score: 4_000 + 137 * i as i64,
+            clock: 1_600_000_000,
+            repeat: 0,
+        };
+        ultrastar::Source {
+            scores: names.enumerate().map(score).collect(),
+            unusable: 0,
         }
     }
 
@@ -971,6 +1119,20 @@ pub(super) mod tests {
             }
             "folders" => Panel::Folders(Cursor::default(), None),
             "skipped" => Panel::Skipped(Cursor::default()),
+            "ultrastar" => Panel::UltraStar(UltraStarPanel::default()),
+            "ultrastar-plan" => {
+                let mut panel = UltraStarPanel::default();
+                let singers = ultrastar::Singers {
+                    profiles: vec![
+                        Person::named("Kim".into()),
+                        Person::named("Alexandra".into()),
+                    ],
+                    ..Default::default()
+                };
+                let preview = Preview::new(ultrastar_scores(library), &SongNames::new(library));
+                panel.show(preview, singers, |key| key.into());
+                Panel::UltraStar(panel)
+            }
             "files" => {
                 let mut browser = FileBrowser::new(Wanted::SongFolder);
                 let place = |place, path: &str| (place_name(place), PathBuf::from(path));
@@ -989,6 +1151,7 @@ pub(super) mod tests {
             root: Path::new("/srv/karaoke/Songs"),
             folders: &["/media/karaoke/Party".into()],
             reading: false,
+            imported: Default::default(),
         };
         panels.view(&around).unwrap()
     }
@@ -1048,6 +1211,7 @@ pub(super) mod tests {
             root: &app.library_root,
             folders: &app.settings.song_folders,
             reading: false,
+            imported: Default::default(),
         };
         app.panels.view(&around).expect("a list is open")
     }
@@ -1608,6 +1772,106 @@ pub(super) mod tests {
         settle(&mut app);
         assert_eq!(app.panels.lists.all().len(), 1);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Poll until something is true.
+    fn wait(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
+        for _ in 0..1000 {
+            app.poll_statistics();
+            app.poll_panels();
+            if done(app) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("{what}");
+    }
+
+    #[test]
+    fn a_file_of_ultrastar_that_is_dropped_is_imported_and_written_again() {
+        use rsing_library::stats::{worker::Worker, Finish, Score, Start, Store};
+        let folder = tempfile::tempdir().unwrap();
+        // This game writes such files itself.
+        let mut store = Store::memory().unwrap();
+        let chart = "#TITLE:Song 1\n#ARTIST:Band\n#BPM:120\n: 0 4 0 One\nE\n";
+        let start = Start {
+            id: "round".into(),
+            song: rsing_format::parse_song(chart),
+            category: String::new(),
+            players: vec![Person::guest("Ada".into())],
+            difficulties: vec!["easy".into()],
+            parts: vec![0],
+            mode: "sing".into(),
+            started: 100,
+        };
+        store.start(&start).unwrap();
+        let finish = Finish {
+            id: "round".into(),
+            ended: 200,
+            status: "completed".into(),
+            difficulties: vec!["easy".into()],
+            changed: false,
+            scores: vec![Score {
+                counted: true,
+                score: 5000,
+                hit: 1,
+                scored: 1,
+                streak: 1,
+            }],
+            round: None,
+            contest: None,
+        };
+        store.finish(&finish).unwrap();
+        let file = store.export_into(folder.path()).unwrap();
+
+        let mut app = App::from_library(library(), Settings::default(), theme_catalog());
+        app.statistics.worker = Some(Worker::open(None));
+        wait(&mut app, "ready", |app| {
+            app.statistics.worker.as_ref().unwrap().saved()
+        });
+        // In the song selection it could only disturb.
+        app.game.state = AppState::SongSelect;
+        app.dropped(file.clone());
+        assert!(!app.panel_open());
+        app.game.state = AppState::MainMenu;
+        app.dropped(file);
+        assert_eq!(app.game.state, AppState::Settings);
+        let plan = |app: &App| match app.panels.open.last() {
+            Some(Panel::UltraStar(panel)) => panel.view(app.statistics.imported).count,
+            _ => 0,
+        };
+        // The import itself and one singer.
+        wait(&mut app, "the preview", |app| plan(app) == 2);
+        app.key_down(KeyCode::Enter, None);
+        wait(&mut app, "the import", |app| {
+            app.statistics.imported.all == 1
+        });
+        assert_eq!(app.statistics.imported.without_song, 0);
+        assert!(app.statistics.ui.imported);
+        wait(&mut app, "the menu", |app| plan(app) == 3);
+
+        app.key_down(KeyCode::ArrowDown, None);
+        app.key_down(KeyCode::Enter, None);
+        let to = folder.path().to_path_buf();
+        app.file_chosen(Wanted::UltraStarFolder, None, to.clone());
+        wait(&mut app, "the export", |app| plan(app) == 3);
+        assert!(to.join("Ultrastar (2).db").exists());
+
+        let strange = to.join("strange.DB");
+        std::fs::write(&strange, "no database").unwrap();
+        app.dropped(strange);
+        wait(&mut app, "the refusal", |app| plan(app) == 3);
+        let around = Surroundings {
+            library: &[],
+            root: Path::new(""),
+            folders: &[],
+            reading: false,
+            imported: app.statistics.imported,
+        };
+        let view = app.panels.view(&around).unwrap();
+        assert!(view.alert, "{}", view.note);
+        app.key_down(KeyCode::Escape, None);
+        assert!(!app.panel_open());
     }
 
     #[test]

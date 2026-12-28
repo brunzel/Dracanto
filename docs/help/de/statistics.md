@@ -44,6 +44,41 @@ Diese Ergebnisse sind keine Rekorde:
 - eine Runde einer Challenge oder [Party](party.md), die ihr [Modus](modes.md) oder das Handicap verändert hat
   oder die vorzeitig verlassen wurde
 
+## Ergebnisse aus UltraStar
+
+UltraStar Deluxe bewahrt seine Ergebnisse in der Datei `Ultrastar.db` auf. Zieh diese Datei im Hauptmenü oder in
+den Einstellungen auf das Fenster, oder wähle **Einstellungen → Songs → Ergebnisse aus UltraStar → Ergebnisse
+übernehmen**. Die Datei wird nur gelesen.
+
+Du findest sie hier, außer UltraStar wurde nur entpackt. Dann liegt sie neben dem Programm:
+
+| System | Ordner |
+|---|---|
+| Windows | `%APPDATA%\ultrastardx` |
+| macOS | `~/Library/Application Support/UltraStar Deluxe` |
+| Linux | `~/.ultrastardx` |
+
+Bevor etwas gespeichert wird, siehst du, was passt:
+
+- UltraStar kennt Sänger nur mit Namen. Wähle für jeden Namen eins deiner Profile, ein neues Profil oder
+  **Gast**. Ein Profil mit dem gleichen Namen wird vorgeschlagen.
+- Songs werden an Interpret und Titel erkannt. Haben mehrere deiner Songs die gleichen Namen, wählst du den
+  richtigen.
+- Ergebnisse ohne Song bleiben erhalten und warten, bis der Song in deinen Ordnern ist.
+
+Danach stehen die Ergebnisse wie alle anderen in den Bestenlisten des Songs und der Runde. Woher sie kommen, steht
+nur hier: **Songrekorde** bekommt eine Seite **UltraStar**, die alle nennt. Sie sind keine Rekorde und zählen nicht als hier
+gesungen, denn UltraStar vergibt Punkte nach anderen Regeln. Ein Duett zählt für die Stimme, die gesungen wurde.
+
+Du kannst dieselbe Datei noch einmal übernehmen, zum Beispiel nach einem weiteren Abend mit UltraStar. Nichts
+erscheint doppelt. **Übernommene Ergebnisse entfernen** nimmt alle wieder heraus.
+
+**Ergebnisse exportieren** schreibt alles in eine neue Datei `Ultrastar.db`: was hier gesungen wurde und was aus
+UltraStar kam. Darin sind nur Ergebnisse, die hier zählen. Gibt es in dem Ordner schon eine solche Datei, bekommt
+die neue eine Nummer, und die alte bleibt, wie sie ist. Um sie zu benutzen, beende UltraStar, hebe eine Kopie
+seiner eigenen Datei auf und lege die neue mit dem Namen `Ultrastar.db` an ihre Stelle. Hast du deine Ergebnisse
+aus UltraStar vorher nicht übernommen, fehlen sie in der neuen Datei.
+
 ## Wenn sich ein Ergebnis nicht speichern lässt
 
 Das Spiel sagt es dir. `F5` versucht es noch einmal, `F6` macht ohne Aufzeichnung weiter. Willst du das Spiel

@@ -1,8 +1,9 @@
 //! Lists of the best results of one song: the top eight after a round.
 //!
-//! Every query here reads the singers of a round through [`SINGERS`].
+//! Every query here reads the singers of a round through [`SINGERS`]. Results from
+//! UltraStar stand between them and say so.
 
-use super::{Result, Store};
+use super::{ultrastar::IMPORTED, Result, Store};
 use rusqlite::params;
 
 /// Rows of the list after a song.
@@ -32,7 +33,7 @@ pub struct TopRow {
     /// Sung without a profile.
     pub guest: bool,
     pub score: i64,
-    /// Seconds since 1970.
+    /// Seconds since 1970, or 0 if nobody knows.
     pub date: i64,
     pub part: u8,
     /// Sung in the round that was asked for.
@@ -57,14 +58,21 @@ impl Store {
             .query_map([attempt], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<Vec<(u8, String)>>>()?;
         let mut list = self.db.prepare(&format!(
-            "WITH ranked AS (
-               SELECT a.id,p.name,p.player,p.score,a.ended,p.part,
-               RANK() OVER(ORDER BY p.score DESC) AS place,
-               ROW_NUMBER() OVER(ORDER BY p.score DESC,a.ended,a.id,p.slot) AS row
+            "WITH results AS (
+               SELECT a.id AS id,p.name AS name,p.player AS player,p.score AS score,
+               a.ended AS ended,p.part AS part,p.slot AS slot,0 AS imported
                FROM attempts a JOIN {SINGERS} p ON p.attempt=a.id
                JOIN attempts now ON now.id=?1
                WHERE a.song=now.song AND a.version=now.version AND a.status='completed'
-               AND p.hit IS NOT NULL AND p.part=?2 AND p.difficulty=?3)
+               AND p.hit IS NOT NULL AND p.part=?2 AND p.difficulty=?3
+               UNION ALL
+               SELECT '',name,player,score,ended,part,slot,1 FROM ({IMPORTED})
+               WHERE song=(SELECT song FROM attempts WHERE id=?1)
+               AND part=?2 AND difficulty=?3),
+             ranked AS (
+               SELECT *,RANK() OVER(ORDER BY score DESC) AS place,
+               ROW_NUMBER() OVER(ORDER BY score DESC,imported,ended,id,slot) AS row
+               FROM results)
              SELECT place,name,player IS NULL,score,ended,part,id=?1 FROM ranked
              WHERE row<=?4 OR (id=?1 AND row=(SELECT min(row) FROM ranked WHERE id=?1))
              ORDER BY row"

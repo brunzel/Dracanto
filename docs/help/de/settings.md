@@ -104,12 +104,12 @@ das aus.
 Was neben dem gewählten Song steht:
 
 - **Rekord und eigenes Ergebnis:** der Rekord und das beste Ergebnis des ersten Spielers
-- **Top 3:** die drei besten Ergebnisse
-- **Top 3 Sänger:** die drei besten Sänger, jeder einmal
+- **Top 3:** die drei besten Sänger, jeder mit seinem besten Ergebnis
 - **Aus:** nichts
 
-Es zählen die Ergebnisse auf der Schwierigkeit des ersten Spielers. Ein Duett zeigt statt der beiden Listen
-den Rekord jeder Stimme.
+Es zählen die Ergebnisse auf der Schwierigkeit des ersten Spielers. Ein Duett zeigt stattdessen
+den Rekord jeder Stimme. [Ergebnisse aus UltraStar](statistics.md#ergebnisse-aus-ultrastar) zählen für die
+Top 3, sind aber keine Rekorde.
 
 <!-- id: SongCounter -->
 ### Songzähler
@@ -150,6 +150,12 @@ Song und ein Duett stehen für den Ordner.
 ### Übersprungene Songs
 
 Öffnet eine Liste der Songdateien, die nicht in der Songauswahl stehen, jede mit dem Grund.
+
+<!-- id: UltraStar -->
+### Ergebnisse aus UltraStar
+
+Übernimmt die Ergebnisse von [UltraStar Deluxe](statistics.md#ergebnisse-aus-ultrastar) oder schreibt alle
+Ergebnisse in eine Datei dafür.
 
 <!-- id: Category-Singing -->
 ## Singen

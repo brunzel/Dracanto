@@ -161,7 +161,11 @@ fn draw_row(c: &mut Canvas<'_>, row: &TopRow, rect: Rect) {
     let room = rect.right() - 24.0 * s - taken - x;
     let font = c.body(17.0);
     c.line(&name, [x, middle - 19.0 * s], font, TEXT, room, Align::Left);
-    let date = rsing_platform::config::format_local_date(row.date);
+    // Old files of UltraStar have no dates.
+    let date = match row.date {
+        0 => String::new(),
+        date => rsing_platform::config::format_local_date(date),
+    };
     let font = c.body(12.0);
     c.line(
         &date,

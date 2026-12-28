@@ -3,6 +3,7 @@ mod best;
 mod library;
 mod query;
 mod store;
+pub mod ultrastar;
 pub mod worker;
 pub use best::{TopList, TopRow, TOP_ROWS};
 pub use library::library_page;

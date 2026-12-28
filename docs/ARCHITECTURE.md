@@ -1070,6 +1070,17 @@ SQLite, bundled with the program, in the folder of the settings.
   stay. But a duet that is dissolved beside its solo song becomes the same chart as that song, and
   undo has to find its results again. So the database worker remembers until the end of the program
   which attempts came with which file, and those go on with it.
+- **Results of UltraStar are guests.** `imported_scores` holds them beside the rounds of this game, with
+  the names, the date and the voice exactly as the file has them. That is their key, so a second import
+  adds nothing, and an export gives them back unchanged. Only the lists of best results read the table
+  (`leaders`, `top_lists`, the page of a song); records, plays and averages never do, because the points
+  have other rules. A result without a song waits there and is connected when the library is read.
+- **UltraStar deletes its database when anything in it surprises it,** so an export writes the tables
+  exactly as its source creates them, always into a new file, and leaves the rest to UltraStar. The file
+  has the format from before 2026.5, with a zero behind every name: older versions find nothing without
+  it, and newer ones remove it when they open the file. Its dates
+  are the clock of the computer counted as if it were UTC (`clock_to_utc`, `utc_to_clock`). An own result
+  that comes back with such a file is recognized by date, points, difficulty and voice.
 - **Profiles are chosen, never guessed from a name:** two people may share one. Guests belong to
   their round only. A deleted profile disappears from the choice, but its results stay.
 - **A Challenge round is stored together with its result,** so the table can never disagree with

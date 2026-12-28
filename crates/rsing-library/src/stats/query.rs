@@ -1,4 +1,5 @@
 use super::store::both;
+use super::ultrastar::IMPORTED;
 use super::*;
 use rusqlite::{params, types::ValueRef, OptionalExtension};
 use std::{
@@ -27,6 +28,8 @@ pub enum View {
     NeverSung,
     /// Songs of the library with a video.
     WithVideo,
+    /// Every result that comes from UltraStar, also those without a song.
+    Imported,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Query {
@@ -290,31 +293,30 @@ impl Store {
         }
         Ok(history)
     }
-    /// The best results of one song per entry of `DIFFICULTIES`, at most `count`
-    /// each. With `once`, everybody is there with one result only; a guest is
-    /// known by the name.
-    pub fn leaders(&self, song: &str, once: bool, count: usize) -> Result<Leaders> {
-        self.limited(|| {
-            self.read_leaders(song, once, count)
-                .map_err(|e| e.to_string())
-        })
+    /// The best singers of one song per entry of `DIFFICULTIES`, at most `count`
+    /// each and everybody with their best result; a guest is known by the name.
+    /// Results from UltraStar stand here like all others.
+    pub fn leaders(&self, song: &str, count: usize) -> Result<Leaders> {
+        self.limited(|| self.read_leaders(song, count).map_err(|e| e.to_string()))
     }
-    fn read_leaders(&self, song: &str, once: bool, count: usize) -> rusqlite::Result<Leaders> {
+    fn read_leaders(&self, song: &str, count: usize) -> rusqlite::Result<Leaders> {
         let mut leaders = Leaders::default();
         let mut results = self.db.prepare(&format!(
             "SELECT difficulty,name,score,part FROM (
                SELECT *,ROW_NUMBER() OVER(
                  PARTITION BY difficulty,coalesce(player,'guest '||name)
-                 ORDER BY score DESC,ended,id,slot) AS place
-               FROM ({}) WHERE {HOLDS_RECORD}
-             ) WHERE place=1 OR NOT ?3 ORDER BY score DESC,ended,id,slot",
+                 ORDER BY score DESC,imported,ended,id,slot) AS place
+               FROM ({} UNION ALL
+                 SELECT song,ended,'',slot,part,difficulty,player,name,score,1
+                 FROM ({IMPORTED}) WHERE song=?1) WHERE {HOLDS_RECORD}
+             ) WHERE place=1 ORDER BY score DESC,imported,ended,id,slot",
             both(
-                "SELECT a.song,a.ended,a.id,p.slot,p.part,p.difficulty,p.player,p.name,p.score
+                "SELECT a.song,a.ended,a.id,p.slot,p.part,p.difficulty,p.player,p.name,p.score,0 AS imported
                  FROM attempts a JOIN performances p ON p.attempt=a.id
                  WHERE a.song=?1 AND a.status='completed' AND a.version=?2 AND p.hit IS NOT NULL"
             ),
         ))?;
-        let mut rows = results.query(params![song, super::SCORING_VERSION, once])?;
+        let mut rows = results.query(params![song, super::SCORING_VERSION])?;
         while let Some(row) = rows.next()? {
             let difficulty: String = row.get(0)?;
             let level = crate::DIFFICULTIES.iter().position(|d| *d == difficulty);
@@ -367,6 +369,9 @@ impl Store {
           {}
         ), eligible AS (SELECT * FROM filtered WHERE status='completed' AND hit IS NOT NULL),
         records AS (SELECT * FROM eligible WHERE {HOLDS_RECORD}),
+        imported AS (SELECT * FROM ({IMPORTED}) WHERE song=?5 AND ended>=?1 AND ended<?2
+          AND ?3='' AND (?4='' OR difficulty=?4) AND (?6='' OR player=?6) AND ?7='' AND ?9 IN (0,1)
+          AND (?8='' OR instr(lower(name),lower(?8))>0)),
         -- A duel has two players, so the first table knows both.
         round_scores AS (
           SELECT r.tournament,r.number,r.attempt,t.status AS tournament_status,t.ended AS tournament_ended,
@@ -396,8 +401,10 @@ impl Store {
                 "lower(c0),lower(c1),7,key",vec![5],vec![4]),
             View::Highscores => {
                 // A separate group for each part/difficulty/rules version; guests stay in history.
+                // UltraStar has its own rules, and its guests have no history here.
                 (vec!["Rank","Player","Points","Difficulty","Rules","Date","Mode",PART],
-                "WITH best_scores AS (SELECT player,part,difficulty,version,max(score) AS best FROM records WHERE player IS NOT NULL GROUP BY player,part,difficulty,version) SELECT json_array(id,player) AS key,RANK() OVER(PARTITION BY part,difficulty,version ORDER BY score DESC),name,score,difficulty,version,ended,mode,nullif(part,0) AS part FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY e.player,e.part,e.difficulty,e.version ORDER BY e.ended,e.id) AS first FROM records e JOIN best_scores b ON b.player=e.player AND b.part=e.part AND b.difficulty=e.difficulty AND b.version=e.version AND b.best=e.score) WHERE first=1".into(),"8,5,4,3 DESC,6,key",vec![5],vec![3,6])
+                "WITH best_scores AS (SELECT player,part,difficulty,version,max(score) AS best FROM records WHERE player IS NOT NULL GROUP BY player,part,difficulty,version) SELECT json_array(id,player) AS key,RANK() OVER(PARTITION BY part,difficulty,version ORDER BY score DESC),name,score,difficulty,version,ended,mode,nullif(part,0) AS part FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY e.player,e.part,e.difficulty,e.version ORDER BY e.ended,e.id) AS first FROM records e JOIN best_scores b ON b.player=e.player AND b.part=e.part AND b.difficulty=e.difficulty AND b.version=e.version AND b.best=e.score) WHERE first=1
+                UNION ALL SELECT json_array(NULL,player),RANK() OVER(PARTITION BY part,difficulty ORDER BY score DESC),name,score,difficulty,'UltraStar',ended,NULL,nullif(part,0) FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY coalesce(player,'guest '||name),part,difficulty ORDER BY score DESC,ended,slot) AS first FROM imported) WHERE first=1".into(),"8,5,4,3 DESC,6,key",vec![5],vec![3,6])
             }
             View::Players => (vec!["Rank","Player","Played","Songs","Last played"],
                 "SELECT player AS key,RANK() OVER(ORDER BY count(*) DESC),max(name),count(*),count(DISTINCT song),max(ended) FROM eligible WHERE player IS NOT NULL GROUP BY player".into(),"3 DESC,2,key",vec![4],vec![]),
@@ -406,6 +413,9 @@ impl Store {
             // Easy points are no match for hard ones, so every difficulty has its own ranks.
             View::Averages => (vec!["Rank","Player","Difficulty","Average","Best","Played","Songs"],
                 "SELECT player AS key,RANK() OVER(PARTITION BY difficulty ORDER BY round(avg(score)) DESC),max(name),difficulty,CAST(round(avg(score)) AS INTEGER),max(score),count(*),count(DISTINCT song) FROM eligible WHERE player IS NOT NULL AND (difficulty!='mixed' OR ?4='mixed') GROUP BY player,difficulty".into(),"3,4 DESC,6 DESC,key",vec![],vec![2]),
+            View::Imported => (vec!["Song","Artist","Player","Points","Difficulty","Date",PART],
+                "SELECT json_array(song,player) AS key,title,artist,coalesce((SELECT p.name FROM players p WHERE p.id=player),name) AS singer,score,difficulty,ended,nullif(track,0) AS part FROM imported_scores WHERE ended>=?1 AND ended<?2 AND ?3='' AND (?4='' OR difficulty=?4) AND (?6='' OR player=?6) AND ?7='' AND (?8='' OR instr(lower(title||' '||artist||' '||name),lower(?8))>0)".into(),
+                "c0,c1,c4,7,c3 DESC,c5,key",vec![5],vec![4]),
             View::NeverSung | View::WithVideo => return Err("this page is made from the library".into()),
             View::PlayerScores => (vec!["Difficulty","Rules","Played","Songs","Best","Average"],
                 "SELECT '' AS key,difficulty,version,count(*),count(DISTINCT song),max(score),CAST(round(avg(score)) AS INTEGER) FROM eligible WHERE player=?6 AND ?6!='' GROUP BY player,difficulty,version".into(),"2,1,key",vec![],vec![0]),
@@ -521,7 +531,11 @@ impl Store {
                 let mut cells = Vec::with_capacity(columns);
                 for i in 0..columns {
                     let cell = if date_columns.contains(&i) {
-                        Cell::Date(r.get(i + 1)?)
+                        match r.get::<_, Option<i64>>(i + 1)? {
+                            // An old file of UltraStar knows no dates.
+                            None | Some(0) => Cell::Text("—".into()),
+                            Some(date) => Cell::Date(date),
+                        }
                     } else {
                         let value = match r.get_ref(i + 1)? {
                             ValueRef::Null => "—".into(),

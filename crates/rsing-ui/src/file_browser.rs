@@ -15,6 +15,10 @@ pub enum Wanted {
     /// An `.upl` file.
     Playlist,
     ExportFolder,
+    /// The file `Ultrastar.db`.
+    UltraStar,
+    /// Where to write such a file.
+    UltraStarFolder,
 }
 
 impl Wanted {
@@ -23,16 +27,22 @@ impl Wanted {
             Self::SongFolder => "Add a song folder",
             Self::Playlist => "Import a playlist",
             Self::ExportFolder => "Export the playlist",
+            Self::UltraStar => "Import results",
+            Self::UltraStarFolder => "Export results",
         })
     }
 
     fn folder(self) -> bool {
-        self != Self::Playlist
+        self.extension().is_none()
     }
 
     /// The extension of the files that can be chosen.
     pub fn extension(self) -> Option<&'static str> {
-        (self == Self::Playlist).then_some(rsing_library::playlists::EXTENSION)
+        match self {
+            Self::Playlist => Some(rsing_library::playlists::EXTENSION),
+            Self::UltraStar => Some(rsing_library::stats::ultrastar::EXTENSION),
+            Self::SongFolder | Self::ExportFolder | Self::UltraStarFolder => None,
+        }
     }
 }
 

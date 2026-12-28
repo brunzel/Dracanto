@@ -41,11 +41,15 @@ pub(super) struct Statistics {
     pub songs: Option<data::SongHistory>,
     songs_request: u64,
     songs_profile: Option<String>,
-    /// The song and the kind of its list of best results, and the list itself
-    /// once it is known.
-    leaders_wish: Option<(String, bool)>,
+    /// The song whose best singers are wanted, and these once they are known.
+    leaders_wish: Option<String>,
     leaders: Option<data::Leaders>,
     leaders_request: u64,
+    /// Results from UltraStar.
+    pub imported: data::ultrastar::Imported,
+    /// Who a name of UltraStar can be, once it was asked.
+    pub singers: Option<data::ultrastar::Singers>,
+    ultrastar_request: u64,
 }
 const RESULT_REJECTED: &str = "A result could not be saved.";
 const PAUSED: &str = "Recording paused · F5: retry";
@@ -116,19 +120,17 @@ impl Statistics {
             worker.read(self.songs_request, Read::Songs(self.songs_profile.clone()));
         }
     }
-    /// Look up the three best results of a song, or with `once` its three best
-    /// singers. The same question again costs nothing.
-    pub fn request_leaders(&mut self, song: &str, once: bool) {
-        let asked = self.leaders_wish.as_ref();
-        if asked.is_some_and(|(known, kind)| known == song && *kind == once) {
+    /// Look up the three best singers of a song. The same question again costs
+    /// nothing.
+    pub fn request_leaders(&mut self, song: &str) {
+        if self.leaders_wish.as_deref() == Some(song) {
             return;
         }
         self.forget_leaders();
-        self.leaders_wish = Some((song.into(), once));
+        self.leaders_wish = Some(song.into());
         if let Some(worker) = &mut self.worker {
             let read = Read::Leaders {
                 song: song.into(),
-                once,
                 count: 3,
             };
             worker.read(self.leaders_request, read);
@@ -148,10 +150,21 @@ impl Statistics {
         song: Option<&rsing_library::SongIndexEntry>,
         settings: &rsing_library::Settings,
     ) -> &[data::BestResult] {
-        let asked = self.leaders_wish.as_ref().map(|(key, _)| key);
+        let asked = self.leaders_wish.as_ref();
         let known = song.is_some_and(|song| Some(&song.facts.key) == asked);
         let leaders = self.leaders.as_ref().filter(|_| known);
         leaders.map_or(&[], |leaders| &leaders[song_select::level(settings)])
+    }
+
+    /// Something about the results of UltraStar.
+    pub fn ask_ultrastar(&mut self, read: Read) {
+        self.ultrastar_request += 1;
+        if matches!(read, Read::Singers) {
+            self.singers = None;
+        }
+        if let Some(worker) = &mut self.worker {
+            worker.read(self.ultrastar_request, read);
+        }
     }
 
     /// Players read a general text; the cause goes to the terminal.
@@ -260,6 +273,30 @@ impl App {
                     }
                 }
                 Reply::Top(id, lists) => self.accept_top_list(id, lists),
+                Reply::Imported(_, Ok(imported)) => {
+                    self.statistics.imported = imported;
+                    self.statistics.ui.imported = imported.all > 0;
+                    if self.statistics.worker.as_ref().is_some_and(Worker::saved) {
+                        self.ultrastar_done(None);
+                    }
+                }
+                Reply::Singers(id, singers) if id == self.statistics.ultrastar_request => {
+                    self.statistics.singers = Some(singers.unwrap_or_default());
+                    self.show_ultrastar();
+                }
+                Reply::Exported(_, result) => {
+                    let text = match result {
+                        Ok(path) => {
+                            let path = rsing_platform::config::display_path(&path);
+                            message("Exported to {path}", &[("path", path)])
+                        }
+                        Err(e) => {
+                            eprintln!("[rsing] export for UltraStar: {e}");
+                            tr("The results could not be written.").into()
+                        }
+                    };
+                    self.ultrastar_done(Some(text));
+                }
                 Reply::Saved => {
                     self.statistics.notice = None;
                     self.refresh_top_list();
@@ -293,6 +330,9 @@ impl App {
             self.statistics.request_songs(profile);
             self.statistics.forget_leaders();
             self.request_averages();
+            if let Some(worker) = &mut self.statistics.worker {
+                worker.read(0, Read::Imported);
+            }
         }
         if refresh && self.game.state == AppState::Stats {
             self.refresh_stats();
@@ -1669,17 +1709,17 @@ mod tests {
             score: 7_000,
             ..Default::default()
         };
-        statistics.request_leaders(&songs[0].facts.key, false);
+        statistics.request_leaders(&songs[0].facts.key);
         let asked = statistics.leaders_request;
         statistics.leaders = Some([vec![best.clone()], vec![best.clone()], vec![best]]);
         // The same question in every frame.
-        statistics.request_leaders(&songs[0].facts.key, false);
+        statistics.request_leaders(&songs[0].facts.key);
         assert_eq!(statistics.leaders_request, asked);
         assert_eq!(statistics.leaders_of(songs.first(), &settings).len(), 1);
         assert!(statistics.leaders_of(songs.get(1), &settings).is_empty());
         assert!(statistics.leaders_of(None, &settings).is_empty());
-        // Another kind of list is another question.
-        statistics.request_leaders(&songs[0].facts.key, true);
+        // Another song is another question.
+        statistics.request_leaders(&songs[1].facts.key);
         assert_ne!(statistics.leaders_request, asked);
         assert!(statistics.leaders_of(songs.first(), &settings).is_empty());
     }
@@ -2564,6 +2604,59 @@ mod tests {
         db
     }
     /// The same evening with two duets.
+    /// The same with results of UltraStar.
+    fn demo_database_with_imports() -> Store {
+        use data::ultrastar::{Found, Preview, SongNames, Source};
+        let mut db = demo_database();
+        let kim = db.profiles("Kim", 0).unwrap().remove(0);
+        let songs = [
+            (
+                "Dragonlight",
+                "Canti & the Embers",
+                "KIM",
+                8_730,
+                1_610_000_000,
+            ),
+            ("Dragonlight", "Canti & the Embers", "Robin", 7_120, 0),
+            ("Paper Planets", "Orbit Avenue", "KIM", 6_480, 1_620_000_000),
+            (
+                "Zero Gravity",
+                "The Sleepy Lampposts",
+                "Robin",
+                9_010,
+                1_630_000_000,
+            ),
+        ];
+        let found = |(title, artist, name, score, clock): (&str, &str, &str, i64, i64)| Found {
+            artist: artist.into(),
+            title: title.into(),
+            track: 0,
+            difficulty: "easy",
+            name: name.into(),
+            score,
+            clock,
+            repeat: 0,
+        };
+        let source = Source {
+            scores: songs.map(found).into(),
+            unusable: 0,
+        };
+        let mut import = Preview::new(source, &SongNames::default());
+        // The songs are in no library, but in the statistics.
+        let songs = Query {
+            view: View::Songs,
+            ..Default::default()
+        };
+        import.unclear = Vec::new();
+        let charts = db.query(&songs).unwrap().rows.into_iter().map(|row| {
+            let name = (row.cells[2].text(), row.cells[1].text(), false);
+            (name, row.key)
+        });
+        let people = [("KIM".to_string(), kim)].into();
+        db.import(&import.import(people, charts)).unwrap();
+        db
+    }
+
     fn demo_database_with_duets() -> Store {
         let mut db = demo_database();
         let profiles = db.profiles("", 0).unwrap();
@@ -2631,6 +2724,7 @@ mod tests {
             queue: gpu.queue.clone(),
         });
         let (solo, duets) = (demo_database(), demo_database_with_duets());
+        let imported = demo_database_with_imports();
         let catalog =
             rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/nonexistent-test-themes"));
         for language in rsing_library::Language::ALL {
@@ -2671,6 +2765,8 @@ mod tests {
                     "duet-records",
                     "duet-highscores",
                     "duet-history",
+                    "ultrastar",
+                    "ultrastar-highscores",
                 ] {
                     if std::env::var("RSING_SCENE_FILTER").is_ok_and(|filter| {
                         if filter == "acceptance" {
@@ -2713,6 +2809,9 @@ mod tests {
                     let mut ui = rsing_ui::stats::StatsState::default();
                     let db = if scene.starts_with("duet") {
                         &duets
+                    } else if scene.starts_with("ultrastar") {
+                        ui.imported = true;
+                        &imported
                     } else {
                         &solo
                     };
@@ -2726,12 +2825,14 @@ mod tests {
                         "party" => View::Party,
                         "tournaments" => View::Tournaments,
                         "standings" => View::Standings,
+                        "ultrastar" => View::Imported,
+                        "ultrastar-highscores" => View::Highscores,
                         _ => View::Overview,
                     };
                     ui.tab = rsing_ui::stats::VIEWS
                         .iter()
                         .position(|v| v == &ui.query.view)
-                        .unwrap_or(0);
+                        .unwrap_or(usize::from(scene == "ultrastar"));
                     if scene.ends_with("highscores") {
                         let songs = Query {
                             view: View::Songs,

@@ -353,25 +353,24 @@ pub enum BestList {
     #[default]
     Record,
     Off,
-    /// The three best results, whoever sang them.
+    /// The three best singers, each with their best result.
     Top3,
-    /// The three best singers, each with one result.
-    PerPlayer,
 }
 
 impl BestList {
-    pub const ALL: [Self; 4] = [Self::Record, Self::Off, Self::Top3, Self::PerPlayer];
+    pub const ALL: [Self; 3] = [Self::Record, Self::Off, Self::Top3];
 
     pub fn code(self) -> &'static str {
         match self {
             Self::Record => "record",
             Self::Off => "off",
             Self::Top3 => "top3",
-            Self::PerPlayer => "players",
         }
     }
 
     pub fn from_code(code: &str) -> Self {
+        // Up to 1.2.1 there was also a list with several results of one singer.
+        let code = if code == "players" { "top3" } else { code };
         let known = Self::ALL.into_iter().find(|list| list.code() == code);
         known.unwrap_or_default()
     }
@@ -439,6 +438,7 @@ mod tests {
             best = best.cycle(1);
         }
         assert_eq!(best, BestList::from_code("unknown"));
+        assert_eq!(BestList::from_code("players"), BestList::Top3);
         assert_eq!(GroupBy::from_code("unknown"), GroupBy::Folder);
         for signs in PadSigns::ALL {
             assert_eq!(PadSigns::from_code(signs.code()), signs);

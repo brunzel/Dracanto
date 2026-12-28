@@ -46,6 +46,8 @@ pub(super) const SCENES: &[&str] = &[
     "songs-panel-folders",
     "songs-panel-skipped",
     "songs-panel-files",
+    "songs-panel-ultrastar",
+    "songs-panel-ultrastar-plan",
 ];
 
 const DAY: i64 = 86_400;
@@ -441,7 +443,7 @@ pub(super) fn draw<'a>(
             .collect(),
     };
     if scene == "songs-leaders" {
-        fixture.settings.best_list = rsing_library::BestList::PerPlayer;
+        fixture.settings.best_list = rsing_library::BestList::Top3;
         fixture.settings.song_counter = true;
     }
     let leaders = [("Kim", 8_450), ("Alexandra", 7_310), ("Robin", 6_120)].map(|(name, score)| {

@@ -604,7 +604,7 @@ fn choices_for_the_song_selection_round_trip_and_damaged_ones_fall_back() {
         every_version: true,
         search_lyrics: false,
         shuffle: ShuffleTime::Seconds(45),
-        best_list: BestList::PerPlayer,
+        best_list: BestList::Top3,
         song_counter: true,
         preview_volume: 35,
         preview_fade_ms: 2000,

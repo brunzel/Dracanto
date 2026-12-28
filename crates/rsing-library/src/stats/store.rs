@@ -133,6 +133,8 @@ impl Store {
         }
         sql(db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA cache_size=-4096; PRAGMA wal_autocheckpoint=256;"))?;
         sql(db.execute_batch(CONTESTS))?;
+        // Dracanto 1.0 does not look at this one either.
+        sql(db.execute_batch(super::ultrastar::TABLE))?;
         sql(db.execute_batch("BEGIN IMMEDIATE; UPDATE attempts SET status='interrupted' WHERE status='in_progress'; UPDATE tournaments SET status='interrupted' WHERE status='in_progress'; COMMIT;"))?;
         Ok(Self {
             db,
@@ -434,9 +436,27 @@ impl Store {
         if song.shared {
             moving.retain(|id| self.came.get(id) == Some(&song.chart));
         }
-        // Nothing to move, or moved before: writing twice changes nothing.
-        if moving.is_empty() || song.old == song.new {
+        if song.old == song.new {
             return Ok(());
+        }
+        if !song.shared {
+            // Imported results of a voice that the song has lost wait for a duet with
+            // its names. The others follow.
+            sql(tx.execute(
+                "UPDATE imported_scores SET song=CASE WHEN ?3 AND part=2 THEN NULL ELSE ?2 END,
+                 part=CASE WHEN ?3 THEN CASE part WHEN 1 THEN 0 ELSE part END
+                      WHEN ?4 THEN 1 ELSE part END WHERE song=?1",
+                params![
+                    song.old,
+                    song.new,
+                    song.conversion == Conversion::DuetToSolo,
+                    song.conversion == Conversion::SoloToDuet
+                ],
+            ))?;
+        }
+        // Nothing to move, or moved before: writing twice changes nothing.
+        if moving.is_empty() {
+            return sql(tx.commit());
         }
         let ids = serde_json::to_string(&moving).map_err(|e| e.to_string())?;
         sql(tx.execute(
@@ -612,7 +632,7 @@ fn copy_file(path: &Path, copy: &Path) -> rusqlite::Result<()> {
             other => other,
         })
 }
-fn ensure_person(tx: &Transaction<'_>, person: &Person) -> Written {
+pub(super) fn ensure_person(tx: &Transaction<'_>, person: &Person) -> Written {
     if let Some(id) = &person.id {
         let deleted: bool = sql(tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM deleted_profiles WHERE player=?1)",

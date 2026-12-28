@@ -1,5 +1,6 @@
 //! Bounded background database ownership. Writes are acknowledged in FIFO order;
 //! obsolete queries are coalesced and results tagged with their request ID.
+use super::ultrastar::{Import, Imported, Singers, SongNames};
 use super::*;
 use std::{
     collections::VecDeque,
@@ -21,6 +22,11 @@ pub enum Write {
     MoveSong(SongMove),
     /// The same for all charts that another program has changed.
     MoveSongs(Vec<SongMove>),
+    /// Results of UltraStar.
+    Import(Arc<Import>),
+    /// The library has these songs, and results may wait for one of them.
+    ConnectImports(Arc<SongNames>),
+    RemoveImports,
     /// Final ranks of a tournament that ended with a round without a record.
     Ranks(String, Vec<usize>),
 }
@@ -48,6 +54,10 @@ pub enum Reply {
     /// One per profile of [`Read::Averages`], in the same order.
     Averages(u64, Result<Vec<Option<f64>>>),
     Leaders(u64, Result<Leaders>),
+    Imported(u64, Result<Imported>),
+    Singers(u64, Result<Singers>),
+    /// The file of an export.
+    Exported(u64, Result<PathBuf>),
 }
 #[derive(Clone)]
 pub enum Read {
@@ -75,9 +85,14 @@ pub enum Read {
     /// The best results of one song, see [`Store::leaders`].
     Leaders {
         song: String,
-        once: bool,
         count: usize,
     },
+    /// How many results of UltraStar there are.
+    Imported,
+    /// All profiles, and which of them the names of UltraStar are.
+    Singers,
+    /// Write all results into a new file for UltraStar in this folder.
+    Export(PathBuf),
 }
 /// The newest read of every kind. One kind must not drop another: the song
 /// list and the results ask for different things after the same song.
@@ -157,6 +172,9 @@ impl Worker {
                                     Write::MoveSong(song) => db.move_song(song),
                                     Write::MoveSongs(songs) => db.move_songs(songs),
                                     Write::Ranks(id, ranks) => db.ranks(id, ranks),
+                                    Write::Import(import) => db.import(import),
+                                    Write::ConnectImports(names) => db.connect_imports(names),
+                                    Write::RemoveImports => db.remove_imports(),
                                 });
                             if result.is_ok() {
                                 if let Write::DeleteProfile(id) = command.as_ref() {
@@ -236,14 +254,14 @@ impl Worker {
                                     })
                                     .and_then(|db| db.song_history(profile.as_deref())),
                             ),
-                            Read::Leaders { song, once, count } => Reply::Leaders(
+                            Read::Leaders { song, count } => Reply::Leaders(
                                 id,
                                 store
                                     .as_ref()
                                     .ok_or_else(|| {
                                         "Statistics unavailable. Retry saving.".to_string()
                                     })
-                                    .and_then(|db| db.leaders(&song, once, count)),
+                                    .and_then(|db| db.leaders(&song, count)),
                             ),
                             Read::Averages {
                                 players,
@@ -272,6 +290,33 @@ impl Worker {
                                         "Statistics unavailable. Retry saving.".to_string()
                                     })
                                     .and_then(|db| db.top_lists(&attempt)),
+                            ),
+                            Read::Imported => Reply::Imported(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| db.imported()),
+                            ),
+                            Read::Singers => Reply::Singers(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| db.singers()),
+                            ),
+                            Read::Export(folder) => Reply::Exported(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| db.export_into(&folder)),
                             ),
                         };
                         if reply_tx.send(reply).is_err() {

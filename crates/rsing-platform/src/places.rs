@@ -13,6 +13,8 @@ pub enum Place {
     Documents,
     Downloads,
     Music,
+    /// Where UltraStar Deluxe keeps its results.
+    UltraStar,
     /// A disk with its name.
     Disk(String),
 }
@@ -42,6 +44,19 @@ pub fn places() -> Vec<(Place, PathBuf)> {
     };
     places.extend(mounts.iter().flat_map(|folder| disks_in(folder)));
     places
+}
+
+/// The folder of UltraStar Deluxe, if it has one for this user. Its name can be hidden
+/// from every list. A game that was only unpacked keeps everything beside itself.
+pub fn ultrastar() -> Option<(Place, PathBuf)> {
+    let folder = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("APPDATA")?).join("ultrastardx")
+    } else if cfg!(target_os = "macos") {
+        home_dir().join("Library/Application Support/UltraStar Deluxe")
+    } else {
+        home_dir().join(".ultrastardx")
+    };
+    folder.is_dir().then_some((Place::UltraStar, folder))
 }
 
 /// Windows may ask for a disk when a card reader without one is looked at. While

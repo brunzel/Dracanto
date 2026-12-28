@@ -45,6 +45,39 @@ These results are no records:
 - a round of a Challenge or a [party](party.md) that was changed by its [mode](modes.md) or the handicap, or
   that was left early
 
+## Results from UltraStar
+
+UltraStar Deluxe keeps its results in the file `Ultrastar.db`. Drop this file on the window in the main menu or
+in the settings, or choose **Settings → Songs → Results from UltraStar → Import results**. The file is only read.
+
+You find it here, unless UltraStar was only unpacked. Then it is beside the program:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\ultrastardx` |
+| macOS | `~/Library/Application Support/UltraStar Deluxe` |
+| Linux | `~/.ultrastardx` |
+
+Before anything is saved, you see what fits:
+
+- UltraStar knows singers only by name. Choose for each name one of your profiles, a new profile, or **Guest**.
+  A profile with the same name is suggested.
+- Songs are found by artist and title. If several of your songs have the same names, you choose the right one.
+- Results without a song are kept and wait until the song is in your folders.
+
+The results are then in the lists of best results of the song and of the round, like all others. Where they come
+from is shown only here: **Song records** gets a page **UltraStar** that lists all of them. They are no records and do not count as sung
+here, because UltraStar has other rules for points. A duet counts for the part that was sung.
+
+You can import the same file again, for example after another evening with UltraStar. Nothing appears twice.
+**Remove imported results** takes all of them out again.
+
+**Export results** writes everything into a new file `Ultrastar.db`: what was sung here, and what came from
+UltraStar. Only results that count here are in it. If the folder has such a file already, the new one gets a
+number, and the old one stays as it is. To use it, quit UltraStar, keep a copy of its own file, and put the new one
+in its place with the name `Ultrastar.db`. If you have not imported your results from UltraStar before, they are
+not in the new file.
+
 ## When a result cannot be saved
 
 The game says so. `F5` tries again, `F6` goes on without recording. If you quit while
