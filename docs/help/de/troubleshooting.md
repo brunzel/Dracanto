@@ -49,6 +49,16 @@ Hast du die [Verstärkung](settings.md#verstärkung) erhöht, verringere sie.
 [Miss die Mikrofonverzögerung](microphones.md#die-verzögerung-messen) oder erhöhe sie. Kommt das Bild selbst zu spät, wie bei manchen
 Fernsehern, stelle den [Bildversatz](settings.md#bildversatz) ein.
 
+## Ein Handy findet das Spiel nicht
+
+- Computer und Handy müssen im selben WLAN sein. Gastnetze trennen Geräte oft voneinander.
+- Die Firewall des Computers muss Dracanto erlauben.
+- Das Handy warnt einmal, weil der Computer seine Seite selbst unterschreibt. Fahre trotzdem fort.
+- Kommt vom Handy kein Ton, muss sein Browser das Mikrofon benutzen dürfen. Lade die Seite neu und erlaube es.
+- Ist der Computer jetzt in einem anderen Netz, scanne das neue Bild. Namen und Wünsche bleiben.
+
+Fällt das Handy im Song aus, hilft [Wenn ein Handy im Song ausfällt](microphones.md#wenn-ein-handy-im-song-ausfällt).
+
 ## Die Kamera zeigt kein Bild
 
 Was dein System erlauben muss, steht auf der Seite

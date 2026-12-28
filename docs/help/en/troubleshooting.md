@@ -50,6 +50,16 @@ lower it.
 [Measure the mic delay](microphones.md#measure-the-delay) or raise it. If the picture itself comes late, as on some
 televisions, set the [picture offset](settings.md#picture-offset).
 
+## A phone does not find the game
+
+- The computer and the phone must be in the same Wi-Fi. Guest networks often keep devices apart from each other.
+- The firewall of the computer must let Dracanto in.
+- The phone warns once, because the computer signs its page itself. Go on anyway.
+- Without sound from the phone, its browser must be allowed to use the microphone. Reload the page and allow it.
+- If the computer is in another network now, scan the new picture. Names and wishes stay.
+
+If the phone is lost during a song, see [When a phone is gone during a song](microphones.md#when-a-phone-is-gone-during-a-song).
+
 ## The camera shows no picture
 
 The page [Camera and recordings](camera-and-recording.md#if-no-picture-comes) says what your system has to
