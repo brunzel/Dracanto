@@ -1214,4 +1214,6 @@
     ("Keep the name", "नाम वही रखें"),
     ("Hide or show a microphone", "माइक्रोफ़ोन छिपाएँ या दिखाएँ"),
     ("hidden", "छिपा हुआ"),
+    ("The results could not be saved.", "परिणाम सहेजे नहीं जा सके।"),
+    ("Rows of the file that cannot be read as a result: {n}.", "फ़ाइल की पंक्तियाँ जिन्हें परिणाम के रूप में पढ़ा नहीं जा सका: {n}।"),
 ]

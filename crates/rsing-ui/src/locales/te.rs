@@ -1214,4 +1214,6 @@
     ("Keep the name", "పేరును అలాగే ఉంచు"),
     ("Hide or show a microphone", "మైక్రోఫోన్‌ను దాచు లేదా చూపు"),
     ("hidden", "దాచబడింది"),
+    ("The results could not be saved.", "ఫలితాలను సేవ్ చేయడం సాధ్యం కాలేదు."),
+    ("Rows of the file that cannot be read as a result: {n}.", "ఫలితంగా చదవలేని ఫైల్ వరుసలు: {n}."),
 ]

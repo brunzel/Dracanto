@@ -330,6 +330,7 @@ impl App {
                         self.statistics.profile_failed(&e);
                     } else {
                         eprintln!("[rsing] statistics: {e}");
+                        self.ultrastar_failed();
                     }
                 }
                 _ => {}

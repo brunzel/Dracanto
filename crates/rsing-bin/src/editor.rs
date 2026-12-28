@@ -1059,6 +1059,10 @@ impl App {
         }
         if !moved.is_empty() {
             self.save_settings();
+            // A voice that was taken away and has come back has results that wait.
+            if self.statistics.imported.without_song > 0 {
+                self.connect_imports();
+            }
         }
         problem
     }

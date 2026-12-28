@@ -1214,4 +1214,6 @@
     ("Keep the name", "Giữ tên"),
     ("Hide or show a microphone", "Ẩn hoặc hiện một micro"),
     ("hidden", "đã ẩn"),
+    ("The results could not be saved.", "Không thể lưu kết quả."),
+    ("Rows of the file that cannot be read as a result: {n}.", "Số dòng của tệp không đọc được thành kết quả: {n}."),
 ]

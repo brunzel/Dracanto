@@ -348,18 +348,28 @@ fn a_second_import_changes_answers_and_adds_nothing() {
     let path = example(&folder);
     let ada = Person::named("Ada K".into());
     let mut db = Store::memory().unwrap();
+    assert_eq!(db.singers().unwrap(), Singers::default());
     import(&mut db, &path, &names(), &[]);
-    assert!(db.singers().unwrap().known.is_empty());
+    // To keep a name is an answer, too.
+    let known = db.singers().unwrap().known;
+    assert_eq!(known, [("Ada".into(), None), ("Bo".into(), None)].into());
     import(&mut db, &path, &names(), &[("Ada", &ada)]);
     assert_eq!(db.imported().unwrap().all, 6);
     let singers = db.singers().unwrap();
     assert_eq!(singers.profiles.as_slice(), std::slice::from_ref(&ada));
-    assert_eq!(singers.known.get("Ada"), Some(&ada));
+    assert_eq!(singers.known["Ada"], Some(ada.clone()));
+    let solo = key(&start("a", vec![Person::guest("A".into())]));
+    let song = |duet| ("test".to_string(), "SYNTHETIC".to_string(), duet);
+    assert_eq!(
+        (singers.songs.len(), &singers.songs[&song(false)]),
+        (2, &solo)
+    );
     // A library without the songs takes nothing away from what is known.
     import(&mut db, &path, &SongNames::default(), &[("Ada", &ada)]);
     assert_eq!(db.imported().unwrap().without_song, 1);
     db.delete_profile(ada.id.as_ref().unwrap()).unwrap();
-    assert_eq!(db.singers().unwrap(), Singers::default());
+    let singers = db.singers().unwrap();
+    assert_eq!((singers.profiles.len(), &singers.known["Ada"]), (0, &None));
     db.remove_imports().unwrap();
     assert_eq!(db.imported().unwrap(), Imported::default());
 }
@@ -375,6 +385,93 @@ fn results_wait_for_their_song() {
     assert_eq!(db.imported().unwrap().without_song, 1);
     let song = key(&start("a", vec![Person::guest("A".into())]));
     assert_eq!(db.leaders(&song, 9).unwrap()[0].len(), 2);
+}
+
+#[test]
+fn results_of_a_chart_that_is_gone_find_the_one_that_is_there() {
+    let folder = Folder::new();
+    let mut db = Store::memory().unwrap();
+    let chart = |key: &str| SongNames::new(&[song("Test", "Synthetic", key, false)]);
+    import(&mut db, &example(&folder), &chart("old"), &[]);
+    let found = |db: &Store, key: &str| db.leaders(key, 9).unwrap()[0].len();
+    assert_eq!(found(&db, "old"), 2);
+    // An empty library is one that nobody has read yet, or a disk that is not there.
+    db.connect_imports(&SongNames::default()).unwrap();
+    assert_eq!(found(&db, "old"), 2);
+    // Whatever fits stays where it is, also if there is a choice now.
+    let both = [
+        song("Test", "Synthetic", "old", false),
+        song("Test", "Synthetic", "new", false),
+    ];
+    db.connect_imports(&SongNames::new(&both)).unwrap();
+    assert_eq!(found(&db, "old"), 2);
+    db.connect_imports(&chart("new")).unwrap();
+    assert_eq!((found(&db, "old"), found(&db, "new")), (0, 2));
+}
+
+#[test]
+fn own_results_are_known_after_a_change_of_the_song_and_in_another_country() {
+    let folder = Folder::new();
+    let ada = Person::named("Ada".into());
+    let mut db = Store::memory().unwrap();
+    sing(&mut db, &start("solo", vec![ada.clone()]), &[6000]);
+    let path = db
+        .export(&folder.file("own.db"))
+        .map(|_| folder.file("own.db"));
+    let path = path.unwrap();
+    // The solo song becomes a duet, and has another key.
+    let old = key(&start("a", vec![Person::guest("A".into())]));
+    let change = SongMove {
+        old,
+        new: "pair".into(),
+        title: "Synthetic".into(),
+        artist: "Test".into(),
+        conversion: Conversion::SoloToDuet,
+        chart: "song.txt".into(),
+        shared: false,
+    };
+    db.move_song(&change).unwrap();
+    import(&mut db, &path, &names(), &[]);
+    assert_eq!(db.imported().unwrap().all, 0);
+    // The clock of the other computer is five and three quarter hours ahead.
+    let file = Connection::open(&path).unwrap();
+    let ahead = |seconds: i64| {
+        let sql = "UPDATE us_scores SET Date=Date+?1";
+        file.execute(sql, [seconds]).unwrap();
+    };
+    ahead(5 * 3600 + 2700);
+    import(&mut db, &path, &names(), &[]);
+    assert_eq!(db.imported().unwrap().all, 0);
+    // Somebody else with the same points, and another time, are other results.
+    file.execute("UPDATE us_scores SET Player='Bo'", [])
+        .unwrap();
+    import(&mut db, &path, &names(), &[]);
+    assert_eq!(db.imported().unwrap().all, 1);
+    file.execute("UPDATE us_scores SET Player='Ada'", [])
+        .unwrap();
+    ahead(60);
+    import(&mut db, &path, &names(), &[]);
+    assert_eq!(db.imported().unwrap().all, 2);
+}
+
+#[test]
+fn a_date_in_the_future_leaves_room_for_the_others() {
+    let folder = Folder::new();
+    let path = folder.database(&format!(
+        "INSERT INTO us_songs(ID,Artist,Title,TimesPlayed) VALUES (1,'A','B',1);
+         INSERT INTO us_scores VALUES (1,0,1,1,'Ada',9000,{DAY}),(1,0,1,1,'Ada',8000,9999999999);"
+    ));
+    let mut db = Store::memory().unwrap();
+    import(&mut db, &path, &names(), &[]);
+    let page = db.query(&Query::default()).unwrap();
+    assert_eq!(page.charts.activity.len(), 7);
+    let ada = Query {
+        view: View::History,
+        player: "name ada".into(),
+        ..Default::default()
+    };
+    // The line of a singer knows both games.
+    assert_eq!(db.query(&ada).unwrap().charts.progress.len(), 2);
 }
 
 #[test]
@@ -517,6 +614,13 @@ fn own_and_imported_results_go_back_and_come_again_without_doubles() {
     // Untouched, the file comes back as it was.
     let (same, _) = db.export_into(folder.0.path()).unwrap();
     assert_eq!(content(&same), content(&path));
+    // Two dates, and two results that nobody can assign to a round.
+    let file = Connection::open(&same).unwrap();
+    let plays = |title: &str| -> i64 {
+        let sql = "SELECT TimesPlayed FROM us_songs WHERE Title=?1";
+        file.query_row(sql, [title], |r| r.get(0)).unwrap()
+    };
+    assert_eq!((plays("SYNTHETIC"), plays("Gone")), (4, 1));
 
     sing(&mut db, &start("solo", vec![ada, kim.clone()]), &[6000, 0]);
     sing(

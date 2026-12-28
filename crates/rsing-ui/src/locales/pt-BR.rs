@@ -1214,4 +1214,6 @@
     ("Keep the name", "Manter o nome"),
     ("Hide or show a microphone", "Ocultar ou mostrar um microfone"),
     ("hidden", "oculto"),
+    ("The results could not be saved.", "Não foi possível salvar os resultados."),
+    ("Rows of the file that cannot be read as a result: {n}.", "Linhas do arquivo que não podem ser lidas como resultado: {n}."),
 ]

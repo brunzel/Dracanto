@@ -1214,4 +1214,6 @@
     ("Keep the name", "பெயரை வைத்திரு"),
     ("Hide or show a microphone", "மைக்ரோஃபோனை மறை அல்லது காட்டு"),
     ("hidden", "மறைக்கப்பட்டது"),
+    ("The results could not be saved.", "முடிவுகளைச் சேமிக்க முடியவில்லை."),
+    ("Rows of the file that cannot be read as a result: {n}.", "முடிவாகப் படிக்க முடியாத கோப்பு வரிசைகள்: {n}."),
 ]

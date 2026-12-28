@@ -1214,4 +1214,6 @@
     ("Keep the name", "Adı koru"),
     ("Hide or show a microphone", "Bir mikrofonu gizle veya göster"),
     ("hidden", "gizli"),
+    ("The results could not be saved.", "Sonuçlar kaydedilemedi."),
+    ("Rows of the file that cannot be read as a result: {n}.", "Dosyada sonuç olarak okunamayan satırlar: {n}."),
 ]

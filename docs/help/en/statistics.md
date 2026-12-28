@@ -81,6 +81,7 @@ Before anything is saved, you see what fits:
   keep the name. A name counts in the statistics just like a profile. A profile with the same name is suggested.
 - Songs are found by artist and title. If several of your songs have the same names, you choose the right one.
 - Results without a song are kept and wait until the song is in your folders.
+- If the file has rows that are no usable result, for example without points, you see how many. They are left out.
 
 The results then count like all others: beside the song, in the lists of best results, and as the record that you
 have to beat. UltraStar has slightly other rules for points. A duet counts for the part that was sung.
@@ -90,14 +91,15 @@ statistics. Records, averages, charts and the numbers that say how often a song 
 sang cover both games. Results of one song with the same time belong to one round. **History** contains only what was
 sung here. The page of a player or a song also lists the results from UltraStar.
 
-You can import the same file again, for example after another evening with UltraStar. Nothing appears twice.
+You can import the same file again, for example after another evening with UltraStar. Nothing appears twice, and your
+answers from the last time are chosen already.
 **Remove imported results** takes all of them out again.
 
 **Import / Export → Export results** writes everything into a new file `Ultrastar.db`: what was sung here, and what
 came from UltraStar. Only results that count here are in it. If the folder has such a file already, the new one gets
 a number, and the old one stays as it is. At the end you see the name of the new file and its folder. To use it, quit UltraStar, keep a copy of its own file, and put the new one
 in its place with the name `Ultrastar.db`. If you have not imported your results from UltraStar before, they are
-not in the new file.
+not in the new file. It also has no ratings of songs, and how often a song was played is what the results say.
 
 ## When a result cannot be saved
 

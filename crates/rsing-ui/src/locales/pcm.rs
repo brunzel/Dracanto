@@ -1214,4 +1214,6 @@
     ("Keep the name", "Keep di name"),
     ("Hide or show a microphone", "Hide or show one microphone"),
     ("hidden", "e dey hide"),
+    ("The results could not be saved.", "We no fit save di results."),
+    ("Rows of the file that cannot be read as a result: {n}.", "Rows for di file wey we no fit read as result: {n}."),
 ]

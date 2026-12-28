@@ -1090,8 +1090,10 @@ SQLite, bundled with the program, in the folder of the settings.
   first step that needs it (`before-v2`, `before-parts`, `before-six-players`). A new table that no
   older version reads needs no copy.
 - **A round with other points is never a record:** changed difficulty, no line bonus, sung together, a
-  mode that changes points, a handicap, a song that ended early. It uses the mark of the Mixed rounds,
-  which every version leaves out.
+  mode that changes points, a handicap, a song that ended early. A changed difficulty is stored as
+  Mixed, everything else without a number of hits (`hit` is NULL), and every version leaves both out of
+  records and averages. The song was sung all the same, so such a round counts as a play, in the
+  list of the songs as in the statistics (`rounds` in `query.rs`).
 - **Results follow an edited chart.** A change of notes or timing gives a chart a new key, and one
   transaction moves all results to it. If a solo song becomes a duet, they belong to part 1. If a
   duet becomes a solo song, the results of part 1 go along. Those of part 2 stay in the history and
@@ -1113,7 +1115,11 @@ SQLite, bundled with the program, in the folder of the settings.
   date are one round (`ROUNDS`). So do the averages, although UltraStar has slightly other rules for
   points: otherwise most singers would be missing there. The scores of a single singer name the rules in a
   column, and the handicap of a contest counts only rounds of this game. The history has only the rounds of this game, but the page of one singer or song also lists imported results.
-  A result without a song waits there and is connected when the library is read.
+  A result without a song waits there and is connected when the library is read, after an import and when a
+  song is added or edited (`connect_imports`). A result whose chart is gone goes to another chart with
+  the same names, if there is exactly one.
+- **A second import knows the answers of the first.** Which profile a name got, that it was to stay a name, and
+  which of several charts was meant: all this can be read from the stored rows, so the dialog begins with it.
 - **A list of the statistics scrolls through all its rows.** The worker reads `ROWS_READ` of them at once, and the next
   ones before the list gets to the end of those (`StatsState::follow`), so nobody waits. Equal rows are sorted by
   everything in them. Otherwise one could be missing or be there twice between two reads.
@@ -1125,7 +1131,12 @@ SQLite, bundled with the program, in the folder of the settings.
   has the format from before 2026.5, with a zero behind every name: older versions find nothing without
   it, and newer ones remove it when they open the file. Its dates
   are the clock of the computer counted as if it were UTC (`clock_to_utc`, `utc_to_clock`). An own result
-  that comes back with such a file is recognized by date, points, difficulty and voice.
+  that comes back with such a file is recognized by date, points and difficulty. If the date is off by
+  whole quarters of an hour, up to 26 hours, the file comes from another time zone, and singer and song have
+  to agree as well. The voice says nothing, because the chart may have become a duet since then.
+- **Two seconds for a statement, not for a page.** A page runs up to ten statements over all results, and
+  with 200,000 of them a common limit was too short. The number of plays of a song is counted while an export
+  writes: a query for every song took 20 seconds with 140,000 results.
 - **A singer is a profile or a name, and both count alike.** The views in `people.sql` give every result one
   singer: its profile, or else the only profile of the same name, or else the name. All pages, records
   and averages read these views and never `performances` itself. The views belong to the connection, so nothing about it is

@@ -1214,4 +1214,6 @@
     ("Keep the name", "Оставить имя"),
     ("Hide or show a microphone", "Скрыть или показать микрофон"),
     ("hidden", "скрыт"),
+    ("The results could not be saved.", "Не удалось сохранить результаты."),
+    ("Rows of the file that cannot be read as a result: {n}.", "Строки файла, которые не удалось прочитать как результат: {n}."),
 ]

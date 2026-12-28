@@ -70,7 +70,7 @@ clicks. Another `V` starts again from the line where you pressed it first.
 
 ## Sing the notes in
 
-The editor listens to the microphone of player 1 as long as the song is open. The bar at the
+The editor listens to the microphone of player 1 as long as the song is open. It does not use phones. The bar at the
 top right shows the pitch that you sing, with its number and its name. The small marks below the
 bar are the selected note in every octave, so you see how far away you are.
 

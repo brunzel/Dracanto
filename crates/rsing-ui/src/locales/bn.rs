@@ -1214,4 +1214,6 @@
     ("Keep the name", "নামটি রাখুন"),
     ("Hide or show a microphone", "মাইক্রোফোন লুকান বা দেখান"),
     ("hidden", "লুকানো"),
+    ("The results could not be saved.", "ফলাফল সংরক্ষণ করা যায়নি।"),
+    ("Rows of the file that cannot be read as a result: {n}.", "ফাইলের যে সারিগুলো ফলাফল হিসেবে পড়া যায়নি: {n}।"),
 ]

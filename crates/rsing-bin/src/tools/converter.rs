@@ -471,6 +471,9 @@ impl App {
             return self.read_library_again();
         }
         self.game.library.push(song);
+        if self.statistics.imported.without_song > 0 {
+            self.connect_imports();
+        }
         self.song_select = self.song_select.for_library(&self.game.library);
         self.browsing.open_again();
         self.save_settings();

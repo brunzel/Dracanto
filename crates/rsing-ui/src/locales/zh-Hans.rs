@@ -1214,4 +1214,6 @@
     ("Keep the name", "保留名字"),
     ("Hide or show a microphone", "隐藏或显示麦克风"),
     ("hidden", "已隐藏"),
+    ("The results could not be saved.", "无法保存成绩。"),
+    ("Rows of the file that cannot be read as a result: {n}.", "文件中无法作为成绩读取的行：{n}。"),
 ]

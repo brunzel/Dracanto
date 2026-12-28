@@ -2052,6 +2052,18 @@ fn the_rule_of_a_mode_decides_a_round_and_never_gives_a_record() {
     let party = table(&db, View::Party, "");
     assert!(party.iter().any(|row| row.iter().any(|c| c == "1 / 1 / 1")));
     assert!(table(&db, View::Highscores, "").is_empty(), "no records");
+    // The song was sung all the same, here as in the list of the songs.
+    let songs = table(&db, View::Songs, "");
+    assert_eq!((songs[0][3].as_str(), songs[0][4].as_str()), ("3", "0"));
+    let overview = db.query(&Query::default()).unwrap();
+    assert_eq!(
+        overview.summary[..2],
+        [("Song plays", 3), ("Performances", 0)]
+    );
+    assert_eq!(overview.highlights[0][0].value, 3);
+    let key = fingerprint(&start("a", vec![]).song).unwrap();
+    let history = db.song_history(None).unwrap();
+    assert_eq!(history.get(&key).unwrap().plays, 3);
     assert_eq!(db.average(players[0].id.as_ref().unwrap(), 10, 1), Ok(None));
     // A medley at the end changes the ranks once more.
     db.ranks("t", &[1, 2]).unwrap();

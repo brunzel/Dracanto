@@ -1214,4 +1214,6 @@
     ("Keep the name", "Panatilihin ang pangalan"),
     ("Hide or show a microphone", "Itago o ipakita ang isang mikropono"),
     ("hidden", "nakatago"),
+    ("The results could not be saved.", "Hindi na-save ang mga resulta."),
+    ("Rows of the file that cannot be read as a result: {n}.", "Mga hanay ng file na hindi mabasa bilang resulta: {n}."),
 ]

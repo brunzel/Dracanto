@@ -1214,4 +1214,6 @@
     ("Keep the name", "Baki na jina"),
     ("Hide or show a microphone", "Ficha au onyesha maikrofoni"),
     ("hidden", "imefichwa"),
+    ("The results could not be saved.", "Matokeo hayakuweza kuhifadhiwa."),
+    ("Rows of the file that cannot be read as a result: {n}.", "Mistari ya faili isiyoweza kusomwa kama matokeo: {n}."),
 ]

@@ -1214,4 +1214,6 @@
     ("Keep the name", "名前のまま"),
     ("Hide or show a microphone", "マイクを隠す・表示する"),
     ("hidden", "非表示"),
+    ("The results could not be saved.", "結果を保存できませんでした。"),
+    ("Rows of the file that cannot be read as a result: {n}.", "結果として読み取れなかったファイルの行：{n}"),
 ]

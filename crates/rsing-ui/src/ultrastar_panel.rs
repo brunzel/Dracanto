@@ -64,14 +64,22 @@ pub struct NewFile {
     pub results: usize,
 }
 
+/// What a worker does while the dialog waits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    Read,
+    Import,
+    Export,
+    Remove,
+}
+
 #[derive(Debug, Default)]
 enum Step {
     #[default]
     Menu,
     /// All imported results go away.
     Remove,
-    /// A worker reads or writes. With `true` it imports.
-    Working(bool),
+    Working(Work),
     /// The import is done, and somebody has to hear of it.
     Done,
     /// The export is done.
@@ -138,13 +146,18 @@ impl Hash for UltraStarPanel {
 
 impl Plan {
     fn new(preview: Preview, singers: Singers, chart: impl Fn(&str) -> String) -> Self {
-        let Singers { profiles, known } = singers;
+        let Singers {
+            profiles,
+            known,
+            songs: stored,
+        } = singers;
         let suggest = |name: &str| {
             let same = |a: &str| rsing_library::search::fold(a.trim());
             let mut alike = profiles.iter().filter(|p| same(&p.name) == same(name));
             // Two profiles with this name are nobody in particular.
             let only = alike.next().filter(|_| alike.next().is_none());
-            known.get(name).or(only).cloned()
+            // An answer that was given before counts, also if it was to keep the name.
+            known.get(name).cloned().unwrap_or(only.cloned())
         };
         let singers = preview.singers.iter().map(|(name, results)| Singer {
             name: name.clone(),
@@ -154,7 +167,9 @@ impl Plan {
         let songs = preview.unclear.iter().map(|unclear| Song {
             charts: unclear.charts.iter().map(|key| chart(key)).collect(),
             unclear: unclear.clone(),
-            chosen: None,
+            chosen: stored
+                .get(&unclear.name)
+                .and_then(|key| unclear.charts.iter().position(|chart| chart == key)),
         });
         Self {
             singers: singers.collect(),
@@ -243,7 +258,14 @@ impl Plan {
             ("unclear", unclear.to_string()),
             ("missing", preview.missing.to_string()),
         ];
-        let note = message("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", &numbers);
+        let mut note = message("{fitting} fit your songs, {unclear} could mean several, {missing} have no song yet and wait for it. Check who each name is.", &numbers);
+        if preview.source.unusable > 0 {
+            let unusable = numbered(
+                "Rows of the file that cannot be read as a result: {n}.",
+                preview.source.unusable,
+            );
+            note = format!("{note} {unusable}");
+        }
         let line = |row: usize| match self.question(row) {
             None => Line::new(
                 "check",
@@ -315,16 +337,19 @@ impl Song {
 
 impl UltraStarPanel {
     /// A worker has begun. Until it is done there is nothing to choose.
-    pub fn work(&mut self) {
+    pub fn work(&mut self, work: Work) {
         self.notice = None;
         self.cursor = Cursor::default();
-        self.step = Step::Working(false);
+        self.step = Step::Working(work);
     }
 
-    /// The worker is done, or has failed. A plan stays.
+    /// Everything is stored, or something has failed. A plan stays.
     pub fn done(&mut self, notice: Option<String>, imported: Imported) {
+        let failed = notice.is_some();
         match self.step {
-            Step::Working(true) if notice.is_none() && imported.all > 0 => self.step = Step::Done,
+            Step::Working(Work::Import) if !failed && imported.all > 0 => self.step = Step::Done,
+            // These two end with a plan or with a new file, not with something stored.
+            Step::Working(Work::Read | Work::Export) if !failed => {}
             Step::Working(_) => self.step = Step::Menu,
             _ => {}
         }
@@ -333,7 +358,7 @@ impl UltraStarPanel {
 
     /// The new file is there.
     pub fn exported(&mut self, file: NewFile) {
-        if self.works() {
+        if matches!(self.step, Step::Working(Work::Export)) {
             self.step = Step::Exported(file);
         }
     }
@@ -406,7 +431,7 @@ impl UltraStarPanel {
             }
             (Press::Enter, Step::Remove) if at == 0 => self.menu(),
             (Press::Enter, Step::Remove) => {
-                self.work();
+                self.work(Work::Remove);
                 Outcome::Remove
             }
             (Press::Enter, Step::Plan(plan, asking)) => {
@@ -425,8 +450,7 @@ impl UltraStarPanel {
                         let Step::Plan(plan, _) = std::mem::take(&mut self.step) else {
                             return Outcome::Stay;
                         };
-                        self.work();
-                        self.step = Step::Working(true);
+                        self.work(Work::Import);
                         return Outcome::Import(Box::new(plan.import()));
                     }
                 }
@@ -576,7 +600,7 @@ mod tests {
     }
 
     /// Ada has two results, Bo and Cy one each. "Two" is there twice.
-    fn panel(profiles: &[&Person], known: &[(&str, &Person)]) -> UltraStarPanel {
+    fn panel(profiles: &[&Person], known: &[(&str, Option<&Person>)]) -> UltraStarPanel {
         let source = Source {
             scores: vec![
                 found("Ada", "One"),
@@ -592,8 +616,14 @@ mod tests {
             profiles: profiles.iter().map(|p| (*p).clone()).collect(),
             known: known
                 .iter()
-                .map(|(name, p)| (name.to_string(), (*p).clone()))
+                .map(|(name, p)| (name.to_string(), p.cloned()))
                 .collect(),
+            // This was answered in an earlier import.
+            songs: if known.is_empty() {
+                HashMap::new()
+            } else {
+                HashMap::from([(("Band".into(), "Two".into(), false), "2b".into())])
+            },
         };
         panel.show(Preview::new(source, &names), singers, |key| {
             format!("folder {key}")
@@ -618,13 +648,13 @@ mod tests {
     fn the_same_name_is_suggested_and_the_last_import_is_remembered() {
         let person = |name: &str| Person::named(name.into());
         let (ada, kim) = (person("ADA"), person("Kim"));
-        let panel = panel(&[&ada, &kim], &[("Bo", &kim)]);
-        assert_eq!(
-            details(&panel),
-            ["", "ADA", "Kim", tr(KEEP_NAME), "Decide later"]
-        );
+        let first = panel(&[&ada, &kim], &[]);
+        let keep = tr(KEEP_NAME);
+        assert_eq!(details(&first), ["", "ADA", keep, keep, "Decide later"]);
+        let again = panel(&[&ada, &kim], &[("Ada", None), ("Bo", Some(&kim))]);
+        assert_eq!(details(&again), ["", keep, "Kim", keep, "folder 2b"]);
         // With two of them nobody is suggested.
-        let twice = self::panel(&[&ada, &person("Ada")], &[]);
+        let twice = panel(&[&ada, &person("Ada")], &[]);
         assert_eq!(details(&twice)[1], tr(KEEP_NAME));
     }
 
@@ -678,7 +708,10 @@ mod tests {
         };
         for press in [Press::Enter, Press::Back] {
             let mut panel = UltraStarPanel::default();
-            panel.work();
+            panel.work(Work::Export);
+            // Something else was stored meanwhile.
+            panel.done(None, NONE);
+            assert!(panel.works());
             panel.exported(file.clone());
             let view = panel.view(NONE);
             assert_eq!((view.count, &*view.title), (1, tr("Export finished")));
@@ -690,7 +723,7 @@ mod tests {
         }
         // A failure stays where one can try again, and says so.
         let mut panel = UltraStarPanel::default();
-        panel.work();
+        panel.work(Work::Export);
         panel.done(Some("Failed".into()), NONE);
         let view = panel.view(NONE);
         assert!(view.alert && view.note == "Failed" && view.count == 2);
@@ -702,15 +735,13 @@ mod tests {
             all: 4,
             without_song: 1,
         };
-        for (importing, notice, after) in [
-            (false, None, some),
-            (true, Some("Failed".into()), some),
-            (true, None, NONE),
+        for (work, notice, after) in [
+            (Work::Remove, None, some),
+            (Work::Import, Some("Failed".into()), some),
+            (Work::Import, None, NONE),
         ] {
-            let mut panel = UltraStarPanel {
-                step: Step::Working(importing),
-                ..Default::default()
-            };
+            let mut panel = UltraStarPanel::default();
+            panel.work(work);
             panel.done(notice, after);
             assert!(matches!(panel.step, Step::Menu));
         }

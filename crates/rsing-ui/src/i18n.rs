@@ -1575,6 +1575,8 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Keep the name", "Name behalten", "Conservar el nombre", "Garder le nom", "Mantieni il nome"],
     ["Hide or show a microphone", "Ein Mikrofon aus- oder einblenden", "Ocultar o mostrar un micrófono", "Masquer ou afficher un micro", "Nascondi o mostra un microfono"],
     ["hidden", "ausgeblendet", "oculto", "masqué", "nascosto"],
+    ["The results could not be saved.", "Die Ergebnisse konnten nicht gespeichert werden.", "No se pudieron guardar los resultados.", "Les résultats n’ont pas pu être enregistrés.", "Impossibile salvare i risultati."],
+    ["Rows of the file that cannot be read as a result: {n}.", "Zeilen der Datei, die sich nicht als Ergebnis lesen lassen: {n}.", "Filas del archivo que no se pueden leer como resultado: {n}.", "Lignes du fichier illisibles comme résultat : {n}.", "Righe del file che non si possono leggere come risultato: {n}."],
 ];
 
 /// Keys and translations of one language.

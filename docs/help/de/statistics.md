@@ -83,6 +83,8 @@ Bevor etwas gespeichert wird, siehst du, was passt:
 - Songs werden an Interpret und Titel erkannt. Haben mehrere deiner Songs die gleichen Namen, wählst du den
   richtigen.
 - Ergebnisse ohne Song bleiben erhalten und warten, bis der Song in deinen Ordnern ist.
+- Hat die Datei Zeilen, die kein brauchbares Ergebnis sind, zum Beispiel ohne Punkte, siehst du, wie viele. Sie
+  werden ausgelassen.
 
 Danach zählen die Ergebnisse wie alle anderen: neben dem Song, in den Bestenlisten und als Rekord, den es zu
 schlagen gilt. UltraStar vergibt die Punkte nach etwas anderen Regeln. Ein Duett zählt für die Stimme, die gesungen
@@ -94,14 +96,15 @@ umfassen beide Spiele. Ergebnisse eines Songs mit der gleichen Zeit gehören dab
 nur, was hier gesungen wurde. Auf der Seite eines Spielers oder Songs stehen auch die Ergebnisse aus UltraStar.
 
 Du kannst dieselbe Datei noch einmal importieren, zum Beispiel nach einem weiteren Abend mit UltraStar. Nichts
-erscheint doppelt. **Importierte Ergebnisse entfernen** nimmt alle wieder heraus.
+erscheint doppelt, und deine Antworten vom letzten Mal sind schon gewählt. **Importierte Ergebnisse entfernen** nimmt alle wieder heraus.
 
 **Import / Export → Ergebnisse exportieren** schreibt alles in eine neue Datei `Ultrastar.db`: was hier gesungen
 wurde und was aus UltraStar kam. Darin sind nur Ergebnisse, die hier zählen. Gibt es in dem Ordner schon eine solche
 Datei, bekommt die neue eine Nummer, und die alte bleibt, wie sie ist. Am Ende siehst du den Namen der neuen Datei
 und ihren Ordner. Um sie zu benutzen, beende UltraStar, hebe eine Kopie
 seiner eigenen Datei auf und lege die neue mit dem Namen `Ultrastar.db` an ihre Stelle. Hast du deine Ergebnisse
-aus UltraStar vorher nicht importiert, fehlen sie in der neuen Datei.
+aus UltraStar vorher nicht importiert, fehlen sie in der neuen Datei. Bewertungen von Songs stehen auch nicht
+darin, und wie oft ein Song lief, steht dort so, wie es die Ergebnisse ergeben.
 
 ## Wenn sich ein Ergebnis nicht speichern lässt
 

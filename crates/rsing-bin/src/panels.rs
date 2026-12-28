@@ -20,7 +20,7 @@ use rsing_ui::list_panel::{Cursor, Line, Press, Target, View};
 use rsing_ui::medley_queue::{add_to_queue, medley_songs};
 use rsing_ui::playlist_panel::{self, PlaylistPanel};
 use rsing_ui::song_menu::{self, Entry, Offers, SongMenu};
-use rsing_ui::ultrastar_panel::{self, UltraStarPanel};
+use rsing_ui::ultrastar_panel::{self, UltraStarPanel, Work};
 use rsing_ui::{song_reports, Group};
 
 use super::*;
@@ -731,7 +731,7 @@ impl App {
             Wanted::UltraStar => self.read_ultrastar(path),
             Wanted::UltraStarFolder => {
                 if let Some(Panel::UltraStar(panel)) = panels.open.last_mut() {
-                    panel.work();
+                    panel.work(Work::Export);
                 }
                 self.statistics.ask_ultrastar(Ask::Export(path));
             }
@@ -752,8 +752,12 @@ impl App {
             }
             Outcome::Open => self.panels.browse(Wanted::UltraStar, None),
             Outcome::Export => self.panels.browse(Wanted::UltraStarFolder, None),
-            Outcome::Import(import) => self.statistics.write(Write::Import((*import).into())),
-            Outcome::Remove => self.statistics.write(Write::RemoveImports),
+            Outcome::Import(import) => {
+                self.store_ultrastar(Write::Import((*import).into()));
+                // The library may have come after the file was read.
+                self.connect_imports();
+            }
+            Outcome::Remove => self.store_ultrastar(Write::RemoveImports),
             Outcome::Show => {
                 self.panels.close();
                 self.statistics.ui.show_imported();
@@ -762,13 +766,33 @@ impl App {
         }
     }
 
+    fn store_ultrastar(&mut self, write: Write) {
+        self.statistics.write(write);
+        // Behind a record that cannot be saved, this one waits, too.
+        let worker = self.statistics.worker.as_ref();
+        if worker.is_none_or(|worker| worker.error.is_some()) {
+            self.ultrastar_failed();
+        }
+    }
+
+    /// Nobody waits for an answer that will not come.
+    pub(super) fn ultrastar_failed(&mut self) {
+        self.ultrastar_done(Some(tr("The results could not be saved.").into()));
+    }
+
+    /// Songs have come, and results of UltraStar may wait for them.
+    pub(super) fn connect_imports(&mut self) {
+        let names = SongNames::new(&self.game.library);
+        self.statistics.write(Write::ConnectImports(names.into()));
+    }
+
     /// A database of UltraStar was chosen in the list, or dropped on the window.
     pub(super) fn read_ultrastar(&mut self, path: PathBuf) {
         if !matches!(self.panels.open.last(), Some(Panel::UltraStar(_))) {
             self.open_ultrastar();
         }
         if let Some(Panel::UltraStar(panel)) = self.panels.open.last_mut() {
-            panel.work();
+            panel.work(Work::Read);
         }
         let names = SongNames::new(&self.game.library);
         self.panels.preview = None;
@@ -822,7 +846,10 @@ impl App {
         if self.panels.answer.is_some() || self.panels.preview.is_some() {
             return;
         }
-        if let Some(Panel::UltraStar(panel)) = self.panels.open.last_mut() {
+        let Some(Panel::UltraStar(panel)) = self.panels.open.last_mut() else {
+            return;
+        };
+        if panel.works() {
             panel.done(text, self.statistics.imported);
             self.pointer.cancel();
             self.hit_screen = None;
@@ -1154,7 +1181,7 @@ pub(super) mod tests {
             }
             "ultrastar-exported" => {
                 let mut panel = UltraStarPanel::default();
-                panel.work();
+                panel.work(Work::Export);
                 panel.exported(ultrastar_panel::NewFile {
                     name: "Ultrastar (2).db".into(),
                     folder: "~/Library/Application Support/UltraStarDeluxe1.3".into(),
@@ -2057,5 +2084,76 @@ pub(super) mod tests {
         press(&mut app, &[KeyCode::Escape]);
         assert_eq!(app.game.state, AppState::SongSelect);
         assert!(!app.panel_open());
+    }
+
+    /// A file of UltraStar with one result for a song of [`library`].
+    fn one_result(folder: &Path) -> PathBuf {
+        use rsing_library::stats::{ultrastar::Source, Store};
+        let found = ultrastar::Found {
+            artist: "Band".into(),
+            title: "Song 1".into(),
+            track: 0,
+            difficulty: "easy",
+            name: "Ada".into(),
+            score: 5000,
+            clock: 1_768_478_400,
+            repeat: 0,
+        };
+        let source = Source {
+            scores: vec![found],
+            unusable: 0,
+        };
+        let mut store = Store::memory().unwrap();
+        let import = Preview::new(source, &SongNames::default());
+        store
+            .import(&import.import(Default::default(), []))
+            .unwrap();
+        store.export_into(folder).unwrap().0
+    }
+
+    fn rows_of_dialog(app: &App) -> usize {
+        match app.panels.open.last() {
+            Some(Panel::UltraStar(panel)) => panel.view(app.statistics.imported).count,
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn a_library_that_comes_during_an_import_gets_its_results() {
+        use rsing_library::stats::worker::Worker;
+        let folder = tempfile::tempdir().unwrap();
+        let file = one_result(folder.path());
+        let mut app = App::from_library(Vec::new(), Settings::default(), theme_catalog());
+        app.statistics.worker = Some(Worker::open(None));
+        app.game.state = AppState::MainMenu;
+        app.dropped(file);
+        wait(&mut app, "the preview", |app| rows_of_dialog(app) == 2);
+        // The answers are still being given, and now the songs are there.
+        app.game.library = library();
+        app.connect_imports();
+        app.key_down(KeyCode::Enter, None);
+        wait(&mut app, "the import", |app| {
+            app.statistics.imported.all == 1 && rows_of_dialog(app) == 2
+        });
+        assert_eq!(app.statistics.imported.without_song, 0);
+    }
+
+    #[test]
+    fn a_database_that_fails_does_not_let_the_dialog_wait() {
+        use rsing_library::stats::worker::Worker;
+        let folder = tempfile::tempdir().unwrap();
+        let file = one_result(folder.path());
+        let mut app = App::from_library(library(), Settings::default(), theme_catalog());
+        app.statistics.worker = Some(Worker::open(None));
+        app.game.state = AppState::MainMenu;
+        app.dropped(file);
+        wait(&mut app, "the preview", |app| rows_of_dialog(app) == 2);
+        app.statistics.worker.as_mut().unwrap().error = Some("disk I/O error".into());
+        app.key_down(KeyCode::Enter, None);
+        let Some(Panel::UltraStar(panel)) = app.panels.open.last() else {
+            panic!("the dialog is gone");
+        };
+        let view = panel.view(app.statistics.imported);
+        assert!(view.alert && view.note == tr("The results could not be saved."));
     }
 }

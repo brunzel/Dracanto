@@ -1214,4 +1214,6 @@
     ("Keep the name", "नाव तसेच ठेवा"),
     ("Hide or show a microphone", "मायक्रोफोन लपवा किंवा दाखवा"),
     ("hidden", "लपवलेले"),
+    ("The results could not be saved.", "निकाल जतन करता आले नाहीत."),
+    ("Rows of the file that cannot be read as a result: {n}.", "निकाल म्हणून वाचता न आलेल्या फाइलमधील ओळी: {n}."),
 ]

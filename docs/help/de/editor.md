@@ -67,7 +67,7 @@ beginnt wieder in der Zeile, in der du es zuerst gedrückt hast.
 
 ## Tonhöhen einsingen
 
-Der Editor hört auf das Mikrofon von Spieler 1, solange der Song offen ist. Der Balken oben rechts zeigt die Tonhöhe, die
+Der Editor hört auf das Mikrofon von Spieler 1, solange der Song offen ist. Handys benutzt er nicht. Der Balken oben rechts zeigt die Tonhöhe, die
 du singst, mit Zahl und Namen. Die kleinen Striche unter dem Balken sind die gewählte Note in jeder Oktave, damit du siehst,
 wie weit du weg bist.
 

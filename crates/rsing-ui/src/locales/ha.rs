@@ -1214,4 +1214,6 @@
     ("Keep the name", "Bar sunan"),
     ("Hide or show a microphone", "Ɓoye ko nuna makirufo"),
     ("hidden", "a ɓoye"),
+    ("The results could not be saved.", "Ba a iya adana sakamakon ba."),
+    ("Rows of the file that cannot be read as a result: {n}.", "Layukan fayil da ba a iya karanta su a matsayin sakamako ba: {n}."),
 ]

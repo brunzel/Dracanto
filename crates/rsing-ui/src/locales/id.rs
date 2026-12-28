@@ -1214,4 +1214,6 @@
     ("Keep the name", "Tetap pakai nama"),
     ("Hide or show a microphone", "Sembunyikan atau tampilkan mikrofon"),
     ("hidden", "disembunyikan"),
+    ("The results could not be saved.", "Hasil tidak dapat disimpan."),
+    ("Rows of the file that cannot be read as a result: {n}.", "Baris file yang tidak dapat dibaca sebagai hasil: {n}."),
 ]

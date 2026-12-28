@@ -348,14 +348,18 @@ impl Store {
         }
         Ok(leaders)
     }
-    /// Run a read that gives up after two seconds.
+    /// Run a read whose statements give up after two seconds.
     pub(super) fn limited<T>(&self, read: impl FnOnce() -> Result<T>) -> Result<T> {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        self.db
-            .progress_handler(1000, Some(move || Instant::now() > deadline));
+        self.next_statement();
         let result = read();
         self.db.progress_handler(0, None::<fn() -> bool>);
         result
+    }
+    /// A page has many statements, and with many results each of them takes its time.
+    fn next_statement(&self) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        self.db
+            .progress_handler(1000, Some(move || Instant::now() > deadline));
     }
     pub fn query(&self, q: &Query) -> Result<Page> {
         if let Some((_, page)) = self.cache.borrow().iter().find(|(key, _)| key == q) {
@@ -395,6 +399,11 @@ impl Store {
         -- What was sung in both games.
         sung AS (SELECT id AS round,song,song AS chart,title,artist,player,name,ended,score,difficulty,0 AS imported FROM eligible
           UNION ALL SELECT round,song,chart,title,artist,player,name,ended,score,difficulty,1 FROM elsewhere),
+        -- Every round that came to its end, also one without a result that counts, as in the
+        -- list of the songs.
+        rounds AS (SELECT id AS round,song AS chart,song,title,artist,ended,hit IS NOT NULL AS counts,0 AS imported
+          FROM filtered WHERE status='completed'
+          UNION ALL SELECT round,chart,song,title,artist,ended,1,1 FROM elsewhere),
         -- Whoever is the best of all, wherever it was sung.
         best_of_all AS (SELECT song,player,part,title,artist,name,score,difficulty,ended,id,slot,0 AS imported
           FROM records WHERE difficulty!='mixed' OR ?4='mixed'
@@ -421,7 +430,7 @@ impl Store {
         ) ", both(RESULTS));
         let (headers,body,order,date_columns,label_columns): (Vec<&'static str>,String,&str,Vec<usize>,Vec<usize>)=match q.view {
             View::Songs => (vec!["Rank","Song","Artist","Played","Performances","Last played"],
-                "SELECT max(song) AS key, RANK() OVER(ORDER BY count(DISTINCT round) DESC),coalesce(max(CASE imported WHEN 0 THEN title END),max(title)),coalesce(max(CASE imported WHEN 0 THEN artist END),max(artist)),count(DISTINCT round),count(*),nullif(max(ended),0) FROM sung GROUP BY chart".into(),"4 DESC,2, key",vec![5],vec![]),
+                "SELECT max(song) AS key, RANK() OVER(ORDER BY count(DISTINCT round) DESC),coalesce(max(CASE imported WHEN 0 THEN title END),max(title)),coalesce(max(CASE imported WHEN 0 THEN artist END),max(artist)),count(DISTINCT round),sum(counts),nullif(max(ended),0) FROM rounds GROUP BY chart".into(),"4 DESC,2, key",vec![5],vec![]),
             View::Highscores if q.song.is_empty() => (
                 vec!["Song","Artist","Player","Points","Difficulty","Date",PART],
                 "SELECT json_array(song,player,CAST(part AS TEXT)) AS key,title,artist,name,score,difficulty,ended,nullif(part,0) AS part FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY song,part ORDER BY score DESC,imported,ended,id,slot) AS winner FROM best_of_all) WHERE winner=1".into(),
@@ -435,7 +444,7 @@ impl Store {
             View::Players => (vec!["Rank","Player","Played","Songs","Last played"],
                 "SELECT player AS key,RANK() OVER(ORDER BY count(*) DESC),max(name),count(*),count(DISTINCT chart),nullif(max(ended),0) FROM sung GROUP BY player".into(),"3 DESC,2,key",vec![4],vec![]),
             View::Artists => (vec!["Rank","Artist","Played","Songs","Performances","Last played"],
-                "SELECT max(artist) AS key,RANK() OVER(ORDER BY count(DISTINCT round) DESC),coalesce(max(CASE imported WHEN 0 THEN artist END),max(artist)),count(DISTINCT round),count(DISTINCT chart),count(*),nullif(max(ended),0) FROM sung WHERE trim(artist)!='' GROUP BY lower(trim(artist))".into(),"3 DESC,2,key",vec![5],vec![]),
+                "SELECT max(artist) AS key,RANK() OVER(ORDER BY count(DISTINCT round) DESC),coalesce(max(CASE imported WHEN 0 THEN artist END),max(artist)),count(DISTINCT round),count(DISTINCT chart),sum(counts),nullif(max(ended),0) FROM rounds WHERE trim(artist)!='' GROUP BY lower(trim(artist))".into(),"3 DESC,2,key",vec![5],vec![]),
             // Easy points are no match for hard ones, so every difficulty has its own ranks.
             View::Averages => (vec!["Rank","Player","Difficulty","Average","Best","Played","Songs"],
                 "SELECT player AS key,RANK() OVER(PARTITION BY difficulty ORDER BY round(avg(score)) DESC),max(name),difficulty,CAST(round(avg(score)) AS INTEGER),max(score),count(*),count(DISTINCT chart) FROM sung WHERE difficulty!='mixed' OR ?4='mixed' GROUP BY player,difficulty".into(),"3,4 DESC,6 DESC,key",vec![],vec![2]),
@@ -552,6 +561,7 @@ impl Store {
             q.first.min(i64::MAX as usize)
         );
         page.first = q.first;
+        self.next_statement();
         let mut stmt = self.db.prepare(&data_sql).map_err(|e| e.to_string())?;
         let columns = page.headers.len();
         let rows = stmt
@@ -616,7 +626,8 @@ impl Store {
             page.rows.push(row);
         }
         if q.view == View::Overview {
-            let summary_sql=format!("{prefix} SELECT count(DISTINCT round),count(*),count(DISTINCT player),count(DISTINCT chart) FROM sung");
+            self.next_statement();
+            let summary_sql=format!("{prefix} SELECT count(DISTINCT round),coalesce(sum(counts),0),(SELECT count(DISTINCT player) FROM sung),count(DISTINCT chart) FROM rounds");
             page.summary = self
                 .db
                 .query_row(&summary_sql, args, |r| {
@@ -628,12 +639,14 @@ impl Store {
                     ])
                 })
                 .map_err(|e| e.to_string())?;
+            self.next_statement();
             let completed_sql=format!("{prefix} SELECT count(DISTINCT t.id) FROM tournaments t WHERE t.status='completed' AND t.ended>=?1 AND t.ended<?2 AND (?3='' OR ?3='challenge') AND ((?4='' AND ?5='' AND ?6='' AND ?7='' AND ?8='' AND ?9 IN (0,1)) OR EXISTS(SELECT 1 FROM selected_rounds r WHERE r.tournament=t.id))");
             let completed = self
                 .db
                 .query_row(&completed_sql, args, |r| r.get(0))
                 .map_err(|e| e.to_string())?;
             page.summary.push(("Finished", completed));
+            self.next_statement();
             let elsewhere: i64 = self
                 .db
                 .query_row(
@@ -645,13 +658,15 @@ impl Store {
             if elsewhere > 0 {
                 page.summary.push(("Results from UltraStar", elsewhere));
             }
+            self.next_statement();
             self.read_overview(&prefix, args, q, &mut page.charts)
                 .map_err(|e| e.to_string())?;
             for (index,body) in [
-                "SELECT coalesce(max(CASE imported WHEN 0 THEN title END),max(title)) AS shown,max(artist),count(DISTINCT round) AS plays,NULL,0 FROM sung GROUP BY chart ORDER BY plays DESC,shown,chart",
+                "SELECT coalesce(max(CASE imported WHEN 0 THEN title END),max(title)) AS shown,max(artist),count(DISTINCT round) AS plays,NULL,0 FROM rounds GROUP BY chart ORDER BY plays DESC,shown,chart",
                 "SELECT max(name),'',count(*) AS plays,player,0 FROM sung GROUP BY player ORDER BY plays DESC,max(name),player",
                 "SELECT title,name,score,player,part FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY song ORDER BY score DESC,imported,ended,id,slot) AS place FROM best_of_all) WHERE place=1 ORDER BY score DESC,imported,ended,id,slot",
             ].iter().enumerate() {
+                self.next_statement();
                 let sql = format!("{prefix} {body} LIMIT {TOP}");
                 let mut statement = self.db.prepare(&sql).map_err(|e| e.to_string())?;
                 let mut rows = statement.query(args).map_err(|e| e.to_string())?;
@@ -671,8 +686,9 @@ impl Store {
         let of_singer = matches!(q.view, View::History | View::PlayerScores);
         if of_singer && !q.player.is_empty() && q.tournament.is_empty() {
             let sql = format!(
-                "{prefix} SELECT ended,score FROM eligible ORDER BY ended DESC,id DESC LIMIT {PROGRESS}"
+                "{prefix} SELECT ended,score FROM sung WHERE ended>0 ORDER BY ended DESC,round DESC LIMIT {PROGRESS}"
             );
+            self.next_statement();
             let newest = self.db.prepare(&sql).and_then(|mut newest| {
                 newest
                     .query_map(args, |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -707,10 +723,12 @@ impl Store {
     ) -> rusqlite::Result<()> {
         let results = "(SELECT ended,score,0 AS imported FROM eligible
             UNION ALL SELECT ended,score,1 FROM elsewhere)";
-        // Old files of UltraStar know no dates.
+        // Old files of UltraStar know no dates, and a clock that was wrong knows the year
+        // 2099. One such column would leave no room for the others.
+        let tomorrow = now() + 24 * 3600;
         let mut statement = self.db.prepare(&format!(
             "{prefix} SELECT date(ended,'unixepoch','localtime') AS day,imported,count(*)
-             FROM {results} WHERE ended>0 GROUP BY day,imported ORDER BY day"
+             FROM {results} WHERE ended>0 AND ended<{tomorrow} GROUP BY day,imported ORDER BY day"
         ))?;
         let mut rows = statement.query(args)?;
         let mut days: Vec<(Date, Share)> = Vec::new();
@@ -737,6 +755,7 @@ impl Store {
             None
         };
         charts.activity = activity(&days, range);
+        self.next_statement();
         let mut statement = self.db.prepare(&format!(
             "{prefix} SELECT max(0,min(score/1000,9)) AS thousand,imported,count(*)
              FROM {results} GROUP BY thousand,imported"
