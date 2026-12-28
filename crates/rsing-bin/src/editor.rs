@@ -1047,6 +1047,8 @@ impl App {
                 }
             };
             self.move_results(index, &song, &written, &mut moved);
+            self.chart_files.list.written(&song);
+            self.chart_files.unsaved = true;
             let old = std::mem::replace(&mut self.game.library[index], song);
             self.song_select.renew(&self.game.library, index);
             let song = &self.game.library[index];

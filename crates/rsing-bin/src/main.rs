@@ -541,7 +541,8 @@ struct App {
     covers: covers::Covers,
     /// The main song folder, and the worker until it has read all folders.
     library_root: PathBuf,
-    library_reading: Option<std::sync::mpsc::Receiver<rsing_library::Library>>,
+    library_reading: Option<std::sync::mpsc::Receiver<song_select::ReadLibrary>>,
+    chart_files: song_select::ChartFiles,
     /// Session-randomized stream shared by song selection and Challenge; advanced per use.
     rng_state: u64,
     screen: Screen,
@@ -643,6 +644,7 @@ impl App {
         // macOS needs 60 ms for the first answer, which nobody sees here.
         app.editor_setup.labels.read_keyboard();
         app.library_root = root;
+        app.chart_files.path = Some(rsing_platform::config::song_files_path());
         app.tools.own_language = own_language;
         app.read_library_again();
         app.statistics.notice = settings_problem.map(|_| stats::SETTINGS_RESET);
@@ -718,6 +720,7 @@ impl App {
             shuffle: Default::default(),
             jukebox: Default::default(),
             library_wish: Default::default(),
+            chart_files: Default::default(),
             covers: covers::Covers::new(),
             library_root: PathBuf::new(),
             library_reading: None,

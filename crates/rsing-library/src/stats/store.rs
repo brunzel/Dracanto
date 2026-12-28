@@ -476,6 +476,19 @@ impl Store {
         self.came.extend(moving.into_iter().map(chart));
         Ok(())
     }
+    /// Each song for itself: one that cannot move does not hold the others.
+    pub fn move_songs(&mut self, songs: &[SongMove]) -> Written {
+        let mut rejected = Ok(());
+        for song in songs {
+            match self.move_song(song) {
+                // Trying again repeats nothing that is done.
+                Err(WriteError::Database(error)) => return Err(WriteError::Database(error)),
+                Err(error) => rejected = Err(error),
+                Ok(()) => {}
+            }
+        }
+        rejected
+    }
     pub fn tournament(&mut self, t: &Tournament) -> Written {
         self.cache.get_mut().clear();
         if !(2..=9).contains(&t.players.len()) {

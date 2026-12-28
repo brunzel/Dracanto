@@ -45,6 +45,11 @@ pub fn playlists_path() -> PathBuf {
     user_config_dir().join("playlists.json")
 }
 
+/// Which chart every file of the library held, see `rsing_library::song_files`.
+pub fn song_files_path() -> PathBuf {
+    user_config_dir().join("song-files.json")
+}
+
 /// Keys that the player changed in the song editor.
 pub fn editor_shortcuts_path() -> PathBuf {
     user_config_dir().join("editor-shortcuts.json")

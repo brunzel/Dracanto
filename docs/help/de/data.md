@@ -21,6 +21,7 @@ anhören und ihre Texte lesen.
 | `playlists.json` | deine [Playlists](playlists.md) |
 | `statistics.sqlite3` | Profile, Verlauf und Rekorde |
 | `statistics.before-….sqlite3` | eine Kopie aus der Zeit, bevor eine neuere Version des Spiels die Statistiken geändert hat; du kannst sie löschen, wenn alles funktioniert |
+| `song-files.json` | welche Songs in deinen Dateien standen, als das Spiel sie zuletzt gelesen hat; damit bleiben deine Ergebnisse bei einem Song, den du in einem anderen Programm änderst |
 | `editor-shortcuts.json` | Tasten, die du im Song-Editor geändert hast |
 | `phones` | Schlüssel und Zertifikat für die Seite der [Handys](open-mic.md) und welche Handys Mikrofone sind; löschst du den Ordner, während das Spiel geschlossen ist, gelten gedruckte Bilder nicht mehr |
 | `Themes` | ein Ordner für deine eigenen [Designs](themes.md); du legst ihn selbst an |

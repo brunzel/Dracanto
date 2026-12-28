@@ -129,7 +129,9 @@ GAP, changes for both.
   it.
 - If the file or its folder is write-protected, the editor says so when you open the song.
 - Records, results and the favorite mark move to the changed song. If another copy of the old
-  song is in your library, the results stay with that copy.
+  song is in your library, the results stay with that copy. The same happens when you change the file
+  with another program: the game notices it the next time it reads your songs, as long as the file keeps
+  its name, and the song its title or its artist.
 
 `Esc` or a right-click asks whether you want to leave. Changes that you have not saved are not
 lost: the editor offers them the next time you open the song, and `Ctrl+Y` brings them back. This

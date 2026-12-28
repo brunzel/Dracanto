@@ -21,6 +21,7 @@ listen to songs and read their lyrics.
 | `playlists.json` | your [playlists](playlists.md) |
 | `statistics.sqlite3` | profiles, history and records |
 | `statistics.before-….sqlite3` | a copy from before a newer version of the game changed the statistics; you can delete it when everything works |
+| `song-files.json` | which songs your files held when the game read them the last time; with it, your results stay with a song that you change in another program |
 | `editor-shortcuts.json` | keys that you changed in the song editor |
 | `phones` | key and certificate for the page of the [phones](open-mic.md), and which phones are microphones; if you delete the folder while the game is closed, printed pictures are no longer valid |
 | `Themes` | a folder for your own [themes](themes.md); you create it yourself |

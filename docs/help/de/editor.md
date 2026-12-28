@@ -122,7 +122,9 @@ ganzen Song gehört, wie BPM und GAP, ändert sich für beide.
 - Sind die Datei oder ihr Ordner schreibgeschützt, sagt der Editor das, sobald du den Song öffnest.
 - Rekorde, Ergebnisse und die Markierung als Favorit gehen zum geänderten Song. Liegt noch eine Kopie des alten
   Songs in deiner
-  Sammlung, bleiben die Ergebnisse bei ihr.
+  Sammlung, bleiben die Ergebnisse bei ihr. Dasselbe geschieht, wenn du die Datei mit einem anderen Programm
+  änderst: Das Spiel merkt es, wenn es deine Songs das nächste Mal liest, solange die Datei ihren Namen und der
+  Song seinen Titel oder Interpreten behält.
 
 `Esc` oder ein Rechtsklick fragt, ob du den Editor verlassen willst. Änderungen, die du nicht gespeichert hast,
 sind nicht weg:

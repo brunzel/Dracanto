@@ -699,7 +699,7 @@ fn a_challenge_never_draws_a_duet() {
         songs,
         ..Default::default()
     };
-    sender.send(library).unwrap();
+    sender.send(library.into()).unwrap();
     app.poll_library();
     assert_eq!(app.song_select.categories, ["Pop", "Rock"]);
 

@@ -93,10 +93,31 @@ impl Browsing {
 
 /// Read the library on its own thread: a large one, or one on a slow disk,
 /// takes longer than a window may take to appear.
+/// What the thread that reads the library sends back.
+#[derive(Default)]
+pub(super) struct ReadLibrary {
+    library: rsing_library::Library,
+    /// Unless there is no place for the list, as in tests.
+    files: Option<rsing_library::SongFiles>,
+    /// Charts that another program has changed since the last time.
+    changed: Vec<(usize, rsing_library::stats::SongMove)>,
+}
+
+#[cfg(test)]
+impl From<rsing_library::Library> for ReadLibrary {
+    fn from(library: rsing_library::Library) -> Self {
+        Self {
+            library,
+            ..Default::default()
+        }
+    }
+}
+
 fn read_library(
     roots: Vec<PathBuf>,
     every_version: bool,
-) -> mpsc::Receiver<rsing_library::Library> {
+    list: Option<PathBuf>,
+) -> mpsc::Receiver<ReadLibrary> {
     let (sender, receiver) = mpsc::channel();
     std::thread::Builder::new()
         .name("rsing-library".into())
@@ -115,7 +136,13 @@ fn read_library(
             for error in &library.errors {
                 eprintln!("[rsing]   {error}");
             }
-            let _ = sender.send(library);
+            let mut files = list.map(|list| rsing_library::SongFiles::load(&list));
+            let changed = files.as_mut().map(|files| files.update(&library));
+            let _ = sender.send(ReadLibrary {
+                library,
+                files,
+                changed: changed.unwrap_or_default(),
+            });
         })
         .expect("spawn library worker");
     receiver
@@ -135,6 +162,15 @@ impl LibraryWish {
             every_version: settings.every_version,
         }
     }
+}
+
+/// Which chart every file held, see [`rsing_library::song_files`].
+#[derive(Default)]
+pub(super) struct ChartFiles {
+    /// None in tests: they keep no list.
+    pub path: Option<PathBuf>,
+    pub list: rsing_library::SongFiles,
+    pub unsaved: bool,
 }
 
 /// Whether nothing on the way to or from this screen refers to a song by its
@@ -165,7 +201,11 @@ impl App {
     /// Read all song folders. The songs of now stay until that is done.
     pub(super) fn read_library_again(&mut self) {
         let wish = LibraryWish::of(&self.settings);
-        self.library_reading = Some(read_library(self.song_roots(), wish.every_version));
+        self.library_reading = Some(read_library(
+            self.song_roots(),
+            wish.every_version,
+            self.chart_files.path.clone(),
+        ));
         self.library_wish = wish;
     }
 
@@ -181,6 +221,7 @@ impl App {
 
     /// Take over the songs once they are read.
     pub(super) fn poll_library(&mut self) {
+        self.save_chart_files();
         let Some(reading) = &self.library_reading else {
             // One reading at a time; the last wish wins. Tests have no folder.
             if !self.library_root.as_os_str().is_empty()
@@ -196,8 +237,17 @@ impl App {
         }
         match reading.try_recv() {
             Err(mpsc::TryRecvError::Empty) => return,
-            Ok(library) => {
+            Ok(ReadLibrary {
+                library,
+                files,
+                changed,
+            }) => {
                 self.game.library = library.songs;
+                self.follow_changed_charts(changed);
+                if let Some(files) = files {
+                    self.chart_files.list = files;
+                    self.chart_files.unsaved = true;
+                }
                 self.panels.skipped = library.skipped;
                 // These knew the songs by their places.
                 self.medley.queue.clear();
@@ -221,6 +271,47 @@ impl App {
             self.open_song_select();
             self.song_select.set_filter(typed, &self.game.library);
         }
+    }
+
+    /// Another program has changed these charts. Results, mark and place in the
+    /// playlists go along, as after a change in the song editor.
+    fn follow_changed_charts(&mut self, changed: Vec<(usize, rsing_library::stats::SongMove)>) {
+        if changed.is_empty() {
+            return;
+        }
+        eprintln!("[rsing] results follow {} changed charts", changed.len());
+        for (index, change) in &changed {
+            self.settings.move_song(&change.old, &change.new);
+            self.panels
+                .move_song(&change.old, &self.game.library[*index]);
+            if let Some(history) = &mut self.statistics.songs {
+                history.move_song(change);
+            }
+        }
+        let moves = changed.into_iter().map(|(_, change)| change).collect();
+        let write = rsing_library::stats::worker::Write::MoveSongs(moves);
+        self.statistics.write(write);
+        self.save_settings();
+    }
+
+    /// Only when the statistics have moved the results. Before that the old list is
+    /// right: the next start finds the same changes again.
+    fn save_chart_files(&mut self) {
+        let worker = self.statistics.worker.as_ref();
+        let done = worker.is_none_or(|worker| worker.ready && worker.pending() == 0);
+        if !self.chart_files.unsaved || !done {
+            return;
+        }
+        self.chart_files.unsaved = false;
+        let (Some(path), list) = (&self.chart_files.path, &self.chart_files.list) else {
+            return;
+        };
+        let (path, list) = (path.clone(), list.clone());
+        std::thread::spawn(move || {
+            if let Err(error) = list.save(&path) {
+                eprintln!("[rsing] list of the song files: {error}");
+            }
+        });
     }
 
     /// Called in every frame. Entering the screen fills the groups, returns to
@@ -2046,7 +2137,7 @@ mod tests {
             songs,
             ..Default::default()
         };
-        sender.send(library).unwrap();
+        sender.send(library.into()).unwrap();
         app.poll_library();
         app.update_song_select(16.0);
         assert!(app.library_reading.is_none());
@@ -2066,7 +2157,7 @@ mod tests {
             songs: library().split_off(38),
             ..Default::default()
         };
-        sender.send(library).unwrap();
+        sender.send(library.into()).unwrap();
         for state in [
             AppState::Countdown,
             AppState::Gameplay,
@@ -2119,6 +2210,84 @@ mod tests {
         app.poll_library();
         assert_eq!(read(&mut app), ["One", "Two"]);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_chart_that_another_program_has_changed_keeps_what_belongs_to_it() {
+        use rsing_library::stats::{worker::Worker, Finish, Person, Score, Start, Store};
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("songs");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.mp3"), b"").unwrap();
+        let chart = |note: i32| {
+            let text = format!("#TITLE:A\n#ARTIST:B\n#BPM:120\n#MP3:a.mp3\n: 0 4 {note} La\nE\n");
+            std::fs::write(root.join("a.txt"), text).unwrap();
+        };
+        let read = |app: &mut App| {
+            app.read_library_again();
+            while app.library_reading.is_some() {
+                app.poll_library();
+            }
+            // The list of the files is written when the results have moved.
+            let started = std::time::Instant::now();
+            while app.chart_files.unsaved || !folder.path().join("files.json").exists() {
+                app.poll_statistics();
+                app.poll_library();
+                assert!(started.elapsed().as_secs() < 10);
+                std::thread::yield_now();
+            }
+            app.game.library[0].facts.key.clone()
+        };
+        chart(0);
+        let song = rsing_format::read_song(root.join("a.txt")).unwrap();
+        let statistics = folder.path().join("statistics.sqlite3");
+        let mut store = Store::open(&statistics).unwrap();
+        let start = Start {
+            id: "round".into(),
+            song,
+            category: String::new(),
+            players: vec![Person::guest("Ada".into())],
+            difficulties: vec!["easy".into()],
+            parts: vec![0],
+            mode: "sing".into(),
+            started: 1,
+        };
+        store.start(&start).unwrap();
+        let finish = Finish {
+            id: "round".into(),
+            ended: 2,
+            status: "completed".into(),
+            difficulties: vec!["easy".into()],
+            changed: false,
+            scores: vec![Score {
+                counted: true,
+                score: 5000,
+                hit: 1,
+                scored: 1,
+                streak: 1,
+            }],
+            round: None,
+            contest: None,
+        };
+        store.finish(&finish).unwrap();
+        drop(store);
+
+        let mut app = app_with(Settings::default());
+        app.game.state = AppState::MainMenu;
+        app.library_root = root.clone();
+        app.chart_files.path = Some(folder.path().join("files.json"));
+        app.statistics.worker = Some(Worker::open(Some(statistics.clone())));
+        let old = read(&mut app);
+        app.settings.favourites.insert(old.clone());
+        chart(7);
+        let new = read(&mut app);
+        assert_ne!(old, new);
+        assert!(app.settings.favourites.contains(&new));
+        assert!(!app.settings.favourites.contains(&old));
+        app.statistics.worker = None;
+        let store = Store::open(&statistics).unwrap();
+        let holder = store.record_holder(&new, 0, "easy").unwrap();
+        assert_eq!(holder, Some((5000, "Ada".to_string())));
     }
 
     #[test]
@@ -2176,8 +2345,10 @@ mod tests {
         let chart = "#TITLE:A\n#ARTIST:B\n#BPM:120\n#MP3:a.mp3\n: 0 4 0 La\nE\n";
         std::fs::write(root.join("Song/a.txt"), chart).unwrap();
         std::fs::write(root.join("Song/a.mp3"), b"").unwrap();
-        let library = read_library(vec![root.clone()], false).recv().unwrap();
-        assert_eq!(library.songs.len(), 1);
+        let library = read_library(vec![root.clone()], false, None)
+            .recv()
+            .unwrap();
+        assert_eq!(library.library.songs.len(), 1);
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -461,7 +461,7 @@ fn the_pages_show_the_source_without_looking_for_its_songs() {
         songs,
         ..Default::default()
     };
-    sender.send(read).unwrap();
+    sender.send(read.into()).unwrap();
     app.game.state = AppState::Profiles;
     app.poll_library();
     assert_eq!(shown(&app), Source::All);

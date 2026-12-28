@@ -760,7 +760,7 @@ mod tests {
         wait(&mut app, |app| ui(app).chart().is_some());
         // This reading has passed the folder and finds nothing there.
         let (sender, receiver) = channel();
-        sender.send(rsing_library::Library::default()).unwrap();
+        sender.send(Default::default()).unwrap();
         app.library_reading = Some(receiver);
         app.converter_target(Target::Save);
         wait(&mut app, |app| ui(app).notice.is_some());

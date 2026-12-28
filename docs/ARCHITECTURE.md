@@ -128,6 +128,13 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   title, artist, timing and notes. File names, category and lyrics are left out, so scores,
   favorites and the last song survive a moved or renamed folder. A chart with CP1250 letters
   keeps the fingerprint of its CP1252 reading, which older results use.
+- **Results follow a chart that another program has changed.** `song_files` keeps in
+  `song-files.json` which fingerprint every file had at the last scan. If a file has a new one, and
+  no file of the library has the old one any more, results, favorite and playlists move as after a
+  change in the song editor. They stay if a copy with the old content may be on a disk that is missing
+  now, and if title and artist are both new: that is another song in the same file. The list is
+  written after the statistics have moved the results, so a crash in between repeats the move and
+  loses nothing. A file that was renamed and changed at once is not recognized.
 - **Difficulty marks** from 1 to 5 come from pitch range, steps between notes, syllables per
   second, the longest note and the share of rap. They are an estimate that divides a normal
   library into useful groups, not a rule. A duet has the marks of its harder part.

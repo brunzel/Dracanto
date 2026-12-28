@@ -15,6 +15,7 @@ pub mod scanner;
 pub mod search;
 pub mod settings;
 pub mod shortcuts;
+pub mod song_files;
 pub mod timed_lyrics;
 
 pub use chart_files::{
@@ -36,6 +37,7 @@ pub use settings::{
     PICTURE_OFFSET_MAX_MS, PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_STEP_MS,
 };
 pub use shortcuts::{load_shortcuts, save_shortcuts, Shortcuts};
+pub use song_files::SongFiles;
 
 pub mod language;
 pub use language::{Language, PERSISTED_LANGUAGE_CODES};

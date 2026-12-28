@@ -19,6 +19,8 @@ pub enum Write {
     DeleteProfile(String),
     /// The results follow an edited chart to its new key.
     MoveSong(SongMove),
+    /// The same for all charts that another program has changed.
+    MoveSongs(Vec<SongMove>),
     /// Final ranks of a tournament that ended with a round without a record.
     Ranks(String, Vec<usize>),
 }
@@ -153,6 +155,7 @@ impl Worker {
                                     Write::Profile(p) => db.profile(p),
                                     Write::DeleteProfile(id) => db.delete_profile(id),
                                     Write::MoveSong(song) => db.move_song(song),
+                                    Write::MoveSongs(songs) => db.move_songs(songs),
                                     Write::Ranks(id, ranks) => db.ranks(id, ranks),
                                 });
                             if result.is_ok() {
