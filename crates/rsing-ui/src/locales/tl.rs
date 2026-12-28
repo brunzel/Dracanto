@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "Gumamit ng joker ng team na ito"),
     ("Turn the pages of the queue", "Lumipat ng pahina sa pila"),
     ("Take the last song out of the queue", "Alisin ang huling kanta sa pila"),
-    ("Open mic", "Open mic"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "Kumanta gamit ang telepono"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "I-scan ito gamit ang telepono, sa parehong Wi-Fi. Isang beses magbababala ang telepono dahil ang computer na ito mismo ang pumirma sa page: magpatuloy pa rin."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "Hindi maabot ng mga telepono ang computer na ito. Ikonekta ito sa network at subukan ulit."),

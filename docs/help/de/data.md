@@ -12,7 +12,8 @@ Dracanto bewahrt seine Daten in einem Ordner auf:
 
 Alles bleibt auf deinem Computer. Das Spiel schickt nichts ins Internet. Nur wenn du
 [Handys](open-mic.md) benutzt, öffnet es eine Seite in deinem eigenen Netz: Wer das Bild gescannt hat,
-sieht dort die Songliste, die Namen und Wünsche der Gäste und kann Songs anhören.
+sieht dort die Songliste, die Namen und Wünsche der Gäste und kann Songs
+anhören und ihre Texte lesen.
 
 | Datei | Inhalt |
 |---|---|

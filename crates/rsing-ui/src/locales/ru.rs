@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "Использовать джокер этой команды"),
     ("Turn the pages of the queue", "Листать страницы очереди"),
     ("Take the last song out of the queue", "Убрать последнюю песню из очереди"),
-    ("Open mic", "Свободный микрофон"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "Пой с телефоном"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "Отсканируй это телефоном в той же сети Wi-Fi. Телефон один раз предупредит, потому что компьютер сам подписывает свою страницу: всё равно продолжай."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "Телефоны не видят этот компьютер. Подключи его к сети и попробуй ещё раз."),

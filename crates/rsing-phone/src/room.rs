@@ -54,6 +54,11 @@ pub enum FromPhone {
     Withdraw {
         song: String,
     },
+    /// Sing a song also if nobody else wants to, or rather wait.
+    Alone {
+        song: String,
+        alone: bool,
+    },
     /// What only the organizer may do.
     Organize {
         #[serde(flatten)]
@@ -90,6 +95,11 @@ pub enum Order {
     },
     Assign {
         song: String,
+        singers: Vec<String>,
+    },
+    /// More singers for a group or an open wish.
+    Join {
+        group: u64,
         singers: Vec<String>,
     },
     Give {
@@ -285,12 +295,14 @@ impl Inside {
                 self.singers.retain(|entered| entered.guest.id != singer);
             }
             Order::Assign { song, singers } => {
-                let mut ids: Vec<_> = singers.iter().collect();
-                ids.dedup();
-                let guests = ids.into_iter().filter_map(|id| self.guest(id)).collect();
+                let guests = singers.iter().filter_map(|id| self.guest(id)).collect();
                 if self.songs.has(&song) {
                     self.wishes.assign(&song, guests);
                 }
+            }
+            Order::Join { group, singers } => {
+                let guests = singers.iter().filter_map(|id| self.guest(id)).collect();
+                self.wishes.join(group, guests);
             }
             Order::Give { singer, choice } => {
                 let entered = self.singers.iter_mut().find(|s| s.guest.id == singer);
@@ -663,23 +675,22 @@ impl Room {
         id.is_some()
     }
 
-    /// The groups that wait for the stage.
-    pub fn queue(&self) -> Vec<Group> {
-        self.inside().wishes.queue().to_vec()
+    pub fn alone(&self, place: usize, connection: u64, song: &str, alone: bool) -> bool {
+        let id = self.with(place, connection, |phone| phone.id.clone());
+        if let Some(id) = &id {
+            self.inside().wishes.alone(song, id, alone);
+        }
+        id.is_some()
     }
 
-    /// How often somebody has found others to sing with.
-    pub fn found(&self) -> u64 {
-        self.inside().wishes.found()
+    /// The groups that wait for the stage.
+    pub fn queue(&self) -> Vec<Group> {
+        self.inside().wishes.queue().cloned().collect()
     }
 
     /// The next group, which is on the stage from now on.
     pub fn take_group(&self) -> Option<Group> {
         self.inside().wishes.take_first()
-    }
-
-    pub fn postpone_group(&self) {
-        self.inside().wishes.postpone_first();
     }
 
     /// The group on the stage goes back to the head of the queue.
@@ -991,6 +1002,8 @@ mod tests {
             medley: true,
             preview: None,
             audio: None,
+            chart: Default::default(),
+            lyrics: Default::default(),
         }]));
         room.offer_microphones(vec![("USB".into(), 0)]);
         room.accept(true);
@@ -1040,6 +1053,13 @@ mod tests {
             room.microphones(),
             [("Opa".to_string(), ("USB".to_string(), 0))]
         );
+        send(r#""order":"add","name":"Oma""#);
+        let (oma, group) = (board().singers[3].id.clone(), room.queue()[0].id);
+        send(&format!(
+            r#""order":"join","group":{group},"singers":["{oma}","{opa}","nobody"]"#
+        ));
+        assert_eq!(room.queue()[0].names(), ["Opa", "Ada", "Oma"]);
+        send(&format!(r#""order":"remove","singer":"{oma}""#));
         send(r#""order":"start""#);
         assert!(room.wants_start() && !room.wants_start());
         send(&format!(r#""order":"remove","singer":"{opa}""#));
@@ -1058,6 +1078,8 @@ mod tests {
             medley: true,
             preview: None,
             audio: None,
+            chart: Default::default(),
+            lyrics: Default::default(),
         };
         room.set_songs(Songs::new(vec![song("x"), song("y")]));
         room.accept(true);
@@ -1073,7 +1095,6 @@ mod tests {
         );
         assert!(board(Some(first.revision)).is_none());
         room.wish(bob, two, "x");
-        assert_eq!(room.found(), 1);
         let pair = board(Some(first.revision)).unwrap();
         assert!(pair.open.is_empty() && pair.queue[0].mine);
         // The song disappears from the library.

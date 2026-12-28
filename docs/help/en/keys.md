@@ -116,7 +116,7 @@
 | `F2` | Choose a profile |
 | `Esc` | Standings |
 
-## Open mic
+## Open Mic
 
 | Key | Effect |
 |---|---|

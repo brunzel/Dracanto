@@ -15,7 +15,7 @@ Crates, binary target and environment variables carry the short name `rsing`.
 | [docs/SONG-FORMAT.md](docs/SONG-FORMAT.md) | parsing, timing or metadata of songs |
 | [docs/LOCALIZATION.md](docs/LOCALIZATION.md) | adding or changing text on the screen |
 | [docs/CANTI.md](docs/CANTI.md) | the 3D model and its animations |
-| [docs/PHONES.md](docs/PHONES.md) | phones as microphones; [the plan](docs/OPEN-MIC-PLAN.md) of the party mode Open mic |
+| [docs/PHONES.md](docs/PHONES.md) | phones as microphones; [the plan](docs/OPEN-MIC-PLAN.md) of the party mode Open Mic |
 
 If a document and the code disagree, the code and its tests are right. Fix the
 document.

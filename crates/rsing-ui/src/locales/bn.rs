@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "এই দলের একটি জোকার ব্যবহার করুন"),
     ("Turn the pages of the queue", "মেডলি তালিকার পৃষ্ঠা বদলান"),
     ("Take the last song out of the queue", "মেডলি তালিকার শেষ গান বাদ দিন"),
-    ("Open mic", "ওপেন মাইক"),
+    ("Open Mic", "ওপেন মাইক"),
     ("Sing with your phone", "ফোন দিয়ে গান গাও"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "একই ওয়াই-ফাইতে ফোন দিয়ে এটি স্ক্যান করুন। এই কম্পিউটার নিজেই পেজে স্বাক্ষর করে বলে ফোন একবার সতর্ক করে: তবু এগিয়ে যান।"),
     ("Phones can't reach this computer. Connect it to a network and try again.", "ফোনগুলি এই কম্পিউটারে পৌঁছাতে পারছে না। এটিকে নেটওয়ার্কে যুক্ত করে আবার চেষ্টা করুন।"),

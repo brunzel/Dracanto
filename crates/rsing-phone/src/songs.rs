@@ -1,9 +1,15 @@
-//! The songs that guests can choose, and their sound for listening on the phone.
+//! The songs that guests can choose, the search in their lyrics, and sound and text for
+//! listening on the phone.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+
+use serde::Serialize;
+
+use rsing_format::beat_to_ms;
+use rsing_library::search::{fold, SearchText, SongQuery};
 
 use crate::http::respond;
 
@@ -20,15 +26,53 @@ pub struct Song {
     /// Where listening begins, in seconds.
     pub preview: Option<f64>,
     pub audio: Option<PathBuf>,
+    /// The file with the notes, for the lines while listening.
+    pub chart: PathBuf,
+    pub lyrics: SearchText,
+}
+
+struct Files {
+    audio: Option<PathBuf>,
+    chart: PathBuf,
+}
+
+/// Folded, for the search.
+struct Texts {
+    id: String,
+    title: String,
+    artist: String,
+    lyrics: SearchText,
 }
 
 #[derive(Default)]
 pub struct Songs {
     /// The list as the pages read it.
     list: Vec<u8>,
-    audio: HashMap<String, Option<PathBuf>>,
+    files: HashMap<String, Files>,
     medley: HashSet<String>,
+    texts: Vec<Texts>,
 }
+
+/// A line of the lyrics.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Words {
+    /// In the sound.
+    pub start_ms: f64,
+    pub text: String,
+}
+
+/// Songs with the text somewhere in their lyrics.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Found {
+    pub count: usize,
+    /// Ids of the first ones, and the words around the hit.
+    pub songs: Vec<(String, String)>,
+}
+
+/// More songs do not help anybody on a small screen.
+const MAX_FOUND: usize = 60;
+/// Letters around the hit.
+const AROUND: usize = 24;
 
 /// The parts of a medley, or the only song. Guests wish for a medley as "id+id+id".
 pub fn parts(wish: &str) -> impl Iterator<Item = &str> {
@@ -41,11 +85,12 @@ pub const MEDLEY_SONGS: usize = 5;
 impl Songs {
     /// Of several copies of a song, the first one counts.
     pub fn new(songs: Vec<Song>) -> Self {
-        let mut audio = HashMap::new();
+        let mut files = HashMap::new();
+        let mut texts = Vec::new();
         let mut list = Vec::new();
         let mut medley = HashSet::new();
         for song in songs {
-            if song.id.is_empty() || audio.contains_key(&song.id) {
+            if song.id.is_empty() || files.contains_key(&song.id) {
                 continue;
             }
             list.push(serde_json::json!([
@@ -59,12 +104,20 @@ impl Songs {
             if song.medley {
                 medley.insert(song.id.clone());
             }
-            audio.insert(song.id, song.audio);
+            texts.push(Texts {
+                id: song.id.clone(),
+                title: fold(&song.title),
+                artist: fold(&song.artist),
+                lyrics: song.lyrics,
+            });
+            let (audio, chart) = (song.audio, song.chart);
+            files.insert(song.id, Files { audio, chart });
         }
         Self {
             list: serde_json::Value::Array(list).to_string().into_bytes(),
-            audio,
+            files,
             medley,
+            texts,
         }
     }
 
@@ -79,7 +132,7 @@ impl Songs {
     pub fn has(&self, wish: &str) -> bool {
         let songs: Vec<_> = parts(wish).collect();
         match songs.as_slice() {
-            [song] => self.audio.contains_key(*song),
+            [song] => self.files.contains_key(*song),
             songs => {
                 let different: HashSet<_> = songs.iter().collect();
                 songs.len() == MEDLEY_SONGS
@@ -91,8 +144,47 @@ impl Songs {
 
     /// Only files of songs in the list ever leave the computer.
     pub fn audio(&self, id: &str) -> Option<PathBuf> {
-        self.audio.get(id).cloned().flatten()
+        self.files.get(id)?.audio.clone()
     }
+
+    /// Songs with the typed text in their lyrics. The pages themselves find those with
+    /// a matching title or artist.
+    pub fn search(&self, typed: &str) -> Found {
+        let query = SongQuery::new(typed.trim());
+        let hits = self.texts.iter().filter(|song| {
+            query.in_names(&song.title, &song.artist).is_none()
+                && query.in_lyrics(&song.lyrics).is_some()
+        });
+        let mut found = Found::default();
+        for song in hits {
+            found.count += 1;
+            if found.songs.len() < MAX_FOUND {
+                let words = song.lyrics.excerpt(typed.trim(), AROUND);
+                found
+                    .songs
+                    .push((song.id.clone(), words.unwrap_or_default()));
+            }
+        }
+        found
+    }
+
+    /// The lyrics line by line, in the order of their times.
+    pub fn lyrics(&self, id: &str) -> Vec<Words> {
+        let song = self.files.get(id);
+        let song = song.and_then(|files| rsing_format::read_song(&files.chart).ok());
+        song.map(|song| lines(&song)).unwrap_or_default()
+    }
+}
+
+fn lines(song: &rsing_format::Song) -> Vec<Words> {
+    let (bpm, gap_ms) = (song.metadata.bpm, song.metadata.gap_ms as f64);
+    let words = song.lines.iter().map(|line| Words {
+        start_ms: beat_to_ms(line.start_beat(), bpm, gap_ms),
+        text: line.lyric().trim().to_string(),
+    });
+    words
+        .filter(|line| !line.text.is_empty() && line.start_ms.is_finite())
+        .collect()
 }
 
 /// The first and the last byte that a browser asks for. `None` for all of them.
@@ -186,6 +278,8 @@ mod tests {
             medley: title != "z",
             preview: None,
             audio: Some(title.into()),
+            chart: PathBuf::new(),
+            lyrics: SearchText::new(format!("words about {title} and more")),
         };
         let songs = Songs::new(vec![song("1", "x"), song("1", "copy"), song("", "y")]);
         assert_eq!(songs.list(), br#"[["1","x","A",false,null,true]]"#);
@@ -193,6 +287,7 @@ mod tests {
         assert!(songs.has("1") && !songs.has(""));
         assert_eq!(songs.audio("../x"), None);
         assert_eq!(Songs::default().list(), b"[]");
+        assert!(songs.lyrics("1").is_empty(), "the file is gone");
 
         let titles = [
             ("1", "a"),
@@ -204,8 +299,27 @@ mod tests {
         ];
         let songs = Songs::new(titles.map(|(id, title)| song(id, title)).to_vec());
         assert!(songs.has("1+2+3+4+5") && songs.has("5+1+2+3+4") && songs.has("6"));
+        let found = songs.search(" About Á ");
+        assert_eq!(found.count, 1);
+        assert_eq!(found.songs[0].0, "1");
+        assert!(found.songs[0].1.contains("about a"), "{found:?}");
+        assert_eq!(songs.search("words").songs.len(), 6);
+        assert_eq!(songs.search("a").count, 0, "in every artist");
+        assert_eq!(songs.search(" "), Found::default());
         for wrong in ["1+2+3+4+6", "1+1+2+3+4", "1+2", "+", "1+2+3+4+9"] {
             assert!(!songs.has(wrong), "{wrong}");
         }
+    }
+
+    #[test]
+    fn lines_begin_with_their_first_note_in_the_sound() {
+        let chart = "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:60\n#GAP:1000\n\
+                     : 0 2 0 One\n: 2 2 0  two\n- 6\n: 7 1 0 ~\n- 8\n: 8 2 0 Three\nE\n";
+        let lines = lines(&rsing_format::parse_song(chart));
+        let lines: Vec<_> = lines
+            .iter()
+            .map(|l| (l.start_ms, l.text.as_str()))
+            .collect();
+        assert_eq!(lines, [(1000.0, "One two"), (3000.0, "Three")]);
     }
 }

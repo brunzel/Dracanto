@@ -1,4 +1,4 @@
-//! The party mode Open mic, see [`rsing_ui::open_mic`]: it opens the door for the phones,
+//! The party mode Open Mic, see [`rsing_ui::open_mic`]: it opens the door for the phones,
 //! brings the groups from the queue on the stage, checks their microphones before, and
 //! keeps the standings after every round.
 
@@ -69,6 +69,8 @@ impl App {
             medley: rsing_ui::song_list::suits_medley(song, tagged_only),
             preview: song.metadata.preview_start,
             audio: song.audio.as_ref().map(|name| song.folder.join(name)),
+            chart: song.txt_path.clone(),
+            lyrics: song.lyrics.clone(),
         });
         let songs = songs.collect();
         self.open_mic.songs.clear();

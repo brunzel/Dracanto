@@ -116,7 +116,7 @@
 | `F2` | Profil wählen |
 | `Esc` | Rangliste |
 
-## Wunschkonzert
+## Open Mic
 
 | Taste | Wirkung |
 |---|---|

@@ -1,7 +1,7 @@
 # Phones as microphones
 
 Guests scan a picture, open a page in the browser of their phone and sing; nothing is installed.
-The game uses this in every mode (`F10`) and in the party mode [Open mic](help/en/open-mic.md).
+The game uses this in every mode (`F10`) and in the party mode [Open Mic](help/en/open-mic.md).
 This document is about the technology. The decisions behind the party mode are in
 [OPEN-MIC-PLAN.md](OPEN-MIC-PLAN.md).
 
@@ -54,7 +54,7 @@ apart is in the way.
   the queue and the organizers. A page gets it only when its number has changed. `Wishes` has the
   rules and knows nothing of phones or the network.
 - **The song on the phone** is loaded whole and then played. Safari plays no media over a certificate that
-  was only accepted by hand.
+  was only accepted by hand. The lines of its lyrics come with their times from the chart.
 - **Standby stops the recording.** The page keeps the screen on. If somebody locks the phone anyway, the
   computer shows it as paused, and the page goes on by itself when it is visible again. If the browser
   insists on a tap, the page asks for one.
@@ -75,8 +75,8 @@ apart is in the way.
 - Checked with simulated phones over the real connection, on 28 December 2026: wishes, groups, an
   organizer who assigns a medley, a microphone that comes late, and a lost connection. With packets up to
   120 ms late, a perfect singer reached 10,000 points.
-- Checked in Chrome at the size of a phone and of a tablet: signing in, wishing, joining, listening,
-  assigning.
+- Checked in Chrome at the size of a phone and of a tablet: signing in, wishing, joining, listening
+  with lyrics, searching in lyrics, singing alone, assigning, adding singers.
 - **Not checked:** the finished game with real phones, Android, Safari on a real iPhone, calls, going on
   after standby on a real phone, and many phones at once in one Wi-Fi.
 

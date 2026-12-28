@@ -21,7 +21,7 @@ Mikrofone und zeigt, wie gut jeder von euch die Töne trifft.
 | **Singen** | ein Song für 1–6 [Spieler](players.md) |
 | **Challenge** | ein [Turnier](challenge.md) für 2–9 Leute |
 | **Party** | ein Abend mit [zwei oder drei Teams](party.md) |
-| **Wunschkonzert** | Gäste [suchen am Handy Songs aus](open-mic.md) |
+| **Open Mic** | Gäste [suchen am Handy Songs aus](open-mic.md) |
 | **Medley** | [Ausschnitte](medley.md) aus mehreren Songs hintereinander |
 | **Statistiken** | [Rekorde, Verlauf und Spieler](statistics.md) |
 | **Einstellungen** | [alles, was sich ändern lässt](settings.md) |

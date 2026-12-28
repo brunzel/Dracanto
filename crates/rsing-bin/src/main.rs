@@ -1079,7 +1079,7 @@ impl App {
                             self.game.state = AppState::ChallengeSetup;
                         }
                         Some("Party") => self.open_party(),
-                        Some("Open mic") => self.open_open_mic(),
+                        Some("Open Mic") => self.open_open_mic(),
                         Some("Stats") => self.open_stats(),
                         Some("Settings") => self.game.state = AppState::Settings,
                         _ => {}

@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "使用本队的一次换歌机会"),
     ("Turn the pages of the queue", "翻阅队列的页面"),
     ("Take the last song out of the queue", "移除队列中的最后一首歌"),
-    ("Open mic", "自由开唱"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "用手机唱歌"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "请用同一 Wi-Fi 下的手机扫描。由于这台电脑自行签署网页，手机会警告一次：请继续访问。"),
     ("Phones can't reach this computer. Connect it to a network and try again.", "手机无法连接这台电脑。请将它接入网络后重试。"),

@@ -3,8 +3,9 @@
 ## Unreleased
 
 - Phones as microphones, without an app (`F10`)
-- Party mode **Open mic**: guests choose songs on their phones, up to six sing together, with a queue,
+- Party mode **Open Mic**: guests choose songs on their phones, up to six sing together, with a queue,
   an organizer, medleys of five songs and standings after every round
+- On the phone: search in the lyrics, and listen to a song with its lyrics
 - Every microphone and every phone model has its own delay, measured on the microphone page (`Enter`)
 - Pitches count by the time at which they were sung
 

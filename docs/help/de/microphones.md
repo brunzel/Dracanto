@@ -63,7 +63,7 @@ lauter oder geh näher heran.
 
 Auch ein Handy kann ein Mikrofon sein. `F10` zeigt in den Menüs ein Bild: Scanne es mit dem
 Handy, im selben WLAN, und wähle deinen Namen. Für einen ganzen Abend mit Handys gibt es das
-[Wunschkonzert](open-mic.md).
+[Open Mic](open-mic.md).
 
 Handys desselben Modells sind gleich spät, deshalb gehört die Verzögerung zum Modell. Ein Modell,
 das nie gemessen wurde, bekommt 120 ms. Miss es hier einmal wie oben, mit dem Handy des gewählten

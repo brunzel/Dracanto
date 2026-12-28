@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "このチームのジョーカーを使う"),
     ("Turn the pages of the queue", "曲リストのページをめくる"),
     ("Take the last song out of the queue", "曲リストの最後の曲を外す"),
-    ("Open mic", "オープンマイク"),
+    ("Open Mic", "オープンマイク"),
     ("Sing with your phone", "スマホで歌おう"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "同じWi-Fiにつないだスマホで読み取ってください。このパソコンが自分でページに署名しているため、一度だけ警告が出ます。そのまま進んでください。"),
     ("Phones can't reach this computer. Connect it to a network and try again.", "スマホがこのパソコンに接続できません。ネットワークにつないで、もう一度お試しください。"),

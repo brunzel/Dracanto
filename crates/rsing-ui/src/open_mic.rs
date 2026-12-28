@@ -1,4 +1,4 @@
-//! The party mode Open mic: guests choose songs on their phones, and whoever wants the
+//! The party mode Open Mic: guests choose songs on their phones, and whoever wants the
 //! same one sings together. The page shows the picture for the phones, who sings next, who
 //! is there, and after every round the standings.
 
@@ -9,7 +9,7 @@ use crate::pointer::Action;
 use crate::starlight;
 use crate::stats::Canvas;
 
-pub const TITLE: &str = "Open mic";
+pub const TITLE: &str = "Open Mic";
 pub const SING_WITH_PHONE: &str = "Sing with your phone";
 pub const SCAN: &str = "Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.";
 pub const UNREACHABLE: &str =

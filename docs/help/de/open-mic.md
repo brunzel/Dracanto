@@ -1,4 +1,4 @@
-# Wunschkonzert
+# Open Mic
 
 Für einen Abend ohne Plan: Ein Bild mit einem QR-Code hängt an der Wand, die Gäste scannen es
 und suchen am Handy Songs aus. Wer denselben Song will, singt zusammen. Auf den Handys muss
@@ -7,7 +7,7 @@ nichts installiert werden. Mit iPads und anderen Tablets geht es genauso.
 ## Den Abend vorbereiten
 
 1. Verbinde den Computer und die Handys mit demselben WLAN.
-2. Wähle im Hauptmenü **Wunschkonzert**. Links steht das Bild.
+2. Wähle im Hauptmenü **Open Mic**. Links steht das Bild.
 3. Drucke es mit `P`. Es gilt auch nach einem Neustart des Spiels, solange der Computer seine
    Adresse im Netz behält.
 4. Wähle mit `←` und `→` die Zahl der Runden oder lass es bei **Offenes Ende**.
@@ -26,10 +26,15 @@ Das Mikrofon des Handys bleibt aus, bis du es einschaltest.
 
 ## Songs aussuchen
 
-- Suche nach Titel oder Interpret. **Anhören** spielt den Song auf deinem Handy.
+- Suche nach Titel, Interpret oder Wörtern aus dem Liedtext.
+- `▶` spielt den Song auf deinem Handy. Der Text läuft dabei mit.
 - **Will ich singen** ist dein Wunsch. Du kannst fünf offene Wünsche haben.
 - Will jemand anderes denselben Song, seid ihr eine Gruppe und steht in der Warteschlange. Dein
   Handy sagt es dir.
+- Meldet sich niemand, tippe bei deinem Wunsch auf **Notfalls allein**. Dann steht er in der
+  Warteschlange, und andere können trotzdem noch mitsingen. **Nur mit anderen** nimmt das zurück.
+- Der erste Wunsch für einen Song bestimmt den Platz in der Warteschlange. Du verlierst nichts,
+  wenn erst später jemand dazukommt.
 - Unter **Hier fehlt noch jemand** siehst du die Wünsche der anderen. Mit **Mitsingen** machst
   du mit. Ein Song hat Platz für sechs Sänger.
 - Ein **Medley** hat fünf Songs. Such sie selbst aus oder lass mit **Zufällig auffüllen** den
@@ -68,6 +73,7 @@ Jemand sollte den Abend im Blick haben. Wähle rechts mit `↑` und `↓` einen 
 
 - Sänger ohne Handy hinzufügen und entfernen
 - einer bis sechs Personen einen Song oder ein Medley zuweisen
+- Sänger zu einer Gruppe oder einem offenen Wunsch hinzufügen
 - allen ein Mikrofon geben
 - Gruppen nach vorn holen oder entfernen
 - den nächsten Song starten.

@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "Yi amfani da damar sauyawa ta wannan ƙungiya"),
     ("Turn the pages of the queue", "Juya shafukan jerin"),
     ("Take the last song out of the queue", "Cire waƙar ƙarshe daga jerin"),
-    ("Open mic", "Makirufo a buɗe"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "Yi waƙa da wayarka"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "Duba wannan da waya, a Wi-Fi ɗaya. Wayar za ta yi gargaɗi sau ɗaya, domin wannan kwamfuta tana sa hannu da kanta: ci gaba duk da haka."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "Wayoyi ba sa isa ga wannan kwamfuta. Haɗa ta da hanyar sadarwa ka sake gwadawa."),

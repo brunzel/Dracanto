@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "இந்த அணியின் ஒரு ஜோக்கரைப் பயன்படுத்து"),
     ("Turn the pages of the queue", "வரிசையின் பக்கங்களை மாற்று"),
     ("Take the last song out of the queue", "வரிசையின் கடைசிப் பாடலை எடுத்துவிடு"),
-    ("Open mic", "ஓபன் மைக்"),
+    ("Open Mic", "ஓபன் மைக்"),
     ("Sing with your phone", "உன் ஃபோனில் பாடு"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "அதே வைஃபையில் ஃபோனால் இதை ஸ்கேன் செய்யவும். இந்தக் கணினி தன் பக்கத்தில் தானே கையொப்பமிடுவதால் ஃபோன் ஒருமுறை எச்சரிக்கும்: இருந்தும் தொடரவும்."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "ஃபோன்களால் இந்தக் கணினியை அடைய முடியவில்லை. இதை நெட்வொர்க்கில் இணைத்து மீண்டும் முயலவும்."),

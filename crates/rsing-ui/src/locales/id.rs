@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "Gunakan satu joker tim ini"),
     ("Turn the pages of the queue", "Balik halaman antrean"),
     ("Take the last song out of the queue", "Keluarkan lagu terakhir dari antrean"),
-    ("Open mic", "Panggung bebas"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "Bernyanyi dengan ponselmu"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "Pindai ini dengan ponsel di Wi-Fi yang sama. Ponsel memperingatkan sekali karena komputer ini menandatangani halamannya sendiri: tetap lanjutkan."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "Ponsel tidak dapat menjangkau komputer ini. Sambungkan ke jaringan lalu coba lagi."),

@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "Use one joker of dis team"),
     ("Turn the pages of the queue", "Turn di pages of di list"),
     ("Take the last song out of the queue", "Remove di last song from di list"),
-    ("Open mic", "Open mic"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "Sing with your phone"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "Scan this with the phone, for the same Wi-Fi. The phone go warn one time, because this computer sign im page by imself: continue anyway."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "Phones no fit reach this computer. Connect am to network and try again."),

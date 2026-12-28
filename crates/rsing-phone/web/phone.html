@@ -40,6 +40,13 @@
   #search { margin: 0; }
   #mix { position: sticky; top: 8px; padding: 0 14px; border-radius: 14px; background: #171c29; border: 1px solid #f0b43c; }
   .row button[aria-pressed=true] { background: #71e9df; color: #10131c; }
+  #heard { position: sticky; bottom: 12px; padding: 0 14px; border-radius: 14px; background: #171c29; border: 1px solid #f0b43c; }
+  #heard .row { border: 0; }
+  #lyrics { position: relative; height: min(34dvh, 260px); overflow-y: auto; text-align: center; }
+  /* The first and the last line can stand in the middle too. */
+  #lyrics::before, #lyrics::after { content: ""; display: block; height: 42%; }
+  #lyrics p { padding: 5px 0; color: #a9b0c0; overflow-wrap: anywhere; }
+  #lyrics .now { color: #f0b43c; font-weight: 700; }
   .row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #1e2433; }
   .row div { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
   .row button { width: auto; min-width: 48px; min-height: 48px; padding: 8px 14px; font-size: 16px; white-space: nowrap; }
@@ -101,6 +108,7 @@
 <section id="stage" hidden>
   <button type="button" id="begin" data-text="begin"></button>
   <div id="queue"></div>
+  <div id="waiting" hidden><h2 data-text="open"></h2><div></div></div>
   <h2 data-text="singers"></h2>
   <form id="add">
     <input id="new" maxlength="20" autocomplete="off" required>
@@ -111,12 +119,16 @@
 <dialog id="assign">
   <form method="dialog">
     <h2 id="assigned"></h2>
-    <p data-text="whom"></p>
+    <p id="places"></p>
     <div id="whom"></div>
-    <button id="give" value="ok" data-text="enqueue"></button>
+    <button id="give" value="ok"></button>
     <button value="" data-text="cancel" class="plain" formnovalidate></button>
   </form>
 </dialog>
+<section id="heard" hidden>
+  <div id="playing"></div>
+  <div id="lyrics" tabindex="0" hidden></div>
+</section>
 <audio id="player" preload="auto"></audio>
 <p class="small" data-text="privacy"></p>
 <p class="small" data-text="ai"></p>
@@ -127,25 +139,27 @@ const TEXTS = {
     name: "Your name", signin: "Sign in",
     songs: "Songs", sing: "Microphone", on: "Turn the microphone on", off: "Turn the microphone off",
     pairs: "Next on the stage", open: "Looking for others to sing with", choose: "Choose a song",
-    search: "Title or artist", wish: "I want to sing this", withdraw: "Not any more", join: "Sing along",
+    search: "Title, artist or lyrics", wish: "I want to sing this", withdraw: "Not any more", join: "Sing along",
+    alone: "Sing alone if need be", others: "Only with others", lyrics: "Lyrics",
     listen: "Listen", quiet: "Stop listening", duet: "duet", you: "you", loading: "Loading …",
     silent: "This phone can't play the song.", stage: "Sing first, then listen.",
     count: (shown, all) => shown < all ? `${shown} of ${all} songs. Search to see others.` : `${all} songs`,
     most: "You already wait for five songs. Take one back to choose another.",
     medley: "Medley", part: "Add to the medley", unpart: "Take out of the medley", clear: "Empty",
-    parts: (names) => `Medley, ${names.length} of 5: ${names.join(", ")}`, two: "A medley has five songs.", random: "Fill up at random",
+    parts: (names) => [`Medley, ${names.length} of 5`, names.join(", ")].filter(Boolean).join(": "), two: "A medley has five songs.", random: "Fill up at random",
     organize: "Organize", begin: "Start the next song", singers: "Singers", add: "Add a singer",
     newname: "Name of somebody without a phone", assign: "Assign", whom: "Who sings? One to six.",
+    more: "Add singers", free: (n) => n === 1 ? "Who sings too? One more." : `Who sings too? Up to ${n} more.`,
     enqueue: "Put in the queue", cancel: "Cancel", first: "First", remove: "Remove",
     away: "not connected", phone: "own phone", nobody: "any microphone",
     pair: (song, others) => !others ? `You sing “${song}”.` : `“${song}” together with ${others}!`,
     with: "I sing with", this: "this phone", channel: "channel",
     wired: (name) => `You sing into the microphone “${name}”.`,
-    place: (n) => n === 1 ? "You are next." : `Place ${n} in the queue`,
+    place: (n) => n === 1 ? "Next on the stage." : `Place ${n} in the queue`,
     turn: (song) => `Your turn: “${song}”.`,
     mute: "The microphone is off. You need it only for singing.",
     who: "Who are you in the game?",
-    privacy: "Your voice stays on this phone. Only pitch, loudness, your name, your wishes and the model of the phone go to the computer in your network.",
+    privacy: "Your voice stays on this phone. Only pitch, loudness, your name, your searches and wishes and the model of the phone go to the computer in your network.",
     ai: "Dracanto was made with AI.",
     ready: "Hold the lower end of the phone close to your mouth.",
     lost: "No connection to the computer. Trying again …",
@@ -161,25 +175,27 @@ const TEXTS = {
     name: "Dein Name", signin: "Anmelden",
     songs: "Songs", sing: "Mikrofon", on: "Mikrofon einschalten", off: "Mikrofon ausschalten",
     pairs: "Als Nächstes auf der Bühne", open: "Hier fehlt noch jemand", choose: "Song aussuchen",
-    search: "Titel oder Interpret", wish: "Will ich singen", withdraw: "Doch nicht", join: "Mitsingen",
+    search: "Titel, Interpret oder Liedtext", wish: "Will ich singen", withdraw: "Doch nicht", join: "Mitsingen",
+    alone: "Notfalls allein", others: "Nur mit anderen", lyrics: "Liedtext",
     listen: "Anhören", quiet: "Anhören beenden", duet: "Duett", you: "du", loading: "Lade …",
     silent: "Dieses Handy kann den Song nicht abspielen.", stage: "Erst singen, dann anhören.",
     count: (shown, all) => shown < all ? `${shown} von ${all} Songs. Die Suche zeigt andere.` : `${all} Songs`,
     most: "Du wartest schon auf fünf Songs. Nimm einen zurück, um einen anderen zu wählen.",
     medley: "Medley", part: "Zum Medley dazu", unpart: "Aus dem Medley nehmen", clear: "Leeren",
-    parts: (names) => `Medley, ${names.length} von 5: ${names.join(", ")}`, two: "Ein Medley hat fünf Songs.", random: "Zufällig auffüllen",
+    parts: (names) => [`Medley, ${names.length} von 5`, names.join(", ")].filter(Boolean).join(": "), two: "Ein Medley hat fünf Songs.", random: "Zufällig auffüllen",
     organize: "Organisieren", begin: "Nächsten Song starten", singers: "Sänger", add: "Sänger hinzufügen",
     newname: "Name von jemandem ohne Handy", assign: "Zuweisen", whom: "Wer singt? Eine bis sechs Personen.",
+    more: "Sänger dazu", free: (n) => n === 1 ? "Wer singt mit? Eine Person noch." : `Wer singt mit? Bis zu ${n} Personen noch.`,
     enqueue: "In die Warteschlange", cancel: "Abbrechen", first: "Zuerst", remove: "Entfernen",
     away: "nicht verbunden", phone: "eigenes Handy", nobody: "irgendein Mikrofon",
     pair: (song, others) => !others ? `Du singst „${song}“.` : `„${song}“ zusammen mit ${others}!`,
     with: "Ich singe mit", this: "diesem Handy", channel: "Kanal",
     wired: (name) => `Du singst in das Mikrofon „${name}“.`,
-    place: (n) => n === 1 ? "Ihr seid als Nächste dran." : `Platz ${n} in der Warteschlange`,
-    turn: (song) => `Ihr seid dran: „${song}“.`,
+    place: (n) => n === 1 ? "Als Nächstes dran." : `Platz ${n} in der Warteschlange`,
+    turn: (song) => `Jetzt dran: „${song}“.`,
     mute: "Das Mikrofon ist aus. Du brauchst es nur zum Singen.",
     who: "Wer bist du im Spiel?",
-    privacy: "Deine Stimme bleibt auf dem Handy. Nur Tonhöhe, Lautstärke, dein Name, deine Wünsche und das Handymodell gehen an den Computer in deinem Netz.",
+    privacy: "Deine Stimme bleibt auf dem Handy. Nur Tonhöhe, Lautstärke, dein Name, deine Suchen und Wünsche und das Handymodell gehen an den Computer in deinem Netz.",
     ai: "Dracanto wurde mit KI erstellt.",
     ready: "Halte das untere Ende des Handys nah an den Mund.",
     lost: "Keine Verbindung zum Computer. Neuer Versuch …",
@@ -466,8 +482,13 @@ const MOST = 6;
 let me = "";
 function showSongs() {
   const mine = (id) => [...board.open, ...board.queue].some((entry) => entry.mine && entry.song === id);
-  const act = (id, label) => mine(id) ? button(text.withdraw, () => withdraw(id))
-    : button(label, () => wish(id), "wish");
+  // Who has a wish without others says whether it counts also alone.
+  const single = (list, id) => list.some((entry) => entry.mine && entry.song === id && entry.names.length === 1);
+  const alone = (id, label, yes) => button(label, () => { send({ type: "alone", song: id, alone: yes }); ping(); });
+  const act = (id, label) => mine(id) ? [
+    ...(single(board.open, id) ? [alone(id, text.alone, true)] : []),
+    ...(single(board.queue, id) ? [alone(id, text.others, false)] : []),
+    button(text.withdraw, () => withdraw(id))] : [button(label, () => wish(id), "wish")];
   const pairs = board.queue.map((pair, at) => [pair, at]);
   const fill = (name, rows) => {
     $(name).hidden = !rows.length;
@@ -475,24 +496,49 @@ function showSongs() {
   };
   fill("pairs", pairs.map(([pair, at]) => row(pair.song,
     `${withYou(pair).join(" & ")} · ${pair.mine ? text.place(at + 1) : at + 1}`,
-    ...(pair.mine || pair.names.length < MOST ? [act(pair.song, text.join)] : []))));
+    ...(pair.mine || pair.names.length < MOST ? act(pair.song, text.join) : []))));
   // The wishes of others come first: they wait for somebody.
   const open = [...board.open].sort((a, b) => a.mine - b.mine);
-  fill("open", open.map((wish) => row(wish.song, withYou(wish).join(), act(wish.song, text.join))));
+  fill("open", open.map((wish) => row(wish.song, withYou(wish).join(), ...act(wish.song, text.join))));
   mix = mix.filter((id) => byId.has(id));
   showMix();
   const words = plain($("search").value).split(/\s+/).filter(Boolean);
   const found = songs.filter((song) => words.every((word) => song.plain.includes(word)));
-  $("found").replaceChildren(...found.slice(0, FOUND).map(({ id }) => {
+  // Then those with the words in their lyrics, if the answer belongs to these words.
+  const sung = inLyrics.words === $("search").value.trim() ? inLyrics : { count: 0, songs: [] };
+  const names = new Set(found.map((song) => song.id));
+  const more = sung.songs.filter(([id]) => byId.has(id) && !names.has(id));
+  const all = found.length + sung.count - (sung.songs.length - more.length);
+  const rows = [...found.map(({ id }) => [id]), ...more].slice(0, FOUND);
+  $("found").replaceChildren(...rows.map(([id, excerpt]) => {
     const waits = board.open.find((wish) => wish.song === id && !wish.mine);
     const own = act(id, waits ? text.join : text.wish);
     const part = button("＋", () => mixed(id));
     part.setAttribute("aria-label", mix.includes(id) ? text.unpart : text.part);
     part.setAttribute("aria-pressed", String(mix.includes(id)));
     const give = board.organizer ? [button(text.assign, () => assign(id))] : [];
-    return row(id, waits?.names[0], own, ...(byId.get(id).medley ? [part] : []), ...give);
+    const below = [waits?.names[0], excerpt].filter(Boolean).join(" · ");
+    return row(id, below, ...own, ...(byId.get(id).medley ? [part] : []), ...give);
   }));
-  $("count").textContent = text.count(Math.min(FOUND, found.length), found.length);
+  $("count").textContent = text.count(rows.length, all);
+}
+
+// The computer knows the lyrics.
+let inLyrics = { words: "", count: 0, songs: [] }, typing;
+function search() {
+  showSongs();
+  clearTimeout(typing);
+  const words = $("search").value.trim();
+  // A single letter is in every song.
+  if (words.length < 2) return;
+  typing = setTimeout(async () => {
+    try {
+      const answer = await fetch(`/search?key=${encodeURIComponent(key)}&words=${encodeURIComponent(words)}`);
+      if (!answer.ok) return;
+      inLyrics = { words, ...await answer.json() };
+      if (words === $("search").value.trim()) showSongs();
+    } catch { /* Titles and artists are found without the computer. */ }
+  }, 250);
 }
 
 // What concerns the own songs, on every page.
@@ -539,10 +585,17 @@ function showStage() {
   }
   // While microphones are checked, it starts the song without waiting for them.
   $("begin").disabled = !board.queue.length && !board.now;
+  const change = (group) => {
+    const more = button(text.more, () => assign(group.song, group));
+    more.disabled = !others(group).length;
+    return [more, button(text.remove, () => order("dissolve", { group: group.id }))];
+  };
   $("queue").replaceChildren(...board.queue.map((group, at) => row(group.song,
     `${at + 1} · ${group.names.join(" & ")}`,
-    ...(at ? [button(text.first, () => order("prefer", { group: group.id }))] : []),
-    button(text.remove, () => order("dissolve", { group: group.id })))));
+    ...(at ? [button(text.first, () => order("prefer", { group: group.id }))] : []), ...change(group))));
+  $("waiting").hidden = !board.open.length;
+  $("waiting").lastElementChild.replaceChildren(...board.open.map((wish) =>
+    row(wish.song, wish.names.join(), ...change(wish))));
   $("singers").replaceChildren(...board.singers.map((singer) => {
     const line = document.createElement("div"), words = document.createElement("div");
     const small = document.createElement("div"), select = document.createElement("select");
@@ -559,9 +612,16 @@ function showStage() {
   }));
 }
 
-function assign(id) {
+// Who can still join a group.
+const others = ({ names }) => names.length < MOST ? board.singers.filter(({ name }) => !names.includes(name)) : [];
+
+// Choose singers for a song, or more of them for a group.
+function assign(id, group) {
+  const free = MOST - (group?.names.length ?? 0);
   $("assigned").textContent = named(id);
-  $("whom").replaceChildren(...board.singers.map((singer) => {
+  $("places").textContent = group ? `${group.names.join(" & ")}. ${text.free(free)}` : text.whom;
+  $("give").textContent = group ? text.more : text.enqueue;
+  $("whom").replaceChildren(...(group ? others(group) : board.singers).map((singer) => {
     const label = document.createElement("label"), box = document.createElement("input");
     box.type = "checkbox";
     box.value = singer.id;
@@ -569,13 +629,15 @@ function assign(id) {
     return label;
   }));
   const chosen = () => [...$("whom").querySelectorAll(":checked")].map((box) => box.value);
-  const count = () => { $("give").disabled = !chosen().length || chosen().length > MOST; };
+  const count = () => { $("give").disabled = !chosen().length || chosen().length > free; };
   $("whom").onchange = count;
   count();
   const dialog = $("assign");
   dialog.returnValue = "";
   dialog.onclose = () => {
-    if (dialog.returnValue === "ok") order("assign", { song: id, singers: chosen() });
+    if (dialog.returnValue !== "ok") return;
+    if (group) order("join", { group: group.id, singers: chosen() });
+    else order("assign", { song: id, singers: chosen() });
   };
   dialog.showModal();
 }
@@ -625,12 +687,14 @@ async function play(id) {
   $("error").textContent = "";
   heard = id;
   showSongs();
+  showHeard();
   const player = $("player");
   // The tap permits the sound of this player, also when the song comes later.
   player.src = SILENCE;
   player.play().catch(() => {});
   loads = new AbortController();
   const signal = loads.signal;
+  loadLyrics(id, signal);
   try {
     const url = `/audio?key=${encodeURIComponent(key)}&song=${encodeURIComponent(id)}`;
     const answer = await fetch(url, { signal });
@@ -662,6 +726,54 @@ function quiet() {
   if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
   player.removeAttribute("src");
   showSongs();
+  showHeard();
+}
+
+// The song that plays, with its lyrics.
+let lines = [], sings, frame;
+function showHeard() {
+  $("heard").hidden = heard === null;
+  $("playing").replaceChildren(...(heard === null ? [] : [row(heard)]));
+  $("lyrics").hidden = true;
+  lines = [];
+}
+
+async function loadLyrics(id, signal) {
+  try {
+    const answer = await fetch(`/lyrics?key=${encodeURIComponent(key)}&song=${encodeURIComponent(id)}`, { signal });
+    if (!answer.ok) return;
+    const words = await answer.json();
+    if (signal.aborted || !words.length) return;
+    lines = words.map(({ start_ms, text }) => {
+      const element = document.createElement("p");
+      element.textContent = text;
+      return { start: start_ms / 1000, element };
+    });
+    $("lyrics").replaceChildren(...lines.map((line) => line.element));
+    $("lyrics").hidden = false;
+    $("lyrics").scrollTop = 0;
+    sings = undefined;
+    cancelAnimationFrame(frame);
+    follow();
+  } catch { /* Listening works without them. */ }
+}
+
+// Keep the line that is sung now in the middle. The player is the clock.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+function follow() {
+  if (!lines.length) return;
+  frame = requestAnimationFrame(follow);
+  const player = $("player"), box = $("lyrics");
+  // Until the song has arrived, silence plays.
+  if (!player.src.startsWith("blob:") || !player.currentTime) return;
+  const now = lines.filter((line) => line.start <= player.currentTime).length - 1;
+  if (now === sings) return;
+  lines[sings]?.element.classList.remove("now");
+  sings = now;
+  lines[now]?.element.classList.add("now");
+  const line = lines[Math.max(now, 0)].element;
+  const top = line.offsetTop - (box.clientHeight - line.offsetHeight) / 2;
+  box.scrollTo({ top, behavior: still.matches ? "auto" : "smooth" });
 }
 
 function send(message) {
@@ -758,7 +870,8 @@ $("join").addEventListener("submit", (event) => {
 });
 $("search").placeholder = text.search;
 $("search").setAttribute("aria-label", text.search);
-$("search").oninput = showSongs;
+$("search").oninput = search;
+$("lyrics").setAttribute("aria-label", text.lyrics);
 $("show-songs").onclick = () => open("songs");
 $("show-sing").onclick = () => open("sing");
 $("show-stage").onclick = () => open("stage");

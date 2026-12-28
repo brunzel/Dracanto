@@ -62,7 +62,7 @@ loudspeakers, or go closer to them.
 
 A phone can be a microphone, too. `F10` shows a picture in the menus: scan it with the phone, in
 the same Wi-Fi, and choose your name. For a whole evening with phones there is
-[Open mic](open-mic.md).
+[Open Mic](open-mic.md).
 
 Phones of the same model are equally late, so the delay belongs to the model. A model that was
 never measured gets 120 ms. Measure it once here, as above, with the phone of the chosen player,

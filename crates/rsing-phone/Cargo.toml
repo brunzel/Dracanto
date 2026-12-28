@@ -9,6 +9,9 @@ publish.workspace = true
 
 [dependencies]
 rsing-audio = { path = "../rsing-audio" }
+# The lines of a song with their times, and the same search as in the game.
+rsing-format = { path = "../rsing-format" }
+rsing-library = { path = "../rsing-library" }
 rsing-platform = { path = "../rsing-platform" }
 rsing-scoring = { path = "../rsing-scoring" }
 serde = { version = "1", features = ["derive"] }

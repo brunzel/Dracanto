@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "Dùng một lượt đổi bài của đội này"),
     ("Turn the pages of the queue", "Lật trang danh sách liên khúc"),
     ("Take the last song out of the queue", "Bỏ bài hát cuối khỏi danh sách liên khúc"),
-    ("Open mic", "Sân khấu mở"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "Hát bằng điện thoại"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "Quét mã này bằng điện thoại, trong cùng mạng Wi-Fi. Điện thoại cảnh báo một lần vì máy tính này tự ký trang của mình: cứ tiếp tục."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "Điện thoại không kết nối được với máy tính này. Hãy nối máy vào mạng rồi thử lại."),

@@ -399,11 +399,11 @@ A phone finds its pitches itself and sends them with a time stamp. For the captu
 without sound, and the scoring sorts its pitches into the song by their time. Everything about the
 connection is in [PHONES.md](PHONES.md).
 
-- **The server runs only after somebody asked for it,** with `F10` or in Open mic. It is the only
+- **The server runs only after somebody asked for it,** with `F10` or in Open Mic. It is the only
   part of the game that listens on the network, and only in the local one.
 - **A phone never gets into `channel_map`.** What concerns somebody with a phone holds for this evening;
   only choices of microphones at the computer are saved.
-- **The delay is measured only on the microphone page,** never during a contest or Open mic. Nobody could
+- **The delay is measured only on the microphone page,** never during a contest or Open Mic. Nobody could
   be quiet for it.
 
 ### Recording the voices
@@ -755,7 +755,7 @@ Two or three teams of one to four singers, 2 to 32 rounds.
   no screen asks for one and forgets the other.
 - **A party cannot be resumed,** like a Challenge. Teams and rounds are in the settings.
 
-### Open mic
+### Open Mic
 
 Guests choose songs on their phones, and whoever wants the same one sings together. The page is in
 `rsing-ui/src/open_mic.rs`, the course of the evening in `rsing-bin/src/open_mic.rs`, and the queue in
@@ -768,6 +768,12 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
 - **The average decides,** since nobody sings equally often. A round with a failed microphone does not
   count for its singer, as in the statistics.
 - **The organizer is named only at the computer.** The printed picture hangs where everybody can see it.
+- **Open wishes and groups are one list,** in the order of the first wishes. A group is ready with two
+  singers, or with one who also sings alone; the stage takes the first ready one. So a late match cannot
+  cost a place, and nothing has to be sorted.
+- **The computer searches the lyrics,** with the same rules as in the song selection. Titles and artists
+  are found by the page itself, without a wait.
+- **The lyrics on the phone follow its player,** not the clock of the game: only this phone plays them.
 - **A medley has five songs.** For the phones it is a wish like any other, with the ids of its songs.
 
 ## Medley

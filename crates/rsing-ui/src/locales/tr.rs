@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "Bu takımın bir jokerini kullan"),
     ("Turn the pages of the queue", "Sıranın sayfalarını çevir"),
     ("Take the last song out of the queue", "Sıradaki son şarkıyı çıkar"),
-    ("Open mic", "Açık mikrofon"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "Telefonunla söyle"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "Bunu aynı Wi-Fi'daki telefonla tara. Bu bilgisayar sayfasını kendisi imzaladığı için telefon bir kez uyarır: yine de devam et."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "Telefonlar bu bilgisayara ulaşamıyor. Bir ağa bağla ve yeniden dene."),

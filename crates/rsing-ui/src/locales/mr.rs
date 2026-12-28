@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "या टीमचा एक जोकर वापरा"),
     ("Turn the pages of the queue", "मेडलीच्या यादीची पाने बदला"),
     ("Take the last song out of the queue", "मेडलीच्या यादीतून शेवटचे गाणे काढा"),
-    ("Open mic", "ओपन माइक"),
+    ("Open Mic", "ओपन माइक"),
     ("Sing with your phone", "तुझ्या फोनने गा"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "हे त्याच वाय-फायवर फोनने स्कॅन करा. हा संगणक स्वतःच पानावर सही करतो, म्हणून फोन एकदा इशारा देतो: तरीही पुढे जा."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "फोन या संगणकापर्यंत पोहोचू शकत नाहीत. तो नेटवर्कला जोडा आणि पुन्हा प्रयत्न करा."),

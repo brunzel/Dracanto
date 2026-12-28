@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "Tumia jokari ya timu hii"),
     ("Turn the pages of the queue", "Fungua kurasa za orodha"),
     ("Take the last song out of the queue", "Toa wimbo wa mwisho kwenye orodha"),
-    ("Open mic", "Maikrofoni wazi"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "Imba kwa simu yako"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "Changanua hii kwa simu, kwenye Wi-Fi ileile. Simu itaonya mara moja, kwa sababu kompyuta hii inasaini ukurasa wake yenyewe: endelea tu."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "Simu haziwezi kufikia kompyuta hii. Iunganishe na mtandao kisha ujaribu tena."),

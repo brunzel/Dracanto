@@ -34,7 +34,7 @@ X und Y, bei PlayStation Quadrat und Dreieck, machen auf jeder Seite etwas ander
 | Songauswahl | zufälliger Song | Favorit ein oder aus |
 | Playlists | die Liste löschen oder den Song herausnehmen | eine neue Liste anlegen |
 | Challenge, Party | einen Song ziehen | |
-| Wunschkonzert | nächste Gruppe aus der Warteschlange nehmen | einen Gast zum Organisator machen |
+| Open Mic | nächste Gruppe aus der Warteschlange nehmen | einen Gast zum Organisator machen |
 | Ergebnisse | noch einmal singen | die vorgeschlagene Mikrofonverzögerung übernehmen |
 | Einstellungen | die Zeile zurücksetzen | |
 | Mikrofone | Kanal oder Einstellung | das Bild für Handys zeigen |

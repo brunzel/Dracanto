@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "Usar um coringa desta equipe"),
     ("Turn the pages of the queue", "Virar as páginas da fila"),
     ("Take the last song out of the queue", "Tirar a última música da fila"),
-    ("Open mic", "Microfone aberto"),
+    ("Open Mic", "Open Mic"),
     ("Sing with your phone", "Cante com o celular"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "Escaneie com o celular, no mesmo Wi-Fi. O celular avisa uma vez, porque este computador assina a própria página: continue mesmo assim."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "Os celulares não alcançam este computador. Conecte-o a uma rede e tente de novo."),

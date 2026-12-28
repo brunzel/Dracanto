@@ -132,7 +132,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         ],
     ),
     (
-        "Open mic",
+        "Open Mic",
         &[
             (&["Enter"], "Sing now"),
             (&["Tab"], "Standings"),

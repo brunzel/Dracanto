@@ -34,7 +34,7 @@ X and Y, on a PlayStation Square and Triangle, do something else on each screen:
 | Song selection | random song | favorite on or off |
 | Playlists | delete the list, or take out the song | make a new list |
 | Challenge, Party | draw a song | |
-| Open mic | take the next group off the queue | make a guest the organizer |
+| Open Mic | take the next group off the queue | make a guest the organizer |
 | Results | sing again | accept the suggested mic delay |
 | Settings | reset the row | |
 | Microphones | channel or setting | show the picture for phones |

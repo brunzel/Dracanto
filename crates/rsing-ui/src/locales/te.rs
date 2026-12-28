@@ -1154,7 +1154,7 @@
     ("Use a joker of this team", "ఈ జట్టు జోకర్‌ను వాడు"),
     ("Turn the pages of the queue", "మెడ్లీ జాబితా పేజీలు మార్చు"),
     ("Take the last song out of the queue", "మెడ్లీ జాబితా నుండి చివరి పాటను తీసివేయి"),
-    ("Open mic", "ఓపెన్ మైక్"),
+    ("Open Mic", "ఓపెన్ మైక్"),
     ("Sing with your phone", "నీ ఫోన్‌తో పాడు"),
     ("Scan this with the phone, in the same Wi-Fi. The phone warns once, because this computer signs its page itself: go on anyway.", "అదే వై-ఫైలో ఫోన్‌తో దీన్ని స్కాన్ చేయండి. ఈ కంప్యూటర్ తన పేజీపై తానే సంతకం చేస్తుంది కాబట్టి ఫోన్ ఒకసారి హెచ్చరిస్తుంది: అయినా కొనసాగండి."),
     ("Phones can't reach this computer. Connect it to a network and try again.", "ఫోన్లు ఈ కంప్యూటర్‌ను చేరుకోలేవు. దీన్ని నెట్‌వర్క్‌కు కనెక్ట్ చేసి మళ్లీ ప్రయత్నించండి."),

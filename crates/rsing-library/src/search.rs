@@ -1,20 +1,21 @@
 //! In-memory lyric search and UTF-8-safe match excerpts.
 
 use std::ops::Range;
+use std::sync::Arc;
 
-/// Display text plus a folded index built once while scanning the library.
+/// Display text plus a folded index built once while scanning the library. Copies share it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SearchText {
-    text: String,
-    folded: String,
-    pub timed: crate::timed_lyrics::TimedLyrics,
+    text: Arc<str>,
+    folded: Arc<str>,
+    pub timed: Arc<crate::timed_lyrics::TimedLyrics>,
 }
 
 impl SearchText {
     pub fn new(text: String) -> Self {
         Self {
-            folded: fold(&text),
-            text,
+            folded: fold(&text).into(),
+            text: text.into(),
             timed: Default::default(),
         }
     }
@@ -40,7 +41,7 @@ impl SearchText {
                 .collect::<Vec<_>>()
                 .join("\n"),
         );
-        result.timed = crate::timed_lyrics::TimedLyrics::from_song(song);
+        result.timed = Arc::new(crate::timed_lyrics::TimedLyrics::from_song(song));
         result
     }
 
@@ -292,7 +293,7 @@ mod tests {
     fn reconstructs_syllables_spaces_melismas_and_both_voices() {
         let song = rsing_format::parse_song("#TITLE:X\n#ARTIST:Y\n#BPM:120\n: 0 1 0 Hel\n: 1 1 0 lo\n: 2 1 0 ~\n: 3 1 0  world\n- 4\n: 4 1 0 again\nP1\n: 5 1 0 First\nP2\n: 6 1 0 Second\nE\n");
         let lyrics = SearchText::from_song(&song);
-        assert_eq!(lyrics.text, "Hello world again First\nSecond");
+        assert_eq!(&*lyrics.text, "Hello world again First\nSecond");
         assert!(lyrics.contains_folded("world again"));
         assert!(lyrics.contains_folded("second"));
         assert!(!lyrics.contains_folded("first second"));

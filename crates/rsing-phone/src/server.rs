@@ -84,7 +84,7 @@ fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io:
         ("GET", "/worklet.js") => respond(stream, ok, "text/javascript", WORKLET.as_bytes()),
         ("GET", "/phone.wasm") => respond(stream, ok, "application/wasm", WASM),
         ("GET", "/mic") => listen(stream, request, shared),
-        ("GET", "/songs" | "/audio")
+        ("GET", "/songs" | "/search" | "/lyrics" | "/audio")
             if parameter(&request.query, "key").as_ref() != Some(&shared.key) =>
         {
             respond(stream, "403 Forbidden", "text/plain", b"")
@@ -92,6 +92,16 @@ fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io:
         ("GET", "/songs") => {
             let songs = shared.room.songs();
             respond(stream, ok, "application/json", songs.list())
+        }
+        ("GET", "/search") => {
+            let words = parameter(&request.query, "words").unwrap_or_default();
+            let found = serde_json::to_vec(&shared.room.songs().search(&words))?;
+            respond(stream, ok, "application/json", &found)
+        }
+        ("GET", "/lyrics") => {
+            let song = parameter(&request.query, "song").unwrap_or_default();
+            let lines = serde_json::to_vec(&shared.room.songs().lyrics(&song))?;
+            respond(stream, ok, "application/json", &lines)
         }
         ("GET", "/audio") => {
             let song = parameter(&request.query, "song").unwrap_or_default();
@@ -222,6 +232,9 @@ fn talk<S: Read + Write>(
             (FromPhone::Withdraw { song }, Some((place, connection))) => {
                 room.withdraw(place, connection, &song)
             }
+            (FromPhone::Alone { song, alone }, Some((place, connection))) => {
+                room.alone(place, connection, &song, alone)
+            }
             (FromPhone::Organize { order }, Some((place, connection))) => {
                 room.organize(place, connection, order)
             }
@@ -316,6 +329,9 @@ mod tests {
         let (address, shared) = start();
         let path = std::env::temp_dir().join(format!("rsing-heard-{}.mp3", std::process::id()));
         std::fs::write(&path, b"sound").unwrap();
+        let chart = path.with_extension("txt");
+        let notes = "#TITLE:One\n#ARTIST:Two\n#BPM:60\n: 0 2 0 Moon\nE\n";
+        std::fs::write(&chart, notes).unwrap();
         shared.room.set_songs(songs::Songs::new(vec![songs::Song {
             id: "v1:ab12".into(),
             title: "One".into(),
@@ -324,9 +340,17 @@ mod tests {
             medley: true,
             preview: Some(3.0),
             audio: Some(path.clone()),
+            chart: chart.clone(),
+            lyrics: rsing_library::search::SearchText::new("a blue moon above".into()),
         }]));
         let get = |path: &str| ask(&address, &format!("GET {path} HTTP/1.1"));
-        for closed in ["/songs", "/songs?key=wrong", "/audio?song=v1:ab12"] {
+        for closed in [
+            "/songs",
+            "/songs?key=wrong",
+            "/audio?song=v1:ab12",
+            "/search?words=moon",
+            "/lyrics?song=v1:ab12",
+        ] {
             assert!(get(closed).starts_with("HTTP/1.1 403"), "{closed}");
         }
         assert!(get("/songs?key=secret").ends_with(r#"[["v1:ab12","One","Two",true,3.0,true]]"#));
@@ -339,7 +363,15 @@ mod tests {
             assert!(answer.starts_with("HTTP/1.1 404"), "{wrong}");
         }
         assert!(get("/audio?key=secret&song=../x").starts_with("HTTP/1.1 404"));
-        let _ = std::fs::remove_file(path);
+        let found = r#"{"count":1,"songs":[["v1:ab12","... a blue moon above ..."]]}"#;
+        assert!(get("/search?key=secret&words=Blue%20Moon").ends_with(found));
+        assert!(get("/search?key=secret").ends_with(r#"{"count":0,"songs":[]}"#));
+        let lines = r#"[{"start_ms":0.0,"text":"Moon"}]"#;
+        assert!(get("/lyrics?key=secret&song=v1%3Aab12").ends_with(lines));
+        assert!(get("/lyrics?key=secret&song=../x").ends_with("\r\n\r\n[]"));
+        for file in [path, chart] {
+            let _ = std::fs::remove_file(file);
+        }
     }
 
     #[test]

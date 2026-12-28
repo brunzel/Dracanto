@@ -1,4 +1,4 @@
-# Open mic
+# Open Mic
 
 For an evening without a plan: a picture with a QR code hangs on the wall, guests scan it and
 choose songs on their phones. Whoever wants the same song sings together. Nothing has to be
@@ -7,7 +7,7 @@ installed on the phones. iPads and other tablets work the same way.
 ## Set up the evening
 
 1. Connect the computer and the phones to the same Wi-Fi.
-2. Choose **Open mic** in the main menu. The picture is on the left.
+2. Choose **Open Mic** in the main menu. The picture is on the left.
 3. Press `P` to print it. It stays valid when you restart the game, as long as the computer
    keeps its address in the network.
 4. Choose the number of rounds with `←` and `→`, or leave it at **Open end**.
@@ -25,10 +25,15 @@ The microphone of the phone stays off until you turn it on.
 
 ## Choose songs
 
-- Search for a title or an artist. **Listen** plays the song on your phone.
+- Search for a title, an artist or words from the lyrics.
+- `▶` plays the song on your phone. Its lyrics move along with the sound.
 - **I want to sing this** makes a wish. You can have five open wishes.
 - If somebody else wants the same song, you are a group and stand in the queue. Your phone
   tells you.
+- If nobody joins, tap **Sing alone if need be** at your wish. It stands in the queue then, and
+  others can still join. **Only with others** takes this back.
+- The first wish for a song decides its place in the queue. You lose nothing if somebody joins
+  only later.
 - Under **Looking for others to sing with** you see the wishes of others. **Sing along** joins
   them. A song has room for six singers.
 - A **medley** has five songs. Add your own, or let **Fill up at random** choose the rest.
@@ -65,6 +70,7 @@ tablet. There the organizer can
 
 - add singers who have no phone, and remove them
 - assign a song or a medley to one to six people
+- add singers to a group or to an open wish
 - give everybody a microphone
 - move groups to the front or remove them
 - start the next song.
