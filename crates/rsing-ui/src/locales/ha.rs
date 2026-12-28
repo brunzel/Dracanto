@@ -1172,6 +1172,7 @@
     ("Start over", "Fara daga farko"),
     ("Start anyway", "Fara duk da haka"),
     ("Do the microphones work?", "Shin makirufonin suna aiki?"),
+    ("All microphones work. Warm up, then start the song.", "Duk makirufonin suna aiki. Ku shirya muryarku, sannan ku fara waƙar."),
     ("This song is no longer in the library.", "Wannan waƙa ba ta cikin ɗakin waƙoƙi yanzu."),
     ("The picture is open in your browser. Print it there.", "Hoton yana buɗe a burauza. Buga shi a can."),
     ("The picture could not be opened.", "Ba a iya buɗe hoton ba."),

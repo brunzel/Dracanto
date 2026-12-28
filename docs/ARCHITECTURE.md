@@ -403,6 +403,10 @@ connection is in [PHONES.md](PHONES.md).
   part of the game that listens on the network, and only in the local one.
 - **A phone never gets into `channel_map`.** What concerns somebody with a phone holds for this evening;
   only choices of microphones at the computer are saved.
+- **What is given at the computer changes nothing at the phones.** The room keeps such choices apart
+  (`given`), until the person or the organizer decides anew at a phone. Otherwise a step through the list
+  would take the phone from its owner, and a phone that somebody else sings into would leave the list. For
+  the same reason the microphone page saves only the place that was changed and follows the rest.
 - **The delay is measured only on the microphone page,** never during a contest or Open Mic. Nobody could
   be quiet for it.
 
@@ -764,7 +768,9 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
 - **While the mode runs, every song leads back to its page,** however it ended: `return_to_open_mic()` is
   the one place for this. Whoever leaves the page ends the mode; the standings stay.
 - **The microphones are checked before the song.** One counts as working only after something has arrived
-  from it since it was assigned. Without a microphone that failed, the song begins by itself.
+  from it since it was assigned. Even if all of them do, a person starts the song: meanwhile, everybody
+  sees the own pitch as a line (`Trace`) and warms up. A second tap on a phone within a second does not
+  count, because it meant the group.
 - **The average decides,** since nobody sings equally often. A round with a failed microphone does not
   count for its singer, as in the statistics.
 - **The organizer is named only at the computer.** The printed picture hangs where everybody can see it.
@@ -773,7 +779,12 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
   cost a place, and nothing has to be sorted.
 - **The computer searches the lyrics,** with the same rules as in the song selection. Titles and artists
   are found by the page itself, without a wait.
-- **The lyrics on the phone follow its player,** not the clock of the game: only this phone plays them.
+- **Phones browse the shelves of the song list.** `SongSelectState` makes them, so the folders, groups and
+  playlists are the same as in the game. They are read when the mode opens and never written.
+- **The preview on the phone follows its player,** not the clock of the game: only this phone plays it. The
+  video follows the sound, with the `#VIDEOGAP` of the chart.
+- **Singing goes before watching.** While a song is sung, transfers to the phones rest after every
+  64 KB, because the pitches of the other phones come over the same Wi-Fi.
 - **A medley has five songs.** For the phones it is a wish like any other, with the ids of its songs.
 
 ## Medley

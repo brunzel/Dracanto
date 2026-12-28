@@ -10,7 +10,7 @@ use rsing_platform::mic::{self, RemoteInput, RemotePitch};
 use rsing_scoring::delay_tones::{evaluate, median, quantile, Heard, Outcome};
 
 use crate::songs::Songs;
-use crate::wishes::{Board, Group, Guest, Microphone, Singer, Wishes};
+use crate::wishes::{Board, Check, Group, Guest, Microphone, Singer, Wishes};
 
 /// Enough for everybody at the largest party. Only some of them sing at once.
 pub const MAX_PHONES: usize = 64;
@@ -130,6 +130,13 @@ pub struct Pong {
     pub people: Vec<String>,
     #[serde(default)]
     pub person: Option<String>,
+    /// Who sings into this phone now. At the computer, somebody may have given it to
+    /// another person, or another microphone to this one.
+    #[serde(default)]
+    pub singer: Option<String>,
+    /// The microphone at the computer that this person was given there instead.
+    #[serde(default)]
+    pub instead: Option<String>,
     /// The own name, which got a number if somebody else had it before.
     #[serde(default)]
     pub name: String,
@@ -226,6 +233,11 @@ struct Inside {
     songs_revision: u64,
     /// The microphones of the computer.
     microphones: Vec<Microphone>,
+    /// What somebody at the computer gave to whom. It counts until the person or the
+    /// organizer decides anew at a phone, and changes nothing else about the phones.
+    given: Vec<(String, Microphone)>,
+    check: Option<Vec<Check>>,
+    theme: String,
     /// Everything on the board that is no wish.
     others_revision: u64,
     /// People whom the organizer entered. They have no phone.
@@ -269,7 +281,7 @@ impl Inside {
         entered.or_else(|| {
             let phone = self.phones.iter().find(|phone| phone.id == id)?;
             let (id, name) = (phone.id.clone(), phone.name.clone());
-            Some(Guest { id, name })
+            Some(Guest::new(id, name))
         })
     }
 
@@ -286,7 +298,7 @@ impl Inside {
                 let id = format!("singer {}", self.entered);
                 let name = self.own_name(&id, &name);
                 self.singers.push(Entered {
-                    guest: Guest { id, name },
+                    guest: Guest::new(id, name),
                     microphone: None,
                 });
             }
@@ -305,6 +317,9 @@ impl Inside {
                 self.wishes.join(group, guests);
             }
             Order::Give { singer, choice } => {
+                if let Some(guest) = self.guest(&singer) {
+                    self.given.retain(|(person, _)| *person != guest.name);
+                }
                 let entered = self.singers.iter_mut().find(|s| s.guest.id == singer);
                 let phone = self.phones.iter_mut().find(|phone| phone.id == singer);
                 if let Some(entered) = entered {
@@ -338,12 +353,63 @@ impl Inside {
             microphone: phone.microphone.clone(),
             organizer: phone.organizer && self.accepting,
             accepting: self.accepting,
+            check: self.check.clone(),
+            theme: self.theme.clone(),
             singers: match phone.organizer {
                 true => self.everybody(),
                 false => Vec::new(),
             },
             ..self.wishes.board(&phone.id, self.songs_revision)
         }
+    }
+
+    /// The phone with this microphone, if it is on.
+    fn phone_of(&self, input: &Microphone) -> Option<&Phone> {
+        let mut phones = self.phones.iter();
+        phones.find(|phone| phone.sings && phone.input.name() == input.0)
+    }
+
+    /// What a phone says counts more than what was given at the computer before.
+    fn decide_anew(&mut self, place: usize) {
+        let phone = &self.phones[place];
+        let (person, own) = (self.person(phone).cloned(), phone.input.name().to_string());
+        self.given
+            .retain(|(other, input)| Some(other) != person.as_ref() && input.0 != own);
+    }
+
+    /// Everybody's microphone, as far as somebody chose one.
+    fn chosen(&self) -> Vec<(String, Microphone)> {
+        let there = |input: &Microphone| self.microphones.contains(input);
+        let given = self.given.iter();
+        let given = given.filter(|(person, input)| {
+            self.people.contains(person) && (there(input) || self.phone_of(input).is_some())
+        });
+        let mut found: Vec<(String, Microphone)> = given.cloned().collect();
+        let mut phones: Vec<_> = self.phones.iter().collect();
+        phones.sort_by_key(|phone| (phone.connection.is_none(), phone.person.is_none()));
+        for phone in phones {
+            let (Some(person), Some(input)) = (self.person(phone), self.input(phone)) else {
+                continue;
+            };
+            // Nobody else sings into a phone that was given away.
+            let away = self.phone_of(&input).is_some();
+            let mut known = found.iter();
+            if !known.any(|(other, taken)| other == person || (away && *taken == input)) {
+                found.push((person.clone(), input));
+            }
+        }
+        for singer in &self.singers {
+            let name = &singer.guest.name;
+            let named = |person: &&String| person.to_lowercase() == name.to_lowercase();
+            let person = self.people.iter().find(named);
+            let input = singer.microphone.as_ref().filter(|input| there(input));
+            if let (Some(person), Some(input)) = (person, input) {
+                if !found.iter().any(|(known, _)| known == person) {
+                    found.push((person.clone(), input.clone()));
+                }
+            }
+        }
+        found
     }
 
     /// The person who sings into a phone.
@@ -434,7 +500,8 @@ impl Room {
         let entered_ms = self.now_ms();
         let id = hello.id;
         let (name, kind) = (clean(hello.name, MAX_NAME), clean(hello.kind, MAX_NAME));
-        let mut inside = self.inside();
+        let mut guard = self.inside();
+        let inside = &mut *guard;
         let name = inside.own_name(id, &name);
         // "Ada (iPhone)"
         let input_name = match kind.is_empty() {
@@ -472,6 +539,11 @@ impl Room {
             Some(known) if known.id == id => {
                 // The same phone keeps what was measured.
                 if known.name != phone.name {
+                    for (_, input) in &mut inside.given {
+                        if input.0 == known.input.name() {
+                            input.0 = phone.input.name().to_string();
+                        }
+                    }
                     known.input = phone.input;
                     known.name = phone.name;
                 }
@@ -508,31 +580,7 @@ impl Room {
     /// Per person with a phone the microphone that they use. Of several phones, the one
     /// that is here and was chosen counts.
     pub fn microphones(&self) -> Vec<(String, Microphone)> {
-        let inside = self.inside();
-        let mut phones: Vec<_> = inside.phones.iter().collect();
-        phones.sort_by_key(|phone| (phone.connection.is_none(), phone.person.is_none()));
-        let mut found: Vec<(String, Microphone)> = Vec::new();
-        for phone in phones {
-            let (Some(person), Some(input)) = (inside.person(phone), inside.input(phone)) else {
-                continue;
-            };
-            if !found.iter().any(|(known, _)| known == person) {
-                found.push((person.clone(), input));
-            }
-        }
-        for singer in &inside.singers {
-            let there = |input: &&Microphone| inside.microphones.contains(input);
-            let name = &singer.guest.name;
-            let named = |person: &&String| person.to_lowercase() == name.to_lowercase();
-            let person = inside.people.iter().find(named);
-            let input = singer.microphone.as_ref().filter(there);
-            if let (Some(person), Some(input)) = (person, input) {
-                if !found.iter().any(|(known, _)| known == person) {
-                    found.push((person.clone(), input.clone()));
-                }
-            }
-        }
-        found
+        self.inside().chosen()
     }
 
     /// Everybody at the party, for the screen.
@@ -585,30 +633,60 @@ impl Room {
         choice: Option<Microphone>,
     ) -> bool {
         let known = self.with(place, connection, |phone| phone.microphone = choice);
-        self.inside().others_revision += u64::from(known.is_some());
+        if known.is_some() {
+            let mut inside = self.inside();
+            inside.decide_anew(place);
+            inside.others_revision += 1;
+        }
         known.is_some()
     }
 
     /// Somebody at the computer gave `person` a microphone. It may be a phone, also that
-    /// of somebody else. Returns whether that concerns a phone.
+    /// of somebody else. Returns whether that concerns a phone. The phones stay on and
+    /// keep their people, so that everything can be taken back.
     pub fn give(&self, person: &str, input: &Microphone) -> bool {
         let mut inside = self.inside();
-        let phone = |phone: &Phone| phone.sings && phone.input.name() == input.0;
-        let given = inside.phones.iter().position(phone);
-        let owns = |phone: &Phone| inside.person(phone).is_some_and(|own| own == person);
-        let own = inside.phones.iter().position(owns);
-        let Some(place) = given.or(own) else {
+        let chosen = inside.chosen();
+        let mut known = chosen.iter();
+        let phone = inside.phone_of(input).is_some();
+        if !phone && !known.any(|(other, taken)| other == person || taken == input) {
             return false;
-        };
-        if given.is_some() {
-            for phone in &mut inside.phones {
-                phone.person = phone.person.take().filter(|chosen| chosen != person);
-            }
-            inside.phones[place].person = Some(person.to_string());
         }
-        inside.phones[place].microphone = given.is_none().then(|| input.clone());
+        // A phone has one singer.
+        let gone =
+            |(other, taken): &(String, Microphone)| other == person || (phone && taken == input);
+        inside.given.retain(|given| !gone(given));
+        inside.given.push((person.to_string(), input.clone()));
         inside.others_revision += 1;
         true
+    }
+
+    /// The microphones before a song, `None` while nothing is checked.
+    pub fn set_check(&self, check: Option<Vec<Check>>) {
+        let mut inside = self.inside();
+        if inside.check != check {
+            inside.check = check;
+            inside.others_revision += 1;
+        }
+    }
+
+    /// The colors of the game.
+    pub fn set_theme(&self, theme: &str) {
+        let mut inside = self.inside();
+        if inside.theme != theme {
+            inside.theme = theme.to_string();
+            inside.others_revision += 1;
+        }
+    }
+
+    /// Somebody sings now: the radio belongs to the microphones.
+    pub fn sings(&self) -> bool {
+        let inside = self.inside();
+        inside.wishes.on_stage() && inside.check.is_none()
+    }
+
+    pub fn theme(&self) -> String {
+        self.inside().theme.clone()
     }
 
     /// Forget phones that left long ago. The others keep their places, which are numbers,
@@ -653,9 +731,8 @@ impl Room {
     }
 
     pub fn wish(&self, place: usize, connection: u64, song: &str) -> bool {
-        let guest = self.with(place, connection, |phone| Guest {
-            id: phone.id.clone(),
-            name: phone.name.clone(),
+        let guest = self.with(place, connection, |phone| {
+            Guest::new(phone.id.clone(), phone.name.clone())
         });
         let Some(guest) = guest else {
             return false;
@@ -751,6 +828,7 @@ impl Room {
                     phone.person = None;
                 }
             }
+            inside.decide_anew(place);
         }
         chosen.is_some()
     }
@@ -821,6 +899,11 @@ impl Room {
         let inside = self.inside();
         let phone = inside.phones.get(place)?;
         let person = inside.person(phone);
+        let chosen = inside.chosen();
+        let own = |(_, input): &&(String, Microphone)| input.0 == phone.input.name();
+        let singer = chosen.iter().find(own).map(|(singer, _)| singer.clone());
+        let given = inside.given.iter().find(|(other, _)| Some(other) == person);
+        let given = given.filter(|given| chosen.contains(given) && !own(given));
         let news = seen != Some(inside.revision());
         let board = || inside.board(phone);
         // At a party, everybody has an own phone or was entered by the organizer.
@@ -837,6 +920,8 @@ impl Room {
             board: news.then(board),
             people,
             person: person.cloned(),
+            singer,
+            instead: given.map(|(_, input)| input.0.clone()),
             sent,
             host: self.now_ms(),
             place,
@@ -985,7 +1070,21 @@ mod tests {
         assert_eq!(room.undecided(&singers), ["Ada"], "hers is off");
         room.hear(ada, one, &[]);
         assert!(room.give("Bob", &wired(0)));
-        assert_eq!(room.microphones()[1], bob_has(wired(0)));
+        assert!(room.microphones().contains(&bob_has(wired(0))));
+        // The phone stays on and in the list, and says what happened.
+        let bobs = |room: &Room| {
+            let pong = room.answer(bob, two, 0.0, None, None).unwrap();
+            (pong.person, pong.singer, pong.instead)
+        };
+        let named = |name: &str| Some(name.to_string());
+        assert_eq!(bobs(&room), (named("Bob"), None, named("Karaoke")));
+        assert!(room.inside().phones[bob].sings);
+        assert!(room.give("Bob", &phone("Bob (iPhone)")));
+        assert_eq!(bobs(&room), (named("Bob"), named("Bob"), None));
+        assert!(room.give("Ada", &phone("Bob (iPhone)")), "for one song");
+        assert_eq!(bobs(&room), (named("Bob"), named("Ada"), None));
+        assert!(room.take_microphone(bob, two, None), "Bob takes it back");
+        assert_eq!(bobs(&room), (named("Bob"), named("Bob"), None));
         assert!(room.give("Bob", &phone("Ada (iPhone)")));
         assert_eq!(room.microphones(), [bob_has(phone("Ada (iPhone)"))]);
         assert!(!room.give("Cleo", &wired(0)), "she has no phone");
@@ -994,17 +1093,12 @@ mod tests {
     #[test]
     fn only_the_organizer_enters_singers_and_assigns_songs() {
         let room = Room::default();
-        room.set_songs(Songs::new(vec![crate::songs::Song {
+        let x = crate::songs::Song {
             id: "x".into(),
             title: "x".into(),
-            artist: String::new(),
-            duet: false,
-            medley: true,
-            preview: None,
-            audio: None,
-            chart: Default::default(),
-            lyrics: Default::default(),
-        }]));
+            ..Default::default()
+        };
+        room.set_songs(Songs::new(vec![x], Default::default()));
         room.offer_microphones(vec![("USB".into(), 0)]);
         room.accept(true);
         let (place, connection) = room.enter(hello("a", "Ada")).unwrap();
@@ -1073,15 +1167,9 @@ mod tests {
         let song = |id: &str| crate::songs::Song {
             id: id.into(),
             title: id.into(),
-            artist: String::new(),
-            duet: false,
-            medley: true,
-            preview: None,
-            audio: None,
-            chart: Default::default(),
-            lyrics: Default::default(),
+            ..Default::default()
         };
-        room.set_songs(Songs::new(vec![song("x"), song("y")]));
+        room.set_songs(Songs::new(vec![song("x"), song("y")], Default::default()));
         room.accept(true);
         let (ada, one) = room.enter(hello("a", "Ada")).unwrap();
         let (bob, two) = room.enter(hello("b", "Bob")).unwrap();
@@ -1098,7 +1186,7 @@ mod tests {
         let pair = board(Some(first.revision)).unwrap();
         assert!(pair.open.is_empty() && pair.queue[0].mine);
         // The song disappears from the library.
-        room.set_songs(Songs::new(vec![song("y")]));
+        room.set_songs(Songs::new(vec![song("y")], Default::default()));
         assert!(room.take_group().is_none());
         assert_eq!(board(Some(pair.revision)).unwrap().songs, first.songs + 1);
     }

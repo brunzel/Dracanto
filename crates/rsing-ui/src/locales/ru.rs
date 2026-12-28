@@ -1172,6 +1172,7 @@
     ("Start over", "Начать заново"),
     ("Start anyway", "Всё равно начать"),
     ("Do the microphones work?", "Микрофоны работают?"),
+    ("All microphones work. Warm up, then start the song.", "Все микрофоны работают. Распойтесь и начинайте песню."),
     ("This song is no longer in the library.", "Этой песни больше нет в библиотеке."),
     ("The picture is open in your browser. Print it there.", "Картинка открыта в браузере. Распечатай её там."),
     ("The picture could not be opened.", "Не удалось открыть картинку."),

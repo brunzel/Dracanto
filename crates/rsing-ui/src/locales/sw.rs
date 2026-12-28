@@ -1172,6 +1172,7 @@
     ("Start over", "Anza upya"),
     ("Start anyway", "Anza hata hivyo"),
     ("Do the microphones work?", "Je, maikrofoni zinafanya kazi?"),
+    ("All microphones work. Warm up, then start the song.", "Maikrofoni zote zinafanya kazi. Andaeni sauti, kisha anzeni wimbo."),
     ("This song is no longer in the library.", "Wimbo huu haupo tena kwenye maktaba."),
     ("The picture is open in your browser. Print it there.", "Picha imefunguka kwenye kivinjari. Ichapishe hapo."),
     ("The picture could not be opened.", "Picha haikuweza kufunguliwa."),

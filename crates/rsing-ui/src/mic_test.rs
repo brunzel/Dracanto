@@ -2,6 +2,8 @@
 //! channel, with live pitch feedback state. Pure logic, headless-testable;
 //! the executable owns capture and rendering.
 
+use std::collections::VecDeque;
+
 use rsing_platform::mic::{assign_inputs, Assignments, DeviceSpec, MicState, MAX_PLAYERS};
 
 /// One player's routing: (device name, channel index). Device names (not
@@ -139,6 +141,14 @@ impl PitchTestState {
         self.assign();
     }
 
+    /// The choices as they are now. A phone may have come, gone or decided something.
+    pub fn follow(&mut self, saved: &Assignments) {
+        if self.saved != *saved {
+            self.saved = saved.clone();
+            self.assign();
+        }
+    }
+
     fn assign(&mut self) {
         let inputs = assign_inputs(MAX_PLAYERS, &self.saved, &self.devices, self.default_index);
         let name = |index| {
@@ -257,6 +267,61 @@ impl PitchTestState {
     }
 }
 
+/// What a singer has sung in the last seconds, to draw it as a line.
+#[derive(Clone, Debug, Default)]
+pub struct Trace {
+    /// Time and pitch, the oldest first.
+    heard: VecDeque<(f64, Option<f64>)>,
+}
+
+impl Trace {
+    pub const LENGTH_MS: f64 = 5_000.0;
+    /// Semitones from the lower to the upper edge, unless somebody sings more.
+    const SPAN: f64 = 14.0;
+    /// A longer pause ends the line.
+    const PAUSE_MS: f64 = 150.0;
+
+    pub fn push(&mut self, at_ms: f64, pitch: Option<f64>) {
+        self.heard.push_back((at_ms, pitch));
+        let old = |heard: &(f64, _)| at_ms - heard.0 > Self::LENGTH_MS;
+        while self.heard.front().is_some_and(old) {
+            self.heard.pop_front();
+        }
+    }
+
+    /// The pitch that is sung now.
+    pub fn pitch(&self, now_ms: f64) -> Option<f64> {
+        let &(at_ms, pitch) = self.heard.back()?;
+        pitch.filter(|_| now_ms - at_ms < 500.0)
+    }
+
+    /// Lines within a square: 0 to 1 from left to right, now being right, and from the
+    /// upper to the lower edge.
+    pub fn lines(&self, now_ms: f64) -> Vec<Vec<(f32, f32)>> {
+        let shown = |at_ms: f64| now_ms - at_ms <= Self::LENGTH_MS;
+        let sung = self.heard.iter().filter(|(at_ms, _)| shown(*at_ms));
+        let sung: Vec<_> = sung
+            .filter_map(|(at_ms, pitch)| Some((*at_ms, (*pitch)?)))
+            .collect();
+        let low = sung.iter().fold(f64::INFINITY, |low, s| low.min(s.1));
+        let high = sung.iter().fold(f64::NEG_INFINITY, |high, s| high.max(s.1));
+        let span = (high - low + 2.0).max(Self::SPAN);
+        let top = (low + high + span) / 2.0;
+        let mut lines: Vec<Vec<(f32, f32)>> = Vec::new();
+        let mut last_ms = f64::NEG_INFINITY;
+        for (at_ms, pitch) in sung {
+            if at_ms - last_ms > Self::PAUSE_MS {
+                lines.push(Vec::new());
+            }
+            last_ms = at_ms;
+            let x = 1.0 - (now_ms - at_ms) / Self::LENGTH_MS;
+            let point = (x.clamp(0.0, 1.0) as f32, ((top - pitch) / span) as f32);
+            lines.last_mut().expect("one begins above").push(point);
+        }
+        lines
+    }
+}
+
 /// Color bucket for the cents display: green within 10 cents, gold within 25,
 /// red beyond.
 pub fn cents_bucket(cents: f64) -> u8 {
@@ -273,6 +338,33 @@ pub fn cents_bucket(cents: f64) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trace_breaks_at_pauses_and_forgets_what_is_old() {
+        let mut trace = Trace::default();
+        assert!(trace.lines(0.0).is_empty() && trace.pitch(0.0).is_none());
+        for (at_ms, pitch) in [(0.0, 5.0), (3_000.0, 0.0), (3_100.0, 2.0), (4_000.0, 30.0)] {
+            trace.push(at_ms, Some(pitch));
+        }
+        trace.push(4_100.0, None);
+        assert_eq!(trace.pitch(4_100.0), None);
+        let lines = trace.lines(5_500.0);
+        let lengths: Vec<_> = lines.iter().map(Vec::len).collect();
+        assert_eq!(lengths, [2, 1], "the first note is too old");
+        assert_eq!(lines[0][0].0, 0.5);
+        let heights: Vec<_> = lines.iter().flatten().map(|point| point.1).collect();
+        assert!(
+            heights.iter().all(|y| (0.0..=1.0).contains(y)),
+            "{heights:?}"
+        );
+        assert!(
+            heights[0] > heights[1] && heights[1] > heights[2],
+            "high is up"
+        );
+        trace.push(20_000.0, Some(1.0));
+        assert_eq!(trace.heard.len(), 1);
+        assert_eq!(trace.pitch(20_100.0), Some(1.0));
+    }
     use std::collections::BTreeMap;
 
     fn device(name: &str, index: usize, channels: usize) -> DeviceSpec {

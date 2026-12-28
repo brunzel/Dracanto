@@ -1192,6 +1192,7 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Start over", "Neu beginnen", "Empezar de cero", "Tout recommencer", "Ricomincia da zero"],
     ["Start anyway", "Trotzdem starten", "Empezar igualmente", "Commencer quand même", "Inizia comunque"],
     ["Do the microphones work?", "Funktionieren die Mikrofone?", "¿Funcionan los micrófonos?", "Les micros fonctionnent-ils ?", "I microfoni funzionano?"],
+    ["All microphones work. Warm up, then start the song.", "Alle Mikrofone funktionieren. Singt euch ein und startet dann den Song.", "Todos los micrófonos funcionan. Calentad la voz y empezad la canción.", "Tous les micros fonctionnent. Échauffez-vous, puis lancez la chanson.", "Tutti i microfoni funzionano. Scaldate la voce e fate partire il brano."],
     ["This song is no longer in the library.", "Dieser Song ist nicht mehr in der Bibliothek.", "Esta canción ya no está en la biblioteca.", "Cette chanson n’est plus dans la bibliothèque.", "Questo brano non è più nella libreria."],
     ["The picture is open in your browser. Print it there.", "Das Bild ist im Browser offen. Drucke es dort.", "La imagen está abierta en el navegador. Imprímela allí.", "L’image est ouverte dans le navigateur. Imprime-la là.", "L’immagine è aperta nel browser. Stampala da lì."],
     ["The picture could not be opened.", "Das Bild ließ sich nicht öffnen.", "No se pudo abrir la imagen.", "L’image n’a pas pu être ouverte.", "Non è stato possibile aprire l’immagine."],

@@ -9,6 +9,7 @@ use rsing_phone::wishes::Microphone;
 use rsing_phone::Phones;
 use rsing_platform::config;
 use rsing_platform::mic::{self, Assignments};
+use rsing_render::ThemePalette;
 use rsing_ui::mic_test::Assignment;
 use rsing_ui::open_mic::{draw_picture, CONNECTED, SCAN, SING_WITH_PHONE, UNREACHABLE};
 use rsing_ui::{pad, starlight};
@@ -106,6 +107,40 @@ fn with_phones(
     inputs
 }
 
+/// The colors that the page of the phones uses, under the same names as in the game.
+fn style_sheet(palette: &ThemePalette) -> String {
+    let hex = |color: Color| {
+        let [r, g, b, _] = color.0.map(|part| (part * 255.0).round() as u8);
+        format!("#{r:02x}{g:02x}{b:02x}")
+    };
+    let mut colors = vec![
+        ("bg".to_string(), palette.bg),
+        ("panel".to_string(), palette.panel),
+        ("soft".to_string(), palette.surface_soft),
+        ("border".to_string(), palette.panel_border),
+        ("text".to_string(), palette.text),
+        ("dim".to_string(), palette.text_dim),
+        ("accent".to_string(), palette.accent),
+        ("on-accent".to_string(), palette.ink_on(palette.accent)),
+        ("gold".to_string(), palette.gold),
+        ("good".to_string(), palette.success),
+        ("bad".to_string(), palette.danger),
+    ];
+    let players = palette.player_colors().into_iter().enumerate();
+    colors.extend(players.map(|(player, color)| (format!("player{}", player + 1), color)));
+    let scheme = match palette.ink_on(palette.bg) == Color::BLACK {
+        true => "light",
+        false => "dark",
+    };
+    let lines = colors
+        .into_iter()
+        .map(|(name, color)| format!("--{name}:{};", hex(color)));
+    format!(
+        ":root{{color-scheme:{scheme};{}}}",
+        lines.collect::<String>()
+    )
+}
+
 /// Every channel of the microphones at the computer.
 fn wired(devices: &[mic::DeviceSpec]) -> Vec<Microphone> {
     let own = devices.iter().filter(|device| !device.remote);
@@ -150,6 +185,15 @@ impl App {
             let players = &self.player_select;
             return named(&players.names[..players.num_players]);
         }
+        if self.game.state == AppState::PitchTest {
+            // This page has all places, also those that nobody has now.
+            let mut names = match self.game.players.names.as_slice() {
+                [] => self.settings.player_names.clone(),
+                names => names.to_vec(),
+            };
+            names.resize(mic::MAX_PLAYERS, String::new());
+            return named(&names);
+        }
         named(&self.game.players.names)
     }
 
@@ -171,6 +215,10 @@ impl App {
                 names => names,
             }
         };
+        if self.game.state == AppState::PitchTest {
+            // Every place of that page can get a phone.
+            people.extend(self.singers());
+        }
         let mut seen = std::collections::HashSet::new();
         people.retain(|name| seen.insert(name.clone()));
         people
@@ -183,35 +231,42 @@ impl App {
         with_phones(&self.settings.channel_map, &self.singers(), &chosen)
     }
 
-    /// The microphone page has changed who has which microphone. What concerns somebody
-    /// with a phone is for this evening, the rest is saved for the place.
-    pub(super) fn keep_inputs(&mut self, wanted: &Assignments) {
-        let (singers, before) = (self.singers(), self.inputs());
-        for (place, input) in wanted {
-            if before.get(place) == Some(input) {
-                continue;
-            }
-            let singer = singers.get(*place as usize);
-            let room = self.phone_desk.room();
-            let given = singer
-                .zip(room)
-                .is_some_and(|(s, room)| room.give(s, input));
-            if !given && mic::remote_input(&input.0).is_none() {
-                self.settings.channel_map.insert(*place, input.clone());
-            }
+    /// Somebody chose a microphone on the microphone page. What concerns a phone is for
+    /// this evening, the rest is saved for the place.
+    pub(super) fn keep_input(&mut self, place: i64, input: Microphone) {
+        let singers = self.singers();
+        let singer = singers.get(place as usize);
+        let room = self.phone_desk.room();
+        let given = singer
+            .zip(room)
+            .is_some_and(|(s, room)| room.give(s, &input));
+        if !given && mic::remote_input(&input.0).is_none() {
+            self.settings.channel_map.insert(place, input);
         }
+    }
+
+    /// The colors of the game for the page of the phones.
+    fn phone_theme(&self) -> String {
+        let palette = self
+            .theme_catalog
+            .palette_for(&self.settings.theme, "player_select");
+        style_sheet(&palette)
     }
 
     /// Once per frame: tell the phones who is there, and let somebody whose phone comes
     /// late go on singing with it.
     pub(super) fn follow_phones(&mut self, dt_ms: f64) {
-        let people = self.people();
+        if self.phone_desk.phones.is_none() {
+            return;
+        }
+        let (people, theme) = (self.people(), self.phone_theme());
         let measured = self.pitch_test.as_ref().is_some_and(|page| page.measures());
         let desk = &mut self.phone_desk;
         let Some(phones) = &desk.phones else {
             return;
         };
         phones.room().set_people(people);
+        phones.room().set_theme(&theme);
         if let Some(devices) = mic::input_devices() {
             phones.room().offer_microphones(wired(&devices.list));
         }
@@ -369,5 +424,20 @@ mod tests {
         assert_eq!(inputs(&["Bob", "Ada"]), [(0, "USB".into()), (1, phone)]);
         // Cleo took the microphone of the first place: Bob gets a free one.
         assert_eq!(inputs(&["Bob", "Cleo"]), [(1, "USB".into())]);
+    }
+
+    #[test]
+    fn the_page_of_the_phones_has_the_colors_of_every_theme() {
+        let catalog = rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/no-themes"));
+        let mut sheets = std::collections::HashSet::new();
+        for name in catalog.names() {
+            let sheet = style_sheet(&catalog.palette_for(name, "player_select"));
+            assert_eq!(sheet.matches("--").count(), 17, "{sheet}");
+            assert_eq!(sheet.matches('#').count(), 17, "{sheet}");
+            sheets.insert(sheet);
+        }
+        assert!(sheets.len() > 2);
+        assert!(sheets.iter().any(|sheet| sheet.contains("scheme:light")));
+        assert!(sheets.iter().any(|sheet| sheet.contains("scheme:dark")));
     }
 }

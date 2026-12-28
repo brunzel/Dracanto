@@ -1,20 +1,23 @@
 //! The party mode Open Mic, see [`rsing_ui::open_mic`]: it opens the door for the phones,
-//! brings the groups from the queue on the stage, checks their microphones before, and
-//! keeps the standings after every round.
+//! brings the groups from the queue on the stage, checks their microphones until somebody
+//! starts the song, and keeps the standings after every round.
 
 use std::collections::HashMap;
 
 use super::*;
+use crate::song_select::level;
 use rsing_library::stats::Person;
-use rsing_phone::songs::{parts, Song, Songs};
+use rsing_library::GroupBy;
+use rsing_phone::songs::{parts, Shelf, Shelves, Song, Songs};
 use rsing_phone::wishes::{Group, Shown};
 use rsing_platform::mic::{MicState, MAX_PLAYERS};
 use rsing_ui::open_mic::{self as page, Entry, Guest, Target};
+use rsing_ui::{Group as SongGroup, ListContext, SongSelectState};
 
 /// How often the game looks for a network while it has none.
 const RETRY_MS: f64 = 3_000.0;
-/// So long everybody sees the check, even if every microphone works at once.
-const CHECK_MS: f64 = 2_000.0;
+/// So long after the beginning of the check, a tap on a phone still meant the group.
+const CHECK_MS: f64 = 1_000.0;
 const GONE: &str = "This song is no longer in the library.";
 const PRINTED: &str = "The picture is open in your browser. Print it there.";
 const NOT_PRINTED: &str = "The picture could not be opened.";
@@ -61,6 +64,8 @@ impl App {
         let suits =
             |song: &&rsing_library::SongIndexEntry| rsing_ui::song_list::suits_challenge(song);
         let tagged_only = self.settings.medley_tagged;
+        let (history, level) = (self.statistics.songs.as_ref(), level(&self.settings));
+        let best = |key: &str| Some(history?.get(key)?.top(level)?.score);
         let songs = library.iter().filter(suits).map(|song| Song {
             id: song.facts.key.clone(),
             title: song.title.clone(),
@@ -69,6 +74,11 @@ impl App {
             medley: rsing_ui::song_list::suits_medley(song, tagged_only),
             preview: song.metadata.preview_start,
             audio: song.audio.as_ref().map(|name| song.folder.join(name)),
+            video: song.video.as_ref().map(|name| song.folder.join(name)),
+            video_gap: song.metadata.video_gap,
+            year: song.metadata.year,
+            length_ms: song.facts.length_ms,
+            best: best(&song.facts.key),
             chart: song.txt_path.clone(),
             lyrics: song.lyrics.clone(),
         });
@@ -79,7 +89,52 @@ impl App {
             self.open_mic.songs.entry(key).or_insert(index);
         }
         if let Some(room) = self.phone_desk.room() {
-            room.set_songs(Songs::new(songs));
+            room.set_songs(Songs::new(songs, self.shelves()));
+        }
+    }
+
+    /// Everything that the song list can show, for browsing on the phones. The playlists
+    /// are only read.
+    fn shelves(&self) -> Shelves {
+        let library = &self.game.library;
+        let mut list = SongSelectState::for_challenge(library);
+        list.playlists = self.listed_songs();
+        let context = ListContext {
+            favourites: &self.settings.favourites,
+            history: self.statistics.songs.as_ref(),
+            level: level(&self.settings),
+            now: rsing_library::stats::now(),
+        };
+        list.refresh(library, &context);
+        let mut all = Vec::new();
+        for by in GroupBy::ALL {
+            list.set_grouping(by, library);
+            for (group, songs) in list.shelves() {
+                let own = group.shares_library();
+                // Those in front are the same in every grouping.
+                if *group == SongGroup::All || (!own && by != GroupBy::ALL[0]) {
+                    continue;
+                }
+                let (kind, label) = match group {
+                    SongGroup::Playlist { name, .. } => ("playlist", name.as_str()),
+                    SongGroup::Folder(name) if name == rsing_library::UNCATEGORIZED => ("", ""),
+                    SongGroup::Folder(name) => ("", name.as_str()),
+                    SongGroup::Shared { label, .. } => ("", label.as_str()),
+                    smart => (smart.code().trim_start_matches('/'), ""),
+                };
+                let key = |&index: &usize| library[index].facts.key.clone();
+                all.push(Shelf {
+                    by: if own { by.code() } else { "" }.to_string(),
+                    kind: kind.to_string(),
+                    label: label.to_string(),
+                    songs: songs.iter().map(key).collect(),
+                });
+            }
+        }
+        Shelves {
+            all,
+            by: self.settings.group_by.code().to_string(),
+            sort: self.settings.song_sort.code().to_string(),
         }
     }
 
@@ -231,6 +286,7 @@ impl App {
 
     /// Once per frame.
     pub(super) fn follow_open_mic(&mut self, dt_ms: f64) {
+        self.tell_check();
         let on_page = self.game.state == AppState::OpenMic;
         if let Some(room) = self.phone_desk.room() {
             room.accept(self.open_mic.page.running);
@@ -261,12 +317,24 @@ impl App {
             self.medley.enabled = false;
             self.leave_open_stage();
         }
-        let ready = self.checked().iter().all(|(_, check)| check.is_ok());
+        // Even if everything works, a person starts the song: singers warm up first.
         if let Some((_, age_ms)) = &mut self.open_mic.check {
             *age_ms += dt_ms;
-            if ready && *age_ms >= CHECK_MS {
-                self.start_group();
-            }
+        }
+    }
+
+    /// Tell the phones how the microphones on the stage do.
+    fn tell_check(&self) {
+        let checks = self.checked_players().is_some();
+        let check = checks.then(|| {
+            let state = |(name, check): (String, Result<(), _>)| rsing_phone::wishes::Check {
+                name,
+                ready: check.is_ok(),
+            };
+            self.checked().into_iter().map(state).collect()
+        });
+        if let Some(room) = self.phone_desk.room() {
+            room.set_check(check);
         }
     }
 
@@ -339,9 +407,13 @@ impl App {
         let entry = |shown: &Shown| Entry {
             song: self.wish_label(&shown.song),
             names: shown.names.join(" & "),
+            waits_ms: shown.waits_ms,
         };
+        let now_ms = rsing_platform::mic::clock_ms();
         let check = self.open_mic.check.as_ref().map(|(group, _)| {
-            let levels = self.setup_mic.as_ref().map(|mic| &mic.levels);
+            let mic = self.setup_mic.as_ref();
+            let levels = mic.map(|mic| &mic.levels);
+            let trace = |player: usize| mic.map(|mic| &mic.traces[player]);
             let singers = self.checked().into_iter().enumerate();
             page::Check {
                 song: self.wish_label(&group.song),
@@ -353,6 +425,10 @@ impl App {
                             .of(player)
                             .map_or(String::new(), |input| input.0.clone()),
                         level: levels.map_or(0.0, |levels| levels[player]),
+                        sung: trace(player).map_or(Vec::new(), |trace| trace.lines(now_ms)),
+                        note: trace(player)
+                            .and_then(|trace| trace.pitch(now_ms))
+                            .map(rsing_pitch::pitch_to_note),
                         problem: check.err(),
                     })
                     .collect(),

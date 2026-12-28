@@ -21,22 +21,43 @@ keep devices apart from each other.
 2. The phone warns once, because the computer signs its page itself. Go on anyway.
 3. Enter your name and tap **Sign in**.
 
-The microphone of the phone stays off until you turn it on.
+The microphone of the phone stays off until you turn it on. The page has the colors of the theme
+of the game, and in its upper corner you see whether the phone is connected.
 
 ## Choose songs
 
+The page **Songs** has the whole library:
+
 - Search for a title, an artist or words from the lyrics.
-- `▶` plays the song on your phone. Its lyrics move along with the sound.
-- **I want to sing this** makes a wish. You can have five open wishes.
-- If somebody else wants the same song, you are a group and stand in the queue. Your phone
-  tells you.
-- If nobody joins, tap **Sing alone if need be** at your wish. It stands in the queue then, and
-  others can still join. **Only with others** takes this back.
+- The button below the search shows what the song list of the game shows: favorites, new songs, your
+  playlists, and the songs by folder, genre, decade, language, edition or artist. The list beside it
+  sorts them. This changes nothing in the game.
+- Tap a song to see what you can do with it. **I want to sing this** makes a wish. You can have five
+  open wishes.
+- **Make a medley** puts five songs together. Choose your own, or let **Fill up at random** choose the
+  rest.
+
+The page **Party** tells you what comes next:
+
+- If somebody else wants the same song, you are a group and stand in the queue.
+- If nobody joins, tap **I also sing alone**. Your wish stands in the queue then, and others can still
+  join. **Only with others** takes this back.
 - The first wish for a song decides its place in the queue. You lose nothing if somebody joins
   only later.
-- Under **Looking for others to sing with** you see the wishes of others. **Sing along** joins
-  them. A song has room for six singers.
-- A **medley** has five songs. Add your own, or let **Fill up at random** choose the rest.
+- Under **Looking for others** you see the wishes of others. Tap one and choose **Sing along** to join.
+  A song has room for six singers.
+- Beside every wish you see how long it has waited, in the game as well.
+
+### Listen and see
+
+**Listen and see** plays a song on your phone, with its video, its notes and its lyrics. **Full screen**
+shows the video behind the notes, as in the game: turn the phone sideways for it. The button beside it
+switches the video off, which saves time in a slow Wi-Fi.
+
+Phones play MP4 and WebM videos. For others you see the notes and the lyrics only. If your microphone was
+on, it pauses meanwhile and goes on afterwards.
+
+### Your place
 
 A locked phone cannot tell you anything. Open the page again to see your place in the queue.
 
@@ -46,9 +67,10 @@ A locked phone cannot tell you anything. Open the page again to see your place i
 hold its lower end close to your mouth. Under **I sing with** you can choose a microphone at
 the computer instead.
 
-The game shows for a moment whether every microphone works. If all do, the song starts by
-itself. If not, it says what is missing. **Start anyway** does not wait for it, and `Esc` puts
-the group back at the head of the queue.
+Now everybody can warm up. The game and the phones show which note you sing and a curve of the last
+seconds, and whether every microphone works. The song waits until somebody starts it: with `Enter` or
+**Sing now** at the computer, or the organizer on the phone. If a microphone is missing, the button says
+**Start anyway**. `Esc` puts the group back at the head of the queue.
 
 Your voice stays on your phone. Only pitch and loudness go to the computer, so
 [recordings](camera-and-recording.md) do not contain it.
@@ -73,7 +95,7 @@ tablet. There the organizer can
 - add singers to a group or to an open wish
 - give everybody a microphone
 - move groups to the front or remove them
-- start the next song.
+- call the next group to the stage, see whether its microphones work, and start the song.
 
 The picture alone makes nobody an organizer. Without one, everything also works at the computer.
 

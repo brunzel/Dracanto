@@ -1172,6 +1172,7 @@
     ("Start over", "மீண்டும் தொடங்கு"),
     ("Start anyway", "இருந்தும் தொடங்கு"),
     ("Do the microphones work?", "மைக்குகள் வேலை செய்கின்றனவா?"),
+    ("All microphones work. Warm up, then start the song.", "எல்லா மைக்குகளும் வேலை செய்கின்றன. குரலைத் தயார்படுத்தி, பாடலைத் தொடங்குங்கள்."),
     ("This song is no longer in the library.", "இந்தப் பாடல் இப்போது நூலகத்தில் இல்லை."),
     ("The picture is open in your browser. Print it there.", "படம் உலாவியில் திறந்துள்ளது. அங்கே அச்சிடவும்."),
     ("The picture could not be opened.", "படத்தைத் திறக்க முடியவில்லை."),

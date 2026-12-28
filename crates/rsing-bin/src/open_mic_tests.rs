@@ -106,6 +106,133 @@ fn a_group_is_checked_sings_and_leaves_its_points() {
     assert!(board.now.is_none() && board.queue.is_empty());
 }
 
+/// The phone sends silence: its microphone is on.
+fn turn_on(app: &App, (place, connection): (usize, u64)) {
+    let room = app.phone_desk.room().unwrap();
+    assert!(room.hear(place, connection, &[(room.now_ms(), None, -80.0)]));
+}
+
+#[test]
+fn also_with_every_microphone_ready_a_person_starts_the_song() {
+    let (mut app, _evening) = evening(&["One"]);
+    let (ada, bob) = (join(&app, "Ada"), join(&app, "Bob"));
+    wish(&app, ada, "keyOne");
+    wish(&app, bob, "keyOne");
+    app.key_down(KeyCode::Enter, None);
+    let ready = |app: &App| {
+        let room = app.phone_desk.room().unwrap();
+        let pong = room.answer(ada.0, ada.1, 0.0, None, None).unwrap();
+        pong.board
+            .unwrap()
+            .check
+            .map(|check| check.iter().map(|c| c.ready).collect::<Vec<_>>())
+    };
+    app.follow_open_mic(0.0);
+    assert_eq!(ready(&app), Some(vec![false; 2]), "the phones see it too");
+    turn_on(&app, ada);
+    turn_on(&app, bob);
+    app.follow_phones(0.0);
+    let mut mic = microphones::SetupMic::sample([MicState::Works; MAX_PLAYERS], [0.5; MAX_PLAYERS]);
+    mic.heard.fill(true);
+    app.setup_mic = Some(mic);
+    for _ in 0..20 {
+        app.follow_open_mic(CHECK_MS);
+    }
+    assert_eq!(ready(&app), Some(vec![true; 2]));
+    assert_eq!(app.game.state, AppState::OpenMic, "they warm up");
+    app.key_down(KeyCode::Enter, None);
+    assert_eq!(app.game.state, AppState::Countdown);
+    app.follow_open_mic(16.0);
+    assert_eq!(ready(&app), None);
+    assert!(app.phone_desk.room().unwrap().sings());
+}
+
+#[test]
+fn phones_browse_like_the_song_list_and_playlists_stay_as_they_are() {
+    let (mut app, _evening) = evening(&["One", "Two", "Three", "Duet"]);
+    let folders = ["Rock", "Pop", "Rock", "Pop"];
+    for (song, folder) in app.game.library.iter_mut().zip(folders) {
+        song.category = folder.into();
+        song.metadata.genre = vec!["Any".into()];
+    }
+    app.game.library[3].facts.duet = true;
+    app.settings.favourites.insert("keyTwo".into());
+    let list = app.panels.lists.create("Party").unwrap();
+    for song in [2, 3, 0] {
+        assert!(app.panels.lists.add(list, &app.game.library[song]));
+    }
+    let before = app.panels.lists.clone();
+    let shelves = app.shelves();
+    let songs = |by: &str, kind: &str, label: &str| {
+        let shelf =
+            |s: &&Shelf| (s.by.as_str(), s.kind.as_str(), s.label.as_str()) == (by, kind, label);
+        let mut found = shelves.all.iter().filter(shelf);
+        let songs = found.next().map(|shelf| shelf.songs.join(" "));
+        assert!(found.next().is_none(), "{by} {kind} {label} is there twice");
+        songs.unwrap_or_default()
+    };
+    assert_eq!(songs("folder", "", "Rock"), "keyOne keyThree");
+    assert_eq!(
+        songs("folder", "", "Pop"),
+        "keyTwo",
+        "phones offer no duets"
+    );
+    assert_eq!(songs("genre", "", "Any"), "keyOne keyTwo keyThree");
+    assert_eq!(songs("decade", "", ""), "keyOne keyTwo keyThree");
+    assert_eq!(songs("", "favourites", ""), "keyTwo");
+    assert_eq!(songs("", "playlist", "Party"), "keyThree keyOne");
+    assert_eq!(
+        (shelves.by.as_str(), shelves.sort.as_str()),
+        ("folder", "artist")
+    );
+    assert_eq!(app.panels.lists, before);
+}
+
+#[test]
+fn another_microphone_on_the_page_leaves_the_phones_alone() {
+    let (mut app, _evening) = evening(&["One"]);
+    app.open_mic.page.running = false;
+    app.game.state = AppState::MainMenu;
+    app.game.players.names = vec!["Ada".into(), "Bob".into()];
+    app.follow_phones(0.0);
+    let (ada, bob) = (join(&app, "Ada"), join(&app, "Bob"));
+    turn_on(&app, ada);
+    turn_on(&app, bob);
+    app.start_pitch_test();
+    app.follow_phones(0.0);
+    let input = |name: &str| (name.to_string(), 0);
+    let (first, second) = (app.inputs()[&0].clone(), app.inputs()[&1].clone());
+    assert!(first.0.starts_with("Ada") && second.0.starts_with("Bob"));
+    let person = |app: &App, (place, connection): (usize, u64)| {
+        let room = app.phone_desk.room().unwrap();
+        let pong = room.answer(place, connection, 0.0, None, None).unwrap();
+        (pong.person.unwrap(), pong.singer)
+    };
+    // Step over a wired microphone, and over the phone of somebody else.
+    let room = app.phone_desk.room().unwrap();
+    room.offer_microphones(vec![input("USB")]);
+    app.keep_input(0, input("USB"));
+    assert_eq!(
+        (&app.inputs()[&0], &app.inputs()[&1]),
+        (&input("USB"), &second)
+    );
+    assert_eq!(person(&app, ada), ("Ada".into(), None), "still in the list");
+    app.keep_input(0, second.clone());
+    assert_eq!(app.inputs()[&0], second);
+    assert_eq!(person(&app, bob), ("Bob".into(), Some("Ada".into())));
+    app.keep_input(0, first.clone());
+    app.keep_input(1, second.clone());
+    assert_eq!((&app.inputs()[&0], &app.inputs()[&1]), (&first, &second));
+    assert_eq!(person(&app, bob), ("Bob".into(), Some("Bob".into())));
+    assert!(
+        app.settings.channel_map.is_empty(),
+        "phones are for one evening"
+    );
+    // A place without a player can have a phone as well.
+    app.keep_input(4, second.clone());
+    assert_eq!(app.inputs()[&4], second);
+}
+
 #[test]
 fn works_only_with_proof() {
     assert_eq!(check_of(MicState::Works, true, false), Ok(()));
@@ -221,6 +348,7 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
         let entry = |song: &str, names: &str| Entry {
             song: song.into(),
             names: names.into(),
+            waits_ms: 60_000 * names.len() as u64 * 4,
         };
         party.connected = 5;
         party.queue = vec![
@@ -254,7 +382,7 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
             mode.table = true;
             mode.rounds = Some(3);
         }
-        "open-mic-check" => {
+        "open-mic-check" | "open-mic-ready" => {
             let problems = [None, Some(UNDECIDED), Some(SILENT), None, None, None];
             let microphones = [
                 "iPhone (Alex)",
@@ -264,7 +392,14 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
                 "",
                 "",
             ];
+            let sung = |at: usize| {
+                let wave = |x: f32| 0.5 + 0.35 * (x * 9.0 + at as f32).sin();
+                let point = |step: usize| (step as f32 / 60.0, wave(step as f32 / 60.0));
+                vec![(4..28).map(point).collect(), (34..60).map(point).collect()]
+            };
             let checked = |at: usize| page::Checked {
+                sung: sung(at),
+                note: problems[at].is_none().then(|| "F#4".into()),
                 name: singers[at].into(),
                 microphone: microphones[at].into(),
                 level: 0.8 - at as f32 * 0.13,
@@ -272,7 +407,11 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
             };
             party.check = Some(page::Check {
                 song: "Dragonlight · Canti & the Embers".into(),
-                singers: (0..6).map(checked).collect(),
+                singers: (0..6)
+                    .map(checked)
+                    .filter(|singer| name == "open-mic-check" || singer.problem.is_none())
+                    .take(if name == "open-mic-ready" { 2 } else { 6 })
+                    .collect(),
             });
         }
         _ => {}
@@ -287,8 +426,8 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
 
 /// An evening without a window, for simulated phones and for the page in a browser of
 /// this computer: run with `--ignored`. `RSING_TEST_SONGS` is the library,
-/// `RSING_EVENING_SECONDS` how long the page stays open, and `RSING_EVENING_ROUNDS`
-/// how many rounds end it earlier. Only the songs are audible.
+/// `RSING_EVENING_SECONDS` how long the page stays open, `RSING_EVENING_ROUNDS` how many
+/// rounds end it earlier, and `RSING_EVENING_THEME` the look. Only the songs are audible.
 #[test]
 #[ignore = "manual; needs an audio device, RSING_TEST_SONGS and phones"]
 fn an_evening_with_phones() {
@@ -301,6 +440,13 @@ fn an_evening_with_phones() {
     app.settings.collage_volume = 0;
     app.settings.sound_volume = 0;
     app.settings.applause_volume = 0;
+    if let Ok(theme) = std::env::var("RSING_EVENING_THEME") {
+        app.settings.theme = theme;
+    }
+    let list = app.panels.lists.create("Party").unwrap();
+    for song in app.game.library.iter().rev().take(3) {
+        app.panels.lists.add(list, song);
+    }
     app.offer_songs();
     let shared = Arc::clone(app.phone_desk.phones().unwrap().shared());
     let local = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 18_500)).unwrap();
@@ -344,10 +490,14 @@ fn an_evening_with_phones() {
                 _ => false,
             };
             if checks {
-                println!("          {:?}", app.checked());
+                println!("          {:?} with {:?}", app.checked(), app.inputs());
                 since = Instant::now();
             }
-            if next {
+            // The guests had a few seconds to warm up; the organizer may be faster.
+            let warm = |(_, age_ms): &(Group, f64)| *age_ms > 6_000.0;
+            let warm = app.open_mic.check.as_ref().is_some_and(warm);
+            let ready = warm && app.checked().iter().all(|(_, check)| check.is_ok());
+            if next || ready {
                 app.key_down(KeyCode::Enter, None);
                 since = Instant::now();
             }

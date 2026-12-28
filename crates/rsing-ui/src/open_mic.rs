@@ -22,6 +22,7 @@ const ROUNDS_MAX: usize = 100;
 const QUEUE_ROWS: usize = 5;
 const GUEST_ROWS: usize = 9;
 const TABLE_ROWS: usize = 9;
+const WARM_UP: &str = "All microphones work. Warm up, then start the song.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
@@ -154,6 +155,16 @@ impl OpenMic {
 pub struct Entry {
     pub song: String,
     pub names: String,
+    pub waits_ms: u64,
+}
+
+/// How long somebody waits, without a word that would need a translation.
+pub fn waited(waits_ms: u64) -> String {
+    match waits_ms / 60_000 {
+        0 => "< 1 min".to_string(),
+        minutes @ 1..60 => format!("{minutes} min"),
+        minutes => format!("{} h {:02} min", minutes / 60, minutes % 60),
+    }
 }
 
 pub struct Guest {
@@ -177,7 +188,8 @@ pub struct Party {
     pub open: Vec<Entry>,
     /// Only people with a phone.
     pub guests: Vec<Guest>,
-    /// The next song waits until these microphones work.
+    /// The next song waits until somebody starts it. Meanwhile, everybody can try the
+    /// microphone.
     pub check: Option<Check>,
 }
 
@@ -192,6 +204,10 @@ pub struct Checked {
     pub microphone: String,
     /// 0 at the noise gate, 1 for a loud voice.
     pub level: f32,
+    /// What was sung in the last seconds, see [`crate::mic_test::Trace::lines`].
+    pub sung: Vec<Vec<(f32, f32)>>,
+    /// The note that is sung now.
+    pub note: Option<String>,
     /// What is wrong with it, in English.
     pub problem: Option<&'static str>,
 }
@@ -250,9 +266,10 @@ pub fn draw(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         draw_guests(scene, c);
     }
 
-    if scene.party.check.is_some() {
+    if let Some(check) = &scene.party.check {
+        let ready = check.singers.iter().all(|singer| singer.problem.is_none());
         c.button(
-            tr("Start anyway"),
+            tr(if ready { "Sing now" } else { "Start anyway" }),
             [664.0, 624.0, 296.0, 44.0],
             act(Target::Start),
             true,
@@ -337,33 +354,78 @@ fn draw_check(check: &Check, c: &mut Canvas<'_>) {
         Rect::new(424.0, 136.0, 776.0, 468.0),
         "Do the microphones work?",
     );
-    c.label(&check.song, 444.0, 180.0, 24.0, 736.0, GOLD);
+    c.label(&check.song, 444.0, 176.0, 24.0, 736.0, GOLD);
+    let height = (344.0 / check.singers.len().max(1) as f32).min(112.0);
     for (player, singer) in check.singers.iter().enumerate() {
-        let y = 232.0 + player as f32 * 60.0;
-        let color = PLAYER_COLORS[player % PLAYER_COLORS.len()];
-        let s = c.scale;
-        let center = (c.left + 458.0 * s, (y + 16.0) * s);
-        crate::shapes::player_mark(c.list, player, center, 18.0 * s, color);
-        c.label(&singer.name, 484.0, y, 22.0, 260.0, TEXT);
-        c.label(&singer.microphone, 484.0, y + 28.0, 14.0, 260.0, TEXT_DIM);
-        let meter = c.rect(760.0, y + 10.0, 150.0, 10.0);
-        let radius = meter.h / 2.0;
-        c.list
-            .rrect(meter.x, meter.y, meter.w, meter.h, radius, SURFACE_SOFT);
-        let level = singer.level.clamp(0.0, 1.0) * meter.w;
-        if level > meter.h {
-            c.list
-                .rrect(meter.x, meter.y, level, meter.h, radius, color);
+        let row = Rect::new(444.0, 218.0 + player as f32 * height, 736.0, height);
+        draw_checked(player, singer, row, c);
+    }
+    if check.singers.iter().all(|singer| singer.problem.is_none()) {
+        let r = c.rect(444.0, 566.0, 736.0, 28.0);
+        let font = FontSpec::body(17.0 * c.scale);
+        starlight::button_content(c.text, c.gpu, c.list, tr(WARM_UP), r, font, TEXT, None);
+    }
+}
+
+/// One singer: who and with what, what is sung, and whether the microphone works.
+fn draw_checked(player: usize, singer: &Checked, row: Rect, c: &mut Canvas<'_>) {
+    let s = c.scale;
+    let color = PLAYER_COLORS[player % PLAYER_COLORS.len()];
+    let middle = row.y + row.h / 2.0;
+    let center = (c.left + (row.x + 14.0) * s, middle * s);
+    crate::shapes::player_mark(c.list, player, center, 18.0 * s, color);
+    c.label(&singer.name, row.x + 40.0, middle - 23.0, 22.0, 226.0, TEXT);
+    let below = middle + 6.0;
+    c.label(
+        &singer.microphone,
+        row.x + 40.0,
+        below,
+        14.0,
+        226.0,
+        TEXT_DIM,
+    );
+
+    let field = c.rect(row.x + 280.0, row.y + 4.0, 330.0, row.h - 8.0);
+    c.list
+        .rrect(field.x, field.y, field.w, field.h, 8.0 * s, SURFACE_SOFT);
+    let meter = singer.level.clamp(0.0, 1.0) * (field.w - 16.0 * s);
+    if meter > 0.0 {
+        let (y, h) = (field.bottom() - 5.0 * s, 3.0 * s);
+        let ink = color.with_alpha(0.6);
+        c.list.rrect(field.x + 8.0 * s, y, meter, h, h / 2.0, ink);
+    }
+    match singer.problem {
+        Some(problem) => {
+            let font = FontSpec::body(16.0 * s);
+            let text = tr(problem);
+            starlight::button_content(c.text, c.gpu, c.list, text, field, font, DANGER, None);
         }
-        let icon = c.rect(930.0, y + 4.0, 22.0, 22.0);
-        match singer.problem {
-            None => draw_icon(c.list, "check", icon, SUCCESS),
-            Some(problem) => {
-                draw_icon(c.list, "cross", icon, DANGER);
-                c.label(tr(problem), 962.0, y + 5.0, 16.0, 226.0, DANGER);
+        None => {
+            let (edge, thick) = (9.0 * s, 3.0 * s);
+            let at = |(x, y): (f32, f32)| {
+                let width = field.w - 2.0 * edge;
+                (
+                    field.x + edge + x * width,
+                    field.y + edge + y * (field.h - 2.2 * edge),
+                )
+            };
+            for line in &singer.sung {
+                for step in line.windows(2) {
+                    let ((x0, y0), (x1, y1)) = (at(step[0]), at(step[1]));
+                    c.list.line(x0, y0, x1, y1, thick, color);
+                }
             }
         }
     }
+    if let Some(note) = &singer.note {
+        c.label(note, row.x + 622.0, middle - 17.0, 28.0, 74.0, color);
+    }
+    let icon = c.rect(row.right() - 28.0, middle - 11.0, 22.0, 22.0);
+    let (name, ink) = match singer.problem {
+        None => ("check", SUCCESS),
+        Some(_) => ("cross", DANGER),
+    };
+    draw_icon(c.list, name, icon, ink);
 }
 
 fn draw_queue(scene: &Scene<'_>, c: &mut Canvas<'_>) {
@@ -383,14 +445,9 @@ fn draw_queue(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         let ink = if at == 0 { GOLD } else { TEXT };
         c.label(&format!("{}.", at + 1), 444.0, y, size, 30.0, ink);
         c.label(&entry.song, 480.0, y, size, 380.0, ink);
-        c.label(
-            &entry.names,
-            480.0,
-            y + size * 1.4,
-            size * 0.85,
-            380.0,
-            TEXT_DIM,
-        );
+        let (below, small) = (y + size * 1.4, size * 0.85);
+        c.label(&entry.names, 480.0, below, small, 290.0, TEXT_DIM);
+        draw_wait(entry, below, small, c);
         y += size * 2.8 + 6.0;
     }
     if let Some(more) = scene.party.queue.len().checked_sub(QUEUE_ROWS + 1) {
@@ -403,8 +460,27 @@ fn draw_queue(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     c.label(title, 444.0, 464.0, 16.0, 416.0, ACCENT);
     for (at, entry) in scene.party.open.iter().take(4).enumerate() {
         let line = format!("{} · {}", entry.names, entry.song);
-        c.label(&line, 444.0, 490.0 + at as f32 * 26.0, 16.0, 416.0, TEXT);
+        let y = 490.0 + at as f32 * 26.0;
+        c.label(&line, 444.0, y, 16.0, 326.0, TEXT);
+        draw_wait(entry, y, 14.0, c);
     }
+}
+
+/// How long somebody waits, at the right edge of the list.
+fn draw_wait(entry: &Entry, y: f32, size: f32, c: &mut Canvas<'_>) {
+    let font = FontSpec::body(size * c.scale);
+    let r = c.rect(776.0, y, 88.0, size * 1.4);
+    let text = waited(entry.waits_ms);
+    let width = c.text.measure(&text, font, None).0;
+    let x = r.right() - width;
+    // A small clock says what the number means.
+    let (d, thick) = (size * 0.8 * c.scale, 1.5 * c.scale);
+    let (left, top) = (x - d - 5.0 * c.scale, r.y + (r.h - d) / 2.0);
+    let (cx, cy) = (left + d / 2.0, top + d / 2.0);
+    c.list.rrect_stroke(left, top, d, d, d / 2.0, thick, INFO);
+    c.list.line(cx, cy, cx, top + d * 0.2, thick, INFO);
+    c.list.line(cx, cy, cx + d * 0.22, cy, thick, INFO);
+    starlight::label(c.text, c.gpu, c.list, &text, x, r.y, font, INFO, r.w);
 }
 
 fn draw_guests(scene: &Scene<'_>, c: &mut Canvas<'_>) {
@@ -421,6 +497,10 @@ fn draw_guests(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         };
         let chosen = at == scene.mode.guest;
         c.button(&role, r, act(Target::Organizer(at)), chosen);
+        // Whether the phone is connected.
+        let dot = c.rect(r[0] + 12.0, r[1] + 15.0, 10.0, 10.0);
+        let ink = if guest.here { SUCCESS } else { TEXT_MUTED };
+        c.list.rrect(dot.x, dot.y, dot.w, dot.h, dot.w / 2.0, ink);
     }
 }
 
@@ -487,6 +567,13 @@ mod tests {
         let ada = &mode.standings[0];
         assert_eq!((ada.songs, ada.average(), ada.best), (2, 7_000, 8_000));
         assert_eq!(ada.best_song, "Two");
+    }
+
+    #[test]
+    fn waiting_is_told_in_minutes_and_hours() {
+        let minutes = |minutes: u64| waited(minutes * 60_000 + 59_999);
+        assert_eq!([0, 1, 59].map(minutes), ["< 1 min", "1 min", "59 min"]);
+        assert_eq!([60, 125].map(minutes), ["1 h 00 min", "2 h 05 min"]);
     }
 
     #[test]

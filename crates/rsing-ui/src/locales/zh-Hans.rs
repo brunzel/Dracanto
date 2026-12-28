@@ -1172,6 +1172,7 @@
     ("Start over", "重新开始"),
     ("Start anyway", "仍然开始"),
     ("Do the microphones work?", "麦克风正常吗？"),
+    ("All microphones work. Warm up, then start the song.", "所有麦克风都正常。先开开嗓，然后开始唱歌。"),
     ("This song is no longer in the library.", "这首歌已不在曲库中。"),
     ("The picture is open in your browser. Print it there.", "图片已在浏览器中打开，请在那里打印。"),
     ("The picture could not be opened.", "无法打开图片。"),

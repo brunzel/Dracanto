@@ -1172,6 +1172,7 @@
     ("Start over", "Mulai dari awal"),
     ("Start anyway", "Tetap mulai"),
     ("Do the microphones work?", "Apakah mikrofon berfungsi?"),
+    ("All microphones work. Warm up, then start the song.", "Semua mikrofon berfungsi. Lakukan pemanasan suara, lalu mulai lagunya."),
     ("This song is no longer in the library.", "Lagu ini sudah tidak ada di pustaka."),
     ("The picture is open in your browser. Print it there.", "Gambar terbuka di browser. Cetak dari sana."),
     ("The picture could not be opened.", "Gambar tidak dapat dibuka."),

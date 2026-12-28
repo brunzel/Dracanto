@@ -1172,6 +1172,7 @@
     ("Start over", "पुन्हा सुरुवात"),
     ("Start anyway", "तरीही सुरू करा"),
     ("Do the microphones work?", "माइक चालू आहेत का?"),
+    ("All microphones work. Warm up, then start the song.", "सर्व माइक चालू आहेत. आवाज तयार करा, मग गाणे सुरू करा."),
     ("This song is no longer in the library.", "हे गाणे आता लायब्ररीत नाही."),
     ("The picture is open in your browser. Print it there.", "चित्र ब्राउझरमध्ये उघडले आहे. तिथून प्रिंट करा."),
     ("The picture could not be opened.", "चित्र उघडता आले नाही."),

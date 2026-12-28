@@ -22,23 +22,43 @@ Geräte oft voneinander.
    fort.
 3. Gib deinen Namen ein und tippe auf **Anmelden**.
 
-Das Mikrofon des Handys bleibt aus, bis du es einschaltest.
+Das Mikrofon des Handys bleibt aus, bis du es einschaltest. Die Seite hat die Farben des Themes im
+Spiel, und oben in der Ecke siehst du, ob das Handy verbunden ist.
 
 ## Songs aussuchen
 
+Die Seite **Songs** hat die ganze Bibliothek:
+
 - Suche nach Titel, Interpret oder Wörtern aus dem Liedtext.
-- `▶` spielt den Song auf deinem Handy. Der Text läuft dabei mit.
-- **Will ich singen** ist dein Wunsch. Du kannst fünf offene Wünsche haben.
-- Will jemand anderes denselben Song, seid ihr eine Gruppe und steht in der Warteschlange. Dein
-  Handy sagt es dir.
-- Meldet sich niemand, tippe bei deinem Wunsch auf **Notfalls allein**. Dann steht er in der
+- Der Knopf unter der Suche zeigt, was auch die Songliste im Spiel zeigt: Favoriten, neue Songs, deine
+  Playlisten und die Songs nach Ordner, Genre, Jahrzehnt, Sprache, Edition oder Interpret. Die Liste
+  daneben sortiert sie. Im Spiel ändert sich dadurch nichts.
+- Tippe auf einen Song, um zu sehen, was du damit machen kannst. **Will ich singen** ist dein Wunsch.
+  Du kannst fünf offene Wünsche haben.
+- **Medley bauen** stellt fünf Songs zusammen. Such sie selbst aus oder lass mit **Zufällig auffüllen**
+  den Rest wählen.
+
+Die Seite **Party** sagt dir, was als Nächstes kommt:
+
+- Will jemand anderes denselben Song, seid ihr eine Gruppe und steht in der Warteschlange.
+- Meldet sich niemand, tippe auf **Ich singe auch allein**. Dann steht dein Wunsch in der
   Warteschlange, und andere können trotzdem noch mitsingen. **Nur mit anderen** nimmt das zurück.
 - Der erste Wunsch für einen Song bestimmt den Platz in der Warteschlange. Du verlierst nichts,
   wenn erst später jemand dazukommt.
-- Unter **Hier fehlt noch jemand** siehst du die Wünsche der anderen. Mit **Mitsingen** machst
-  du mit. Ein Song hat Platz für sechs Sänger.
-- Ein **Medley** hat fünf Songs. Such sie selbst aus oder lass mit **Zufällig auffüllen** den
-  Rest wählen.
+- Unter **Hier fehlt noch jemand** siehst du die Wünsche der anderen. Tippe auf einen und wähle
+  **Mitsingen**. Ein Song hat Platz für sechs Sänger.
+- Neben jedem Wunsch steht, wie lange er schon wartet, auch im Spiel.
+
+### Anhören und ansehen
+
+**Anhören und ansehen** spielt einen Song auf deinem Handy, mit Video, Noten und Liedtext. **Vollbild**
+zeigt das Video hinter den Noten wie im Spiel: Dreh das Handy dafür quer. Der Knopf daneben schaltet das
+Video aus, das spart in einem langsamen WLAN Zeit.
+
+Handys spielen Videos in MP4 und WebM. Bei anderen siehst du nur Noten und Liedtext. War dein Mikrofon
+an, macht es solange Pause und geht danach weiter.
+
+### Dein Platz
 
 Ein gesperrtes Handy kann dir nichts sagen. Öffne die Seite wieder, um deinen Platz zu sehen.
 
@@ -48,9 +68,11 @@ Ein gesperrtes Handy kann dir nichts sagen. Öffne die Seite wieder, um deinen P
 halte das untere Ende nah an den Mund. Unter **Ich singe mit** kannst du stattdessen ein
 Mikrofon am Computer wählen.
 
-Das Spiel zeigt kurz, ob jedes Mikrofon funktioniert. Gehen alle, beginnt der Song von selbst.
-Sonst steht dort, was fehlt. **Trotzdem starten** wartet nicht darauf, und `Esc` stellt die
-Gruppe wieder an den Anfang der Warteschlange.
+Jetzt können sich alle einsingen. Das Spiel und die Handys zeigen, welchen Ton du singst, dazu den
+Verlauf der letzten Sekunden und ob jedes Mikrofon funktioniert. Der Song wartet, bis ihn jemand
+startet: mit `Enter` oder **Jetzt lossingen** am Computer oder der Organisator am Handy. Fehlt ein
+Mikrofon, heißt der Knopf **Trotzdem starten**. `Esc` stellt die Gruppe wieder an den Anfang der
+Warteschlange.
 
 Deine Stimme bleibt auf deinem Handy. Nur Tonhöhe und Lautstärke gehen an den Computer, deshalb
 ist sie in [Aufnahmen](camera-and-recording.md) nicht zu hören.
@@ -69,14 +91,14 @@ Die Rangliste bleibt, bis ihr neu beginnt oder das Spiel schließt.
 
 Jemand sollte den Abend im Blick haben. Wähle rechts mit `↑` und `↓` einen Gast und drücke die
 `Leertaste`: Dieser Gast ist jetzt Organisator und hat am Handy oder Tablet die Seite
-**Organisieren**. Dort kann er
+**Leitung**. Dort kann er
 
 - Sänger ohne Handy hinzufügen und entfernen
 - einer bis sechs Personen einen Song oder ein Medley zuweisen
 - Sänger zu einer Gruppe oder einem offenen Wunsch hinzufügen
 - allen ein Mikrofon geben
 - Gruppen nach vorn holen oder entfernen
-- den nächsten Song starten.
+- die nächste Gruppe auf die Bühne rufen, ihre Mikrofone sehen und den Song starten.
 
 Das Bild allein macht niemanden zum Organisator. Ohne ihn geht alles auch am Computer.
 

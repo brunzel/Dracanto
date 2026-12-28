@@ -1172,6 +1172,7 @@
     ("Start over", "Làm lại từ đầu"),
     ("Start anyway", "Vẫn bắt đầu"),
     ("Do the microphones work?", "Micro có hoạt động không?"),
+    ("All microphones work. Warm up, then start the song.", "Tất cả micro đều hoạt động. Hãy khởi động giọng rồi bắt đầu bài hát."),
     ("This song is no longer in the library.", "Bài này không còn trong thư viện."),
     ("The picture is open in your browser. Print it there.", "Hình đã mở trong trình duyệt. Hãy in từ đó."),
     ("The picture could not be opened.", "Không mở được hình."),

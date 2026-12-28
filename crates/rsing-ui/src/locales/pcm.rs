@@ -1172,6 +1172,7 @@
     ("Start over", "Start fresh"),
     ("Start anyway", "Start anyway"),
     ("Do the microphones work?", "The mics dey work?"),
+    ("All microphones work. Warm up, then start the song.", "All the mics dey work. Warm una voice, then start the song."),
     ("This song is no longer in the library.", "This song no dey the library again."),
     ("The picture is open in your browser. Print it there.", "The picture don open for your browser. Print am there."),
     ("The picture could not be opened.", "The picture no gree open."),

@@ -4157,6 +4157,7 @@ mod starlight_visual_tests {
                 "open-mic",
                 "open-mic-empty",
                 "open-mic-check",
+                "open-mic-ready",
                 "open-mic-table",
                 "open-mic-final",
                 "challenge-setup",

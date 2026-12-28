@@ -1172,6 +1172,7 @@
     ("Start over", "最初から"),
     ("Start anyway", "このまま始める"),
     ("Do the microphones work?", "マイクは使えますか？"),
+    ("All microphones work. Warm up, then start the song.", "すべてのマイクが使えます。声を温めてから、曲を始めましょう。"),
     ("This song is no longer in the library.", "この曲はもうライブラリにありません。"),
     ("The picture is open in your browser. Print it there.", "画像をブラウザーで開きました。そこから印刷してください。"),
     ("The picture could not be opened.", "画像を開けませんでした。"),

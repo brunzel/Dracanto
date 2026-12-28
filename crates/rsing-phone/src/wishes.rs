@@ -2,6 +2,8 @@
 //! order of their first wishes: whoever waited long for others does not lose the place.
 //! Until they sing, others can join them.
 
+use std::time::Instant;
+
 use serde::{Deserialize, Serialize};
 
 /// Nobody may fill the list alone.
@@ -14,6 +16,16 @@ pub const MAX_SINGERS: usize = rsing_platform::mic::MAX_PLAYERS;
 pub struct Guest {
     pub id: String,
     pub name: String,
+    /// Since then this person waits for the song.
+    since: Instant,
+}
+
+impl Guest {
+    /// Somebody who begins to wait now.
+    pub fn new(id: String, name: String) -> Self {
+        let since = Instant::now();
+        Guest { id, name, since }
+    }
 }
 
 /// People who want to sing a song together. It begins with the wish of one of them.
@@ -44,6 +56,12 @@ impl Group {
         }
     }
 
+    /// How long the first of them has waited.
+    fn waits_ms(&self) -> u64 {
+        let since = self.guests.iter().map(|guest| guest.since).min();
+        since.map_or(0, |since| since.elapsed().as_millis() as u64)
+    }
+
     pub fn names(&self) -> Vec<String> {
         self.guests.iter().map(|guest| guest.name.clone()).collect()
     }
@@ -69,6 +87,17 @@ pub struct Board {
     pub organizer: bool,
     /// Wishes count: the game is in the mode for them.
     pub accepting: bool,
+    /// The microphones of the group on the stage, until its song begins.
+    pub check: Option<Vec<Check>>,
+    /// The colors of the game, as a style sheet.
+    pub theme: String,
+}
+
+/// Whether the microphone of a singer works.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Check {
+    pub name: String,
+    pub ready: bool,
 }
 
 /// Somebody at the party.
@@ -93,6 +122,9 @@ pub struct Shown {
     pub names: Vec<String>,
     /// The phone that asks takes part.
     pub mine: bool,
+    /// How long they have waited when this was told.
+    #[serde(default)]
+    pub waits_ms: u64,
 }
 
 #[derive(Default)]
@@ -105,6 +137,11 @@ pub struct Wishes {
 }
 
 impl Wishes {
+    /// A group is on the stage.
+    pub fn on_stage(&self) -> bool {
+        self.now.is_some()
+    }
+
     /// `guest` wants to sing `song`, with whoever has waited longest for it. Returns
     /// whether the wish counts.
     pub fn wish(&mut self, song: &str, guest: Guest) -> bool {
@@ -311,6 +348,7 @@ impl Wishes {
             song: group.song.clone(),
             names: group.names(),
             mine: group.has(id),
+            waits_ms: group.waits_ms(),
         };
         Board {
             revision: self.revision,
@@ -328,10 +366,7 @@ mod tests {
     use super::*;
 
     fn guest(name: &str) -> Guest {
-        Guest {
-            id: name.to_lowercase(),
-            name: name.into(),
-        }
+        Guest::new(name.to_lowercase(), name.into())
     }
 
     fn queue(wishes: &Wishes) -> Vec<String> {
@@ -387,6 +422,22 @@ mod tests {
         assert_eq!(queue(&wishes), ["y: Bob & Dora", "z: Cleo & Dora"]);
         wishes.wish("x", guest("Emil"));
         assert_eq!(queue(&wishes)[0], "x: Ada & Emil", "she waited longest");
+    }
+
+    #[test]
+    fn a_group_has_waited_as_long_as_its_first_guest() {
+        let mut wishes = Wishes::default();
+        let ago = |seconds| Instant::now() - std::time::Duration::from_secs(seconds);
+        let (mut ada, mut bob) = (guest("Ada"), guest("Bob"));
+        (ada.since, bob.since) = (ago(600), ago(60));
+        wishes.wish("x", ada);
+        wishes.wish("x", bob);
+        let minutes = |wishes: &Wishes, list: fn(Board) -> Vec<Shown>| {
+            list(wishes.board("", 0))[0].waits_ms / 60_000
+        };
+        assert_eq!(minutes(&wishes, |board| board.queue), 10);
+        wishes.withdraw("x", "ada");
+        assert_eq!(minutes(&wishes, |board| board.open), 1, "Bob came later");
     }
 
     #[test]

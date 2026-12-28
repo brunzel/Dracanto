@@ -1172,6 +1172,7 @@
     ("Start over", "Começar do zero"),
     ("Start anyway", "Começar mesmo assim"),
     ("Do the microphones work?", "Os microfones funcionam?"),
+    ("All microphones work. Warm up, then start the song.", "Todos os microfones funcionam. Aqueçam a voz e comecem a música."),
     ("This song is no longer in the library.", "Esta música não está mais na biblioteca."),
     ("The picture is open in your browser. Print it there.", "A imagem está aberta no navegador. Imprima por lá."),
     ("The picture could not be opened.", "Não foi possível abrir a imagem."),

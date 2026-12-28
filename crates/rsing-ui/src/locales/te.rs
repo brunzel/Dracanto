@@ -1172,6 +1172,7 @@
     ("Start over", "మళ్లీ మొదలు"),
     ("Start anyway", "అయినా మొదలుపెట్టు"),
     ("Do the microphones work?", "మైక్‌లు పనిచేస్తున్నాయా?"),
+    ("All microphones work. Warm up, then start the song.", "అన్ని మైక్‌లు పనిచేస్తున్నాయి. గొంతు సిద్ధం చేసుకుని, పాట మొదలుపెట్టండి."),
     ("This song is no longer in the library.", "ఈ పాట ఇప్పుడు లైబ్రరీలో లేదు."),
     ("The picture is open in your browser. Print it there.", "చిత్రం బ్రౌజర్‌లో తెరిచి ఉంది. అక్కడ ముద్రించండి."),
     ("The picture could not be opened.", "చిత్రాన్ని తెరవలేకపోయాం."),

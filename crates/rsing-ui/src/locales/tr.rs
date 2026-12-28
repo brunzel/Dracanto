@@ -1172,6 +1172,7 @@
     ("Start over", "Baştan başla"),
     ("Start anyway", "Yine de başla"),
     ("Do the microphones work?", "Mikrofonlar çalışıyor mu?"),
+    ("All microphones work. Warm up, then start the song.", "Tüm mikrofonlar çalışıyor. Sesinizi ısıtın, sonra şarkıyı başlatın."),
     ("This song is no longer in the library.", "Bu şarkı artık kitaplıkta yok."),
     ("The picture is open in your browser. Print it there.", "Resim tarayıcıda açık. Oradan yazdır."),
     ("The picture could not be opened.", "Resim açılamadı."),

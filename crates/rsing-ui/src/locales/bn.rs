@@ -1172,6 +1172,7 @@
     ("Start over", "নতুন করে শুরু"),
     ("Start anyway", "তবু শুরু করুন"),
     ("Do the microphones work?", "মাইকগুলি কি কাজ করছে?"),
+    ("All microphones work. Warm up, then start the song.", "সব মাইক কাজ করছে। গলা গরম করে নাও, তারপর গান শুরু করো।"),
     ("This song is no longer in the library.", "এই গানটি আর লাইব্রেরিতে নেই।"),
     ("The picture is open in your browser. Print it there.", "ছবিটি ব্রাউজারে খোলা আছে। সেখান থেকে প্রিন্ট করুন।"),
     ("The picture could not be opened.", "ছবিটি খোলা যায়নি।"),

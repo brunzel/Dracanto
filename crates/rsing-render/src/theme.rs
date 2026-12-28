@@ -120,6 +120,21 @@ impl ThemePalette {
         }
     }
 
+    /// The colors of the microphones on this background.
+    pub fn player_colors(self) -> [Color; 6] {
+        PLAYER_COLORS.map(|color| color.1.map_or(color, |token| self.color(token)))
+    }
+
+    /// Black or white, whichever reads better on `ground`.
+    pub fn ink_on(self, ground: Color) -> Color {
+        // Both have the same contrast there.
+        if relative_luminance(ground) > 0.179 {
+            Color::BLACK
+        } else {
+            Color::WHITE
+        }
+    }
+
     /// Pick the shade of a fixed microphone hue that keeps at least 3:1
     /// contrast on this palette's backgrounds, including custom YAML themes.
     fn mic_color(self, on_light: Color, on_dark: Color) -> Color {

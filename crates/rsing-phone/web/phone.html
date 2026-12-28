@@ -2,210 +2,319 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10131c">
 <title>Dracanto</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { color-scheme: dark; --singer: #9aa3b5; }
+  /* Until the game has told its colors. */
+  :root {
+    color-scheme: dark; --bg: #10131c; --panel: #171c29; --soft: #232a3b; --border: #38415a;
+    --text: #f3f1ea; --dim: #a9b0c0; --accent: #f0b43c; --on-accent: #17130a; --gold: #f0b43c;
+    --good: #7ad48f; --bad: #ff9a8c; --player1: #5e9eff; --player2: #ff6e6e; --player3: #ffdb91;
+    --player4: #71e9df; --player5: #ee4fb4; --player6: #46940f;
+  }
+</style>
+<style id="theme">/*theme*/</style>
+<style>
+  @font-face { font-family: Dracanto; src: url(/text.ttf); font-display: swap; }
+  @font-face { font-family: Dracanto; src: url(/strong.ttf); font-weight: 700; font-display: swap; }
+  @font-face { font-family: Title; src: url(/title.ttf); font-display: swap; }
+  :root { --singer: var(--player1); }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100dvh; padding: 24px; display: flex; flex-direction: column;
-    gap: 16px; background: #10131c; color: #f3f1ea; font: 18px/1.45 system-ui, sans-serif;
-  }
-  h1 { margin: 0; font-size: 26px; }
-  h2 { margin: 12px 0 0; font-size: 18px; }
-  p { margin: 0; }
   [hidden] { display: none !important; }
-  input, button {
-    width: 100%; padding: 16px; border: 0; border-radius: 14px; font: inherit;
+  body {
+    margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text);
+    font: 17px/1.4 Dracanto, system-ui, sans-serif; -webkit-text-size-adjust: 100%;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
-  input { background: #1e2433; color: inherit; margin: 6px 0 16px; }
-  button { background: #f0b43c; color: #17130a; font-weight: 700; }
-  button:disabled { opacity: .5; }
-  #voice {
-    flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px;
-    border-radius: 24px; border: 4px solid var(--singer); min-height: 260px;
-  }
-  #note { font-size: 96px; font-weight: 700; line-height: 1; color: var(--singer); }
-  #meter { width: 220px; height: 10px; border-radius: 5px; background: #1e2433; overflow: hidden; }
-  #level { height: 100%; width: 100%; background: var(--singer); transform-origin: left; transform: scaleX(0); }
-  .small { font-size: 14px; color: #a9b0c0; }
-  #error { color: #ff9a8c; }
-  nav { display: flex; gap: 8px; }
-  nav button { padding: 14px 6px; font-size: 16px; }
-  nav button, .row button, #off { background: #1e2433; color: inherit; font-weight: 400; }
-  nav button[aria-pressed=true] { background: #f0b43c; color: #17130a; font-weight: 700; }
-  #news { padding: 16px; border-radius: 14px; background: #f0b43c; color: #17130a; font-weight: 700; }
-  #songs, #sing { display: flex; flex-direction: column; gap: 12px; flex: 1; }
-  #search { margin: 0; }
-  #mix { position: sticky; top: 8px; padding: 0 14px; border-radius: 14px; background: #171c29; border: 1px solid #f0b43c; }
-  .row button[aria-pressed=true] { background: #71e9df; color: #10131c; }
-  #heard { position: sticky; bottom: 12px; padding: 0 14px; border-radius: 14px; background: #171c29; border: 1px solid #f0b43c; }
-  #heard .row { border: 0; }
-  #lyrics { position: relative; height: min(34dvh, 260px); overflow-y: auto; text-align: center; }
-  /* The first and the last line can stand in the middle too. */
-  #lyrics::before, #lyrics::after { content: ""; display: block; height: 42%; }
-  #lyrics p { padding: 5px 0; color: #a9b0c0; overflow-wrap: anywhere; }
-  #lyrics .now { color: #f0b43c; font-weight: 700; }
-  .row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #1e2433; }
-  .row div { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
-  .row button { width: auto; min-width: 48px; min-height: 48px; padding: 8px 14px; font-size: 16px; white-space: nowrap; }
-  .row button.wish { background: #f0b43c; color: #17130a; font-weight: 700; }
-  select { width: 100%; padding: 16px; border: 0; border-radius: 14px; font: inherit; background: #1e2433; color: inherit; }
-  dialog { width: min(100%, 480px); border: 0; border-radius: 20px; background: #171c29; color: inherit; }
+  header, #join, #error, main { width: 100%; max-width: 640px; margin: 0 auto; padding: 0 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; min-height: 60px; }
+  h1, h2, h3, p { margin: 0; }
+  h1, h2 { font-family: Title, Dracanto, serif; font-weight: 400; line-height: 1.2; }
+  h1 { font-size: 24px; }
+  h2 { font-size: 22px; overflow-wrap: anywhere; }
+  h3 { font-size: 15px; font-weight: 400; color: var(--dim); margin: 12px 0 -4px; }
+  .small { font-size: 14px; color: var(--dim); }
+  button, input, select { font: inherit; color: inherit; border: 0; border-radius: 14px; min-height: 50px; }
+  button { padding: 10px 16px; background: var(--soft); cursor: pointer; }
+  button:disabled { opacity: .45; }
+  button.main { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+  button.plain { background: none; color: var(--dim); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  input, select { width: 100%; padding: 10px 14px; background: var(--soft); border: 1px solid var(--border); }
+  input::placeholder { color: var(--dim); opacity: 1; }
+  label > span { display: block; margin-bottom: 6px; }
+  svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round; }
+  #join { display: grid; gap: 16px; padding-top: 24px; }
+  #error { color: var(--bad); }
+  #error:not(:empty) { padding-bottom: 12px; }
+  #link { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; font-size: 14px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--gold); flex: none; }
+  #link.lost { border: 2px solid var(--bad); font-weight: 700; }
+  .dot.good { background: var(--good); }
+  .dot.bad { background: var(--bad); }
+
+  main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .page, .list, #sheet > div { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  .list { gap: 8px; }
+  nav { position: fixed; inset: auto 0 0; z-index: 2; display: flex; background: var(--panel);
+    border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 8px 2px; border-radius: 0;
+    background: none; color: var(--dim); font-size: 13px; }
+  nav button[aria-current=page] { color: var(--accent); font-weight: 700; }
+
+  .card { display: grid; gap: 10px; padding: 16px; border-radius: 18px; background: var(--panel);
+    border: 1px solid var(--border); grid-template-columns: minmax(0, 1fr); }
+  .card.turn { border: 2px solid var(--accent); }
+  .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; text-align: start;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px; }
+  .row.mine { border-color: var(--accent); }
+  .row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .row > .small { flex: none; }
+  .place { min-width: 1.4em; font-family: Title, serif; font-size: 20px; color: var(--accent); }
+  .wait { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .wait svg { width: 15px; height: 15px; }
+  .ready { display: flex; align-items: center; gap: 8px; }
+  .ready svg { color: var(--good); }
+  .ready.missing svg { color: var(--bad); }
+  .empty { color: var(--dim); padding: 8px 0; }
+
+  .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #shelf { display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: start; border: 1px solid var(--border); }
+  #shelf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #shelf svg { width: 16px; height: 16px; transform: rotate(90deg); }
+  #tally { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  #tally button { min-height: 40px; font-size: 15px; }
+  #mix { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); border-color: var(--accent); }
+
+  #voice { justify-items: center; border: 3px solid var(--singer); }
+  #note { font: 72px/1 Title, serif; color: var(--singer); min-height: 72px; }
+  #curve { width: 100%; height: 150px; border-radius: 12px; background: var(--soft); }
+  #meter { width: 100%; height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+  #level { height: 100%; background: var(--singer); transform-origin: left; transform: scaleX(0); }
+
+  dialog { width: 100%; max-width: 640px; max-height: 88dvh; margin: auto auto 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+    border: 1px solid var(--border); border-bottom: 0; border-radius: 22px 22px 0 0; background: var(--panel); color: var(--text); overflow-y: auto; }
   dialog::backdrop { background: rgb(0 0 0 / .6); }
-  dialog label { display: flex; gap: 12px; align-items: center; padding: 10px 0; }
-  dialog input { width: 24px; height: 24px; margin: 0; }
-  dialog button { margin-top: 10px; }
-  button.plain { background: #1e2433; color: inherit; font-weight: 400; }
-  .row select { width: auto; max-width: 45%; padding: 12px; font-size: 16px; }
-  #people { display: flex; flex-wrap: wrap; gap: 10px; }
-  #people button { width: auto; padding: 12px 18px; background: #1e2433; color: inherit; font-weight: 400; }
-  #people button[aria-pressed=true] { background: var(--singer); color: #10131c; font-weight: 700; }
+  dialog .row { background: var(--soft); }
+  dialog input[type=checkbox] { width: 24px; min-height: 24px; accent-color: var(--accent); }
+  .top { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+  .top > div { min-width: 0; }
+  .round { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; flex: none; }
+
+  #preview { position: fixed; inset: 0; z-index: 3; display: flex; flex-direction: column; background: var(--bg);
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  #preview .top { padding: 12px 16px; align-items: center; }
+  #picture { position: relative; aspect-ratio: 16 / 9; max-height: 34dvh; background: #000; color: #fff; display: grid; place-items: center; }
+  #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #bars { width: 100%; height: 120px; flex: none; }
+  #words { display: none; }
+  #lyrics { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: 0 16px; text-align: center; font-size: 20px; }
+  #lyrics p { padding: 5px 0; color: var(--dim); }
+  #lyrics p.now { color: var(--text); font-weight: 700; }
+  #controls { display: flex; align-items: center; gap: 10px; padding: 8px 16px; }
+  #controls input { flex: 1; min-width: 0; padding: 0; min-height: 40px; background: none; border: 0; accent-color: var(--accent); }
+  #choice { display: grid; padding: 0 16px 12px; }
+  /* The own full screen: the video behind the notes and two lines, as in the game. */
+  #preview.wide { background: #000; color: #fff; padding: 0; }
+  #preview.wide #picture { position: absolute; inset: 0; max-height: none; aspect-ratio: auto; }
+  #preview.wide .top { position: relative; z-index: 1; background: linear-gradient(rgb(0 0 0 / .7), transparent); }
+  #preview.wide .top .small { color: #ddd; }
+  #preview.wide #bars { position: relative; margin-top: auto; height: 34%; background: rgb(0 0 0 / .55); }
+  #preview.wide #lyrics, #preview.wide #choice { display: none; }
+  #preview.wide #words { display: block; position: relative; padding: 6px 24px; text-align: center; font-size: 26px;
+    background: rgb(0 0 0 / .55); min-height: 82px; }
+  #preview.wide #words .sung { color: #ffd36b; }
+  #preview.wide #words .next { font-size: 18px; color: #ccc; }
+  #preview.wide #controls { position: relative; background: rgb(0 0 0 / .55); }
+  #preview.wide button { background: rgb(60 60 60 / .75); color: #fff; }
+  /* A phone that does not turn its page: hold it sideways. */
+  @media (orientation: portrait) {
+    #preview.wide.turned { inset: auto; top: 0; left: 100vw; width: 100dvh; height: 100vw; transform-origin: top left; transform: rotate(90deg); }
+  }
 </style>
 </head>
 <body>
-<h1>Dracanto</h1>
+<header>
+  <h1>Dracanto</h1>
+  <button type="button" id="link" hidden><i class="dot"></i><span role="status"></span></button>
+</header>
 <form id="join">
   <label><span data-text="name"></span>
     <input id="name" maxlength="20" autocomplete="nickname" required></label>
-  <button id="start" data-text="signin"></button>
+  <button id="start" class="main" data-text="signin"></button>
+  <p class="small" data-text="privacy"></p>
+  <p class="small" data-text="ai"></p>
 </form>
 <p id="error" role="alert"></p>
 <main id="party" hidden>
-  <nav>
-    <button type="button" id="show-songs" data-text="songs"></button>
-    <button type="button" id="show-sing" data-text="sing"></button>
-    <button type="button" id="show-stage" data-text="organize" hidden></button>
-  </nav>
+  <div class="page" id="home" hidden>
+    <div id="next" class="card"></div>
+    <div id="now" class="list"></div>
+    <div id="queue" class="list"></div>
+    <div id="open" class="list"></div>
+  </div>
+  <div class="page" id="songs" hidden>
+    <input id="search" type="search" autocomplete="off">
+    <div class="tools">
+      <button type="button" id="shelf"></button>
+      <select id="sort"></select>
+    </div>
+    <div id="tally"><p id="count" class="small"></p><button type="button" id="mixing" data-text="mixhelp" hidden></button></div>
+    <div id="found" class="list"></div>
+    <div id="more"></div>
+    <div id="mix" class="card" hidden></div>
+  </div>
+  <div class="page" id="sing" hidden>
+    <div id="turn" class="card turn" hidden></div>
+    <div id="notice" class="card" hidden></div>
+    <div id="voice" class="card">
+      <div id="note" hidden>–</div>
+      <canvas id="curve" hidden></canvas>
+      <div id="meter" hidden><div id="level"></div></div>
+      <p id="status" role="status"></p>
+      <button type="button" id="on" class="main" data-text="on"></button>
+      <button type="button" id="off" class="plain" data-text="off" hidden></button>
+    </div>
+    <label id="other" hidden><span data-text="with"></span>
+      <select id="microphone"></select></label>
+    <label id="who" hidden><span data-text="who"></span>
+      <select id="people"></select></label>
+  </div>
+  <div class="page" id="lead" hidden>
+    <div id="stage" class="card"></div>
+    <div id="groups" class="list"></div>
+    <h3 data-text="singers"></h3>
+    <div id="singers" class="list"></div>
+    <form id="add" class="tools">
+      <input id="new" maxlength="20" autocomplete="off" required>
+      <button data-text="add"></button>
+    </form>
+  </div>
 </main>
-<p id="news" role="status" hidden></p>
-<section id="songs" hidden>
-  <div id="pairs" hidden><h2 data-text="pairs"></h2><div></div></div>
-  <div id="open" hidden><h2 data-text="open"></h2><div></div></div>
-  <h2 data-text="choose"></h2>
-  <input id="search" type="search" autocomplete="off">
-  <div id="mix" hidden></div>
-  <div id="found"></div>
-  <p id="count" class="small"></p>
-</section>
-<section id="sing" hidden>
-  <label id="other" hidden><span data-text="with"></span>
-    <select id="microphone"></select></label>
-  <p id="status" role="status"></p>
-  <button type="button" id="on" data-text="on"></button>
-  <div id="voice" hidden>
-    <div id="note">–</div>
-    <div id="meter"><div id="level"></div></div>
+<nav id="tabs" hidden>
+  <button type="button" data-page="home"></button>
+  <button type="button" data-page="songs"></button>
+  <button type="button" data-page="sing"></button>
+  <button type="button" data-page="lead"></button>
+</nav>
+<dialog id="sheet"><div></div></dialog>
+<section id="preview" role="dialog" aria-modal="true" hidden>
+  <div class="top">
+    <div><h2 id="playing"></h2><p id="by" class="small"></p></div>
+    <button type="button" id="close" class="round"></button>
   </div>
-  <div id="who" hidden>
-    <p data-text="who"></p>
-    <div id="people"></div>
+  <div id="picture"><span id="picturing"></span><video id="video" muted playsinline hidden></video></div>
+  <canvas id="bars"></canvas>
+  <div id="words" aria-hidden="true"><div></div><div class="next"></div></div>
+  <div id="lyrics" tabindex="0"></div>
+  <div id="controls">
+    <button type="button" id="pause" class="round"></button>
+    <input id="place" type="range" min="0" max="1" step="0.1" value="0">
+    <button type="button" id="film" class="round"></button>
+    <button type="button" id="full" class="round"></button>
   </div>
-  <p id="figures" class="small" hidden></p>
-  <button type="button" id="off" data-text="off" hidden></button>
-</section>
-<section id="stage" hidden>
-  <button type="button" id="begin" data-text="begin"></button>
-  <div id="queue"></div>
-  <div id="waiting" hidden><h2 data-text="open"></h2><div></div></div>
-  <h2 data-text="singers"></h2>
-  <form id="add">
-    <input id="new" maxlength="20" autocomplete="off" required>
-    <button data-text="add"></button>
-  </form>
-  <div id="singers"></div>
-</section>
-<dialog id="assign">
-  <form method="dialog">
-    <h2 id="assigned"></h2>
-    <p id="places"></p>
-    <div id="whom"></div>
-    <button id="give" value="ok"></button>
-    <button value="" data-text="cancel" class="plain" formnovalidate></button>
-  </form>
-</dialog>
-<section id="heard" hidden>
-  <div id="playing"></div>
-  <div id="lyrics" tabindex="0" hidden></div>
+  <div id="choice"></div>
 </section>
 <audio id="player" preload="auto"></audio>
-<p class="small" data-text="privacy"></p>
-<p class="small" data-text="ai"></p>
 <script>
 "use strict";
 const TEXTS = {
   en: {
     name: "Your name", signin: "Sign in",
-    songs: "Songs", sing: "Microphone", on: "Turn the microphone on", off: "Turn the microphone off",
-    pairs: "Next on the stage", open: "Looking for others to sing with", choose: "Choose a song",
-    search: "Title, artist or lyrics", wish: "I want to sing this", withdraw: "Not any more", join: "Sing along",
-    alone: "Sing alone if need be", others: "Only with others", lyrics: "Lyrics",
-    listen: "Listen", quiet: "Stop listening", duet: "duet", you: "you", loading: "Loading …",
-    silent: "This phone can't play the song.", stage: "Sing first, then listen.",
-    count: (shown, all) => shown < all ? `${shown} of ${all} songs. Search to see others.` : `${all} songs`,
-    most: "You already wait for five songs. Take one back to choose another.",
-    medley: "Medley", part: "Add to the medley", unpart: "Take out of the medley", clear: "Empty",
-    parts: (names) => [`Medley, ${names.length} of 5`, names.join(", ")].filter(Boolean).join(": "), two: "A medley has five songs.", random: "Fill up at random",
-    organize: "Organize", begin: "Start the next song", singers: "Singers", add: "Add a singer",
-    newname: "Name of somebody without a phone", assign: "Assign", whom: "Who sings? One to six.",
-    more: "Add singers", free: (n) => n === 1 ? "Who sings too? One more." : `Who sings too? Up to ${n} more.`,
-    enqueue: "Put in the queue", cancel: "Cancel", first: "First", remove: "Remove",
-    away: "not connected", phone: "own phone", nobody: "any microphone",
-    pair: (song, others) => !others ? `You sing “${song}”.` : `“${song}” together with ${others}!`,
-    with: "I sing with", this: "this phone", channel: "channel",
-    wired: (name) => `You sing into the microphone “${name}”.`,
-    place: (n) => n === 1 ? "Next on the stage." : `Place ${n} in the queue`,
-    turn: (song) => `Your turn: “${song}”.`,
-    mute: "The microphone is off. You need it only for singing.",
-    who: "Who are you in the game?",
+    home: "Party", songs: "Songs", sing: "Microphone", lead: "Organize",
+    online: "Connected", joining: "Connecting …", offline: "No connection",
+    lost: "No connection to the computer. Trying again …",
+    linked: "Connection to the game", way: "Way to the computer and back", delay: "Measured delay",
     privacy: "Your voice stays on this phone. Only pitch, loudness, your name, your searches and wishes and the model of the phone go to the computer in your network.",
     ai: "Dracanto was made with AI.",
-    ready: "Hold the lower end of the phone close to your mouth.",
-    lost: "No connection to the computer. Trying again …",
-    paused: "The microphone is paused. Tap here to go on.",
-    tones: "Please be quiet: the phone is listening to the tones of the computer.",
-    full: "All places are taken.", key: "Please scan the picture on the screen again.",
+    pick: "What do you want to sing?", pickhelp: "Choose a song. Whoever wants to sing the same one sings with you.", find: "Choose a song",
+    seeking: (song) => `“${song}” still needs somebody`, seekhelp: "You wait until somebody joins. You can also sing alone.",
+    queued: (n) => n === 1 ? "You are next" : `You are number ${n}`,
+    soon: "Get ready!", warm: "Try your microphone. The organizer starts the song.",
+    singing: "You are singing!", test: "To the microphone",
+    now: "On the stage", queue: "Next songs", open: "Looking for others", nobody: "Nobody waits yet.",
+    waits: "waiting for", you: "you", with: "I sing with",
+    search: "Title, artist or lyrics", all: "All songs", sort: "Sort",
+    favourites: "Favorites", new: "New", "never-sung": "Never sung", "most-sung": "Most sung", lists: "Playlists",
+    unknown: "Unknown", group: "Group the songs by",
+    folder: "Folder", genre: "Genre", decade: "Decade", language: "Language", edition: "Edition", letter: "Artist A–Z",
+    artist: "Artist", title: "Title", year: "Year", length: "Length", best: "Best score", random: "Random", own: "Order of the list",
+    count: (n) => n === 1 ? "1 song" : `${n} songs`, none: "No song has these words.",
+    wish: "I want to sing this", join: "Sing along", withdraw: "Not any more",
+    alone: "I also sing alone", others: "Only with others", listen: "Listen and see", assign: "Enter others",
+    seeks: (names) => `${names} would like company`, inqueue: (n, names) => `Number ${n} in the queue: ${names}`,
+    most: "You already wait for five songs. Take one back to choose another.",
+    medley: "Medley", mixhelp: "Make a medley", mixing: (n) => `Medley: ${n} of 5 songs`, fill: "Fill up at random", cancel: "Cancel",
+    on: "Turn the microphone on", off: "Turn the microphone off",
+    mute: "You need the microphone only for singing.", ready: "Hold the lower end of the phone close to your mouth.",
+    paused: "The microphone is paused. Tap here to go on.", tones: "Please be quiet: the phone is listening to the tones of the computer.",
+    wired: (name) => `You sing into the microphone “${name}”.`,
+    instead: (name) => `At the computer, you were given the microphone “${name}”.`,
+    lent: (name) => `${name} sings into this phone now.`, mine: "Sing with this phone",
+    this: "this phone", channel: "channel", who: "Who are you in the game?",
+    first: "Sing next", more: "Add singers", remove: "Remove", check: "On the stage",
+    begin: "Start the song", anyway: "Start anyway", runs: "The song is running.", noqueue: "As soon as a group is complete, you can start here.",
+    allready: "All microphones work.", notready: "A microphone is still missing.",
+    singers: "Singers", add: "Add", newname: "Name without a phone",
+    whom: "Who sings? One to six.", free: (n) => n === 1 ? "Who sings too? One more." : `Who sings too? Up to ${n} more.`, enqueue: "Put in the queue",
+    away: "not connected", phone: "own phone", any: "any microphone", nophone: "without a phone",
+    loading: "Loading …", film: "The video is loading …", nofilm: "No video for phones", filmoff: "Video off",
+    close: "Close", play: "Play", pause: "Pause", place: "Place in the song", showfilm: "Video on or off", full: "Full screen", lyrics: "Lyrics",
+    silent: "This phone can't play the song.", stage: "Sing first, then listen.",
+    full_up: "All places are taken.", key: "Please scan the picture on the screen again.",
     denied: "Without the microphone it does not work. Allow it for this page and try again.",
     nomic: "This browser does not give out the microphone. Open the page in Safari or Chrome.",
     elsewhere: "Dracanto is open in another tab now.",
-    delay: "Measured delay", way: "Way to the computer and back",
   },
   de: {
     name: "Dein Name", signin: "Anmelden",
-    songs: "Songs", sing: "Mikrofon", on: "Mikrofon einschalten", off: "Mikrofon ausschalten",
-    pairs: "Als Nächstes auf der Bühne", open: "Hier fehlt noch jemand", choose: "Song aussuchen",
-    search: "Titel, Interpret oder Liedtext", wish: "Will ich singen", withdraw: "Doch nicht", join: "Mitsingen",
-    alone: "Notfalls allein", others: "Nur mit anderen", lyrics: "Liedtext",
-    listen: "Anhören", quiet: "Anhören beenden", duet: "Duett", you: "du", loading: "Lade …",
-    silent: "Dieses Handy kann den Song nicht abspielen.", stage: "Erst singen, dann anhören.",
-    count: (shown, all) => shown < all ? `${shown} von ${all} Songs. Die Suche zeigt andere.` : `${all} Songs`,
-    most: "Du wartest schon auf fünf Songs. Nimm einen zurück, um einen anderen zu wählen.",
-    medley: "Medley", part: "Zum Medley dazu", unpart: "Aus dem Medley nehmen", clear: "Leeren",
-    parts: (names) => [`Medley, ${names.length} von 5`, names.join(", ")].filter(Boolean).join(": "), two: "Ein Medley hat fünf Songs.", random: "Zufällig auffüllen",
-    organize: "Organisieren", begin: "Nächsten Song starten", singers: "Sänger", add: "Sänger hinzufügen",
-    newname: "Name von jemandem ohne Handy", assign: "Zuweisen", whom: "Wer singt? Eine bis sechs Personen.",
-    more: "Sänger dazu", free: (n) => n === 1 ? "Wer singt mit? Eine Person noch." : `Wer singt mit? Bis zu ${n} Personen noch.`,
-    enqueue: "In die Warteschlange", cancel: "Abbrechen", first: "Zuerst", remove: "Entfernen",
-    away: "nicht verbunden", phone: "eigenes Handy", nobody: "irgendein Mikrofon",
-    pair: (song, others) => !others ? `Du singst „${song}“.` : `„${song}“ zusammen mit ${others}!`,
-    with: "Ich singe mit", this: "diesem Handy", channel: "Kanal",
-    wired: (name) => `Du singst in das Mikrofon „${name}“.`,
-    place: (n) => n === 1 ? "Als Nächstes dran." : `Platz ${n} in der Warteschlange`,
-    turn: (song) => `Jetzt dran: „${song}“.`,
-    mute: "Das Mikrofon ist aus. Du brauchst es nur zum Singen.",
-    who: "Wer bist du im Spiel?",
+    home: "Party", songs: "Songs", sing: "Mikrofon", lead: "Leitung",
+    online: "Verbunden", joining: "Verbinde …", offline: "Keine Verbindung",
+    lost: "Keine Verbindung zum Computer. Neuer Versuch …",
+    linked: "Verbindung zum Spiel", way: "Weg zum Computer und zurück", delay: "Gemessene Verzögerung",
     privacy: "Deine Stimme bleibt auf dem Handy. Nur Tonhöhe, Lautstärke, dein Name, deine Suchen und Wünsche und das Handymodell gehen an den Computer in deinem Netz.",
     ai: "Dracanto wurde mit KI erstellt.",
-    ready: "Halte das untere Ende des Handys nah an den Mund.",
-    lost: "Keine Verbindung zum Computer. Neuer Versuch …",
-    paused: "Das Mikrofon macht Pause. Tippe hier, um weiterzusingen.",
-    tones: "Bitte leise sein: Das Handy hört auf die Töne des Computers.",
-    full: "Alle Plätze sind besetzt.", key: "Bitte scanne das Bild auf dem Schirm noch einmal.",
+    pick: "Was willst du singen?", pickhelp: "Such dir einen Song aus. Wer denselben will, singt mit dir.", find: "Song aussuchen",
+    seeking: (song) => `Für „${song}“ fehlt noch jemand`, seekhelp: "Du wartest, bis jemand mitsingt. Du kannst auch allein singen.",
+    queued: (n) => n === 1 ? "Du bist als Nächstes dran" : `Du bist auf Platz ${n}`,
+    soon: "Mach dich bereit!", warm: "Probier dein Mikrofon aus. Die Leitung startet den Song.",
+    singing: "Du singst gerade!", test: "Zum Mikrofon",
+    now: "Auf der Bühne", queue: "Nächste Songs", open: "Hier fehlt noch jemand", nobody: "Noch wartet niemand.",
+    waits: "wartet seit", you: "du", with: "Ich singe mit",
+    search: "Titel, Interpret oder Liedtext", all: "Alle Songs", sort: "Sortierung",
+    favourites: "Favoriten", new: "Neu", "never-sung": "Nie gesungen", "most-sung": "Am meisten gesungen", lists: "Playlisten",
+    unknown: "Unbekannt", group: "Songs ordnen nach",
+    folder: "Ordner", genre: "Genre", decade: "Jahrzehnt", language: "Sprache", edition: "Edition", letter: "Interpret A–Z",
+    artist: "Interpret", title: "Titel", year: "Jahr", length: "Länge", best: "Bestes Ergebnis", random: "Zufall", own: "Reihenfolge der Liste",
+    count: (n) => n === 1 ? "1 Song" : `${n} Songs`, none: "Kein Song enthält diese Wörter.",
+    wish: "Will ich singen", join: "Mitsingen", withdraw: "Doch nicht",
+    alone: "Ich singe auch allein", others: "Nur mit anderen", listen: "Anhören und ansehen", assign: "Andere eintragen",
+    seeks: (names) => `${names} sucht noch jemanden`, inqueue: (n, names) => `Platz ${n} in der Warteschlange: ${names}`,
+    most: "Du wartest schon auf fünf Songs. Nimm einen zurück, um einen anderen zu wählen.",
+    medley: "Medley", mixhelp: "Medley bauen", mixing: (n) => `Medley: ${n} von 5 Songs`, fill: "Zufällig auffüllen", cancel: "Abbrechen",
+    on: "Mikrofon einschalten", off: "Mikrofon ausschalten",
+    mute: "Du brauchst das Mikrofon nur zum Singen.", ready: "Halte das untere Ende des Handys nah an den Mund.",
+    paused: "Das Mikrofon macht Pause. Tippe hier, um weiterzusingen.", tones: "Bitte leise sein: Das Handy hört auf die Töne des Computers.",
+    wired: (name) => `Du singst in das Mikrofon „${name}“.`,
+    instead: (name) => `Am Computer wurde dir das Mikrofon „${name}“ gegeben.`,
+    lent: (name) => `${name} singt gerade in dieses Handy.`, mine: "Mit diesem Handy singen",
+    this: "diesem Handy", channel: "Kanal", who: "Wer bist du im Spiel?",
+    first: "Als Nächstes singen", more: "Sänger dazu", remove: "Entfernen", check: "Auf die Bühne",
+    begin: "Song starten", anyway: "Trotzdem starten", runs: "Der Song läuft.", noqueue: "Sobald eine Gruppe vollständig ist, kannst du sie hier starten.",
+    allready: "Alle Mikrofone funktionieren.", notready: "Ein Mikrofon fehlt noch.",
+    singers: "Sänger", add: "Hinzufügen", newname: "Name ohne Handy",
+    whom: "Wer singt? Eine bis sechs Personen.", free: (n) => n === 1 ? "Wer singt mit? Eine Person noch." : `Wer singt mit? Bis zu ${n} Personen noch.`, enqueue: "In die Warteschlange",
+    away: "nicht verbunden", phone: "eigenes Handy", any: "irgendein Mikrofon", nophone: "ohne Handy",
+    loading: "Lade …", film: "Das Video lädt …", nofilm: "Kein Video fürs Handy", filmoff: "Video aus",
+    close: "Schließen", play: "Abspielen", pause: "Pause", place: "Stelle im Song", showfilm: "Video an oder aus", full: "Vollbild", lyrics: "Liedtext",
+    silent: "Dieses Handy kann den Song nicht abspielen.", stage: "Erst singen, dann anhören.",
+    full_up: "Alle Plätze sind besetzt.", key: "Bitte scanne das Bild auf dem Schirm noch einmal.",
     denied: "Ohne Mikrofon geht es nicht. Erlaube es für diese Seite und versuche es noch einmal.",
     nomic: "Dieser Browser gibt das Mikrofon nicht frei. Öffne die Seite in Safari oder Chrome.",
     elsewhere: "Dracanto ist jetzt in einem anderen Tab offen.",
-    delay: "Gemessene Verzögerung", way: "Weg zum Computer und zurück",
   },
 };
 const language = navigator.language.startsWith("de") ? "de" : "en";
@@ -214,22 +323,44 @@ document.documentElement.lang = language;
 for (const element of document.querySelectorAll("[data-text]")) {
   element.textContent = text[element.dataset.text];
 }
-const COLORS = ["#5e9eff", "#ff6e6e", "#ffdb91", "#71e9df", "#ee4fb4", "#46940f"];
-const NOTES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const ICONS = {
+  home: "M4 11 12 4l8 7v9H4zM10 20v-6h4v6",
+  songs: "M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+  sing: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4",
+  lead: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-4 3-6 7-6s7 2 7 6M16 4.5a3.5 3.5 0 0 1 0 6M18.5 14.5c2 .8 3.5 2.600 3.500 5.500",
+  wait: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
+  check: "M5 13l4 4L19 7", cross: "M6 6l12 12M18 6 6 18", next: "M9 6l6 6-6 6",
+  play: "M8 5l11 7-11 7z", pause: "M8 5v14M16 5v14", plus: "M12 5v14M5 12h14",
+  film: "M3 6h12v12H3zM15 10l6-3v10l-6-3", full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const PING_MS = 500;
 const RETRY_MS = 1000;
 // After a standby, a dead connection can look open for a long time.
 const SILENCE_MS = 5000;
+// As many as may sing at once, songs of a medley, and wishes of one person.
+const MOST = 6, MIX = 5, WISHES = 5;
 const $ = (id) => document.getElementById(id);
 
 const key = location.hash.slice(1);
-let phone = { kind: "", model: "" }, shownPeople = "";
-let wasm, socket, answered = 0, failures = 0, ended = false, connected = false;
+const from = (path, more = {}) => `/${path}?${new URLSearchParams({ key, ...more })}`.replaceAll("+", "%20");
+let phone = { kind: "", model: "" };
+let wasm, socket, answered = 0, failures = 0, ended = false, connected = false, met = false;
 // The microphone: only for singing.
 let audio, stream, source, recorder, device = "", opening = false, waiting = [], calibrating = false;
-// The wishes of everybody and the songs, as the computer last told them.
-let board = { open: [], queue: [], now: null, microphones: [], microphone: null, singers: [], organizer: false, accepting: false }, seen = null, songs = [], byId = new Map(), songsSeen = 0;
-let heard = null;
+// What the computer last told: the wishes of everybody, and about this phone.
+let board = { open: [], queue: [], now: null, check: null, microphones: [], microphone: null, singers: [], organizer: false, accepting: false };
+let told = { people: [], person: null, singer: null, instead: null, outcome: null };
+let seen = null, boardAt = 0, songsSeen = 0, me = "";
 
 // The same phone keeps its place when the page is loaded or scanned again.
 function own(name, make) {
@@ -256,536 +387,138 @@ async function recognize() {
   return { kind, model: `${kind} ${size}@${devicePixelRatio}` };
 }
 
-function showPeople({ people, person }) {
-  const now = JSON.stringify([people, person]);
-  if (now === shownPeople) return;
-  shownPeople = now;
-  $("people").replaceChildren(...people.map((name) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = name;
-    button.setAttribute("aria-pressed", String(name === person));
-    button.onclick = () => { send({ type: "person", name }); ping(); };
-    return button;
-  }));
-  show();
-}
+// ---- Building blocks ----
 
-function stop(message) {
-  ended = true;
-  closeMicrophone();
-  quiet();
-  $("error").textContent = message;
-  $("party").hidden = $("songs").hidden = $("sing").hidden = $("stage").hidden = $("news").hidden = true;
-  if (socket) socket.close();
-}
-
-// Without a recording, the page may still get blocks, but they are empty.
-function resting() {
-  const track = stream.getAudioTracks()[0];
-  return audio.state !== "running" || track.readyState === "ended" || track.muted;
-}
-
-function show() {
-  if (ended) return;
-  const wired = board.microphone;
-  $("on").hidden = Boolean(stream || wired);
-  $("who").hidden = !stream || !$("people").childElementCount;
-  $("voice").hidden = $("figures").hidden = $("off").hidden = !stream;
-  $("status").textContent = !connected ? text.lost : wired ? text.wired(wired[0]) : !stream ? text.mute
-    : resting() ? text.paused : calibrating ? text.tones : text.ready;
-}
-
-function open(view) {
-  for (const name of ["songs", "sing", "stage"]) {
-    $(name).hidden = name !== view;
-    $(`show-${name}`).setAttribute("aria-pressed", String(name === view));
-  }
-}
-
-// Every one of these would bend the voice or take away what sounds like music.
-async function openMicrophone() {
-  stream = await navigator.mediaDevices.getUserMedia({ audio: {
-    echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1,
-  } });
-  const track = stream.getAudioTracks()[0];
-  track.onmute = track.onunmute = show;
-  track.onended = wake;
-}
-
-function record() {
-  source?.disconnect();
-  source = audio.createMediaStreamSource(stream);
-  source.connect(recorder);
-}
-
-// Sign in: the computer knows who is there, and the microphone stays off.
-async function start() {
-  $("error").textContent = "";
-  tabs.postMessage("here");
-  const module = await fetch("/phone.wasm").then((answer) => answer.arrayBuffer());
-  wasm = (await WebAssembly.instantiate(module, {})).instance.exports;
-  phone = await recognize();
-  $("join").hidden = true;
-  $("party").hidden = false;
-  open("sing");
-  document.addEventListener("visibilitychange", wake);
-  // After a call, some browsers go on only with a new tap.
-  document.addEventListener("click", wake);
-  connect();
-  setInterval(ping, PING_MS);
-}
-
-async function startMicrophone() {
-  $("error").textContent = "";
-  if (!navigator.mediaDevices || !window.AudioWorkletNode) {
-    return void ($("error").textContent = text.nomic);
-  }
-  quiet();
-  // Browsers let sound begin only within a tap, so this comes before any wait.
-  audio = new AudioContext({ latencyHint: "interactive" });
-  audio.resume();
-  try {
-    await openMicrophone();
-  } catch (error) {
-    closeMicrophone();
-    return void ($("error").textContent = `${text.denied} (${error.name})`);
-  }
-  wasm.start(audio.sampleRate);
-  await audio.audioWorklet.addModule("/worklet.js");
-  recorder = new AudioWorkletNode(audio, "recorder", { channelCount: 1, channelCountMode: "explicit" });
-  recorder.port.onmessage = ({ data }) => hear(data);
-  record();
-  // Some browsers run only what leads to the loudspeaker. The recorder stays silent.
-  recorder.connect(audio.destination);
-  const used = stream.getAudioTracks()[0].getSettings();
-  const kept = ["echoCancellation", "noiseSuppression", "autoGainControl"].filter((name) => used[name]);
-  device = `${audio.sampleRate} Hz; still on: ${kept.join(", ") || "nothing"}; ` +
-    `latency: ${used.latency ?? "unknown"}; ${navigator.userAgent}`.slice(0, 200);
-  audio.onstatechange = show;
-  hello();
-  wake();
-}
-
-function closeMicrophone() {
-  if (stream) for (const track of stream.getTracks()) track.stop();
-  audio?.close();
-  if (recorder) recorder.port.onmessage = null;
-  audio = stream = source = recorder = undefined;
-  waiting = [];
-  awake?.then((lock) => lock?.release());
-  awake = undefined;
-  send({ type: "rest" });
-  show();
-}
-
-// A phone that locks its screen also stops the microphone. Keep it awake, and go on
-// recording when it comes back.
-let awake;
-async function wake() {
-  if (ended || document.visibilityState !== "visible" || !stream) return;
-  // A low battery forbids it.
-  awake = navigator.wakeLock?.request("screen").catch(() => null);
-  // Without a tap this may wait forever, so nobody waits for it.
-  audio.resume().then(show, show);
-  if (stream.getAudioTracks()[0].readyState === "ended" && !opening) {
-    opening = true;
-    try {
-      await openMicrophone();
-      if (ended || !audio) for (const track of stream?.getTracks() ?? []) track.stop();
-      else record();
-    } catch { /* The page asks for a tap, which tries it again. */ }
-    opening = false;
-  }
-  show();
-}
-
-// A medley is a wish for several songs: "id+id".
-function named(id) {
-  const titles = id.split("+").map((part) => byId.get(part)?.title ?? "…");
-  return titles.length > 1 ? `${text.medley}: ${titles.join(", ")}` : titles[0];
+function make(tag, kind = "", ...content) {
+  const made = document.createElement(tag);
+  if (kind) made.className = kind;
+  made.append(...content.filter((part) => part || part === 0));
+  return made;
 }
 
 function button(label, act, kind = "") {
-  const made = document.createElement("button");
+  const made = make("button", kind, label);
   made.type = "button";
-  made.className = kind;
-  made.textContent = label;
   made.onclick = act;
   return made;
 }
 
-function row(id, below, ...buttons) {
-  const line = document.createElement("div"), words = document.createElement("div");
-  line.className = "row";
-  const song = byId.get(id), small = document.createElement("div");
-  small.className = "small";
-  small.textContent = [song?.artist, song?.duet && text.duet, below].filter(Boolean).join(" · ");
-  words.append(named(id), small);
-  const plays = heard === id;
-  const listen = button(plays ? "■" : "▶", () => plays ? quiet() : play(id));
-  listen.setAttribute("aria-label", plays ? text.quiet : text.listen);
-  line.append(words, ...(song ? [listen] : []), ...buttons);
+// A line of a list. With `act`, all of it can be tapped.
+function row(first, title, below, last, act, mine) {
+  const words = make("div", "", title, below && make("div", "small", below));
+  const line = make(act ? "button" : "div", mine ? "row mine" : "row", first, words, last);
+  if (act) { line.type = "button"; line.onclick = act; }
   return line;
 }
 
+const place = (at) => make("span", "place", String(at + 1));
+
+// How long somebody waits, as the game writes it. It goes on without the computer.
+const waited = (ms) => {
+  const minutes = Math.floor(ms / 60000), hours = Math.floor(minutes / 60);
+  return !minutes ? "< 1 min" : !hours ? `${minutes} min` : `${hours} h ${String(minutes % 60).padStart(2, "0")} min`;
+};
+function wait({ waits_ms }) {
+  const time = make("span"), since = boardAt - waits_ms;
+  time.dataset.since = since;
+  time.textContent = waited(performance.now() - since);
+  const all = make("span", "small wait", icon("wait"), time);
+  all.setAttribute("aria-label", `${text.waits} ${time.textContent}`);
+  return all;
+}
+setInterval(() => {
+  for (const time of document.querySelectorAll("[data-since]")) {
+    time.textContent = waited(performance.now() - time.dataset.since);
+  }
+}, 10_000);
+
 const plain = (words) => words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const withYou = ({ names, mine }) => names.map((name) => mine && name === me ? text.you : name);
+const withYou = ({ names, mine }) => names.map((name) => mine && name === me ? text.you : name).join(" & ");
 
-function wish(id) {
-  const waits = board.open.filter((wish) => wish.mine).length;
-  const joins = [...board.open, ...board.queue].some((entry) => entry.song === id);
-  $("error").textContent = !joins && waits >= 5 ? text.most : "";
-  send({ type: "wish", song: id });
-  ping();
+// A sheet from the lower edge. `content` is made anew when the computer tells news,
+// unless somebody is choosing something in it.
+let sheet = null;
+function show(content, steady = false) {
+  sheet = steady ? null : content;
+  $("sheet").firstElementChild.replaceChildren(...content());
+  if (!$("sheet").open) $("sheet").showModal();
+  $("sheet").scrollTop = 0;
+}
+function shut() { $("sheet").close(); }
+$("sheet").onclose = () => { sheet = null; };
+// A tap beside it closes it.
+$("sheet").onclick = (event) => { if (event.target === $("sheet")) shut(); };
+function sheetTop(title, below) {
+  const close = button("", shut, "round");
+  close.append(icon("cross"));
+  close.setAttribute("aria-label", text.close);
+  return make("div", "top", make("div", "", make("h2", "", title), below && make("p", "small", below)), close);
 }
 
-function withdraw(id) {
-  send({ type: "withdraw", song: id });
-  ping();
-}
-
-// The medley that is put together, in its order.
-let mix = [];
-const MIX = 5;
-function mixed(id) {
-  if (mix.includes(id)) mix = mix.filter((part) => part !== id);
-  else if (mix.length < MIX) mix.push(id);
-  else $("error").textContent = text.two;
-  showSongs();
-}
-
-function fillUp() {
-  const rest = songs.filter((song) => song.medley && !mix.includes(song.id)).map((song) => song.id);
-  while (mix.length < MIX && rest.length) {
-    mix.push(...rest.splice(Math.floor(Math.random() * rest.length), 1));
+let page = "";
+function open(name) {
+  page = name;
+  for (const other of ["home", "songs", "sing", "lead"]) $(other).hidden = other !== name;
+  for (const tab of $("tabs").children) {
+    if (tab.dataset.page === name) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
   }
-  showSongs();
+  scrollTo(0, 0);
+  if (name === "sing") requestAnimationFrame(drawCurve);
+}
+for (const tab of $("tabs").children) {
+  tab.append(icon(tab.dataset.page), text[tab.dataset.page]);
+  tab.onclick = () => open(tab.dataset.page);
 }
 
-function showMix() {
-  const id = mix.join("+"), line = document.createElement("div"), words = document.createElement("div");
-  $("mix").hidden = songs.filter((song) => song.medley).length < MIX;
-  line.className = "row";
-  words.textContent = text.parts(mix.map(named));
-  const done = (act) => () => { act(id); mix = []; showSongs(); };
-  const ready = mix.length < MIX ? [button(text.random, fillUp)] : [button(text.wish, done(wish), "wish"),
-    ...(board.organizer ? [button(text.assign, done(assign))] : [])];
-  if (mix.length) ready.push(button(text.clear, () => { mix = []; showSongs(); }));
-  line.append(words, ...ready);
-  $("mix").replaceChildren(line);
-}
-
-const FOUND = 60;
-// As many as may sing at once.
-const MOST = 6;
-let me = "";
-function showSongs() {
-  const mine = (id) => [...board.open, ...board.queue].some((entry) => entry.mine && entry.song === id);
-  // Who has a wish without others says whether it counts also alone.
-  const single = (list, id) => list.some((entry) => entry.mine && entry.song === id && entry.names.length === 1);
-  const alone = (id, label, yes) => button(label, () => { send({ type: "alone", song: id, alone: yes }); ping(); });
-  const act = (id, label) => mine(id) ? [
-    ...(single(board.open, id) ? [alone(id, text.alone, true)] : []),
-    ...(single(board.queue, id) ? [alone(id, text.others, false)] : []),
-    button(text.withdraw, () => withdraw(id))] : [button(label, () => wish(id), "wish")];
-  const pairs = board.queue.map((pair, at) => [pair, at]);
-  const fill = (name, rows) => {
-    $(name).hidden = !rows.length;
-    $(name).lastElementChild.replaceChildren(...rows);
-  };
-  fill("pairs", pairs.map(([pair, at]) => row(pair.song,
-    `${withYou(pair).join(" & ")} · ${pair.mine ? text.place(at + 1) : at + 1}`,
-    ...(pair.mine || pair.names.length < MOST ? act(pair.song, text.join) : []))));
-  // The wishes of others come first: they wait for somebody.
-  const open = [...board.open].sort((a, b) => a.mine - b.mine);
-  fill("open", open.map((wish) => row(wish.song, withYou(wish).join(), ...act(wish.song, text.join))));
-  mix = mix.filter((id) => byId.has(id));
-  showMix();
-  const words = plain($("search").value).split(/\s+/).filter(Boolean);
-  const found = songs.filter((song) => words.every((word) => song.plain.includes(word)));
-  // Then those with the words in their lyrics, if the answer belongs to these words.
-  const sung = inLyrics.words === $("search").value.trim() ? inLyrics : { count: 0, songs: [] };
-  const names = new Set(found.map((song) => song.id));
-  const more = sung.songs.filter(([id]) => byId.has(id) && !names.has(id));
-  const all = found.length + sung.count - (sung.songs.length - more.length);
-  const rows = [...found.map(({ id }) => [id]), ...more].slice(0, FOUND);
-  $("found").replaceChildren(...rows.map(([id, excerpt]) => {
-    const waits = board.open.find((wish) => wish.song === id && !wish.mine);
-    const own = act(id, waits ? text.join : text.wish);
-    const part = button("＋", () => mixed(id));
-    part.setAttribute("aria-label", mix.includes(id) ? text.unpart : text.part);
-    part.setAttribute("aria-pressed", String(mix.includes(id)));
-    const give = board.organizer ? [button(text.assign, () => assign(id))] : [];
-    const below = [waits?.names[0], excerpt].filter(Boolean).join(" · ");
-    return row(id, below, ...own, ...(byId.get(id).medley ? [part] : []), ...give);
-  }));
-  $("count").textContent = text.count(rows.length, all);
-}
-
-// The computer knows the lyrics.
-let inLyrics = { words: "", count: 0, songs: [] }, typing;
-function search() {
-  showSongs();
-  clearTimeout(typing);
-  const words = $("search").value.trim();
-  // A single letter is in every song.
-  if (words.length < 2) return;
-  typing = setTimeout(async () => {
-    try {
-      const answer = await fetch(`/search?key=${encodeURIComponent(key)}&words=${encodeURIComponent(words)}`);
-      if (!answer.ok) return;
-      inLyrics = { words, ...await answer.json() };
-      if (words === $("search").value.trim()) showSongs();
-    } catch { /* Titles and artists are found without the computer. */ }
-  }, 250);
-}
-
-// What concerns the own songs, on every page.
-function showNews(known) {
-  const others = (pair) => pair.names.filter((name) => name !== me).join(", ");
-  const next = board.queue.findIndex((pair) => pair.mine);
-  const turn = board.now?.mine;
-  $("news").hidden = !turn && next < 0;
-  if (turn) {
-    $("news").textContent = text.turn(named(board.now.song));
-  } else if (next >= 0) {
-    const pair = board.queue[next];
-    $("news").textContent = `${text.pair(named(pair.song), others(pair))} ${text.place(next + 1)}`;
-  }
-  const count = (from) => from.queue.filter((pair) => pair.mine).length;
-  if (turn && !known.now?.mine) open("sing");
-  if ((turn && !known.now?.mine) || count(board) > count(known)) navigator.vibrate?.([200, 100, 200]);
-}
-
-function fillMicrophones(select, none, chosen) {
-  const { microphones } = board;
-  const channels = (name) => microphones.filter((other) => other[0] === name).length;
-  const option = (label, value) => new Option(label, JSON.stringify(value));
-  select.replaceChildren(option(none, null), ...microphones.map((input) => {
-    const [name, channel] = input;
-    return option(channels(name) > 1 ? `${name}, ${text.channel} ${channel + 1}` : name, input);
-  }));
-  select.value = JSON.stringify(chosen);
-  // Unplugged by now.
-  if (select.selectedIndex < 0) select.selectedIndex = 0;
-}
-
-function order(name, more) {
-  send({ type: "organize", order: name, ...more });
-  ping();
-}
-
-// The page of the organizer: who is there, and who sings next.
-function showStage() {
-  $("show-stage").hidden = !board.organizer;
-  if (!board.organizer) {
-    if (!$("stage").hidden) open("songs");
-    return;
-  }
-  // While microphones are checked, it starts the song without waiting for them.
-  $("begin").disabled = !board.queue.length && !board.now;
-  const change = (group) => {
-    const more = button(text.more, () => assign(group.song, group));
-    more.disabled = !others(group).length;
-    return [more, button(text.remove, () => order("dissolve", { group: group.id }))];
-  };
-  $("queue").replaceChildren(...board.queue.map((group, at) => row(group.song,
-    `${at + 1} · ${group.names.join(" & ")}`,
-    ...(at ? [button(text.first, () => order("prefer", { group: group.id }))] : []), ...change(group))));
-  $("waiting").hidden = !board.open.length;
-  $("waiting").lastElementChild.replaceChildren(...board.open.map((wish) =>
-    row(wish.song, wish.names.join(), ...change(wish))));
-  $("singers").replaceChildren(...board.singers.map((singer) => {
-    const line = document.createElement("div"), words = document.createElement("div");
-    const small = document.createElement("div"), select = document.createElement("select");
-    line.className = "row";
-    small.className = "small";
-    small.textContent = !singer.phone ? "" : singer.here ? text.phone : text.away;
-    words.append(singer.name, small);
-    fillMicrophones(select, singer.phone ? text.phone : text.nobody, singer.microphone);
-    select.setAttribute("aria-label", text.with);
-    select.onchange = () => order("give", { singer: singer.id, choice: JSON.parse(select.value) });
-    line.append(words, select);
-    if (!singer.phone) line.append(button(text.remove, () => order("remove", { singer: singer.id })));
-    return line;
-  }));
-}
-
-// Who can still join a group.
-const others = ({ names }) => names.length < MOST ? board.singers.filter(({ name }) => !names.includes(name)) : [];
-
-// Choose singers for a song, or more of them for a group.
-function assign(id, group) {
-  const free = MOST - (group?.names.length ?? 0);
-  $("assigned").textContent = named(id);
-  $("places").textContent = group ? `${group.names.join(" & ")}. ${text.free(free)}` : text.whom;
-  $("give").textContent = group ? text.more : text.enqueue;
-  $("whom").replaceChildren(...(group ? others(group) : board.singers).map((singer) => {
-    const label = document.createElement("label"), box = document.createElement("input");
-    box.type = "checkbox";
-    box.value = singer.id;
-    label.append(box, singer.name);
-    return label;
-  }));
-  const chosen = () => [...$("whom").querySelectorAll(":checked")].map((box) => box.value);
-  const count = () => { $("give").disabled = !chosen().length || chosen().length > free; };
-  $("whom").onchange = count;
-  count();
-  const dialog = $("assign");
-  dialog.returnValue = "";
-  dialog.onclose = () => {
-    if (dialog.returnValue !== "ok") return;
-    if (group) order("join", { group: group.id, singers: chosen() });
-    else order("assign", { song: id, singers: chosen() });
-  };
-  dialog.showModal();
-}
-
-function showMicrophones() {
-  const { microphones, microphone } = board;
-  fillMicrophones($("microphone"), text.this, microphone);
-  $("other").hidden = !microphones.length;
-  if (microphone && stream) closeMicrophone();
-  show();
-}
-
-async function loadSongs() {
-  const answer = await fetch(`/songs?key=${encodeURIComponent(key)}`);
-  if (!answer.ok) throw new Error(answer.status);
-  songs = (await answer.json()).map(([id, title, artist, duet, preview, medley]) =>
-    ({ id, title, artist, duet, preview, medley, plain: plain(`${title} ${artist}`) }));
-  songs.sort((a, b) => a.title.localeCompare(b.title));
-  byId = new Map(songs.map((song) => [song.id, song]));
-}
-
-async function take(news) {
-  const known = board;
-  board = news;
-  seen = news.revision;
-  if (news.songs !== songsSeen) {
-    songsSeen = news.songs;
-    await loadSongs().catch(() => { songsSeen = -1; seen = null; });
-  }
-  showSongs();
-  $("show-songs").hidden = !board.accepting;
-  if (board.accepting !== known.accepting) open(board.accepting ? "songs" : "sing");
-  showNews(known);
-  showMicrophones();
-  // Do not take away what the organizer has just opened.
-  if (!$("stage").contains(document.activeElement) || document.activeElement.tagName !== "SELECT") showStage();
-}
-
-// Listening. Safari does not load media from a page whose certificate was accepted by
-// hand, but it does load data, so the song arrives as a whole.
-const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
-let loads;
-async function play(id) {
-  if (stream && board.now?.mine) return void ($("error").textContent = text.stage);
-  if (stream) closeMicrophone();
+function stop(message) {
+  ended = true;
+  resume = false;
   quiet();
-  $("error").textContent = "";
-  heard = id;
-  showSongs();
-  showHeard();
-  const player = $("player");
-  // The tap permits the sound of this player, also when the song comes later.
-  player.src = SILENCE;
-  player.play().catch(() => {});
-  loads = new AbortController();
-  const signal = loads.signal;
-  loadLyrics(id, signal);
-  try {
-    const url = `/audio?key=${encodeURIComponent(key)}&song=${encodeURIComponent(id)}`;
-    const answer = await fetch(url, { signal });
-    if (!answer.ok) throw new Error(answer.status);
-    const sound = await answer.blob();
-    if (signal.aborted) return;
-    player.src = URL.createObjectURL(sound);
-    await new Promise((ready, failed) => { player.onloadedmetadata = ready; player.onerror = failed; });
-    if (signal.aborted) return;
-    const length = Number.isFinite(player.duration) ? player.duration : 0;
-    player.currentTime = Math.min(byId.get(id)?.preview ?? length / 3, Math.max(0, length - 15));
-    player.onended = quiet;
-    player.onerror = null;
-    await player.play();
-  } catch {
-    if (signal.aborted) return;
-    quiet();
-    $("error").textContent = text.silent;
-  }
+  closeMicrophone();
+  shut();
+  $("error").textContent = message;
+  $("party").hidden = $("tabs").hidden = true;
+  if (socket) socket.close();
+  showLink();
 }
 
-function quiet() {
-  if (heard === null) return;
-  heard = null;
-  loads?.abort();
-  const player = $("player");
-  player.onended = player.onerror = null;
-  player.pause();
-  if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
-  player.removeAttribute("src");
-  showSongs();
-  showHeard();
+// ---- Connection ----
+
+function showLink() {
+  const state = ended ? "offline" : connected ? "online" : met ? "offline" : "joining";
+  $("link").hidden = !wasm;
+  $("link").lastElementChild.textContent = text[state];
+  $("link").classList.toggle("lost", state === "offline");
+  $("link").firstElementChild.className = `dot ${{ online: "good", offline: "bad" }[state] ?? ""}`;
 }
 
-// The song that plays, with its lyrics.
-let lines = [], sings, frame;
-function showHeard() {
-  $("heard").hidden = heard === null;
-  $("playing").replaceChildren(...(heard === null ? [] : [row(heard)]));
-  $("lyrics").hidden = true;
-  lines = [];
-}
-
-async function loadLyrics(id, signal) {
-  try {
-    const answer = await fetch(`/lyrics?key=${encodeURIComponent(key)}&song=${encodeURIComponent(id)}`, { signal });
-    if (!answer.ok) return;
-    const words = await answer.json();
-    if (signal.aborted || !words.length) return;
-    lines = words.map(({ start_ms, text }) => {
-      const element = document.createElement("p");
-      element.textContent = text;
-      return { start: start_ms / 1000, element };
-    });
-    $("lyrics").replaceChildren(...lines.map((line) => line.element));
-    $("lyrics").hidden = false;
-    $("lyrics").scrollTop = 0;
-    sings = undefined;
-    cancelAnimationFrame(frame);
-    follow();
-  } catch { /* Listening works without them. */ }
-}
-
-// Keep the line that is sung now in the middle. The player is the clock.
-const still = matchMedia("(prefers-reduced-motion: reduce)");
-function follow() {
-  if (!lines.length) return;
-  frame = requestAnimationFrame(follow);
-  const player = $("player"), box = $("lyrics");
-  // Until the song has arrived, silence plays.
-  if (!player.src.startsWith("blob:") || !player.currentTime) return;
-  const now = lines.filter((line) => line.start <= player.currentTime).length - 1;
-  if (now === sings) return;
-  lines[sings]?.element.classList.remove("now");
-  sings = now;
-  lines[now]?.element.classList.add("now");
-  const line = lines[Math.max(now, 0)].element;
-  const top = line.offsetTop - (box.clientHeight - line.offsetHeight) / 2;
-  box.scrollTo({ top, behavior: still.matches ? "auto" : "smooth" });
-}
+$("link").onclick = () => show(() => {
+  const result = told.outcome;
+  const line = (label, value) => row(null, label, null, make("span", "", value));
+  return [sheetTop(text.linked, connected ? text.online : text.lost),
+    connected && line(text.way, `${wasm.round_trip().toFixed(0)} ms`),
+    result?.result === "measured" && line(text.delay, `${result.arrival_ms.toFixed(0)} ms`),
+    make("p", "small", text.privacy), make("p", "small", text.ai)].filter(Boolean);
+});
 
 function send(message) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
+
+// Ask for something, and for what it changes.
+function ask(message) {
+  send(message);
+  ping();
+}
+const order = (name, more) => ask({ type: "organize", order: name, ...more });
 
 function ping() {
   if (!ended && socket && performance.now() - answered > SILENCE_MS) {
     socket.onclose = socket.onmessage = socket.onopen = null;
     socket.close();
     connected = false;
-    show();
+    showLink();
     return connect();
   }
   const way = wasm.round_trip();
@@ -811,32 +544,484 @@ function connect() {
   socket.onmessage = ({ data }) => {
     const now = performance.now();
     const message = JSON.parse(data);
-    if (message.full) return stop(text.full);
+    if (message.full) return stop(text.full_up);
     answered = now;
     wasm.answered(message.sent, message.host, now);
-    connected = true;
-    $("error").textContent = "";
+    if (!connected) $("error").textContent = "";
+    connected = met = true;
+    failures = 0;
     calibrating = message.calibration !== null;
-    document.documentElement.style.setProperty("--singer", COLORS[message.place % COLORS.length]);
     me = message.name;
-    showPeople(message);
+    // On the stage everybody has the color that the game shows.
+    const at = board.now?.mine ? board.now.names.indexOf(me) : message.place;
+    document.documentElement.style.setProperty("--singer", `var(--player${Math.max(at, 0) % MOST + 1})`);
+    const known = JSON.stringify([told.people, told.person, told.singer, told.instead]);
+    told = message;
     if (message.board) take(message.board);
-    const result = message.outcome;
-    $("figures").textContent = `${text.way}: ${wasm.round_trip().toFixed(0)} ms` +
-      (result?.result === "measured" ? ` · ${text.delay}: ${result.arrival_ms.toFixed(0)} ms` : "");
-    show();
+    else if (known !== JSON.stringify([told.people, told.person, told.singer, told.instead])) showSing();
+    showStatus();
+    showLink();
   };
   socket.onclose = () => {
     if (ended) return;
     connected = false;
     // The browser does not say why it was refused. The usual reason is an old picture.
     failures = opened ? 0 : failures + 1;
-    show();
-    if (failures > 3) $("error").textContent = text.key;
+    showLink();
+    $("error").textContent = failures > 3 && !met ? text.key : text.lost;
     setTimeout(connect, RETRY_MS);
   };
 }
 
+// Sign in: the computer knows who is there, and the microphone stays off.
+async function start() {
+  $("error").textContent = "";
+  tabs.postMessage("here");
+  const module = await fetch("/phone.wasm").then((answer) => answer.arrayBuffer());
+  wasm = (await WebAssembly.instantiate(module, {})).instance.exports;
+  phone = await recognize();
+  $("join").hidden = true;
+  $("party").hidden = false;
+  showLink();
+  open("sing");
+  showSing();
+  document.addEventListener("visibilitychange", wake);
+  // After a call, some browsers go on only with a new tap.
+  document.addEventListener("click", wake);
+  connect();
+  setInterval(ping, PING_MS);
+}
+
+async function take(news) {
+  board = news;
+  boardAt = performance.now();
+  seen = news.revision;
+  if (news.theme && $("theme").textContent !== news.theme) {
+    $("theme").textContent = news.theme;
+    const ground = getComputedStyle(document.documentElement).getPropertyValue("--bg");
+    document.querySelector("meta[name=theme-color]").content = ground;
+  }
+  if (news.songs !== songsSeen) {
+    songsSeen = news.songs;
+    await loadSongs().catch(() => { songsSeen = -1; seen = null; });
+  }
+  showBoard();
+}
+
+// The board that the page shows. While the songs load, a newer one may have come.
+let shown = board;
+function showBoard() {
+  const known = shown;
+  shown = board;
+  // Without the party mode, a phone is a microphone and nothing else.
+  $("tabs").hidden = !board.accepting;
+  $("tabs").lastElementChild.hidden = !board.organizer;
+  const turn = board.now?.mine && !known.now?.mine;
+  if (turn) { quiet(); shut(); open("sing"); }
+  else if (board.accepting !== known.accepting) open(board.accepting ? "home" : "sing");
+  else if (page === "lead" && !board.organizer) open("home");
+  const count = (from) => from.queue.filter((group) => group.mine).length;
+  if (turn || count(board) > count(known)) navigator.vibrate?.([200, 100, 200]);
+  showHome();
+  showSongs();
+  showSing();
+  showLead();
+  if (!$("preview").hidden) showChoice();
+  if (sheet && !$("sheet").querySelector("select:focus")) $("sheet").firstElementChild.replaceChildren(...sheet());
+}
+
+// ---- Party: what comes next ----
+
+// A medley is a wish for several songs: "id+id".
+const parts = (wish) => wish.split("+");
+function named(wish) {
+  const titles = parts(wish).map((part) => byId.get(part)?.title ?? "…");
+  return titles.length > 1 ? `${text.medley}: ${titles.join(", ")}` : titles[0];
+}
+
+function group(entry, first, act = () => show(() => songSheet(entry.song))) {
+  return row(first, named(entry.song), withYou(entry), wait(entry), act, entry.mine);
+}
+
+// Whether the microphones of everybody on the stage work.
+const readiness = () => (board.check ?? []).map(({ name, ready }) =>
+  make("div", ready ? "ready" : "ready missing", icon(ready ? "check" : "cross"), name === me ? text.you : name));
+
+function fill(name, title, rows) {
+  $(name).hidden = !rows.length;
+  $(name).replaceChildren(...(rows.length ? [make("h3", "", title), ...rows] : []));
+}
+
+function showHome() {
+  const at = board.queue.findIndex((entry) => entry.mine), wish = board.open.find((entry) => entry.mine);
+  const turn = board.now?.mine, queued = board.queue[at];
+  $("next").className = turn ? "card turn" : "card";
+  const say = (title, below, ...more) => $("next").replaceChildren(
+    ...[make("h2", "", title), below && make("p", "", below), ...more].filter(Boolean));
+  if (turn) say(board.check ? text.soon : text.singing, named(board.now.song), button(text.test, () => open("sing"), "main"));
+  else if (queued) say(text.queued(at + 1), `${named(queued.song)} · ${withYou(queued)}`, wait(queued));
+  else if (wish) say(text.seeking(named(wish.song)), text.seekhelp, wait(wish), aloneButton(wish.song, true), button(text.find, () => open("songs")));
+  else say(text.pick, text.pickhelp, button(text.find, () => open("songs"), "main"));
+  fill("now", text.now, board.now && !turn ? [row(icon("sing"), named(board.now.song), withYou(board.now))] : []);
+  fill("queue", text.queue, board.queue.map((entry, at) => group(entry, place(at))));
+  // The wishes of others come first: they wait for somebody.
+  const open_ = [...board.open].sort((a, b) => a.mine - b.mine);
+  fill("open", text.open, open_.map((entry) => group(entry)));
+}
+
+// ---- Songs ----
+
+let songs = [], byId = new Map(), shelves = [], shelf = null, by = "", sort = "", shuffled = new Map();
+const SORTS = ["artist", "title", "year", "length", "best", "random"];
+const GROUPS = ["folder", "genre", "decade", "language", "edition", "letter"];
+
+async function loadSongs() {
+  const answer = await fetch(from("songs"));
+  if (!answer.ok) throw new Error(answer.status);
+  const library = await answer.json();
+  // Without signs in front, such as quotation marks.
+  const name = (words) => plain(words).replace(/^[^\p{L}\p{N}]+/u, "");
+  songs = library.songs.map(([id, title, artist, , preview, medley, year, length, best, gap]) => ({
+    id, title, artist, preview, medley, year, length, best, gap,
+    plain: plain(`${title} ${artist}`), byTitle: name(title), byArtist: name(artist),
+  }));
+  byId = new Map(songs.map((song) => [song.id, song]));
+  shelves = library.shelves.map(([by, kind, label, places]) => ({ by, kind, label, songs: places.map((at) => songs[at]) }));
+  const same = (other) => shelf && ["by", "kind", "label"].every((part) => other[part] === shelf[part]);
+  shelf = shelves.find(same) ?? null;
+  // The game decides until somebody chooses at the phone.
+  by = localStorage.getItem("by") || library.by || GROUPS[0];
+  sort = localStorage.getItem("sort") || library.sort || SORTS[0];
+  mix = mix?.filter((id) => byId.has(id)) ?? null;
+}
+
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+// A ranking and a playlist have their own order, as in the game.
+const ranked = () => shelf && ["most-sung", "playlist"].includes(shelf.kind);
+const shelfName = ({ kind, label }) => label || (kind ? text[kind] : text.unknown);
+
+function sorted(list) {
+  const compare = new Intl.Collator().compare;
+  const names = (a, b) => compare(a.byArtist, b.byArtist) || compare(a.byTitle, b.byTitle);
+  const last = (a, b, turn) => (a === null) - (b === null) || (a === null ? 0 : turn * (a - b));
+  if (sort === "random") for (const { id } of list) if (!shuffled.has(id)) shuffled.set(id, Math.random());
+  const value = {
+    artist: () => 0,
+    title: (a, b) => compare(a.byTitle, b.byTitle),
+    year: (a, b) => last(a.year, b.year, 1),
+    length: (a, b) => a.length - b.length,
+    best: (a, b) => last(a.best, b.best, -1),
+    random: (a, b) => shuffled.get(a.id) - shuffled.get(b.id),
+  }[sort];
+  return [...list].sort((a, b) => value(a, b) || names(a, b));
+}
+
+// Rows are made as far as somebody scrolls.
+const STEP = 60;
+let rows = [], made = 0;
+function showSongs() {
+  const words = plain($("search").value).split(/\s+/).filter(Boolean);
+  // The search goes through all songs, whatever shelf is chosen.
+  let found;
+  if (words.length) {
+    const hits = sorted(songs.filter((song) => words.every((word) => song.plain.includes(word))));
+    // Then those with the words in their lyrics, if the answer belongs to these words.
+    const sung = inLyrics.words === $("search").value.trim() ? inLyrics.songs : [];
+    const names = new Set(hits.map((song) => song.id));
+    const more = sung.filter(([id]) => byId.has(id) && !names.has(id));
+    found = [...hits.map((song) => [song]), ...more.map(([id, excerpt]) => [byId.get(id), excerpt])];
+  } else {
+    found = (ranked() ? shelf.songs : sorted(shelf?.songs ?? songs)).map((song) => [song]);
+  }
+  if (mix) found = found.filter(([song]) => song.medley);
+  $("shelf").replaceChildren(make("span", "", words.length || !shelf ? text.all : shelfName(shelf)), icon("next"));
+  $("sort").replaceChildren(...(ranked() && !words.length ? [new Option(text.own, "")] : SORTS.map((name) => new Option(text[name], name))));
+  $("sort").disabled = ranked() && !words.length;
+  if (!$("sort").disabled) $("sort").value = sort;
+  $("count").textContent = found.length || !words.length ? text.count(found.length) : text.none;
+  rows = found;
+  const kept = Math.max(made, STEP);
+  made = 0;
+  $("found").replaceChildren();
+  showMore(kept);
+  showMix();
+}
+
+function showMore(count = STEP) {
+  $("found").append(...rows.slice(made, made + count).map(([song, excerpt]) => songRow(song, excerpt)));
+  made = Math.min(made + count, rows.length);
+}
+new IntersectionObserver(([end]) => { if (end.isIntersecting && made < rows.length) showMore(); },
+  { rootMargin: "600px" }).observe($("more"));
+function fromTop() { made = 0; showSongs(); }
+
+function songRow(song, excerpt) {
+  const { id } = song;
+  const at = board.queue.findIndex((entry) => entry.song === id), seeks = board.open.find((entry) => entry.song === id);
+  const state = at >= 0 ? text.inqueue(at + 1, withYou(board.queue[at])) : seeks && !seeks.mine ? text.seeks(seeks.names[0]) : null;
+  const value = { year: song.year, length: clock(song.length), best: song.best }[sort];
+  const mine = mix ? mix.includes(id) : board.queue[at]?.mine || seeks?.mine;
+  const last = mix ? icon(mine ? "check" : "plus") : value != null ? make("span", "small", String(value)) : icon("next");
+  const line = row(null, song.title, [song.artist, state, excerpt].filter(Boolean).join(" · "), last,
+    mix ? () => mixed(id) : () => show(() => songSheet(id)), mine);
+  if (mix) line.setAttribute("aria-pressed", String(mine));
+  return line;
+}
+
+// Which songs: all of them, what the game knows, playlists, and the groups.
+function shelfSheet() {
+  const choose = (other) => () => { shelf = other; $("search").value = ""; shut(); fromTop(); };
+  const line = (other) => row(null, shelfName(other), null, make("span", "small", String(other.songs.length)), choose(other), other === shelf);
+  const list = (kind) => shelves.filter((other) => kind(other)).map(line);
+  const lists = list((other) => other.kind === "playlist");
+  const group = make("select");
+  // Only what tells the songs apart.
+  const some = GROUPS.filter((name) => shelves.some((other) => other.by === name));
+  group.append(...some.map((name) => new Option(text[name], name)));
+  group.value = by;
+  group.onchange = () => { localStorage.setItem("by", by = group.value); show(shelfSheet); };
+  return [sheetTop(text.songs),
+    row(null, text.all, null, make("span", "small", String(songs.length)), choose(null), !shelf),
+    ...list((other) => other.kind && other.kind !== "playlist"),
+    ...(lists.length ? [make("h3", "", text.lists), ...lists] : []),
+    make("label", "", make("span", "small", text.group), group),
+    ...list((other) => other.by === by)];
+}
+$("shelf").onclick = () => show(shelfSheet);
+$("sort").onchange = () => {
+  localStorage.setItem("sort", sort = $("sort").value);
+  shuffled = new Map();
+  fromTop();
+};
+
+// The computer knows the lyrics.
+let inLyrics = { words: "", songs: [] }, typing;
+$("search").oninput = () => {
+  fromTop();
+  clearTimeout(typing);
+  const words = $("search").value.trim();
+  // A single letter is in every song.
+  if (words.length < 2) return;
+  typing = setTimeout(async () => {
+    try {
+      const answer = await fetch(from("search", { words }));
+      if (!answer.ok) return;
+      inLyrics = { words, ...await answer.json() };
+      if (words === $("search").value.trim()) showSongs();
+    } catch { /* Titles and artists are found without the computer. */ }
+  }, 250);
+};
+
+function wish(id) {
+  const joins = [...board.open, ...board.queue].some((entry) => entry.song === id);
+  $("error").textContent = !joins && board.open.filter((entry) => entry.mine).length >= WISHES ? text.most : "";
+  ask({ type: "wish", song: id });
+}
+
+// Who has a wish without others says whether it counts also alone.
+const aloneButton = (id, alone) => button(alone ? text.alone : text.others, () => ask({ type: "alone", song: id, alone }));
+
+// What this person can do with a song or a medley.
+function choices(id) {
+  const all = [...board.queue, ...board.open], mine = all.find((entry) => entry.song === id && entry.mine);
+  const free = all.some((entry) => entry.song === id && entry.names.length < MOST);
+  if (!mine) return [button(free ? text.join : text.wish, () => wish(id), "main")];
+  return [...(mine.names.length === 1 ? [aloneButton(id, !board.queue.includes(mine))] : []),
+    button(text.withdraw, () => ask({ type: "withdraw", song: id }))];
+}
+
+function songSheet(id) {
+  const song = byId.get(id), at = board.queue.findIndex((entry) => entry.song === id), seeks = board.open.find((entry) => entry.song === id);
+  const about = song && [song.artist, song.year, clock(song.length)].filter(Boolean).join(" · ");
+  const state = at >= 0 ? text.inqueue(at + 1, withYou(board.queue[at]))
+    : !seeks ? null : seeks.mine ? text.seekhelp : text.seeks(seeks.names.join(" & "));
+  const listen = (id) => { shut(); play(id); };
+  return [sheetTop(named(id), about),
+    ...(state ? [make("p", "", state), wait(board.queue[at] ?? seeks)] : []),
+    ...choices(id),
+    ...(song ? [button(text.listen, () => listen(id))]
+      : parts(id).filter((part) => byId.has(part)).map((part) =>
+        row(null, byId.get(part).title, byId.get(part).artist, icon("play"), () => listen(part)))),
+    ...(board.organizer ? [button(text.assign, () => assign(id))] : [])];
+}
+
+// The medley that is put together, in its order. `null` while nobody does that.
+let mix = null;
+function mixed(id) {
+  if (mix.includes(id)) mix = mix.filter((part) => part !== id);
+  else if (mix.length < MIX) mix.push(id);
+  showSongs();
+}
+$("mixing").onclick = () => { mix = []; showSongs(); };
+function showMix() {
+  const all = songs.filter((song) => song.medley);
+  $("mixing").hidden = Boolean(mix) || all.length < MIX;
+  $("mix").hidden = !mix;
+  if (!mix) return;
+  const end = (act) => () => { act(); mix = null; showSongs(); };
+  const id = mix.join("+"), rest = all.map((song) => song.id).filter((id) => !mix.includes(id));
+  const fillUp = () => {
+    while (mix.length < MIX) mix.push(...rest.splice(Math.floor(Math.random() * rest.length), 1));
+    showSongs();
+  };
+  $("mix").replaceChildren(...[make("strong", "", text.mixing(mix.length)),
+    mix.length && make("div", "small", mix.map((part) => byId.get(part).title).join(", ")),
+    ...(mix.length < MIX ? [button(text.fill, fillUp)] : [button(text.wish, end(() => wish(id)), "main"),
+      board.organizer && button(text.assign, end(() => assign(id)))]),
+    button(text.cancel, end(() => {}), "plain")].filter(Boolean));
+}
+
+// ---- Microphone ----
+
+function microphones(select, none, chosen) {
+  const channels = (name) => board.microphones.filter((other) => other[0] === name).length;
+  const option = (label, value) => new Option(label, JSON.stringify(value));
+  select.replaceChildren(option(none, null), ...board.microphones.map((input) => {
+    const [name, channel] = input;
+    return option(channels(name) > 1 ? `${name}, ${text.channel} ${channel + 1}` : name, input);
+  }));
+  select.value = JSON.stringify(chosen);
+  // Unplugged by now.
+  if (select.selectedIndex < 0) select.selectedIndex = 0;
+}
+
+function showSing() {
+  const turn = board.now?.mine;
+  $("turn").hidden = !turn;
+  if (turn) {
+    $("turn").replaceChildren(make("h2", "", board.check ? text.soon : text.singing), make("p", "", named(board.now.song)),
+      ...readiness(), ...(board.check ? [make("p", "small", text.warm)] : []));
+  }
+  // What was chosen at the computer may differ from what this person wants.
+  const lent = told.singer && told.singer !== told.person;
+  $("notice").hidden = !told.instead && !lent;
+  if (!$("notice").hidden) {
+    $("notice").replaceChildren(make("p", "", told.instead ? text.instead(told.instead) : text.lent(told.singer)),
+      button(text.mine, () => { ask({ type: "microphone", choice: null }); if (!stream) startMicrophone(); }));
+  }
+  if (document.activeElement !== $("microphone")) microphones($("microphone"), text.this, board.microphone);
+  $("other").hidden = !board.microphones.length;
+  // At a party with phones everybody has signed in with a name.
+  $("who").hidden = board.accepting || !told.people.length;
+  if (document.activeElement !== $("people")) {
+    $("people").replaceChildren(...(told.person ? [] : [new Option("–", "")]), ...told.people.map((name) => new Option(name)));
+    $("people").value = told.person ?? "";
+  }
+  showStatus();
+}
+
+// Without a recording, the page may still get blocks, but they are empty.
+function resting() {
+  const track = stream.getAudioTracks()[0];
+  return audio.state !== "running" || track.readyState === "ended" || track.muted;
+}
+
+function showStatus() {
+  if (ended) return;
+  const wired = board.microphone;
+  $("note").hidden = $("curve").hidden = $("meter").hidden = $("off").hidden = !stream;
+  $("on").hidden = Boolean(stream || wired);
+  $("status").textContent = wired ? text.wired(wired[0]) : !stream ? text.mute
+    : resting() ? text.paused : calibrating ? text.tones : text.ready;
+}
+
+$("microphone").onchange = () => {
+  const choice = JSON.parse($("microphone").value);
+  ask({ type: "microphone", choice });
+  if (choice && stream) closeMicrophone();
+};
+$("people").onchange = () => ask({ type: "person", name: $("people").value });
+$("on").onclick = () => startMicrophone();
+$("off").onclick = () => closeMicrophone();
+
+// Every one of these would bend the voice or take away what sounds like music.
+async function openMicrophone() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1,
+  } });
+  const track = stream.getAudioTracks()[0];
+  track.onmute = track.onunmute = showStatus;
+  track.onended = wake;
+}
+
+function record() {
+  source?.disconnect();
+  source = audio.createMediaStreamSource(stream);
+  source.connect(recorder);
+}
+
+async function startMicrophone() {
+  $("error").textContent = "";
+  resume = false;
+  if (!navigator.mediaDevices || !window.AudioWorkletNode) {
+    return void ($("error").textContent = text.nomic);
+  }
+  quiet();
+  // Browsers let sound begin only within a tap, so this comes before any wait.
+  audio = new AudioContext({ latencyHint: "interactive" });
+  audio.resume();
+  try {
+    await openMicrophone();
+  } catch (error) {
+    closeMicrophone();
+    return void ($("error").textContent = `${text.denied} (${error.name})`);
+  }
+  wasm.start(audio.sampleRate);
+  await audio.audioWorklet.addModule("/worklet.js");
+  recorder = new AudioWorkletNode(audio, "recorder", { channelCount: 1, channelCountMode: "explicit" });
+  recorder.port.onmessage = ({ data }) => hear(data);
+  record();
+  // Some browsers run only what leads to the loudspeaker. The recorder stays silent.
+  recorder.connect(audio.destination);
+  const used = stream.getAudioTracks()[0].getSettings();
+  const kept = ["echoCancellation", "noiseSuppression", "autoGainControl"].filter((name) => used[name]);
+  device = `${audio.sampleRate} Hz; still on: ${kept.join(", ") || "nothing"}; ` +
+    `latency: ${used.latency ?? "unknown"}; ${navigator.userAgent}`.slice(0, 200);
+  audio.onstatechange = showStatus;
+  trail = [];
+  hello();
+  wake();
+  requestAnimationFrame(drawCurve);
+}
+
+// `rests`: this person does not want to sing into the phone. While somebody listens to
+// a song, the phone only pauses and stays a microphone of the game.
+function closeMicrophone(rests = true) {
+  if (stream) for (const track of stream.getTracks()) track.stop();
+  audio?.close();
+  if (recorder) recorder.port.onmessage = null;
+  audio = stream = source = recorder = undefined;
+  waiting = [];
+  awake?.then((lock) => lock?.release());
+  awake = undefined;
+  if (rests) send({ type: "rest" });
+  showStatus();
+}
+
+// A phone that locks its screen also stops the microphone. Keep it awake, and go on
+// recording when it comes back.
+let awake;
+async function wake() {
+  if (ended || document.visibilityState !== "visible" || !stream || !audio) return;
+  // A low battery forbids it.
+  awake = navigator.wakeLock?.request("screen").catch(() => null);
+  // Without a tap this may wait forever, so nobody waits for it.
+  audio.resume().then(showStatus, showStatus);
+  if (stream.getAudioTracks()[0].readyState === "ended" && !opening) {
+    opening = true;
+    try {
+      await openMicrophone();
+      if (ended || !audio) for (const track of stream?.getTracks() ?? []) track.stop();
+      else record();
+    } catch { /* The page asks for a tap, which tries it again. */ }
+    opening = false;
+  }
+  showStatus();
+}
+
+// What was sung in the last seconds: time and pitch.
+let trail = [];
+const TRAIL_MS = 6000;
 function hear({ block, end }) {
   const now = performance.now();
   // The computer takes the silence for a pause and says so.
@@ -853,42 +1038,389 @@ function hear({ block, end }) {
     if (connected) send({ type: "voice", readings: waiting });
     waiting = [];
   }
-  const loud = level > -45;
-  $("note").textContent = sung !== null && loud ? NOTES[((Math.round(sung) % 12) + 12) % 12] : "–";
+  const heard = level > -45 ? sung : null;
+  trail.push([now, heard]);
+  while (now - trail[0][0] > TRAIL_MS) trail.shift();
+  const near = Math.round(heard ?? 0);
+  $("note").textContent = heard === null ? "–" : NOTES[((near % 12) + 12) % 12] + (Math.floor(near / 12) + 4);
   $("level").style.transform = `scaleX(${Math.min(1, Math.max(0, (level + 60) / 50))})`;
 }
 
+// A canvas in the pixels of the screen, empty.
+function canvas(element) {
+  const { clientWidth: w, clientHeight: h } = element, scale = devicePixelRatio;
+  if (element.width !== Math.round(w * scale) || element.height !== Math.round(h * scale)) {
+    element.width = Math.round(w * scale);
+    element.height = Math.round(h * scale);
+  }
+  const pen = element.getContext("2d");
+  pen.setTransform(scale, 0, 0, scale, 0, 0);
+  pen.clearRect(0, 0, w, h);
+  return { pen, w, h };
+}
+const color = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+
+function drawCurve() {
+  if (!stream || page !== "sing" || ended) return;
+  requestAnimationFrame(drawCurve);
+  const { pen, w, h } = canvas($("curve")), now = performance.now();
+  const sung = trail.filter(([, pitch]) => pitch !== null);
+  const low = Math.min(...sung.map(([, pitch]) => pitch)), high = Math.max(...sung.map(([, pitch]) => pitch));
+  const span = Math.max(high - low + 2, 14), top = (low + high + span) / 2;
+  pen.strokeStyle = getComputedStyle($("note")).color;
+  pen.lineWidth = 4;
+  pen.lineCap = pen.lineJoin = "round";
+  pen.beginPath();
+  let last = -Infinity;
+  for (const [at, pitch] of sung) {
+    const x = w - 8 - (now - at) / TRAIL_MS * w, y = (top - pitch) / span * h;
+    // A longer pause ends the line.
+    if (at - last > 150) pen.moveTo(x, y);
+    pen.lineTo(x, y);
+    last = at;
+  }
+  pen.stroke();
+}
+
+// ---- Organizing ----
+
+function showLead() {
+  const { now, check, queue, singers } = board, next = queue[0];
+  const say = (title, below, ...more) => $("stage").replaceChildren(
+    ...[make("h2", "", title), below && make("p", "", below), ...more].filter(Boolean));
+  $("stage").className = now && check ? "card turn" : "card";
+  if (now && check) {
+    const all = check.every(({ ready }) => ready);
+    say(named(now.song), null, ...readiness(), make("p", "small", all ? text.allready : text.notready),
+      button(all ? text.begin : text.anyway, () => order("start"), all ? "main" : ""));
+  } else if (now) say(named(now.song), withYou(now), make("p", "small", text.runs));
+  else if (next) say(named(next.song), withYou(next), wait(next), button(text.check, () => order("start"), "main"));
+  else say(text.nobody, text.noqueue);
+  const line = (entry, at) => group(entry, at === undefined ? null : place(at), () => show(() => groupSheet(entry.id)));
+  $("groups").replaceChildren(
+    ...(queue.length ? [make("h3", "", text.queue), ...queue.map(line)] : []),
+    ...(board.open.length ? [make("h3", "", text.open), ...board.open.map((entry) => line(entry))] : []));
+  $("singers").replaceChildren(...singers.map((singer) => {
+    const dot = singer.phone && make("i", singer.here ? "dot good" : "dot bad");
+    const with_ = singer.microphone?.[0] ?? (singer.phone ? singer.here ? text.phone : text.away : text.nophone);
+    return row(dot || null, singer.name, with_, icon("next"), () => show(() => singerSheet(singer.id)));
+  }));
+}
+
+function singerSheet(id) {
+  const singer = board.singers.find((other) => other.id === id);
+  if (!singer) return [sheetTop(text.away)];
+  const select = make("select");
+  microphones(select, singer.phone ? text.phone : text.any, singer.microphone);
+  select.onchange = () => order("give", { singer: id, choice: JSON.parse(select.value) });
+  return [sheetTop(singer.name, singer.phone ? singer.here ? text.online : text.away : text.nophone),
+    make("label", "", make("span", "", text.sing), select),
+    ...(singer.phone ? [] : [button(text.remove, () => { order("remove", { singer: id }); shut(); })])];
+}
+
+// Who can still join a group.
+const others = ({ names }) => names.length < MOST ? board.singers.filter(({ name }) => !names.includes(name)) : [];
+
+function groupSheet(id) {
+  const at = board.queue.findIndex((entry) => entry.id === id);
+  const entry = board.queue[at] ?? board.open.find((entry) => entry.id === id);
+  if (!entry) return [sheetTop(text.nobody)];
+  const does = (name) => () => { order(name, { group: id }); shut(); };
+  return [sheetTop(named(entry.song), withYou(entry)), wait(entry),
+    ...(at > 0 ? [button(text.first, does("prefer"), "main")] : []),
+    ...(others(entry).length ? [button(text.more, () => assign(entry.song, entry))] : []),
+    button(text.remove, does("dissolve"))];
+}
+
+// Choose singers for a song, or more of them for a group.
+function assign(id, group) {
+  const free = MOST - (group?.names.length ?? 0);
+  const list = make("div", "list"), chosen = () => [...list.querySelectorAll(":checked")].map((box) => box.value);
+  const give = button(group ? text.more : text.enqueue, () => {
+    if (group) order("join", { group: group.id, singers: chosen() });
+    else order("assign", { song: id, singers: chosen() });
+    shut();
+  }, "main");
+  list.append(...(group ? others(group) : board.singers).map((singer) => {
+    const box = make("input");
+    box.type = "checkbox";
+    box.value = singer.id;
+    return make("label", "row", box, singer.name);
+  }));
+  const count = () => { give.disabled = !chosen().length || chosen().length > free; };
+  list.onchange = count;
+  count();
+  const below = group ? `${group.names.join(" & ")}. ${text.free(free)}` : text.whom;
+  show(() => [sheetTop(named(id), below), list, give], true);
+}
+
+// ---- Preview: the song with video, notes and lyrics ----
+
+// Safari does not load media from a page whose certificate was accepted by hand, but it
+// does load data, so the song arrives as a whole.
+const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+// More does not fit into the memory of a phone.
+const MOST_BYTES = 200e6;
+const player = $("player"), video = $("video");
+let heard = null, loads, resume = false, lines = [], line = -2;
+
+async function play(id) {
+  if (board.now?.mine) return void ($("error").textContent = text.stage);
+  const sang = Boolean(stream);
+  if (stream) closeMicrophone(false);
+  quiet();
+  resume = sang;
+  $("error").textContent = "";
+  heard = id;
+  const song = byId.get(id);
+  $("playing").textContent = song.title;
+  $("by").textContent = [song.artist, song.year].filter(Boolean).join(" · ");
+  $("preview").hidden = false;
+  document.body.style.overflow = "hidden";
+  $("lyrics").replaceChildren(make("p", "", text.loading));
+  showChoice();
+  // The tap permits the sound of this player, also when the song comes later.
+  player.src = SILENCE;
+  player.play().catch(() => {});
+  loads = new AbortController();
+  const signal = loads.signal;
+  requestAnimationFrame(follow);
+  loadLyrics(id, signal);
+  try {
+    const answer = await fetch(from("audio", { song: id }), { signal });
+    if (!answer.ok) throw new Error(answer.status);
+    const sound = await answer.blob();
+    if (signal.aborted) return;
+    player.src = URL.createObjectURL(sound);
+    await new Promise((ready, failed) => { player.onloadedmetadata = ready; player.onerror = failed; });
+    if (signal.aborted) return;
+    const length = Number.isFinite(player.duration) ? player.duration : 0;
+    $("place").max = length;
+    player.currentTime = Math.min(song.preview ?? length / 3, Math.max(0, length - 15));
+    player.onerror = null;
+    await player.play();
+    showFilm();
+  } catch {
+    if (signal.aborted) return;
+    quiet();
+    $("error").textContent = text.silent;
+  }
+}
+
+function forget(media) {
+  media.onerror = media.onloadedmetadata = null;
+  media.pause();
+  if (media.src.startsWith("blob:")) URL.revokeObjectURL(media.src);
+  media.removeAttribute("src");
+  media.load();
+}
+
+function quiet() {
+  if (heard === null) return;
+  heard = null;
+  loads.abort();
+  forget(player);
+  forget(video);
+  video.hidden = true;
+  lines = [];
+  narrow();
+  $("preview").hidden = true;
+  document.body.style.overflow = "";
+  // The microphone was on before.
+  if (resume && !ended) startMicrophone();
+}
+
+function showChoice() {
+  const [first] = choices(heard).slice(-1);
+  $("choice").replaceChildren(first);
+}
+
+const wantsFilm = () => localStorage.getItem("film") !== "no";
+async function showFilm() {
+  const song = byId.get(heard), signal = loads.signal;
+  const say = (words) => { $("picturing").textContent = words; };
+  $("film").hidden = song.gap === null;
+  $("film").setAttribute("aria-pressed", String(wantsFilm()));
+  if (song.gap === null) return say(text.nofilm);
+  if (!wantsFilm()) { forget(video); video.hidden = true; return say(text.filmoff); }
+  say(text.film);
+  const url = from("video", { song: song.id });
+  const opened = (src) => new Promise((ready, failed) => {
+    // Some browsers say nothing at all if they do not like the certificate.
+    const patience = setTimeout(failed, 5000);
+    video.onloadedmetadata = () => { clearTimeout(patience); ready(); };
+    video.onerror = () => { clearTimeout(patience); failed(); };
+    video.src = src;
+    video.load();
+  });
+  try {
+    await opened(url).catch(async () => {
+      if (signal.aborted) return;
+      const answer = await fetch(url, { signal });
+      if (!answer.ok || Number(answer.headers.get("content-length")) > MOST_BYTES) throw new Error(answer.status);
+      const film = await answer.blob();
+      if (!signal.aborted) await opened(URL.createObjectURL(film));
+    });
+    if (signal.aborted || !wantsFilm()) return;
+    video.onerror = () => { video.hidden = true; say(text.nofilm); };
+    video.hidden = false;
+    say("");
+  } catch {
+    if (!signal.aborted) say(text.nofilm);
+  }
+}
+
+// The sound is the clock, the video follows it.
+function followFilm(now) {
+  if (video.hidden || video.readyState < 1) return;
+  const wanted = now + byId.get(heard).gap, over = wanted < 0 || wanted >= video.duration;
+  video.style.visibility = over ? "hidden" : "";
+  if (over || player.paused) return void (video.paused || video.pause());
+  if (video.paused) video.play().catch(() => {});
+  const late = wanted - video.currentTime;
+  if (Math.abs(late) > 0.4) {
+    // Let one jump end before the next one.
+    if (!video.seeking) video.currentTime = wanted;
+  } else {
+    video.playbackRate = Math.abs(late) < 0.04 ? 1 : late > 0 ? 1.06 : 0.94;
+  }
+}
+
+async function loadLyrics(id, signal) {
+  try {
+    const answer = await fetch(from("lyrics", { song: id }), { signal });
+    if (!answer.ok) return;
+    const words = await answer.json();
+    if (signal.aborted) return;
+    lines = words.map(({ start_ms, text, notes }) => {
+      const [start, length] = notes.at(-1) ?? [start_ms, 0];
+      return { start: start_ms / 1000, end: (start + length) / 1000, notes, element: make("p", "", text) };
+    });
+    line = -2;
+    $("lyrics").replaceChildren(...lines.map((line) => line.element));
+    $("lyrics").scrollTop = 0;
+  } catch { /* Listening works without them. */ }
+}
+
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let dragging = false;
+function follow() {
+  if (heard === null) return;
+  requestAnimationFrame(follow);
+  $("pause").replaceChildren(icon(player.paused ? "play" : "pause"));
+  $("pause").setAttribute("aria-label", player.paused ? text.play : text.pause);
+  // Until the song has arrived, silence plays.
+  const now = player.src.startsWith("blob:") ? player.currentTime : null;
+  if (now === null) return void canvas($("bars"));
+  if (!dragging) $("place").value = now;
+  followFilm(now);
+  if (!lines.length) return;
+  showLine(now);
+  drawBars(now);
+}
+
+// Keep the line that is sung now in the middle. A line stays until its end, then the
+// next one is there to be read.
+function showLine(now) {
+  const next = lines.findIndex(({ end }) => end > now - 0.2);
+  if (next !== line) {
+    lines[line]?.element.classList.remove("now");
+    line = next;
+    const { element } = lines[Math.max(line, 0)], box = $("lyrics");
+    if (line >= 0) element.classList.add("now");
+    const top = element.offsetTop - (box.clientHeight - element.offsetHeight) / 2;
+    box.scrollTo({ top, behavior: still.matches ? "auto" : "smooth" });
+    $("words").firstElementChild.replaceChildren(...(lines[line]?.notes ?? []).map((note) => make("span", "", note[4])));
+    $("words").lastElementChild.textContent = lines[line + 1]?.element.textContent ?? "";
+  }
+  const syllables = $("words").firstElementChild.children;
+  (lines[line]?.notes ?? []).forEach(([start], at) => syllables[at].classList.toggle("sung", start / 1000 <= now));
+}
+
+// The notes of the line, high ones on top, and how far the song is.
+function drawBars(now) {
+  const { pen, w, h } = canvas($("bars")), notes = lines[line]?.notes ?? [];
+  if (!notes.length) return;
+  const { start, end } = lines[line], edge = 20;
+  const pitches = notes.map((note) => note[2]), low = Math.min(...pitches), high = Math.max(...pitches);
+  const span = Math.max(high - low, 10), middle = (low + high) / 2;
+  const thick = Math.min(16, Math.max(7, h / span * 1.3));
+  const x = (at) => edge + (at - start) / (end - start || 1) * (w - 2 * edge);
+  const y = (pitch) => h / 2 - (pitch - middle) / span * (h - thick - 16);
+  const singer = color("player1"), gold = color("gold"), dim = color("dim");
+  for (const [at, length, pitch, sign] of notes) {
+    const [left, right] = [x(at / 1000), x((at + length) / 1000) - 2];
+    pen.fillStyle = pen.strokeStyle = sign === "*" || sign === "G" ? gold : sign === "F" ? dim : singer;
+    const bar = (to) => {
+      pen.beginPath();
+      pen.roundRect(left, y(pitch) - thick / 2, Math.max(to - left, 3), thick, thick / 2);
+    };
+    pen.globalAlpha = 0.45;
+    bar(right);
+    // Spoken and free notes have no pitch that counts.
+    if (sign === "F" || sign === "R") { pen.globalAlpha = 0.8; pen.stroke(); } else pen.fill();
+    if (at / 1000 < now) {
+      pen.globalAlpha = 1;
+      bar(Math.min(right, x(now)));
+      pen.fill();
+    }
+  }
+  pen.globalAlpha = 0.8;
+  pen.fillStyle = $("preview").classList.contains("wide") ? "#fff" : color("text");
+  const cursor = Math.min(w - edge, Math.max(edge, x(now)));
+  pen.fillRect(cursor - 1, 4, 2, h - 8);
+}
+
+// Only some browsers can fill the whole screen. The others fill the page, and lay the
+// picture on its side if the page does not turn.
+async function widen() {
+  $("preview").classList.add("wide", "turned");
+  line = -2;
+  try {
+    await $("preview").requestFullscreen?.({ navigationUI: "hide" });
+    await screen.orientation?.lock?.("landscape");
+  } catch { /* It stays as it is. */ }
+}
+function narrow() {
+  $("preview").classList.remove("wide", "turned");
+  line = -2;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) narrow(); });
+$("full").onclick = () => $("preview").classList.contains("wide") ? narrow() : widen();
+$("close").onclick = quiet;
+$("pause").onclick = () => player.paused ? player.play() : player.pause();
+$("film").onclick = () => { localStorage.setItem("film", wantsFilm() ? "no" : "yes"); showFilm(); };
+$("place").onpointerdown = () => { dragging = true; };
+$("place").onpointerup = $("place").onpointercancel = () => { dragging = false; };
+$("place").oninput = () => { player.currentTime = $("place").value; };
+document.addEventListener("keydown", ({ key }) => { if (key === "Escape" && heard !== null) quiet(); });
+
+// ---- Beginning ----
+
+for (const [name, sign, words] of [["close", "cross", "close"], ["film", "film", "showfilm"], ["full", "full", "full"], ["pause", "play", "play"]]) {
+  $(name).replaceChildren(icon(sign));
+  $(name).setAttribute("aria-label", text[words]);
+}
+for (const [name, words] of [["search", "search"], ["new", "newname"]]) $(name).placeholder = text[words];
+for (const [name, words] of [["search", "search"], ["new", "newname"], ["sort", "sort"], ["place", "place"], ["lyrics", "lyrics"], ["preview", "listen"]]) {
+  $(name).setAttribute("aria-label", text[words]);
+}
 if (!key) {
   $("start").disabled = true;
   $("error").textContent = text.key;
 }
-$("join").addEventListener("submit", (event) => {
+$("join").onsubmit = (event) => {
   event.preventDefault();
   $("start").disabled = true;
   localStorage.setItem("name", $("name").value);
   start().catch((error) => stop(String(error)));
-});
-$("search").placeholder = text.search;
-$("search").setAttribute("aria-label", text.search);
-$("search").oninput = search;
-$("lyrics").setAttribute("aria-label", text.lyrics);
-$("show-songs").onclick = () => open("songs");
-$("show-sing").onclick = () => open("sing");
-$("show-stage").onclick = () => open("stage");
-$("begin").onclick = () => order("start");
-$("new").placeholder = text.newname;
-$("new").setAttribute("aria-label", text.newname);
+};
 $("add").onsubmit = (event) => {
   event.preventDefault();
   order("add", { name: $("new").value });
   $("new").value = "";
 };
-$("microphone").onchange = () => {
-  send({ type: "microphone", choice: JSON.parse($("microphone").value) });
-  ping();
-};
-$("on").onclick = startMicrophone;
-$("off").onclick = closeMicrophone;
 </script>
 </body>
 </html>

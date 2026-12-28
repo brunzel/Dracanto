@@ -54,7 +54,13 @@ apart is in the way.
   the queue and the organizers. A page gets it only when its number has changed. `Wishes` has the
   rules and knows nothing of phones or the network.
 - **The song on the phone** is loaded whole and then played. Safari plays no media over a certificate that
-  was only accepted by hand. The lines of its lyrics come with their times from the chart.
+  was only accepted by hand. The lines of its lyrics come with their notes and times from the chart.
+- **The video** is tried as a stream first. If the browser refuses that or says nothing for five seconds, it
+  is loaded whole as well, up to 200 MB. The files are sent as they are: MP4 and WebM play, others do not.
+- **The full screen** is that of the browser where a page may use it. On iPhones it may not, so the picture
+  fills the page and lies on its side if the page does not turn.
+- **The colors come from the game** (`style_sheet` in `rsing-bin/src/phones.rs`): the palette of the theme as
+  CSS variables, in the page itself and on the board when the theme changes. The fonts are those of the game.
 - **Standby stops the recording.** The page keeps the screen on. If somebody locks the phone anyway, the
   computer shows it as paused, and the page goes on by itself when it is visible again. If the browser
   insists on a tap, the page asks for one.
@@ -76,8 +82,12 @@ apart is in the way.
   organizer who assigns a medley, a microphone that comes late, and a lost connection. With packets up to
   120 ms late, a perfect singer reached 10,000 points.
 - Checked in Chrome at the size of a phone and of a tablet: signing in, wishing, joining, listening
-  with lyrics, searching in lyrics, singing alone, assigning, adding singers.
-- **Not checked:** the finished game with real phones, Android, Safari on a real iPhone, calls, going on
+  with lyrics, searching in lyrics, singing alone, assigning, adding singers. With an artificial
+  microphone: the line of the pitch, the check before the song and its start by the organizer; the pause of
+  the microphone while listening; the preview with a video, notes and full screen in both directions; the
+  shelves and playlists; three themes; a lost connection.
+- **Not checked:** the finished game with real phones, Android, Safari on a real iPhone, there above all the
+  video, calls, going on
   after standby on a real phone, and many phones at once in one Wi-Fi.
 
 To repeat the evening with simulated phones or with the page in a browser, see

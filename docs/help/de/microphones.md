@@ -70,6 +70,10 @@ das nie gemessen wurde, bekommt 120 ms. Miss es hier einmal wie oben, mit dem Ha
 Spielers, dann stimmt der Wert für alle Handys dieses Modells. Während einer Party misst das Spiel
 nicht.
 
+Du kannst hier jemandem ein anderes Mikrofon geben, auch das Handy von jemand anderem. Das gilt für
+diesen Abend. Alle Handys bleiben in der Liste, und auf jedem steht, wer hineinsingt. Wer das eigene
+Handy zurückwill, tippt dort auf **Mit diesem Handy singen**.
+
 ## Meldungen zu Mikrofonen
 
 | Meldung | Bedeutung | Was du tun kannst |

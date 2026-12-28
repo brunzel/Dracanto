@@ -92,6 +92,11 @@ pub(super) struct SetupMic {
     pub(super) levels: Vec<f32>,
     /// Whether anything has arrived from the microphone that everybody has now.
     pub(super) heard: Vec<bool>,
+    /// What everybody sings to try the microphone.
+    pub(super) traces: Vec<mic_test::Trace>,
+    /// The newest sound of the microphones and the newest pitches of the phones.
+    sound: Vec<Vec<f32>>,
+    pitches: Vec<Vec<mic::RemotePitch>>,
     inputs: Vec<Option<(String, i64)>>,
 }
 
@@ -103,6 +108,9 @@ impl SetupMic {
             states: vec![MicState::Works; MAX_PLAYERS],
             levels: vec![0.0; MAX_PLAYERS],
             heard: vec![false; MAX_PLAYERS],
+            traces: vec![Default::default(); MAX_PLAYERS],
+            sound: Vec::new(),
+            pitches: Vec::new(),
             inputs: Vec::new(),
         }
     }
@@ -133,7 +141,11 @@ impl SetupMic {
         let inputs = self.mic.inputs();
         if inputs != self.inputs {
             for (player, heard) in self.heard.iter_mut().enumerate() {
-                *heard &= inputs.get(player) == self.inputs.get(player);
+                let same = inputs.get(player) == self.inputs.get(player);
+                *heard &= same;
+                if !same {
+                    self.traces[player] = Default::default();
+                }
             }
             self.inputs = inputs;
         }
@@ -149,6 +161,23 @@ impl SetupMic {
             };
             let level = mic_test::level_fraction(level, settings.mic_gate_db as f64);
             self.levels[player] = level.max(self.levels[player] - FALL);
+        }
+        self.sound = sound;
+        self.pitches = phones;
+    }
+
+    /// Find out what everybody sings. Only a page that shows it needs that.
+    fn trace(&mut self, settings: &rsing_library::Settings) {
+        let detector = detector(settings);
+        let now_ms = mic::clock_ms();
+        for (player, trace) in self.traces.iter_mut().enumerate() {
+            for heard in self.pitches.get(player).into_iter().flatten() {
+                let loud = heard.level_db >= settings.mic_gate_db as f64;
+                trace.push(heard.recorded_ms, heard.pitch.filter(|_| loud));
+            }
+            if let Some(block) = self.sound.get(player).filter(|block| !block.is_empty()) {
+                trace.push(now_ms, detector.detect(block));
+            }
         }
     }
 }
@@ -391,9 +420,12 @@ impl App {
     /// Keep an assignment change. The capture follows with the next frame.
     pub(super) fn save_inputs(&mut self) {
         if let Some(session) = &self.pitch_test {
-            let wanted = session.state.saved().clone();
-            self.keep_inputs(&wanted);
-            self.save_settings();
+            // Only this choice is new. Phones may have changed the others meanwhile.
+            let place = session.state.current as i64;
+            if let Some(input) = session.state.saved().get(&place).cloned() {
+                self.keep_input(place, input);
+                self.save_settings();
+            }
         }
     }
 
@@ -470,7 +502,9 @@ impl App {
 
     /// Follow the microphones on every screen that listens without a song.
     pub(super) fn update_microphones(&mut self, dt_ms: f64) {
+        let inputs = self.inputs();
         if let Some(session) = &mut self.pitch_test {
+            session.state.follow(&inputs);
             if let Some((input, delay_ms)) = session.update(dt_ms, &self.settings) {
                 phones::set_delay(&mut self.settings, &input, delay_ms);
                 self.save_settings();
@@ -487,9 +521,11 @@ impl App {
                 }
             },
         };
-        let inputs = self.inputs();
         let setup = self.setup_mic.get_or_insert_with(SetupMic::new);
         setup.update(players, &inputs, &self.settings);
+        if self.game.state == AppState::OpenMic {
+            setup.trace(&self.settings);
+        }
         self.player_inputs.note(setup.mic.inputs());
     }
 

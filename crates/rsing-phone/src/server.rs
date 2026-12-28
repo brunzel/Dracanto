@@ -18,6 +18,12 @@ use crate::songs;
 const PHONE_PAGE: &str = include_str!("../web/phone.html");
 const HOST_PAGE: &str = include_str!("../web/host.html");
 const WORKLET: &str = include_str!("../web/worklet.js");
+/// Those of the game.
+const FONTS: [&[u8]; 3] = [
+    include_bytes!("../../rsing-render/assets/fonts/DracantoSans-400.ttf"),
+    include_bytes!("../../rsing-render/assets/fonts/DracantoSans-700.ttf"),
+    include_bytes!("../../rsing-render/assets/fonts/Fraunces-600.ttf"),
+];
 const WASM: &[u8] = include_bytes!("../web/phone.wasm");
 
 /// A phone asks for the time twice a second, so silence means that it is gone.
@@ -80,11 +86,18 @@ fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io:
     match (request.method.as_str(), request.path.as_str()) {
         // The computer has the page of the phones too, for tests without a phone.
         ("GET", "/") if local => respond(stream, ok, HTML, HOST_PAGE.as_bytes()),
-        ("GET", "/" | "/phone") => respond(stream, ok, HTML, PHONE_PAGE.as_bytes()),
+        ("GET", "/" | "/phone") => {
+            // The colors are there before the phone has signed in.
+            let page = PHONE_PAGE.replace("/*theme*/", &shared.room.theme());
+            respond(stream, ok, HTML, page.as_bytes())
+        }
+        ("GET", "/text.ttf") => respond(stream, ok, "font/ttf", FONTS[0]),
+        ("GET", "/strong.ttf") => respond(stream, ok, "font/ttf", FONTS[1]),
+        ("GET", "/title.ttf") => respond(stream, ok, "font/ttf", FONTS[2]),
         ("GET", "/worklet.js") => respond(stream, ok, "text/javascript", WORKLET.as_bytes()),
         ("GET", "/phone.wasm") => respond(stream, ok, "application/wasm", WASM),
         ("GET", "/mic") => listen(stream, request, shared),
-        ("GET", "/songs" | "/search" | "/lyrics" | "/audio")
+        ("GET", "/songs" | "/search" | "/lyrics" | "/audio" | "/video")
             if parameter(&request.query, "key").as_ref() != Some(&shared.key) =>
         {
             respond(stream, "403 Forbidden", "text/plain", b"")
@@ -103,10 +116,16 @@ fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io:
             let lines = serde_json::to_vec(&shared.room.songs().lyrics(&song))?;
             respond(stream, ok, "application/json", &lines)
         }
-        ("GET", "/audio") => {
+        ("GET", kind @ ("/audio" | "/video")) => {
             let song = parameter(&request.query, "song").unwrap_or_default();
-            match shared.room.songs().audio(&song) {
-                Some(path) => songs::send(stream, path, request.header("range")),
+            let songs = shared.room.songs();
+            let path = match kind {
+                "/audio" => songs.audio(&song),
+                _ => songs.video(&song),
+            };
+            let sings = || shared.room.sings();
+            match path {
+                Some(path) => songs::send(stream, path, request.header("range"), sings),
                 None => respond(stream, "404 Not Found", "text/plain", b"not found"),
             }
         }
@@ -332,28 +351,35 @@ mod tests {
         let chart = path.with_extension("txt");
         let notes = "#TITLE:One\n#ARTIST:Two\n#BPM:60\n: 0 2 0 Moon\nE\n";
         std::fs::write(&chart, notes).unwrap();
-        shared.room.set_songs(songs::Songs::new(vec![songs::Song {
-            id: "v1:ab12".into(),
-            title: "One".into(),
-            artist: "Two".into(),
-            duet: true,
-            medley: true,
-            preview: Some(3.0),
-            audio: Some(path.clone()),
-            chart: chart.clone(),
-            lyrics: rsing_library::search::SearchText::new("a blue moon above".into()),
-        }]));
+        shared.room.set_songs(songs::Songs::new(
+            vec![songs::Song {
+                id: "v1:ab12".into(),
+                title: "One".into(),
+                artist: "Two".into(),
+                medley: true,
+                preview: Some(3.0),
+                audio: Some(path.clone()),
+                video: Some(path.with_extension("webm")),
+                chart: chart.clone(),
+                lyrics: rsing_library::search::SearchText::new("a blue moon above".into()),
+                ..Default::default()
+            }],
+            songs::Shelves::default(),
+        ));
         let get = |path: &str| ask(&address, &format!("GET {path} HTTP/1.1"));
         for closed in [
             "/songs",
             "/songs?key=wrong",
             "/audio?song=v1:ab12",
+            "/video?song=v1:ab12",
             "/search?words=moon",
             "/lyrics?song=v1:ab12",
         ] {
             assert!(get(closed).starts_with("HTTP/1.1 403"), "{closed}");
         }
-        assert!(get("/songs?key=secret").ends_with(r#"[["v1:ab12","One","Two",true,3.0,true]]"#));
+        assert!(get("/songs?key=secret").contains(r#"[["v1:ab12","One","Two",false,3.0,true"#));
+        let video = get("/video?key=secret&song=v1:ab12");
+        assert!(video.starts_with("HTTP/1.1 404"), "the file is gone");
         for id in ["v1:ab12", "v1%3Aab12", "v1%3aab12"] {
             let answer = get(&format!("/audio?key=secret&song={id}"));
             assert!(answer.ends_with("\r\n\r\nsound"), "{id}");
@@ -366,11 +392,23 @@ mod tests {
         let found = r#"{"count":1,"songs":[["v1:ab12","... a blue moon above ..."]]}"#;
         assert!(get("/search?key=secret&words=Blue%20Moon").ends_with(found));
         assert!(get("/search?key=secret").ends_with(r#"{"count":0,"songs":[]}"#));
-        let lines = r#"[{"start_ms":0.0,"text":"Moon"}]"#;
+        let lines = r#"[{"start_ms":0.0,"text":"Moon","notes":[[0.0,500.0,0,":","Moon"]]}]"#;
         assert!(get("/lyrics?key=secret&song=v1%3Aab12").ends_with(lines));
         assert!(get("/lyrics?key=secret&song=../x").ends_with("\r\n\r\n[]"));
         for file in [path, chart] {
             let _ = std::fs::remove_file(file);
+        }
+    }
+
+    #[test]
+    fn the_page_has_the_colors_of_the_game_before_anybody_signs_in() {
+        let (address, shared) = start();
+        shared.room.set_theme(":root{--bg:#123456}");
+        let page = ask(&address, "GET /phone HTTP/1.1");
+        assert!(page.contains("<style id=\"theme\">:root{--bg:#123456}</style>"));
+        for font in ["text", "strong", "title"] {
+            let answer = ask(&address, &format!("GET /{font}.ttf HTTP/1.1"));
+            assert!(answer.contains("font/ttf"), "{font}");
         }
     }
 

@@ -545,6 +545,13 @@ impl SongSelectState {
         self.tabs.iter().map(|tab| &tab.group)
     }
 
+    /// Every group with its library indices, a playlist in the order of the player.
+    pub fn shelves(&self) -> impl Iterator<Item = (&Group, &[usize])> {
+        self.tabs
+            .iter()
+            .map(|tab| (&tab.group, tab.songs.as_slice()))
+    }
+
     pub fn group(&self) -> Option<&Group> {
         self.tabs.get(self.group_index).map(|tab| &tab.group)
     }

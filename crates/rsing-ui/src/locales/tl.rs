@@ -1172,6 +1172,7 @@
     ("Start over", "Magsimula ulit"),
     ("Start anyway", "Simulan pa rin"),
     ("Do the microphones work?", "Gumagana ba ang mga mikropono?"),
+    ("All microphones work. Warm up, then start the song.", "Gumagana ang lahat ng mikropono. Mag-warm-up muna, saka simulan ang kanta."),
     ("This song is no longer in the library.", "Wala na sa library ang kantang ito."),
     ("The picture is open in your browser. Print it there.", "Nakabukas ang larawan sa browser. Doon ito i-print."),
     ("The picture could not be opened.", "Hindi mabuksan ang larawan."),

@@ -68,6 +68,10 @@ Phones of the same model are equally late, so the delay belongs to the model. A 
 never measured gets 120 ms. Measure it once here, as above, with the phone of the chosen player,
 and every phone of that model has the right value. During a party the game does not measure.
 
+You can give somebody another microphone here, also the phone of somebody else. This holds for the
+evening. All phones stay in the list, and each of them says who sings into it. Whoever wants the own
+phone back taps **Sing with this phone** there.
+
 ## Messages about microphones
 
 | Message | Meaning | What to do |
