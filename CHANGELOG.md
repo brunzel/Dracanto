@@ -11,6 +11,12 @@
 - Warm up before every song: the game and the phones show the pitch as a line, somebody starts the song
 - Every microphone and every phone model has its own delay, measured on the microphone page (`Enter`)
 - Pitches count by the time at which they were sung
+- Hide microphones that nobody sings into, such as those of remote desktops, on the microphone page (`Delete`)
+- The sung notes on the screen only grow: nothing is drawn before the microphone has told it, so no bar
+  jumps back
+- The theme Retro Blue has no line behind the texts at the lower edge any more
+- On the phone: covers in the queue, own songs and songs that somebody has chosen stand out, and how often a
+  song was sung this evening
 - Statistics with a bar for all pages and charts: when you sang, how the points spread, the progress of a player
 - Lists in the statistics scroll with the wheel of the mouse and a bar that can be dragged
 - Results from UltraStar: import and export of `Ultrastar.db`, from the statistics, the settings or by dropping

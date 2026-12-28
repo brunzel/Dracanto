@@ -58,6 +58,8 @@ pub enum Action {
     MicChannel(usize, usize),
     /// Remove a phone from the list.
     MicForget(usize),
+    /// Hide the microphone in this row of the page, or show it again.
+    MicHide(usize),
     MicSetting(crate::MicField, i32),
     /// Start or stop the measurement of the microphone delay.
     MicMeasure,

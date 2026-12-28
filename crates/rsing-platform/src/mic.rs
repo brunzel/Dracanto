@@ -112,6 +112,11 @@ pub fn set_remote_inputs(inputs: Vec<Arc<RemoteInput>>) {
     DEVICES.set_remote(inputs);
 }
 
+/// Leave these microphones out of the list, and out of every choice.
+pub fn hide_inputs(names: &std::collections::BTreeSet<String>) {
+    DEVICES.set_hidden(names.clone());
+}
+
 /// The microphone in the network with this name.
 pub fn remote_input(name: &str) -> Option<Arc<RemoteInput>> {
     DEVICES.remote(name)

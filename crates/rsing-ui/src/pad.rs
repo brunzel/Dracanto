@@ -226,7 +226,7 @@ mod tests {
         ("Enter adds the selected song", 1),
         ("F9: sing now", 1),
         (
-            "1-6 = player   Up/Down = device   Left/Right = channel   Esc = back",
+            "1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back",
             5,
         ),
         ("Tab switches between the channel and these settings.", 1),

@@ -17,6 +17,9 @@ pub struct InputDevices {
     pub list: Vec<DeviceSpec>,
     /// `DeviceSpec::index` of the system default.
     pub default_index: Option<usize>,
+    /// Microphones that are there but not wanted. Only the page that hides them needs
+    /// to know, so nobody else can give them to a player by mistake.
+    pub hidden: Vec<DeviceSpec>,
 }
 
 /// What a search has found so far.
@@ -33,12 +36,16 @@ struct State {
     /// therefore survives plugging in and removing others.
     names: Vec<String>,
     known: Option<Arc<InputDevices>>,
+    /// The devices of this computer in `known`, hidden or not, as the search found them.
+    own: Vec<DeviceSpec>,
     /// Start of the search that is still running. A search that never ends
     /// stays here, so its blocked thread remains the only one.
     running: Option<(Instant, Search)>,
     /// Devices that this process records from. Some systems hide a device in
     /// use from a search.
     in_use: BTreeSet<String>,
+    /// Names of the microphones that nobody wants to see.
+    hidden: BTreeSet<String>,
     /// Microphones in the network, which no search finds.
     remote: Vec<Arc<RemoteInput>>,
 }
@@ -65,8 +72,7 @@ impl State {
                 remote: false,
             })
             .collect();
-        let known = self.known.iter().flat_map(|known| &known.list);
-        for old in known.filter(|old| !old.remote) {
+        for old in &self.own {
             if self.in_use.contains(&old.name) && !list.iter().any(|d| d.name == old.name) {
                 list.push(old.clone());
             }
@@ -75,11 +81,15 @@ impl State {
             .iter()
             .find(|d| Some(&d.name) == search.default_name.as_ref())
             .map(|d| d.index);
-        self.publish(list, default_index);
+        self.own = list;
+        self.publish(default_index);
     }
 
     /// The devices of this computer, and behind them those in the network.
-    fn publish(&mut self, mut list: Vec<DeviceSpec>, default_index: Option<usize>) {
+    fn publish(&mut self, default_index: Option<usize>) {
+        let own = self.own.iter().cloned();
+        let (hidden, mut list): (Vec<_>, Vec<_>) =
+            own.partition(|device| self.hidden.contains(&device.name));
         for remote in self.remote.clone() {
             list.push(DeviceSpec {
                 index: self.index(remote.name()),
@@ -91,10 +101,19 @@ impl State {
         let devices = InputDevices {
             list,
             default_index,
+            hidden,
         };
         // An unchanged list keeps its identity: readers compare pointers.
         if self.known.as_deref() != Some(&devices) {
             self.known = Some(Arc::new(devices));
+        }
+    }
+
+    /// The same devices for other phones or other wishes. The first search takes these
+    /// over at its end.
+    fn publish_again(&mut self) {
+        if let Some(known) = self.known.clone() {
+            self.publish(known.default_index);
         }
     }
 }
@@ -174,11 +193,14 @@ impl DeviceCache {
     pub fn set_remote(&self, remote: Vec<Arc<RemoteInput>>) {
         let mut state = self.state();
         state.remote = remote;
-        // The first search takes them over at its end.
-        if let Some(known) = state.known.clone() {
-            let own = known.list.iter().filter(|d| !d.remote).cloned().collect();
-            state.publish(own, known.default_index);
-        }
+        state.publish_again();
+    }
+
+    /// Leave these microphones out from now on.
+    pub fn set_hidden(&self, hidden: BTreeSet<String>) {
+        let mut state = self.state();
+        state.hidden = hidden;
+        state.publish_again();
     }
 
     pub fn remote(&self, name: &str) -> Option<Arc<RemoteInput>> {
@@ -295,6 +317,44 @@ mod tests {
         assert!(cache.remote("Bob").is_some() && cache.remote("Built-in").is_none());
         cache.set_remote(Vec::new());
         assert_eq!(names(&cache), ["Built-in"]);
+    }
+
+    #[test]
+    fn a_hidden_microphone_is_nowhere_but_in_its_own_list() {
+        let hide = |cache: &DeviceCache, names: &[&str]| {
+            cache.set_hidden(names.iter().map(|name| name.to_string()).collect());
+        };
+        let hidden = |cache: &DeviceCache| {
+            let known = cache.known().unwrap();
+            known
+                .hidden
+                .iter()
+                .map(|d| d.name.clone())
+                .collect::<Vec<_>>()
+        };
+        let cache = DeviceCache::default();
+        hide(&cache, &["Remote Desktop", "Gone"]);
+        assert_eq!(cache.known(), None, "nothing is known before a search");
+        search_now(&cache, &["Built-in", "Remote Desktop", "USB"]);
+        assert_eq!(names(&cache), ["Built-in", "USB"]);
+        assert_eq!(hidden(&cache), ["Remote Desktop"]);
+        // At once, without a search, and with a phone behind the others.
+        let phone = RemoteInput::new("Ada".into(), String::new());
+        cache.set_remote(vec![Arc::new(phone)]);
+        hide(&cache, &["Built-in"]);
+        assert_eq!(names(&cache), ["Remote Desktop", "USB", "Ada"]);
+        assert_eq!(hidden(&cache), ["Built-in"]);
+        // The default device of the system keeps its number, but serves nobody.
+        let known = cache.known().unwrap();
+        assert_eq!(known.default_index, Some(0));
+        let inputs = crate::mic::assign_inputs(1, &Default::default(), &known.list, Some(0));
+        assert_eq!(inputs, [Some((1, 0))]);
+        // One that still records does not get lost.
+        cache.hold("Built-in");
+        search_now(&cache, &["USB"]);
+        assert_eq!(hidden(&cache), ["Built-in"]);
+        hide(&cache, &[]);
+        assert_eq!(names(&cache), ["USB", "Built-in", "Ada"]);
     }
 
     #[test]

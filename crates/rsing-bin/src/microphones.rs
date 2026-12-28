@@ -345,6 +345,7 @@ impl PitchTestSession {
         if !self.devices.as_ref().is_some_and(|d| Arc::ptr_eq(d, &new)) {
             self.state
                 .update_devices(new.list.clone(), new.default_index);
+            self.state.update_hidden(new.hidden.clone());
             self.devices = Some(new);
         }
     }
@@ -427,6 +428,29 @@ impl App {
                 self.save_settings();
             }
         }
+    }
+
+    /// Hide the microphone in this row of the page, or show it again. A hidden one is in
+    /// no other list, and nobody gets it by itself.
+    pub(super) fn hide_or_show_mic(&mut self, row: usize) {
+        let Some(session) = &mut self.pitch_test else {
+            return;
+        };
+        let Some((name, hidden)) = session.state.hideable(row) else {
+            return;
+        };
+        let name = name.to_string();
+        if hidden {
+            self.settings.hidden_mics.remove(&name);
+        } else {
+            self.settings.hidden_mics.insert(name);
+        }
+        // Tests share the devices of the process.
+        if !cfg!(test) {
+            mic::hide_inputs(&self.settings.hidden_mics);
+            session.show_devices(mic::input_devices());
+        }
+        self.save_settings();
     }
 
     /// Change what Left/Right stands for on the microphone page.
@@ -616,7 +640,7 @@ pub(super) fn draw_pitch_test(
         rsing_render::TEXT_DIM,
         None,
     );
-    let hint = &pad::hint("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back");
+    let hint = &pad::hint("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back");
     let hfont = FontSpec::body(ui_height(w, h, 0.022));
     let (hw, hh) = text.measure(hint, hfont, None);
     text_draw(
@@ -742,7 +766,8 @@ pub(super) fn draw_pitch_test(
         h * 0.05,
     );
     phones::draw_button(gpu, text, list, button, s, hits);
-    if st.devices.is_empty() {
+    let all = st.devices.len() + st.hidden.len();
+    if all == 0 {
         let msg = tr("none found");
         let empty_font = FontSpec::body(ui_height(w, h, 0.03));
         let (mw, mh) = text.measure(msg, empty_font, None);
@@ -762,20 +787,21 @@ pub(super) fn draw_pitch_test(
         let color = PLAYER_COLORS[st.current % PLAYER_COLORS.len()];
         let top = panel.1 + h * 0.075;
         let space = panel.1 + panel.3 - h * 0.11 - top;
-        let own = st.devices.iter().position(|d| d.name == dev_name);
-        let rows = device_rows(st.devices.len(), own);
+        let focus = st.focused_row();
+        let rows = device_rows(all, focus);
         let row_h = (h * 0.052).min(space / rows.len() as f32);
-        for (i, d) in st.devices.iter().enumerate() {
+        for (i, d) in st.devices.iter().chain(&st.hidden).enumerate() {
             if !rows.contains(&i) {
                 continue;
             }
             let row_y = top + (i - rows.start) as f32 * row_h;
-            let selected = d.name == dev_name;
+            let hidden = i >= st.devices.len();
+            let selected = d.name == dev_name && !hidden;
             hits.push(HitRegion::new(
                 Rect::new(panel.0 + 8.0, row_y, panel.2 - 16.0, row_h - 4.0),
                 Action::MicDevice(i),
             ));
-            if selected {
+            if focus == Some(i) {
                 rsing_ui::motion::mark_focus(
                     Action::MicDevice(i),
                     Rect::new(panel.0 + 8., row_y, panel.2 - 16., row_h - 4.),
@@ -796,13 +822,31 @@ pub(super) fn draw_pitch_test(
                     row_h - 4.0,
                     12.0,
                     1.0,
-                    color,
+                    if hidden {
+                        rsing_render::TEXT_MUTED
+                    } else {
+                        color
+                    },
                 );
             }
-            // Channel squares on the right.
+            // The eye at the end, and before it the squares of the channels.
             let sq = row_h * 0.5;
-            let mut sx = panel.0 + panel.2 - 14.0 - d.max_input_channels as f32 * sq * 1.5;
-            for c in 0..d.max_input_channels {
+            let eye = Rect::new(
+                panel.0 + panel.2 - 14.0 - sq * 1.25,
+                row_y + (row_h - 4.0 - sq) / 2.0,
+                sq,
+                sq,
+            );
+            if !d.remote {
+                let spot = Rect::new(eye.x - sq * 0.2, row_y, sq * 1.6, row_h - 4.0);
+                hits.push(HitRegion::new(spot, Action::MicHide(i)));
+                let icon = if hidden { "eye_off" } else { "eye" };
+                rsing_render::draw_icon(list, icon, eye, rsing_render::TEXT_MUTED);
+            }
+            let channels = if hidden { 0 } else { d.max_input_channels };
+            let squares = channels as f32 * sq * 1.5;
+            let mut sx = eye.x - sq * 0.35 - squares;
+            for c in 0..channels {
                 hits.push(HitRegion::new(
                     Rect::new(sx, row_y + (row_h - 4.0 - sq) / 2.0, sq, sq),
                     Action::MicChannel(i, c),
@@ -830,7 +874,7 @@ pub(super) fn draw_pitch_test(
                 sx += sq * 1.5;
             }
             let name_font = FontSpec::body(ui_height(w, h, 0.02));
-            let mut avail = panel.2 - 24.0 - d.max_input_channels as f32 * sq * 1.5;
+            let avail = sx - squares - panel.0 - 28.0;
             // A registered phone stays here until somebody removes it.
             let missing = mic::remote_input(&d.name)
                 .map(|phone| phone.state())
@@ -838,13 +882,14 @@ pub(super) fn draw_pitch_test(
             let mut name = d.name.clone();
             if let Some(notice) = missing.and_then(mic_notice) {
                 name = format!("{name} · {}", tr(notice));
-                avail -= sq * 1.5;
-                let x = panel.0 + panel.2 - 14.0 - sq * 3.0;
-                let cross = Rect::new(x, row_y + (row_h - 4.0 - sq) / 2.0, sq, sq);
+                let cross = eye;
                 hits.push(HitRegion::new(cross, Action::MicForget(i)));
                 let (edge, side) = (sq * 0.2, sq * 0.6);
                 let inner = Rect::new(cross.x + edge, cross.y + edge, side, side);
                 rsing_render::draw_icon(list, "cross", inner, rsing_render::TEXT_MUTED);
+            }
+            if hidden {
+                name = format!("{name} · {}", tr("hidden"));
             }
             text_draw(
                 gpu,
@@ -854,7 +899,7 @@ pub(super) fn draw_pitch_test(
                 row_y + (row_h - 4.0) / 2.0 - h * 0.011,
                 &name,
                 name_font,
-                match (missing.is_some(), selected) {
+                match (missing.is_some() || hidden, selected) {
                     (true, true) => DANGER,
                     (true, false) => rsing_render::TEXT_MUTED,
                     (false, true) => rsing_render::TEXT,
@@ -1367,12 +1412,44 @@ mod tests {
                 })
                 .collect(),
             default_index: Some(0),
+            hidden: Vec::new(),
         }))
     }
 
     #[test]
     fn channels_after_the_stereo_pair_are_counted_from_one() {
         assert_eq!([0, 1, 2, 7].map(channel_label), ["L", "R", "3", "8"]);
+    }
+
+    #[test]
+    fn a_microphone_is_hidden_and_shown_again_with_one_key() {
+        let mut game = Saving::new("hidden");
+        game.0.start_pitch_test();
+        // What the search says as soon as the wish is known.
+        let show = |game: &mut Saving, seen: &[&str], hidden: &[&str]| {
+            let mut found = devices(seen).unwrap();
+            let there = Arc::make_mut(&mut found);
+            there.hidden = devices(hidden).unwrap().list.clone();
+            let session = game.0.pitch_test.as_mut().unwrap();
+            session.show_devices(Some(found));
+        };
+        show(&mut game, &["Remote Desktop", "USB"], &[]);
+        game.0.key_down(KeyCode::Delete, None);
+        assert!(game.saved().hidden_mics.contains("Remote Desktop"));
+        show(&mut game, &["USB"], &["Remote Desktop"]);
+        // Up/Down gets there, but the player does not sing into it.
+        game.0.key_down(KeyCode::ArrowDown, None);
+        assert!(game.0.settings.channel_map.is_empty());
+        let session = game.0.pitch_test.as_ref().unwrap();
+        assert_eq!(session.state.assignment_for(0).0, "USB");
+        game.0.key_down(KeyCode::Delete, None);
+        assert!(game.saved().hidden_mics.is_empty());
+        // The eye in the row does the same.
+        show(&mut game, &["Remote Desktop", "USB"], &[]);
+        game.0.hide_or_show_mic(1);
+        assert!(game.saved().hidden_mics.contains("USB"));
+        game.0.hide_or_show_mic(7);
+        assert_eq!(game.0.settings.hidden_mics.len(), 1);
     }
 
     #[test]

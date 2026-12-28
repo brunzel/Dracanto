@@ -357,6 +357,7 @@ impl App {
             }
             Action::MicSetting(field, delta) => self.change_mic_setting(field, delta),
             Action::MicForget(i) => self.forget_phone(i),
+            Action::MicHide(i) => self.hide_or_show_mic(i),
             Action::MicMeasure => self.measure_mic_delay(),
             Action::Phones => self.toggle_phones(),
             Action::OpenMic(target) => self.open_mic_target(target),

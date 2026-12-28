@@ -229,7 +229,7 @@
     ("Enter play", "Enter söyle"),
     ("Esc back", "Esc geri"),
     ("Mic setup & pitch test", "Mikrofon ayarı ve perde testi"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = oyuncu   Yukarı/Aşağı = cihaz   Sol/Sağ = kanal   Esc = geri"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = oyuncu   Yukarı/Aşağı = cihaz   Sol/Sağ = kanal   Del = gizle veya göster   Esc = geri"),
     ("INPUT DEVICES", "GİRİŞ CİHAZLARI"),
     ("none found", "bulunamadı"),
     ("no pitch detected", "perde algılanmadı"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Yeni dosya {file} tüm sonuçları içeriyor ({n}). Bulunduğu yer: {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
     ("Keep the name", "Adı koru"),
+    ("Hide or show a microphone", "Bir mikrofonu gizle veya göster"),
+    ("hidden", "gizli"),
 ]

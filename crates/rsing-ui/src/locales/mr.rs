@@ -229,7 +229,7 @@
     ("Enter play", "Enter गा"),
     ("Esc back", "Esc मागे"),
     ("Mic setup & pitch test", "माइक सेटअप आणि सूर चाचणी"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = खेळाडू   वर/खाली = उपकरण   डावे/उजवे = चॅनल   Esc = मागे"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = खेळाडू   वर/खाली = उपकरण   डावे/उजवे = चॅनल   Del = लपवा किंवा दाखवा   Esc = मागे"),
     ("INPUT DEVICES", "इनपुट उपकरणे"),
     ("none found", "काही सापडले नाही"),
     ("no pitch detected", "सूर आढळला नाही"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "नवीन फाइल {file} मध्ये सर्व निकाल आहेत ({n}). ती {folder} मध्ये सापडेल."),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
     ("Keep the name", "नाव तसेच ठेवा"),
+    ("Hide or show a microphone", "मायक्रोफोन लपवा किंवा दाखवा"),
+    ("hidden", "लपवलेले"),
 ]

@@ -229,7 +229,7 @@
     ("Enter play", "Enter పాడు"),
     ("Esc back", "Esc వెనక్కి"),
     ("Mic setup & pitch test", "మైక్ సెటప్ మరియు శృతి పరీక్ష"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = ఆటగాడు   పై/కింద = పరికరం   ఎడమ/కుడి = ఛానల్   Esc = వెనక్కి"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = ఆటగాడు   పై/కింద = పరికరం   ఎడమ/కుడి = ఛానల్   Del = దాచు లేదా చూపు   Esc = వెనక్కి"),
     ("INPUT DEVICES", "ఇన్‌పుట్ పరికరాలు"),
     ("none found", "ఏవీ దొరకలేదు"),
     ("no pitch detected", "శృతి గుర్తించలేదు"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "కొత్త ఫైల్ {file}లో అన్ని ఫలితాలు ఉన్నాయి ({n}). అది {folder}లో ఉంటుంది."),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
     ("Keep the name", "పేరును అలాగే ఉంచు"),
+    ("Hide or show a microphone", "మైక్రోఫోన్‌ను దాచు లేదా చూపు"),
+    ("hidden", "దాచబడింది"),
 ]

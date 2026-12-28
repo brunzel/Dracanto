@@ -229,7 +229,7 @@
     ("Enter play", "Enter петь"),
     ("Esc back", "Esc назад"),
     ("Mic setup & pitch test", "Микрофоны и проверка высоты тона"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = игрок   Вверх/Вниз = устройство   Влево/Вправо = канал   Esc = назад"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = игрок   Вверх/Вниз = устройство   Влево/Вправо = канал   Del = скрыть или показать   Esc = назад"),
     ("INPUT DEVICES", "УСТРОЙСТВА ВВОДА"),
     ("none found", "не найдены"),
     ("no pitch detected", "высота тона не определена"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "В новом файле {file} все результаты ({n}). Он лежит в {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} из {total}"),
     ("Keep the name", "Оставить имя"),
+    ("Hide or show a microphone", "Скрыть или показать микрофон"),
+    ("hidden", "скрыт"),
 ]

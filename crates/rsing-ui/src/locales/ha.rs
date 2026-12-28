@@ -229,7 +229,7 @@
     ("Enter play", "Enter rera"),
     ("Esc back", "Esc koma"),
     ("Mic setup & pitch test", "Saitin makirufo da gwajin kaifin sauti"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = ɗan wasa   Sama/Ƙasa = na'ura   Hagu/Dama = tasha   Esc = koma"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = ɗan wasa   Sama/Ƙasa = na'ura   Hagu/Dama = tasha   Del = ɓoye ko nuna   Esc = koma"),
     ("INPUT DEVICES", "NA'URORIN SHIGARWA"),
     ("none found", "ba a samu ba"),
     ("no pitch detected", "ba a gano kaifin sauti ba"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Sabon fayil {file} yana ɗauke da duk sakamako ({n}). Za ka same shi a {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} cikin {total}"),
     ("Keep the name", "Bar sunan"),
+    ("Hide or show a microphone", "Ɓoye ko nuna makirufo"),
+    ("hidden", "a ɓoye"),
 ]

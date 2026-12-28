@@ -229,7 +229,7 @@
     ("Enter play", "Enter play"),
     ("Esc back", "Esc go back"),
     ("Mic setup & pitch test", "Mic setup and pitch test"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = player   Up/Down = device   Left/Right = channel   Esc = go back"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = player   Up/Down = device   Left/Right = channel   Del = hide or show   Esc = go back"),
     ("INPUT DEVICES", "INPUT DEVICES"),
     ("none found", "none dey"),
     ("no pitch detected", "no pitch show"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "The new file {file} get all the results ({n}). You go see am for {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} out of {total}"),
     ("Keep the name", "Keep di name"),
+    ("Hide or show a microphone", "Hide or show one microphone"),
+    ("hidden", "e dey hide"),
 ]

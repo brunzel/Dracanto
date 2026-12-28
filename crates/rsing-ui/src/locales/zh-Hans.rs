@@ -229,7 +229,7 @@
     ("Enter play", "Enter 开唱"),
     ("Esc back", "Esc 返回"),
     ("Mic setup & pitch test", "麦克风设置与音高测试"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = 玩家   上/下 = 设备   左/右 = 声道   Esc = 返回"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = 玩家   上/下 = 设备   左/右 = 声道   Del = 隐藏或显示   Esc = 返回"),
     ("INPUT DEVICES", "输入设备"),
     ("none found", "未找到"),
     ("no pitch detected", "未检测到音高"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "新文件 {file} 包含全部成绩（{n}）。它位于 {folder}。"),
     ("{first}–{last} of {total}", "{first}–{last}，共 {total}"),
     ("Keep the name", "保留名字"),
+    ("Hide or show a microphone", "隐藏或显示麦克风"),
+    ("hidden", "已隐藏"),
 ]

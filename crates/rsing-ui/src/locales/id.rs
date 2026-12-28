@@ -229,7 +229,7 @@
     ("Enter play", "Enter mainkan"),
     ("Esc back", "Esc kembali"),
     ("Mic setup & pitch test", "Pengaturan mikrofon dan uji nada"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = pemain   Atas/Bawah = perangkat   Kiri/Kanan = saluran   Esc = kembali"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = pemain   Atas/Bawah = perangkat   Kiri/Kanan = saluran   Del = sembunyikan atau tampilkan   Esc = kembali"),
     ("INPUT DEVICES", "PERANGKAT MASUKAN"),
     ("none found", "tidak ditemukan"),
     ("no pitch detected", "tidak ada nada terdeteksi"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "File baru {file} berisi semua hasil ({n}). File itu ada di {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} dari {total}"),
     ("Keep the name", "Tetap pakai nama"),
+    ("Hide or show a microphone", "Sembunyikan atau tampilkan mikrofon"),
+    ("hidden", "disembunyikan"),
 ]

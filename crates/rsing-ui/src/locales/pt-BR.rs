@@ -229,7 +229,7 @@
     ("Enter play", "Enter cantar"),
     ("Esc back", "Esc voltar"),
     ("Mic setup & pitch test", "Microfones e teste de afinação"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = jogador   Cima/Baixo = dispositivo   Esquerda/Direita = canal   Esc = voltar"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = jogador   Cima/Baixo = dispositivo   Esquerda/Direita = canal   Delete = ocultar ou mostrar   Esc = voltar"),
     ("INPUT DEVICES", "DISPOSITIVOS DE ENTRADA"),
     ("none found", "nenhum encontrado"),
     ("no pitch detected", "nenhuma nota detectada"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "O novo arquivo {file} contém todos os resultados ({n}). Ele está em {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} de {total}"),
     ("Keep the name", "Manter o nome"),
+    ("Hide or show a microphone", "Ocultar ou mostrar um microfone"),
+    ("hidden", "oculto"),
 ]

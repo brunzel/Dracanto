@@ -97,6 +97,11 @@ const LEVEL_FALL_DB: f64 = 4.0;
 pub struct PitchTestState {
     /// The input-capable devices that are connected now.
     pub devices: Vec<DeviceSpec>,
+    /// Those that nobody wants to see elsewhere. The page shows them behind the others.
+    pub hidden: Vec<DeviceSpec>,
+    /// The hidden device that Up/Down stands on. It serves nobody, so the player keeps
+    /// the own one meanwhile.
+    looking_at: Option<String>,
     default_index: Option<usize>,
     /// What the user chose, per player. Choices for devices that are not
     /// connected now stay until they are replaced.
@@ -125,6 +130,8 @@ impl PitchTestState {
     ) -> Self {
         let mut state = PitchTestState {
             devices,
+            hidden: Vec::new(),
+            looking_at: None,
             default_index,
             saved: saved.clone(),
             assignment: Vec::new(),
@@ -145,6 +152,35 @@ impl PitchTestState {
         self.devices = devices;
         self.default_index = default_index;
         self.assign();
+    }
+
+    /// The connected devices that are hidden.
+    pub fn update_hidden(&mut self, hidden: Vec<DeviceSpec>) {
+        self.hidden = hidden;
+        let there = |name: &String| self.hidden.iter().any(|d| d.name == *name);
+        self.looking_at = self.looking_at.take().filter(there);
+    }
+
+    /// The row that Up/Down stands on: the device of the player, or a hidden one behind
+    /// all others.
+    pub fn focused_row(&self) -> Option<usize> {
+        let own = self.assignment_for(self.current).0;
+        let place = |list: &[DeviceSpec], name: &str| list.iter().position(|d| d.name == name);
+        match &self.looking_at {
+            Some(name) => place(&self.hidden, name).map(|at| self.devices.len() + at),
+            None => place(&self.devices, &own),
+        }
+    }
+
+    /// The device in a row and whether it is hidden. Phones are not hidden, they can be
+    /// removed.
+    pub fn hideable(&self, row: usize) -> Option<(&str, bool)> {
+        let hidden = row.checked_sub(self.devices.len());
+        let device = match hidden {
+            Some(row) => self.hidden.get(row),
+            None => self.devices.get(row).filter(|device| !device.remote),
+        };
+        device.map(|device| (device.name.as_str(), hidden.is_some()))
     }
 
     /// The choices as they are now. A phone may have come, gone or decided something.
@@ -183,6 +219,7 @@ impl PitchTestState {
     /// Keys 1 to 6: select the edited player.
     pub fn select_player(&mut self, player: usize) {
         self.current = player.min(MAX_PLAYERS - 1);
+        self.looking_at = None;
     }
 
     /// Give the selected player an input. Returns true when the choice is new
@@ -202,20 +239,27 @@ impl PitchTestState {
     }
 
     /// Up/Down: cycle the selected player's device; the channel clamps to
-    /// the new device's capability.
+    /// the new device's capability. Behind the devices come the hidden ones, which are
+    /// only looked at.
     pub fn move_device(&mut self, delta: i32) -> bool {
-        if self.devices.len() < 2 {
+        let count = self.devices.len() + self.hidden.len();
+        if count == 0 || (count == 1 && !self.devices.is_empty()) {
             return false;
         }
-        let (name, channel) = self.assignment_for(self.current);
-        let count = self.devices.len() as i64;
-        let index = self.devices.iter().position(|d| d.name == name);
-        let index = index.map_or(0, |i| (i as i64 + delta as i64).rem_euclid(count));
-        self.choose(index as usize, channel)
+        let row = self.focused_row();
+        let row = row.map_or(0, |i| {
+            (i as i64 + delta as i64).rem_euclid(count as i64) as usize
+        });
+        let hidden = row.checked_sub(self.devices.len());
+        self.looking_at = hidden.and_then(|at| Some(self.hidden.get(at)?.name.clone()));
+        let channel = self.assignment_for(self.current).1;
+        hidden.is_none() && self.choose(row, channel)
     }
 
     /// Direct device/channel selection from a rendered mouse target.
     pub fn select_input(&mut self, index: usize, channel: Option<usize>) -> bool {
+        let hidden = index.checked_sub(self.devices.len());
+        self.looking_at = hidden.and_then(|at| Some(self.hidden.get(at)?.name.clone()));
         let channel = channel.map_or(self.assignment_for(self.current).1, |c| c as i64);
         self.choose(index, channel)
     }
@@ -450,6 +494,47 @@ mod tests {
         st.update_devices(Vec::new(), None);
         assert_eq!(st.assignment_for(0), (String::new(), 0));
         assert_eq!(st.saved(), &saved);
+    }
+
+    #[test]
+    fn hidden_devices_are_looked_at_and_never_given_to_anybody() {
+        let mut st = PitchTestState::new(&BTreeMap::new(), devices(), Some(0));
+        assert_eq!(st.hideable(0), Some(("USB Mic", false)));
+        // The page hides the first one: the device goes from one list to the other.
+        st.update_devices(vec![device("Built-in", 1, 1)], Some(0));
+        st.update_hidden(vec![device("USB Mic", 0, 2)]);
+        let own = ("Built-in".to_string(), 0);
+        assert!((0..MAX_PLAYERS).all(|player| st.assignment_for(player) == own));
+        assert_eq!(st.focused_row(), Some(0));
+        assert!(!st.move_device(1), "nothing to save");
+        assert_eq!((st.focused_row(), st.assignment_for(0)), (Some(1), own));
+        assert_eq!(st.hideable(1), Some(("USB Mic", true)));
+        assert!(st.saved().is_empty());
+        st.select_player(1);
+        assert_eq!(st.focused_row(), Some(0));
+        assert!(!st.select_input(1, None) && st.focused_row() == Some(1));
+        st.select_player(1);
+        assert!(!st.move_device(-1) && st.focused_row() == Some(1));
+        // It is back, and Up/Down stands on the own device again.
+        st.update_devices(devices(), Some(0));
+        st.update_hidden(Vec::new());
+        assert_eq!(st.assignment_for(0), ("USB Mic".into(), 0));
+        assert_eq!(
+            st.focused_row(),
+            Some(1),
+            "the second player has the second device"
+        );
+        // With everything hidden, the page still reaches the devices.
+        st.update_devices(Vec::new(), None);
+        st.update_hidden(devices());
+        assert!(!st.move_device(1) && st.focused_row() == Some(0));
+        assert!(!st.move_device(1) && st.focused_row() == Some(1));
+        let mut phone = device("Ada (iPhone)", 2, 1);
+        phone.remote = true;
+        st.update_devices(vec![phone], None);
+        assert_eq!(st.hideable(0), None);
+        let mut nothing = PitchTestState::new(&BTreeMap::new(), Vec::new(), None);
+        assert!(!nothing.move_device(1) && nothing.focused_row().is_none());
     }
 
     #[test]

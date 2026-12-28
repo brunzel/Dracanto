@@ -25,6 +25,16 @@ The game remembers your choice, even while a device is unplugged.
 In the player selection you can check the microphones as well: the symbol of each
 singer fills with their voice.
 
+### Hide devices
+
+Many programs add microphones that nobody sings into, for example for remote control or video
+calls. Click the eye beside such a device, or choose it with `↑` and `↓` and press `Delete`. It is
+never given to a player again, and it is no choice in [Open Mic](open-mic.md) or on the phones
+either.
+
+Hidden devices stand in gray at the end of the list on this page. Bring them back there in the same
+way. A player who had the device gets it again.
+
 ## Three values below the channel
 
 `Tab` moves from the channel to three values below it. The **mic delay** belongs to the microphone

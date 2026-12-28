@@ -229,7 +229,7 @@
     ("Enter play", "Enter tumugtog"),
     ("Esc back", "Esc bumalik"),
     ("Mic setup & pitch test", "Ayos ng mikropono at pagsubok ng tono"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = manlalaro   Taas/Baba = aparato   Kaliwa/Kanan = channel   Esc = bumalik"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = manlalaro   Taas/Baba = aparato   Kaliwa/Kanan = channel   Del = itago o ipakita   Esc = bumalik"),
     ("INPUT DEVICES", "MGA APARATONG INPUT"),
     ("none found", "walang nakita"),
     ("no pitch detected", "walang natukoy na tono"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Nasa bagong file na {file} ang lahat ng resulta ({n}). Makikita ito sa {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} sa {total}"),
     ("Keep the name", "Panatilihin ang pangalan"),
+    ("Hide or show a microphone", "Itago o ipakita ang isang mikropono"),
+    ("hidden", "nakatago"),
 ]

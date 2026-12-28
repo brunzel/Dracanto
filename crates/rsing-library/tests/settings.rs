@@ -636,3 +636,16 @@ fn phones_of_one_model_share_their_delay() {
     assert_eq!(settings.phone_delay_of("C"), 500);
     assert_eq!(settings.phone_delay_of("D"), 120, "never measured");
 }
+
+#[test]
+fn hidden_microphones_stay_hidden_and_a_damaged_list_hides_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let mut settings = Settings::default();
+    assert!(settings.hidden_mics.is_empty());
+    settings.hidden_mics.insert("Remote Desktop Audio".into());
+    save_settings(&settings, Some(&path)).unwrap();
+    assert_eq!(load_settings(Some(&path)).hidden_mics, settings.hidden_mics);
+    std::fs::write(&path, r#"{"hidden_mics": {"USB": 1}}"#).unwrap();
+    assert!(load_settings(Some(&path)).hidden_mics.is_empty());
+}

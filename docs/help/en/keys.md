@@ -165,6 +165,7 @@
 | `Tab` | Next setting |
 | `←` `→` | Change the value |
 | `Enter` | Measure the mic delay |
+| `Delete` | Hide or show a microphone |
 | `Delete` | Remove a phone from the list |
 
 ## Help

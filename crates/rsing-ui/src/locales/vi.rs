@@ -229,7 +229,7 @@
     ("Enter play", "Enter phát"),
     ("Esc back", "Esc quay lại"),
     ("Mic setup & pitch test", "Cài đặt micro và kiểm tra cao độ"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = người chơi   Lên/Xuống = thiết bị   Trái/Phải = kênh   Esc = quay lại"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = người chơi   Lên/Xuống = thiết bị   Trái/Phải = kênh   Del = ẩn hoặc hiện   Esc = quay lại"),
     ("INPUT DEVICES", "THIẾT BỊ ĐẦU VÀO"),
     ("none found", "không tìm thấy"),
     ("no pitch detected", "chưa phát hiện cao độ"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Tệp mới {file} chứa tất cả kết quả ({n}). Bạn sẽ thấy nó trong {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} trên {total}"),
     ("Keep the name", "Giữ tên"),
+    ("Hide or show a microphone", "Ẩn hoặc hiện một micrô"),
+    ("hidden", "đã ẩn"),
 ]

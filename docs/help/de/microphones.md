@@ -25,6 +25,16 @@ Das Spiel merkt sich deine Wahl, auch wenn ein Gerät gerade nicht angeschlossen
 Auch in der Spielerauswahl kannst du die Mikrofone prüfen: Das Zeichen jedes Spielers füllt
 sich mit seiner Stimme.
 
+### Geräte ausblenden
+
+Viele Programme legen Mikrofone an, in die niemand singt, etwa für Fernsteuerung oder
+Videokonferenzen. Klicke auf das Auge neben so einem Gerät, oder wähle es mit `↑` und `↓` und
+drücke `Entf`. Es bekommt dann nie mehr einen Spieler und steht auch bei
+[Open Mic](open-mic.md) und auf den Handys nicht zur Wahl.
+
+Ausgeblendete Geräte stehen auf dieser Seite grau am Ende der Liste. Dort holst du sie auf
+demselben Weg zurück. Hatte ein Spieler das Gerät, bekommt er es dann wieder.
+
 ## Drei Werte unter dem Kanal
 
 `Tab` geht vom Kanal zu drei Werten darunter. Die **Mikrofonverzögerung** gehört zum Mikrofon des

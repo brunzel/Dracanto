@@ -229,7 +229,7 @@
     ("Enter play", "Enter imba"),
     ("Esc back", "Esc rudi"),
     ("Mic setup & pitch test", "Maikrofoni na jaribio la toni"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = mchezaji   Juu/Chini = kifaa   Kushoto/Kulia = chaneli   Esc = rudi"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = mchezaji   Juu/Chini = kifaa   Kushoto/Kulia = chaneli   Del = ficha au onyesha   Esc = rudi"),
     ("INPUT DEVICES", "VIFAA VYA KUINGIZA"),
     ("none found", "hakuna vilivyopatikana"),
     ("no pitch detected", "hakuna toni iliyogunduliwa"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "Faili mpya {file} ina matokeo yote ({n}). Utaipata katika {folder}."),
     ("{first}–{last} of {total}", "{first}–{last} kati ya {total}"),
     ("Keep the name", "Baki na jina"),
+    ("Hide or show a microphone", "Ficha au onyesha maikrofoni"),
+    ("hidden", "imefichwa"),
 ]

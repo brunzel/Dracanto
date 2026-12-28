@@ -229,7 +229,7 @@
     ("Enter play", "Enter பாடு"),
     ("Esc back", "Esc பின்செல்"),
     ("Mic setup & pitch test", "மைக் அமைப்பு மற்றும் சுருதி சோதனை"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = வீரர்   மேல்/கீழ் = சாதனம்   இடம்/வலம் = சேனல்   Esc = பின்செல்"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = வீரர்   மேல்/கீழ் = சாதனம்   இடம்/வலம் = சேனல்   Del = மறை அல்லது காட்டு   Esc = பின்செல்"),
     ("INPUT DEVICES", "உள்ளீட்டுச் சாதனங்கள்"),
     ("none found", "எதுவும் இல்லை"),
     ("no pitch detected", "சுருதி கண்டறியப்படவில்லை"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "புதிய கோப்பு {file} எல்லா முடிவுகளையும் கொண்டுள்ளது ({n}). அது {folder} இல் உள்ளது."),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
     ("Keep the name", "பெயரை வைத்திரு"),
+    ("Hide or show a microphone", "மைக்ரோஃபோனை மறை அல்லது காட்டு"),
+    ("hidden", "மறைக்கப்பட்டது"),
 ]

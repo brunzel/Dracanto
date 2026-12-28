@@ -229,7 +229,7 @@
     ("Enter play", "Enter 歌う"),
     ("Esc back", "Esc 戻る"),
     ("Mic setup & pitch test", "マイク設定と音程テスト"),
-    ("1-6 = player   Up/Down = device   Left/Right = channel   Esc = back", "1-6 = プレイヤー   上/下 = 機器   左/右 = チャンネル   Esc = 戻る"),
+    ("1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back", "1-6 = プレイヤー   上/下 = 機器   左/右 = チャンネル   Del = 隠す・表示   Esc = 戻る"),
     ("INPUT DEVICES", "入力機器"),
     ("none found", "見つかりません"),
     ("no pitch detected", "音程を検出できません"),
@@ -1213,4 +1213,6 @@
     ("The new file {file} holds all results ({n}). You will find it in {folder}.", "新しいファイル {file} にすべての結果（{n}）が入っています。場所：{folder}"),
     ("{first}–{last} of {total}", "{first}–{last} / {total}"),
     ("Keep the name", "名前のまま"),
+    ("Hide or show a microphone", "マイクを隠す・表示する"),
+    ("hidden", "非表示"),
 ]

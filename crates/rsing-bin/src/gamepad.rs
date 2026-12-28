@@ -132,6 +132,7 @@ fn meaning(place: Place, button: Button) -> Meaning {
         (AppState::OpenMic, West) => Key(KeyCode::Delete),
         (AppState::OpenMic, LeftStick | RightStick) => Key(KeyCode::F2),
         (AppState::PitchTest, North) => Key(phones::KEY),
+        (AppState::PitchTest, LeftStick | RightStick) => Key(KeyCode::Delete),
         (AppState::PitchTest, LeftShoulder) => Player(-1),
         (AppState::PitchTest, RightShoulder) => Player(1),
         // A duet is counted in: who sings which part.

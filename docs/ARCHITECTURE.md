@@ -395,6 +395,14 @@ readable, but nothing writes them. Other rules need version 3.
   Fewer than 9 tones or uneven ones change nothing.
 - **The gain** is applied before the gate, the pitch detection and the recording, so all three hear the
   same voice. Loud samples are bent instead of cut off: clipping would add tones that nobody sang.
+- **Hidden microphones** (`Settings::hidden_mics`, by name) are left out where the devices are listed
+  (`DeviceCache`), so no list, no phone and no automatic choice can offer them. Only the microphone page
+  gets them, in a list of their own. A saved choice stays and counts again when the device is shown.
+- **The sung notes end where the microphone has told something** (`Voice::heard_ms`), a little behind the
+  song. The bar of a held note once went on to the playhead in advance. It had to be taken back whenever
+  the voice stopped or moved during the delay of the microphone, and that looked like a mistake of the
+  game. The end moves evenly, one block behind the newest sample, and never goes back. The marker of the
+  voice stands there as well.
 - **The picture offset** (−300 to +300 ms) is separate from the microphone delay. It moves notes,
   lyrics, lights and video, because a television delays all of them. Scoring keeps the clock.
 - **Linux** offers many entries for the same device and some that are no microphones. The list is
@@ -1187,8 +1195,8 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 
 - **Dracanto** is published under the MIT license. The embedded fonts are under the SIL Open Font
   License; their notices are beside the font files.
-- **FFmpeg 7.1.3 is built from a pinned source archive** with a checksum, without GPL parts,
-  encoders, muxers and network access. It is linked dynamically under the LGPL 2.1, and the
+- **FFmpeg 7.1.3 is built from a pinned source archive** with a checksum, without GPL parts
+  and network access. AAC and MP4 are the only encoder and muxer: phones get small copies of songs. It is linked dynamically under the LGPL 2.1, and the
   packages contain its source, the configuration and the license.
 - **The packages use their own FFmpeg.** An update of a package manager cannot break them, and all
   systems decode the same. The program finds the libraries relative to itself.

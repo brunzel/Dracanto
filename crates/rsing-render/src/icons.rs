@@ -401,6 +401,32 @@ fn camera(l: &mut DrawList, r: Rect, color: Color) {
     l.circle_stroke(cx - lens / 2.0, cy - lens / 2.0, lens, lw, color);
 }
 
+/// Something that is shown: an eye. With a stroke through it, it is hidden.
+fn eye(l: &mut DrawList, r: Rect, color: Color, open: bool) {
+    let size = r.w.min(r.h);
+    let lw = (size * 0.09).max(1.3);
+    let (cx, cy) = (r.centerx(), r.centery());
+    const STEPS: usize = 12;
+    for side in [-1.0, 1.0] {
+        let point = |i: usize| {
+            let x = i as f32 / STEPS as f32;
+            let bend = (x * std::f32::consts::PI).sin() * 0.3 * size;
+            (cx + (x - 0.5) * size, cy + side * bend)
+        };
+        for i in 0..STEPS {
+            let (a, b) = (point(i), point(i + 1));
+            l.line(a.0, a.1, b.0, b.1, lw, color);
+        }
+    }
+    if open {
+        let d = size * 0.3;
+        l.circle(cx - d / 2.0, cy - d / 2.0, d, color);
+    } else {
+        let (x, y) = (size * 0.36, size * 0.42);
+        l.line(cx - x, cy + y, cx + x, cy - y, lw * 1.2, color);
+    }
+}
+
 /// Help: a question mark.
 fn help(l: &mut DrawList, r: Rect, color: Color) {
     use std::f32::consts::PI;
@@ -850,6 +876,8 @@ pub fn draw_icon(l: &mut DrawList, name: &str, rect: Rect, color: Color) {
         "save" => save(l, rect, color),
         "help" => help(l, rect, color),
         "camera" => camera(l, rect, color),
+        "eye" => eye(l, rect, color, true),
+        "eye_off" => eye(l, rect, color, false),
         "gamepad" => gamepad(l, rect, color),
         name if name.starts_with("flag_") => language_flag(l, rect, &name[5..]),
         _ => {}
@@ -916,6 +944,8 @@ mod tests {
             "save",
             "help",
             "camera",
+            "eye",
+            "eye_off",
             "gamepad",
             "flag_en",
             "flag_de",

@@ -517,11 +517,11 @@ const MESSAGES: &[[&str; 5]] = &[
         "Microfoni e prova vocale",
     ],
     [
-        "1-6 = player   Up/Down = device   Left/Right = channel   Esc = back",
-        "1–6 = Spieler   ↑/↓ = Gerät   ←/→ = Kanal   Esc = zurück",
-        "1–6 = jugador   ↑/↓ = dispositivo   ←/→ = canal   Esc = volver",
-        "1–6 = joueur   ↑/↓ = appareil   ←/→ = canal   Échap = retour",
-        "1–6 = giocatore   ↑/↓ = dispositivo   ←/→ = canale   Esc = indietro",
+        "1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back",
+        "1–6 = Spieler   ↑/↓ = Gerät   ←/→ = Kanal   Entf = aus-/einblenden   Esc = zurück",
+        "1–6 = jugador   ↑/↓ = dispositivo   ←/→ = canal   Supr = ocultar/mostrar   Esc = volver",
+        "1–6 = joueur   ↑/↓ = appareil   ←/→ = canal   Suppr = masquer/afficher   Échap = retour",
+        "1–6 = giocatore   ↑/↓ = dispositivo   ←/→ = canale   Canc = nascondi/mostra   Esc = indietro",
     ],
     [
         "INPUT DEVICES",
@@ -1574,6 +1574,8 @@ const MESSAGES: &[[&str; 5]] = &[
     ["The new file {file} holds all results ({n}). You will find it in {folder}.", "Die neue Datei {file} enthält alle Ergebnisse ({n}). Du findest sie in {folder}.", "El nuevo archivo {file} contiene todos los resultados ({n}). Lo encontrarás en {folder}.", "Le nouveau fichier {file} contient tous les résultats ({n}). Il se trouve dans {folder}.", "Il nuovo file {file} contiene tutti i risultati ({n}). Lo trovi in {folder}."],
     ["{first}–{last} of {total}", "{first}–{last} von {total}", "{first}–{last} de {total}", "{first}–{last} sur {total}", "{first}–{last} di {total}"],
     ["Keep the name", "Name behalten", "Conservar el nombre", "Garder le nom", "Mantieni il nome"],
+    ["Hide or show a microphone", "Ein Mikrofon aus- oder einblenden", "Ocultar o mostrar un micrófono", "Masquer ou afficher un micro", "Nascondi o mostra un microfono"],
+    ["hidden", "ausgeblendet", "oculto", "masqué", "nascosto"],
 ];
 
 /// Keys and translations of one language.

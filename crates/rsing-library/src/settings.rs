@@ -106,6 +106,8 @@ pub struct Settings {
     pub mic_delay_ms: i64,
     /// The same for phones, by their model: phones of one model are equally late.
     pub phone_delays: BTreeMap<String, i64>,
+    /// Names of input devices that nobody sings into, like those of remote desktops.
+    pub hidden_mics: BTreeSet<String>,
     /// Quieter input than this (dB below full scale) is silence.
     pub mic_gate_db: i64,
     pub player_names: Vec<String>,
@@ -310,6 +312,7 @@ impl Default for Settings {
             channel_map: BTreeMap::new(),
             mic_delays: BTreeMap::new(),
             phone_delays: BTreeMap::new(),
+            hidden_mics: BTreeSet::new(),
             mic_delay_ms: 200,
             mic_gate_db: -40,
             player_names: Vec::new(),
@@ -466,6 +469,9 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Pa
             settings.set_phone_delay(model, delay);
         }
     }
+    let hidden = data.get("hidden_mics").and_then(|v| v.as_array());
+    let hidden = hidden.into_iter().flatten().filter_map(|v| v.as_str());
+    settings.hidden_mics = hidden.take(MIC_DELAYS_MAX).map(String::from).collect();
     if let Some(gate) = int_field(data, "mic_gate_db") {
         settings.mic_gate_db = gate.clamp(MIC_GATE_MIN_DB, MIC_GATE_MAX_DB);
     }
@@ -761,6 +767,7 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
             .collect::<Vec<_>>(),
         "mic_delay_ms": settings.mic_delay_ms,
         "phone_delays": settings.phone_delays,
+        "hidden_mics": settings.hidden_mics,
         "mic_gate_db": settings.mic_gate_db,
         "difficulty": settings.difficulty,
         "background_mode": settings.background_mode,

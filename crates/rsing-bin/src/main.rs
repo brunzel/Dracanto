@@ -637,6 +637,7 @@ impl App {
             settings.theme = rsing_library::DEFAULT_THEME.to_string();
         }
         // Known by the time somebody opens the setup.
+        rsing_platform::mic::hide_inputs(&settings.hidden_mics);
         rsing_platform::mic::refresh_input_devices();
         let mut app = Self::from_library(Vec::new(), settings, theme_catalog);
         app.panels.load(rsing_platform::config::playlists_path());
@@ -1253,10 +1254,11 @@ impl App {
                         KeyCode::Tab => session.state.field = session.state.field.next(),
                         KeyCode::Enter => self.measure_mic_delay(),
                         KeyCode::Delete | KeyCode::Backspace => {
-                            let (own, _) = session.state.assignment_for(session.state.current);
-                            let mut devices = session.state.devices.iter();
-                            if let Some(row) = devices.position(|device| device.name == own) {
-                                self.forget_phone(row);
+                            if let Some(row) = session.state.focused_row() {
+                                match session.state.hideable(row) {
+                                    Some(_) => self.hide_or_show_mic(row),
+                                    None => self.forget_phone(row),
+                                }
                             }
                         }
                         KeyCode::ArrowLeft | KeyCode::ArrowRight => {
@@ -4314,6 +4316,7 @@ mod starlight_visual_tests {
                 "mic-test",
                 "mic-test-empty",
                 "mic-test-sing",
+                "mic-test-hidden",
                 "mic-test-offset",
                 "mic-test-delay",
                 "mic-test-delay-running",
@@ -4857,6 +4860,14 @@ mod starlight_visual_tests {
                         };
                         let mut state =
                             rsing_ui::PitchTestState::new(&Default::default(), devices, None);
+                        if scene == "mic-test-hidden" {
+                            let more = ["USB Mic 2", "Remote Desktop Audio", "Meeting Recorder"];
+                            let more = more.iter().enumerate();
+                            state.update_hidden(
+                                more.map(|(i, name)| device(2 + i, name, 2)).collect(),
+                            );
+                            state.select_input(3, None);
+                        }
                         if scene == "mic-test-sing" {
                             state.field = rsing_ui::MicField::Gate;
                             state.observe(0, Some(9.12), -22.0);

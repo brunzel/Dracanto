@@ -613,6 +613,7 @@ mod tests {
                     })
                     .collect(),
                 default_index: Some(0),
+                hidden: Vec::new(),
             }))
         }
 
