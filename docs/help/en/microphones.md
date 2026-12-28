@@ -72,14 +72,28 @@ You can give somebody another microphone here, also the phone of somebody else. 
 evening. All phones stay in the list, and each of them says who sings into it. Whoever wants the own
 phone back taps **Sing with this phone** there.
 
+A phone that has been a microphone once stays in the list and keeps its person, also when it is
+switched off and after the next start of the game. Until it is back, the list says what is missing.
+You no longer need it? Click the cross beside it, or press `Delete` for the phone of the chosen player.
+
+### When a phone is gone during a song
+
+If nothing comes from a phone for two seconds, for example because somebody has locked it, the song
+pauses and says whose phone it is. Unlock the phone, open the page if it is not there, and go on with
+**Continue**. The game never gives the singer another microphone by itself: you can choose one in
+**Settings** of the pause. If you go on without the phone, this result does not count for
+records and statistics, and the song does not pause for this phone again until it was back.
+
 ## Messages about microphones
 
 | Message | Meaning | What to do |
 |---|---|---|
 | **Microphone is muted** | The device sends complete silence. | Check the switch of the microphone, the input volume and the permission in the settings of your system. |
 | **Microphone not working** | The device could not be opened, or it stopped sending. | Plug it in again or choose another one. The game tries again by itself. |
+| **Phone microphone is off** | The page is open on the phone, but its microphone is off. | Tap **Turn the microphone on** on the phone. |
+| **Phone not connected** | The phone is locked, the page is closed or the Wi-Fi is gone. | Unlock the phone and open the page again. |
 
-Both messages disappear as soon as the microphone works. If a microphone was **not
+These messages disappear as soon as the microphone works. If a microphone was **not
 working** during a song, the result of its player does not count for records and
 statistics.
 

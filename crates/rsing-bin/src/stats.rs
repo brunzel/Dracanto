@@ -31,6 +31,8 @@ pub(super) struct Statistics {
     pub suspended: bool,
     pub notice: Option<&'static str>,
     pub closing: Option<std::time::Instant>,
+    /// When the last result was saved: this is news for a moment only.
+    saved_at: Option<std::time::Instant>,
     /// Best score of the song before the round on the results screen.
     pub song_records: Vec<Option<i64>>,
     song_records_request: u64,
@@ -49,6 +51,8 @@ const RESULT_REJECTED: &str = "A result could not be saved.";
 const PAUSED: &str = "Recording paused · F5: retry";
 /// Somebody is in the setup twice.
 pub(super) const TWICE: &str = "This player is already in the roster.";
+/// How long the screen says that the results are saved.
+const SAVED_FOR: std::time::Duration = std::time::Duration::from_secs(4);
 const UNAVAILABLE: &str = "Statistics unavailable. Retry saving.";
 pub(super) const SETTINGS_RESET: &str = "Damaged settings were reset. A backup was kept.";
 #[derive(Clone)]
@@ -73,8 +77,10 @@ impl Statistics {
         match &self.worker {
             Some(w) if w.error.is_some() => "F5: retry saving · F6: continue without recording",
             Some(w) if !w.saved() => "Saving statistics…",
-            Some(_) => "Statistics saved",
-            None => "",
+            Some(_) if self.saved_at.is_some_and(|at| at.elapsed() < SAVED_FOR) => {
+                "Statistics saved"
+            }
+            _ => "",
         }
     }
     /// Forget the last song's records and look up the ones of this round.
@@ -169,12 +175,16 @@ impl Statistics {
 }
 impl App {
     pub(super) fn poll_statistics(&mut self) {
-        let replies = self
-            .statistics
-            .worker
-            .as_mut()
-            .map(Worker::poll)
-            .unwrap_or_default();
+        let stats = &mut self.statistics;
+        let replies = stats.worker.as_mut().map(|worker| {
+            let waited = worker.pending() > 0;
+            let replies = worker.poll();
+            if waited && worker.saved() {
+                stats.saved_at = Some(std::time::Instant::now());
+            }
+            replies
+        });
+        let replies = replies.unwrap_or_default();
         let mut refresh = false;
         for reply in replies {
             match reply {
@@ -1616,6 +1626,22 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
+    }
+    /// The message stood in the corner of every menu for the whole evening.
+    #[test]
+    fn saved_statistics_are_news_for_a_moment_only() {
+        let mut app = app();
+        assert_eq!(app.statistics.status(), "", "nothing was sung yet");
+        app.statistics
+            .write(Write::Profile(Person::named("Alex".into())));
+        assert_eq!(app.statistics.status(), "Saving statistics…");
+        drain(&mut app);
+        assert_eq!(app.statistics.status(), "Statistics saved");
+        let at = app.statistics.saved_at.unwrap();
+        app.statistics.saved_at = at.checked_sub(SAVED_FOR);
+        assert_eq!(app.statistics.status(), "");
+        app.statistics.suspended = true;
+        assert_eq!(app.statistics.status(), PAUSED, "this one stays");
     }
     #[test]
     fn the_best_results_belong_to_the_song_that_was_asked_for_last() {

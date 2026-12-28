@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "Các âm đến quá không đều. Hãy đo lại."),
     ("No sound comes out of the loudspeakers.", "Loa không phát ra tiếng."),
     ("Measure the mic delay", "Đo độ trễ micro"),
+    ("Phone microphone is off", "Micro điện thoại đang tắt"),
+    ("Phone not connected", "Điện thoại chưa kết nối"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "Tiếp tục khi điện thoại kết nối lại, hoặc chọn micro khác trong cài đặt."),
+    ("Remove a phone from the list", "Xóa một điện thoại khỏi danh sách"),
 ]

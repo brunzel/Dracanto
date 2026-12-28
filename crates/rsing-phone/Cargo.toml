@@ -24,3 +24,5 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The picture that the guests scan.
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# Small covers for the song list, decoded by the same crate as in the game.
+image = { version = "0.25.9", default-features = false, features = ["png", "jpeg"] }

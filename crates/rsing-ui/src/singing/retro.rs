@@ -483,6 +483,12 @@ fn star_size(place: &Place, s: f32) -> f32 {
     room.clamp(0.4, 1.0)
 }
 
+/// The grey of a note that nobody has sung yet: dark enough that the colors of all
+/// singers stand out while they fill it.
+fn unsung() -> Color {
+    ON_SCRIM.lerp(SCRIM, 0.76)
+}
+
 fn draw_line(
     list: &mut DrawList,
     frame: &Frame,
@@ -503,7 +509,7 @@ fn draw_line(
         swing.sqrt() as f32 / 2.0 + 0.5
     };
     let seen = (frame.lines.x, frame.lines.right());
-    let grey = ON_SCRIM.lerp(SCRIM, 0.42);
+    let grey = unsung();
     for note in frame.notes {
         let bar = frame.note(note);
         if !note.scored {
@@ -876,6 +882,26 @@ mod tests {
             && b.x < a.right() - 0.1
             && a.y < b.bottom() - 0.1
             && b.y < a.bottom() - 0.1
+    }
+
+    /// A tester could not see the notes fill up: blue on the old grey had 1.2:1.
+    #[test]
+    fn the_color_of_every_singer_stands_out_on_unsung_notes() {
+        use crate::results::contrast;
+        let before = rsing_render::active_palette();
+        for theme in rsing_render::BUILTIN_THEME_NAMES {
+            rsing_render::set_active_palette(rsing_render::palette_for(theme, "gameplay"));
+            for player in 0..MAX_PLAYERS {
+                let ratio = contrast(player_color(player), unsung());
+                // The two light themes have dark singer colors.
+                let light = ["warm_sand", "sage"].contains(&theme);
+                let needed = if light { 1.65 } else { 2.2 };
+                assert!(ratio >= needed, "{theme}, singer {player}: {ratio:.2}");
+            }
+            let ground = contrast(SCRIM, unsung());
+            assert!(ground >= 1.75, "{theme}: the note itself, {ground:.2}");
+        }
+        rsing_render::set_active_palette(before);
     }
 
     #[test]

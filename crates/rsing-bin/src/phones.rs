@@ -8,7 +8,7 @@ use rsing_phone::room::Room;
 use rsing_phone::wishes::Microphone;
 use rsing_phone::Phones;
 use rsing_platform::config;
-use rsing_platform::mic::{self, Assignments};
+use rsing_platform::mic::{self, Assignments, MicState};
 use rsing_render::ThemePalette;
 use rsing_ui::mic_test::Assignment;
 use rsing_ui::open_mic::{draw_picture, CONNECTED, SCAN, SING_WITH_PHONE, UNREACHABLE};
@@ -16,8 +16,8 @@ use rsing_ui::{pad, starlight};
 
 /// Opens and closes the picture.
 pub(super) const KEY: KeyCode = KeyCode::F10;
-/// How often phones that left are looked for.
-const TIDY_MS: f64 = 5_000.0;
+/// How often phones that left are looked for and new ones are saved.
+const TIDY_MS: f64 = 1_000.0;
 
 /// The delay of a microphone. Phones of one model share theirs, so a guest whose model
 /// is known sings at once.
@@ -27,6 +27,11 @@ pub(super) fn delay_of(settings: &Settings, input: Option<&Assignment>) -> i64 {
         Some(phone) => settings.phone_delay_of(phone.model()),
         None => settings.mic_delay_of(input),
     }
+}
+
+/// Whether this input is a phone that is off or away.
+pub(super) fn phone_missing(name: &str) -> bool {
+    mic::remote_input(name).is_some_and(|phone| phone.state().phone_missing())
 }
 
 pub(super) fn set_delay(settings: &mut Settings, input: &Assignment, delay_ms: i64) {
@@ -45,6 +50,41 @@ pub(super) struct PhoneDesk {
     tidy_ms: f64,
     /// The inputs of the song that is sung.
     song: Assignments,
+    watch: Watch,
+}
+
+/// Decides when the song waits for a phone.
+#[derive(Default)]
+struct Watch {
+    /// Whose phone was missing when somebody let the song go on. It goes on without them
+    /// until their phones are back.
+    waived: [bool; mic::MAX_PLAYERS],
+    /// The song was paused in the last frame.
+    paused: bool,
+}
+
+impl Watch {
+    /// Once per frame, with the microphones of the singers. Returns whether the running
+    /// song has to pause now.
+    fn look(&mut self, mics: &[MicState], paused: bool) -> bool {
+        if paused {
+            self.paused = true;
+            return false;
+        }
+        let goes_on = std::mem::take(&mut self.paused);
+        let mut lost = false;
+        for (waived, mic) in self.waived.iter_mut().zip(mics) {
+            let missing = mic.phone_missing();
+            // Whoever continued has seen whose phone is missing.
+            *waived = missing && (*waived || goes_on);
+            lost |= missing && !*waived;
+        }
+        lost
+    }
+}
+
+fn folder() -> std::path::PathBuf {
+    config::user_config_dir().join("phones")
 }
 
 impl PhoneDesk {
@@ -62,6 +102,13 @@ impl PhoneDesk {
         self.phones.as_ref().map(Phones::room)
     }
 
+    /// At the start of the game: the phones of the last time look for their page.
+    pub(super) fn expect(&mut self) {
+        if !cfg!(test) && rsing_phone::expects_phones(&folder()) {
+            self.connect();
+        }
+    }
+
     /// Open the page, or open it again if the computer is in another network.
     pub(super) fn connect(&mut self) {
         // Tests connect no phones, and no other computer sees them.
@@ -76,10 +123,12 @@ impl PhoneDesk {
         if self.phones.as_ref().is_some_and(same) {
             return;
         }
-        let folder = config::user_config_dir().join("phones");
+        if let Some(phones) = &self.phones {
+            phones.keep();
+        }
         let opened = address
             .ok_or_else(|| "this computer is in no network".to_string())
-            .and_then(|address| Phones::open(&folder, address, rsing_phone::PORT));
+            .and_then(|address| Phones::open(&folder(), address, rsing_phone::PORT));
         self.phones = opened
             .map_err(|error| eprintln!("[phones] {error}"))
             .ok()
@@ -275,6 +324,7 @@ impl App {
         if desk.tidy_ms >= TIDY_MS {
             desk.tidy_ms = 0.0;
             phones.room().tidy();
+            phones.keep();
         }
         if self.game.state != AppState::Gameplay {
             return;
@@ -288,10 +338,45 @@ impl App {
                 self.phone_desk.song = inputs;
             }
         }
+        self.pause_for_phones();
+    }
+
+    /// The song waits for a singer whose phone is gone. Nobody gets another microphone
+    /// without having chosen it.
+    fn pause_for_phones(&mut self) {
+        let Screen::Gameplay(session) = &mut self.screen else {
+            return;
+        };
+        let watch = &mut self.phone_desk.watch;
+        let mics = session.mic.states();
+        let pauses = watch.look(&mics[..session.num_players], session.paused);
+        if !session.paused && session.run_up().is_none() {
+            // Who sings on without a phone does not get a bad result for it.
+            for (uncounted, waived) in session.engine.uncounted.iter_mut().zip(watch.waived) {
+                *uncounted |= waived;
+            }
+        }
+        if pauses && !session.engine.all_decided() {
+            self.key_down(KeyCode::KeyP, None);
+        }
+    }
+
+    /// Remove the phone in this row of the microphone page. One that is heard stays.
+    pub(super) fn forget_phone(&mut self, row: usize) {
+        let Some(page) = &mut self.pitch_test else {
+            return;
+        };
+        let phone = page.state.devices.get(row).filter(|device| device.remote);
+        let away = phone.filter(|phone| phone_missing(&phone.name));
+        if let (Some(phone), Some(phones)) = (away, &self.phone_desk.phones) {
+            phones.room().forget(&phone.name);
+            phones.keep();
+        }
     }
 
     /// The inputs with which a song begins.
     pub(super) fn song_inputs(&mut self) -> Assignments {
+        self.phone_desk.watch = Default::default();
         self.phone_desk.song = self.inputs();
         self.phone_desk.song.clone()
     }
@@ -399,6 +484,29 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_song_waits_once_for_every_lost_phone() {
+        use MicState::{Away, Failed, Muted, Off, Works};
+        let mut watch = Watch::default();
+        assert!(!watch.look(&[Works, Failed, Muted], false), "no phones");
+        assert!(watch.look(&[Works, Away], false));
+        assert!(!watch.look(&[Works, Away], true));
+        // It is back, and leaves again.
+        assert!(!watch.look(&[Works, Works], true));
+        assert!(!watch.look(&[Works, Works], false));
+        assert!(watch.look(&[Works, Off], false));
+        // Somebody goes on without it, until the next phone is missing.
+        assert!(!watch.look(&[Works, Off], true));
+        for _ in 0..3 {
+            assert!(!watch.look(&[Works, Away], false));
+        }
+        assert_eq!(watch.waived[..3], [false, true, false]);
+        assert!(watch.look(&[Off, Away], false));
+        assert!(!watch.look(&[Works, Works], true));
+        assert!(!watch.look(&[Works, Works], false));
+        assert!(watch.look(&[Works, Away], false), "a new loss");
+    }
 
     #[test]
     fn the_microphone_goes_with_the_person_and_not_with_the_place() {

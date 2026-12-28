@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "Звуки дошли слишком неравномерно. Повторите измерение."),
     ("No sound comes out of the loudspeakers.", "Из колонок не идёт звук."),
     ("Measure the mic delay", "Измерить задержку микрофона"),
+    ("Phone microphone is off", "Микрофон телефона выключен"),
+    ("Phone not connected", "Телефон не подключён"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "Продолжи, когда телефон вернётся, или выбери другой микрофон в настройках."),
+    ("Remove a phone from the list", "Убрать телефон из списка"),
 ]

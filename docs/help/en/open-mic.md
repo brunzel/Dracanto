@@ -52,7 +52,8 @@ The page **Party** tells you what comes next:
 
 **Listen and see** plays a song on your phone, with its video, its notes and its lyrics. **Full screen**
 shows the video behind the notes, as in the game: turn the phone sideways for it. The button beside it
-switches the video off, which saves time in a slow Wi-Fi.
+switches the video off, which saves time in a slow Wi-Fi. On an iPhone the full screen is that of its video
+player: a tap on the picture brings the buttons to pause and to leave.
 
 Phones play MP4 and WebM videos. For others you see the notes and the lyrics only. If your microphone was
 on, it pauses meanwhile and goes on afterwards.
@@ -103,7 +104,8 @@ The picture alone makes nobody an organizer. Without one, everything also works 
 
 `F10` shows the picture in the menus, so phones can be microphones for the other modes, too.
 Every phone belongs to its person: choose your name on the phone, and it is your microphone
-wherever you play. A phone that was away works again as soon as it is back.
+wherever you play. A phone that was away works again as soon as it is back, also after the next
+start of the game. If it goes away during a song, [the song pauses](microphones.md#when-a-phone-is-gone-during-a-song).
 
 Each phone model has its own [mic delay](microphones.md#phones).
 

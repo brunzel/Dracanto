@@ -1226,6 +1226,13 @@ impl App {
                         }
                         KeyCode::Tab => session.state.field = session.state.field.next(),
                         KeyCode::Enter => self.measure_mic_delay(),
+                        KeyCode::Delete | KeyCode::Backspace => {
+                            let (own, _) = session.state.assignment_for(session.state.current);
+                            let mut devices = session.state.devices.iter();
+                            if let Some(row) = devices.position(|device| device.name == own) {
+                                self.forget_phone(row);
+                            }
+                        }
                         KeyCode::ArrowLeft | KeyCode::ArrowRight => {
                             let delta = if key == KeyCode::ArrowLeft { -1 } else { 1 };
                             let field = session.state.field;
@@ -1882,7 +1889,8 @@ impl App {
                         true
                     };
                     if gameplay_running {
-                        let hidden = self.model_test.suspended || self.model_test.occluded;
+                        // A window without the focus is still seen, as on a second screen.
+                        let hidden = self.model_test.occluded;
                         session.show.set_view(stage_view);
                         session.show.set_hidden(hidden_parts);
                         session.show.streaks = self.settings.show_streaks;
@@ -1980,7 +1988,7 @@ impl App {
             (motion_paused && !self.song_rests()) || self.panel_open() || self.setting_list_open(),
             layout,
             dt_ms,
-            self.model_test.suspended || self.model_test.occluded,
+            self.model_test.occluded,
             motion_policy,
         );
         if matches!(
@@ -3431,6 +3439,7 @@ impl ApplicationHandler for AppHolder {
         if fullscreen {
             enter_fullscreen(&window);
         }
+        app.phone_desk.expect();
         let gpu = create_gpu().unwrap_or_else(|| stop_with_error(NO_GRAPHICS));
         let info = gpu.adapter.get_info();
         eprintln!(

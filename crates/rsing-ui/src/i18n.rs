@@ -1208,6 +1208,10 @@ const MESSAGES: &[[&str; 5]] = &[
     ["The tones arrived too unevenly. Please measure again.", "Die Töne kamen zu ungleichmäßig an. Bitte miss noch einmal.", "Los tonos han llegado de forma muy irregular. Vuelve a medir.", "Les sons sont arrivés trop irrégulièrement. Refais la mesure.", "I suoni sono arrivati in modo troppo irregolare. Ripeti la misurazione."],
     ["No sound comes out of the loudspeakers.", "Aus den Lautsprechern kommt kein Ton.", "No sale sonido de los altavoces.", "Aucun son ne sort des haut-parleurs.", "Dagli altoparlanti non esce alcun suono."],
     ["Measure the mic delay", "Mikrofonverzögerung messen", "Medir el retardo del micro", "Mesurer le retard du micro", "Misurare il ritardo microfono"],
+    ["Phone microphone is off", "Handy-Mikrofon ist aus", "Micrófono del móvil apagado", "Micro du téléphone éteint", "Microfono del telefono spento"],
+    ["Phone not connected", "Handy nicht verbunden", "Móvil no conectado", "Téléphone non connecté", "Telefono non connesso"],
+    ["Continue when the phone is back, or choose another microphone in the settings.", "Macht weiter, wenn das Handy wieder da ist, oder wählt in den Einstellungen ein anderes Mikrofon.", "Seguid cuando vuelva el móvil o elegid otro micrófono en los ajustes.", "Continuez quand le téléphone est de retour, ou choisissez un autre micro dans les réglages.", "Continuate quando il telefono è di nuovo collegato, o scegliete un altro microfono nelle impostazioni."],
+    ["Remove a phone from the list", "Ein Handy aus der Liste entfernen", "Quitar un móvil de la lista", "Retirer un téléphone de la liste", "Togli un telefono dall’elenco"],
     ["Accept the suggested mic delay", "Vorgeschlagene Mikrofonverzögerung übernehmen", "Aceptar el retardo del micro sugerido", "Accepter le retard du micro proposé", "Accetta il ritardo microfono suggerito"],
     ["Draw a song or use a joker", "Song ziehen oder Joker nutzen", "Sortear una canción o usar un comodín", "Tirer une chanson ou utiliser un joker", "Sorteggia un brano o usa un jolly"],
     ["Open, or sort by this column", "Öffnen, oder nach dieser Spalte sortieren", "Abrir u ordenar por esta columna", "Ouvrir, ou trier par cette colonne", "Apri, oppure ordina per questa colonna"],
@@ -1675,19 +1679,20 @@ mod tests {
             }
         }
     }
-    /// A muted microphone needs another remedy than a broken one, so nobody may
-    /// confuse the two notices.
+    /// Every silent microphone needs another remedy, so nobody may confuse the notices.
     #[test]
-    fn a_muted_and_a_failed_microphone_read_differently_in_every_language() {
-        use crate::mic_test::{mic_notice, MUTED_HELP};
-        use rsing_platform::mic::MicState;
-        assert_eq!(mic_notice(MicState::Works), None);
-        let [muted, failed] = [MicState::Muted, MicState::Failed].map(|m| mic_notice(m).unwrap());
+    fn every_notice_about_a_microphone_reads_differently_in_every_language() {
+        use crate::mic_test::{mic_notice, MUTED_HELP, PHONE_HELP};
+        use rsing_platform::mic::MicState::{Away, Failed, Muted, Off, Works};
+        assert_eq!(mic_notice(Works), None);
+        let notices = [Muted, Failed, Off, Away].map(|m| mic_notice(m).unwrap());
         for language in Language::ALL {
-            assert_ne!(translate(language, muted), translate(language, failed));
+            let read = notices.map(|notice| translate(language, notice));
+            let different: std::collections::BTreeSet<_> = read.iter().collect();
+            assert_eq!(different.len(), notices.len(), "{language:?}");
             if language != Language::default() {
-                for source in [muted, MUTED_HELP] {
-                    assert_ne!(translate(language, source), source, "{language:?}");
+                for source in notices.iter().chain(&[MUTED_HELP, PHONE_HELP]) {
+                    assert_ne!(translate(language, source), *source, "{language:?}");
                 }
             }
         }

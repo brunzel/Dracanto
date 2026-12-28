@@ -356,7 +356,7 @@ readable, but nothing writes them. Other rules need version 3.
 
 - **One worker owns all input streams,** and the search for devices has a thread of its own. Both
   can block for seconds or forever, for example while the system asks for permission.
-- **Three states:** a microphone works, is muted or has failed. Exact zeros for 2 seconds mean
+- **States:** a microphone works, is muted or has failed; a phone can also be off or away. Exact zeros for 2 seconds mean
   muted, no data for 2 seconds means failed. The difference matters, because a singer can fix a
   mute switch at once if the screen names it.
 - **A failed microphone** marks its singer for this round. The result appears, but does not count
@@ -399,10 +399,13 @@ A phone finds its pitches itself and sends them with a time stamp. For the captu
 without sound, and the scoring sorts its pitches into the song by their time. Everything about the
 connection is in [PHONES.md](PHONES.md).
 
-- **The server runs only after somebody asked for it,** with `F10` or in Open Mic. It is the only
+- **The server runs only after somebody asked for it,** with `F10` or in Open Mic, and from then on at every
+  start until no phone is registered any more. Otherwise a phone in the list could not come back. It is the only
   part of the game that listens on the network, and only in the local one.
 - **A phone never gets into `channel_map`.** What concerns somebody with a phone holds for this evening;
   only choices of microphones at the computer are saved.
+- **A lost phone pauses the song.** It once changed silently to another microphone, and somebody sang on
+  without points. Now it stays the input of its singer, as `Off` or `Away`, and only people choose another one.
 - **What is given at the computer changes nothing at the phones.** The room keeps such choices apart
   (`given`), until the person or the organizer decides anew at a phone. Otherwise a step through the list
   would take the phone from its owner, and a phone that somebody else sings into would leave the list. For

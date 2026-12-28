@@ -53,7 +53,8 @@ Die Seite **Party** sagt dir, was als Nächstes kommt:
 
 **Anhören und ansehen** spielt einen Song auf deinem Handy, mit Video, Noten und Liedtext. **Vollbild**
 zeigt das Video hinter den Noten wie im Spiel: Dreh das Handy dafür quer. Der Knopf daneben schaltet das
-Video aus, das spart in einem langsamen WLAN Zeit.
+Video aus, das spart in einem langsamen WLAN Zeit. Auf dem iPhone ist das Vollbild das seines
+Videoplayers: Ein Tippen auf das Bild bringt die Knöpfe für Pause und Schließen.
 
 Handys spielen Videos in MP4 und WebM. Bei anderen siehst du nur Noten und Liedtext. War dein Mikrofon
 an, macht es solange Pause und geht danach weiter.
@@ -106,7 +107,8 @@ Das Bild allein macht niemanden zum Organisator. Ohne ihn geht alles auch am Com
 
 `F10` zeigt das Bild in den Menüs. So sind Handys auch in den anderen Spielarten Mikrofone.
 Jedes Handy gehört zu seiner Person: Wähle am Handy deinen Namen, und es ist überall dein
-Mikrofon. Ein Handy, das weg war, geht wieder, sobald es zurück ist.
+Mikrofon. Ein Handy, das weg war, geht wieder, sobald es zurück ist, auch nach dem nächsten Start des
+Spiels. Fällt es im Song aus, [macht der Song Pause](microphones.md#wenn-ein-handy-im-song-ausfällt).
 
 Jedes Handymodell hat seine eigene [Mikrofonverzögerung](microphones.md#handys).
 

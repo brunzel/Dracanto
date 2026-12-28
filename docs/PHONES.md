@@ -48,6 +48,15 @@ apart is in the way.
 - **The phone belongs to a person, not to a place.** The capture knows phones as devices without
   sound (`RemoteInput` in `rsing-platform`), and the game gives each singer the phone or the
   microphone that they chose. A phone keeps its person when its connection breaks.
+- **A phone that was a microphone is registered.** `phones/registered.json` keeps its name, person and model,
+  so it is in the list after the next start, as not connected. Only somebody at the computer removes it. If
+  the browser has forgotten who it is, a phone that signs in with the same name takes its place. The role of
+  the organizer is not kept. If phones are registered, the game opens the page when it starts.
+- **A lost phone pauses the song** (`Watch` in `rsing-bin/src/phones.rs`) after two seconds without pitches, once
+  for every loss. Nobody gets another microphone without asking. Who goes on without the phone gets no
+  counted result.
+- **The covers** (`/cover`) are squares of 192 pixels. The computer makes them one at a time when a row
+  comes into view, and slower while somebody sings, because the pitches go first.
 - **The delay belongs to the model** (`Settings::phone_delays`). Android tells the model; an iPhone only
   says that it is one, but its screen narrows it down. Models without a measurement get 120 ms.
 - **The room holds everything that phones share** (`Room` in `rsing-phone`): who is there, the wishes,
@@ -57,8 +66,10 @@ apart is in the way.
   was only accepted by hand. The lines of its lyrics come with their notes and times from the chart.
 - **The video** is tried as a stream first. If the browser refuses that or says nothing for five seconds, it
   is loaded whole as well, up to 200 MB. The files are sent as they are: MP4 and WebM play, others do not.
-- **The full screen** is that of the browser where a page may use it. On iPhones it may not, so the picture
-  fills the page and lies on its side if the page does not turn.
+- **The full screen** is that of the browser where a page may use it. Safari on the iPhone gives it only to a
+  video. So the page draws video, notes and words into a canvas and plays that as the video `#whole`. It has
+  to run before, in full size below the preview: with 2 pixels or without opacity the whole screen stayed
+  black. Where even that is missing, the picture fills the page and lies on its side.
 - **The colors come from the game** (`style_sheet` in `rsing-bin/src/phones.rs`): the palette of the theme as
   CSS variables, in the page itself and on the board when the theme changes. The fonts are those of the game.
 - **Standby stops the recording.** The page keeps the screen on. If somebody locks the phone anyway, the
@@ -81,6 +92,8 @@ apart is in the way.
 - Checked with simulated phones over the real connection, on 28 December 2026: wishes, groups, an
   organizer who assigns a medley, a microphone that comes late, and a lost connection. With packets up to
   120 ms late, a perfect singer reached 10,000 points.
+- Checked in Safari of iOS 27 in the simulator, on 28 December 2026: the covers, and the full screen with
+  video, notes and words, with its buttons to pause, go on and leave.
 - Checked in Chrome at the size of a phone and of a tablet: signing in, wishing, joining, listening
   with lyrics, searching in lyrics, singing alone, assigning, adding singers. With an artificial
   microphone: the line of the pitch, the check before the song and its start by the organizer; the pause of

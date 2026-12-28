@@ -48,7 +48,7 @@ The English text is the key. `crates/rsing-ui/src/i18n.rs` offers:
 | `message("{name} picks the song", &[("name", name)])` | a text with named placeholders |
 | `pad::hint("Enter = select   Esc = back")` | a line with keys, see [Hints with keys](#hints-with-keys) |
 
-Each of the 21 catalogs holds 1,186 texts. A text that is in none of them appears in
+Each of the 21 catalogs holds 1,190 texts. A text that is in none of them appears in
 English. No test reports that.
 
 What goes through the catalog:
@@ -212,7 +212,7 @@ RSING_EDITOR_OUTPUT="$out/editor/sw" RSING_SCENE_FILTER= \
     RSING_SCENE_SIZES=1280x720,1920x1080,2560x1440 \
     cargo test --release -p rsing-bin export_editor_scenes -- --ignored
 python3 tools/motion-scenes.py --languages sw --modes normal --sizes 1280x720 \
-    --cases countdown-long,run-up,pause-long,pause-muted,results-long,results-delay,duet-results
+    --cases countdown-long,run-up,pause-long,pause-muted,pause-phone,results-long,results-delay,duet-results
 ```
 
 `python3 tools/localization-scenes.py` does the first four for all languages. It writes

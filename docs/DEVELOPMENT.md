@@ -280,7 +280,7 @@ Cases:
   `profile`, `stage`, `covers`, `carousel`, `browse`
 - Singing: `countdown`, `countdown-long`, `countdown-bare`, `medley-countdown`,
   `medley-loading`, `medley-next`, `medley-lead`, `run-up`, `pause`, `pause-long`, `pause-medley`,
-  `pause-muted`, `gameplay`
+  `pause-muted`, `pause-phone`, `gameplay`
 - Duets: `duet-countdown`, `duet-named` (the chart names both singers), `duet-paused`,
   `duet-run-up`. `RSING_SCENE_PARTS` says who sings which part, one digit per singer: with
   `--players 4`, `1112` puts three singers on part 1. Without it they take turns.

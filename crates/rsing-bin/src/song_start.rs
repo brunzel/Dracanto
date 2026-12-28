@@ -239,18 +239,23 @@ pub(super) struct CountedSong<'a> {
     note: String,
 }
 
-/// Which excerpt of a Medley is on, after `played` finished ones.
-pub(super) fn medley_place(played: usize, total: usize) -> String {
-    format!("{} {}/{total}", tr("Medley"), played + 1)
+/// Which excerpt of a Medley is on, after `played` finished ones, and from which year
+/// its song is.
+pub(super) fn medley_place(played: usize, total: usize, year: Option<i64>) -> String {
+    let place = format!("{} {}/{total}", tr("Medley"), played + 1);
+    match year.filter(|&year| year > 0) {
+        Some(year) => format!("{place}  ·  {year}"),
+        None => place,
+    }
 }
 
 impl<'a> CountedSong<'a> {
     /// `place`: finished and all excerpts of a Medley.
     pub(super) fn new(entry: Option<&'a SongIndexEntry>, place: Option<(usize, usize)>) -> Self {
-        let year = || entry.and_then(|e| e.metadata.year).map(|y| y.to_string());
+        let year = entry.and_then(|e| e.metadata.year);
         let note = match place {
-            Some((played, total)) => medley_place(played, total),
-            None => year().unwrap_or_default(),
+            Some((played, total)) => medley_place(played, total, year),
+            None => year.map(|y| y.to_string()).unwrap_or_default(),
         };
         Self {
             title: entry.map_or("", |e| &e.title),
@@ -630,6 +635,13 @@ mod tests {
     use super::*;
     use crate::tests::app_with;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_medley_names_its_place_and_the_year_of_the_song() {
+        assert_eq!(medley_place(0, 5, Some(1984)), "Medley 1/5  ·  1984");
+        assert_eq!(medley_place(4, 5, None), "Medley 5/5");
+        assert_eq!(medley_place(1, 5, Some(0)), "Medley 2/5");
+    }
 
     const CHART: &str =
         "#TITLE:Start\n#ARTIST:Synthetic\n#BPM:120\n#AUDIO:a.wav\n: 0 4 0 la\n- 4\nE\n";

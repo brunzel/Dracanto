@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "Di tones no come steady at all. Abeg measure again."),
     ("No sound comes out of the loudspeakers.", "No sound dey comot from di loudspeakers."),
     ("Measure the mic delay", "Measure di mic delay"),
+    ("Phone microphone is off", "Phone mic dey off"),
+    ("Phone not connected", "Phone no connect"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "Continue when the phone don come back, or choose another microphone for settings."),
+    ("Remove a phone from the list", "Remove one phone from the list"),
 ]

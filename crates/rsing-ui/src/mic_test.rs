@@ -39,8 +39,14 @@ pub fn mic_notice(state: MicState) -> Option<&'static str> {
         MicState::Works => None,
         MicState::Muted => Some("Microphone is muted"),
         MicState::Failed => Some("Microphone not working"),
+        MicState::Off => Some("Phone microphone is off"),
+        MicState::Away => Some("Phone not connected"),
     }
 }
+
+/// What to do about a phone without a voice while the song waits.
+pub const PHONE_HELP: &str =
+    "Continue when the phone is back, or choose another microphone in the settings.";
 
 /// What to do about [`MicState::Muted`].
 pub const MUTED_HELP: &str = "Only silence arrives. Check the mute switch on the microphone, and the input volume and microphone permission in the system settings.";

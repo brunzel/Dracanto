@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "Nada-nadanya tiba terlalu tidak teratur. Ukur sekali lagi."),
     ("No sound comes out of the loudspeakers.", "Tidak ada suara dari speaker."),
     ("Measure the mic delay", "Ukur jeda mikrofon"),
+    ("Phone microphone is off", "Mikrofon ponsel mati"),
+    ("Phone not connected", "Ponsel tidak tersambung"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "Lanjutkan saat ponsel tersambung lagi, atau pilih mikrofon lain di pengaturan."),
+    ("Remove a phone from the list", "Hapus ponsel dari daftar"),
 ]

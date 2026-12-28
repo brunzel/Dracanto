@@ -3,7 +3,7 @@
 
 use crate::count_in::fit;
 use crate::i18n::tr;
-use crate::mic_test::{mic_notice, MUTED_HELP};
+use crate::mic_test::{mic_notice, MUTED_HELP, PHONE_HELP};
 use crate::motion;
 use crate::pointer::{Action, HitRegion};
 use crate::singing::mmss;
@@ -148,7 +148,7 @@ pub fn draw(
     let s = crate::viewport_scale(w, h);
     panel(list, panel_rect(w, h), s, ACCENT);
     draw_song(scene, text, gpu, list, w, h);
-    draw_muted(scene, text, gpu, list, w, h);
+    draw_missing(scene, text, gpu, list, w, h);
     let count = scene.singers.len();
     for (i, (name, score)) in scene.singers.iter().take(MAX_PLAYERS).enumerate() {
         let cell = singer_cell(i, count, w, h);
@@ -301,9 +301,31 @@ fn help_rects(w: f32, h: f32) -> (Rect, Rect) {
     (all, text)
 }
 
-/// Who is muted and what to do about it. A song is paused to find that out, and
-/// not every way into a song leads past the player selection.
-fn draw_muted(
+/// Whose voice is missing: the title and what to do about it. A lost phone is why the
+/// song waits, so it comes first.
+fn missing_voices(scene: &PauseScene) -> Option<(String, &'static str)> {
+    let of = |state: MicState| {
+        let singers = scene.singers.iter().zip(&scene.mics);
+        let concerned = singers.filter(|(_, mic)| **mic == state);
+        let names: Vec<_> = concerned.map(|((name, _), _)| name.as_str()).collect();
+        let notice = tr(mic_notice(state)?);
+        let title = match state.phone_missing() || scene.singers.len() > 1 {
+            true => format!("{notice} · {}", names.join(", ")),
+            false => notice.to_string(),
+        };
+        let help = match state.phone_missing() {
+            true => PHONE_HELP,
+            false => MUTED_HELP,
+        };
+        (!names.is_empty()).then_some((title, help))
+    };
+    let mut states = [MicState::Away, MicState::Off, MicState::Muted].into_iter();
+    states.find_map(of)
+}
+
+/// The help for a voice that is missing. A song is paused to find that out, and not
+/// every way into a song leads past the player selection.
+fn draw_missing(
     scene: &PauseScene,
     text: &mut TextRenderer,
     gpu: &Gpu,
@@ -311,29 +333,20 @@ fn draw_muted(
     w: f32,
     h: f32,
 ) {
-    let singers = scene.singers.iter().zip(&scene.mics);
-    let muted: Vec<_> = singers
-        .filter(|(_, mic)| **mic == MicState::Muted)
-        .map(|((name, _), _)| name.as_str())
-        .collect();
-    if muted.is_empty() {
+    let Some((title, advice)) = missing_voices(scene) else {
         return;
-    }
+    };
     let s = crate::viewport_scale(w, h);
     let (all, help) = help_rects(w, h);
     panel(list, all, s, DANGER);
     let side = 34.0 * s;
     let icon = Rect::new(all.x + PADDING * s, all.centery() - side / 2.0, side, side);
     draw_icon(list, "mic", icon, DANGER);
-    let mut title = tr(mic_notice(MicState::Muted).unwrap_or_default()).to_string();
-    if scene.singers.len() > 1 {
-        title = format!("{title} · {}", muted.join(", "));
-    }
     let font = FontSpec::body(19.0 * s);
     let y = all.y + 11.0 * s;
     label(text, gpu, list, &title, help.x, y, font, DANGER, help.w);
     let font = FontSpec::body(HELP_SIZE * s);
-    paragraph(text, gpu, list, tr(MUTED_HELP), help, font, TEXT);
+    paragraph(text, gpu, list, tr(advice), help, font, TEXT);
 }
 
 /// Title, artist and how much of the song is over.
@@ -735,8 +748,16 @@ mod tests {
             );
             list.items.len()
         };
-        use MicState::{Failed, Muted, Works};
+        use MicState::{Away, Failed, Muted, Off, Works};
         let without = drawn(&[]);
+        let scene = |mics: &[MicState]| PauseScene {
+            singers: vec![("A".into(), None), ("B".into(), None), ("C".into(), None)],
+            mics: mics.to_vec(),
+            ..Default::default()
+        };
+        assert_eq!(missing_voices(&scene(&[Works, Works, Failed])), None);
+        let (title, help) = missing_voices(&scene(&[Off, Away, Away])).unwrap();
+        assert!(title.ends_with(" · B, C") && help == PHONE_HELP);
         assert_eq!(drawn(&[Works, Failed]), without);
         assert!(drawn(&[Works, Muted]) > without);
         // Only the singers of this song matter.

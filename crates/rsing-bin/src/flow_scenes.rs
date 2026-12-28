@@ -6,7 +6,7 @@ use rsing_render::image::ImageData;
 use rsing_ui::count_in::Singer;
 use rsing_ui::{motion::*, stage::*, MAX_PLAYERS};
 
-pub(super) const CASES: [&str; 20] = [
+pub(super) const CASES: [&str; 21] = [
     "countdown",
     "countdown-long",
     "countdown-bare",
@@ -18,6 +18,7 @@ pub(super) const CASES: [&str; 20] = [
     "pause-long",
     "pause-medley",
     "pause-muted",
+    "pause-phone",
     "run-up",
     "duet-countdown",
     "duet-named",
@@ -156,7 +157,9 @@ impl Scene<'_> {
             "run-up" => &[0.0, 60.0, 700.0, 1_500.0, 2_600.0],
             // The panel comes, a setting is chosen, and the panel leaves.
             "pause" => &[40.0, 400.0, 1_400.0, 2_040.0],
-            "pause-long" | "pause-medley" | "pause-muted" | "pause-retro" => &[1_400.0],
+            "pause-long" | "pause-medley" | "pause-muted" | "pause-phone" | "pause-retro" => {
+                &[1_400.0]
+            }
             _ => &[1_700.0],
         }
     }
@@ -283,7 +286,8 @@ impl Scene<'_> {
                 self.gameplay(clock, GOAL_MS, over_picture, text, list, w, h);
                 None
             }
-            "pause" | "pause-long" | "pause-medley" | "pause-muted" | "pause-retro" => {
+            "pause" | "pause-long" | "pause-medley" | "pause-muted" | "pause-phone"
+            | "pause-retro" => {
                 self.gameplay(5_600.0, 5_600.0, over_picture, text, list, w, h);
                 None
             }
@@ -333,7 +337,7 @@ impl Scene<'_> {
             title: self.entry.title.clone(),
             artist: self.entry.artist.clone(),
             note: if medley {
-                song_start::medley_place(2, 5)
+                song_start::medley_place(2, 5, self.entry.metadata.year)
             } else {
                 String::new()
             },
@@ -343,6 +347,7 @@ impl Scene<'_> {
             singers: singers.zip([10_000, 7_890, 2_760, 990].map(Some)).collect(),
             mics: match self.case {
                 "pause-muted" => vec![MicState::Works, MicState::Muted],
+                "pause-phone" => vec![MicState::Works, MicState::Away],
                 _ => Vec::new(),
             },
             mic_delays: vec![Some(120), Some(200), Some(90), Some(200)],

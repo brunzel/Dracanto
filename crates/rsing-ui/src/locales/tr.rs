@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "Sesler çok düzensiz ulaştı. Lütfen yeniden ölç."),
     ("No sound comes out of the loudspeakers.", "Hoparlörlerden ses çıkmıyor."),
     ("Measure the mic delay", "Mikrofon gecikmesini ölç"),
+    ("Phone microphone is off", "Telefonun mikrofonu kapalı"),
+    ("Phone not connected", "Telefon bağlı değil"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "Telefon geri gelince devam et ya da ayarlardan başka bir mikrofon seç."),
+    ("Remove a phone from the list", "Listeden bir telefonu kaldır"),
 ]

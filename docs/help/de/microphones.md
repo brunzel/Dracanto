@@ -74,14 +74,30 @@ Du kannst hier jemandem ein anderes Mikrofon geben, auch das Handy von jemand an
 diesen Abend. Alle Handys bleiben in der Liste, und auf jedem steht, wer hineinsingt. Wer das eigene
 Handy zurückwill, tippt dort auf **Mit diesem Handy singen**.
 
+Ein Handy, das einmal Mikrofon war, bleibt in der Liste und behält seine Person, auch wenn es
+ausgeschaltet ist und nach dem nächsten Start des Spiels. Bis es zurück ist, steht dort, was fehlt.
+Du brauchst es nicht mehr? Klicke auf das Kreuz daneben oder drücke `Entf` für das Handy des
+gewählten Spielers.
+
+### Wenn ein Handy im Song ausfällt
+
+Kommt von einem Handy zwei Sekunden lang nichts, etwa weil es jemand gesperrt hat, macht der Song Pause
+und sagt, wessen Handy es ist. Entsperre das Handy, öffne die Seite, falls sie nicht da ist, und mach
+mit **Fortsetzen** weiter. Das Spiel gibt niemandem von selbst ein anderes Mikrofon: Eines wählen
+kannst du in den **Einstellungen** der Pause. Macht ihr ohne das Handy weiter, zählt dieses Ergebnis
+nicht für Rekorde und Statistiken, und der Song macht für dieses Handy erst wieder Pause, wenn es
+zwischendurch zurück war.
+
 ## Meldungen zu Mikrofonen
 
 | Meldung | Bedeutung | Was du tun kannst |
 |---|---|---|
 | **Mikrofon ist stumm** | Das Gerät sendet völlige Stille. | Prüfe den Schalter am Mikrofon, die Eingangslautstärke und die Erlaubnis in den Einstellungen deines Systems. |
 | **Mikrofon funktioniert nicht** | Das Gerät ließ sich nicht öffnen oder sendet nicht mehr. | Stecke es neu ein oder wähle ein anderes. Das Spiel versucht es von selbst wieder. |
+| **Handy-Mikrofon ist aus** | Die Seite ist am Handy offen, aber sein Mikrofon ist aus. | Tippe am Handy auf **Mikrofon einschalten**. |
+| **Handy nicht verbunden** | Das Handy ist gesperrt, die Seite ist zu oder das WLAN ist weg. | Entsperre das Handy und öffne die Seite wieder. |
 
-Beide Meldungen verschwinden, sobald das Mikrofon geht. Hat ein Mikrofon während eines Songs
+Diese Meldungen verschwinden, sobald das Mikrofon geht. Hat ein Mikrofon während eines Songs
 **nicht funktioniert**, zählt das Ergebnis dieses Spielers nicht für Rekorde und Statistiken.
 
 ---

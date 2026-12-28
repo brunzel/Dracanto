@@ -56,6 +56,8 @@ pub enum Action {
     MicPlayer(usize),
     MicDevice(usize),
     MicChannel(usize, usize),
+    /// Remove a phone from the list.
+    MicForget(usize),
     MicSetting(crate::MicField, i32),
     /// Start or stop the measurement of the microphone delay.
     MicMeasure,

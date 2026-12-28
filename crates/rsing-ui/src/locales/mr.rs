@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "स्वर खूप अनियमितपणे पोहोचले. कृपया पुन्हा मोजा."),
     ("No sound comes out of the loudspeakers.", "स्पीकरमधून आवाज येत नाही."),
     ("Measure the mic delay", "मायक्रोफोनचा विलंब मोजा"),
+    ("Phone microphone is off", "फोनचा माइक बंद आहे"),
+    ("Phone not connected", "फोन जोडलेला नाही"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "फोन परत आल्यावर पुढे चालू ठेवा, किंवा सेटिंग्जमध्ये दुसरा मायक्रोफोन निवडा."),
+    ("Remove a phone from the list", "यादीतून फोन काढा"),
 ]

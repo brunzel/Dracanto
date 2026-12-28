@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "这些音到达的时间太不均匀，请重新测量。"),
     ("No sound comes out of the loudspeakers.", "扬声器没有声音。"),
     ("Measure the mic delay", "测量麦克风延迟"),
+    ("Phone microphone is off", "手机麦克风已关闭"),
+    ("Phone not connected", "手机未连接"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "手机重新连接后继续，或在设置中选择其他麦克风。"),
+    ("Remove a phone from the list", "从列表中移除手机"),
 ]

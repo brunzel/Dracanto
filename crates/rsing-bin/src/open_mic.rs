@@ -75,6 +75,7 @@ impl App {
             preview: song.metadata.preview_start,
             audio: song.audio.as_ref().map(|name| song.folder.join(name)),
             video: song.video.as_ref().map(|name| song.folder.join(name)),
+            cover: song.cover.clone(),
             video_gap: song.metadata.video_gap,
             year: song.metadata.year,
             length_ms: song.facts.length_ms,

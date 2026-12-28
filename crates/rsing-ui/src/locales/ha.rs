@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "Sautukan ba su iso daidai ba. Don Allah sake aunawa."),
     ("No sound comes out of the loudspeakers.", "Babu sauti da ke fitowa daga lasifika."),
     ("Measure the mic delay", "Auna jinkirin makirufo"),
+    ("Phone microphone is off", "Makirufon waya a kashe yake"),
+    ("Phone not connected", "Ba a haɗa wayar ba"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "Ci gaba idan wayar ta dawo, ko zaɓi wani makirufo a saituna."),
+    ("Remove a phone from the list", "Cire waya daga jerin"),
 ]

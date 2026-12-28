@@ -473,7 +473,12 @@ fn an_evening_with_phones() {
             }
         }
         let page = &app.open_mic.page;
-        let now = format!("{:?} check {checks} played {}", app.game.state, page.played);
+        let paused = match app.user_paused() {
+            true => " paused",
+            false => "",
+        };
+        let state = app.game.state;
+        let now = format!("{state:?}{paused} check {checks} played {}", page.played);
         if now != told {
             println!("{:6.1} s  {now}", started.elapsed().as_secs_f64());
             told = now;
@@ -501,6 +506,12 @@ fn an_evening_with_phones() {
                 app.key_down(KeyCode::Enter, None);
                 since = Instant::now();
             }
+        }
+        // Somebody goes on after a phone was lost, whether it is back or not.
+        if app.user_paused() && since.elapsed() > Duration::from_secs(4) {
+            let mics = app.phone_desk.phones().map(|_| app.inputs());
+            println!("          goes on with {mics:?}");
+            app.key_down(KeyCode::KeyP, None);
         }
         std::thread::sleep(Duration::from_millis(10));
     }

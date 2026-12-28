@@ -2,6 +2,7 @@
 //! it with the time of its recording; no sound arrives here.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::mic::MicState;
@@ -32,6 +33,8 @@ pub struct RemoteInput {
     name: String,
     model: String,
     health: InputHealth,
+    /// Its page is there, even if the microphone rests.
+    here: AtomicBool,
     heard: Mutex<Heard>,
 }
 
@@ -45,6 +48,7 @@ impl RemoteInput {
             name,
             model,
             health,
+            here: AtomicBool::new(true),
             heard: Mutex::default(),
         }
     }
@@ -73,13 +77,24 @@ impl RemoteInput {
         self.health.delivered(now_ms(), true);
     }
 
-    /// The connection is gone.
-    pub fn lost(&self) {
+    /// Somebody turned the microphone off. The next pitch turns it on.
+    pub fn rest(&self) {
         self.health.lost();
     }
 
+    /// The page came or went. A broken connection is often back within a moment, so the
+    /// missing pitches decide whether the voice is missing.
+    pub fn set_here(&self, here: bool) {
+        self.here.store(here, Ordering::Relaxed);
+    }
+
     pub fn state(&self) -> MicState {
-        self.health.state(now_ms())
+        let here = self.here.load(Ordering::Relaxed);
+        match self.health.failed(now_ms()) {
+            false => MicState::Works,
+            true if here => MicState::Off,
+            true => MicState::Away,
+        }
     }
 
     pub(crate) fn total(&self) -> u64 {
@@ -121,8 +136,12 @@ mod tests {
         phone.hear((0..2_000).map(|i| pitch(f64::from(i))));
         assert_eq!(phone.after(&mut late).len(), KEPT);
         assert!(phone.after(&mut late).is_empty());
-        phone.lost();
-        assert_eq!(phone.state(), MicState::Failed);
+        phone.set_here(false);
+        assert_eq!(phone.state(), MicState::Works, "it may be back at once");
+        phone.rest();
+        assert_eq!(phone.state(), MicState::Away);
+        phone.set_here(true);
+        assert_eq!(phone.state(), MicState::Off);
         phone.hear([pitch(4.0)]);
         assert_eq!(phone.state(), MicState::Works);
     }

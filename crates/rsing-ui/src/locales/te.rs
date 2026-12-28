@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "స్వరాలు చాలా అసమానంగా చేరాయి. దయచేసి మళ్లీ కొలవండి."),
     ("No sound comes out of the loudspeakers.", "స్పీకర్ల నుండి శబ్దం రావడం లేదు."),
     ("Measure the mic delay", "మైక్ ఆలస్యాన్ని కొలువు"),
+    ("Phone microphone is off", "ఫోన్ మైక్ ఆఫ్‌లో ఉంది"),
+    ("Phone not connected", "ఫోన్ కనెక్ట్ కాలేదు"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "ఫోన్ తిరిగి వచ్చాక కొనసాగించండి, లేదా సెట్టింగ్‌లలో వేరే మైక్రోఫోన్ ఎంచుకోండి."),
+    ("Remove a phone from the list", "జాబితా నుండి ఫోన్ తీసివేయి"),
 ]

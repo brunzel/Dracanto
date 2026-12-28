@@ -317,7 +317,12 @@ impl SongCaption {
             } else {
                 "Tagged medley: {duration}"
             };
-            rsing_ui::i18n::message(key, &[("duration", rsing_ui::song_list::clock(ms))])
+            let clock = rsing_ui::song_list::clock(ms);
+            let part = rsing_ui::i18n::message(key, &[("duration", clock)]);
+            match song.metadata.year.filter(|&year| year > 0) {
+                Some(year) => format!("{year}  ·  {part}"),
+                None => part,
+            }
         });
         Self {
             lines: [
@@ -365,6 +370,21 @@ impl CaptionDeck {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_choice_for_a_medley_shows_the_year_too() {
+        let mut song = crate::medley::tests::entry(0);
+        song.metadata.bpm = 120.0;
+        let line = |song: &_, medley| SongCaption::new(song, "", medley).lines[3].clone();
+        let without = line(&song, true);
+        assert!(!without.is_empty() && !without.contains('·'), "{without}");
+        song.metadata.year = Some(1984);
+        assert_eq!(line(&song, true), format!("1984  ·  {without}"));
+        assert_eq!(
+            line(&song, false),
+            "",
+            "the facts of a single song come later"
+        );
+    }
     #[test]
     fn motion_shapes_and_hit_regions_agree() {
         let mut d = rsing_render::DrawList::new();

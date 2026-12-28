@@ -221,7 +221,8 @@ impl ModelTest {
             }
             self.ambient_clip = Some(clip);
         }
-        if !self.suspended && !self.occluded {
+        // Without the focus the window is still seen, as on a second screen.
+        if !self.occluded {
             if let Some(seconds) = frame.and_then(|f| f.sample_time) {
                 player.synchronize(asset, seconds);
             } else {
@@ -453,7 +454,7 @@ impl App {
             profile_confirmation: self.ui_motion.take_profile(
                 self.game.state,
                 self.app_time_ms,
-                paused || self.model_test.suspended || self.model_test.occluded,
+                paused || self.model_test.occluded,
             ),
             motion_mode: self.settings.motion_mode,
             challenge_finished: self.challenge.as_ref().is_some_and(|c| c.finished()),
@@ -467,7 +468,7 @@ impl App {
         self.mascot.tick_context(
             self.game.state,
             (dt_ms / 1000.) as f32,
-            paused || self.model_test.suspended || self.model_test.occluded,
+            paused || self.model_test.occluded,
             context,
         );
         let ambient = self.mascot.frame(1280., 720.);
@@ -759,11 +760,16 @@ mod lifecycle_tests {
             model.tick_ambient(Some(&frame), 0.1);
             assert_eq!(model.ambient_playback.as_ref().unwrap().time, time);
         }
-        model.suspended = true;
+        model.occluded = true;
         frame.sample_time = Some(0.4);
         model.tick_ambient(Some(&frame), 0.1);
         assert_eq!(model.ambient_playback.as_ref().unwrap().time, 0.);
-        model.suspended = false;
+        model.occluded = false;
+        // Another window has the focus.
+        model.suspended = true;
+        frame.sample_time = Some(0.5);
+        model.tick_ambient(Some(&frame), 0.1);
+        assert_eq!(model.ambient_playback.as_ref().unwrap().time, 0.5);
         frame.sample_time = None;
         for clip in ["sneeze", "chase", "sleep", "wake"] {
             frame.clip = clip;

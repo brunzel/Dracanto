@@ -12,6 +12,7 @@ use serde::Serialize;
 use rsing_format::beat_to_ms;
 use rsing_library::search::{fold, SearchText, SongQuery};
 
+use crate::covers::Covers;
 use crate::http::respond;
 
 /// A song as the phones see it.
@@ -28,6 +29,7 @@ pub struct Song {
     pub preview: Option<f64>,
     pub audio: Option<PathBuf>,
     pub video: Option<PathBuf>,
+    pub cover: Option<PathBuf>,
     /// The video is so many seconds ahead of the sound.
     pub video_gap: f64,
     /// The file with the notes, for the preview.
@@ -64,6 +66,7 @@ pub struct Shelves {
 struct Files {
     audio: Option<PathBuf>,
     video: Option<PathBuf>,
+    cover: Option<PathBuf>,
     chart: PathBuf,
 }
 
@@ -82,6 +85,7 @@ pub struct Songs {
     files: HashMap<String, Files>,
     medley: HashSet<String>,
     texts: Vec<Texts>,
+    covers: Covers,
 }
 
 /// A line of the lyrics with its notes.
@@ -145,6 +149,7 @@ impl Songs {
                 song.length_ms.round(),
                 song.best,
                 video.as_ref().map(|_| song.video_gap),
+                song.cover.is_some(),
             ]));
             if song.medley {
                 medley.insert(song.id.clone());
@@ -155,12 +160,13 @@ impl Songs {
                 artist: fold(&song.artist),
                 lyrics: song.lyrics,
             });
-            let (audio, chart) = (song.audio, song.chart);
+            let (audio, cover, chart) = (song.audio, song.cover, song.chart);
             files.insert(
                 song.id,
                 Files {
                     audio,
                     video,
+                    cover,
                     chart,
                 },
             );
@@ -182,6 +188,7 @@ impl Songs {
             files,
             medley,
             texts,
+            covers: Covers::default(),
         }
     }
 
@@ -213,6 +220,12 @@ impl Songs {
 
     pub fn video(&self, id: &str) -> Option<PathBuf> {
         self.files.get(id)?.video.clone()
+    }
+
+    /// The small cover as a JPEG.
+    pub fn cover(&self, id: &str, sings: bool) -> Option<std::sync::Arc<Vec<u8>>> {
+        let path = self.files.get(id)?.cover.as_ref()?;
+        self.covers.get(id, path, sings)
     }
 
     /// Songs with the typed text in their lyrics. The pages themselves find those with
@@ -387,7 +400,8 @@ mod tests {
             Shelves::default(),
         );
         let list: serde_json::Value = serde_json::from_slice(songs.list()).unwrap();
-        let only = serde_json::json!([["1", "x", "A", false, null, true, null, 0.0, null, null]]);
+        let only =
+            serde_json::json!([["1", "x", "A", false, null, true, null, 0.0, null, null, false]]);
         assert_eq!(list["songs"], only);
         assert_eq!(songs.audio("1"), Some("x".into()));
         assert!(songs.has("1") && !songs.has(""));

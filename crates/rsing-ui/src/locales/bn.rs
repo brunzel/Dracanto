@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "সুরগুলো খুব অসমান সময়ে পৌঁছেছে। আবার মাপুন।"),
     ("No sound comes out of the loudspeakers.", "স্পিকার থেকে কোনো শব্দ আসছে না।"),
     ("Measure the mic delay", "মাইকের বিলম্ব মাপুন"),
+    ("Phone microphone is off", "ফোনের মাইক বন্ধ"),
+    ("Phone not connected", "ফোন যুক্ত নেই"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "ফোনটি ফিরে এলে চালিয়ে যান, অথবা সেটিংসে অন্য মাইক্রোফোন বাছুন।"),
+    ("Remove a phone from the list", "তালিকা থেকে একটি ফোন সরান"),
 ]

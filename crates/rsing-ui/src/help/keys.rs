@@ -181,6 +181,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["Tab"], "Next setting"),
             (&["←", "→"], "Change the value"),
             (&["Enter"], "Measure the mic delay"),
+            (&["Delete"], "Remove a phone from the list"),
         ],
     ),
     (

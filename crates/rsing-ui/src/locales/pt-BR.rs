@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "Os tons chegaram de forma muito irregular. Meça de novo."),
     ("No sound comes out of the loudspeakers.", "Os alto-falantes não emitem som."),
     ("Measure the mic delay", "Medir o atraso do microfone"),
+    ("Phone microphone is off", "Microfone do celular desligado"),
+    ("Phone not connected", "Celular não conectado"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "Continue quando o celular voltar ou escolha outro microfone nas configurações."),
+    ("Remove a phone from the list", "Tirar um celular da lista"),
 ]

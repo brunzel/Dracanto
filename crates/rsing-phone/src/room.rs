@@ -175,8 +175,14 @@ struct Phone {
     organizer: bool,
     /// The microphone of the computer that this person takes instead of the phone.
     microphone: Option<Microphone>,
-    /// Its microphone is on. A phone that only makes wishes is none.
+    /// Its microphone is on.
     sings: bool,
+    /// It has been a microphone. It stays one for its person, also while it is off or
+    /// away, until somebody at the computer removes it. A phone that only makes wishes is
+    /// none.
+    registered: bool,
+    /// Known from an earlier evening and not seen since.
+    absent: bool,
     /// Who chose this phone. Without a choice, the own name counts.
     person: Option<String>,
     readings: VecDeque<Reading>,
@@ -185,6 +191,43 @@ struct Phone {
 }
 
 impl Phone {
+    fn new(hello: &Hello, name: String, connection: u64, entered_ms: f64) -> Self {
+        let kind = clean(hello.kind, MAX_NAME);
+        // "Ada (iPhone)"
+        let input_name = match kind.is_empty() {
+            true => name.clone(),
+            false => format!("{name} ({kind})"),
+        };
+        let model = clean(hello.model, MAX_NAME * 2);
+        Phone {
+            id: hello.id.to_string(),
+            name,
+            device: clean(hello.device, MAX_DEVICE),
+            connection: Some(connection),
+            entered_ms,
+            input: Arc::new(RemoteInput::new(input_name, model)),
+            sings: false,
+            registered: false,
+            absent: false,
+            organizer: false,
+            microphone: None,
+            person: None,
+            readings: VecDeque::new(),
+            round_trip_ms: None,
+            outcome: None,
+        }
+    }
+
+    /// The place is free. The places of the others are numbers and must not move.
+    fn vacant(&self) -> bool {
+        self.id.is_empty()
+    }
+
+    fn vacate(&mut self) {
+        *self = Phone::new(&Hello::default(), String::new(), 0, 0.0);
+        self.connection = None;
+    }
+
     /// Connected, but nothing arrives.
     fn paused(&self, now_ms: f64) -> bool {
         let last = self.readings.back();
@@ -249,6 +292,31 @@ struct Inside {
     accepting: bool,
 }
 
+/// A phone that was a microphone, as it is kept for the next start of the game.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+struct Known {
+    id: String,
+    name: String,
+    device: String,
+    input: String,
+    model: String,
+    person: Option<String>,
+    microphone: Option<Microphone>,
+}
+
+/// Everything about the phones that outlives the game.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Register {
+    phones: Vec<Known>,
+    given: Vec<(String, Microphone)>,
+}
+
+impl Register {
+    pub fn is_empty(&self) -> bool {
+        self.phones.is_empty()
+    }
+}
+
 struct Entered {
     guest: Guest,
     microphone: Option<Microphone>,
@@ -256,7 +324,8 @@ struct Entered {
 
 impl Inside {
     fn everybody(&self) -> Vec<Singer> {
-        let phones = self.phones.iter().map(|phone| Singer {
+        let here = self.phones.iter().filter(|p| !p.vacant() && !p.absent);
+        let phones = here.map(|phone| Singer {
             id: phone.id.clone(),
             name: phone.name.clone(),
             phone: true,
@@ -339,7 +408,7 @@ impl Inside {
         let chosen = phone.microphone.as_ref();
         let there = chosen.filter(|chosen| self.microphones.contains(chosen));
         let own = || (phone.input.name().to_string(), 0);
-        there.cloned().or_else(|| phone.sings.then(own))
+        there.cloned().or_else(|| phone.registered.then(own))
     }
 
     fn revision(&self) -> u64 {
@@ -363,10 +432,10 @@ impl Inside {
         }
     }
 
-    /// The phone with this microphone, if it is on.
+    /// The phone with this microphone, whether it is on or not.
     fn phone_of(&self, input: &Microphone) -> Option<&Phone> {
         let mut phones = self.phones.iter();
-        phones.find(|phone| phone.sings && phone.input.name() == input.0)
+        phones.find(|phone| phone.registered && phone.input.name() == input.0)
     }
 
     /// What a phone says counts more than what was given at the computer before.
@@ -422,17 +491,31 @@ impl Inside {
         chosen.and_then(named).or_else(|| named(&phone.name))
     }
 
+    fn remove(&mut self, place: usize) {
+        let phone = &mut self.phones[place];
+        let own = phone.input.name().to_string();
+        self.wishes.forget(&phone.id);
+        self.given.retain(|(_, input)| input.0 != own);
+        phone.vacate();
+        while self.phones.last().is_some_and(Phone::vacant) {
+            self.phones.pop();
+        }
+        self.others_revision += 1;
+    }
+
     /// The game knows exactly these phones as microphones.
     fn publish(&self) {
-        let singing = self.phones.iter().filter(|phone| phone.sings);
-        mic::set_remote_inputs(singing.map(|phone| phone.input.clone()).collect());
+        let known = self.phones.iter().filter(|phone| phone.registered);
+        mic::set_remote_inputs(known.map(|phone| phone.input.clone()).collect());
     }
 
     /// The name of the phone `id`, with a number if another phone has it.
     fn own_name(&self, id: &str, name: &str) -> String {
         let name = if name.is_empty() { "?" } else { name };
         let taken = |wanted: &str| {
-            let phones = self.phones.iter().map(|phone| (&phone.id, &phone.name));
+            // Who has not come yet gives way, see [`Room::enter`].
+            let here = self.phones.iter().filter(|phone| !phone.absent);
+            let phones = here.map(|phone| (&phone.id, &phone.name));
             let entered = self.singers.iter().map(|s| (&s.guest.id, &s.guest.name));
             let mut others = phones.chain(entered).filter(|(other, _)| *other != id);
             others.any(|(_, name)| name.to_lowercase() == wanted.to_lowercase())
@@ -499,60 +582,59 @@ impl Room {
     pub fn enter(&self, hello: Hello) -> Option<(usize, u64)> {
         let entered_ms = self.now_ms();
         let id = hello.id;
-        let (name, kind) = (clean(hello.name, MAX_NAME), clean(hello.kind, MAX_NAME));
+        let name = clean(hello.name, MAX_NAME);
         let mut guard = self.inside();
         let inside = &mut *guard;
         let name = inside.own_name(id, &name);
-        // "Ada (iPhone)"
-        let input_name = match kind.is_empty() {
-            true => name.clone(),
-            false => format!("{name} ({kind})"),
-        };
         inside.wishes.rename(id, &name);
         inside.connections += 1;
         let connection = inside.connections;
         let phones = &mut inside.phones;
-        let place = phones
-            .iter()
-            .position(|phone| phone.id == id)
-            .or_else(|| (phones.len() < MAX_PHONES).then_some(phones.len()))
-            .or_else(|| phones.iter().position(|phone| phone.connection.is_none()))?;
-        let phone = Phone {
-            id: id.to_string(),
-            name,
-            device: clean(hello.device, MAX_DEVICE),
-            connection: Some(connection),
-            entered_ms,
-            input: Arc::new(RemoteInput::new(
-                input_name,
-                clean(hello.model, MAX_NAME * 2),
-            )),
-            sings: false,
-            organizer: false,
-            microphone: None,
-            person: None,
-            readings: VecDeque::new(),
-            round_trip_ms: None,
-            outcome: None,
+        let find = |wanted: &dyn Fn(&Phone) -> bool| phones.iter().position(wanted);
+        // A new address of the computer or another browser gives a phone a new id. The
+        // name tells whose phone it is, as long as the old one has not come.
+        let wanted = name.to_lowercase();
+        let same_name = |phone: &Phone| {
+            phone.absent && !wanted.is_empty() && phone.name.to_lowercase() == wanted
         };
+        let free = |phone: &Phone| phone.connection.is_none();
+        let place = find(&|phone| phone.id == id)
+            .or_else(|| find(&same_name))
+            .or_else(|| find(&Phone::vacant))
+            .or_else(|| (phones.len() < MAX_PHONES).then_some(phones.len()))
+            .or_else(|| find(&|phone| free(phone) && !phone.registered))
+            .or_else(|| find(&|phone| phone.absent))
+            .or_else(|| find(&free))?;
+        let phone = Phone::new(&hello, name, connection, entered_ms);
         match phones.get_mut(place) {
-            Some(known) if known.id == id => {
+            Some(known) if known.id == id || same_name(known) => {
                 // The same phone keeps what was measured.
-                if known.name != phone.name {
+                let same = |a: &RemoteInput, b: &RemoteInput| {
+                    (a.name(), a.model()) == (b.name(), b.model())
+                };
+                if !same(&known.input, &phone.input) {
                     for (_, input) in &mut inside.given {
                         if input.0 == known.input.name() {
                             input.0 = phone.input.name().to_string();
                         }
                     }
+                    if !known.sings {
+                        phone.input.rest();
+                    }
                     known.input = phone.input;
-                    known.name = phone.name;
                 }
+                known.input.set_here(true);
+                known.id = phone.id;
+                known.name = phone.name;
+                known.absent = false;
                 known.device = phone.device;
                 known.connection = phone.connection;
                 known.entered_ms = phone.entered_ms;
             }
             Some(other) => {
                 let gone = std::mem::replace(other, phone);
+                let own = gone.input.name();
+                inside.given.retain(|(_, input)| input.0 != own);
                 inside.wishes.forget(&gone.id);
             }
             None => phones.push(phone),
@@ -567,7 +649,7 @@ impl Room {
         let left = self.with(place, connection, |phone| {
             phone.connection = None;
             phone.entered_ms = now;
-            phone.input.lost();
+            phone.input.set_here(false);
         });
         self.inside().others_revision += u64::from(left.is_some());
     }
@@ -657,6 +739,8 @@ impl Room {
             |(other, taken): &(String, Microphone)| other == person || (phone && taken == input);
         inside.given.retain(|given| !gone(given));
         inside.given.push((person.to_string(), input.clone()));
+        let surplus = inside.given.len().saturating_sub(MAX_PHONES);
+        inside.given.drain(..surplus);
         inside.others_revision += 1;
         true
     }
@@ -694,18 +778,71 @@ impl Room {
     pub fn tidy(&self) {
         let now = self.now_ms();
         let mut inside = self.inside();
-        let gone = |phone: &Phone| phone.connection.is_none() && now - phone.entered_ms > AWAY_MS;
-        let away = inside.phones.iter().filter(|phone| gone(phone));
-        let away: Vec<_> = away.map(|phone| phone.id.clone()).collect();
-        if away.is_empty() {
-            return;
+        let gone = |phone: &Phone| {
+            let away = phone.connection.is_none() && now - phone.entered_ms > AWAY_MS;
+            away && !phone.registered && !phone.vacant()
+        };
+        for place in 0..inside.phones.len() {
+            if gone(&inside.phones[place]) {
+                inside.remove(place);
+            }
         }
-        for id in away {
-            inside.wishes.forget(&id);
+    }
+
+    /// Somebody at the computer removes a phone that is no microphone any more. It can
+    /// come back like a new one.
+    pub fn forget(&self, input: &str) {
+        let mut inside = self.inside();
+        let known = |phone: &Phone| phone.registered && phone.input.name() == input;
+        if let Some(place) = inside.phones.iter().position(known) {
+            inside.remove(place);
+            inside.publish();
         }
-        while inside.phones.last().is_some_and(gone) {
-            inside.phones.pop();
+    }
+
+    /// What to keep for the next start.
+    pub fn register(&self) -> Register {
+        let inside = self.inside();
+        let known = inside.phones.iter().filter(|phone| phone.registered);
+        let known = known.map(|phone| Known {
+            id: phone.id.clone(),
+            name: phone.name.clone(),
+            device: phone.device.clone(),
+            input: phone.input.name().to_string(),
+            model: phone.input.model().to_string(),
+            person: phone.person.clone(),
+            microphone: phone.microphone.clone(),
+        });
+        Register {
+            phones: known.collect(),
+            given: inside.given.clone(),
         }
+    }
+
+    /// The phones of the last time. They are not here yet, but keep their people.
+    pub fn restore(&self, register: Register) {
+        let mut inside = self.inside();
+        for known in register.phones.into_iter().take(MAX_PHONES) {
+            if known.id.is_empty() || inside.phones.iter().any(|phone| phone.id == known.id) {
+                continue;
+            }
+            let hello = Hello {
+                id: &known.id,
+                device: &known.device,
+                ..Default::default()
+            };
+            let mut phone = Phone::new(&hello, known.name, 0, 0.0);
+            phone.connection = None;
+            phone.input = Arc::new(RemoteInput::new(known.input, known.model));
+            phone.input.set_here(false);
+            phone.input.rest();
+            phone.registered = true;
+            phone.absent = true;
+            phone.person = known.person;
+            phone.microphone = known.microphone;
+            inside.phones.push(phone);
+        }
+        inside.given = register.given;
         inside.publish();
     }
 
@@ -779,11 +916,12 @@ impl Room {
         self.inside().wishes.dissolve(id);
     }
 
-    /// Who of `singers` has a phone but no microphone yet: neither this phone nor
+    /// Who of `singers` has a phone but no microphone that is on: neither this phone nor
     /// another one.
     pub fn undecided(&self, singers: &[String]) -> Vec<String> {
-        let decided = self.microphones();
         let inside = self.inside();
+        let mut decided = inside.chosen();
+        decided.retain(|(_, input)| inside.phone_of(input).is_none_or(|phone| phone.sings));
         let phones = inside.phones.iter().filter(|p| p.connection.is_some());
         let names = phones.map(|phone| &phone.name);
         let waits = |name: &&String| {
@@ -796,15 +934,12 @@ impl Room {
         self.inside().wishes.leave_stage();
     }
 
-    /// The microphone of a phone is off.
+    /// The microphone of a phone is off. It stays the one of its person.
     pub fn rest(&self, place: usize, connection: u64) -> bool {
         let known = self.with(place, connection, |phone| {
             phone.sings = false;
-            phone.input.lost();
+            phone.input.rest();
         });
-        if known.is_some() {
-            self.inside().publish();
-        }
         known.is_some()
     }
 
@@ -854,7 +989,8 @@ impl Room {
         let arrived_ms = self.now_ms();
         let shift_ms = mic::clock_ms() - arrived_ms;
         let begins = self.with(place, connection, |phone| {
-            let begins = !std::mem::replace(&mut phone.sings, true);
+            phone.sings = true;
+            let begins = !std::mem::replace(&mut phone.registered, true);
             phone
                 .input
                 .hear(readings.iter().map(|&(time_ms, pitch, level_db)| {
@@ -979,8 +1115,10 @@ impl Room {
                     .collect(),
             }
         };
+        let known = inside.phones.iter().enumerate();
+        let known = known.filter(|(_, phone)| !phone.vacant() && !phone.absent);
         State {
-            phones: inside.phones.iter().enumerate().map(show).collect(),
+            phones: known.map(show).collect(),
             calibrating: inside.calibration.is_some(),
         }
     }
@@ -1035,8 +1173,9 @@ mod tests {
         // The one phone goes from hand to hand.
         assert!(room.choose(ada, connection, "Bob".into()));
         assert_eq!(mics(&room), ["Bob: ada (iPhone)"]);
+        // Off, but still the one of the same person.
         room.rest(ada, connection);
-        assert!(mics(&room).is_empty());
+        assert_eq!(mics(&room), ["Bob: ada (iPhone)"]);
         // A stranger's name means nobody, and a phone that left gives way.
         room.set_people(vec!["Dora".into()]);
         assert!(mics(&room).is_empty());
@@ -1212,6 +1351,63 @@ mod tests {
         assert_eq!(names(&room), ["Ada (iPhone)"]);
         assert_eq!(room.connected(), 1);
         room.leave(again.0, again.1);
+    }
+
+    #[test]
+    fn a_registered_phone_keeps_its_person_until_somebody_removes_it() {
+        let ada_has = |input: &str| ("Ada".to_string(), (input.to_string(), 0));
+        let mut room = Room::default();
+        room.set_people(["Ada", "Bob"].map(String::from).to_vec());
+        let (ada, one) = room.enter(hello("a", "Ada")).unwrap();
+        let (guest, two) = room.enter(hello("g", "Guest")).unwrap();
+        assert!(room.register().is_empty(), "nobody has sung");
+        room.hear(ada, one, &[]);
+        room.leave(ada, one);
+        room.leave(guest, two);
+        assert_eq!(room.microphones(), [ada_has("Ada (iPhone)")]);
+        // Hours later, only the phone without a microphone is forgotten.
+        room.began -= std::time::Duration::from_secs(9000);
+        room.tidy();
+        assert_eq!(room.everybody().len(), 1);
+        assert_eq!(room.microphones(), [ada_has("Ada (iPhone)")]);
+
+        // The game starts again: the phone is known but no guest yet.
+        let saved = serde_json::to_string(&room.register()).unwrap();
+        let next = || {
+            let room = Room::default();
+            room.set_people(["Ada", "Bob"].map(String::from).to_vec());
+            room.restore(serde_json::from_str(&saved).unwrap());
+            room
+        };
+        let room = next();
+        assert!(room.everybody().is_empty() && room.connected() == 0);
+        assert_eq!(room.microphones(), [ada_has("Ada (iPhone)")]);
+        let input = |room: &Room| room.inside().phones[0].input.clone();
+        assert_eq!(input(&room).state(), mic::MicState::Away);
+        assert_eq!(input(&room).model(), "iPhone 393x852");
+        let (ada, one) = room.enter(hello("a", "Ada")).unwrap();
+        assert_eq!(input(&room).state(), mic::MicState::Off);
+        room.hear(ada, one, &[]);
+        assert_eq!(input(&room).state(), mic::MicState::Works);
+        assert!(room.undecided(&["Ada".to_string()]).is_empty());
+
+        // Another browser of the same person takes the place of the old one.
+        let room = next();
+        assert!(room.give("Bob", &("Ada (iPhone)".to_string(), 0)));
+        let android = Hello {
+            kind: "Android",
+            ..hello("new", "ada")
+        };
+        room.enter(android).unwrap();
+        assert_eq!(room.everybody().len(), 1);
+        let bob = ("Bob".to_string(), ("ada (Android)".to_string(), 0));
+        assert_eq!(room.microphones(), [bob]);
+
+        let (bob, two) = room.enter(hello("b", "Bob")).unwrap();
+        room.forget("ada (Android)");
+        assert!(room.microphones().is_empty() && room.register().is_empty());
+        assert!(room.hear(bob, two, &[]), "the others keep their places");
+        assert_eq!(room.enter(hello("c", "Cleo")).unwrap().0, 0);
     }
 
     #[test]

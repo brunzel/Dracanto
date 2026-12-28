@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "Toni zimefika bila mpangilio sawa. Tafadhali pima tena."),
     ("No sound comes out of the loudspeakers.", "Hakuna sauti inayotoka kwenye spika."),
     ("Measure the mic delay", "Pima uchelewaji wa maikrofoni"),
+    ("Phone microphone is off", "Maikrofoni ya simu imezimwa"),
+    ("Phone not connected", "Simu haijaunganishwa"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "Endelea simu ikirudi, au chagua maikrofoni nyingine kwenye mipangilio."),
+    ("Remove a phone from the list", "Ondoa simu kwenye orodha"),
 ]

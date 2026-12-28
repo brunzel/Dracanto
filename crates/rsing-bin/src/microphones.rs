@@ -762,9 +762,14 @@ pub(super) fn draw_pitch_test(
         let color = PLAYER_COLORS[st.current % PLAYER_COLORS.len()];
         let top = panel.1 + h * 0.075;
         let space = panel.1 + panel.3 - h * 0.11 - top;
-        let row_h = (h * 0.052).min(space / st.devices.len() as f32);
+        let own = st.devices.iter().position(|d| d.name == dev_name);
+        let rows = device_rows(st.devices.len(), own);
+        let row_h = (h * 0.052).min(space / rows.len() as f32);
         for (i, d) in st.devices.iter().enumerate() {
-            let row_y = top + i as f32 * row_h;
+            if !rows.contains(&i) {
+                continue;
+            }
+            let row_y = top + (i - rows.start) as f32 * row_h;
             let selected = d.name == dev_name;
             hits.push(HitRegion::new(
                 Rect::new(panel.0 + 8.0, row_y, panel.2 - 16.0, row_h - 4.0),
@@ -825,19 +830,35 @@ pub(super) fn draw_pitch_test(
                 sx += sq * 1.5;
             }
             let name_font = FontSpec::body(ui_height(w, h, 0.02));
-            let avail = panel.2 - 24.0 - d.max_input_channels as f32 * sq * 1.5;
+            let mut avail = panel.2 - 24.0 - d.max_input_channels as f32 * sq * 1.5;
+            // A registered phone stays here until somebody removes it.
+            let missing = mic::remote_input(&d.name)
+                .map(|phone| phone.state())
+                .filter(|state| state.phone_missing());
+            let mut name = d.name.clone();
+            if let Some(notice) = missing.and_then(mic_notice) {
+                name = format!("{name} · {}", tr(notice));
+                avail -= sq * 1.5;
+                let x = panel.0 + panel.2 - 14.0 - sq * 3.0;
+                let cross = Rect::new(x, row_y + (row_h - 4.0 - sq) / 2.0, sq, sq);
+                hits.push(HitRegion::new(cross, Action::MicForget(i)));
+                let (edge, side) = (sq * 0.2, sq * 0.6);
+                let inner = Rect::new(cross.x + edge, cross.y + edge, side, side);
+                rsing_render::draw_icon(list, "cross", inner, rsing_render::TEXT_MUTED);
+            }
             text_draw(
                 gpu,
                 text,
                 list,
                 panel.0 + 20.0,
                 row_y + (row_h - 4.0) / 2.0 - h * 0.011,
-                &d.name,
+                &name,
                 name_font,
-                if selected {
-                    rsing_render::TEXT
-                } else {
-                    rsing_render::TEXT_DIM
+                match (missing.is_some(), selected) {
+                    (true, true) => DANGER,
+                    (true, false) => rsing_render::TEXT_MUTED,
+                    (false, true) => rsing_render::TEXT,
+                    (false, false) => rsing_render::TEXT_DIM,
                 },
                 Some(avail),
             );
@@ -878,6 +899,16 @@ pub(super) fn draw_pitch_test(
         draw_pitch(st, gpu, text, list, page.pitch, s);
         draw_tuning(st, gpu, text, list, page.tuning, s);
     }
+}
+
+/// The rows of the list that are shown. After many parties, only the ones around the
+/// chosen input fit.
+fn device_rows(devices: usize, own: Option<usize>) -> std::ops::Range<usize> {
+    const MOST: usize = 14;
+    let shown = devices.min(MOST);
+    let first = own.unwrap_or(0).saturating_sub(shown / 2);
+    let first = first.min(devices - shown);
+    first..first + shown
 }
 
 /// The first two inputs are a stereo pair; players count the others from 1.
@@ -1438,6 +1469,16 @@ mod tests {
     }
 
     #[test]
+    fn the_chosen_input_is_always_among_the_shown_rows() {
+        assert_eq!(device_rows(3, Some(2)), 0..3);
+        assert_eq!(device_rows(0, None), 0..0);
+        for own in 0..40 {
+            let rows = device_rows(40, Some(own));
+            assert!(rows.len() == 14 && rows.contains(&own) && rows.end <= 40);
+        }
+    }
+
+    #[test]
     fn no_language_cuts_off_a_line_beside_the_voice() {
         use rsing_ui::i18n::set_language;
         use rsing_ui::starlight::fit;
@@ -1450,6 +1491,7 @@ mod tests {
                 let note = [("pitch", "+10.25".into()), ("hz", "1046.5".into())];
                 let muted = mic_notice(MicState::Muted).unwrap();
                 let failed = mic_notice(MicState::Failed).unwrap();
+                let [off, away] = [MicState::Off, MicState::Away].map(|m| mic_notice(m).unwrap());
                 let (small, title) = (FontSpec::body(20.0 * s), FontSpec::body(16.0 * s));
                 let cents = cents_font(&mut text, tuning, s);
                 for (content, font, card) in [
@@ -1458,6 +1500,8 @@ mod tests {
                     (tr("no pitch detected").into(), small, pitch),
                     (tr(muted).into(), small, pitch),
                     (tr(failed).into(), small, pitch),
+                    (tr(off).into(), small, pitch),
+                    (tr(away).into(), small, pitch),
                     (tr("RELATIVE (tuning)").into(), title, tuning),
                     (tr("— sing to see tuning —").into(), small, tuning),
                     (

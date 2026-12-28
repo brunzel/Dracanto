@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "Masyadong hindi pantay ang dating ng mga tono. Sukatin ulit."),
     ("No sound comes out of the loudspeakers.", "Walang tunog na lumalabas sa mga speaker."),
     ("Measure the mic delay", "Sukatin ang antala ng mikropono"),
+    ("Phone microphone is off", "Naka-off ang mikropono ng telepono"),
+    ("Phone not connected", "Hindi nakakonekta ang telepono"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "Magpatuloy kapag bumalik ang telepono, o pumili ng ibang mikropono sa mga setting."),
+    ("Remove a phone from the list", "Alisin ang isang telepono sa listahan"),
 ]

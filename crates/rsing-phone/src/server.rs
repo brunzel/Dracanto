@@ -97,7 +97,7 @@ fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io:
         ("GET", "/worklet.js") => respond(stream, ok, "text/javascript", WORKLET.as_bytes()),
         ("GET", "/phone.wasm") => respond(stream, ok, "application/wasm", WASM),
         ("GET", "/mic") => listen(stream, request, shared),
-        ("GET", "/songs" | "/search" | "/lyrics" | "/audio" | "/video")
+        ("GET", "/songs" | "/search" | "/lyrics" | "/cover" | "/audio" | "/video")
             if parameter(&request.query, "key").as_ref() != Some(&shared.key) =>
         {
             respond(stream, "403 Forbidden", "text/plain", b"")
@@ -115,6 +115,13 @@ fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io:
             let song = parameter(&request.query, "song").unwrap_or_default();
             let lines = serde_json::to_vec(&shared.room.songs().lyrics(&song))?;
             respond(stream, ok, "application/json", &lines)
+        }
+        ("GET", "/cover") => {
+            let song = parameter(&request.query, "song").unwrap_or_default();
+            match shared.room.songs().cover(&song, shared.room.sings()) {
+                Some(picture) => respond(stream, ok, "image/jpeg", &picture),
+                None => respond(stream, "404 Not Found", "text/plain", b"not found"),
+            }
         }
         ("GET", kind @ ("/audio" | "/video")) => {
             let song = parameter(&request.query, "song").unwrap_or_default();
@@ -372,6 +379,7 @@ mod tests {
             "/songs?key=wrong",
             "/audio?song=v1:ab12",
             "/video?song=v1:ab12",
+            "/cover?song=v1:ab12",
             "/search?words=moon",
             "/lyrics?song=v1:ab12",
         ] {
@@ -380,6 +388,7 @@ mod tests {
         assert!(get("/songs?key=secret").contains(r#"[["v1:ab12","One","Two",false,3.0,true"#));
         let video = get("/video?key=secret&song=v1:ab12");
         assert!(video.starts_with("HTTP/1.1 404"), "the file is gone");
+        assert!(get("/cover?key=secret&song=v1:ab12").starts_with("HTTP/1.1 404"));
         for id in ["v1:ab12", "v1%3Aab12", "v1%3aab12"] {
             let answer = get(&format!("/audio?key=secret&song={id}"));
             assert!(answer.ends_with("\r\n\r\nsound"), "{id}");

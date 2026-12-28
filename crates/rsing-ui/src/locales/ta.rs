@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "சுரங்கள் மிகவும் சீரற்று வந்தன. மீண்டும் அளவிடவும்."),
     ("No sound comes out of the loudspeakers.", "ஒலிபெருக்கியிலிருந்து ஒலி வரவில்லை."),
     ("Measure the mic delay", "மைக் தாமதத்தை அளவிடு"),
+    ("Phone microphone is off", "ஃபோனின் மைக் அணைந்துள்ளது"),
+    ("Phone not connected", "ஃபோன் இணைக்கப்படவில்லை"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "ஃபோன் மீண்டும் இணைந்ததும் தொடரவும், அல்லது அமைப்புகளில் வேறு மைக்கைத் தேர்ந்தெடுக்கவும்."),
+    ("Remove a phone from the list", "பட்டியலிலிருந்து ஒரு ஃபோனை நீக்கு"),
 ]

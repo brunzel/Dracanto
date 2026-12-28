@@ -6,6 +6,7 @@
 //! microphone. The program `rsing-phone` measures single phones without the game.
 
 mod certificate;
+mod covers;
 mod http;
 pub mod room;
 pub mod server;
@@ -13,11 +14,11 @@ pub mod songs;
 pub mod wishes;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use room::Room;
+use room::{Register, Room};
 use server::Shared;
 
 /// The usual port of the phones. Another program may have it already.
@@ -69,8 +70,25 @@ impl Door {
     }
 }
 
+/// The phones that were microphones before.
+const REGISTER: &str = "registered.json";
+
+fn read_register(folder: &Path) -> Register {
+    let text = std::fs::read_to_string(folder.join(REGISTER)).unwrap_or_default();
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+/// Whether phones are registered in `folder`. They look for their page, so somebody has to
+/// open it for them.
+pub fn expects_phones(folder: &Path) -> bool {
+    !read_register(folder).is_empty()
+}
+
 /// The page for the phones. It is there until the program ends.
 pub struct Phones {
+    folder: PathBuf,
+    /// What the file of the registered phones says.
+    kept: Mutex<Register>,
     shared: Arc<Shared>,
     host: SocketAddr,
     picture: Vec<Vec<bool>>,
@@ -98,8 +116,11 @@ impl Phones {
         let key = door.key;
         let link = format!("https://{host}/#{key}");
         let picture = server::picture(&link)?;
+        let register = read_register(folder);
+        let room = Room::default();
+        room.restore(register.clone());
         let shared = Arc::new(Shared {
-            room: Room::default(),
+            room,
             address: link,
             key,
             calibrate: AtomicBool::new(false),
@@ -111,6 +132,8 @@ impl Phones {
             .spawn(move || server::serve(listener, Some(tls), served))
             .map_err(|e| e.to_string())?;
         Ok(Phones {
+            folder: folder.to_path_buf(),
+            kept: Mutex::new(register),
             shared,
             host,
             picture,
@@ -119,6 +142,23 @@ impl Phones {
 
     pub fn room(&self) -> &Room {
         &self.shared.room
+    }
+
+    /// Save the registered phones, if anything about them is new.
+    pub fn keep(&self) {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let new = self.room().register();
+        if *kept == new {
+            return;
+        }
+        let part = self.folder.join("registered.part");
+        let text = serde_json::to_string(&new).unwrap_or_default();
+        let saved = std::fs::write(&part, text)
+            .and_then(|()| std::fs::rename(&part, self.folder.join(REGISTER)));
+        if let Err(error) = saved {
+            eprintln!("[phones] the phones are known only until the end: {error}");
+        }
+        *kept = new;
     }
 
     pub fn shared(&self) -> &Arc<Shared> {
@@ -199,8 +239,22 @@ mod tests {
         assert!(Door::read(&folder).is_none());
         door.save(&folder).unwrap();
         // Its port is still taken here, so only the key is the old one.
+        phones.keep();
+        assert!(!expects_phones(&folder));
+        let hello = room::Hello {
+            id: "a",
+            name: "Ada",
+            ..Default::default()
+        };
+        let (place, connection) = phones.room().enter(hello).unwrap();
+        phones.room().hear(place, connection, &[]);
+        phones.keep();
+        assert!(expects_phones(&folder));
         let again = Phones::open(&folder, address, port).unwrap();
         assert_eq!(again.shared().key, phones.shared().key);
+        assert_eq!(again.room().register(), phones.room().register());
+        std::fs::write(folder.join(REGISTER), "nonsense").unwrap();
+        assert!(!expects_phones(&folder));
         let _ = std::fs::remove_dir_all(folder);
     }
 }

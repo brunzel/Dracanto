@@ -607,6 +607,18 @@ pub enum MicState {
     Muted,
     /// It could not be opened or delivers nothing any more.
     Failed,
+    /// The microphone of a phone is turned off; its page is still there.
+    Off,
+    /// A phone is not connected.
+    Away,
+}
+
+impl MicState {
+    /// The voice of a phone is missing. It belongs to its person all the same, so the
+    /// song waits instead of taking another microphone.
+    pub fn phone_missing(self) -> bool {
+        matches!(self, Self::Off | Self::Away)
+    }
 }
 
 /// What a capture was started with.

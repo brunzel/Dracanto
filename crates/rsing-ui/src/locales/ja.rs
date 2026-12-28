@@ -1188,4 +1188,8 @@
     ("The tones arrived too unevenly. Please measure again.", "音の届き方にばらつきがありすぎます。もう一度測定してください。"),
     ("No sound comes out of the loudspeakers.", "スピーカーから音が出ていません。"),
     ("Measure the mic delay", "マイクの遅延を測定"),
+    ("Phone microphone is off", "スマホのマイクがオフです"),
+    ("Phone not connected", "スマホが未接続です"),
+    ("Continue when the phone is back, or choose another microphone in the settings.", "スマホが戻ったら続けるか、設定で別のマイクを選んでください。"),
+    ("Remove a phone from the list", "スマホをリストから外す"),
 ]

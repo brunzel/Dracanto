@@ -164,6 +164,7 @@
 | `Tab` | Nächste Einstellung |
 | `←` `→` | Wert ändern |
 | `Enter` | Mikrofonverzögerung messen |
+| `Entf` | Ein Handy aus der Liste entfernen |
 
 ## Hilfe
 

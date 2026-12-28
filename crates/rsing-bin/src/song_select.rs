@@ -705,6 +705,7 @@ pub(super) fn draw_song_select<'a>(
     if view.settings.song_counter {
         draw_counter(&mut pen, view.state);
     }
+    // A Medley has its own line there, see `SongCaption`.
     if !view.state.medley_only {
         draw_facts(&mut pen, view, &view.library[selected]);
     }

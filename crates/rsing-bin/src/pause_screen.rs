@@ -120,7 +120,8 @@ impl App {
             note: if let Some(note) = self.gamepad.pause_note() {
                 note.into()
             } else if medley.enabled {
-                song_start::medley_place(medley.played, medley.total)
+                let year = session.song.metadata.year;
+                song_start::medley_place(medley.played, medley.total, year)
             } else {
                 String::new()
             },

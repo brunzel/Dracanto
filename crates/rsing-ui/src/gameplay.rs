@@ -262,6 +262,7 @@ impl GameplayEngine {
     pub fn observe_mics(&mut self, mics: &[MicState]) {
         for (player, &mic) in mics.iter().enumerate().take(self.num_players) {
             self.mics[player] = mic;
+            // For a phone the song waits, see `App::pause_for_phones`.
             self.uncounted[player] |= mic == MicState::Failed;
             if mic != MicState::Works {
                 self.levels[player] = 0.0;
