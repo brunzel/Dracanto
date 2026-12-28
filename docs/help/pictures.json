@@ -164,6 +164,14 @@
       "marks": []
     },
     {
+      "name": "open-mic",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "open-mic-evening",
+      "file": "{language}-open-mic-evening-1920x1080.png",
+      "marks": []
+    },
+    {
       "name": "statistics",
       "exporter": "export_stats_scenes",
       "variable": "RSING_STATS_SCENES",

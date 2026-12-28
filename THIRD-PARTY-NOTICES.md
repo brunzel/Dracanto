@@ -45,7 +45,7 @@ include such patent rights.
 
 ## Rules and ideas
 
-The points per beat, the line bonus and the tolerances follow the scoring of
+The points per beat, the line bonus and the pitch tolerances follow the scoring of
 [Vocaluxe](https://github.com/Vocaluxe/Vocaluxe). The Challenge, the game modes
 and the value of a chart follow a mod for
 [UltraStar Deluxe](https://github.com/UltraStar-Deluxe/USDX). Dracanto implements

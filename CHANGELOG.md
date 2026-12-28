@@ -1,42 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
 - Phones as microphones, without an app (`F10`)
-- Party mode **Open Mic**: guests choose songs on their phones, up to six sing together, with a queue,
-  an organizer, medleys of five songs and standings after every round
-- On the phone: browse by folders, groups and playlists, search in the lyrics, and preview a song with
-  video, notes and lyrics, also in full screen
-- The page on the phone has the theme of the game and shows the connection
-- Warm up before every song: the game and the phones show the pitch as a line, somebody starts the song
-- Every microphone and every phone model has its own delay, measured on the microphone page (`Enter`)
-- Pitches count by the time at which they were sung
-- Easy and Medium forgive a voice that is a little early or late (100 and 50 ms), not only one that is a
-  little off; consonants and short breaths cost no points on any level
-- No sound of a microphone is lost any more when the computer is busy, and very low voices are heard
-- The song pauses when a phone is lost, and phones that were microphones stay in the list
-- The delay of every singer can be changed in the pause; the row **Mic delay** in the settings is gone
-- `Page Up` and `Page Down` change the volume wherever music plays. New keys for what they did before:
-  `Shift+←` `Shift+→` for the letters of the song list, `↑` `↓` for the pages of the results, `Tab` for the
-  categories of the settings
-- After a pause, a number counts from 3 before the song goes on
-- Hide microphones that nobody sings into, such as those of remote desktops, on the microphone page (`Delete`)
-- The sung notes on the screen only grow: nothing is drawn before the microphone has told it, so no bar
-  jumps back
-- The theme Retro Blue has no line behind the texts at the lower edge any more
-- On the phone: covers in the queue, own songs and songs that somebody has chosen stand out, and how often a
-  song was sung this evening
-- Statistics with a bar for all pages and charts: when you sang, how the points spread, the progress of a player
-- Lists in the statistics scroll with the wheel of the mouse and a bar that can be dragged
-- Results from UltraStar: import and export of `Ultrastar.db`, from the statistics, the settings or by dropping
-  the file on the window; they count for records, averages, plays and performances
-- Results, favorites and playlists stay with a song that another program has changed
-- A file `portable.txt` beside the program keeps all data there
-- The top 3 beside a song shows every singer only once; the setting **Top 3 singers** is gone
-- Singers without a profile count in the statistics like all others; the same name is the same person
-- Phones keep their name, their songs and the role of the organizer when the computer gets another address
-- Writing in gold can be read in the light themes, and connected phones are never orange
-- Open Mic: choose the profile of a guest at the computer (`F2`) or on the phone of the organizer
+- Party mode **Open Mic**: guests choose songs on their phones, with a queue and standings
+- Easy and Medium forgive singing a little too early or too late
+- Consonants and short breaths cost no points, low voices are recognized down to 62 Hz
+- Every microphone has its own delay, measured on the microphone page
+- Hide microphones that nobody sings into
+- Statistics with charts
+- Import and export of results from UltraStar (`Ultrastar.db`)
+- Results stay with a song that another program has changed
+- Portable with a file `portable.txt` beside the program
+- After a pause, a number counts down before the song goes on
+- `Page Up` and `Page Down` change the volume wherever music plays. Letters of the song list: `Shift+←` `Shift+→`
 
 ## 1.2.1
 

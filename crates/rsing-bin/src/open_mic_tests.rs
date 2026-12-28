@@ -385,15 +385,38 @@ fn a_guest_sings_for_the_profile_that_was_chosen_at_the_computer() {
     assert_eq!(app.open_mic_party().guests[0].profile, None);
 }
 
+/// What the picture of the help shows: a short queue, and a code that leads to the page of
+/// the project, because people will scan it.
+fn short_queue(party: &mut page::Party) {
+    let entry = |song: &str, names: &str, minutes: u64| Entry {
+        song: song.into(),
+        names: names.into(),
+        waits_ms: 60_000 * minutes,
+    };
+    party.queue = vec![
+        entry("Velvet Sunset · The Paper Tailors", "Alex & Charlotte", 14),
+        entry(
+            "Medley: Dragonlight, Pixel Parade, Paper Planets, Winter Signal, Zero Gravity",
+            "Kim & Robin",
+            11,
+        ),
+        entry("Dragonlight · Canti & the Embers", "Sam & Nele & Alex", 8),
+        entry("Little Lanterns · Velvet Teapots", "Charlotte & Sam", 5),
+    ];
+    party.open = vec![
+        entry("Pixel Parade · Canti & the Embers", "Nele", 6),
+        entry("Paper Planets · Orbit Avenue", "Kim", 2),
+    ];
+    for guest in &mut party.guests {
+        guest.here = true;
+        guest.profile = None;
+    }
+    party.connected = party.guests.len();
+}
+
 /// The page for the exported pictures.
 pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
-    let picture: Vec<Vec<bool>> = (0..33_u32)
-        .map(|y| {
-            (0..33_u32)
-                .map(|x| (x * 7 + y * 13 + x * y) % 5 < 2)
-                .collect()
-        })
-        .collect();
+    let picture = rsing_phone::server::picture("https://github.com/brunzel/Dracanto").unwrap();
     let mut mode = page::OpenMic::default();
     let mut party = page::Party::default();
     let singers = ["Alex", "Sam", "Kim", "Robin", "Nele", "Charlotte"];
@@ -439,6 +462,7 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
         party.guests = singers.iter().enumerate().map(guest).collect();
     }
     match name {
+        "open-mic-evening" => short_queue(&mut party),
         "open-mic-table" => {
             mode.table = true;
             mode.rounds = Some(10);

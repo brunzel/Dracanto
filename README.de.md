@@ -10,12 +10,12 @@ Mit Dracanto stellt der Entwickler der CMD-Version von [UltraStar Deluxe](https:
 (Challenge, Medley & Duet Mod) diese Version auf eine neue technische Stufe: als neues
 Programm in Rust.
 
-![Version](https://img.shields.io/badge/Version-1.2.1-FF82BD)
+![Version](https://img.shields.io/badge/Version-1.3.0-FF82BD)
 ![Systeme](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Sprachen](https://img.shields.io/badge/Sprachen-21-71E9CF)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-FFC857)
 
-[Download](#download) · [Funktionen](#funktionen) · [Songs](#songs) · [Steuerung](#steuerung) · [Community](#community) · [Handbuch (Englisch)](docs/GUIDE.md) · [Selbst bauen](#selbst-bauen) · [Mit KI erstellt](#mit-ki-erstellt)
+[Download](#download) · [Funktionen](#funktionen) · [Songs](#songs) · [Mikrofone](#mikrofone) · [Steuerung](#steuerung) · [Community](#community) · [Handbuch (Englisch)](docs/GUIDE.md) · [Selbst bauen](#selbst-bauen) · [Mit KI erstellt](#mit-ki-erstellt)
 
 **Das Spiel**
 
@@ -36,13 +36,15 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 - Duette
 - Challenge: Turnier für 2 bis 9 Leute
 - Party: 2 oder 3 Teams
-- Open Mic: Gäste suchen am Handy Songs aus, ohne App
-- Handys als Mikrofone
+- Open Mic: Gäste suchen am Handy Songs aus
+- Handys als Mikrofone, ohne App
 - 35 Spielmodi
 - Medley: bis zu 90 Songs
 - Playlists
 - Song-Editor
-- Statistiken und Rekorde
+- Statistiken mit Diagrammen und Rekorden
+- Ergebnisse aus UltraStar Deluxe: Import und Export
+- Portabel, zum Beispiel auf einem USB-Stick
 - Gamepad
 - 7 Designs, 21 Sprachen
 
@@ -59,6 +61,10 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
     <td width="50%"><img src="docs/help/de/pictures/party-table.jpg" alt="Der Zwischenstand einer Party neben dem Plan aller Runden"><br><sub><b>Party</b></sub></td>
     <td width="50%"><img src="docs/help/de/pictures/six-singers.jpg" alt="Sechs singen auf einem Notenblatt"><br><sub><b>Zu sechst</b></sub></td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/help/de/pictures/open-mic.jpg" alt="Open Mic: der QR-Code für die Handys, die Warteschlange und die Gäste"><br><sub><b>Open Mic</b></sub></td>
+    <td width="50%"><img src="docs/help/de/pictures/statistics.jpg" alt="Die Übersicht der Statistiken mit Diagrammen"><br><sub><b>Statistiken</b></sub></td>
+  </tr>
 </table>
 
 <sub>Songs, Interpreten und Stimmen in den Bildern und Videos sind erfunden und
@@ -72,12 +78,12 @@ Installation ist nicht nötig: entpacken und starten.
 
 | Dein Computer | Datei |
 |---|---|
-| Mac mit Apple Silicon, ab macOS 11 | `Dracanto-1.2.1-macos-arm64.zip` |
-| Mac mit Prozessor von Intel, ab macOS 11 | `Dracanto-1.2.1-macos-x64.zip` |
-| PC mit Prozessor von Intel oder AMD, ab Windows 10 | `Dracanto-1.2.1-windows-x64.zip` |
-| Windows 11 auf ARM | `Dracanto-1.2.1-windows-arm64.zip` |
-| Linux-PC mit Prozessor von Intel oder AMD | `Dracanto-1.2.1-linux-x64.tar.gz` |
-| Linux auf ARM mit 64 Bit | `Dracanto-1.2.1-linux-arm64.tar.gz` |
+| Mac mit Apple Silicon, ab macOS 11 | `Dracanto-1.3.0-macos-arm64.zip` |
+| Mac mit Prozessor von Intel, ab macOS 11 | `Dracanto-1.3.0-macos-x64.zip` |
+| PC mit Prozessor von Intel oder AMD, ab Windows 10 | `Dracanto-1.3.0-windows-x64.zip` |
+| Windows 11 auf ARM | `Dracanto-1.3.0-windows-arm64.zip` |
+| Linux-PC mit Prozessor von Intel oder AMD | `Dracanto-1.3.0-linux-x64.tar.gz` |
+| Linux auf ARM mit 64 Bit | `Dracanto-1.3.0-linux-arm64.tar.gz` |
 
 Linux braucht glibc ab 2.31, zum Beispiel Ubuntu 20.04.
 
@@ -91,6 +97,9 @@ blockieren deshalb möglicherweise den ersten Start:
 
 Alle Schritte und [Hilfe bei Problemen](docs/GUIDE.md#troubleshooting) stehen im
 [Handbuch](docs/GUIDE.md#install) (Englisch).
+
+**Zum Mitnehmen:** Lege eine leere Datei `portable.txt` neben das Programm. Einstellungen, Ergebnisse
+und Songs bleiben dann in seinem Ordner. [Mehr dazu](docs/help/de/data.md#das-spiel-mitnehmen)
 
 ## Songs
 
@@ -136,10 +145,28 @@ Passen Noten und Aufnahme nicht zusammen, korrigierst du das im
 Musik und Texte gehören ihren Urhebern. Auch öffentliches Singen kann eine Erlaubnis brauchen, in
 Deutschland zum Beispiel von der GEMA. Bitte teile hier keine geschützten Dateien.
 
-### Mikrofone
+### Ergebnisse aus UltraStar Deluxe
 
-Dracanto teilt Mikrofone selbst zu, auch wenn du sie erst nach dem Start ansteckst. Prüfen und
-ändern: **Einstellungen → Mikrofone → Mikrofone zuordnen und testen**.
+Dracanto liest die Datei `Ultrastar.db`: Zieh sie in den Statistiken auf das Fenster oder wähle
+**Statistiken → Import / Export**. Es kann eine solche Datei auch schreiben.
+[Mehr dazu](docs/help/de/statistics.md#ergebnisse-aus-ultrastar)
+
+## Mikrofone
+
+Dracanto teilt Mikrofone selbst zu, auch wenn du sie erst nach dem Start ansteckst. Prüfen, ändern,
+die Verzögerung messen und Geräte ausblenden, in die niemand singt: **Einstellungen → Mikrofone →
+Mikrofone zuordnen und testen**.
+
+### Handys als Mikrofone
+
+1. Drücke `F10` und scanne den QR-Code. Handy und Computer müssen im selben WLAN sein.
+2. Der Browser warnt einmal, weil der Computer seine Seite selbst signiert. Fahre trotzdem fort.
+3. Gib deinen Namen ein und schalte das Mikrofon ein.
+
+Deine Stimme bleibt auf dem Handy. Der Computer bekommt davon nur Tonhöhe und Lautstärke.
+
+Für einen Abend mit Gästen gibt es im Hauptmenü **Open Mic**: Sie suchen am Handy Songs aus, und wer
+denselben Song will, singt zusammen. [Mehr dazu](docs/help/de/open-mic.md)
 
 ## Steuerung
 
@@ -148,7 +175,7 @@ Dracanto teilt Mikrofone selbst zu, auch wenn du sie erst nach dem Start ansteck
 | Menüs | `↑` `↓` wählen · `Enter` bestätigen · `Esc` zurück |
 | Songauswahl | `←` `→` blättern · `↑` `↓` Gruppe · tippen zum Suchen · `Tab` Zufall · `Enter` singen · `Strg+E` Song bearbeiten |
 | Beim Singen | `P` oder `Leertaste` Pause · `S` Gesangspause überspringen · `D` Schwierigkeit für alle · `Esc` beenden |
-| Überall | `F1` Hilfe · `F11`, am Mac `Cmd+F`: Vollbild |
+| Überall | `F1` Hilfe · `F10` Handys · `F11`, am Mac `Cmd+F`: Vollbild · `Bild ↑` `Bild ↓` Lautstärke der Musik |
 
 Alle Tasten stehen in der [Tastenliste](docs/help/de/keys.md).
 

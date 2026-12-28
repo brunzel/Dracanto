@@ -4,6 +4,8 @@ Für einen Abend ohne Plan: Ein Bild mit einem QR-Code hängt an der Wand, die G
 und suchen am Handy Songs aus. Wer denselben Song will, singt zusammen. Auf den Handys muss
 nichts installiert werden. Mit iPads und anderen Tablets geht es genauso.
 
+![Open Mic am Computer: das Bild für die Handys, die Warteschlange und die Gäste](pictures/open-mic.jpg)
+
 ## Den Abend vorbereiten
 
 1. Verbinde den Computer und die Handys mit demselben WLAN.

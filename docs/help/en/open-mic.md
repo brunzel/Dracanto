@@ -4,6 +4,8 @@ For an evening without a plan: a picture with a QR code hangs on the wall, guest
 choose songs on their phones. Whoever wants the same song sings together. Nothing has to be
 installed on the phones. iPads and other tablets work the same way.
 
+![Open Mic on the computer: the picture for the phones, the queue and the guests](pictures/open-mic.jpg)
+
 ## Set up the evening
 
 1. Connect the computer and the phones to the same Wi-Fi.

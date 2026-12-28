@@ -229,14 +229,19 @@ pub fn draw_picture(dark: &[Vec<bool>], list: &mut DrawList, place: Rect) {
     let whole = size * across as f32;
     let left = (place.centerx() - whole / 2.0).round();
     let top = (place.centery() - whole / 2.0).round();
-    list.rrect(left, top, whole, whole, 0.0, Color::WHITE);
+    // The renderer fades every edge over one pixel, half of it inside. With half a pixel
+    // more on each side, the places are dark up to their edge and no line stays between them.
+    let mut fill = |x: f32, y: f32, w: f32, h: f32, color: Color| {
+        list.rrect(x - 0.5, y - 0.5, w + 1.0, h + 1.0, 0.0, color);
+    };
+    fill(left, top, whole, whole, Color::WHITE);
     for (y, row) in dark.iter().enumerate() {
         let mut x = 0;
         for run in row.chunk_by(|a, b| a == b) {
             if run[0] {
                 let at = |cell: usize| (cell + EDGE) as f32 * size;
                 let length = run.len() as f32 * size;
-                list.rrect(left + at(x), top + at(y), length, size, 0.0, Color::BLACK);
+                fill(left + at(x), top + at(y), length, size, Color::BLACK);
             }
             x += run.len();
         }
@@ -604,6 +609,42 @@ mod tests {
         let ada = &mode.standings[0];
         assert_eq!((ada.songs, ada.average(), ada.best), (2, 7_000, 8_000));
         assert_eq!(ada.best_song, "Two");
+    }
+
+    #[test]
+    fn the_picture_for_the_phones_is_black_and_white_without_lines_in_between() {
+        use rsing_render::{create_gpu, offscreen_target, readback_rgba8, Renderer, Target};
+        let Some(gpu) = create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        // One light place in the middle of dark ones; with the edge, 11 places of 5 pixels.
+        let dark = vec![
+            vec![true, true, true],
+            vec![true, false, true],
+            vec![true, true, true],
+        ];
+        let mut list = DrawList::new();
+        draw_picture(&dark, &mut list, Rect::new(4.0, 4.0, 56.0, 56.0));
+        let (texture, view) = offscreen_target(&gpu.device, 64, 64);
+        let mut renderer = Renderer::new(gpu);
+        let target = Target {
+            view: &view,
+            width: 64,
+            height: 64,
+        };
+        let mut text = TextRenderer::new();
+        renderer.render(&mut text.atlas, &target, Some(Color::BLACK), &list);
+        let pixels = readback_rgba8(renderer.gpu(), &texture, 64, 64);
+        let start = 5;
+        for y in 0..55 {
+            for x in 0..55 {
+                let place = |at: usize| (at / 5).checked_sub(4).filter(|at| *at < 3);
+                let black = matches!((place(x), place(y)), (Some(x), Some(y)) if dark[y][x]);
+                let shown = pixels[((y + start) * 64 + x + start) * 4];
+                assert_eq!(shown, if black { 0 } else { 255 }, "{x}, {y}");
+            }
+        }
     }
 
     #[test]

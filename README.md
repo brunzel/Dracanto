@@ -10,12 +10,12 @@ With Dracanto, the developer of the CMD version of [UltraStar Deluxe](https://us
 (Challenge, Medley & Duet Mod) puts that version on a new technical level: as a new
 program, written in Rust.
 
-![Version](https://img.shields.io/badge/version-1.2.1-FF82BD)
+![Version](https://img.shields.io/badge/version-1.3.0-FF82BD)
 ![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Languages](https://img.shields.io/badge/languages-21-71E9CF)
 ![License](https://img.shields.io/badge/license-MIT-FFC857)
 
-[Download](#download) · [Features](#features) · [Songs](#songs) · [Controls](#controls) · [Community](#community) · [Player guide](docs/GUIDE.md) · [Build it yourself](#build-it-yourself) · [Made with AI](#made-with-ai)
+[Download](#download) · [Features](#features) · [Songs](#songs) · [Microphones](#microphones) · [Controls](#controls) · [Community](#community) · [Player guide](docs/GUIDE.md) · [Build it yourself](#build-it-yourself) · [Made with AI](#made-with-ai)
 
 **The game**
 
@@ -36,13 +36,15 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
 - Duets
 - Challenge: tournament for 2 to 9 people
 - Party: 2 or 3 teams
-- Open Mic: guests choose songs on their phones, no app needed
-- Phones as microphones
+- Open Mic: guests choose songs on their phones
+- Phones as microphones, no app needed
 - 35 game modes
 - Medley: up to 90 songs
 - Playlists
 - Song editor
-- Statistics and records
+- Statistics with charts and records
+- Results from UltraStar Deluxe: import and export
+- Portable, for example on a USB stick
 - Gamepad
 - 7 themes, 21 languages
 
@@ -59,6 +61,10 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
     <td width="50%"><img src="docs/help/en/pictures/party-table.jpg" alt="The standings of a party beside the plan of all rounds"><br><sub><b>Party</b></sub></td>
     <td width="50%"><img src="docs/help/en/pictures/six-singers.jpg" alt="Six singers on one note sheet"><br><sub><b>Six singers</b></sub></td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/help/en/pictures/open-mic.jpg" alt="Open Mic: the QR code for the phones, the queue and the guests"><br><sub><b>Open Mic</b></sub></td>
+    <td width="50%"><img src="docs/help/en/pictures/statistics.jpg" alt="The overview of the statistics with charts"><br><sub><b>Statistics</b></sub></td>
+  </tr>
 </table>
 
 <sub>The songs, artists and singers in the pictures and videos are invented and
@@ -72,12 +78,12 @@ install: unpack it and start the game.
 
 | Your computer | File |
 |---|---|
-| Mac with Apple Silicon, macOS 11 or later | `Dracanto-1.2.1-macos-arm64.zip` |
-| Mac with Intel processor, macOS 11 or later | `Dracanto-1.2.1-macos-x64.zip` |
-| PC with Intel or AMD processor, Windows 10 or later | `Dracanto-1.2.1-windows-x64.zip` |
-| Windows 11 on ARM | `Dracanto-1.2.1-windows-arm64.zip` |
-| Linux PC with Intel or AMD processor | `Dracanto-1.2.1-linux-x64.tar.gz` |
-| Linux on 64-bit ARM | `Dracanto-1.2.1-linux-arm64.tar.gz` |
+| Mac with Apple Silicon, macOS 11 or later | `Dracanto-1.3.0-macos-arm64.zip` |
+| Mac with Intel processor, macOS 11 or later | `Dracanto-1.3.0-macos-x64.zip` |
+| PC with Intel or AMD processor, Windows 10 or later | `Dracanto-1.3.0-windows-x64.zip` |
+| Windows 11 on ARM | `Dracanto-1.3.0-windows-arm64.zip` |
+| Linux PC with Intel or AMD processor | `Dracanto-1.3.0-linux-x64.tar.gz` |
+| Linux on 64-bit ARM | `Dracanto-1.3.0-linux-arm64.tar.gz` |
 
 Linux needs glibc 2.31 or later, for example Ubuntu 20.04.
 
@@ -90,6 +96,9 @@ start:
 
 The [guide](docs/GUIDE.md#install) has all steps and
 [help for problems](docs/GUIDE.md#troubleshooting).
+
+**Take it along:** put an empty file `portable.txt` beside the program. Settings, results and songs
+then stay in its folder. [More about this](docs/help/en/data.md#take-the-game-along)
 
 ## Songs
 
@@ -135,10 +144,28 @@ If notes and recording do not match, correct them in the
 Music and lyrics belong to their authors. Singing in public may need permission too, in Germany
 for example from GEMA. Please share no protected files here.
 
-### Microphones
+### Results from UltraStar Deluxe
+
+Dracanto reads the file `Ultrastar.db`: drop it on the window of the statistics, or choose
+**Stats → Import / Export**. It can also write such a file.
+[More about this](docs/help/en/statistics.md#results-from-ultrastar)
+
+## Microphones
 
 Dracanto assigns microphones by itself, also when you plug them in after the start. To check or
-change this: **Settings → Microphones → Assign and test microphones**.
+change this, to measure their delay or to hide devices that nobody sings into: **Settings →
+Microphones → Assign and test microphones**.
+
+### Phones as microphones
+
+1. Press `F10` and scan the QR code. Phone and computer must be in the same Wi-Fi.
+2. The browser warns once, because the computer signs its page itself. Go on anyway.
+3. Enter your name and turn the microphone on.
+
+Your voice stays on the phone. The computer gets only its pitch and loudness.
+
+For an evening with guests there is **Open Mic** in the main menu: they choose songs on their phones,
+and whoever wants the same song sings together. [More about this](docs/help/en/open-mic.md)
 
 ## Controls
 
@@ -147,7 +174,7 @@ change this: **Settings → Microphones → Assign and test microphones**.
 | Menus | `↑` `↓` choose · `Enter` select · `Esc` back |
 | Song selection | `←` `→` browse · `↑` `↓` group · type to search · `Tab` random · `Enter` sing · `Ctrl+E` edit the song |
 | Singing | `P` or `Space` pause · `S` skip a break · `D` difficulty for everybody · `Esc` leave |
-| Everywhere | `F1` help · `F11`, on a Mac `Cmd+F`: full screen |
+| Everywhere | `F1` help · `F10` phones · `F11`, on a Mac `Cmd+F`: full screen · `Page Up` `Page Down` volume of the music |
 
 All keys are in the [list of keys](docs/help/en/keys.md).
 

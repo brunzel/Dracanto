@@ -97,6 +97,7 @@ const PICTURES: &[Picture] = pictures! {
     "party-options"
     "party-round"
     "party-table"
+    "open-mic"
     "modes"
     "six-singers"
     "duet"
