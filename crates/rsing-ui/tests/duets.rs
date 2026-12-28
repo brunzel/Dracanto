@@ -76,6 +76,13 @@ impl Round {
             let (engine, show) = (&mut self.engine, &mut self.show);
             show.advance(10.0, now, engine, &self.voices, &finished);
         }
+        // As at the end of a song. Only a beat after a gap in the voice still waits.
+        self.engine.settle();
+        let finished = self.engine.update(&self.voices);
+        lines.extend(finished.iter().map(|line| (line.player, line.line)));
+        let show = &mut self.show;
+        let now = self.clock.position_ms();
+        show.advance(10.0, now, &mut self.engine, &self.voices, &finished);
         lines
     }
 

@@ -1632,6 +1632,7 @@ impl App {
         else {
             return;
         };
+        session.engine.settle();
         if self.medley.enabled {
             self.finish_medley(session);
             return;
@@ -1923,11 +1924,11 @@ impl App {
                     }
                     let gameplay_running = on_stage && session.runs();
                     if gameplay_running {
-                        let blocks = session.mic.read_available();
+                        let sound = session.mic.read_blocks();
                         #[cfg(test)]
-                        let blocks = promo_film::sung(session).unwrap_or(blocks);
+                        let sound = promo_film::sung(session).unwrap_or(sound);
                         session.hear_phones();
-                        session.engine.process_block(&blocks);
+                        session.engine.process_sound(&sound);
                     } else {
                         // Keep the capture queue bounded and ensure microphone
                         // input during a pause or dialog is never scored.
@@ -2897,7 +2898,7 @@ impl App {
                         names,
                         scores: live_scores.as_deref().unwrap_or(&[]),
                         attainable: &self.contest.attainable(engine),
-                        samples: &engine.samples,
+                        samples: &engine.judged,
                         note_hits: engine.note_hits(),
                         difficulties: engine.difficulties(),
                         mic_delay_ms: engine.mic_delay_ms(),

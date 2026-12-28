@@ -303,8 +303,8 @@ look for and how to export a single language.
 
 ### Help and wiki
 
-The help in the game and the wiki are made from the pages in `docs/help/en` and
-`docs/help/de`. The game embeds them, so a change is seen after the next build.
+The help in the game is made from the pages in `docs/help/en` and `docs/help/de`. A wiki can
+be made from them too; there is none at present. The game embeds them, so a change is seen after the next build.
 
 - **A new page** needs a file in both languages and its name in `GROUPS` in
   `crates/rsing-ui/src/help/pages.rs`.

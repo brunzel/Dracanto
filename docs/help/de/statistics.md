@@ -35,7 +35,7 @@ Wähle in der Übersicht ein Diagramm aus, um die Seite dazu zu öffnen.
 - Tippe, um zu suchen.
 - Lange Listen scrollst du mit dem Mausrad oder mit dem Balken am rechten Rand. `Bild ↑` und `Bild ↓` springen
   zehn Zeilen weit.
-- `Hoch` und `Runter` in der Leiste links wechseln die Seite, `Rechts` führt hinein, `Links` zurück.
+- `↑` und `↓` in der Leiste links wechseln die Seite, `→` führt hinein, `←` zurück.
 - `Enter` auf einem Spaltentitel sortiert danach, noch einmal dreht die Reihenfolge um.
 - `Enter` auf einem Interpreten zeigt seine Songs.
 - `F2` zeigt nur einen Spieler.
@@ -64,8 +64,8 @@ Diese Ergebnisse sind keine Rekorde:
 
 UltraStar Deluxe bewahrt seine Ergebnisse in der Datei `Ultrastar.db` auf. Zieh diese Datei in den
 Statistiken, im Hauptmenü oder in den Einstellungen auf das Fenster, oder wähle am Ende der Leiste links
-**Import / Export** und dann **Ergebnisse importieren**. Den gleichen Dialog öffnet **Einstellungen → Songs →
-Ergebnisse aus UltraStar**. Die Datei wird nur gelesen.
+**Import / Export** und dann **Ergebnisse importieren**. Den gleichen Dialog öffnet **Einstellungen →
+Songauswahl → Ergebnisse aus UltraStar**. Die Datei wird nur gelesen.
 
 Du findest sie hier, außer UltraStar wurde nur entpackt. Dann liegt sie neben dem Programm:
 

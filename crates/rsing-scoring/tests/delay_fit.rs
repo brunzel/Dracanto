@@ -98,8 +98,9 @@ fn fit(song: &Song, samples: &[PitchSample], difficulty: Difficulty) -> Option<i
         song,
         samples,
         difficulty,
+        behind_ms: BLOCK_MS / 2.0,
     };
-    fit_delay(&[singer], BLOCK_MS)
+    fit_delay(&[singer])
 }
 
 fn score(song: &Song, samples: &[PitchSample], difficulty: Difficulty, change: i64) -> i64 {
@@ -191,7 +192,7 @@ fn unclear_singing_gives_no_suggestion() {
         assert_eq!(fit(&song, &right[..180], difficulty), None);
         assert_eq!(fit(&song, &[], difficulty), None);
     }
-    assert_eq!(fit_delay(&[], BLOCK_MS), None);
+    assert_eq!(fit_delay(&[]), None);
 }
 
 #[test]
@@ -241,9 +242,10 @@ fn several_singers_have_to_agree() {
                 song: &song,
                 samples,
                 difficulty: Difficulty::Medium,
+                behind_ms: BLOCK_MS / 2.0,
             })
             .collect();
-        fit_delay(&singers, BLOCK_MS)
+        fit_delay(&singers)
     };
     let change = fit(&[&a, &b]).unwrap();
     assert!((130..=150).contains(&change), "{change}");
@@ -267,8 +269,9 @@ fn everybody_in_a_duet_is_measured_on_the_own_voice() {
             song: songs[player],
             samples: &sung[player],
             difficulty: Difficulty::Medium,
+            behind_ms: BLOCK_MS / 2.0,
         };
-        fit_delay(&[singer(0), singer(1)], BLOCK_MS)
+        fit_delay(&[singer(0), singer(1)])
     };
     let change = fit([&one, &two]).expect("both sang clearly");
     assert!((130..=170).contains(&change), "{change}");

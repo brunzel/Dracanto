@@ -43,7 +43,6 @@ one person stays the organizer.
 
 - A list of measured delays for common phone models that comes with the game. It needs
   measurements of real phones first.
-- Covers of the songs on the phones.
 - Keep the organizers and the standings over a restart of the game.
 - A computer name instead of an address in the picture, so that it survives a new address.
 

@@ -9,6 +9,7 @@
 //! `editor/promo.rs` and uses the camera from here.
 use super::*;
 use rsing_library::Language;
+use rsing_platform::mic::Block;
 use rsing_render::{
     icons::draw_icon, readback_rgba8, ImageDraw, ImageRenderer, ImageTexture, BORDER, SURFACE,
     SURFACE_SOFT, TEXT,
@@ -56,7 +57,7 @@ pub(super) fn sing_with(singers: Singers) {
 }
 
 /// One microphone block per singer, whenever a real microphone would have one.
-pub(super) fn sung(session: &GameplaySession) -> Option<Vec<Vec<f32>>> {
+pub(super) fn sung(session: &GameplaySession) -> Option<Vec<Vec<Block>>> {
     let sing = SINGERS.get()?;
     let now = session.audio.position_ms();
     let block_ms = session.engine.block_duration_ms();
@@ -68,7 +69,8 @@ pub(super) fn sung(session: &GameplaySession) -> Option<Vec<Vec<f32>>> {
         let heard = now - session.engine.mic_delay_of(player);
         let is_heard = |note: &&NoteTiming| note.start_ms <= heard && heard < note.end_ms;
         let note = session.voice(player).model.notes.iter().find(is_heard);
-        sing(player, heard, note).map_or_else(|| vec![0.0; 2048], tone)
+        let sound = sing(player, heard, note).map_or_else(|| vec![0.0; 2048], tone);
+        vec![Block { sound, age_ms: 0.0 }]
     };
     Some((0..session.num_players).map(block).collect())
 }

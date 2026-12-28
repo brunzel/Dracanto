@@ -187,6 +187,7 @@ and the scripts that build the packages.
 | [Song format](docs/SONG-FORMAT.md) | the UltraStar format and what Dracanto reads |
 | [Localization](docs/LOCALIZATION.md) | correcting texts and adding languages |
 | [Canti](docs/CANTI.md) | the 3D model and its animations |
+| [Phones](docs/PHONES.md) | phones as microphones: how it works and what was checked |
 | [Comparison](docs/COMPARISON.md) | Dracanto and other karaoke games |
 | [Working rules](AGENTS.md) | for contributors and coding agents |
 | [Changelog](CHANGELOG.md) | what is in each version |
@@ -198,7 +199,7 @@ videos with their music and voices. The author gave the instructions, made the d
 tried the results. Of the translations, only the German one was revised in parts by a native
 speaker. [Please report mistakes](https://github.com/brunzel/Dracanto/issues).
 
-The game itself contains no AI and sends no data. The fonts, the applause, the piano notes in the
+The game itself contains no AI and sends nothing to the internet. The fonts, the applause, the piano notes in the
 song editor, FFmpeg and the libraries are the work of [other people](THIRD-PARTY-NOTICES.md).
 
 ## License

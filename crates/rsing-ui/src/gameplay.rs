@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rsing_audio::{SongClock, SongTimeline};
 use rsing_format::{beat_to_ms, Part, Song};
 use rsing_pitch::PitchDetector;
-use rsing_platform::mic::{FakeMic, MicState, RemotePitch};
+use rsing_platform::mic::{Block, FakeMic, MicState, RemotePitch};
 use rsing_scoring::{
     rounded_score, Difficulty, LineProgress, PitchSample, PlayerResult, ScoringEngine,
 };
@@ -48,6 +48,8 @@ pub struct GameplayEngine {
     /// One per player; every singer may have an own tolerance.
     difficulties: Vec<Difficulty>,
     pub samples: Vec<Vec<PitchSample>>,
+    /// The samples as the points see them, for the picture: see [`ScoringEngine::judged`].
+    pub judged: Vec<Vec<PitchSample>>,
     /// Per player and flattened note of their own voice: hit, missed or not
     /// decided yet.
     note_hits: Vec<Vec<Option<bool>>>,
@@ -160,6 +162,7 @@ impl GameplayEngine {
             scoring: voice_of.iter().map(|&v| scorers[v].clone()).collect(),
             difficulties: vec![difficulty; num_players],
             samples: vec![Vec::new(); num_players],
+            judged: vec![Vec::new(); num_players],
             note_hits: voice_of
                 .iter()
                 .map(|&v| vec![None; notes(voices[v])])
@@ -219,6 +222,10 @@ impl GameplayEngine {
         for (own, stamped) in self.stamped.iter_mut().zip(stamped) {
             *own = *stamped;
         }
+        for player in 0..self.num_players {
+            let behind_ms = self.behind_ms(player);
+            self.scoring[player].set_behind_ms(behind_ms);
+        }
     }
 
     /// The song plays, and the clock of the stamps stands at `now_ms`. Call this in
@@ -230,6 +237,16 @@ impl GameplayEngine {
     /// The song pauses or jumps: what was recorded until it goes on does not count.
     pub fn interrupt(&mut self) {
         self.timeline.restart();
+    }
+
+    /// How long before the time of a sample the middle of its sound was: a phone stamps
+    /// that, and a block has the time of its end.
+    pub fn behind_ms(&self, player: usize) -> f64 {
+        if self.stamped[player] {
+            0.0
+        } else {
+            self.block_duration_ms / 2.0
+        }
     }
 
     /// How long the scoring waits for a pitch of this player beyond the delay.
@@ -276,25 +293,39 @@ impl GameplayEngine {
         &self.levels
     }
 
-    /// Empty blocks mean no fresh capture, not silence. A real unvoiced block
-    /// immediately produces None; no earlier pitch is held for the scoring.
-    pub fn process_block(&mut self, blocks: &[Vec<f32>]) {
+    /// The sound that every player's microphone has delivered since the last frame. None
+    /// means no fresh capture, not silence. A real block without a voice is heard as such.
+    pub fn process_sound(&mut self, sound: &[Vec<Block>]) {
         if self.finished {
             return;
         }
         for i in 0..self.num_players {
-            let block = blocks.get(i).filter(|b| !b.is_empty());
-            if let Some(block) = block.filter(|_| !self.stamped[i]) {
-                let level = rsing_pitch::level_db(block);
+            let blocks = sound.get(i).filter(|_| !self.stamped[i]);
+            let blocks = blocks.map(Vec::as_slice).unwrap_or_default();
+            for Block { sound, age_ms } in blocks.iter().filter(|block| !block.sound.is_empty()) {
+                let level = rsing_pitch::level_db(sound);
                 self.hear(i, crate::mic_test::level_fraction(level, self.mic_gate_db));
-                let pitch = self.detectors[i].detect(block);
-                self.record_pitch(i, pitch);
-            } else {
+                let pitch = self.detectors[i].detect(sound);
+                let time_ms = self.clock.position_ms() - age_ms - self.mic_delay_of(i);
+                self.take_sample(i, time_ms, pitch);
+            }
+            if blocks.iter().all(|block| block.sound.is_empty()) {
                 let waits_ms = self.mic_delay_of(i) + self.patience_of(i);
                 let heard_ms = self.clock.position_ms() - waits_ms;
                 self.scoring[i].advance_without_input(heard_ms);
             }
         }
+    }
+
+    /// One block per player that ended just now, or an empty one.
+    pub fn process_block(&mut self, blocks: &[Vec<f32>]) {
+        let fresh = |sound: &Vec<f32>| {
+            vec![Block {
+                sound: sound.clone(),
+                age_ms: 0.0,
+            }]
+        };
+        self.process_sound(&blocks.iter().map(fresh).collect::<Vec<_>>());
     }
 
     /// Pitches of a player with [`Self::set_stamped`], in the order of their recording.
@@ -354,6 +385,23 @@ impl GameplayEngine {
         }
         self.scoring[player].process_sample(sample);
         self.samples[player].push(sample);
+        let (scoring, judged) = (&self.scoring[player], &mut self.judged[player]);
+        judged.push(scoring.judged(sample));
+        if sample.pitch.is_some() {
+            // The right tone may close a gap before it.
+            const REACH_MS: f64 = 250.0;
+            let gap = judged.iter_mut().rev().skip(1);
+            for before in gap.take_while(|s| s.time_ms > sample.time_ms - REACH_MS) {
+                if before.pitch.is_none() {
+                    *before = scoring.judged(*before);
+                }
+            }
+        }
+    }
+
+    /// The song is over: decide what still waited for the end of a gap in the voice.
+    pub fn settle(&mut self) {
+        self.scoring.iter_mut().for_each(ScoringEngine::settle);
     }
 
     /// Synthetic clock driver; the application reads the real output clock.

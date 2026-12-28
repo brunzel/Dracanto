@@ -35,9 +35,9 @@ impl GameplaySession {
     fn freeze(&mut self) {
         // Account for the freshest input before freezing the shared audio
         // clock.
-        let blocks = self.mic.read_available();
+        let sound = self.mic.read_blocks();
         self.hear_phones();
-        self.engine.process_block(&blocks);
+        self.engine.process_sound(&sound);
         self.engine.interrupt();
         self.audio.pause();
         self.playback.count_ms = None;

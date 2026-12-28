@@ -227,3 +227,23 @@ fn levels_are_decibels_below_full_scale() {
     let default = rsing_pitch::PitchDetector::default().silence_threshold;
     assert!((db_to_rms(-40.0) - default).abs() < 1e-12);
 }
+
+/// A voice below the usual range was silence once, although the lowest men sing there.
+#[test]
+fn the_lowest_voices_are_heard() {
+    let detector = PitchDetector::default();
+    for tenth in 0..60 {
+        // From B1 at 62 Hz up to E2, in steps of a tenth of a semitone.
+        let pitch = -24.9 + tenth as f64 / 10.0;
+        let hz = pitch_to_hz(pitch);
+        let block: Vec<f32> = (0..2048)
+            .map(|i| {
+                let phase = i as f64 / 44_100.0 * hz * std::f64::consts::TAU;
+                let voice: f64 = (1..9).map(|h| (phase * h as f64).sin() / h as f64).sum();
+                (0.1 * voice) as f32
+            })
+            .collect();
+        let heard = detector.detect(&block).expect("voiced");
+        assert!((heard - pitch).abs() < 0.3, "{pitch} is heard as {heard}");
+    }
+}

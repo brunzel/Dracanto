@@ -8,7 +8,7 @@ den Zeilenbonus.
 - Wie viel eine Note bringt, hängt von ihrer Länge ab. Goldene Noten zählen doppelt.
 - Die Oktave ist egal. Singe da, wo sich deine Stimme wohlfühlt.
 - Freestyle-Noten bringen keine Punkte.
-- Schweigen kostet nur die Punkte der Note.
+- Schweigen kostet nur die Punkte der Note. Konsonanten und kurzes Atmen kosten gar nichts.
 - Der Zeilenbonus beginnt, wenn 40 % einer Zeile getroffen sind, und ist bei 90 % voll. Ohne den
   [Zeilenbonus](settings.md#zeilenbonus) bringen die Noten allein die 10.000 Punkte.
 - Mit [Gemeinsam singen](settings.md#gemeinsam-singen) teilen sich alle Sänger eines Songs ihren
@@ -18,11 +18,13 @@ den Zeilenbonus.
 
 Jeder Spieler hat seine eigene Stufe.
 
-| Stufe | Eine Note zählt, wenn du |
-|---|---|
-| **Leicht** | höchstens zwei Halbtöne danebenliegst |
-| **Mittel** | höchstens einen Halbton danebenliegst |
-| **Schwer** | den Halbton triffst |
+| Stufe | Eine Note zählt, wenn du | Zu früh oder zu spät |
+|---|---|---|
+| **Leicht** | höchstens zwei Halbtöne danebenliegst | bis 100 ms kosten nichts |
+| **Mittel** | höchstens einen Halbton danebenliegst | bis 50 ms kosten nichts |
+| **Schwer** | den Halbton triffst | kostet sofort Punkte |
+
+Auf Leicht und Mittel zählt in dieser Zeit auch der Weg von einem Ton zum nächsten.
 
 ## Sterne
 

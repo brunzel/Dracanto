@@ -17,7 +17,7 @@ listen to songs and read their lyrics.
 
 | File | Content |
 |---|---|
-| `settings.json` | settings, favorites and the choice of microphones |
+| `settings.json` | settings, favorites, the choice of microphones and their delays |
 | `playlists.json` | your [playlists](playlists.md) |
 | `statistics.sqlite3` | profiles, history and records |
 | `statistics.before-….sqlite3` | a copy from before a newer version of the game changed the statistics; you can delete it when everything works |
@@ -47,7 +47,7 @@ another [folder for pictures and logs](settings.md#folder-for-pictures-and-logs)
 and the session log go there as well. The main folder of your songs is `Songs` beside the program.
 
 If you have played on this computer before, the game asks at the first start whether it shall copy
-your settings, profiles and results. The original stays where it is. Songs are not copied.
+your settings, profiles and results. The original stays where it is. Songs are not copied. Then the game starts again.
 
 [Song folders](settings.md#song-folders) on the same drive are found again when the drive gets
 another letter or name on the next computer.

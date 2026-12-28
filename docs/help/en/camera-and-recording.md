@@ -31,6 +31,7 @@ sings. While it records, the screen shows a red dot and **Recording the voices**
 
 - Every singer gets a file of their own, a WAV without the song. All files of a round begin
   with the song, so they fit together. Pauses are left out.
+- Whoever sings into a [phone](open-mic.md#sing) gets none, because the voice stays on the phone.
 - The files are kept only if you sing the song to its end. Medleys are not recorded.
 - In the results, `V` plays the voices together with the song, and stops them again.
 - If the voices cannot be saved, the screen says so after the song.

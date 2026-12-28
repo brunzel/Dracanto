@@ -71,7 +71,7 @@ lauter oder geh näher heran.
 
 ## Handys
 
-Auch ein Handy kann ein Mikrofon sein. `F10` zeigt in den Menüs ein Bild: Scanne es mit dem
+Auch ein Handy kann ein Mikrofon sein. `F10` zeigt auf jeder Seite ein Bild: Scanne es mit dem
 Handy, im selben WLAN, und wähle deinen Namen. Für einen ganzen Abend mit Handys gibt es das
 [Open Mic](open-mic.md).
 

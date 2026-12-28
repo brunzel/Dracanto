@@ -70,7 +70,7 @@ loudspeakers, or go closer to them.
 
 ## Phones
 
-A phone can be a microphone, too. `F10` shows a picture in the menus: scan it with the phone, in
+A phone can be a microphone, too. `F10` shows a picture on every screen: scan it with the phone, in
 the same Wi-Fi, and choose your name. For a whole evening with phones there is
 [Open Mic](open-mic.md).
 
@@ -90,8 +90,8 @@ You no longer need it? Click the cross beside it, or press `Delete` for the phon
 
 If nothing comes from a phone for two seconds, for example because somebody has locked it, the song
 pauses and says whose phone it is. Unlock the phone, open the page if it is not there, and go on with
-**Continue**. The game never gives the singer another microphone by itself: you can choose one in
-**Settings** of the pause. If you go on without the phone, this result does not count for
+**Resume**. The game never gives the singer another microphone by itself: you can choose one under
+**Settings** in the pause. If you go on without the phone, this result does not count for
 records and statistics, and the song does not pause for this phone again until it was back.
 
 ## Messages about microphones

@@ -169,7 +169,7 @@ impl Simulation {
             mics: &self.engine.mics,
             scores: &scores,
             attainable: &attainable,
-            samples: &self.engine.samples,
+            samples: &self.engine.judged,
             note_hits: self.engine.note_hits(),
             difficulty: "medium",
             difficulties: self.engine.difficulties(),

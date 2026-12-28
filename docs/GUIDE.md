@@ -190,6 +190,7 @@ These keys work everywhere. [Keys at a glance](help/en/keys.md) lists all others
 | `Enter` | choose |
 | `Esc` or right-click | back |
 | `F1` | help for this screen; in the song editor its commands and keys |
+| `F10` | the picture for phones as microphones |
 | `F12` or `Print Screen` | save a picture of the screen |
 | `Cmd+F` (macOS), `F11` (Windows, Linux) | full screen on or off |
 

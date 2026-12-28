@@ -1,6 +1,7 @@
-//! Solo songs are scored exactly as before duets existed. The expected values
-//! come from the engine that knew only one voice. Whoever changes them on
-//! purpose makes stored scores incomparable and needs a new `SCORING_VERSION`.
+//! Solo songs are scored the same on every system and in every version, down to the last
+//! bit. The expected values were those of the engine that knew only one voice, until the
+//! levels got a tolerance in time. Whoever changes them on purpose moves the scale of all
+//! stored scores: see "Scoring and difficulty" in docs/ARCHITECTURE.md.
 
 use rsing_audio::SongClock;
 use rsing_format::{beat_to_ms, parse_song, Song};
@@ -123,19 +124,19 @@ fn solo_rounds_earn_the_same_points_to_the_last_bit() {
         scores.push(own);
     }
     let expected: [&[i64]; 12] = [
-        &[9225],
-        &[8746, 7223],
-        &[8351, 6814, 5563],
-        &[9326, 8017, 6578, 5551],
-        &[8471],
-        &[8969, 6869],
-        &[9359, 7986, 6365],
-        &[8285, 7588, 5643, 5442],
-        &[8543],
-        &[9198, 7971],
-        &[8841, 7738, 6373],
-        &[8505, 6771, 6414, 4871],
+        &[9649],
+        &[9582, 8082],
+        &[9625, 8289, 6454],
+        &[9654, 8511, 6925, 5889],
+        &[9546],
+        &[9800, 7917],
+        &[9788, 8302, 6891],
+        &[9525, 8593, 6490, 6344],
+        &[9726],
+        &[9658, 8299],
+        &[9729, 8765, 7212],
+        &[9621, 8053, 7310, 6110],
     ];
     assert_eq!(scores, expected);
-    assert_eq!(digest, 0xb620_eea4_270b_e766, "{digest:#x}");
+    assert_eq!(digest, 0x8f4c_3d7c_7950_de10, "{digest:#x}");
 }

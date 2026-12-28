@@ -774,7 +774,8 @@ fn sing_into_a_phone(bpm: u32, by_stamp: bool, network: Network) -> GameplayEngi
     let song = parse_song(&chart);
     let beat_ms = 15000.0 / bpm as f64;
     let clock = Arc::new(SongClock::new());
-    let difficulty = rsing_scoring::Difficulty::Easy;
+    // Easier levels forgive a part of what the network does.
+    let difficulty = rsing_scoring::Difficulty::Hard;
     let mut engine = GameplayEngine::new(&song, 1, SAMPLE_RATE, BLOCK, clock.clone(), difficulty);
     engine.set_stamped(&[by_stamp]);
     engine.set_mic_delays(&[DELAY_MS]);
@@ -891,4 +892,73 @@ fn only_a_stamped_player_waits_for_late_pitches() {
     engine.follow_clock(5_000.0);
     engine.process_stamped(1, &[at(4_990.0, -20.0)]);
     assert_eq!(engine.samples[1].len(), 2);
+}
+
+/// A voice from the sound to the points: syllables with consonants, glides and vibrato, read
+/// by a picture that hangs now and then, from a device that delivers two blocks at once.
+#[test]
+fn a_sung_song_with_consonants_and_a_hanging_picture_loses_nothing() {
+    use rsing_platform::mic::Block;
+    use rsing_scoring::Difficulty::{Easy, Hard, Medium};
+    const DELAY_MS: f64 = 130.0;
+    let rate = f64::from(SAMPLE_RATE);
+    let tone = |note: usize| [0.0, 3.0, 7.0, 5.0][note % 4] - 5.0;
+    let notes: String = (0..16)
+        .map(|n| format!(": {} 6 {} la\n", n * 6, tone(n)))
+        .collect();
+    let song = parse_song(&format!(
+        "#TITLE:T\n#ARTIST:A\n#BPM:300\n#GAP:1000\n{notes}E\n"
+    ));
+    let (mut phase, mut height, mut noise) = (0.0, tone(0), 1u32);
+    let sound: Vec<f32> = (0..(6.5 * rate) as usize)
+        .map(|i| {
+            let ms = i as f64 * 1000.0 / rate - 1000.0;
+            let note = (ms / 300.0).max(0.0) as usize;
+            let sings = ms >= 0.0 && note < 16;
+            height += (tone(note.min(15)) - height) * 0.0008;
+            phase += rsing_pitch::pitch_to_hz(height + 0.3 * (ms / 30.0).sin()) / rate;
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let hiss = f64::from(noise) / f64::from(u32::MAX) - 0.5;
+            let vowel = |h: i32| (phase * f64::from(h) * std::f64::consts::TAU).sin();
+            // An s of 60 ms begins every second syllable.
+            (match sings {
+                false => hiss * 0.002,
+                true if note % 2 == 1 && ms % 300.0 < 60.0 => hiss * 0.1,
+                true => (1..7).map(|h| vowel(h) / f64::from(h)).sum::<f64>() * 0.1,
+            }) as f32
+        })
+        .collect();
+    let block_ms = BLOCK as f64 * 1000.0 / rate;
+    // Hard wants every tone exactly, so the glides cost something there.
+    for (difficulty, least) in [(Easy, 9_990), (Medium, 9_900), (Hard, 8_500)] {
+        let clock = Arc::new(SongClock::new());
+        let mut engine =
+            GameplayEngine::new(&song, 1, SAMPLE_RATE, BLOCK, clock.clone(), difficulty);
+        engine.set_mic_delays(&[DELAY_MS]);
+        let (mut now, mut read) = (0.0, 0);
+        for frame in 0.. {
+            // Every fortieth picture takes 150 ms.
+            now += if frame % 40 == 39 { 150.0 } else { 16.7 };
+            clock.set_position_ms(now);
+            let there =
+                (((now - DELAY_MS) / block_ms).max(0.0) as usize / 2 * 2).min(sound.len() / BLOCK);
+            let blocks = (read..there).map(|b| Block {
+                sound: sound[b * BLOCK..(b + 1) * BLOCK].to_vec(),
+                age_ms: now - DELAY_MS - (b + 1) as f64 * block_ms,
+            });
+            engine.process_sound(&[blocks.collect()]);
+            read = there;
+            if engine.all_decided() {
+                break;
+            }
+            assert!(now < 15_000.0);
+        }
+        let score = engine.live_scores()[0];
+        assert!(score >= least, "{difficulty:?}: {score}");
+        // The picture has a bar wherever there are points.
+        let silent = engine.judged[0]
+            .iter()
+            .filter(|s| (1_050.0..5_750.0).contains(&s.time_ms) && s.pitch.is_none());
+        assert_eq!(silent.count(), 0, "{difficulty:?}");
+    }
 }

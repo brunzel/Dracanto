@@ -31,6 +31,7 @@ aufnimmt, zeigt der Bildschirm einen roten Punkt und **Stimmen werden aufgenomme
 
 - Jeder Sänger bekommt eine eigene Datei, eine WAV ohne den Song. Alle Dateien einer Runde beginnen mit dem Song
   und passen deshalb zusammen. Pausen fehlen darin.
+- Wer in ein [Handy](open-mic.md#singen) singt, bekommt keine, weil die Stimme auf dem Handy bleibt.
 - Die Dateien bleiben nur, wenn ihr den Song zu Ende singt. Medleys werden nicht aufgenommen.
 - In den Ergebnissen spielt `V` die Stimmen zusammen mit dem Song ab und stoppt sie wieder.
 - Lassen sich die Stimmen nicht speichern, steht das nach dem Song auf dem Bildschirm.

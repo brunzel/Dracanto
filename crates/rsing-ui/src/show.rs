@@ -363,7 +363,7 @@ impl Show {
             // the one from before. Nobody is heard until new ones count.
             let delay_ms = engine.mic_delay_of(player);
             let heard_ms = engine.clock.position_ms() - delay_ms;
-            let samples = &engine.samples[player][..];
+            let samples = &engine.judged[player][..];
             let old = samples.last().is_some_and(|s| s.time_ms > heard_ms + 1.0);
             let heard = Heard {
                 samples: if old { &[] } else { samples },
@@ -911,8 +911,8 @@ mod tests {
         let easy = rsing_scoring::Difficulty::Easy;
         let mut engine = GameplayEngine::new(&song, 1, 44100, 2048, clock.clone(), easy);
         engine.set_mic_delays(&[0.0; crate::MAX_PLAYERS]);
-        engine.samples[0] = voice(0.0, 0.0, |_, _| 0.0);
-        let last = engine.samples[0].last().unwrap().time_ms;
+        engine.judged[0] = voice(0.0, 0.0, |_, _| 0.0);
+        let last = engine.judged[0].last().unwrap().time_ms;
         let mut heard = |at: f64| {
             clock.set_position_ms(at);
             show.advance(10.0, at, &mut engine, &voices, &[]);

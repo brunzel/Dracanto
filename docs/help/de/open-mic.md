@@ -22,7 +22,9 @@ Geräte oft voneinander.
    fort.
 3. Gib deinen Namen ein und tippe auf **Anmelden**.
 
-Das Mikrofon des Handys bleibt aus, bis du es einschaltest. Die Seite hat die Farben des Themes im
+Die Seite ist auf einem deutsch eingestellten Handy deutsch, sonst englisch.
+
+Das Mikrofon des Handys bleibt aus, bis du es einschaltest. Die Seite hat die Farben des Designs im
 Spiel, und oben in der Ecke siehst du, ob das Handy verbunden ist.
 
 ## Songs aussuchen
@@ -31,7 +33,7 @@ Die Seite **Songs** hat die ganze Bibliothek:
 
 - Suche nach Titel, Interpret oder Wörtern aus dem Liedtext.
 - Der Knopf unter der Suche zeigt, was auch die Songliste im Spiel zeigt: Favoriten, neue Songs, deine
-  Playlisten und die Songs nach Ordner, Genre, Jahrzehnt, Sprache, Edition oder Interpret. Die Liste
+  Playlists und die Songs nach Ordner, Genre, Jahrzehnt, Sprache, Edition oder Interpret. Die Liste
   daneben sortiert sie. Im Spiel ändert sich dadurch nichts.
 - Tippe auf einen Song, um zu sehen, was du damit machen kannst. **Will ich singen** ist dein Wunsch.
   Du kannst fünf offene Wünsche haben.
@@ -90,9 +92,9 @@ ist sie in [Aufnahmen](camera-and-recording.md) nicht zu hören.
 ## Nach jedem Song
 
 Zuerst kommen die Ergebnisse wie immer, dann die Rangliste des Abends. Es zählt der
-Durchschnitt, weil nicht alle gleich oft singen. Ist ein Mikrofon ausgefallen oder hat ein Handy
-während eines Songs die Verbindung verloren, zählt dieser Song für die Person nicht. `Tab` zeigt die Rangliste jederzeit. Nach
-der letzten Runde steht fest, wer gewonnen hat, und ihr könnt ohne Ende weitermachen oder neu
+Durchschnitt, weil nicht alle gleich oft singen. Ist ein Mikrofon ausgefallen oder habt ihr
+ohne ein verlorenes Handy weitergesungen, zählt dieser Song für die Person nicht. Zwischen zwei Songs
+zeigt `Tab` die Rangliste. Nach der letzten Runde steht fest, wer gewonnen hat, und ihr könnt ohne Ende weitermachen oder neu
 beginnen.
 
 Die Rangliste bleibt, bis ihr neu beginnt oder das Spiel schließt.
@@ -123,7 +125,7 @@ anmeldet.
 
 ## Handys im übrigen Spiel
 
-`F10` zeigt das Bild in den Menüs. So sind Handys auch in den anderen Spielarten Mikrofone.
+`F10` zeigt das Bild auf jeder Seite. So sind Handys auch in den anderen Spielarten Mikrofone.
 Jedes Handy gehört zu seiner Person: Wähle am Handy deinen Namen, und es ist überall dein
 Mikrofon. Ein Handy, das weg war, geht wieder, sobald es zurück ist, auch nach dem nächsten Start des
 Spiels. Fällt es im Song aus, [macht der Song Pause](microphones.md#wenn-ein-handy-im-song-ausfällt).

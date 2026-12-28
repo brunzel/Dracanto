@@ -195,6 +195,7 @@ und die Skripte für die Pakete. Diese Dokumente sind auf Englisch, die
 | [Songformat](docs/SONG-FORMAT.md) | das UltraStar-Format und was Dracanto davon liest |
 | [Übersetzungen](docs/LOCALIZATION.md) | Texte verbessern und Sprachen ergänzen |
 | [Canti](docs/CANTI.md) | das 3D-Modell und seine Animationen |
+| [Handys](docs/PHONES.md) | Handys als Mikrofone: wie es funktioniert und was geprüft ist |
 | [Vergleich](docs/COMPARISON.md) | Dracanto und andere Karaokespiele |
 | [Arbeitsregeln](AGENTS.md) | für alle, die mitentwickeln, auch für Coding-Agenten |
 | [Änderungen](CHANGELOG.md) | was in welcher Version steckt |
@@ -207,7 +208,7 @@ getroffen und die Ergebnisse ausprobiert. Von den Übersetzungen ist nur die deu
 von jemandem mit Deutsch als Muttersprache überarbeitet.
 [Fehler bitte melden](https://github.com/brunzel/Dracanto/issues).
 
-Im Spiel selbst steckt keine KI, und es verschickt keine Daten. Die Schriften, der Applaus, die
+Im Spiel selbst steckt keine KI, und es schickt nichts ins Internet. Die Schriften, der Applaus, die
 Klaviertöne im Song-Editor, FFmpeg und die Bibliotheken sind das Werk
 [anderer Menschen](THIRD-PARTY-NOTICES.md).
 

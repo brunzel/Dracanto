@@ -145,6 +145,7 @@ fn bonus_curve_boundaries_and_actual_line_scores() {
                 if beat < hits { Some(0.0) } else { None },
             );
         }
+        engine.settle();
         let r = engine.results(&song);
         close(r.note_points, hits as f64 * 450.0);
         close(r.line_bonus, bonus);
@@ -232,7 +233,7 @@ fn missing_beats_silence_wrong_pitch_and_first_sample_are_distinct() {
     let song = song(": 0 4 0 la\n- 4");
     let mut engine = ScoringEngine::new(&song, Difficulty::Hard);
     sample(&mut engine, 0.0, None);
-    sample(&mut engine, 0.1, Some(0.0)); // No retry of a silent beat.
+    sample(&mut engine, 0.85, Some(0.0)); // Too far from the silent beat.
     sample(&mut engine, 1.0, Some(3.0));
     sample(&mut engine, 3.0, Some(0.0)); // Beat 2 was missing, not backfilled.
     let r = engine.results(&song);
@@ -478,4 +479,159 @@ fn an_unsung_and_a_perfect_song_bound_the_attainable_score() {
         assert_eq!(engine.attainable_score(), 10000);
     }
     assert_eq!(engine.live_score(), 10000);
+}
+
+/// Sixteen notes of a scale, 200 ms each, sung as `voice` says: the pitch at a time of the
+/// song, or nothing. Blocks as the game reads them.
+fn sing_a_scale(difficulty: Difficulty, voice: impl Fn(f64) -> Option<f64>) -> i64 {
+    let notes: String = (0..16)
+        .map(|n| format!(": {} 4 {} la\n", n * 4, scale(n)))
+        .collect();
+    let mut song = song(&format!("{notes}- 64"));
+    song.metadata.bpm = 300.0;
+    song.metadata.gap_ms = 1000;
+    let block_ms = 2048.0 / 44.1;
+    let mut engine = ScoringEngine::new(&song, difficulty);
+    engine.set_capture_interval(block_ms);
+    for block in 0..120 {
+        let time_ms = block as f64 * block_ms;
+        let pitch = voice(time_ms - block_ms / 2.0 - 1000.0);
+        engine.process_sample(PitchSample { time_ms, pitch });
+    }
+    engine.live_score()
+}
+
+/// Neighbors are more than two semitones apart, also across octaves.
+fn scale(note: usize) -> f64 {
+    [0.0, 4.0, 8.0][note % 3]
+}
+
+fn scale_at(ms: f64) -> Option<f64> {
+    (0.0..3200.0)
+        .contains(&ms)
+        .then(|| scale((ms / 200.0) as usize))
+}
+
+#[test]
+fn easier_levels_forgive_a_voice_that_is_early_or_late() {
+    use Difficulty::{Easy, Hard, Medium};
+    let shifted = |level, late: f64| sing_a_scale(level, |ms| scale_at(ms - late));
+    for level in [Easy, Medium, Hard] {
+        assert_eq!(shifted(level, 0.0), 10_000, "{level:?}");
+    }
+    for late in [-90.0, 90.0] {
+        assert_eq!(shifted(Easy, late), 10_000, "{late} ms");
+        assert!(shifted(Medium, late) < 8_500, "{late} ms");
+        assert!(shifted(Hard, late) < 7_000, "{late} ms");
+    }
+    assert_eq!(shifted(Medium, 40.0), 10_000);
+    assert_eq!(shifted(Medium, -40.0), 10_000);
+    // Whoever is a whole note late has missed the song on every level.
+    assert!(shifted(Easy, 200.0) < 6_000);
+}
+
+#[test]
+fn consonants_cost_nothing_and_real_gaps_do() {
+    use Difficulty::{Easy, Hard, Medium};
+    // Every syllable begins with a sound that has no pitch.
+    let after = |level, consonant_ms: f64| {
+        sing_a_scale(level, |ms| {
+            scale_at(ms).filter(|_| ms.rem_euclid(200.0) >= consonant_ms)
+        })
+    };
+    for level in [Easy, Medium, Hard] {
+        assert_eq!(after(level, 60.0), 10_000, "{level:?}");
+        assert!(after(level, 190.0) < 7_000, "{level:?}");
+        // Nobody sings every second note: half of the points are gone.
+        let half = sing_a_scale(level, |ms| scale_at(ms).filter(|_| ms % 400.0 < 200.0));
+        assert!(half < 7_000, "{level:?}: {half}");
+        assert_eq!(sing_a_scale(level, |_| None), 0);
+    }
+}
+
+#[test]
+fn tolerance_in_time_makes_no_wrong_tone_right() {
+    use Difficulty::{Easy, Hard, Medium};
+    for level in [Easy, Medium, Hard] {
+        // Half an octave away from both notes, so not on the way between them either.
+        let song = song(": 0 8 0 la\n: 8 8 1 la\n- 16");
+        let mut engine = ScoringEngine::new(&song, level);
+        for beat in 0..16 {
+            sample(&mut engine, beat as f64, Some(6.0));
+        }
+        assert_eq!(engine.live_score(), 0, "{level:?}");
+    }
+}
+
+#[test]
+fn a_beat_waits_for_the_tone_after_a_gap_but_not_beyond_the_song() {
+    let song = song(": 0 2 0 la\n- 2");
+    let at = |time_ms, pitch| PitchSample { time_ms, pitch };
+    let new = || {
+        let mut engine = ScoringEngine::new(&song, Difficulty::Hard);
+        engine.process_sample(at(70.0, None));
+        engine
+    };
+    let mut engine = new();
+    assert_eq!(engine.decided_notes(), 0);
+    engine.process_sample(at(160.0, Some(0.0)));
+    assert_eq!(engine.live_score(), 4500, "heard in time");
+    let mut engine = new();
+    engine.process_sample(at(165.0, Some(0.0)));
+    engine.process_sample(at(190.0, Some(0.0)));
+    assert_eq!(engine.live_score(), 4540, "too late for the first beat");
+    // At the end of the song a silent beat is missed at once, and the line ends.
+    let mut engine = new();
+    engine.process_sample(at(188.0, None));
+    assert!(!engine.finished());
+    engine.settle();
+    assert!(engine.finished());
+    assert_eq!(engine.live_score(), 0);
+    // What nobody has heard stays open.
+    let mut engine = new();
+    engine.settle();
+    assert!(!engine.finished());
+}
+
+#[test]
+fn the_picture_shows_what_the_points_count() {
+    let song = song(": 0 4 0 la\n: 4 4 5 la\n- 8");
+    let at = |time_ms, pitch| PitchSample { time_ms, pitch };
+    let mut engine = ScoringEngine::new(&song, Difficulty::Easy);
+    engine.process_sample(at(300.0, Some(0.2)));
+    // The first note ends at 500 ms.
+    for (time_ms, sung, shown) in [
+        (350.0, None, Some(0.2)),
+        (450.0, Some(8.0), Some(8.0)),
+        (560.0, Some(0.0), Some(5.0)),
+        (620.0, Some(0.0), Some(0.0)),
+    ] {
+        let sample = at(time_ms, sung);
+        engine.process_sample(sample);
+        assert_eq!(engine.judged(sample).pitch, shown, "at {time_ms}");
+    }
+}
+
+#[test]
+fn a_glide_between_two_notes_is_no_wrong_tone_on_easier_levels() {
+    let song = song(": 0 1 0 la\n: 1 1 6 la\n- 2");
+    let score = |level, sung| {
+        let mut engine = ScoringEngine::new(&song, level);
+        // The second note begins at 125 ms, and its beat is decided at 187.5 ms.
+        engine.process_sample(PitchSample {
+            time_ms: 188.0,
+            pitch: Some(sung),
+        });
+        engine.process_sample(PitchSample {
+            time_ms: 400.0,
+            pitch: Some(sung),
+        });
+        engine.live_score()
+    };
+    assert!(score(Difficulty::Easy, 3.0) > 4_000, "on the way");
+    assert!(score(Difficulty::Easy, -9.0) > 4_000, "an octave lower");
+    assert_eq!(score(Difficulty::Easy, 9.0), 0, "beyond the note");
+    // More than 50 ms after the change, only Easy forgives it.
+    assert_eq!(score(Difficulty::Medium, 3.0), 0);
+    assert_eq!(score(Difficulty::Hard, 3.0), 0);
 }

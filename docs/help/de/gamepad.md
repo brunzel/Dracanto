@@ -44,7 +44,7 @@ gilt auf jeder Seite, die diese Frage zeigt. Sonst behalten beide ihre übliche 
 
 Auf der Ergebnisseite spielt ein Druck auf einen der Sticks die aufgenommenen Stimmen ab oder hält sie an.
 Bei Open Mic wählt er ein Profil für den Gast, auf der Mikrofonseite blendet er das Mikrofon aus oder
-ein.
+ein, und ein Handy, das weg ist, entfernt er.
 
 ## In der Songauswahl
 

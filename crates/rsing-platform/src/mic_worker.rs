@@ -1,7 +1,7 @@
 //! Opens, watches and reopens microphones on a thread of its own: a device
 //! may need seconds to start and must never hold up a frame of the game.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -97,6 +97,13 @@ impl InputHealth {
     }
 }
 
+/// Sound of one microphone, and how long ago it ended.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Block {
+    pub sound: Vec<f32>,
+    pub age_ms: f64,
+}
+
 /// What the audio callback hands over for one player.
 #[derive(Default)]
 pub(crate) struct PlayerInput {
@@ -105,8 +112,10 @@ pub(crate) struct PlayerInput {
     source: Mutex<Option<(String, i64)>>,
     /// How much of the microphone in the network with this name was read.
     known: Mutex<(String, u64)>,
-    /// The newest block that was not read yet, empty without one.
-    latest: Mutex<Vec<f32>>,
+    /// The blocks that were not read yet, and when they ended.
+    waiting: Mutex<VecDeque<(Instant, Vec<f32>)>>,
+    /// When the newest block ended.
+    ended: Mutex<Option<Instant>>,
     /// Amplification in dB, as the bits of an `f32`.
     gain_db: AtomicU32,
     /// Everything since it was read last, while somebody wants that.
@@ -116,6 +125,10 @@ pub(crate) struct PlayerInput {
 /// Samples of one player that wait to be written. A reader that comes that late
 /// has lost the rest, and [`PlayerInput::take_all`] goes on with what is there.
 const MOST_WAITING: usize = 44_100 * 20;
+
+/// Blocks of one player that wait for the scoring: 1.5 seconds. A picture that hangs for a
+/// moment loses none of them.
+const MOST_BLOCKS: usize = 32;
 
 /// From this level on, an amplified voice is bent instead of cut off.
 const SOFT_FROM: f32 = 0.8;
@@ -177,7 +190,8 @@ impl PlayerInput {
         all.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
-    pub fn put(&self, mut block: Vec<f32>) {
+    /// A block that ended `age_ms` ago.
+    pub fn put(&self, mut block: Vec<f32>, age_ms: f64) {
         let db = f32::from_bits(self.gain_db.load(Ordering::Relaxed));
         if db != 0.0 {
             let gain = 10f32.powf(db / 20.0);
@@ -190,11 +204,41 @@ impl PlayerInput {
                 all.extend_from_slice(&block);
             }
         }
-        *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = block;
+        let now = Instant::now();
+        let age = Duration::from_secs_f64(age_ms.clamp(0.0, 1_000.0) / 1000.0);
+        let ended = now.checked_sub(age).unwrap_or(now);
+        *self.ended.lock().unwrap_or_else(PoisonError::into_inner) = Some(ended);
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        if waiting.len() == MOST_BLOCKS {
+            waiting.pop_front();
+        }
+        waiting.push_back((ended, block));
     }
 
+    /// The newest block that was not read yet, empty without one. Older ones are gone.
     pub fn take(&self) -> Vec<f32> {
-        std::mem::take(&mut *self.latest.lock().unwrap_or_else(PoisonError::into_inner))
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        let newest = waiting.pop_back();
+        waiting.clear();
+        newest.map(|(_, block)| block).unwrap_or_default()
+    }
+
+    /// Every block that was not read yet, the oldest first.
+    pub fn take_blocks(&self) -> Vec<Block> {
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        let blocks = waiting.drain(..);
+        blocks
+            .map(|(ended, sound)| Block {
+                sound,
+                age_ms: ended.elapsed().as_secs_f64() * 1000.0,
+            })
+            .collect()
+    }
+
+    /// How long ago the newest block ended.
+    pub fn age_ms(&self) -> f64 {
+        let ended = self.ended.lock().unwrap_or_else(PoisonError::into_inner);
+        ended.map_or(0.0, |ended| ended.elapsed().as_secs_f64() * 1000.0)
     }
 }
 
@@ -590,7 +634,7 @@ mod tests {
                 for route in routes {
                     if let Some(sample) = sound(name, route.channel) {
                         route.input.health.delivered(now_ms, sample != 0.0);
-                        route.input.put(vec![sample; 4]);
+                        route.input.put(vec![sample; 4], 0.0);
                     }
                 }
             }
@@ -745,10 +789,10 @@ mod tests {
     fn a_quiet_voice_is_amplified_and_never_leaves_full_scale() {
         let input = PlayerInput::default();
         let voice = vec![0.05, -0.1, 0.3, -0.9];
-        input.put(voice.clone());
+        input.put(voice.clone(), 0.0);
         assert_eq!(input.take(), voice, "0 dB change nothing");
         input.set_gain_db(12.0);
-        input.put(voice);
+        input.put(voice, 0.0);
         let louder = input.take();
         assert!((louder[0] - 0.199).abs() < 0.001 && (louder[1] + 0.398).abs() < 0.001);
         assert!(louder[2] > 0.95 && louder[2] <= 1.0);
@@ -761,21 +805,21 @@ mod tests {
     #[test]
     fn a_recording_gets_every_block_and_the_pitch_only_the_newest() {
         let input = PlayerInput::default();
-        input.put(vec![0.1; 4]);
+        input.put(vec![0.1; 4], 0.0);
         assert!(input.take_all().is_empty(), "nobody records");
         input.keep_all(true);
-        input.put(vec![0.2; 4]);
-        input.put(vec![0.3; 4]);
+        input.put(vec![0.2; 4], 0.0);
+        input.put(vec![0.3; 4], 0.0);
         assert_eq!(input.take(), [0.3; 4]);
         assert_eq!(input.take_all(), [[0.2; 4], [0.3; 4]].concat());
         assert!(input.take_all().is_empty());
         input.keep_all(false);
-        input.put(vec![0.4; 4]);
+        input.put(vec![0.4; 4], 0.0);
         assert!(input.take_all().is_empty());
         // Nobody reads: the memory stays bounded.
         input.keep_all(true);
         for _ in 0..30 {
-            input.put(vec![0.0; 44_100]);
+            input.put(vec![0.0; 44_100], 0.0);
         }
         assert_eq!(input.take_all().len(), MOST_WAITING);
     }

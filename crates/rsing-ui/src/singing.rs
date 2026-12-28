@@ -2731,7 +2731,7 @@ mod tests {
             let view = GameplayView {
                 voice_of: engine.voice_of(),
                 feedback: Some(&engine.feedback),
-                samples: &engine.samples,
+                samples: &engine.judged,
                 note_hits: engine.note_hits(),
                 difficulties: engine.difficulties(),
                 ..GameplayView::new(&voices)

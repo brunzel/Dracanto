@@ -32,6 +32,9 @@ pub struct Singer<'a> {
     pub song: &'a Song,
     pub samples: &'a [PitchSample],
     pub difficulty: Difficulty,
+    /// From the middle of the sound behind a sample to its time: half a block for a
+    /// microphone at the computer, nothing for a phone.
+    pub behind_ms: f64,
 }
 
 struct Target {
@@ -42,15 +45,15 @@ struct Target {
 
 /// By how much the microphone delay should grow (or shrink, if negative) so
 /// that the singing fits the notes, in milliseconds. `None` unless the evidence
-/// is clear. The `singers` sang into the same microphone. `capture_ms` is the length of audio behind each sample.
-pub fn fit_delay(singers: &[Singer<'_>], capture_ms: f64) -> Option<i64> {
+/// is clear. The `singers` sang into the same microphone.
+pub fn fit_delay(singers: &[Singer<'_>]) -> Option<i64> {
     let changes: Vec<i64> = (-RANGE_MS..=RANGE_MS).step_by(STEP_MS as usize).collect();
     let mut total = vec![0; changes.len()];
     let mut samples = 0;
     let mut best = Vec::new();
     for singer in singers {
         let targets = targets(singer.song);
-        let voice = voice(singer.samples, &targets, capture_ms);
+        let voice = voice(singer.samples, &targets, singer.behind_ms);
         if voice.len() < MIN_SAMPLES {
             continue;
         }
@@ -108,14 +111,13 @@ fn targets(song: &Song) -> Vec<Target> {
 }
 
 /// Time and pitch of everything sung around the notes. What is said or sung in
-/// a break does not count. A sample is stamped at the end of its audio and
-/// stands for the middle of it.
-fn voice(samples: &[PitchSample], targets: &[Target], capture_ms: f64) -> Vec<(f64, f64)> {
+/// a break does not count. A sample stands for the middle of its sound.
+fn voice(samples: &[PitchSample], targets: &[Target], behind_ms: f64) -> Vec<(f64, f64)> {
     let reach = RANGE_MS as f64;
     let mut next = 0;
     samples
         .iter()
-        .filter_map(|s| Some((s.time_ms - capture_ms / 2.0, s.pitch?)))
+        .filter_map(|s| Some((s.time_ms - behind_ms, s.pitch?)))
         .filter(|&(time, _)| {
             while targets.get(next).is_some_and(|t| t.end_ms + reach <= time) {
                 next += 1;

@@ -48,7 +48,7 @@ den [Einstellungen](settings.md#party-und-challenge).
 3. Gefällt einem Team der Song nicht, gibt es einen **Joker** für einen anderen aus: mit `1`, `2` oder `3`
    oder einem Klick auf **Anderer Song · 1 Joker**. Die Zahl steht für das Team.
 4. `Enter` startet den Song. Team 1 nimmt das Mikrofon von Spieler 1, Team 2 das von Spieler 2, Team 3 das
-   von Spieler 3.
+   von Spieler 3. Wer ein [Handy](microphones.md#handys) als Mikrofon hat, singt in dieses.
 
 ![Eine Partyrunde mit Modus, Regel und einer Person aus jedem Team](pictures/party-round.jpg)
 

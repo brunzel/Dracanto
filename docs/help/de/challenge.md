@@ -10,6 +10,7 @@ denselben Song gegeneinander. Wollt ihr lieber in Teams singen, wählt eine [Par
    und `→` ändern sie. Nach dem ersten Ziehen steht sie für diese Runde fest.
 3. Zieht mit `Enter` oder `R` einen Song.
 4. `Enter` startet den Song. Der erste Name nimmt das Mikrofon von Spieler 1, der zweite das von Spieler 2.
+   Wer ein [Handy](microphones.md#handys) als Mikrofon hat, singt in dieses.
 5. Die Rangliste zeigt das nächste Paar. `Esc` öffnet sie vor einem Song jederzeit.
 
 ![Eine Runde der Challenge: zwei Leute und der ausgeloste Song](pictures/challenge-round.jpg)

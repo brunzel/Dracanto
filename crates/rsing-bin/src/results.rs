@@ -58,7 +58,6 @@ impl DelayHint {
         let (send, receive) = channel();
         let worker = std::thread::Builder::new().name("delay-fit".into());
         let spawned = worker.spawn(move || {
-            let capture_ms = engine.block_duration_ms();
             let several = mics.len() > 1;
             let better = mics.into_iter().filter_map(|(input, players)| {
                 let counted = players.iter().filter(|&&player| !engine.uncounted[player]);
@@ -67,9 +66,10 @@ impl DelayHint {
                         song: &voices[engine.voice_of()[player]].song,
                         samples: &engine.samples[player],
                         difficulty: engine.difficulties()[player],
+                        behind_ms: engine.behind_ms(player),
                     })
                     .collect();
-                let change = rsing_scoring::delay_fit::fit_delay(&singers, capture_ms)?;
+                let change = rsing_scoring::delay_fit::fit_delay(&singers)?;
                 let old_ms = engine.mic_delay_of(players[0]).round() as i64;
                 let new_ms = old_ms + change;
                 // A delay that cannot be set must have another reason.

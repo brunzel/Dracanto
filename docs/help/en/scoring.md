@@ -8,7 +8,7 @@ and 1,000 for the line bonus.
 - The points of a note depend on its length. Golden notes count twice.
 - The octave does not matter. Sing where your voice feels at home.
 - Freestyle notes give no points.
-- Silence costs nothing but the points of the note.
+- Silence costs nothing but the points of the note. Consonants and short breaths cost nothing at all.
 - The line bonus starts when 40 % of a line are hit and is complete at 90 %. Without the
   [line bonus](settings.md#line-bonus), the notes alone give the 10,000 points.
 - With [Sing together](settings.md#sing-together), all singers of a song share their average.
@@ -17,11 +17,13 @@ and 1,000 for the line bonus.
 
 Each player has their own level.
 
-| Level | A note counts when you are |
-|---|---|
-| **Easy** | within two semitones |
-| **Medium** | within one semitone |
-| **Hard** | on the semitone |
+| Level | A note counts when you are | Too early or too late |
+|---|---|---|
+| **Easy** | within two semitones | up to 100 ms cost nothing |
+| **Medium** | within one semitone | up to 50 ms cost nothing |
+| **Hard** | on the semitone | costs points at once |
+
+On Easy and Medium, the glide from one note to the next counts within this time, too.
 
 ## Stars
 

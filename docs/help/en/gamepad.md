@@ -42,7 +42,8 @@ X and Y, on a PlayStation Square and Triangle, do something else on each screen:
 If a result cannot be saved, X tries again and Y goes on without recording, on every screen that
 shows this question. Elsewhere they keep their usual meaning.
 
-On the microphone page, pressing one of the sticks hides the microphone or shows it again.
+On the microphone page, pressing one of the sticks hides the microphone or shows it again, and
+removes a phone that is away.
 On the results, pressing one of the sticks plays the recorded voices, or stops them.
 In Open Mic, it chooses a profile for the guest.
 

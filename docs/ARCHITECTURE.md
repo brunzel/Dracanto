@@ -12,7 +12,7 @@ media files and devices stay at the edges.
 
 ```mermaid
 graph TD
-    bin[rsing-bin<br/>uses every crate] --> ui[rsing-ui]
+    bin[rsing-bin<br/>uses every crate but rsing-phone-web] --> ui[rsing-ui]
     bin --> video[rsing-video]
     ui --> scoring[rsing-scoring]
     ui --> library[rsing-library]
@@ -27,6 +27,13 @@ graph TD
     library --> platform
     scoring --> format
     ui --> format
+    bin --> phone[rsing-phone]
+    phone --> scoring
+    phone --> library
+    phone --> audio
+    phone --> format
+    phone --> platform
+    web[rsing-phone-web<br/>in the browser of the phone] --> pitch
 ```
 
 | Crate | Owns |
@@ -225,18 +232,27 @@ have no second copy. All functions here block, so they run on a worker.
   sing every song.
 - **Rap** is hit by any voiced sound, because charts leave its pitch at an arbitrary value.
   Freestyle notes earn nothing and cost nothing.
-- **Each beat is decided once,** at its middle, by the first pitch at or after it. The time is
+- **Each beat is decided once,** by the first pitch at or after its middle. The time is
   the song clock minus the delay of the singer's microphone. A beat stays open for one beat or two microphone
   blocks (93 ms), whichever is longer; otherwise fast charts could not reach full points even
   with perfect singing. Longer gaps earn nothing, so lost input is never filled in.
+- **Tolerance in time.** Easy forgives 100 ms, Medium 50 ms, Hard nothing (`time_tolerance_ms`): within
+  this time before and after the change of a note, the tone of the other note counts, and so does every
+  tone on the way between the two. Without it, a singer who is right but 100 ms late lost about a third
+  of the points on Easy, although the level promises to be kind.
+- **Consonants.** A sound without a pitch does not miss a beat if the right tone is heard within 100 ms
+  before or after it, on every level (`GAP_TOLERANCE_MS`). Nobody sings s, t or k at a pitch, and they
+  cost even good singers about a tenth of their points. So such a beat is decided a little later. At the
+  end of a song `settle` ends the waiting.
+- **The picture shows what counts.** `ScoringEngine::judged` turns a pitch into the one that the points
+  see. The bars on the screen take it; the delay hint and the statistics take the pitches as sung.
 - **Pitches with their own time.** An input behind a network, such as a phone, stamps every pitch, and
   the stamp counts instead of the arrival (`GameplayEngine::process_stamped`). `SongTimeline` turns the
   time of the computer into song time. It is no second clock: it only relates the two, from about a
   second of looks at the song clock, and nothing from a pause or from before a jump gets a song time.
   For such a player the beats stay open 150 ms longer (`LATE_PITCH_MS`), and all that waits for the
   slowest microphone waits for that, too. What comes later is lost, and it is not drawn either, since a
-  hit without points would be a lie. Other microphones are decided as early as before. No
-  input of the game uses this yet, see [Phones as microphones](PHONES.md).
+  hit without points would be a lie. Phones use this, see [Phones as microphones](PHONES.md).
 - **Without the line bonus** the notes alone make the 10,000 points, so the scale stays the same.
   **Sing together** gives everybody the average of the group. Both change what a score means. So such
   a round is stored like one with a changed difficulty (`ranked()` is false), and that keeps it out
@@ -249,6 +265,12 @@ have no second copy. All functions here block, so they run on a worker.
 - **What concerns everybody takes the whole song:** start, end, the last note, the start signal and
   the fingerprint. The parts of a duet do not end together, and a round has one clock.
 - **Overlapping analysis windows** were tried and rejected: twice the work, no better scores.
+- **No block is lost.** A device may deliver several blocks at once, and a picture may take longer than a
+  block. Each block waits in a queue of 32 with its age, and gets the time at which it ended
+  (`MicCapture::read_blocks`, `GameplayEngine::process_sound`). The newest block alone would cost
+  hundreds of points on a slow computer.
+- **Low voices.** The detector looks for tones from 80 Hz. Only if it finds none, it looks down to 62 Hz.
+  With the long range from the start, loud music would be taken for a deep voice more often.
 - **Voice detection** accepts tones with a YIN value up to 0.30. A strict limit loses a voice
   that sings over music. The volume gate, not this limit, keeps the loudspeakers out.
 - **A level for every singer.** A level is stored only if it differs from the common one. A
@@ -265,7 +287,9 @@ have no second copy. All functions here block, so they run on a worker.
 
 `SCORING_VERSION` is stored with each round, and only rounds with the same version compete. New
 rounds have version 1. Version 2 belongs to rounds whose lyrics were scored too; they stay
-readable, but nothing writes them. Other rules need version 3.
+readable, but nothing writes them. The tolerance in time and for consonants kept version 1 on purpose:
+a new version would empty all best lists, and the scale is still 10,000 points. The same singing earns a
+little more since then, above all on Easy. Rules that change what is measured need version 3.
 
 ## Audio
 
@@ -1148,7 +1172,7 @@ moved aside like a damaged one instead of being misread.
 ## Help
 
 - **The pages are the Markdown files in [help](help/en/getting-started.md),** embedded into the program.
-  The wiki is made from the same files, so there is one text to keep right. Pages exist in English and
+  A wiki can be made from the same files with `tools/build-wiki.py`; there is none at present. Pages exist in English and
   German; other languages show the English ones.
 - **The page with the keys is made from a table** (`help/keys.rs`) and speaks every language. Tests
   compare the files `keys.md` with it.

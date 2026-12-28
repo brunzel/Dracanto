@@ -12,6 +12,7 @@ them sing the same song against each other. If you would rather sing in teams, c
    category, `←` and `→` change it. After the first draw it stays fixed for this round.
 3. Draw a song with `Enter` or `R`.
 4. `Enter` starts the song. The first name uses the microphone of player 1, the second that of player 2.
+   Whoever has a [phone](microphones.md#phones) as microphone sings into that.
 5. The standings show the next pair. `Esc` opens them at any time before a song.
 
 ![A round of a Challenge: two singers and the song that was drawn](pictures/challenge-round.jpg)

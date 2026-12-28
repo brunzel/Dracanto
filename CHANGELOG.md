@@ -11,6 +11,15 @@
 - Warm up before every song: the game and the phones show the pitch as a line, somebody starts the song
 - Every microphone and every phone model has its own delay, measured on the microphone page (`Enter`)
 - Pitches count by the time at which they were sung
+- Easy and Medium forgive a voice that is a little early or late (100 and 50 ms), not only one that is a
+  little off; consonants and short breaths cost no points on any level
+- No sound of a microphone is lost any more when the computer is busy, and very low voices are heard
+- The song pauses when a phone is lost, and phones that were microphones stay in the list
+- The delay of every singer can be changed in the pause; the row **Mic delay** in the settings is gone
+- `Page Up` and `Page Down` change the volume wherever music plays. New keys for what they did before:
+  `Shift+←` `Shift+→` for the letters of the song list, `↑` `↓` for the pages of the results, `Tab` for the
+  categories of the settings
+- After a pause, a number counts from 3 before the song goes on
 - Hide microphones that nobody sings into, such as those of remote desktops, on the microphone page (`Delete`)
 - The sung notes on the screen only grow: nothing is drawn before the microphone has told it, so no bar
   jumps back
@@ -21,8 +30,9 @@
 - Lists in the statistics scroll with the wheel of the mouse and a bar that can be dragged
 - Results from UltraStar: import and export of `Ultrastar.db`, from the statistics, the settings or by dropping
   the file on the window; they count for records, averages, plays and performances
+- Results, favorites and playlists stay with a song that another program has changed
 - A file `portable.txt` beside the program keeps all data there
-- Every singer stands only once in the best list of a song
+- The top 3 beside a song shows every singer only once; the setting **Top 3 singers** is gone
 - Singers without a profile count in the statistics like all others; the same name is the same person
 - Open Mic: choose the profile of a guest at the computer (`F2`) or on the phone of the organizer
 

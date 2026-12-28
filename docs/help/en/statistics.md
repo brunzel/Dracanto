@@ -36,7 +36,7 @@ Select a chart in the overview to open the page about it.
 - Type to search.
 - Scroll long lists with the wheel of the mouse or with the bar at the right edge. `Page Up` and `Page Down` jump
   by ten rows.
-- `Up` and `Down` in the bar on the left change the page, `Right` leads into it, `Left` back.
+- `↑` and `↓` in the bar on the left change the page, `→` leads into it, `←` back.
 - `Enter` on a column title sorts by it, once more reverses the order.
 - `Enter` on an artist shows the songs of this artist.
 - `F2` shows one player only.
@@ -65,7 +65,7 @@ These results are no records:
 
 UltraStar Deluxe keeps its results in the file `Ultrastar.db`. Drop this file on the window in the
 statistics, the main menu or the settings, or choose **Import / Export** at the end of the bar on the left and then
-**Import results**. **Settings → Songs → Results from UltraStar** opens the same dialog. The file is only read.
+**Import results**. **Settings → Song selection → Results from UltraStar** opens the same dialog. The file is only read.
 
 You find it here, unless UltraStar was only unpacked. Then it is beside the program:
 

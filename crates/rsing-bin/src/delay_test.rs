@@ -26,7 +26,7 @@ struct Ear {
 }
 
 impl Ear {
-    /// `samples` arrived when the song clock stood at `arrived_ms`.
+    /// `samples` ended when the song clock stood at `arrived_ms`.
     fn listen(&mut self, samples: &[f32], arrived_ms: f64) {
         let detector = rsing_pitch::PitchDetector {
             sample_rate: SAMPLE_RATE,
@@ -89,17 +89,20 @@ impl DelayTest {
     }
 
     /// Take over everything that every player's microphone has recorded since the last call,
-    /// as `sound` or, from a phone, as `pitches`. Returns the result at the end.
+    /// as `sound` that ended `ages_ms` ago or, from a phone, as `pitches`. Returns the result
+    /// at the end.
     pub(super) fn listen(
         &mut self,
         sound: &[Vec<f32>],
+        ages_ms: &[f64],
         pitches: &[Vec<RemotePitch>],
         dt_ms: f64,
         old_ms: i64,
     ) -> Option<Finding> {
         let position_ms = self.tones.position_ms();
         if let Some(samples) = sound.get(self.player) {
-            self.ear.listen(samples, position_ms);
+            let age_ms = ages_ms.get(self.player).copied().unwrap_or(0.0);
+            self.ear.listen(samples, position_ms - age_ms);
         }
         if position_ms > 0.0 {
             self.timeline.look(mic::clock_ms(), position_ms);
@@ -253,7 +256,7 @@ impl Places {
 }
 
 const OFFER: &str = "Twelve tones show how late this microphone hears the loudspeakers. Hold it as if you were singing, and be quiet.";
-const RUNNING: &str = "Measuring … Please be quiet.";
+const RUNNING: &str = "Measuring… Please be quiet.";
 
 /// The measurement in place of the pitch.
 pub(super) fn draw(
@@ -375,7 +378,7 @@ mod tests {
                 sound[player] = samples.map(at).collect();
             }
             sent = complete;
-            if let Some(finding) = test.listen(&sound, &[], FRAME_MS, 200) {
+            if let Some(finding) = test.listen(&sound, &[], &[], FRAME_MS, 200) {
                 return finding;
             }
         }
@@ -417,8 +420,8 @@ mod tests {
 
         // The loudspeakers do not play, so the clock does not move.
         let mut test = start(0);
-        assert!(test.listen(&[], &[], SILENT_AFTER_MS, 200).is_none());
-        let finding = test.listen(&[], &[], 1.0, 200).unwrap();
+        assert!(test.listen(&[], &[], &[], SILENT_AFTER_MS, 200).is_none());
+        let finding = test.listen(&[], &[], &[], 1.0, 200).unwrap();
         assert_eq!((finding.result, finding.delay_ms()), (Result::Silent, None));
     }
 

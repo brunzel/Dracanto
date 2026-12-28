@@ -296,7 +296,13 @@ impl PitchTestSession {
         let test = self.delay_test.as_mut()?;
         test.set_volume(test_volume(settings));
         let old_ms = phones::delay_of(settings, Some(&input));
-        let finding = test.listen(&self.mic.take_all(), pitches, dt_ms, old_ms)?;
+        let finding = test.listen(
+            &self.mic.take_all(),
+            &self.mic.ages_ms(),
+            pitches,
+            dt_ms,
+            old_ms,
+        )?;
         self.stop_delay_test();
         let delay_ms = finding.delay_ms();
         self.finding = Some(finding);

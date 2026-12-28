@@ -14,6 +14,9 @@ pub const NOISY_THRESHOLD: f64 = 0.30;
 pub const DEFAULT_SILENCE: f64 = 0.01;
 /// Default detection range in Hz (singing range).
 pub const DEFAULT_FMIN: f64 = 80.0;
+/// The lowest voices sing below that. Such a tone is looked for only when nothing else was
+/// found: a longer range from the start would take the music around for a voice.
+pub const LOWEST_FMIN: f64 = 62.0;
 pub const DEFAULT_FMAX: f64 = 1100.0;
 
 /// Note names for pitch-to-note conversion (C, C#, D, ... B).
@@ -205,12 +208,18 @@ impl PitchDetector {
         let (cmnd, tau_min) = analyze(
             block,
             self.sample_rate,
-            self.fmin,
+            self.fmin.min(LOWEST_FMIN),
             self.fmax,
             self.silence_threshold,
         )?;
-        let tau = first_dip(&cmnd, tau_min, self.threshold)
-            .or_else(|| noisy_dip(&cmnd, tau_min, self.threshold))?;
+        let usual = (self.sample_rate as f64 / self.fmin) as usize + 1;
+        let usual = &cmnd[..usual.min(cmnd.len())];
+        // Where the usual range ends, the way down to a lower tone is no dip.
+        let inside = |tau: &usize| tau + 1 < usual.len();
+        let tau = first_dip(usual, tau_min, self.threshold)
+            .or_else(|| noisy_dip(usual, tau_min, self.threshold))
+            .filter(inside)
+            .or_else(|| first_dip(&cmnd, tau_min, self.threshold))?;
         Some(hz_to_pitch(
             self.sample_rate as f64 / parabolic_interp(&cmnd, tau),
         ))

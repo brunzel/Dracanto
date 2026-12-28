@@ -2,6 +2,8 @@
 //! 1,000 phrase-bonus points. Input timestamps use the audio clock after
 //! microphone-latency compensation. No renderer or device ownership.
 
+use std::collections::VecDeque;
+
 use rsing_format::{beat_to_ms, Note, Song};
 
 pub mod delay_fit;
@@ -9,6 +11,10 @@ pub mod delay_tones;
 
 pub const NOTE_POINTS: f64 = 9000.0;
 pub const LINE_BONUS_POINTS: f64 = 1000.0;
+
+/// How far the right tone may be away while nothing with a pitch is heard, on every level.
+/// Consonants such as s, t and k have none, and nobody can sing without them.
+pub const GAP_TOLERANCE_MS: f64 = 100.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Difficulty {
@@ -40,6 +46,16 @@ impl Difficulty {
         match self {
             Self::Easy => 2.0,
             Self::Medium => 1.0,
+            Self::Hard => 0.0,
+        }
+    }
+
+    /// By how much a voice may be too early or too late. A tone counts for its note and
+    /// for this long before and after it.
+    pub fn time_tolerance_ms(self) -> f64 {
+        match self {
+            Self::Easy => 100.0,
+            Self::Medium => 50.0,
             Self::Hard => 0.0,
         }
     }
@@ -238,6 +254,14 @@ pub struct ScoringEngine {
     cursor: usize,
     offset: f64,
     last_sample_ms: f64,
+    /// The song has come this far, with or without input.
+    now_ms: f64,
+    /// See [`Self::settle`].
+    over: bool,
+    /// The newest samples, back to those that can still matter for the current beat.
+    recent: VecDeque<PitchSample>,
+    /// From the middle of the sound behind a sample to its time.
+    behind_ms: f64,
     note_points: f64,
     golden_points: f64,
     line_bonus: f64,
@@ -262,6 +286,10 @@ impl ScoringEngine {
             cursor: 0,
             offset: 0.0,
             last_sample_ms: f64::NEG_INFINITY,
+            now_ms: f64::NEG_INFINITY,
+            over: false,
+            recent: VecDeque::new(),
+            behind_ms: 0.0,
             note_points: 0.0,
             golden_points: 0.0,
             line_bonus: 0.0,
@@ -329,7 +357,7 @@ impl ScoringEngine {
         };
     }
 
-    /// Declare that each sample stands for `capture_ms` of audio.
+    /// Declare that each sample stands for the `capture_ms` of audio before its time.
     ///
     /// On fast charts one captured block spans several beats and has to decide
     /// all of them. Reads also arrive up to a frame and an output buffer late,
@@ -338,7 +366,14 @@ impl ScoringEngine {
     pub fn set_capture_interval(&mut self, capture_ms: f64) {
         if capture_ms.is_finite() {
             self.window_ms = self.beat_ms.max(2.0 * capture_ms);
+            self.behind_ms = capture_ms / 2.0;
         }
+    }
+
+    /// How long before the time of a sample the middle of its sound was. Only a phone
+    /// stamps the middle itself.
+    pub fn set_behind_ms(&mut self, behind_ms: f64) {
+        self.behind_ms = behind_ms;
     }
 
     /// Midpoint of the current beat cell. Standard integer charts match
@@ -351,44 +386,80 @@ impl ScoringEngine {
         })
     }
 
-    /// Close beats for which no timely input arrived. A later pitch must not
-    /// fill a capture gap. Skip whole runs arithmetically, including huge notes.
+    /// The song goes on without input. Beats for which none arrives in time are missed: a
+    /// later pitch must not fill a gap in the capture.
     pub fn advance_without_input(&mut self, time_ms: f64) {
-        if !time_ms.is_finite() {
-            return;
-        }
-        while let Some(midpoint) = self.midpoint() {
-            let overdue = time_ms - midpoint - self.window_ms;
-            if overdue < 0.0 {
-                break;
-            }
-            let remaining = self.notes[self.cursor].length - self.offset;
-            let missed = (overdue / self.beat_ms).floor() + 1.0;
-            self.close_beats(missed.min(remaining));
+        if time_ms.is_finite() {
+            self.now_ms = self.now_ms.max(time_ms);
+            self.decide();
         }
     }
 
-    /// Consume fresh input once, at or after a beat midpoint. The first sample
-    /// in [midpoint, midpoint + window) decides that beat, including silence.
-    /// The window is one beat, or longer for coarse capture blocks.
+    /// Consume fresh input once. The first sample in [midpoint, midpoint + window)
+    /// speaks for a beat:
+    ///
+    /// - A voice hits it with the pitch of the note, or, if it is a little early or late,
+    ///   with that of a note close by or on the way there ([`Difficulty::time_tolerance_ms`]).
+    /// - Silence and sounds without a pitch miss it, unless the right tone is heard just
+    ///   before or after ([`GAP_TOLERANCE_MS`]).
     pub fn process_sample(&mut self, sample: PitchSample) {
+        /// More than any tolerance and half a block.
+        const KEPT_MS: f64 = 400.0;
         if !sample.time_ms.is_finite() || sample.time_ms <= self.last_sample_ms {
             return;
         }
         self.last_sample_ms = sample.time_ms;
-        self.advance_without_input(sample.time_ms);
+        self.now_ms = self.now_ms.max(sample.time_ms);
+        let needed = self.midpoint().unwrap_or(f64::INFINITY).min(sample.time_ms) - KEPT_MS;
+        let old = self.recent.partition_point(|s| s.time_ms < needed);
+        self.recent.drain(..old);
+        self.recent.push_back(sample);
+        self.decide();
+    }
+
+    /// The song is over: nobody waits any longer for the right tone beside a gap. Beats that
+    /// have not been heard stay undecided.
+    pub fn settle(&mut self) {
+        self.over = true;
+        self.decide();
+        self.over = false;
+    }
+
+    /// Decide every beat that nothing can change any more. Skip whole runs without input
+    /// arithmetically, including huge notes.
+    fn decide(&mut self) {
         while let Some(midpoint) = self.midpoint() {
-            if midpoint > sample.time_ms {
-                break;
+            let at = self.recent.partition_point(|s| s.time_ms < midpoint);
+            let own = self.recent.get(at).copied();
+            let known_ms = own.map_or(self.now_ms, |sample| sample.time_ms);
+            let overdue = known_ms - midpoint - self.window_ms;
+            if overdue >= 0.0 {
+                let remaining = self.notes[self.cursor].length - self.offset;
+                let missed = (overdue / self.beat_ms).floor() + 1.0;
+                self.close_beats(missed.min(remaining));
+                continue;
             }
-            let note = &mut self.notes[self.cursor];
+            let Some(own) = own else {
+                break;
+            };
+            let note = &self.notes[self.cursor];
+            let hit = note.weight > 0.0
+                && match own.pitch {
+                    Some(sung) => self.fits(note, sung) || self.fits_nearby(note, midpoint, sung),
+                    None if self.heard_around(note, midpoint).is_some() => true,
+                    None => {
+                        let last = midpoint + GAP_TOLERANCE_MS + self.behind_ms;
+                        let heard = self.over || self.last_sample_ms >= last;
+                        if !heard && self.now_ms < last + self.window_ms {
+                            // The right tone may still come.
+                            break;
+                        }
+                        false
+                    }
+                };
             let length = (note.length - self.offset).min(1.0);
-            let tolerance = self.difficulty.pitch_tolerance();
-            if note.weight > 0.0
-                && sample
-                    .pitch
-                    .is_some_and(|sung| note_matches(sung, note.pitch, tolerance))
-            {
+            if hit {
+                let note = &mut self.notes[self.cursor];
                 let hit_weight = length * note.weight;
                 note.hit_weight += hit_weight;
                 self.lines[note.line].hit_weight += hit_weight;
@@ -400,6 +471,71 @@ impl ScoringEngine {
             }
             self.close_beats(length);
         }
+    }
+
+    fn fits(&self, note: &NoteState, sung: f64) -> bool {
+        note.weight > 0.0 && note_matches(sung, note.pitch, self.difficulty.pitch_tolerance())
+    }
+
+    /// Whether a singer of `note` is only a little early or late: this is the tone of a note
+    /// that is just over or about to begin, or one on the way between the two. Rap has no
+    /// tone of its own.
+    fn fits_nearby(&self, note: &NoteState, time_ms: f64, sung: f64) -> bool {
+        let reach = self.difficulty.time_tolerance_ms();
+        let Some(pitch) = note.pitch.filter(|_| reach > 0.0) else {
+            return false;
+        };
+        let tolerance = self.difficulty.pitch_tolerance();
+        let on_the_way = |other: &NoteState| {
+            let Some(other) = other.pitch.filter(|_| other.weight > 0.0) else {
+                return false;
+            };
+            // In any octave.
+            let (low, high) = (pitch.min(other) - tolerance, pitch.max(other) + tolerance);
+            sung.is_finite() && (sung.round() - low).rem_euclid(12.0) <= high - low
+        };
+        let begun = self.notes.partition_point(|n| n.start_ms <= time_ms);
+        let (before, after) = self.notes.split_at(begun);
+        let end = |n: &NoteState| n.start_ms + n.length * self.beat_ms;
+        before
+            .iter()
+            .rev()
+            .take_while(|n| end(n) >= time_ms - reach)
+            .any(on_the_way)
+            || after
+                .iter()
+                .take_while(|n| n.start_ms <= time_ms + reach)
+                .any(on_the_way)
+    }
+
+    /// The tone that hits `note` closely before or after a moment.
+    fn heard_around(&self, note: &NoteState, time_ms: f64) -> Option<f64> {
+        let away_ms = |s: &PitchSample| (s.time_ms - self.behind_ms - time_ms).abs();
+        let near = |s: &&PitchSample| away_ms(s) <= GAP_TOLERANCE_MS;
+        let mut tones = self.recent.iter().filter(near).filter_map(|s| s.pitch);
+        tones.find(|&sung| self.fits(note, sung))
+    }
+
+    /// A sample as the points see it: where a tone counts although it came too early or too
+    /// late, or where a gap does not matter, it has the pitch of its note. The picture
+    /// takes this, so it never shows something else than what is counted.
+    pub fn judged(&self, sample: PitchSample) -> PitchSample {
+        let begun = self
+            .notes
+            .partition_point(|note| note.start_ms <= sample.time_ms);
+        let on = self.notes[..begun].last().filter(|note| {
+            note.weight > 0.0 && sample.time_ms < note.start_ms + note.length * self.beat_ms
+        });
+        let Some(note) = on else {
+            return sample;
+        };
+        let pitch = match sample.pitch {
+            Some(sung) if self.fits(note, sung) => Some(sung),
+            Some(sung) if self.fits_nearby(note, sample.time_ms, sung) => note.pitch,
+            Some(sung) => Some(sung),
+            None => self.heard_around(note, sample.time_ms - self.behind_ms),
+        };
+        PitchSample { pitch, ..sample }
     }
 
     /// The next `beats` of the current note are decided, hit or not.

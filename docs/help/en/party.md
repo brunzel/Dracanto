@@ -48,7 +48,7 @@ in the [settings](settings.md#party-and-challenge).
 3. If a team does not like the song, it spends a **joker** for another one: `1`, `2` or `3`,
    or a click on **Another song · 1 joker**. The number is the team.
 4. `Enter` starts the song. Team 1 uses the microphone of player 1, team 2 that of player 2,
-   team 3 that of player 3.
+   team 3 that of player 3. Whoever has a [phone](microphones.md#phones) as microphone sings into that.
 
 ![A round of a party with its mode, its rule and one singer of each team](pictures/party-round.jpg)
 

@@ -12,6 +12,7 @@ use cpal::{FromSample, Sample, SampleFormat, SupportedStreamConfig};
 use crate::mic_devices::DeviceCache;
 pub use crate::mic_devices::InputDevices;
 pub use crate::mic_remote::{RemoteInput, RemotePitch};
+pub use crate::mic_worker::Block;
 use crate::mic_worker::{self, now_ms, Capture, Command, Route};
 
 /// A karaoke mic never needs more than a handful of channels. Some systems
@@ -404,6 +405,7 @@ struct InputRoute {
 
 struct InputRouter {
     input_channels: usize,
+    output_rate: f64,
     block_size: usize,
     routes: Vec<InputRoute>,
 }
@@ -418,6 +420,7 @@ impl InputRouter {
     ) -> Self {
         InputRouter {
             input_channels,
+            output_rate: f64::from(output_rate),
             block_size: block_size.max(1),
             routes: routes
                 .iter()
@@ -447,7 +450,9 @@ impl InputRouter {
             while route.pending.len() >= self.block_size {
                 let tail = route.pending.split_off(self.block_size);
                 let block = std::mem::replace(&mut route.pending, tail);
-                route.route.input.put(block);
+                // Several blocks can come at once. The rest was recorded after this one.
+                let age_ms = route.pending.len() as f64 * 1000.0 / self.output_rate;
+                route.route.input.put(block, age_ms);
             }
         }
     }
@@ -701,6 +706,20 @@ impl MicCapture {
         players.map(|input| input.take()).collect()
     }
 
+    /// Per player every block since the last look, the oldest first. The scoring takes this:
+    /// a picture that hangs for a moment, or a device that delivers much at once, loses
+    /// nothing.
+    pub fn read_blocks(&self) -> Vec<Vec<Block>> {
+        let players = self.capture.players.iter();
+        players.map(|input| input.take_blocks()).collect()
+    }
+
+    /// Per player how long ago the sound of [`Self::take_all`] ended.
+    pub fn ages_ms(&self) -> Vec<f64> {
+        let players = self.capture.players.iter();
+        players.map(|input| input.age_ms()).collect()
+    }
+
     /// Amplify all microphones before anybody hears them: levels, pitch and
     /// recordings agree.
     pub fn set_gain_db(&self, db: f64) {
@@ -854,12 +873,36 @@ mod tests {
         let [first, second] = &capture.capture.players[..] else {
             panic!("two players");
         };
-        first.put(vec![0.0; 4]);
-        second.put(vec![0.1; 4]);
-        second.put(vec![0.2; 4]);
+        first.put(vec![0.0; 4], 0.0);
+        second.put(vec![0.1; 4], 0.0);
+        second.put(vec![0.2; 4], 0.0);
         assert_eq!(capture.read_available(), vec![vec![0.0; 4], vec![0.2; 4]]);
         assert_eq!(capture.read_available(), vec![Vec::<f32>::new(); 2]);
         assert_eq!(capture.read(), vec![vec![0.0; 4]; 2]);
+    }
+
+    #[test]
+    fn a_device_that_delivers_much_at_once_loses_no_block() {
+        let capture = MicCapture::new(1_000, 4, 1);
+        let input = capture.capture.players[0].clone();
+        let mut router = InputRouter::new(1, 1_000, 1_000, 4, &[Route { channel: 0, input }]);
+        // Ten samples: two whole blocks, and the last two belong to the third one.
+        let packet: Vec<f32> = (1..=10).map(|i| i as f32 / 10.0).collect();
+        router.push(&packet, 1);
+        let blocks = capture.read_blocks().remove(0);
+        let sound: Vec<_> = blocks.iter().map(|block| block.sound.clone()).collect();
+        assert_eq!(sound, [&packet[..4], &packet[4..8]]);
+        // The first one ended four samples before the second one, at one per millisecond.
+        let apart = blocks[0].age_ms - blocks[1].age_ms;
+        assert!((3.9..4.1).contains(&apart), "{apart}");
+        assert!((2.0..1_000.0).contains(&blocks[1].age_ms));
+        assert!(capture.read_blocks()[0].is_empty());
+        assert!(capture.ages_ms()[0] >= 2.0);
+        // Nobody reads for a long time: the newest blocks stay.
+        for _ in 0..200 {
+            router.push(&packet[..4], 1);
+        }
+        assert_eq!(capture.read_blocks()[0].len(), 32);
     }
 
     #[test]

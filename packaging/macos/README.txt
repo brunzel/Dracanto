@@ -32,9 +32,9 @@ MORE
 MADE WITH AI
   The program, its texts and translations, its pictures and Canti were made
   with artificial intelligence, as directed by the author. The game itself
-  contains no AI and sends nothing anywhere.
+  contains no AI and sends nothing to the internet.
 
 MIT KI ERSTELLT
   Das Programm, seine Texte und Übersetzungen, seine Bilder und Canti wurden
   mit künstlicher Intelligenz nach Vorgaben des Autors erstellt. Im Spiel
-  selbst steckt keine KI, und es schickt nichts weg.
+  selbst steckt keine KI, und es schickt nichts ins Internet.

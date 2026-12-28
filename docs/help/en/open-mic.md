@@ -21,6 +21,8 @@ keep devices apart from each other.
 2. The phone warns once, because the computer signs its page itself. Go on anyway.
 3. Enter your name and tap **Sign in**.
 
+The page is in German on a phone set to German, otherwise in English.
+
 The microphone of the phone stays off until you turn it on. The page has the colors of the theme
 of the game, and in its upper corner you see whether the phone is connected.
 
@@ -88,8 +90,8 @@ Your voice stays on your phone. Only pitch and loudness go to the computer, so
 ## After every song
 
 First come the results as always, then the standings of the evening. The average counts,
-because nobody sings equally often. If a microphone failed or a phone lost its connection during a
-song, that song does not count for its singer. `Tab` shows the standings at any time. After the last round
+because nobody sings equally often. If a microphone failed, or if you went on without a lost
+phone, that song does not count for its singer. `Tab` shows the standings between two songs. After the last round
 the winner is announced, and you can go on without an end or start over.
 
 The standings are kept until you start over or close the game.
@@ -119,7 +121,7 @@ it for this phone. It forgets it when somebody signs in there with another name.
 
 ## Phones in the rest of the game
 
-`F10` shows the picture in the menus, so phones can be microphones for the other modes, too.
+`F10` shows the picture on every screen, so phones can be microphones for the other modes, too.
 Every phone belongs to its person: choose your name on the phone, and it is your microphone
 wherever you play. A phone that was away works again as soon as it is back, also after the next
 start of the game. If it goes away during a song, [the song pauses](microphones.md#when-a-phone-is-gone-during-a-song).

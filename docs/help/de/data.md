@@ -17,7 +17,7 @@ anhören und ihre Texte lesen.
 
 | Datei | Inhalt |
 |---|---|
-| `settings.json` | Einstellungen, Favoriten und die Wahl der Mikrofone |
+| `settings.json` | Einstellungen, Favoriten, die Wahl der Mikrofone und ihre Verzögerungen |
 | `playlists.json` | deine [Playlists](playlists.md) |
 | `statistics.sqlite3` | Profile, Verlauf und Rekorde |
 | `statistics.before-….sqlite3` | eine Kopie aus der Zeit, bevor eine neuere Version des Spiels die Statistiken geändert hat; du kannst sie löschen, wenn alles funktioniert |
@@ -47,7 +47,8 @@ Alles aus der Tabelle oben liegt jetzt im Ordner `Data` neben dem Programm. Wenn
 Aufnahmen und das Sitzungsprotokoll dorthin. Der Hauptordner deiner Songs ist `Songs` neben dem Programm.
 
 Hast du auf diesem Computer schon gespielt, fragt das Spiel beim ersten Start, ob es deine
-Einstellungen, Profile und Ergebnisse kopieren soll. Das Original bleibt, wo es ist. Songs werden nicht kopiert.
+Einstellungen, Profile und Ergebnisse kopieren soll. Das Original bleibt, wo es ist. Songs werden nicht kopiert. Danach startet
+das Spiel neu.
 
 [Songordner](settings.md#songordner) auf demselben Laufwerk werden auch dann gefunden, wenn das Laufwerk am
 nächsten Computer einen anderen Buchstaben oder Namen bekommt.
