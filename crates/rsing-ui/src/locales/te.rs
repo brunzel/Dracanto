@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "ఈ ఫైల్‌లో ఫలితాలు కనబడలేదు."),
     ("This is no file with results from UltraStar.", "ఇది UltraStar ఫలితాల ఫైల్ కాదు."),
     ("The results could not be written.", "ఫలితాలను రాయడం సాధ్యం కాలేదు."),
+    ("Import finished", "దిగుమతి పూర్తయింది"),
+    ("Show the results", "ఫలితాలు చూడు"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "UltraStar నుండి {n} ఫలితాలు ఇప్పుడు గేమ్‌లో ఉన్నాయి. {fitting} నీ పాటలవి, {waiting} వాటి పాట కోసం వేచి ఉన్నాయి."),
 ]

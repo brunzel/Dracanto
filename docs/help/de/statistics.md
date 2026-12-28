@@ -70,8 +70,10 @@ Danach zählen die Ergebnisse wie alle anderen: neben dem Song, in den Bestenlis
 schlagen gilt. UltraStar vergibt die Punkte nach etwas anderen Regeln. Ein Duett zählt für die Stimme, die gesungen
 wurde.
 
-Die Statistiken halten beide Spiele auseinander. **Songrekorde** bekommt eine Seite **UltraStar**, die alle
-übernommenen Ergebnisse nennt, und alle anderen Seiten zählen nur, was hier gesungen wurde.
+Am Ende öffnet **Ergebnisse ansehen** die übernommenen Ergebnisse. In den Statistiken findest du sie wieder:
+**Songrekorde** hat eine Seite **Alle** mit dem besten Ergebnis jedes Songs aus beiden Spielen und eine Seite
+**UltraStar** mit allem, was übernommen wurde. Wie oft jemand gesungen hat, der Durchschnitt und der Verlauf
+zählen nur, was hier gesungen wurde.
 
 Du kannst dieselbe Datei noch einmal übernehmen, zum Beispiel nach einem weiteren Abend mit UltraStar. Nichts
 erscheint doppelt. **Übernommene Ergebnisse entfernen** nimmt alle wieder heraus.

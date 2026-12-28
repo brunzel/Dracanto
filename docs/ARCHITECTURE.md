@@ -1075,8 +1075,8 @@ SQLite, bundled with the program, in the folder of the settings.
   adds nothing, and an export gives them back unchanged. Records and lists
   of best results beside a song and in a round read the table like the rounds of this game
   (`leaders`, `top_lists`, `song_history`, `record_holder`, `records_before`): somebody who brings old
-  results along expects to see them there. Plays, averages and the pages of the statistics never do,
-  except for one page of their own and the page of a song. A result without a song waits there and is connected when the library is read.
+  results along expects to see them there. So do the records in the statistics, which also have a page
+  with everything that was imported. Plays, averages and the history never do. A result without a song waits there and is connected when the library is read.
 - **UltraStar deletes its database when anything in it surprises it,** so an export writes the tables
   exactly as its source creates them, always into a new file, and leaves the rest to UltraStar. The file
   has the format from before 2026.5, with a zero behind every name: older versions find nothing without

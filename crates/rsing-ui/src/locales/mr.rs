@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "या फाइलमध्ये निकाल सापडले नाहीत."),
     ("This is no file with results from UltraStar.", "ही UltraStar च्या निकालांची फाइल नाही."),
     ("The results could not be written.", "निकाल लिहिता आले नाहीत."),
+    ("Import finished", "आयात पूर्ण झाले"),
+    ("Show the results", "निकाल पाहा"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "UltraStar मधील {n} निकाल आता गेममध्ये आहेत. {fitting} तुझ्या गाण्यांचे आहेत, {waiting} त्यांच्या गाण्याची वाट पाहत आहेत."),
 ]

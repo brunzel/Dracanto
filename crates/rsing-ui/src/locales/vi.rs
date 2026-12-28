@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "Không tìm thấy kết quả nào trong tệp này."),
     ("This is no file with results from UltraStar.", "Đây không phải là tệp chứa kết quả của UltraStar."),
     ("The results could not be written.", "Không thể ghi kết quả."),
+    ("Import finished", "Đã nhập xong"),
+    ("Show the results", "Xem kết quả"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "{n} kết quả từ UltraStar đã có trong trò chơi. {fitting} thuộc về các bài hát của bạn, {waiting} đang chờ bài hát."),
 ]

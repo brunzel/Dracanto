@@ -23,12 +23,9 @@ pub const VIEWS: [View; 6] = [
     View::Party,
     View::History,
 ];
-/// Pages that share a tab: the view, and the name on its button. Those of the records
-/// are there once results of UltraStar were imported.
-const RECORD_PAGES: [(View, &str); 2] = [
-    (View::Highscores, "Dracanto"),
-    (View::Imported, "UltraStar"),
-];
+/// Pages that share a tab: the view, and the name on its button. The records of all
+/// singers and everything from UltraStar are apart once something was imported.
+const RECORD_PAGES: [(View, &str); 2] = [(View::Highscores, "All"), (View::Imported, "UltraStar")];
 const SONG_PAGES: [(View, &str); 4] = [
     (View::Songs, "Songs"),
     (View::Artists, "Artists"),
@@ -118,6 +115,14 @@ impl StatsState {
         self.query.page = 0;
         self.selected = 0;
         self.focus = FIRST_PAGE + index;
+    }
+    /// The page with everything that came from UltraStar.
+    pub fn show_imported(&mut self) {
+        self.imported = true;
+        let tab = VIEWS.iter().position(|view| *view == View::Highscores);
+        self.tab(tab.unwrap_or(0));
+        self.reset_filters();
+        self.show_page(1);
     }
     pub fn overview(&self) -> bool {
         self.query.view == View::Overview

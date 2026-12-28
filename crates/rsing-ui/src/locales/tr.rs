@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "Bu dosyada sonuç bulunamadı."),
     ("This is no file with results from UltraStar.", "Bu, UltraStar sonuçlarını içeren bir dosya değil."),
     ("The results could not be written.", "Sonuçlar yazılamadı."),
+    ("Import finished", "İçe aktarma tamamlandı"),
+    ("Show the results", "Sonuçları göster"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "UltraStar'dan {n} sonuç artık oyunda. {fitting} tanesi şarkılarına ait, {waiting} tanesi şarkısını bekliyor."),
 ]

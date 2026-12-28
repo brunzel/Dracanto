@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "We no see any result inside this file."),
     ("This is no file with results from UltraStar.", "This one no be file wey get UltraStar results."),
     ("The results could not be written.", "We no fit write the results."),
+    ("Import finished", "Import don finish"),
+    ("Show the results", "Show di results"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "{n} results from UltraStar don enter di game. {fitting} na for your songs, {waiting} dey wait for their song."),
 ]

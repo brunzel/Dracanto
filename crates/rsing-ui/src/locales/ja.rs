@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "このファイルに結果は見つかりませんでした。"),
     ("This is no file with results from UltraStar.", "これは UltraStar の結果のファイルではありません。"),
     ("The results could not be written.", "結果を書き込めませんでした。"),
+    ("Import finished", "インポート完了"),
+    ("Show the results", "結果を見る"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "UltraStar の結果 {n} 件がゲームに入りました。{fitting} 件はあなたの曲のもので、{waiting} 件は曲を待っています。"),
 ]

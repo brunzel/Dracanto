@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "இந்தக் கோப்பில் முடிவுகள் எதுவும் இல்லை."),
     ("This is no file with results from UltraStar.", "இது UltraStar முடிவுகள் உள்ள கோப்பு அல்ல."),
     ("The results could not be written.", "முடிவுகளை எழுத முடியவில்லை."),
+    ("Import finished", "இறக்குமதி முடிந்தது"),
+    ("Show the results", "முடிவுகளைக் காட்டு"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "UltraStar-இன் {n} முடிவுகள் இப்போது விளையாட்டில் உள்ளன. {fitting} உன் பாடல்களுடையவை, {waiting} தங்கள் பாடலுக்காகக் காத்திருக்கின்றன."),
 ]

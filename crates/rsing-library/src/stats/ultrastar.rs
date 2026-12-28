@@ -29,7 +29,7 @@ pub(super) const TABLE: &str = "CREATE TABLE IF NOT EXISTS imported_scores (
 );
 CREATE INDEX IF NOT EXISTS imported_song ON imported_scores(song);";
 /// The results that belong to a song, for the lists of best results.
-pub(super) const IMPORTED: &str = "SELECT song,part,difficulty,player,
+pub(super) const IMPORTED: &str = "SELECT song,title,artist,part,difficulty,player,
  coalesce((SELECT p.name FROM players p WHERE p.id=player),name) AS name,score,ended,
  rowid AS slot FROM imported_scores WHERE song IS NOT NULL";
 /// The extension of the file `Ultrastar.db`.

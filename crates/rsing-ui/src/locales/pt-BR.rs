@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "Nenhum resultado foi encontrado neste arquivo."),
     ("This is no file with results from UltraStar.", "Este não é um arquivo com resultados do UltraStar."),
     ("The results could not be written.", "Não foi possível gravar os resultados."),
+    ("Import finished", "Importação concluída"),
+    ("Show the results", "Ver os resultados"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "{n} resultados do UltraStar agora estão no jogo. {fitting} pertencem às suas músicas e {waiting} esperam pela música."),
 ]

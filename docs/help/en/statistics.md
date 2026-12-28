@@ -68,8 +68,9 @@ Before anything is saved, you see what fits:
 The results then count like all others: beside the song, in the lists of best results, and as the record that you
 have to beat. UltraStar has slightly other rules for points. A duet counts for the part that was sung.
 
-The statistics keep both games apart. **Song records** gets a page **UltraStar** that lists all imported results,
-and all other pages count only what was sung here.
+When the import is finished, **Show the results** opens them. You find them again in the statistics: **Song
+records** has a page **All** with the best result of every song from both games, and a page **UltraStar** with
+everything that was imported. How often somebody sang, the average and the history count only what was sung here.
 
 You can import the same file again, for example after another evening with UltraStar. Nothing appears twice.
 **Remove imported results** takes all of them out again.

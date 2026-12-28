@@ -59,8 +59,10 @@ enum Step {
     Menu,
     /// All imported results go away.
     Remove,
-    /// A worker reads or writes.
-    Working,
+    /// A worker reads or writes. With `true` it imports.
+    Working(bool),
+    /// The import is done, and somebody has to hear of it.
+    Done,
     Plan(Box<Plan>, Option<(Asking, Cursor)>),
 }
 
@@ -82,6 +84,8 @@ pub enum Outcome {
     Export,
     Import(Box<Import>),
     Remove,
+    /// Look at what was imported.
+    Show,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -301,19 +305,21 @@ impl UltraStarPanel {
     pub fn work(&mut self) {
         self.notice = None;
         self.cursor = Cursor::default();
-        self.step = Step::Working;
+        self.step = Step::Working(false);
     }
 
     /// The worker is done, or has failed. A plan stays.
-    pub fn done(&mut self, notice: Option<String>) {
-        if matches!(self.step, Step::Working) {
-            self.step = Step::Menu;
+    pub fn done(&mut self, notice: Option<String>, imported: Imported) {
+        match self.step {
+            Step::Working(true) if notice.is_none() && imported.all > 0 => self.step = Step::Done,
+            Step::Working(_) => self.step = Step::Menu,
+            _ => {}
         }
         self.notice = notice.or(self.notice.take());
     }
 
     pub fn works(&self) -> bool {
-        matches!(self.step, Step::Working)
+        matches!(self.step, Step::Working(_))
     }
 
     /// The results of a file. `chart` says what a chart is called for people.
@@ -325,8 +331,8 @@ impl UltraStarPanel {
     fn count(&self, imported: Imported) -> usize {
         match &self.step {
             Step::Menu => entries(imported).len(),
-            Step::Remove => 2,
-            Step::Working => 0,
+            Step::Remove | Step::Done => 2,
+            Step::Working(_) => 0,
             Step::Plan(plan, None) => plan.rows(),
             Step::Plan(plan, Some((asking, _))) => plan.answers(*asking).0,
         }
@@ -355,7 +361,9 @@ impl UltraStarPanel {
         }
         let at = cursor.at;
         match (press, &mut self.step) {
-            (Press::Back, Step::Menu | Step::Working) => Outcome::Close,
+            (Press::Back, Step::Menu | Step::Working(_) | Step::Done) => Outcome::Close,
+            (Press::Enter, Step::Done) if at == 0 => Outcome::Show,
+            (Press::Enter, Step::Done) => Outcome::Close,
             (Press::Back, Step::Plan(_, asking @ Some(_))) => {
                 *asking = None;
                 Outcome::Stay
@@ -396,6 +404,7 @@ impl UltraStarPanel {
                             return Outcome::Stay;
                         };
                         self.work();
+                        self.step = Step::Working(true);
                         return Outcome::Import(Box::new(plan.import()));
                     }
                 }
@@ -417,12 +426,29 @@ impl UltraStarPanel {
         match &self.step {
             Step::Plan(plan, None) => plan.view(cursor),
             Step::Plan(plan, Some((asking, cursor))) => plan.question_view(*asking, cursor),
-            Step::Working => View {
+            Step::Working(_) => View {
                 title,
                 empty: tr("Loading…").into(),
                 ..Default::default()
             }
             .button("Esc", tr("Back"), Press::Back),
+            Step::Done => View {
+                title: tr("Import finished").into(),
+                note: message(
+                    "{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.",
+                    &[
+                        ("n", imported.all.to_string()),
+                        ("fitting", (imported.all - imported.without_song).to_string()),
+                        ("waiting", imported.without_song.to_string()),
+                    ],
+                ),
+                ..Default::default()
+            }
+            .rows(cursor, 2, |row| match row {
+                0 => Line::new("trophy", tr("Show the results")),
+                _ => Line::new("check", tr("Done")),
+            })
+            .button("Enter", tr("Select"), Press::Enter),
             Step::Remove => View {
                 title: tr("Remove imported results").into(),
                 note: tr("Only the results from UltraStar go away. What was sung here stays.")
@@ -590,8 +616,38 @@ mod tests {
         let outcome = press(&mut panel, &[Press::First, Press::Enter]);
         assert!(matches!(outcome, Outcome::Import(_)));
         assert!(panel.works());
-        panel.done(None);
-        assert!(!panel.works());
+        let some = Imported {
+            all: 4,
+            without_song: 1,
+        };
+        // It ends with a page that says so, and that leads to the results.
+        panel.done(None, some);
+        let view = panel.view(some);
+        assert_eq!((view.count, &*view.title), (2, tr("Import finished")));
+        assert_eq!(panel.press(Press::Enter, some), Outcome::Show);
+        assert_eq!(panel.press(Press::Back, some), Outcome::Close);
+        panel.press(Press::Down, some);
+        assert_eq!(panel.press(Press::Enter, some), Outcome::Close);
+    }
+
+    #[test]
+    fn only_a_finished_import_says_so() {
+        let some = Imported {
+            all: 4,
+            without_song: 1,
+        };
+        for (importing, notice, after) in [
+            (false, None, some),
+            (true, Some("Failed".into()), some),
+            (true, None, NONE),
+        ] {
+            let mut panel = UltraStarPanel {
+                step: Step::Working(importing),
+                ..Default::default()
+            };
+            panel.done(notice, after);
+            assert!(matches!(panel.step, Step::Menu));
+        }
     }
 
     #[test]

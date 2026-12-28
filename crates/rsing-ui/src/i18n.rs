@@ -1573,6 +1573,9 @@ const MESSAGES: &[[&str; 5]] = &[
     ["No results were found in this file.", "In dieser Datei wurden keine Ergebnisse gefunden.", "No se encontraron resultados en este archivo.", "Aucun résultat n’a été trouvé dans ce fichier.", "In questo file non sono stati trovati risultati."],
     ["This is no file with results from UltraStar.", "Das ist keine Datei mit Ergebnissen aus UltraStar.", "Este no es un archivo con resultados de UltraStar.", "Ce n’est pas un fichier de résultats d’UltraStar.", "Questo non è un file con risultati di UltraStar."],
     ["The results could not be written.", "Die Ergebnisse konnten nicht geschrieben werden.", "No se pudieron escribir los resultados.", "Les résultats n’ont pas pu être écrits.", "Impossibile scrivere i risultati."],
+    ["Import finished", "Import abgeschlossen", "Importación terminada", "Importation terminée", "Importazione completata"],
+    ["Show the results", "Ergebnisse ansehen", "Ver los resultados", "Voir les résultats", "Mostra i risultati"],
+    ["{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "{n} Ergebnisse aus UltraStar sind jetzt im Spiel. {fitting} gehören zu deinen Songs, {waiting} warten auf ihren Song.", "{n} resultados de UltraStar ya están en el juego. {fitting} pertenecen a tus canciones y {waiting} esperan su canción.", "{n} résultats d’UltraStar sont maintenant dans le jeu. {fitting} correspondent à tes chansons, {waiting} attendent leur chanson.", "{n} risultati di UltraStar sono ora nel gioco. {fitting} appartengono ai tuoi brani, {waiting} aspettano il loro brano."],
 ];
 
 /// Keys and translations of one language.

@@ -377,9 +377,13 @@ impl Store {
           {}
         ), eligible AS (SELECT * FROM filtered WHERE status='completed' AND hit IS NOT NULL),
         records AS (SELECT * FROM eligible WHERE {HOLDS_RECORD}),
-        imported AS (SELECT * FROM ({IMPORTED}) WHERE song=?5 AND ended>=?1 AND ended<?2
+        imported AS (SELECT * FROM ({IMPORTED}) WHERE (?5='' OR song=?5) AND ended>=?1 AND ended<?2
           AND ?3='' AND (?4='' OR difficulty=?4) AND (?6='' OR player=?6) AND ?7='' AND ?9 IN (0,1)
-          AND (?8='' OR instr(lower(name),lower(?8))>0)),
+          AND (?8='' OR instr(lower(title||' '||artist||' '||name),lower(?8))>0)),
+        -- Whoever is the best of all, wherever it was sung.
+        best_of_all AS (SELECT song,player,part,title,artist,name,score,difficulty,ended,id,slot,0 AS imported
+          FROM records WHERE difficulty!='mixed' OR ?4='mixed'
+          UNION ALL SELECT song,player,part,title,artist,name,score,difficulty,ended,'',slot,1 FROM imported),
         -- A duel has two players, so the first table knows both.
         round_scores AS (
           SELECT r.tournament,r.number,r.attempt,t.status AS tournament_status,t.ended AS tournament_ended,
@@ -405,7 +409,7 @@ impl Store {
                 "SELECT song AS key, RANK() OVER(ORDER BY count(DISTINCT id) DESC),max(title),max(artist),count(DISTINCT id),count(*),max(ended) FROM eligible GROUP BY song".into(),"4 DESC,2, key",vec![5],vec![]),
             View::Highscores if q.song.is_empty() => (
                 vec!["Song","Artist","Player","Points","Difficulty","Date",PART],
-                "SELECT json_array(song,player,CAST(part AS TEXT)) AS key,title,artist,name,score,difficulty,ended,nullif(part,0) AS part FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY song,part ORDER BY score DESC,ended,id,slot) AS winner FROM records e WHERE difficulty!='mixed' OR ?4='mixed') WHERE winner=1".into(),
+                "SELECT json_array(song,player,CAST(part AS TEXT)) AS key,title,artist,name,score,difficulty,ended,nullif(part,0) AS part FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY song,part ORDER BY score DESC,imported,ended,id,slot) AS winner FROM best_of_all) WHERE winner=1".into(),
                 "lower(c0),lower(c1),7,key",vec![5],vec![4]),
             View::Highscores => {
                 // A separate group for each part/difficulty/rules version; guests stay in history.
@@ -611,7 +615,7 @@ impl Store {
             for (index,body) in [
                 "SELECT max(title),max(artist),count(DISTINCT id) AS plays,NULL,0 FROM eligible GROUP BY song ORDER BY plays DESC,max(title),song LIMIT 1",
                 "SELECT max(name),'',count(*) AS plays,player,0 FROM eligible WHERE player IS NOT NULL GROUP BY player ORDER BY plays DESC,max(name),player LIMIT 1",
-                "SELECT title,name,score,player,part FROM records WHERE difficulty!='mixed' OR ?4='mixed' ORDER BY score DESC,ended,id,slot LIMIT 1",
+                "SELECT title,name,score,player,part FROM best_of_all ORDER BY score DESC,imported,ended,id,slot LIMIT 1",
             ].iter().enumerate() {
                 let sql = format!("{prefix} {body}");
                 let mut statement = self.db.prepare(&sql).map_err(|e| e.to_string())?;

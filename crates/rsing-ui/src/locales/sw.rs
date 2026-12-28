@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "Hakuna matokeo yaliyopatikana kwenye faili hii."),
     ("This is no file with results from UltraStar.", "Hii si faili yenye matokeo ya UltraStar."),
     ("The results could not be written.", "Matokeo hayakuweza kuandikwa."),
+    ("Import finished", "Uingizaji umekamilika"),
+    ("Show the results", "Onyesha matokeo"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "Matokeo {n} ya UltraStar sasa yamo kwenye mchezo. {fitting} ni ya nyimbo zako, {waiting} yanasubiri wimbo wake."),
 ]

@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "Ba a sami sakamako a cikin wannan fayil ba."),
     ("This is no file with results from UltraStar.", "Wannan ba fayil ne mai sakamakon UltraStar ba."),
     ("The results could not be written.", "Ba a iya rubuta sakamakon ba."),
+    ("Import finished", "An gama shigowa"),
+    ("Show the results", "Nuna sakamakon"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "Sakamako {n} na UltraStar suna cikin wasan yanzu. {fitting} na waƙoƙinka ne, {waiting} suna jiran waƙarsu."),
 ]

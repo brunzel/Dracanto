@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "এই ফাইলে কোনো ফলাফল পাওয়া যায়নি।"),
     ("This is no file with results from UltraStar.", "এটি UltraStar-এর ফলাফলের ফাইল নয়।"),
     ("The results could not be written.", "ফলাফল লেখা যায়নি।"),
+    ("Import finished", "আমদানি শেষ"),
+    ("Show the results", "ফলাফল দেখো"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "UltraStar-এর {n}টি ফলাফল এখন গেমে আছে। {fitting}টি তোমার গানের, {waiting}টি নিজের গানের অপেক্ষায় আছে।"),
 ]

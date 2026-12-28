@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "Tidak ada hasil di file ini."),
     ("This is no file with results from UltraStar.", "Ini bukan file dengan hasil dari UltraStar."),
     ("The results could not be written.", "Hasil tidak dapat ditulis."),
+    ("Import finished", "Impor selesai"),
+    ("Show the results", "Lihat hasilnya"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "{n} hasil dari UltraStar kini ada di gim. {fitting} milik lagu-lagumu, {waiting} menunggu lagunya."),
 ]

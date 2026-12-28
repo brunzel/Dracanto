@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "Walang nakitang resulta sa file na ito."),
     ("This is no file with results from UltraStar.", "Hindi ito file na may mga resulta ng UltraStar."),
     ("The results could not be written.", "Hindi maisulat ang mga resulta."),
+    ("Import finished", "Tapos na ang pag-import"),
+    ("Show the results", "Ipakita ang mga resulta"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "Nasa laro na ang {n} resulta mula sa UltraStar. {fitting} ang para sa mga kanta mo, {waiting} ang naghihintay sa kanta nila."),
 ]

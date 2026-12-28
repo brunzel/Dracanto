@@ -256,6 +256,14 @@ fn imported_results_stand_in_the_lists_and_hold_records_but_are_no_plays() {
     assert_eq!(db.average(ada.id.as_ref().unwrap(), 5, 1).unwrap(), None);
     assert_eq!(table(&db, View::Songs, "").len(), 1);
 
+    // The page of all records has the best of both games, one row for each part.
+    let records = table(&db, View::Highscores, "");
+    let best: Vec<_> = records.iter().map(|row| (&*row[2], &*row[3])).collect();
+    assert_eq!(best, [("Ada K", "9000"), ("Bo", "5000")]);
+    let overview = db.query(&Query::default()).unwrap();
+    assert_eq!(overview.highlights[2].value, 9000);
+    assert_eq!(overview.summary[1].1, 2, "performances of this game");
+
     // Who sang in both games is there once, with the better result of the two.
     let mut both = Store::memory().unwrap();
     sing(&mut both, &start("own", vec![ada.clone()]), &[9500]);

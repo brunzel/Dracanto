@@ -1212,4 +1212,7 @@
     ("No results were found in this file.", "在此文件中没有找到成绩。"),
     ("This is no file with results from UltraStar.", "这不是包含 UltraStar 成绩的文件。"),
     ("The results could not be written.", "无法写入成绩。"),
+    ("Import finished", "导入完成"),
+    ("Show the results", "查看成绩"),
+    ("{n} results from UltraStar are in the game now. {fitting} belong to your songs, {waiting} wait for their song.", "游戏中现有 {n} 项来自 UltraStar 的成绩。{fitting} 项属于你的歌曲，{waiting} 项在等待对应的歌曲。"),
 ]

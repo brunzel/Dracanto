@@ -62,8 +62,12 @@ impl App {
         self.song_rests()
             && matches!(
                 row,
-                // The songs, the page of a party, and a screen of its own.
-                Row::SongFolders | Row::ChallengeModes | Row::PartyModes | Row::MeetCanti
+                // The songs, their records, the page of a party, and a screen of its own.
+                Row::SongFolders
+                    | Row::UltraStar
+                    | Row::ChallengeModes
+                    | Row::PartyModes
+                    | Row::MeetCanti
             )
     }
 

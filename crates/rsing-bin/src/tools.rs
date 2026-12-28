@@ -156,6 +156,9 @@ impl App {
         let database = rsing_library::stats::ultrastar::EXTENSION;
         let extension = path.extension().and_then(|own| own.to_str());
         if extension.is_some_and(|own| own.eq_ignore_ascii_case(database)) {
+            if self.song_rests() {
+                return self.say_after_the_song();
+            }
             if self.game.state == AppState::MainMenu {
                 self.game.state = AppState::Settings;
             }

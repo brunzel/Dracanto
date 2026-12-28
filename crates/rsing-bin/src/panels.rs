@@ -218,7 +218,7 @@ impl Panels {
         match self.open.last_mut() {
             Some(Panel::Playlists(panel)) => panel.notice = Some(text),
             Some(Panel::Folders(_, notice)) => *notice = Some(text),
-            Some(Panel::UltraStar(panel)) => panel.done(Some(text)),
+            Some(Panel::UltraStar(panel)) => panel.done(Some(text), Imported::default()),
             _ => {}
         }
     }
@@ -754,6 +754,11 @@ impl App {
             Outcome::Export => self.panels.browse(Wanted::UltraStarFolder, None),
             Outcome::Import(import) => self.statistics.write(Write::Import((*import).into())),
             Outcome::Remove => self.statistics.write(Write::RemoveImports),
+            Outcome::Show => {
+                self.panels.close();
+                self.statistics.ui.show_imported();
+                self.open_stats();
+            }
         }
     }
 
@@ -818,7 +823,7 @@ impl App {
             return;
         }
         if let Some(Panel::UltraStar(panel)) = self.panels.open.last_mut() {
-            panel.done(text);
+            panel.done(text, self.statistics.imported);
             self.pointer.cancel();
             self.hit_screen = None;
         }
@@ -1789,7 +1794,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_file_of_ultrastar_that_is_dropped_is_imported_and_written_again() {
-        use rsing_library::stats::{worker::Worker, Finish, Score, Start, Store};
+        use rsing_library::stats::{worker::Worker, Finish, Score, Start, Store, View};
         let folder = tempfile::tempdir().unwrap();
         // This game writes such files itself.
         let mut store = Store::memory().unwrap();
@@ -1848,7 +1853,18 @@ pub(super) mod tests {
         });
         assert_eq!(app.statistics.imported.without_song, 0);
         assert!(app.statistics.ui.imported);
-        wait(&mut app, "the menu", |app| plan(app) == 3);
+        // The end of it leads to the results.
+        wait(&mut app, "the last page", |app| plan(app) == 2);
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.game.state, AppState::Stats);
+        assert!(!app.panel_open());
+        wait(&mut app, "the results", |app| {
+            app.statistics.ui.page.total == 1
+        });
+        assert_eq!(app.statistics.ui.query.view, View::Imported);
+        app.game.state = AppState::Settings;
+        app.open_ultrastar();
+        assert_eq!(plan(&app), 3);
 
         app.key_down(KeyCode::ArrowDown, None);
         app.key_down(KeyCode::Enter, None);
