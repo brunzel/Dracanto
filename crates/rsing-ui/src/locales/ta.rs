@@ -831,7 +831,7 @@
     ("Hardware video decoding", "வன்பொருள் வீடியோ டிகோடிங்"),
     ("Folder for pictures and logs", "படங்கள், பதிவேடுகளுக்கான கோப்புறை"),
     ("Session log", "அமர்வுப் பதிவேடு"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "புள்ளிகளுக்குப் பின் பாடலின் சிறந்த முடிவுகளைக் காட்டும். PgDn மூலம் அவற்றை எப்போது வேண்டுமானாலும் திறக்கலாம்."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "புள்ளிகளுக்குப் பின் பாடலின் சிறந்த முடிவுகளைக் காட்டும். ↓ மூலம் அவற்றை எப்போது வேண்டுமானாலும் திறக்கலாம்."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "கிராஃபிக்ஸ் சிப் வீடியோக்களை டிகோட் செய்யும். வீடியோக்கள் மினுக்கினால் அல்லது கறுப்பாகவே இருந்தால் இதை ஆஃப் செய். அடுத்த வீடியோவிலிருந்து இது பொருந்தும்."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "திரைப் பிடிப்புகள் (F12), குரல் பதிவுகள், அமர்வுப் பதிவேடு ஆகியவற்றுக்கு. வேறு கோப்புறையைத் தேர்ந்தெடுக்க அதை இந்தச் சாளரத்தின் மேல் இழுத்து விடு."),
     ("Write the songs, singers and points of this evening to a text file.", "இந்த மாலையின் பாடல்கள், பாடுபவர்கள், புள்ளிகள் ஆகியவற்றை ஓர் உரைக் கோப்பில் எழுதும்."),

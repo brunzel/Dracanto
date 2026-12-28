@@ -37,6 +37,8 @@ You can use the keyboard, the mouse or a [gamepad](gamepad.md).
 - `Esc` or a right-click goes back.
 - `F1` opens this help on every screen, with the page about that screen. A running song pauses. In the
   [song editor](editor.md), `F1` shows all commands with their keys instead.
+- `Page Up` and `Page Down` make the music louder and quieter wherever it plays: a song, a preview or
+  the music behind the menus. In lists and in this help they turn pages.
 - `F11` turns the full screen on and off, on a Mac `Cmd+F`.
 - `F12` saves a [picture of the screen](camera-and-recording.md#pictures-of-the-screen).
 

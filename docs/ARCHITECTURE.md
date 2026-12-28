@@ -582,7 +582,13 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   singer sees the record of the own part and level; only one that everybody can beat stands beside
   the title, with the name of its holder.
 - **Pause** goes back to 3 seconds before the last decided position. The engine ignores input until
-  that position, so no beat counts twice and none is lost.
+  that position, so no beat counts twice and none is lost. The song stands there while a number
+  counts (`Playback::count_ms`): a count over a running song would say "not yet" while people
+  already hear their notes. `GameplaySession::runs` says whether the song moves. In a long rest and
+  in the outro nobody has to get ready, so nothing is counted. Only the lead-in of a medley excerpt
+  has a number over the running song, which counts to the first note.
+- **The page keys are the volume wherever music plays** (`App::music`). Every kind of music keeps
+  the volume that it has in the settings. Pages and letters have other keys on these screens.
 - **Settings in the middle of a song** (`song_settings.rs`). The state is the settings page while the
   paused song stays in `Screen::Gameplay`. On the way back only what is different reaches the song, so
   a level that was changed with `D` survives. What the points or the loaded files depend on counts from

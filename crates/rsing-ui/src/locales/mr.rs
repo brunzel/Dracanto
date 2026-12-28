@@ -831,7 +831,7 @@
     ("Hardware video decoding", "हार्डवेअर व्हिडिओ डिकोडिंग"),
     ("Folder for pictures and logs", "चित्रे आणि लॉगचे फोल्डर"),
     ("Session log", "सत्राचा लॉग"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "गुणांनंतर गाण्याचे सर्वोत्तम निकाल दिसतात. PgDn ने ते कधीही उघडता येतात."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "गुणांनंतर गाण्याचे सर्वोत्तम निकाल दिसतात. ↓ ने ते कधीही उघडता येतात."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "ग्राफिक्स चिप व्हिडिओ डिकोड करते. व्हिडिओ लुकलुकत असतील किंवा काळे राहत असतील तर हे बंद कर. हे पुढच्या व्हिडिओपासून लागू होते."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "स्क्रीनशॉट (F12), रेकॉर्डिंग आणि सत्राच्या लॉगसाठी. दुसरे फोल्डर निवडण्यासाठी ते या विंडोवर ओढून सोड."),
     ("Write the songs, singers and points of this evening to a text file.", "या संध्याकाळची गाणी, गायक आणि गुण एका टेक्स्ट फाइलमध्ये लिहिले जातात."),

@@ -71,8 +71,9 @@ set with `Page Up` and `Page Down` also holds for the next songs.
 ## Pause
 
 In the pause you can change the mic delay of every singer and the size of the lyrics, go to the
-[settings](settings.md#in-the-middle-of-a-song), start again or leave. In a Challenge, a party and a medley you cannot start again. The song goes on three seconds
-earlier, so that you find your way back. Points
+[settings](settings.md#in-the-middle-of-a-song), start again or leave. In a Challenge, a party and a medley you cannot start again. When you
+continue, a number counts from 3 while the song still stands. Then it goes on three seconds
+earlier, so that you find your way back; the notes that you have sung already are dimmed. Points
 that you already have stay, and the repeated part does not count twice. If the points are hidden,
 the pause does not show them either.
 

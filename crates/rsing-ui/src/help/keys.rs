@@ -19,6 +19,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["Enter"], "Choose"),
             (&["Esc"], "Back"),
             (&["F1"], "Help for this screen"),
+            (&["PageUp", "PageDown"], "Song volume"),
             (&["F10"], "Sing with your phone"),
             (&["F11", "Cmd+F"], "Full screen on or off"),
             (&["F12"], "Save a picture of the screen"),
@@ -40,7 +41,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         &[
             (&["←", "→"], "Browse through the songs"),
             (&["↑", "↓"], "Change the group"),
-            (&["PageUp", "PageDown"], "Previous or next letter"),
+            (&["Shift+←", "Shift+→"], "Previous or next letter"),
             (&["Home", "End"], "First or last song"),
             (&["A–Z"], "Search in titles, artists and lyrics"),
             (&["Tab"], "Random song"),
@@ -93,7 +94,6 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             ),
             (&["L"], "Hide or show the lyrics"),
             (&["K"], "Remove the voice or bring it back"),
-            (&["PageUp", "PageDown"], "Song volume"),
             (&["W"], "Camera on or off"),
             (&["A"], "Picture format"),
             (&["E"], "Settings, without losing the song"),
@@ -107,7 +107,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         "Results",
         &[
             (&["Space"], "Show everything at once"),
-            (&["PageUp", "PageDown"], "Previous or next page"),
+            (&["↑", "↓"], "Previous or next page"),
             (&["V"], "Listen to the voices"),
             (&["R"], "Sing again"),
             (&["F7"], "Accept the suggested mic delay"),
@@ -168,7 +168,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
     (
         "Settings",
         &[
-            (&["PageUp", "PageDown", "Tab"], "Previous or next category"),
+            (&["Tab", "Shift+Tab"], "Previous or next category"),
             (&["←", "→"], "Change the value"),
             (&["Delete"], "Take the change back"),
         ],

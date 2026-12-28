@@ -192,6 +192,8 @@ fn a_duet_is_scored_shown_and_stored_part_by_part() {
     assert_eq!(app.game.state, AppState::ConfirmExit);
     app.key_down(KeyCode::KeyN, None);
     assert_eq!(app.game.state, AppState::Gameplay);
+    // Without the count and the run-up, on the clock of the test.
+    singing(&mut app).playback.count_ms = None;
     singing(&mut app).playback.continues_at_ms = None;
     sing(&mut app, 53_000.0, &[]);
     assert!(singing(&mut app).engine.all_decided());

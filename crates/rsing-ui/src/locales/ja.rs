@@ -831,7 +831,7 @@
     ("Hardware video decoding", "動画のハードウェアデコード"),
     ("Folder for pictures and logs", "画像とログのフォルダー"),
     ("Session log", "セッションログ"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "スコアの後に、その曲のベストスコアを表示します。PgDn でいつでも開けます。"),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "スコアの後に、その曲のベストスコアを表示します。↓ でいつでも開けます。"),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "グラフィックチップで動画をデコードします。動画がちらつくときや黒いままのときは、オフにしてください。次の動画から有効になります。"),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "スクリーンショット（F12）、録音、セッションログの保存先です。別のフォルダーを選ぶには、このウィンドウにドロップしてください。"),
     ("Write the songs, singers and points of this evening to a text file.", "今夜の曲、歌い手、スコアをテキストファイルに書き出します。"),

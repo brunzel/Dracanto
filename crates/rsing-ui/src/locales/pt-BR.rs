@@ -831,7 +831,7 @@
     ("Hardware video decoding", "Decodificar vídeo por hardware"),
     ("Folder for pictures and logs", "Pasta de imagens e registros"),
     ("Session log", "Registro da sessão"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "Mostra os melhores resultados da música depois dos pontos. Com PgDn dá para abri-los a qualquer momento."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "Mostra os melhores resultados da música depois dos pontos. Com ↓ dá para abri-los a qualquer momento."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "O chip gráfico decodifica os vídeos. Desligue se os vídeos piscarem ou ficarem pretos. Vale a partir do próximo vídeo."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "Para capturas de tela (F12), gravações e o registro da sessão. Para escolher outra pasta, arraste-a para esta janela."),
     ("Write the songs, singers and points of this evening to a text file.", "Escreve as músicas, os jogadores e os pontos desta noite em um arquivo de texto."),

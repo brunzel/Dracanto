@@ -831,7 +831,7 @@
     ("Hardware video decoding", "Buɗe bidiyo da GPU"),
     ("Folder for pictures and logs", "Babban fayil na hotuna da rajista"),
     ("Session log", "Rajistar zama"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "Yana nuna mafi kyawun sakamakon waƙar bayan maki. Ana iya buɗe su da PgDn a kowane lokaci."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "Yana nuna mafi kyawun sakamakon waƙar bayan maki. Ana iya buɗe su da ↓ a kowane lokaci."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "Na'urar zane ta kwamfutarka (GPU) tana buɗe bidiyo. Kashe wannan idan bidiyo yana kyaftawa ko ya kasance baƙi. Yana aiki daga bidiyo na gaba."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "Domin hotunan allo (F12), naɗe-naɗe da rajistar zama. Don zaɓar wani babban fayil, ja shi ka sake shi a kan wannan taga."),
     ("Write the songs, singers and points of this evening to a text file.", "Yana rubuta waƙoƙi, masu rera waƙa da makin wannan maraice a fayil na rubutu."),

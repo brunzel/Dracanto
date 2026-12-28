@@ -16,11 +16,11 @@
 ## Blättern
 
 - `←` und `→` gehen durch die Cover. Halte die Taste, um schneller zu werden.
-- `Bild ↑` und `Bild ↓` springen zum vorherigen oder nächsten Buchstaben, `Pos1` und `Ende` zum
+- `Umschalt+←` und `Umschalt+→` springen zum vorherigen oder nächsten Buchstaben, `Pos1` und `Ende` zum
   ersten oder letzten Song.
 - `Tab` wählt einen zufälligen Song der Gruppe. Jeder kommt einmal dran, bevor sich einer
   wiederholt. `Umschalt+Tab` wählt einen aus allen Gruppen.
-- Bleibst du auf einem Song, spielt eine Vorschau.
+- Bleibst du auf einem Song, spielt eine Vorschau. `Bild ↑` und `Bild ↓` ändern ihre Lautstärke.
 - Mit [Zufallswiedergabe](settings.md#zufallswiedergabe) geht die Songauswahl von selbst weiter.
 - `F2` singt ein [Medley aus 5 zufälligen Songs](medley.md#aus-der-songauswahl) der Gruppe oder der Suche.
 - `F7` [spielt Songs nur ab](#playback-ohne-singen), ohne Singen.
@@ -63,6 +63,7 @@ Reihenfolge. Jeder kommt einmal dran, bevor sich einer wiederholt. Das Video fü
 Song ohne Video zeigt sein Cover. Es gilt die [Songlautstärke](settings.md#songlautstärke).
 
 - `Tab` oder `→` geht zu einem anderen zufälligen Song.
+- `Bild ↑` und `Bild ↓` ändern die Lautstärke.
 - `Enter` singt den Song, der gerade läuft.
 - `F7` oder `Esc` führt zurück in die Songauswahl.
 

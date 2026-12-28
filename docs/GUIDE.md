@@ -199,6 +199,7 @@ The keys that you need most often:
 
 | Where | Key | Effect |
 |---|---|---|
+| Everywhere with music | `Page Up` `Page Down` | volume |
 | Song selection | typing | search |
 | | `Tab` | random song |
 | | `F3` / `F4` / `F6` | favorite / other groups / other order |
@@ -212,7 +213,6 @@ The keys that you need most often:
 | | `N` / `L` | hide more and more / hide the lyrics; not in a Challenge or party |
 | | `W` | camera on or off |
 | | `K` | remove the voice of the song |
-| | `Page Up` `Page Down` | volume of the song |
 | | `E` | settings; the song waits |
 | | `Esc` | leave |
 

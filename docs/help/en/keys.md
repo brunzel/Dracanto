@@ -8,6 +8,7 @@
 | `Enter` | Choose |
 | `Esc` | Back |
 | `F1` | Help for this screen |
+| `Page Up` `Page Down` | Song volume |
 | `F10` | Sing with your phone |
 | `F11` `Cmd+F` | Full screen on or off |
 | `F12` | Save a picture of the screen |
@@ -29,7 +30,7 @@
 |---|---|
 | `←` `→` | Browse through the songs |
 | `↑` `↓` | Change the group |
-| `Page Up` `Page Down` | Previous or next letter |
+| `Shift+←` `Shift+→` | Previous or next letter |
 | `Home` `End` | First or last song |
 | `A–Z` | Search in titles, artists and lyrics |
 | `Tab` | Random song |
@@ -79,7 +80,6 @@
 | `N` | Hide notes, points, lyrics and time, one after the other |
 | `L` | Hide or show the lyrics |
 | `K` | Remove the voice or bring it back |
-| `Page Up` `Page Down` | Song volume |
 | `W` | Camera on or off |
 | `A` | Picture format |
 | `E` | Settings, without losing the song |
@@ -93,7 +93,7 @@
 | Key | Effect |
 |---|---|
 | `Space` | Show everything at once |
-| `Page Up` `Page Down` | Previous or next page |
+| `↑` `↓` | Previous or next page |
 | `V` | Listen to the voices |
 | `R` | Sing again |
 | `F7` | Accept the suggested mic delay |
@@ -151,7 +151,7 @@
 
 | Key | Effect |
 |---|---|
-| `Page Up` `Page Down` `Tab` | Previous or next category |
+| `Tab` `Shift+Tab` | Previous or next category |
 | `←` `→` | Change the value |
 | `Delete` | Take the change back |
 

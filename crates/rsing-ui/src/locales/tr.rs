@@ -831,7 +831,7 @@
     ("Hardware video decoding", "Donanımla video çözme"),
     ("Folder for pictures and logs", "Görüntü ve günlük klasörü"),
     ("Session log", "Oturum günlüğü"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "Puanlardan sonra şarkının en iyi sonuçlarını gösterir. PgDn ile her zaman açılabilirler."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "Puanlardan sonra şarkının en iyi sonuçlarını gösterir. ↓ ile her zaman açılabilirler."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "Videoları grafik yongası çözer. Videolar titriyor veya siyah kalıyorsa kapat. Bir sonraki videodan itibaren geçerlidir."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "Ekran görüntüleri (F12), kayıtlar ve oturum günlüğü için. Başka bir klasör seçmek için onu bu pencereye sürükle."),
     ("Write the songs, singers and points of this evening to a text file.", "Bu akşamın şarkılarını, şarkıcılarını ve puanlarını bir metin dosyasına yazar."),

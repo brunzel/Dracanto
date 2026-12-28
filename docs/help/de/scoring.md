@@ -56,7 +56,7 @@ Die Ergebnisse erscheinen nach und nach. `Leertaste` oder ein Klick zeigt alles 
 
 ## Weitere Seiten der Ergebnisse
 
-`Bild ↑` und `Bild ↓` oder die Pfeile oben links blättern um.
+`↑` und `↓` oder die Pfeile oben links blättern um.
 
 - **Beste Ergebnisse:** siehe unten.
 - **Songs eines Medleys:** Nach einem [Medley](medley.md) hat jeder Song eine Seite mit seinen Punkten.

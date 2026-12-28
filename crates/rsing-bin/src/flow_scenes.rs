@@ -154,7 +154,7 @@ impl Scene<'_> {
             "medley-next-retro" => &[800.0],
             "medley-next" => &[60.0, 800.0, 1_650.0],
             "medley-lead" => &[100.0, 2_000.0, 3_800.0, 4_600.0, 6_500.0],
-            "run-up" => &[0.0, 60.0, 700.0, 1_500.0, 2_600.0],
+            "run-up" => &[0.0, 60.0, 700.0, 1_500.0, 2_600.0, 4_000.0],
             // The panel comes, a setting is chosen, and the panel leaves.
             "pause" => &[40.0, 400.0, 1_400.0, 2_040.0],
             "pause-long" | "pause-medley" | "pause-muted" | "pause-phone" | "pause-retro" => {
@@ -282,13 +282,23 @@ impl Scene<'_> {
             "run-up" | "duet-run-up" => {
                 // Paused in the second line; the notes before it are sung.
                 const GOAL_MS: f64 = 5_400.0;
-                let clock = GOAL_MS - 3_000.0 + time;
-                self.gameplay(clock, GOAL_MS, over_picture, text, list, w, h);
+                // The number counts first, and then the song runs up to that place.
+                let clock = GOAL_MS - 3_000.0 + (time - 3_000.0).max(0.0);
+                self.gameplay(
+                    clock,
+                    GOAL_MS,
+                    3_000.0 - time,
+                    over_picture,
+                    text,
+                    list,
+                    w,
+                    h,
+                );
                 None
             }
             "pause" | "pause-long" | "pause-medley" | "pause-muted" | "pause-phone"
             | "pause-retro" => {
-                self.gameplay(5_600.0, 5_600.0, over_picture, text, list, w, h);
+                self.gameplay(5_600.0, 5_600.0, 0.0, over_picture, text, list, w, h);
                 None
             }
             "medley-next" | "medley-next-retro" | "medley-lead" => {
@@ -297,10 +307,10 @@ impl Scene<'_> {
                     let first_note_ms = self.song.metadata.gap_ms as f64;
                     let clock = first_note_ms - 8_000.0 + time;
                     let goal = if time < 4_000.0 { 0.0 } else { first_note_ms };
-                    self.gameplay(clock, goal, over_picture, text, list, w, h);
+                    self.gameplay(clock, goal, goal - clock, over_picture, text, list, w, h);
                     4_000.0
                 } else {
-                    self.gameplay(time - 1_200.0, 0.0, over_picture, text, list, w, h);
+                    self.gameplay(time - 1_200.0, 0.0, 0.0, over_picture, text, list, w, h);
                     1_800.0
                 };
                 let (title, artist) = (&self.entry.title, &self.entry.artist);
@@ -319,7 +329,7 @@ impl Scene<'_> {
                 )
             }
             _ => {
-                self.gameplay(time - 3_000.0, 0.0, over_picture, text, list, w, h);
+                self.gameplay(time - 3_000.0, 0.0, 0.0, over_picture, text, list, w, h);
                 None
             }
         }
@@ -370,6 +380,7 @@ impl Scene<'_> {
         &self,
         clock: f64,
         sung_ms: f64,
+        counted_ms: f64,
         over_picture: bool,
         text: &mut TextRenderer,
         list: &mut DrawList,
@@ -387,6 +398,7 @@ impl Scene<'_> {
             view.has_video = over_picture;
             view.sheet_mode = sing_scenes::sheet_mode();
             view.continues_at_ms = Some(sung_ms).filter(|goal| *goal > clock);
+            view.counted_ms = Some(counted_ms).filter(|left| *left > 0.0);
         });
     }
 }

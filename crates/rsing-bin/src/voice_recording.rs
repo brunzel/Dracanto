@@ -329,6 +329,7 @@ impl Voices {
                     Err(TryRecvError::Empty) => {}
                 },
                 Listening::Playing(player) => {
+                    player.set_volume(volume);
                     if player.reached_eof() || (!player.is_playing() && !player.recover()) {
                         *listening = Listening::No;
                     }

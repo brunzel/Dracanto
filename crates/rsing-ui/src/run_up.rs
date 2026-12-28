@@ -1,5 +1,5 @@
-//! The seconds between the place to which a song goes back after a pause and
-//! the place where singing goes on.
+//! After a pause: the number that counts while the song still stands, and the
+//! seconds between the place to which it went back and the one where singing goes on.
 
 use crate::motion;
 use crate::sheet::x_for;
@@ -29,22 +29,24 @@ pub(crate) fn dial_size(layout: &StageLayout, field: &Field) -> f32 {
 }
 
 /// Draw over the note sheets `fields`: what lies before `goal_ms` is dimmed, and
-/// a number at the playhead counts down to it. Without sheets only the number is
+/// a number at the playhead counts `counted_ms`. Without sheets only the number is
 /// there, where no words are.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw(
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
     clock_ms: f64,
-    goal_ms: f64,
+    goal_ms: Option<f64>,
+    counted_ms: Option<f64>,
     layout: &StageLayout,
     fields: Option<&[Field]>,
 ) {
-    let remaining = goal_ms - clock_ms;
-    if remaining <= 0.0 {
-        return;
-    }
+    let goal_ms = goal_ms.filter(|goal| *goal > clock_ms);
     let mut dial = |center: [f32; 2], size: f32, list: &mut DrawList| {
+        let Some(remaining) = counted_ms.filter(|left| *left > 0.0) else {
+            return;
+        };
         let dial = Dial {
             center,
             size,
@@ -62,7 +64,9 @@ pub(crate) fn draw(
         return;
     };
     for field in fields {
-        draw_veil(list, clock_ms, goal_ms, field);
+        if let Some(goal_ms) = goal_ms {
+            draw_veil(list, clock_ms, goal_ms, field);
+        }
         let sheet = field.sheet;
         let center = [sheet.playhead_x, sheet.top + sheet.height / 2.0];
         dial(center, dial_size(layout, field), list);

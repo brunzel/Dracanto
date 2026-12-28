@@ -67,8 +67,12 @@ pub struct GameplayView<'a> {
     /// Time until the song starts, while it is counted in: the stage stands
     /// already, but scores and controls come in with the start.
     pub count_in_ms: Option<f64>,
-    /// Where singing goes on after a pause, while the song runs up to it.
+    /// Where singing goes on after a pause, while the song stands before it or runs
+    /// up to it.
     pub continues_at_ms: Option<f64>,
+    /// A number over the notes counts this time: until a paused song goes on, or until
+    /// the first note of a medley excerpt.
+    pub counted_ms: Option<f64>,
 }
 
 impl<'a> GameplayView<'a> {
@@ -101,6 +105,7 @@ impl<'a> GameplayView<'a> {
             note_size: NoteSize::default(),
             count_in_ms: None,
             continues_at_ms: None,
+            counted_ms: None,
         }
     }
 
@@ -410,7 +415,7 @@ pub fn draw_gameplay(
         list.present_since(start, [0.0, 0.0], sheet_alpha);
         // Text is not clipped with the notes.
         let start = list.items.len();
-        if view.continues_at_ms.is_none() && show.streaks {
+        if view.continues_at_ms.is_none() && view.counted_ms.is_none() && show.streaks {
             draw_streaks(text, gpu, list, sheet, show);
         }
         list.present_since(start, [0.0, 0.0], sheet_alpha * full);
@@ -449,7 +454,7 @@ pub fn draw_gameplay(
         }
     }
     // In a long rest nothing is sung at the goal, so there is no hurry to show.
-    if let Some(goal) = view.continues_at_ms.filter(|_| presence > 0.5) {
+    if presence > 0.5 {
         // Who rests for long sees the number of the partner.
         let awake = sheets.iter().any(|sheet| sheet.lit > 0.5);
         let counts = |sheet: &&Sheet| sheet.lit > 0.5 || !awake;
@@ -459,7 +464,8 @@ pub fn draw_gameplay(
         };
         let counting: Vec<_> = fields.iter().filter(counts).map(field).collect();
         let notes = (alone < 0.5 && notes > 0.5).then_some(&counting[..]);
-        crate::run_up::draw(text, gpu, list, clock_ms, goal, &layout, notes);
+        let (goal, counted) = (view.continues_at_ms, view.counted_ms);
+        crate::run_up::draw(text, gpu, list, clock_ms, goal, counted, &layout, notes);
     }
 
     let rest = common_rest(models(), clock_ms);

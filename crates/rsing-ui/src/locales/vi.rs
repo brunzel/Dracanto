@@ -831,7 +831,7 @@
     ("Hardware video decoding", "Giải mã video bằng phần cứng"),
     ("Folder for pictures and logs", "Thư mục hình và nhật ký"),
     ("Session log", "Nhật ký buổi hát"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "Hiện các kết quả tốt nhất của bài hát sau phần điểm. Bạn có thể mở bất cứ lúc nào bằng PgDn."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "Hiện các kết quả tốt nhất của bài hát sau phần điểm. Bạn có thể mở bất cứ lúc nào bằng ↓."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "Chip đồ họa giải mã video. Hãy tắt nếu video bị nháy hoặc chỉ có màu đen. Áp dụng từ video tiếp theo."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "Dành cho ảnh chụp màn hình (F12), bản thu và nhật ký buổi hát. Để chọn thư mục khác, hãy kéo thả nó vào cửa sổ này."),
     ("Write the songs, singers and points of this evening to a text file.", "Ghi các bài hát, người hát và điểm của tối nay vào một tệp văn bản."),

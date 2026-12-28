@@ -195,7 +195,7 @@ impl MedleyMode {
         let Some([first_note_ms, _]) = self.sung_ms else {
             return 0.0;
         };
-        if playback.continues_at_ms != Some(first_note_ms) {
+        if !playback.lead_in {
             return 0.0;
         }
         ((first_note_ms - playback.start_ms) / 2.0).clamp(1_800.0, 4_000.0)
@@ -684,6 +684,7 @@ impl App {
                 start_ms: start,
                 // The seconds before the first note are counted down.
                 continues_at_ms: Some(first_note_ms),
+                lead_in: true,
                 video_path: ready.video_file.clone().filter(|_| shown),
                 video_file: ready.video_file,
                 video_gap_ms,
@@ -695,7 +696,7 @@ impl App {
     /// next singing or for somebody who leaves. Called once per frame.
     pub(super) fn applaud_medley(&mut self) {
         let sounding = match &self.screen {
-            Screen::Gameplay(session) if !session.paused => Some(session.audio.position_ms()),
+            Screen::Gameplay(session) if session.runs() => Some(session.audio.position_ms()),
             _ => None,
         };
         let mut may_go_on = match self.game.state {
@@ -1579,10 +1580,12 @@ pub(super) mod tests {
         let mut playing = session(true);
         playing.playback.start_ms = 0.0;
         playing.playback.continues_at_ms = Some(2000.0);
+        playing.playback.lead_in = true;
         assert_eq!(app.medley.title_ms(&playing.playback), 1_800.0);
-        // Paused a moment after that note: the number is worth more than the title.
-        playing.playback.continues_at_ms = Some(2500.0);
+        // After a pause another number counts, and nobody needs the title again.
+        playing.playback.lead_in = false;
         assert_eq!(app.medley.title_ms(&playing.playback), 0.0);
+        playing.playback.lead_in = true;
         app.medley.sung_ms = Some([6000.0, 8000.0]);
         playing.playback.continues_at_ms = Some(6000.0);
         assert_eq!(app.medley.title_ms(&playing.playback), 3_000.0);

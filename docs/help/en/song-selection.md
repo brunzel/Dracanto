@@ -16,11 +16,11 @@
 ## Browse
 
 - `←` and `→` go through the covers. Hold the key to go faster.
-- `Page Up` and `Page Down` jump to the previous or next letter, `Home` and `End` to
+- `Shift+←` and `Shift+→` jump to the previous or next letter, `Home` and `End` to
   the first or last song.
 - `Tab` picks a random song of the group. Every song comes once before one repeats.
   `Shift+Tab` picks one from all groups.
-- A preview plays when you stay on a song.
+- A preview plays when you stay on a song. `Page Up` and `Page Down` change its volume.
 - With [Shuffle](settings.md#shuffle), the song selection goes on by itself.
 - `F2` sings a [medley of 5 random songs](medley.md#from-the-song-selection) of the group or the search.
 - `F7` only [plays songs](#playback-without-singing), without singing.
@@ -63,6 +63,7 @@ order. Every song comes once before one repeats. The video fills the screen; a s
 shows its cover. The volume is that of the [song](settings.md#song-volume).
 
 - `Tab` or `→` goes to another random song.
+- `Page Up` and `Page Down` change the volume.
 - `Enter` sings the song that is playing.
 - `F7` or `Esc` goes back to the song selection.
 

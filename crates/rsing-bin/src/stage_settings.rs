@@ -12,6 +12,16 @@ use rsing_ui::starlight;
 
 /// How long the answer to a key stands.
 const HINT_MS: f64 = 1_400.0;
+
+/// What is heard on a screen. Each has a volume of its own in the settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Music {
+    /// The song that is sung, or that plays from beginning to end.
+    Song,
+    Preview,
+    /// Behind the menus and the results.
+    Collage,
+}
 /// How long a failed recording is reported that has no results page.
 const FAILURE_MS: f64 = 5_000.0;
 
@@ -176,7 +186,7 @@ impl App {
         let Screen::Gameplay(session) = &mut self.screen else {
             return;
         };
-        let running = self.game.state == AppState::Gameplay && !session.paused;
+        let running = self.game.state == AppState::Gameplay && session.runs();
         let recording = &mut self.stage_extras.recording;
         if let Some(writer) = recording {
             let heard = session.mic.take_all();
@@ -204,8 +214,6 @@ impl App {
     /// Keys that change something while the song runs; true if this was one.
     pub(super) fn stage_key(&mut self, key: KeyCode) -> bool {
         match key {
-            KeyCode::PageUp => self.change_song_volume(1),
-            KeyCode::PageDown => self.change_song_volume(-1),
             KeyCode::KeyK => self.toggle_voice(),
             KeyCode::KeyA => self.change_video_fit(),
             _ => return false,
@@ -213,15 +221,67 @@ impl App {
         true
     }
 
-    fn change_song_volume(&mut self, delta: i64) {
-        let volume = &mut self.settings.singing.song_volume;
-        *volume = (*volume + delta * rsing_library::SONG_VOLUME_STEP).clamp(0, 100);
+    /// The music that belongs to this screen, whether it can be heard or is turned
+    /// down to nothing.
+    pub(super) fn music(&self) -> Option<Music> {
+        let state = self.game.state;
+        let drawn = match state {
+            AppState::ChallengeRound => {
+                let round = self.challenge.as_ref().and_then(|c| c.current());
+                round.is_some_and(|round| round.song.is_some())
+            }
+            _ => self.party_song().is_some(),
+        };
+        if self.on_stage() || (state == AppState::SongSelect && self.jukebox.on()) {
+            Some(Music::Song)
+        } else if state == AppState::Results {
+            if self.stage_extras.voices.listening() {
+                return Some(Music::Song);
+            }
+            let media = self.results_media.as_ref();
+            media.and_then(|m| m.audio.as_ref()).map(|_| Music::Collage)
+        } else if state == AppState::SongSelect || drawn {
+            Some(Music::Preview)
+        } else {
+            self.shows_collage().then_some(Music::Collage)
+        }
+    }
+
+    /// The page keys make the music of every screen louder or quieter. In a list or in
+    /// the help, which lie over the screen, they turn pages.
+    pub(super) fn volume_key(&mut self, key: KeyCode) -> bool {
+        let delta = match key {
+            KeyCode::PageUp => rsing_library::SONG_VOLUME_STEP,
+            KeyCode::PageDown => -rsing_library::SONG_VOLUME_STEP,
+            _ => return false,
+        };
+        let modified = self.modifiers.shift_key()
+            || self.modifiers.control_key()
+            || self.modifiers.alt_key()
+            || self.modifiers.super_key();
+        if modified || self.panel_open() || self.setting_list_open() {
+            return false;
+        }
+        let Some(music) = self.music() else {
+            return false;
+        };
+        let volume = match music {
+            Music::Song => &mut self.settings.singing.song_volume,
+            Music::Preview => &mut self.settings.preview_volume,
+            Music::Collage => &mut self.settings.collage_volume,
+        };
+        *volume = (*volume + delta).clamp(0, 100);
         let volume = *volume;
         self.save_settings();
         if let Screen::Gameplay(session) = &self.screen {
             session.audio.set_volume(volume as f32 / 100.0);
         }
-        self.hint(numbered("Song volume {n} %", volume as usize));
+        self.hint(match music {
+            Music::Song => numbered("Song volume {n} %", volume as usize),
+            Music::Preview => format!("{} · {volume} %", tr("Preview volume")),
+            Music::Collage => format!("{} · {volume} %", tr("Collage volume")),
+        });
+        true
     }
 
     fn toggle_voice(&mut self) {
@@ -265,6 +325,7 @@ impl App {
     pub(super) fn update_stage_extras(&mut self, dt_ms: f64) {
         let on_stage = self.on_stage();
         let contest = self.in_contest();
+        let music = self.music().is_some();
         let extras = &mut self.stage_extras;
         extras.rate.frame(dt_ms);
         extras.without_voice &= on_stage;
@@ -273,7 +334,7 @@ impl App {
         }
         extras
             .hint
-            .take_if(|(_, age)| !(on_stage || contest) || *age >= HINT_MS);
+            .take_if(|(_, age)| !(on_stage || contest || music) || *age >= HINT_MS);
         if !on_stage {
             // Left without a result.
             extras.recording = None;
@@ -489,6 +550,64 @@ mod tests {
         assert!(app.stage_extras.hint.is_some());
         app.update_stage_extras(HINT_MS);
         assert!(app.stage_extras.hint.is_none());
+    }
+
+    #[test]
+    fn the_page_keys_change_the_music_of_every_screen() {
+        let volumes = |app: &App| {
+            let settings = &app.settings;
+            let song = settings.singing.song_volume;
+            [song, settings.preview_volume, settings.collage_volume]
+        };
+        let mut app = singing();
+        app.screen = Screen::None;
+        app.settings.background_mode = "collage".into();
+        app.settings.singing.song_volume = 50;
+        app.settings.preview_volume = 50;
+        app.settings.collage_volume = 50;
+        app.game.state = AppState::SongSelect;
+        app.key_down(KeyCode::PageUp, None);
+        assert_eq!(volumes(&app), [50, 55, 50]);
+        assert_eq!(app.preview_wish().volume, 0.55);
+        app.update_stage_extras(10.0);
+        let hint = app.stage_extras.hint.as_ref().map(|(text, _)| &**text);
+        assert_eq!(hint, Some("Preview volume · 55 %"));
+        // Playback plays whole songs, and has the volume of a song.
+        app.start_jukebox();
+        assert!(app.jukebox.on());
+        app.key_down(KeyCode::PageDown, None);
+        assert_eq!(volumes(&app), [45, 55, 50]);
+        app.jukebox = Default::default();
+        // The help lies over the screen and scrolls.
+        app.key_down(KeyCode::F1, None);
+        app.key_down(KeyCode::PageDown, None);
+        assert_eq!(volumes(&app), [45, 55, 50]);
+        app.key_down(KeyCode::F1, None);
+
+        for (nth, state) in [
+            AppState::MainMenu,
+            AppState::PlayerSelect,
+            AppState::Settings,
+            AppState::OpenMic,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            app.game.state = state;
+            let category = app.settings_page.category;
+            app.key_down(KeyCode::PageDown, None);
+            assert_eq!(volumes(&app)[2], 45 - 5 * nth as i64, "{state:?}");
+            assert_eq!(app.settings_page.category, category);
+        }
+        // Without music the keys keep their other meaning.
+        app.settings.background_mode = "animation".into();
+        app.game.state = AppState::Settings;
+        let (before, category) = (volumes(&app), app.settings_page.category);
+        app.key_down(KeyCode::PageDown, None);
+        assert_eq!(volumes(&app), before);
+        assert_ne!(app.settings_page.category, category);
+        app.game.state = AppState::Stats;
+        assert_eq!(app.music(), None);
     }
 
     #[test]

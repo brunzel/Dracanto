@@ -12,7 +12,7 @@ gespeichert.
 | `←` `→` | den Wert ändern |
 | `Enter` auf einer Zeile | alle Werte als Liste zeigen, oder die Zeile öffnen |
 | `Entf` | die gewählte Zeile zurücksetzen; auf einer Kategorie die ganze Seite |
-| `Tab`, `Bild ↑` `Bild ↓` | nächste oder vorherige Kategorie |
+| `Tab`, `Umschalt+Tab` | nächste oder vorherige Kategorie |
 | `F1` | diese Seite, bei der gewählten Zeile |
 | `Esc` | zurück zu den Kategorien, dann ins Hauptmenü oder zum wartenden Song |
 
@@ -120,7 +120,8 @@ Normalerweise ist das aus.
 <!-- id: PreviewVolume -->
 ### Lautstärke der Vorschau
 
-Die Lautstärke des Songs, der in der Songauswahl läuft, 0–100 %, normal 100 %.
+Die Lautstärke des Songs, der in der Songauswahl läuft, 0–100 %, normal 100 %. `Bild ↑` und `Bild ↓`
+ändern sie dort.
 
 <!-- id: PreviewFade -->
 ### Einblenden der Vorschau
@@ -216,7 +217,7 @@ Die Ergebnisse geben jeder Punktzahl einen Titel. Normalerweise ist das aus. Die
 ### Top 8 nach dem Song
 
 **An:** Wenn du die [Ergebnisse](scoring.md#beste-ergebnisse) verlässt, erscheinen zuerst die besten
-Ergebnisse des Songs. Ohne diese Einstellung zeigt sie `Bild ↓`.
+Ergebnisse des Songs. Ohne diese Einstellung zeigt sie `↓`.
 
 <!-- id: Category-Text -->
 ## Noten und Text
@@ -301,7 +302,7 @@ laut wie ein Song, bei 0 klatscht niemand.
 ### Collage-Lautstärke
 
 Die Lautstärke des Songs, der in der Video-Collage hinter den Menüs läuft, 0–100 %. Sie gilt auch für den
-Song hinter den Ergebnissen.
+Song hinter den Ergebnissen. `Bild ↑` und `Bild ↓` ändern sie dort.
 
 <!-- id: SongVolume -->
 ### Songlautstärke

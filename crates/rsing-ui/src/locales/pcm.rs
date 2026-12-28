@@ -831,7 +831,7 @@
     ("Hardware video decoding", "Hardware video decoding"),
     ("Folder for pictures and logs", "Folder for pictures and logs"),
     ("Session log", "Session log"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "Show di best results of di song after di points. You fit open dem with PgDn anytime."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "Show di best results of di song after di points. You fit open dem with ↓ anytime."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "Na di graphics chip dey decode videos. Off am if videos dey flicker or dey stay black. E go start from di next video."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "For screenshots (F12), recordings and di session log. To choose another folder, drop am for dis window."),
     ("Write the songs, singers and points of this evening to a text file.", "Write di songs, singers and points of dis evening inside one text file."),

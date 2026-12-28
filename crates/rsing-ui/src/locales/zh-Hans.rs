@@ -831,7 +831,7 @@
     ("Hardware video decoding", "视频硬件解码"),
     ("Folder for pictures and logs", "图片和日志文件夹"),
     ("Session log", "场次日志"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "在得分之后显示这首歌的最佳成绩。随时可按 PgDn 打开。"),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "在得分之后显示这首歌的最佳成绩。随时可按 ↓ 打开。"),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "由显卡解码视频。如果视频闪烁或一直黑屏，请关闭。从下一个视频起生效。"),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "用于存放截图（F12）、录音和场次日志。要选择其他文件夹，请将它拖到此窗口上。"),
     ("Write the songs, singers and points of this evening to a text file.", "将今晚的歌曲、玩家和得分写入文本文件。"),

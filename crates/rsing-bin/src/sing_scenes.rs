@@ -316,6 +316,7 @@ fn a_run_up_shows_only_where_somebody_sings() {
             let size = (1280.0, 720.0);
             sim.draw(&mut text, &gpu, &mut list, &names(), size, |view| {
                 view.continues_at_ms = goal;
+                view.counted_ms = goal.map(|goal| goal - now);
             });
             list.items.len()
         };
@@ -619,6 +620,7 @@ fn export_singing_scenes() {
                     _ => NoteSize::Normal,
                 };
                 view.continues_at_ms = name.contains("run-up").then_some(now + 1_700.0);
+                view.counted_ms = name.contains("run-up").then_some(1_700.0);
             });
             let (texture, target) = rsing_render::offscreen_target(&gpu.device, width, height);
             text.atlas.prepare(&gpu.device, &gpu.queue);

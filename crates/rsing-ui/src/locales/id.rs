@@ -831,7 +831,7 @@
     ("Hardware video decoding", "Dekode video dengan perangkat keras"),
     ("Folder for pictures and logs", "Folder gambar dan log"),
     ("Session log", "Log sesi"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "Tampilkan hasil terbaik lagu setelah poin. Hasil ini bisa dibuka kapan saja dengan PgDn."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "Tampilkan hasil terbaik lagu setelah poin. Hasil ini bisa dibuka kapan saja dengan ↓."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "Chip grafis mendekode video. Matikan jika video berkedip atau tetap hitam. Berlaku mulai video berikutnya."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "Untuk tangkapan layar (F12), rekaman, dan log sesi. Untuk memilih folder lain, seret folder itu ke jendela ini."),
     ("Write the songs, singers and points of this evening to a text file.", "Tulis lagu, penyanyi, dan poin malam ini ke file teks."),

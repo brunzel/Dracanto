@@ -37,6 +37,8 @@ Du kannst die Tastatur, die Maus oder ein [Gamepad](gamepad.md) benutzen.
 - `Esc` oder ein Rechtsklick führt zurück.
 - `F1` öffnet auf jeder Seite diese Hilfe, und zwar bei dem, was du gerade siehst. Ein laufender Song macht
   Pause. Im [Song-Editor](editor.md) zeigt `F1` stattdessen alle Befehle mit ihren Tasten.
+- `Bild ↑` und `Bild ↓` machen die Musik überall lauter und leiser, wo sie läuft: einen Song, eine Vorschau
+  oder die Musik hinter den Menüs. In Listen und in dieser Hilfe blättern sie.
 - `F11` schaltet das Vollbild ein und aus, am Mac `Cmd+F`.
 - `F12` speichert ein [Bild vom Bildschirm](camera-and-recording.md#bilder-vom-bildschirm).
 

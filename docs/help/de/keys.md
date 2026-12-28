@@ -8,6 +8,7 @@
 | `Enter` | Auswählen |
 | `Esc` | Zurück |
 | `F1` | Hilfe zu dieser Seite |
+| `Bild ↑` `Bild ↓` | Songlautstärke |
 | `F10` | Mit dem Handy singen |
 | `F11` `Cmd+F` | Vollbild ein oder aus |
 | `F12` | Ein Bild vom Bildschirm speichern |
@@ -29,7 +30,7 @@
 |---|---|
 | `←` `→` | Durch die Songs blättern |
 | `↑` `↓` | Gruppe wechseln |
-| `Bild ↑` `Bild ↓` | Vorheriger oder nächster Buchstabe |
+| `Umschalt+←` `Umschalt+→` | Vorheriger oder nächster Buchstabe |
 | `Pos1` `Ende` | Erster oder letzter Song |
 | `A–Z` | In Titeln, Interpreten und Liedtexten suchen |
 | `Tab` | Zufälliger Song |
@@ -79,7 +80,6 @@
 | `N` | Noten, Punkte, Text und Zeit nacheinander ausblenden |
 | `L` | Text ausblenden oder zeigen |
 | `K` | Den Gesang entfernen oder zurückholen |
-| `Bild ↑` `Bild ↓` | Songlautstärke |
 | `W` | Kamera ein oder aus |
 | `A` | Bildformat |
 | `E` | Einstellungen, ohne den Song zu verlieren |
@@ -93,7 +93,7 @@
 | Taste | Wirkung |
 |---|---|
 | `Leertaste` | Alles auf einmal zeigen |
-| `Bild ↑` `Bild ↓` | Vorherige oder nächste Seite |
+| `↑` `↓` | Vorherige oder nächste Seite |
 | `V` | Stimmen anhören |
 | `R` | Noch einmal singen |
 | `F7` | Vorgeschlagene Mikrofonverzögerung übernehmen |
@@ -151,7 +151,7 @@
 
 | Taste | Wirkung |
 |---|---|
-| `Bild ↑` `Bild ↓` `Tab` | Vorherige oder nächste Kategorie |
+| `Tab` `Umschalt+Tab` | Vorherige oder nächste Kategorie |
 | `←` `→` | Wert ändern |
 | `Entf` | Änderung zurücknehmen |
 

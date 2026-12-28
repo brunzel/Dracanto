@@ -334,6 +334,11 @@ struct Playback {
     /// Where singing begins after the lead-in of a medley excerpt, or goes on
     /// after the run-up that follows a pause.
     continues_at_ms: Option<f64>,
+    /// After a pause: how long the song still stands while a number counts.
+    count_ms: Option<f64>,
+    /// The lead-in of a medley excerpt, until somebody pauses: its title is shown, and
+    /// a number counts to the first note.
+    lead_in: bool,
     /// The microphone delay was changed during the song, so its samples do not
     /// tell anything about the new value.
     delay_changed: bool,
@@ -376,7 +381,7 @@ impl GameplaySession {
     }
 
     fn skip_target(&self) -> Option<rsing_ui::Skip> {
-        (self.playback.skippable && !self.paused && self.audio_started)
+        (self.playback.skippable && self.runs() && self.audio_started)
             .then(|| self.engine.skip(&self.voices, self.audio.position_ms()))
             .flatten()
     }
@@ -951,6 +956,7 @@ impl App {
         }
         self.shuffle.touch();
         if self.pages_key(key, typed)
+            || self.volume_key(key)
             || self.jukebox_key(key)
             || self.panel_key(key, typed)
             || self.editor_key(key, typed)
@@ -1391,6 +1397,16 @@ impl App {
 
     /// From the count-in until the song is left. The excerpts of a Medley follow
     /// each other without an end.
+    /// The video collage, whose song is heard, plays behind this screen.
+    fn shows_collage(&self) -> bool {
+        let drawn = self.challenge.as_ref().and_then(|c| c.current());
+        let drawn = drawn.is_some_and(|round| round.song.is_some());
+        let party = self.game.state == AppState::Party && !self.party_shows_collage();
+        self.settings.background_mode == "collage"
+            && collage_visible(self.game.state, drawn || party)
+            && !self.song_rests()
+    }
+
     fn on_stage(&self) -> bool {
         matches!(
             self.game.state,
@@ -1851,9 +1867,13 @@ impl App {
                 || self.song_rests()
             {
                 if let Screen::Gameplay(session) = &mut self.screen {
-                    let gameplay_running = gameplay_screen_active && !session.paused;
-                    if gameplay_running {
+                    let on_stage = gameplay_screen_active && !session.paused;
+                    if on_stage {
+                        session.count(dt_ms);
                         session.engine.observe_mics(&session.mic.states());
+                    }
+                    let gameplay_running = on_stage && session.runs();
+                    if gameplay_running {
                         let blocks = session.mic.read_available();
                         #[cfg(test)]
                         let blocks = promo_film::sung(session).unwrap_or(blocks);
@@ -1888,7 +1908,7 @@ impl App {
                     } else {
                         true
                     };
-                    if gameplay_running {
+                    if on_stage {
                         // A window without the focus is still seen, as on a second screen.
                         let hidden = self.model_test.occluded;
                         session.show.set_view(stage_view);
@@ -1926,14 +1946,7 @@ impl App {
 
         // Song-select preview owns no application state: changing selection
         // increments its epoch, leaving the screen retires media immediately.
-        let show_collage = collage_visible(
-            self.game.state,
-            self.challenge
-                .as_ref()
-                .and_then(|c| c.current())
-                .is_some_and(|r| r.song.is_some())
-                || (self.game.state == AppState::Party && !self.party_shows_collage()),
-        ) && !self.song_rests();
+        let show_collage = self.shows_collage();
         self.poll_panels();
         self.update_song_select(dt_ms.min(100.0));
         self.song_preview.wish = self.preview_wish();
@@ -2218,7 +2231,7 @@ impl App {
             return;
         }
         let mut video_drawn = false;
-        if self.settings.background_mode == "collage" && show_collage {
+        if show_collage {
             let mut base = DrawList::new();
             rsing_ui::background::draw_background(&mut base, wf, hf, now_ms);
             for decoration in background_collage.decorations(wf, hf) {
@@ -2814,8 +2827,12 @@ impl App {
                     let title_ms = self.medley.title_ms(&session.playback);
                     let age_ms = clock_ms.unwrap_or(0.0) - session.playback.start_ms;
                     // Number and title of a new excerpt would share one place.
-                    let titled = singing && age_ms < title_ms;
+                    let count_ms = session.playback.count_ms;
+                    let titled = singing && age_ms < title_ms && count_ms.is_none();
                     let run_up = session.run_up().filter(|_| singing && !titled);
+                    let lead_ms = run_up
+                        .filter(|_| session.playback.lead_in)
+                        .map(|goal| goal - clock_ms.unwrap_or(0.0));
                     let GameplaySession {
                         voices,
                         engine,
@@ -2847,6 +2864,7 @@ impl App {
                         sheet_mode: self.settings.sheet_mode,
                         note_size: self.settings.note_size,
                         continues_at_ms: run_up,
+                        counted_ms: count_ms.filter(|_| singing).or(lead_ms),
                         ..rsing_ui::gameplay::GameplayView::new(voices)
                     };
                     rsing_ui::gameplay::draw_gameplay(

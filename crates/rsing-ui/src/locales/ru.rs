@@ -831,7 +831,7 @@
     ("Hardware video decoding", "Аппаратное декодирование видео"),
     ("Folder for pictures and logs", "Папка для снимков и журналов"),
     ("Session log", "Журнал сеанса"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "Показывать после баллов лучшие результаты песни. Их можно открыть в любой момент клавишей PgDn."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "Показывать после баллов лучшие результаты песни. Их можно открыть в любой момент клавишей ↓."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "Видео декодирует графический чип. Выключи, если видео мерцает или остаётся чёрным. Действует со следующего видео."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "Для снимков экрана (F12), записей и журнала сеанса. Чтобы выбрать другую папку, перетащи её в это окно."),
     ("Write the songs, singers and points of this evening to a text file.", "Записывать песни, певцов и баллы этого вечера в текстовый файл."),

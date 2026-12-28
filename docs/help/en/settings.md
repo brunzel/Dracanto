@@ -12,7 +12,7 @@ once and is saved at once.
 | `←` `→` | change the value |
 | `Enter` on a row | show all values in a list, or open the row |
 | `Delete` | reset the selected row; on a category the whole page |
-| `Tab`, `Page Up` `Page Down` | next or previous category |
+| `Tab`, `Shift+Tab` | next or previous category |
 | `F1` | this page, at the selected row |
 | `Esc` | back to the categories, then to the main menu or the waiting song |
 
@@ -124,7 +124,8 @@ group. Normally it is off.
 <!-- id: PreviewVolume -->
 ### Preview volume
 
-The volume of the song that plays in the song selection, 0–100%, normally 100%.
+The volume of the song that plays in the song selection, 0–100%, normally 100%. `Page Up` and
+`Page Down` change it there.
 
 <!-- id: PreviewFade -->
 ### Preview fade-in
@@ -222,7 +223,7 @@ The results give every score a title. Normally this is off. The titles are on th
 ### Top 8 after the song
 
 **On:** when you leave the [results](scoring.md#best-results), the best results of the song
-appear first. Without this setting, `Page Down` shows them.
+appear first. Without this setting, `↓` shows them.
 
 <!-- id: Category-Text -->
 ## Notes and lyrics
@@ -308,7 +309,7 @@ The volume of the applause after every song of a [medley](medley.md), normally 4
 ### Collage volume
 
 The volume of the song that plays in the video collage behind the menus, 0–100 %. It also
-applies to the song behind the results.
+applies to the song behind the results. `Page Up` and `Page Down` change it there.
 
 <!-- id: SongVolume -->
 ### Song volume

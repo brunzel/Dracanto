@@ -46,7 +46,7 @@ Beides steht auch in den [Einstellungen](settings.md).
 
 ## Das Ergebnis
 
-Jeder Ausschnitt bringt bis zu 10.000 Punkte, und das Ergebnis ist der Durchschnitt. `Bild ↓` zeigt
+Jeder Ausschnitt bringt bis zu 10.000 Punkte, und das Ergebnis ist der Durchschnitt. `↓` zeigt
 die Punkte jedes Songs. Ein Medley zählt nicht
 für Rekorde und Statistiken.
 

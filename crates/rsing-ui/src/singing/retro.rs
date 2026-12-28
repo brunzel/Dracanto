@@ -375,23 +375,26 @@ pub(super) fn draw(
     list.present_since(bar, [0.0, 0.0], time);
     list.present_since(start, [0.0, 0.0], entered);
 
-    if let Some(goal) = view.continues_at_ms.filter(|_| presence > 0.5) {
+    let counted = view.counted_ms.filter(|left| *left > 0.0);
+    if let Some(remaining_ms) = counted.filter(|_| presence > 0.5) {
         let singing = |place: &&Place| sheets[place.storey].lit >= 0.5;
         let lines = stage.places.iter().filter(singing).map(|place| place.lines);
         let lines: Vec<_> = lines.collect();
-        if goal > now_ms && notes > 0.5 && !lines.is_empty() {
-            let (center, size) = dial(&lines, 0.0, s);
-            let dial = Dial {
-                center,
-                size,
-                font: size * 0.62,
-                remaining_ms: goal - now_ms,
-                counted: true,
-                waiting_ms: None,
-                paused: false,
-            };
-            draw_dial(&dial, text, gpu, list);
-        }
+        let (center, size) = if notes > 0.5 && !lines.is_empty() {
+            dial(&lines, 0.0, s)
+        } else {
+            layout.run_up()
+        };
+        let dial = Dial {
+            center,
+            size,
+            font: size * 0.62,
+            remaining_ms,
+            counted: true,
+            waiting_ms: None,
+            paused: false,
+        };
+        draw_dial(&dial, text, gpu, list);
     }
 }
 

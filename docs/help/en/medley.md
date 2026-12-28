@@ -46,7 +46,7 @@ Both are in the [settings](settings.md) as well.
 
 ## The result
 
-Each excerpt gives up to 10,000 points, and the result is their average. `Page Down` shows
+Each excerpt gives up to 10,000 points, and the result is their average. `↓` shows
 the points of each song. A medley does not
 count for records and statistics.
 

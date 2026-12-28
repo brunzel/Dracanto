@@ -22,6 +22,8 @@ enum Meaning {
     Key(KeyCode),
     /// Shift and Tab.
     TabBack,
+    /// Shift and this arrow: the next or previous letter of the song list.
+    Letter(KeyCode),
     /// The next or previous player of the microphone test.
     Player(i32),
     /// Letters to write with.
@@ -67,7 +69,7 @@ fn usual(button: Button) -> Meaning {
 /// The table: a new screen gets an arm here if it needs more than [`usual`].
 fn meaning(place: Place, button: Button) -> Meaning {
     use Button::*;
-    use Meaning::{Key, Letters, Nothing, Player};
+    use Meaning::{Key, Letter, Letters, Nothing, Player, TabBack};
     let on_stage = matches!(
         place.state,
         AppState::Countdown | AppState::Gameplay | AppState::ConfirmExit
@@ -103,6 +105,8 @@ fn meaning(place: Place, button: Button) -> Meaning {
         (AppState::SongSelect, RightShoulder) => Key(KeyCode::ArrowDown),
         (AppState::SongSelect, Start) if place.medley => Key(KeyCode::F9),
         (AppState::SongSelect, Start) => Key(KeyCode::F8),
+        (AppState::SongSelect, LeftTrigger) => Letter(KeyCode::ArrowLeft),
+        (AppState::SongSelect, RightTrigger) => Letter(KeyCode::ArrowRight),
         // Beside the letters, which the left stick opens.
         (AppState::SongSelect, RightStick) => Key(KeyCode::F5),
         (AppState::SongSelect | AppState::Profiles | AppState::Stats, LeftStick | RightStick) => {
@@ -112,6 +116,10 @@ fn meaning(place: Place, button: Button) -> Meaning {
         (AppState::Profiles, North) => Key(KeyCode::F4),
         (AppState::PlayerSelect, West) => Key(KeyCode::KeyD),
         (AppState::Settings, West) => Key(KeyCode::Delete),
+        (AppState::Settings, LeftTrigger) => TabBack,
+        (AppState::Settings, RightTrigger) => Key(KeyCode::Tab),
+        (AppState::Results, LeftTrigger) => Key(KeyCode::ArrowUp),
+        (AppState::Results, RightTrigger) => Key(KeyCode::ArrowDown),
         (AppState::ChallengeRound | AppState::Party, West) => Key(KeyCode::KeyR),
         // The song editor is not for controllers.
         (AppState::ChartCheck, South | Start) => Nothing,
@@ -132,6 +140,10 @@ fn meaning(place: Place, button: Button) -> Meaning {
         (AppState::Countdown, RightShoulder) => Key(KeyCode::Digit2),
         (AppState::Countdown, LeftTrigger) => Key(KeyCode::Digit3),
         (AppState::Countdown, RightTrigger) => Key(KeyCode::Digit4),
+        // Pages, where no music plays. Elsewhere these keys change the volume, and
+        // nobody would look for "louder" on the left.
+        (AppState::Profiles | AppState::Stats | AppState::ChartCheck, _) => usual(button),
+        (_, LeftTrigger | RightTrigger) => Nothing,
         (AppState::Gameplay, Start) => Key(KeyCode::KeyP),
         (AppState::Gameplay, _) if place.paused => usual(button),
         (AppState::Gameplay, West) => Key(KeyCode::KeyS),
@@ -326,6 +338,9 @@ impl App {
         let naming = self.names_something();
         match meaning {
             Meaning::Key(key) => self.pad_key(key, None, ModifiersState::empty()),
+            // Playback has no letters.
+            Meaning::Letter(_) if self.jukebox.on() => {}
+            Meaning::Letter(key) => self.pad_key(key, None, ModifiersState::SHIFT),
             Meaning::TabBack => self.pad_key(KeyCode::Tab, None, ModifiersState::SHIFT),
             Meaning::Player(by) => {
                 if let Some(test) = &mut self.pitch_test {
@@ -345,6 +360,9 @@ impl App {
 
     /// Whether a held button goes on. Songs pass by with their own speed.
     fn pad_repeats(&self, meaning: Meaning) -> bool {
+        if let Meaning::Letter(_) = meaning {
+            return true;
+        }
         let Meaning::Key(key) = meaning else {
             return false;
         };
@@ -565,6 +583,16 @@ mod tests {
         // N would answer the question of the pause screen.
         assert_eq!(meaning(paused, North), Meaning::Nothing);
         assert_eq!(meaning(paused, Start), Meaning::Key(KeyCode::KeyP));
+        // The page keys are the volume there.
+        assert_eq!(meaning(paused, LeftTrigger), Meaning::Nothing);
+        let menu = place(AppState::MainMenu);
+        assert_eq!(meaning(menu, RightTrigger), Meaning::Nothing);
+        let profiles = place(AppState::Profiles);
+        let page = Meaning::Key(KeyCode::PageDown);
+        assert_eq!(meaning(profiles, RightTrigger), page);
+        let songs = place(AppState::SongSelect);
+        let letter = Meaning::Letter(KeyCode::ArrowRight);
+        assert_eq!(meaning(songs, RightTrigger), letter);
     }
 
     #[test]

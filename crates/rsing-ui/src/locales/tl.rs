@@ -831,7 +831,7 @@
     ("Hardware video decoding", "Hardware decoding ng video"),
     ("Folder for pictures and logs", "Folder ng mga larawan at talaan"),
     ("Session log", "Talaan ng sesyon"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "Ipakita ang pinakamagagandang resulta ng kanta pagkatapos ng mga puntos. Mabubuksan ang mga ito anumang oras gamit ang PgDn."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "Ipakita ang pinakamagagandang resulta ng kanta pagkatapos ng mga puntos. Mabubuksan ang mga ito anumang oras gamit ang ↓."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "Ang graphics chip ang nagde-decode ng mga video. I-off ito kung kumukurap o nananatiling itim ang mga video. Magkakabisa ito sa susunod na video."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "Para sa mga screenshot (F12), recording at talaan ng sesyon. Para pumili ng ibang folder, i-drop ito sa window na ito."),
     ("Write the songs, singers and points of this evening to a text file.", "Isulat sa isang text file ang mga kanta, mang-aawit at puntos ngayong gabi."),

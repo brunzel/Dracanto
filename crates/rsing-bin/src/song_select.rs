@@ -409,15 +409,15 @@ impl App {
             }
             KeyCode::ArrowLeft | KeyCode::ArrowRight => {
                 let direction = if key == KeyCode::ArrowLeft { -1 } else { 1 };
-                self.song_select.move_cursor(direction, songs);
+                if self.modifiers.shift_key() {
+                    self.song_select.jump(direction, songs);
+                    self.browsing.held.show_heading();
+                } else {
+                    self.song_select.move_cursor(direction, songs);
+                }
             }
             KeyCode::ArrowUp => self.song_select.move_category(-1, songs),
             KeyCode::ArrowDown => self.song_select.move_category(1, songs),
-            KeyCode::PageUp | KeyCode::PageDown => {
-                let direction = if key == KeyCode::PageUp { -1 } else { 1 };
-                self.song_select.jump(direction, songs);
-                self.browsing.held.show_heading();
-            }
             KeyCode::Home | KeyCode::End => self.song_select.go_to_end(key == KeyCode::End),
             KeyCode::F2 => self.quick_medley(),
             KeyCode::F3 => self.toggle_favourite(),
@@ -462,6 +462,8 @@ impl App {
             return;
         }
         match key {
+            // From letter to letter once per press.
+            _ if self.modifiers.shift_key() => self.browsing.held.stop(),
             KeyCode::ArrowLeft => self.browsing.held.press(-1),
             KeyCode::ArrowRight => self.browsing.held.press(1),
             // Any other key wants the song that is selected now.
@@ -1921,15 +1923,18 @@ mod tests {
     }
 
     #[test]
-    fn page_keys_go_from_letter_to_letter() {
+    fn shift_and_the_arrows_go_from_letter_to_letter() {
         let mut app = app_with(Settings::default());
-        press(&mut app, KeyCode::PageDown);
+        app.modifiers = ModifiersState::SHIFT;
+        press(&mut app, KeyCode::ArrowRight);
+        app.hold_key(KeyCode::ArrowRight);
+        assert!(!app.browsing.held.flying());
         assert_eq!(selected(&app), "Song 02");
         assert!(app.browsing.held.heading_alpha() > 0.0);
         assert_eq!(app.song_select.heading(&app.game.library), "B");
         press(&mut app, KeyCode::End);
         assert_eq!(selected(&app), "Song 39");
-        press(&mut app, KeyCode::PageUp);
+        press(&mut app, KeyCode::ArrowLeft);
         assert_eq!(selected(&app), "Song 38");
         press(&mut app, KeyCode::Home);
         assert_eq!(selected(&app), "Song 00");

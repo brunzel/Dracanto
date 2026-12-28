@@ -831,7 +831,7 @@
     ("Hardware video decoding", "హార్డ్‌వేర్ వీడియో డీకోడింగ్"),
     ("Folder for pictures and logs", "చిత్రాలు, లాగ్‌ల ఫోల్డర్"),
     ("Session log", "సెషన్ లాగ్"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "పాయింట్ల తర్వాత పాట ఉత్తమ ఫలితాలను చూపిస్తుంది. PgDn తో వాటిని ఎప్పుడైనా తెరవవచ్చు."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "పాయింట్ల తర్వాత పాట ఉత్తమ ఫలితాలను చూపిస్తుంది. ↓ తో వాటిని ఎప్పుడైనా తెరవవచ్చు."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "గ్రాఫిక్స్ చిప్ వీడియోలను డీకోడ్ చేస్తుంది. వీడియోలు మిణుకుమిణుకుమంటే లేదా నల్లగా ఉండిపోతే దీన్ని ఆఫ్ చేయి. తదుపరి వీడియో నుంచి ఇది వర్తిస్తుంది."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "స్క్రీన్‌షాట్‌లు (F12), రికార్డింగ్‌లు, సెషన్ లాగ్ కోసం. మరో ఫోల్డర్‌ను ఎంచుకోవడానికి దాన్ని ఈ విండోపైకి లాగి వదులు."),
     ("Write the songs, singers and points of this evening to a text file.", "ఈ సాయంత్రం పాడిన పాటలు, పాడినవారు, పాయింట్లను ఒక టెక్స్ట్ ఫైల్‌లో రాస్తుంది."),

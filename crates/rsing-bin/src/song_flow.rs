@@ -4,6 +4,8 @@ use super::*;
 /// How far a song goes back when it continues after a pause, so that nobody has
 /// to enter in the middle of a word.
 const RUN_UP_MS: f64 = 3_000.0;
+/// How long a number counts after a pause, while the song still stands.
+const COUNT_MS: f64 = 3_000.0;
 
 impl GameplaySession {
     pub(super) fn toggle_pause(&mut self, videos: &song_video::Worker) {
@@ -38,6 +40,8 @@ impl GameplaySession {
         self.engine.process_block(&blocks);
         self.engine.interrupt();
         self.audio.pause();
+        self.playback.count_ms = None;
+        self.playback.lead_in = false;
         // What was sung last is still on its way through the microphones and
         // has to be sung again. A pause during the run-up does not add to it.
         let decided =
@@ -45,8 +49,9 @@ impl GameplaySession {
         self.playback.continues_at_ms = Some(self.run_up().unwrap_or(decided));
     }
 
-    /// Continue with a run-up. Beats that were decided before the pause stay
-    /// decided: the engine ignores input until the song is past them again.
+    /// Go back for a run-up and count, while the song stands there. Beats that were
+    /// decided before the pause stay decided: the engine ignores input until the
+    /// song is past them again.
     fn resume(&mut self, videos: &song_video::Worker) {
         let _ = self.mic.read_available();
         let goal = self.playback.continues_at_ms.unwrap_or(f64::INFINITY);
@@ -54,7 +59,38 @@ impl GameplaySession {
         if start < self.audio.position_ms() && !self.engine.all_decided() {
             self.jump_to(start, videos);
         }
-        self.audio.resume();
+        if self.waits_for_singers() {
+            self.playback.count_ms = Some(COUNT_MS);
+        } else {
+            self.audio.resume();
+        }
+    }
+
+    /// Nobody has to get ready in the outro or in a long rest.
+    fn waits_for_singers(&self) -> bool {
+        let sung = self.engine.sung(&self.voices).map(|voice| &voice.model);
+        let (now_ms, delay_ms) = (self.audio.position_ms(), self.engine.mic_delay_ms());
+        let shown = rsing_ui::song_model::common_presence(sung, now_ms, delay_ms);
+        self.audio_started && !self.engine.all_decided() && shown > 0.5
+    }
+
+    /// Count on after a pause, once per frame. The song starts at the end.
+    pub(super) fn count(&mut self, dt_ms: f64) {
+        let Some(left) = self.playback.count_ms else {
+            return;
+        };
+        let left = left - dt_ms.clamp(0.0, 100.0);
+        self.playback.count_ms = Some(left).filter(|left| *left > 0.0);
+        if self.playback.count_ms.is_none() {
+            // What was heard during the count belongs to no place in the song.
+            let _ = (self.mic.read_available(), self.mic.read_remote());
+            self.audio.resume();
+        }
+    }
+
+    /// The song moves on: it is neither paused nor counted in again.
+    pub(super) fn runs(&self) -> bool {
+        !self.paused && self.playback.count_ms.is_none()
     }
 
     /// Where singing goes on, while the song still runs up to it.
@@ -299,6 +335,49 @@ mod tests {
         });
         assert!(caught_up.get());
         assert_eq!(session.engine.live_scores(), once);
+    }
+
+    #[test]
+    fn the_song_stands_still_while_the_number_counts_after_a_pause() {
+        let mut session = long_session();
+        session.audio_started = true;
+        let videos = song_video::Worker::new();
+        session.audio.seek(20_500.0);
+        session.toggle_pause(&videos);
+        assert!(!session.runs());
+        session.count(100.0);
+        assert_eq!(session.playback.count_ms, None, "a pause counts nothing");
+        session.toggle_pause(&videos);
+        let start = session.audio.position_ms();
+        assert!(!session.paused && !session.runs());
+        assert!(!session.audio.is_playing());
+        for _ in 0..29 {
+            session.count(100.0);
+        }
+        assert!(!session.runs() && !session.audio.is_playing());
+        assert_eq!(session.audio.position_ms(), start);
+        // Another pause in the middle of it: the count begins again at the same place.
+        session.toggle_pause(&videos);
+        session.toggle_pause(&videos);
+        assert_eq!(session.playback.count_ms, Some(COUNT_MS));
+        assert_eq!(session.audio.position_ms(), start);
+        // A picture that comes late does not swallow the number.
+        session.count(60_000.0);
+        assert!(!session.runs());
+        for _ in 0..29 {
+            session.count(100.0);
+        }
+        assert!(session.runs(), "now the song goes on");
+        assert!(session.run_up().is_some(), "and runs up to the old place");
+
+        // After the last note nobody has to get ready.
+        let mut app = sung_to_the_end();
+        if let Screen::Gameplay(session) = &mut app.screen {
+            session.audio_started = true;
+            session.toggle_pause(&videos);
+            session.toggle_pause(&videos);
+            assert!(session.runs());
+        }
     }
 
     #[test]

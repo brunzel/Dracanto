@@ -831,7 +831,7 @@
     ("Hardware video decoding", "Kusimbua video kwa maunzi"),
     ("Folder for pictures and logs", "Folda ya picha na kumbukumbu"),
     ("Session log", "Kumbukumbu ya kipindi"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "Huonyesha matokeo bora ya wimbo baada ya alama. Yanaweza kufunguliwa wakati wowote kwa PgDn."),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "Huonyesha matokeo bora ya wimbo baada ya alama. Yanaweza kufunguliwa wakati wowote kwa ↓."),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "Chipu ya michoro husimbua video. Zima ikiwa video zinamulika au zinabaki nyeusi. Hutumika kuanzia video inayofuata."),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "Kwa picha za skrini (F12), rekodi za sauti na kumbukumbu ya kipindi. Ili kuchagua folda nyingine, iburute na uiachie kwenye dirisha hili."),
     ("Write the songs, singers and points of this evening to a text file.", "Huandika nyimbo, waimbaji na alama za jioni hii kwenye faili ya maandishi."),

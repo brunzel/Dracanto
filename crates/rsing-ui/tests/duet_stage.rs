@@ -243,6 +243,7 @@ fn the_number_of_a_run_up_covers_neither_words_nor_names() {
                         // No background, which would lie below everything.
                         has_video: true,
                         continues_at_ms: goal_ms,
+                        counted_ms: goal_ms.map(|goal| goal - now_ms),
                         ..GameplayView::new(&voices)
                     };
                     let mut list = DrawList::new();

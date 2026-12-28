@@ -55,7 +55,7 @@ The results appear step by step. `Space` or a click shows everything at once.
 
 ## More pages of the results
 
-`Page Up` and `Page Down`, or the arrows at the top left, turn the pages.
+`↑` and `↓`, or the arrows at the top left, turn the pages.
 
 - **Best results:** see below.
 - **Songs of a medley:** after a [medley](medley.md), each song has a page with its points.

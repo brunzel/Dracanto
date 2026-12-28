@@ -831,7 +831,7 @@
     ("Hardware video decoding", "হার্ডওয়্যার ভিডিও ডিকোডিং"),
     ("Folder for pictures and logs", "ছবি ও লগের ফোল্ডার"),
     ("Session log", "আসরের লগ"),
-    ("Show the best results of the song after the points. They can be opened with Page Down at any time.", "পয়েন্টের পরে গানের সেরা ফলাফল দেখা যায়। PgDn দিয়ে যেকোনো সময় সেগুলো খোলা যায়।"),
+    ("Show the best results of the song after the points. They can be opened with ↓ at any time.", "পয়েন্টের পরে গানের সেরা ফলাফল দেখা যায়। ↓ দিয়ে যেকোনো সময় সেগুলো খোলা যায়।"),
     ("The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.", "গ্রাফিক্স চিপ ভিডিও ডিকোড করে। ভিডিও কাঁপলে বা কালো থাকলে এটি বন্ধ করো। পরের ভিডিও থেকে এটি কার্যকর হয়।"),
     ("For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.", "স্ক্রিনশট (F12), রেকর্ডিং ও আসরের লগের জন্য। অন্য ফোল্ডার বেছে নিতে সেটি এই উইন্ডোতে টেনে এনে ছাড়ো।"),
     ("Write the songs, singers and points of this evening to a text file.", "এই সন্ধ্যার গান, গায়ক ও পয়েন্ট একটি টেক্সট ফাইলে লেখা হয়।"),

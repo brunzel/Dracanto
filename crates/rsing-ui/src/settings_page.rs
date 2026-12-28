@@ -549,7 +549,7 @@ impl Row {
             Self::Streaks => "Show how many notes in a row were hit, beside the notes and on the score cards.",
             Self::NoteSheets => "All singers share one sheet with notes, or everyone gets an own sheet.",
             Self::NoteSize => "Height of the notes and of the voices. It does not change what counts as a hit.",
-            Self::TopList => "Show the best results of the song after the points. They can be opened with Page Down at any time.",
+            Self::TopList => "Show the best results of the song after the points. They can be opened with ↓ at any time.",
             Self::LyricsSize => "Larger lyrics can be read from farther away.",
             Self::Sounds => "Volume of the short sounds in menus, countdown and results.",
             Self::Applause => "Volume of the applause after every song of a medley. At 100% it is as loud as a song.",
