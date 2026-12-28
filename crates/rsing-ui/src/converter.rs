@@ -2,6 +2,7 @@
 //! with the melody and the one with the lyrics, listen, save. Files, sound and
 //! the song list belong to the application.
 
+use crate::inks::good;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -604,7 +605,7 @@ pub fn draw(
         }
     }
     if let Some(notice) = &converter.notice {
-        let color = if notice.bad { DANGER } else { SUCCESS };
+        let color = if notice.bad { DANGER } else { good() };
         c.label(&notice.text, 60.0, 690.0, 17.0, 1160.0, color);
     }
 }

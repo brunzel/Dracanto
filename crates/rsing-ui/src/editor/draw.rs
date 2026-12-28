@@ -1,6 +1,7 @@
 //! The picture of the editor. Where things are is decided in
 //! [`layout`](super::layout).
 
+use crate::inks::good;
 use rsing_format::{EditLine, EditNote, NoteType, Part};
 use rsing_pitch::pitch_to_note;
 use rsing_render::*;
@@ -1112,7 +1113,7 @@ fn draw_underline(list: &mut DrawList, kind: NoteType, rect: Rect, s: f32) {
 /// The icon and the color of a message.
 pub(super) fn sign(level: Level) -> (&'static str, Color) {
     match level {
-        Level::Done => ("check", SUCCESS),
+        Level::Done => ("check", good()),
         Level::Warning => ("sparkle", GOLD),
         Level::Error => ("cross", DANGER),
     }

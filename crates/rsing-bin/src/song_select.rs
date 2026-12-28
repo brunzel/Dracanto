@@ -11,6 +11,7 @@ use rsing_library::stats::worker::Write;
 use rsing_library::stats::{BestResult, PartRecords, SongHistory, SongPast};
 use rsing_library::{BestList, GroupBy, SongIndexEntry, SongSort};
 use rsing_render::{BORDER, GOLD, SURFACE, SURFACE_SOFT, TEXT, TEXT_DIM, TEXT_MUTED};
+use rsing_ui::inks::ink;
 use rsing_ui::motion::{ease, policy};
 use rsing_ui::settings_page::{group_name, sort_name};
 use rsing_ui::song_list::{clock, search_text};
@@ -1286,7 +1287,7 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
             for (i, result) in view.leaders.iter().take(3).enumerate() {
                 y += 26.0 * s;
                 let font = FontSpec::body(17.0 * s);
-                let color = if i == 0 { GOLD } else { TEXT_DIM };
+                let color = if i == 0 { ink(GOLD, 4.5) } else { TEXT_DIM };
                 pen.line(&format!("{}.", i + 1), x, y, font, color, 20.0 * s);
                 draw_result(pen, result, [x + 23.0 * s, right], y, i == 0);
             }

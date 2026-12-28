@@ -23,6 +23,7 @@ pub mod feedback;
 pub mod file_browser;
 pub mod gameplay;
 pub mod help;
+pub mod inks;
 pub mod list_panel;
 pub mod lyric_look;
 pub mod lyrics;

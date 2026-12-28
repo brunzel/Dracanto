@@ -4,6 +4,7 @@
 //! All sizes are authored at 1280x720.
 
 use crate::i18n::{message, tr};
+use crate::inks::{good, ink};
 use crate::motion::MotionPolicy;
 use crate::performance::{grade_color, Race, Review, Strip, RACE_STEPS};
 use crate::pointer::{Action, Command, HitRegion};
@@ -140,32 +141,6 @@ fn draw_scrim(list: &mut DrawList, w: f32, h: f32, s: f32) {
     let height = EDGE_HEIGHT * s;
     list.gradient(0.0, 0.0, w, height, 0.0, edge, clear, false);
     list.gradient(0.0, h - height, w, height, 0.0, clear, edge, false);
-}
-
-fn luminance(color: Color) -> f32 {
-    let [r, g, b] = [0, 1, 2].map(|i| {
-        let v = color.resolved().0[i];
-        if v <= 0.040_45 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    });
-    0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-pub(crate) fn contrast(a: Color, b: Color) -> f32 {
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-/// `color` for writing on a card, moved toward the text color only as far as
-/// light themes need it.
-fn ink(color: Color, ratio: f32) -> Color {
-    (0..=10)
-        .map(|step| color.lerp(TEXT, step as f32 / 10.0))
-        .find(|c| contrast(*c, PANEL) >= ratio)
-        .unwrap_or(TEXT)
 }
 
 /// Colors of plain notes, golden notes and line bonus.
@@ -1222,7 +1197,7 @@ fn draw_delay(c: &mut Canvas<'_>, offer: &DelayOffer, w: f32, h: f32) -> Option<
     let radius = rect.h / 2.0;
     c.list
         .rrect(rect.x, rect.y, rect.w, rect.h, radius, SURFACE);
-    let border = if offer.applied { SUCCESS } else { ACCENT };
+    let border = if offer.applied { good() } else { ACCENT };
     c.list
         .rrect_stroke(rect.x, rect.y, rect.w, rect.h, radius, s, border);
     let icon = if offer.applied { "check" } else { "mic" };
@@ -1309,6 +1284,7 @@ mod tests {
 
     #[test]
     fn everything_outside_the_cards_is_readable_over_any_video() {
+        use crate::inks::{contrast, luminance};
         let previous = active_palette();
         for theme in BUILTIN_THEME_NAMES {
             set_active_palette(palette_for(theme, "results"));

@@ -89,7 +89,10 @@ release.
 
 **Embedded fonts and theme tokens only.** The interface uses the embedded fonts and every color is a
 token of the active theme. System fonts, emoji and colors written into a screen would look
-different on every computer or fail in one of the themes.
+different on every computer or fail in one of the themes. Writing in gold or in the color of a singer
+goes through `inks::ink`: light themes darken it until it can be read, dark ones leave it as it is.
+What works or is connected uses `inks::good`, because the color of success is a warm one in Sage and
+would look like a warning.
 
 ## Song format and scanning
 

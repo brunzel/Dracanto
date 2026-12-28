@@ -3,6 +3,7 @@
 //! lines, and the words are in a fixed bar. Everything is drawn anew.
 
 use super::*;
+use crate::inks::good;
 use crate::lyrics::{current_line_index, takeover_progress};
 use crate::run_up::{draw_dial, Dial};
 use crate::song_model::LineSpan;
@@ -748,7 +749,7 @@ fn rating_color(share: f32) -> Color {
     if share < 0.5 {
         DANGER.lerp(GOLD, 2.0 * share)
     } else {
-        GOLD.lerp(SUCCESS, 2.0 * share - 1.0)
+        GOLD.lerp(good(), 2.0 * share - 1.0)
     }
 }
 
@@ -888,7 +889,7 @@ mod tests {
     /// A tester could not see the notes fill up: blue on the old grey had 1.2:1.
     #[test]
     fn the_color_of_every_singer_stands_out_on_unsung_notes() {
-        use crate::results::contrast;
+        use crate::inks::contrast;
         let before = rsing_render::active_palette();
         for theme in rsing_render::BUILTIN_THEME_NAMES {
             rsing_render::set_active_palette(rsing_render::palette_for(theme, "gameplay"));

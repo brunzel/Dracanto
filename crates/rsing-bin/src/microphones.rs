@@ -907,7 +907,9 @@ pub(super) fn draw_pitch_test(
                 name_font,
                 match (missing.is_some() || hidden, selected) {
                     (true, true) => DANGER,
-                    (true, false) => rsing_render::TEXT_MUTED,
+                    // Quiet, but whoever looks for a hidden one has to read it.
+                    (true, false) if focus == Some(i) => rsing_render::TEXT,
+                    (true, false) => rsing_ui::inks::ink(rsing_render::TEXT_MUTED, 3.0),
                     (false, true) => rsing_render::TEXT,
                     (false, false) => rsing_render::TEXT_DIM,
                 },
@@ -1028,6 +1030,7 @@ fn draw_pitch(
     s: f32,
 ) {
     use rsing_render::{GOLD, TEXT, TEXT_DIM, TEXT_MUTED};
+    use rsing_ui::inks::ink;
     draw_card(list, card, s);
     let title = numbered("PLAYER {n} — ABSOLUTE", st.current + 1);
     let mut line = |y: f32, content: &str, font: FontSpec, color: Color| {
@@ -1043,7 +1046,7 @@ fn draw_pitch(
     let (big, small) = (FontSpec::heading(58.0 * s), FontSpec::body(20.0 * s));
     let (shown, stale) = st.shown_pitch(st.current);
     if let Some(pitch) = shown {
-        let ink = |color| if stale { TEXT_MUTED } else { color };
+        let shade = |color| if stale { TEXT_MUTED } else { color };
         let info = message(
             "{pitch} semitones   {hz} Hz",
             &[
@@ -1051,8 +1054,8 @@ fn draw_pitch(
                 ("hz", format!("{:.1}", rsing_pitch::pitch_to_hz(pitch))),
             ],
         );
-        line(middle, &rsing_pitch::pitch_to_note(pitch), big, ink(TEXT));
-        line(bottom, &info, small, ink(GOLD));
+        line(middle, &rsing_pitch::pitch_to_note(pitch), big, shade(TEXT));
+        line(bottom, &info, small, shade(ink(GOLD, 4.5)));
     } else {
         let (notice, color) = match mic_notice(st.mics[st.current]) {
             Some(notice) => (notice, DANGER),
@@ -1080,7 +1083,8 @@ fn draw_tuning(
     card: Rect,
     s: f32,
 ) {
-    use rsing_render::{GOLD, SUCCESS, SURFACE_SOFT, TEXT, TEXT_DIM, TEXT_MUTED};
+    use rsing_render::{GOLD, SURFACE_SOFT, TEXT, TEXT_DIM, TEXT_MUTED};
+    use rsing_ui::inks::{good, ink};
     draw_card(list, card, s);
     let value_font = cents_font(text, card, s);
     let mut line = |list: &mut DrawList, y: f32, content: &str, font: FontSpec, color: Color| {
@@ -1104,8 +1108,8 @@ fn draw_tuning(
     let cents = rsing_pitch::pitch_to_cents(pitch);
     let color = match (stale, rsing_ui::cents_bucket(cents)) {
         (true, _) => TEXT_MUTED,
-        (_, 0) => SUCCESS,
-        (_, 1) => GOLD,
+        (_, 0) => good(),
+        (_, 1) => ink(GOLD, 3.0),
         (_, _) => DANGER,
     };
     let label = message("{cents} cents", &[("cents", format!("{cents:+.0}"))]);
@@ -1117,7 +1121,7 @@ fn draw_tuning(
     let round = height / 2.0;
     list.rrect(middle - width / 2.0, y, width, height, round, SURFACE_SOFT);
     let zone = width * 0.2;
-    let good = SUCCESS.lerp(BG, 0.65);
+    let good = good().lerp(BG, 0.65);
     list.rrect(middle - zone / 2.0, y, zone, height, round, good);
     list.line(middle, y, middle, y + height, 2.0 * s, TEXT);
     let half = 50.0f64;

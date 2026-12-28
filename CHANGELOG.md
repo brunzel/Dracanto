@@ -34,6 +34,8 @@
 - A file `portable.txt` beside the program keeps all data there
 - The top 3 beside a song shows every singer only once; the setting **Top 3 singers** is gone
 - Singers without a profile count in the statistics like all others; the same name is the same person
+- Phones keep their name, their songs and the role of the organizer when the computer gets another address
+- Writing in gold can be read in the light themes, and connected phones are never orange
 - Open Mic: choose the profile of a guest at the computer (`F2`) or on the phone of the organizer
 
 ## 1.2.1

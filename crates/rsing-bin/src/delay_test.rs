@@ -319,7 +319,7 @@ pub(super) fn draw(
                 place.x,
                 place.y,
                 big,
-                GOLD,
+                rsing_ui::inks::ink(GOLD, 3.0),
                 place.w,
             );
             starlight::paragraph(text, gpu, list, &content, places.message, font, TEXT);

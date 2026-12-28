@@ -3,6 +3,7 @@
 //! points.
 
 use crate::i18n::{message, tr};
+use crate::inks::good;
 use crate::lyric_look::LyricLook;
 use crate::starlight::{fit_width, label, score_label, Fitted};
 use rsing_library::{ExtraDisplay, SingScreen, SingingPrefs};
@@ -156,7 +157,7 @@ fn draw_rating(list: &mut DrawList, share: f32, place: Rect, s: f32) {
     list.rrect(place.x, y, place.w, h, radius, GOLD);
     list.gradient(place.x, y, half, h, radius, DANGER, GOLD, true);
     let middle = place.x + half;
-    list.gradient(middle, y, half, h, radius, GOLD, SUCCESS, true);
+    list.gradient(middle, y, half, h, radius, GOLD, good(), true);
     let (w, tall) = (4.0 * s, 18.0 * s);
     let x = place.x + place.w * share.clamp(0.0, 1.0) - w / 2.0;
     let top = place.centery() - tall / 2.0;

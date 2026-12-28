@@ -125,6 +125,17 @@ impl ThemePalette {
         PLAYER_COLORS.map(|color| color.1.map_or(color, |token| self.color(token)))
     }
 
+    /// The color for what works, is connected or done. Sage marks sung notes with a warm
+    /// color, but beside [`Self::danger`] that would look like a warning.
+    pub fn good(self) -> Color {
+        let [red, green, _, _] = self.success.0;
+        if red > green {
+            self.accent
+        } else {
+            self.success
+        }
+    }
+
     /// Black or white, whichever reads better on `ground`.
     pub fn ink_on(self, ground: Color) -> Color {
         // Both have the same contrast there.

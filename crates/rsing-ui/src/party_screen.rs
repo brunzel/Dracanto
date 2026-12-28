@@ -2,6 +2,7 @@
 
 use crate::contest::{Options, Source};
 use crate::i18n::{counted, message, numbered, tr};
+use crate::inks::ink;
 use crate::navigation::{neighbor, Direction};
 use crate::party::{Control, Party, RoundFocus, Setup};
 use crate::pointer::{Action, HitRegion};
@@ -376,7 +377,14 @@ fn draw_round(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     let title = message("Round {n} of {total}", &values);
     head(c, "Party", &format!("{title} · {}", tr(round.mode.name())));
     progress(c, party.completed as f32 / party.rounds.len() as f32);
-    c.label(tr(round.mode.rule()), 80.0, 146.0, 21.0, 1_120.0, GOLD);
+    c.label(
+        tr(round.mode.rule()),
+        80.0,
+        146.0,
+        21.0,
+        1_120.0,
+        ink(GOLD, 4.5),
+    );
     let controls = party.controls();
     let ready = party.ready();
     let entrants = party.entrants();
@@ -386,7 +394,8 @@ fn draw_round(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         panel(c, r, color);
         icon(c, "mic", r.x + 18.0, r.y + 18.0, 26.0, color);
         let name = numbered("Team {n}", i + 1);
-        c.label(&name, r.x + 56.0, r.y + 14.0, 18.0, r.w - 190.0, color);
+        let shade = ink(color, 4.5);
+        c.label(&name, r.x + 56.0, r.y + 14.0, 18.0, r.w - 190.0, shade);
         let points = points_text(team.points);
         c.label(
             &points,
@@ -546,13 +555,14 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
                 r.y + 16.0,
                 28.0,
                 40.0,
-                color,
+                ink(color, 3.0),
             );
         }
         let name = numbered("Team {n}", team + 1);
         c.label(&name, r.x + 70.0, r.y + 16.0, 27.0, 210.0, TEXT);
         let points = points_text(row.points);
-        c.label(&points, r.x + 300.0, r.y + 16.0, 27.0, 200.0, color);
+        let shade = ink(color, 3.0);
+        c.label(&points, r.x + 300.0, r.y + 16.0, 27.0, 200.0, shade);
         let member = |&m: &usize| format!("{} ({})", party.names[m], party.sung[m]);
         let members: Vec<_> = row.members.iter().map(member).collect();
         c.label(
@@ -603,7 +613,7 @@ fn draw_rounds(party: &Party, c: &mut Canvas<'_>) {
         let now = i == party.completed;
         let ink = match i.cmp(&party.completed) {
             std::cmp::Ordering::Less => TEXT,
-            std::cmp::Ordering::Equal => ACCENT2,
+            std::cmp::Ordering::Equal => ink(ACCENT2, 4.5),
             std::cmp::Ordering::Greater => TEXT_DIM,
         };
         if now {

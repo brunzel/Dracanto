@@ -3197,7 +3197,7 @@ mod tests {
                 row.sort_by(|a, b| a.pos_size[0].total_cmp(&b.pos_size[0]));
                 for glyph in &row {
                     let [r, g, b, a] = glyph.color;
-                    let readable = crate::results::contrast(Color::rgba(r, g, b, a), PANEL);
+                    let readable = crate::inks::contrast(Color::rgba(r, g, b, a), PANEL);
                     assert!(a == 1.0 && readable >= 3.2, "{theme}: {readable}");
                 }
                 let distance = |i: &usize| row[*i].pos_size[0] - row[*i - 1].pos_size[0];

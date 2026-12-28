@@ -1705,7 +1705,7 @@ mod tests {
 
     #[test]
     fn everything_is_readable_over_any_video() {
-        use crate::results::contrast;
+        use crate::inks::contrast;
         use rsing_render::{active_palette, palette_for, set_active_palette, PANEL};
         let previous = active_palette();
         for theme in rsing_render::BUILTIN_THEME_NAMES {

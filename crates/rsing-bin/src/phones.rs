@@ -204,7 +204,7 @@ fn style_sheet(palette: &ThemePalette) -> String {
         ("accent".to_string(), palette.accent),
         ("on-accent".to_string(), palette.ink_on(palette.accent)),
         ("gold".to_string(), palette.gold),
-        ("good".to_string(), palette.success),
+        ("good".to_string(), palette.good()),
         ("bad".to_string(), palette.danger),
     ];
     let players = palette.player_colors().into_iter().enumerate();

@@ -2,7 +2,7 @@
 //! was sung, the check of a chart and songs from MIDI files.
 
 use super::*;
-use rsing_render::{DANGER, SUCCESS, SURFACE, TEXT};
+use rsing_render::{DANGER, SURFACE, TEXT};
 
 pub(super) mod chart_check;
 pub(super) mod converter;
@@ -108,7 +108,11 @@ fn draw_toast(
     let place = Rect::new((w - width) / 2.0, 18.0 * s, width, 40.0 * s);
     let radius = place.h / 2.0;
     list.rrect(place.x, place.y, place.w, place.h, radius, SURFACE);
-    let border = if toast.bad { DANGER } else { SUCCESS };
+    let border = if toast.bad {
+        DANGER
+    } else {
+        rsing_ui::inks::good()
+    };
     list.rrect_stroke(place.x, place.y, place.w, place.h, radius, s, border);
     rsing_ui::starlight::button_content(text, gpu, list, &value, place, font, TEXT, None);
 }

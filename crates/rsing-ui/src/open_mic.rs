@@ -2,6 +2,7 @@
 //! same one sings together. The page shows the picture for the phones, who sings next, who
 //! is there, and after every round the standings.
 
+use crate::inks::{good, ink};
 use rsing_render::*;
 
 use crate::i18n::{message, numbered, tr};
@@ -361,7 +362,7 @@ fn draw_check(check: &Check, c: &mut Canvas<'_>) {
         Rect::new(424.0, 136.0, 776.0, 468.0),
         "Do the microphones work?",
     );
-    c.label(&check.song, 444.0, 176.0, 24.0, 736.0, GOLD);
+    c.label(&check.song, 444.0, 176.0, 24.0, 736.0, ink(GOLD, 4.5));
     let height = (344.0 / check.singers.len().max(1) as f32).min(112.0);
     for (player, singer) in check.singers.iter().enumerate() {
         let row = Rect::new(444.0, 218.0 + player as f32 * height, 736.0, height);
@@ -425,11 +426,12 @@ fn draw_checked(player: usize, singer: &Checked, row: Rect, c: &mut Canvas<'_>) 
         }
     }
     if let Some(note) = &singer.note {
-        c.label(note, row.x + 622.0, middle - 17.0, 28.0, 74.0, color);
+        let shade = ink(color, 3.0);
+        c.label(note, row.x + 622.0, middle - 17.0, 28.0, 74.0, shade);
     }
     let icon = c.rect(row.right() - 28.0, middle - 11.0, 22.0, 22.0);
     let (name, ink) = match singer.problem {
-        None => ("check", SUCCESS),
+        None => ("check", good()),
         Some(_) => ("cross", DANGER),
     };
     draw_icon(c.list, name, icon, ink);
@@ -449,7 +451,7 @@ fn draw_queue(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     for (at, entry) in scene.party.queue.iter().take(QUEUE_ROWS).enumerate() {
         // The next ones are what everybody looks for.
         let size = if at == 0 { 22.0 } else { 17.0 };
-        let ink = if at == 0 { GOLD } else { TEXT };
+        let ink = if at == 0 { ink(GOLD, 4.5) } else { TEXT };
         c.label(&format!("{}.", at + 1), 444.0, y, size, 30.0, ink);
         c.label(&entry.song, 480.0, y, size, 380.0, ink);
         let (below, small) = (y + size * 1.4, size * 0.85);
@@ -512,20 +514,29 @@ fn draw_guests(scene: &Scene<'_>, c: &mut Canvas<'_>) {
             starlight::button_content(c.text, c.gpu, c.list, &role, place, font, TEXT, None);
             let place = c.rect(r[0] + 26.0, r[1] + 21.0, r[2] - 34.0, 17.0);
             let font = FontSpec::body(12.0 * c.scale);
-            starlight::button_content(c.text, c.gpu, c.list, profile, place, font, GOLD, None);
+            starlight::button_content(
+                c.text,
+                c.gpu,
+                c.list,
+                profile,
+                place,
+                font,
+                ink(GOLD, 4.5),
+                None,
+            );
         }
         let own = [r[0] + r[2] + 4.0, r[1], 40.0, r[3]];
         c.button("", own, act(Target::Profile(at)), false);
         let icon = c.rect(own[0] + 10.0, own[1] + 10.0, 20.0, 20.0);
         let ink = if guest.profile.is_some() {
-            GOLD
+            ink(GOLD, 3.0)
         } else {
             TEXT_DIM
         };
         draw_icon(c.list, "users", icon, ink);
         // Whether the phone is connected.
         let dot = c.rect(r[0] + 12.0, r[1] + 15.0, 10.0, 10.0);
-        let ink = if guest.here { SUCCESS } else { TEXT_MUTED };
+        let ink = if guest.here { good() } else { TEXT_MUTED };
         c.list.rrect(dot.x, dot.y, dot.w, dot.h, dot.w / 2.0, ink);
     }
 }
@@ -544,7 +555,7 @@ fn draw_table(mode: &OpenMic, c: &mut Canvas<'_>) {
     for (row, standing) in mode.standings.iter().take(TABLE_ROWS).enumerate() {
         let y = 202.0 + row as f32 * 43.0;
         let place = mode.place(row);
-        let ink = if place == 1 { GOLD } else { TEXT };
+        let ink = if place == 1 { ink(GOLD, 4.5) } else { TEXT };
         if place == 1 && mode.finished() {
             let r = c.rect(446.0, y, 26.0, 26.0);
             draw_icon(c.list, "crown", r, GOLD);

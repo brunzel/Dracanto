@@ -1,6 +1,7 @@
 //! The page that shows how good a chart is: a value for every aspect, some
 //! numbers, and the mistakes with their places.
 
+use crate::inks::good;
 use rsing_format::quality::{Aspect, ChartReport};
 use rsing_render::*;
 
@@ -120,7 +121,7 @@ pub fn aspect_name(aspect: Aspect) -> &'static str {
 /// Green, yellow or red, by the value in percent.
 fn color(value: f64) -> Color {
     if value >= 75.0 {
-        SUCCESS
+        good()
     } else if value >= 45.0 {
         GOLD
     } else {
@@ -236,7 +237,7 @@ fn draw_findings(c: &mut Canvas<'_>, check: &ChartCheck) {
     let s = c.scale;
     let whole = c.rect(640.0, 278.0, 580.0, 336.0);
     let count = check.lines.len();
-    panel(c.list, whole, s, if count == 0 { SUCCESS } else { GOLD });
+    panel(c.list, whole, s, if count == 0 { good() } else { GOLD });
     if count == 0 {
         let text = tr("No mistakes were found.");
         c.label(text, 662.0, 300.0, 19.0, 536.0, TEXT);

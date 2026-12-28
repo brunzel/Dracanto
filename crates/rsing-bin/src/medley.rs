@@ -916,7 +916,7 @@ pub(super) fn draw(
                 r.x + 28.0 * scale,
                 r.y + 8.0 * scale,
                 FontSpec::heading(76.0 * scale),
-                accent,
+                rsing_ui::inks::ink(accent, 3.0),
                 r.w - 56.0 * scale,
             );
             label(

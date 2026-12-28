@@ -1,4 +1,5 @@
 //! Challenge screens in the shared authored 1280×720 coordinate system.
+use crate::inks::ink;
 use crate::{
     challenge::{Challenge, RoundFocus, Setup},
     i18n::{message, numbered, tr},
@@ -391,7 +392,14 @@ fn draw_round(
         c.heading(&title);
     } else {
         c.heading(&format!("{title} · {}", tr(round.mode.name())));
-        c.label(tr(round.mode.rule()), 80.0, 145.0, 18.0, 1120.0, GOLD);
+        c.label(
+            tr(round.mode.rule()),
+            80.0,
+            145.0,
+            18.0,
+            1120.0,
+            ink(GOLD, 4.5),
+        );
     }
     c.progress(challenge.completed as f32 / challenge.rounds.len() as f32);
     c.button(
@@ -413,7 +421,8 @@ fn draw_round(
             let less = crate::party_screen::handicap_label(entrants[side].handicap);
             microphone = format!("{microphone} · {} {less}", tr("Handicap"));
         }
-        c.label(&microphone, x + 90.0, 183.0, 17.0, 405.0, accent);
+        let shade = ink(accent, 4.5);
+        c.label(&microphone, x + 90.0, 183.0, 17.0, 405.0, shade);
         c.label(
             &challenge.standings[index].name,
             x + 90.0,
@@ -423,7 +432,13 @@ fn draw_round(
             TEXT,
         );
     }
-    c.content(tr("VS"), [604.0, 195.0, 72.0, 54.0], 23.0, GOLD, None);
+    c.content(
+        tr("VS"),
+        [604.0, 195.0, 72.0, 54.0],
+        23.0,
+        ink(GOLD, 3.0),
+        None,
+    );
     let source = crate::party_screen::source_name(&challenge.options.source);
     let category = if round.category == 0 {
         source.as_str()
@@ -533,7 +548,7 @@ fn draw_round(
                 window,
                 prefix.chars().count() as f32 + fraction,
                 font,
-                ACCENT2,
+                ink(ACCENT2, 4.5),
                 (area.x, area.right()),
             );
         }
@@ -757,7 +772,7 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
                 y + 3.0,
                 21.0,
                 width,
-                if leader { GOLD } else { TEXT },
+                if leader { ink(GOLD, 4.5) } else { TEXT },
             );
         }
     }

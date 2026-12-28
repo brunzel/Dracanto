@@ -1339,7 +1339,7 @@ mod tests {
     /// of the contrast that it needs.
     #[test]
     fn the_next_line_of_a_resting_voice_can_be_read_in_every_theme() {
-        use crate::results::contrast;
+        use crate::inks::contrast;
         use rsing_render::draw::KIND_TEXT;
         let Some(gpu) = rsing_render::create_gpu() else {
             eprintln!("no GPU adapter - skipping");
