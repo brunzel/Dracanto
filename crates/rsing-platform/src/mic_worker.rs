@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::mic::{assign_inputs, resolve_channel_map, Assignments, MicState, MAX_PLAYERS};
 use crate::mic_devices::InputDevices;
+use crate::mic_remote::{RemoteInput, RemotePitch};
 
 /// Pause between two attempts to bring an input back.
 const RETRY_MS: u64 = 3000;
@@ -25,8 +26,12 @@ const MAX_WORKERS: usize = 4;
 
 /// Milliseconds on the time base of [`InputHealth`]; never 0.
 pub(crate) fn now_ms() -> u64 {
+    clock_ms() as u64 + 1
+}
+
+pub(crate) fn clock_ms() -> f64 {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
-    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+    EPOCH.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
 /// Whether an input still delivers a voice. Backends report a removed device
@@ -98,6 +103,8 @@ pub(crate) struct PlayerInput {
     pub health: InputHealth,
     /// Device name and channel, once the devices are known.
     source: Mutex<Option<(String, i64)>>,
+    /// How much of the microphone in the network with this name was read.
+    known: Mutex<(String, u64)>,
     /// The newest block that was not read yet, empty without one.
     latest: Mutex<Vec<f32>>,
     /// Amplification in dB, as the bits of an `f32`.
@@ -136,6 +143,28 @@ impl PlayerInput {
     fn set_source(&self, device: &str, channel: usize) {
         let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
         *source = Some((device.to_string(), channel as i64));
+    }
+
+    /// The microphone in the network that this player has.
+    pub fn remote(&self) -> Option<Arc<RemoteInput>> {
+        crate::mic::remote_input(&self.source()?.0)
+    }
+
+    pub fn read_remote(&self) -> Vec<RemotePitch> {
+        let Some(remote) = self.remote() else {
+            return Vec::new();
+        };
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        // What another microphone heard before this player got it is not theirs.
+        if known.0 != remote.name() {
+            *known = (remote.name().to_string(), remote.total());
+        }
+        let mut pitches = remote.after(&mut known.1);
+        let gain_db = f64::from(f32::from_bits(self.gain_db.load(Ordering::Relaxed)));
+        for pitch in &mut pitches {
+            pitch.level_db += gain_db;
+        }
+        pitches
     }
 
     /// Keep every block from now on, or stop doing so.
@@ -322,10 +351,23 @@ impl<S> Job<S> {
             devices.default_index,
         );
         let mut wanted: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
-        for (player, &(index, channel)) in assigned.iter().enumerate() {
+        let remote = |index| devices.list.iter().any(|d| d.index == index && d.remote);
+        let mut served = false;
+        for (player, &assigned) in assigned.iter().enumerate() {
+            let Some((index, channel)) = assigned else {
+                if let Some(input) = self.capture.players.get(player) {
+                    input.health.lost();
+                }
+                continue;
+            };
+            served = true;
             let device = name(index);
             if let Some(input) = self.capture.players.get(player) {
                 input.set_source(&device, channel);
+            }
+            // It comes by itself, there is nothing to open.
+            if remote(index) {
+                continue;
             }
             wanted.entry(device).or_default().push((player, channel));
         }
@@ -342,7 +384,7 @@ impl<S> Job<S> {
             for (player, _) in &players {
                 self.capture.players[*player].health.restart(now_ms);
             }
-            let others = devices.list.iter().map(|d| &d.name);
+            let others = devices.list.iter().filter(|d| !d.remote).map(|d| &d.name);
             self.inputs.push(Input {
                 alternatives: others
                     .filter(|name| any && **name != device)
@@ -359,7 +401,7 @@ impl<S> Job<S> {
         let unused = old.into_iter().filter_map(|input| input.stream);
         unused.for_each(|stream| backend.close(stream));
 
-        self.planned = !self.inputs.is_empty() || self.players == 0;
+        self.planned = served || self.players == 0;
         if !self.planned {
             let players = self.capture.players.iter().take(self.players);
             players.for_each(|player| player.health.lost());
@@ -567,6 +609,7 @@ mod tests {
                         index,
                         name: name.to_string(),
                         max_input_channels: channels,
+                        remote: name.starts_with("phone"),
                     })
                     .collect(),
                 default_index: Some(0),
@@ -647,6 +690,51 @@ mod tests {
         fn mute(&self, player: usize) -> bool {
             self.capture.players[player].health.mute(self.now_ms)
         }
+    }
+
+    #[test]
+    fn a_microphone_in_the_network_is_never_opened_and_nobody_gets_it_unasked() {
+        let mut stage = Stage::new(&[("phone 1", 1)]);
+        stage.start(2, &[(1, "phone 1", 0)]);
+        assert!(stage.world.world().attempts.is_empty());
+        assert!(stage.failed(0), "there is nothing else");
+        let source = |stage: &Stage, player: usize| stage.capture.players[player].source();
+        assert_eq!(source(&stage, 1), Some(("phone 1".into(), 0)));
+
+        stage.world.plug(&[("a", 1), ("phone 1", 1)]);
+        stage.start(2, &[(1, "phone 1", 0)]);
+        assert_eq!(stage.world.open_devices(), ["a"]);
+        assert_eq!(source(&stage, 0), Some(("a".into(), 0)));
+        // Without the choice, both share the only other one.
+        stage.start(2, &[]);
+        assert_eq!(source(&stage, 1), Some(("a".into(), 0)));
+    }
+
+    #[test]
+    fn a_player_hears_a_phone_from_the_moment_it_is_theirs() {
+        let phone = |name: &str| Arc::new(RemoteInput::new(name.into(), String::new()));
+        let pitch = |recorded_ms| RemotePitch {
+            recorded_ms,
+            pitch: Some(0.0),
+            level_db: -30.0,
+        };
+        let phones = ["worker test 1", "worker test 2"].map(phone);
+        crate::mic::set_remote_inputs(phones.to_vec());
+        let input = PlayerInput::default();
+        input.set_gain_db(6.0);
+        assert!(input.remote().is_none() && input.read_remote().is_empty());
+        for phone in &phones {
+            input.set_source(phone.name(), 0);
+            phone.hear([pitch(1.0)]);
+            assert!(input.read_remote().is_empty(), "sung before");
+            phone.hear([pitch(2.0), pitch(3.0)]);
+            let heard = input.read_remote();
+            assert_eq!(heard.len(), 2);
+            assert_eq!((heard[0].recorded_ms, heard[0].level_db), (2.0, -24.0));
+            assert!(input.read_remote().is_empty());
+        }
+        crate::mic::set_remote_inputs(Vec::new());
+        assert!(input.remote().is_none());
     }
 
     const VOICE: Option<f32> = Some(0.2);

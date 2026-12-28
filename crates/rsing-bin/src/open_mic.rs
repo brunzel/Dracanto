@@ -1,0 +1,379 @@
+//! The party mode Open mic, see [`rsing_ui::open_mic`]: it opens the door for the phones,
+//! brings the groups from the queue on the stage, checks their microphones before, and
+//! keeps the standings after every round.
+
+use std::collections::HashMap;
+
+use super::*;
+use rsing_library::stats::Person;
+use rsing_phone::songs::{parts, Song, Songs};
+use rsing_phone::wishes::{Group, Shown};
+use rsing_platform::mic::{MicState, MAX_PLAYERS};
+use rsing_ui::open_mic::{self as page, Entry, Guest, Target};
+
+/// How often the game looks for a network while it has none.
+const RETRY_MS: f64 = 3_000.0;
+/// So long everybody sees the check, even if every microphone works at once.
+const CHECK_MS: f64 = 2_000.0;
+const GONE: &str = "This song is no longer in the library.";
+const PRINTED: &str = "The picture is open in your browser. Print it there.";
+const NOT_PRINTED: &str = "The picture could not be opened.";
+const SILENT: &str = "Nothing arrives yet";
+const UNDECIDED: &str = "Turn the microphone on, on the phone";
+
+#[derive(Default)]
+pub(super) struct OpenMic {
+    pub page: page::OpenMic,
+    /// The group whose microphones are checked, and since when.
+    check: Option<(Group, f64)>,
+    /// The places of the songs in the library, by their ids for the phones.
+    songs: HashMap<String, usize>,
+    /// Without a network, since the last try.
+    alone_ms: f64,
+}
+
+/// What is known about the microphone of one singer before the song.
+fn check_of(state: MicState, heard: bool, undecided: bool) -> Result<(), &'static str> {
+    if undecided {
+        return Err(UNDECIDED);
+    }
+    match rsing_ui::mic_test::mic_notice(state) {
+        Some(notice) => Err(notice),
+        // It may still be opening.
+        None if !heard => Err(SILENT),
+        None => Ok(()),
+    }
+}
+
+impl App {
+    pub(super) fn open_open_mic(&mut self) {
+        self.medley.enabled = false;
+        self.open_mic.page.running = true;
+        self.open_mic.page.notice = None;
+        self.game.state = AppState::OpenMic;
+        self.phone_desk.connect();
+        self.offer_songs();
+    }
+
+    /// Tell the phones which songs there are.
+    pub(super) fn offer_songs(&mut self) {
+        let library = &self.game.library;
+        let suits =
+            |song: &&rsing_library::SongIndexEntry| rsing_ui::song_list::suits_challenge(song);
+        let tagged_only = self.settings.medley_tagged;
+        let songs = library.iter().filter(suits).map(|song| Song {
+            id: song.facts.key.clone(),
+            title: song.title.clone(),
+            artist: song.artist.clone(),
+            duet: song.facts.duet,
+            medley: rsing_ui::song_list::suits_medley(song, tagged_only),
+            preview: song.metadata.preview_start,
+            audio: song.audio.as_ref().map(|name| song.folder.join(name)),
+        });
+        let songs = songs.collect();
+        self.open_mic.songs.clear();
+        for (index, song) in library.iter().enumerate() {
+            let key = song.facts.key.clone();
+            self.open_mic.songs.entry(key).or_insert(index);
+        }
+        if let Some(room) = self.phone_desk.room() {
+            room.set_songs(Songs::new(songs));
+        }
+    }
+
+    /// The name of a song or a medley on the screen.
+    fn wish_label(&self, wish: &str) -> String {
+        let title = |id: &str| {
+            let song = self.open_mic.songs.get(id);
+            let song = song.and_then(|&index| self.game.library.get(index));
+            song.map(|song| (song.title.clone(), song.artist.clone()))
+        };
+        let titles: Vec<_> = parts(wish).filter_map(title).collect();
+        match titles.as_slice() {
+            [(title, artist)] => format!("{title} · {artist}"),
+            titles => {
+                let titles: Vec<_> = titles.iter().map(|(title, _)| title.as_str()).collect();
+                format!("{}: {}", tr("Medley"), titles.join(", "))
+            }
+        }
+    }
+
+    pub(super) fn open_mic_key(&mut self, key: KeyCode) {
+        let target = match key {
+            KeyCode::Enter | KeyCode::NumpadEnter => Target::Start,
+            KeyCode::Tab => Target::Table,
+            KeyCode::ArrowLeft => Target::Rounds(-1),
+            KeyCode::ArrowRight => Target::Rounds(1),
+            KeyCode::ArrowUp | KeyCode::ArrowDown => {
+                let last = self.phone_guests().len().saturating_sub(1);
+                let guest = &mut self.open_mic.page.guest;
+                *guest = match key {
+                    KeyCode::ArrowUp => guest.saturating_sub(1),
+                    _ => (*guest + 1).min(last),
+                };
+                return;
+            }
+            KeyCode::Space => Target::Organizer(self.open_mic.page.guest),
+            KeyCode::Delete | KeyCode::Backspace => Target::Dissolve,
+            KeyCode::KeyP => Target::Print,
+            KeyCode::Escape => Target::Back,
+            _ => return,
+        };
+        self.open_mic_target(target);
+    }
+
+    fn phone_guests(&self) -> Vec<rsing_phone::wishes::Singer> {
+        let everybody = self.phone_desk.room().map(|room| room.everybody());
+        let mut everybody = everybody.unwrap_or_default();
+        everybody.retain(|singer| singer.phone);
+        everybody
+    }
+
+    pub(super) fn open_mic_target(&mut self, target: Target) {
+        self.open_mic.page.notice = None;
+        match target {
+            Target::Start if self.open_mic.check.is_some() => self.start_group(),
+            // Going on without an end is a decision of its own.
+            Target::Start if self.open_mic.page.finished() => self.open_mic.page.rounds = None,
+            Target::Start => self.check_next_group(),
+            Target::Table => self.open_mic.page.table ^= true,
+            Target::Rounds(delta) => self.open_mic.page.change_rounds(delta),
+            Target::StartOver => self.open_mic.page.start_over(),
+            Target::Print => self.print_picture(),
+            Target::Organizer(guest) => {
+                self.open_mic.page.guest = guest;
+                if let (Some(room), Some(guest)) =
+                    (self.phone_desk.room(), self.phone_guests().get(guest))
+                {
+                    room.toggle_organizer(&guest.id);
+                }
+            }
+            Target::Dissolve => {
+                if let Some(room) = self.phone_desk.room() {
+                    if self.open_mic.check.is_none() {
+                        room.queue()
+                            .first()
+                            .inspect(|group| room.dissolve_group(group.id));
+                    }
+                }
+            }
+            Target::Back if self.open_mic.check.take().is_some() => {
+                if let Some(room) = self.phone_desk.room() {
+                    room.return_group();
+                }
+            }
+            Target::Back => {
+                // The standings stay for whoever comes back.
+                self.open_mic.page.running = false;
+                self.game.state = AppState::MainMenu;
+            }
+        }
+    }
+
+    /// The next group comes to the stage; first their microphones have to work.
+    fn check_next_group(&mut self) {
+        let group = self.phone_desk.room().and_then(|room| room.take_group());
+        let Some(group) = group else {
+            return;
+        };
+        let known = |id| self.open_mic.songs.contains_key(id);
+        if !parts(&group.song).all(known) {
+            self.open_mic.page.notice = Some(GONE);
+            return self.leave_open_stage();
+        }
+        self.game.confirm_players(group.names());
+        self.game.state = AppState::OpenMic;
+        self.setup_mic = None;
+        self.open_mic.page.table = false;
+        self.open_mic.check = Some((group, 0.0));
+    }
+
+    /// Everybody whose microphone is checked, with what is wrong with it.
+    fn checked(&self) -> Vec<(String, Result<(), &'static str>)> {
+        let singers = &self.game.players.names;
+        let undecided = self.phone_desk.room().map(|room| room.undecided(singers));
+        let undecided = undecided.unwrap_or_default();
+        let check = |(player, name): (usize, &String)| {
+            let mic = self.setup_mic.as_ref();
+            let state = mic.map_or(MicState::Works, |mic| mic.states[player]);
+            let heard = mic.is_some_and(|mic| mic.heard[player]);
+            (
+                name.clone(),
+                check_of(state, heard, undecided.contains(name)),
+            )
+        };
+        singers
+            .iter()
+            .take(MAX_PLAYERS)
+            .enumerate()
+            .map(check)
+            .collect()
+    }
+
+    fn start_group(&mut self) {
+        let Some((group, _)) = self.open_mic.check.take() else {
+            return;
+        };
+        let place = |id| self.open_mic.songs.get(id).copied();
+        let songs: Vec<_> = parts(&group.song).filter_map(place).collect();
+        let names = group.names();
+        self.statistics.roster = names.iter().cloned().map(Person::guest).collect();
+        self.game.confirm_players(names);
+        self.medley.enabled = songs.len() > 1;
+        if self.medley.enabled {
+            self.start_medley_round(songs);
+        } else if let Some(&song) = songs.first() {
+            self.game.select_song(song);
+        }
+    }
+
+    /// Once per frame.
+    pub(super) fn follow_open_mic(&mut self, dt_ms: f64) {
+        let on_page = self.game.state == AppState::OpenMic;
+        if let Some(room) = self.phone_desk.room() {
+            room.accept(self.open_mic.page.running);
+            // A wish to start during a song is not kept for later.
+            let start = room.wants_start();
+            if start && on_page && !self.open_mic.page.finished() {
+                match &self.open_mic.check {
+                    None => self.check_next_group(),
+                    // The first of two quick taps has just begun the check.
+                    Some((_, age_ms)) if *age_ms >= CHECK_MS => self.start_group(),
+                    Some(_) => {}
+                }
+            }
+        }
+        if !on_page {
+            return;
+        }
+        if self.phone_desk.room().is_none() {
+            self.open_mic.alone_ms += dt_ms;
+            if self.open_mic.alone_ms >= RETRY_MS {
+                self.open_mic.alone_ms = 0.0;
+                self.phone_desk.connect();
+                self.offer_songs();
+            }
+        }
+        if self.open_mic.check.is_none() {
+            // However the song ended.
+            self.medley.enabled = false;
+            self.leave_open_stage();
+        }
+        let ready = self.checked().iter().all(|(_, check)| check.is_ok());
+        if let Some((_, age_ms)) = &mut self.open_mic.check {
+            *age_ms += dt_ms;
+            if ready && *age_ms >= CHECK_MS {
+                self.start_group();
+            }
+        }
+    }
+
+    /// How many microphones listen on this page.
+    pub(super) fn checked_players(&self) -> Option<usize> {
+        let checks = self.game.state == AppState::OpenMic && self.open_mic.check.is_some();
+        checks.then_some(self.game.session.num_players)
+    }
+
+    /// The round was sung to its end, and [`App::results`] has everybody's points.
+    pub(super) fn record_open_round(&mut self) {
+        if !self.open_mic.page.running {
+            return;
+        }
+        // Without a microphone, there is nothing to count.
+        let rows = self.results.iter().filter(|row| !row.mic_failed);
+        let points: Vec<_> = rows.map(|row| (row.name.clone(), row.score)).collect();
+        let song = if self.medley.enabled {
+            tr("Medley").to_string()
+        } else {
+            self.game
+                .selected_song()
+                .map_or(String::new(), |song| song.title.clone())
+        };
+        self.open_mic.page.record(&song, &points);
+    }
+
+    /// Back to the page of the mode, however the song ended. Returns whether it runs.
+    pub(super) fn return_to_open_mic(&mut self) -> bool {
+        if self.open_mic.page.running {
+            self.game.state = AppState::OpenMic;
+        }
+        self.open_mic.page.running
+    }
+
+    fn leave_open_stage(&self) {
+        if let Some(room) = self.phone_desk.room() {
+            room.leave_stage();
+        }
+    }
+
+    /// Open a page with the picture where it can be printed.
+    fn print_picture(&mut self) {
+        let Some(phones) = self.phone_desk.phones() else {
+            return;
+        };
+        let lines = [tr(page::SCAN), &phones.shared().address];
+        let folder = rsing_platform::config::user_config_dir().join("phones");
+        let path = folder.join("picture.html");
+        let shown = phones
+            .poster(&format!("Dracanto · {}", tr(page::SING_WITH_PHONE)), &lines)
+            .and_then(|html| std::fs::write(&path, html).map_err(|e| e.to_string()))
+            .and_then(|()| rsing_platform::folders::open(&path).map_err(|e| e.to_string()));
+        match shown {
+            Ok(()) => self.tools.say(tr(PRINTED).to_string(), false),
+            Err(error) => {
+                eprintln!("[phones] {error}");
+                self.tools.say(tr(NOT_PRINTED).to_string(), true);
+            }
+        }
+    }
+
+    /// What the page shows in this frame.
+    pub(super) fn open_mic_party(&self) -> page::Party {
+        if self.game.state != AppState::OpenMic {
+            return page::Party::default();
+        }
+        let room = self.phone_desk.room();
+        let board = room.map(|room| room.board()).unwrap_or_default();
+        let entry = |shown: &Shown| Entry {
+            song: self.wish_label(&shown.song),
+            names: shown.names.join(" & "),
+        };
+        let check = self.open_mic.check.as_ref().map(|(group, _)| {
+            let levels = self.setup_mic.as_ref().map(|mic| &mic.levels);
+            let singers = self.checked().into_iter().enumerate();
+            page::Check {
+                song: self.wish_label(&group.song),
+                singers: singers
+                    .map(|(player, (name, check))| page::Checked {
+                        name,
+                        microphone: self
+                            .player_inputs
+                            .of(player)
+                            .map_or(String::new(), |input| input.0.clone()),
+                        level: levels.map_or(0.0, |levels| levels[player]),
+                        problem: check.err(),
+                    })
+                    .collect(),
+            }
+        });
+        page::Party {
+            connected: room.map_or(0, |room| room.connected()),
+            queue: board.queue.iter().map(entry).collect(),
+            open: board.open.iter().map(entry).collect(),
+            guests: self
+                .phone_guests()
+                .into_iter()
+                .map(|singer| Guest {
+                    name: singer.name,
+                    here: singer.here,
+                    organizer: singer.organizer,
+                })
+                .collect(),
+            check,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "open_mic_tests.rs"]
+pub(super) mod tests;

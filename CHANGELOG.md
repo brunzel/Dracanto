@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Phones as microphones, without an app (`F10`)
+- Party mode **Open mic**: guests choose songs on their phones, up to six sing together, with a queue,
+  an organizer, medleys of five songs and standings after every round
+- Every microphone and every phone model has its own delay, measured on the microphone page (`Enter`)
+- Pitches count by the time at which they were sung
+
 ## 1.2.1
 
 - Medley of 5 random songs of the group or the search (`F2`)

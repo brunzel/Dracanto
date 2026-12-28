@@ -566,6 +566,7 @@ impl App {
             self.finish_contest_medley();
         } else {
             self.game.state = AppState::Results;
+            self.record_open_round();
             self.open_results();
             self.results_screen.pages.songs = std::mem::take(&mut self.medley.songs);
         }
@@ -1163,12 +1164,12 @@ pub(super) fn draw_queue(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::time::Instant;
     const LEAD_MS: f64 = 2_000.0;
 
-    fn entry(index: usize) -> rsing_library::SongIndexEntry {
+    pub(crate) fn entry(index: usize) -> rsing_library::SongIndexEntry {
         rsing_library::SongIndexEntry {
             title: format!("Synthetic {index}"),
             artist: "Test".into(),
@@ -1189,7 +1190,7 @@ mod tests {
             }),
         }
     }
-    fn app() -> App {
+    pub(crate) fn app() -> App {
         App::from_library(
             (0..9).map(entry).collect(),
             Default::default(),

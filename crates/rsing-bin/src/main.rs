@@ -36,9 +36,11 @@ mod model_test;
 #[cfg(test)]
 mod motion_scenes;
 mod mouse;
+mod open_mic;
 mod panels;
 mod party;
 mod pause_screen;
+mod phones;
 mod player_setup;
 mod preview;
 #[cfg(test)]
@@ -264,7 +266,7 @@ fn theme_screen(state: AppState) -> &'static str {
         AppState::Editor | AppState::ConfirmEditor | AppState::Converter | AppState::ChartCheck => {
             "editor"
         }
-        AppState::ChallengeSetup | AppState::Party => "player_select",
+        AppState::ChallengeSetup | AppState::Party | AppState::OpenMic => "player_select",
         AppState::ChallengeRound => "song_select",
         AppState::ChallengeTable | AppState::ConfirmChallengeExit | AppState::ConfirmPartyExit => {
             "results"
@@ -282,6 +284,7 @@ fn collage_visible(state: AppState, challenge_song_selected: bool) -> bool {
             | AppState::PlayerSelect
             | AppState::ConfirmQuit
             | AppState::ChallengeSetup
+            | AppState::OpenMic
     ) || (matches!(state, AppState::ChallengeRound | AppState::Party) && !challenge_song_selected)
 }
 
@@ -434,6 +437,7 @@ impl GameplaySession {
         self.audio.seek_softly(ms);
         // What was captured before the jump belongs to the old position.
         let _ = self.mic.read_available();
+        self.engine.interrupt();
         if let Some(path) = &self.playback.video_path {
             self.playback.picture.skip(ms);
             self.video = Some(videos.open(
@@ -538,6 +542,8 @@ struct App {
     /// Microphones that listen before a song starts.
     setup_mic: Option<microphones::SetupMic>,
     player_inputs: microphones::PlayerInputs,
+    phone_desk: phones::PhoneDesk,
+    open_mic: open_mic::OpenMic,
     /// Just-sung song replaying behind the results screen.
     results_media: Option<ResultsMedia>,
     /// Song-select frequency bars fed by the active preview audio.
@@ -707,6 +713,8 @@ impl App {
             pitch_test: None,
             setup_mic: None,
             player_inputs: Default::default(),
+            phone_desk: Default::default(),
+            open_mic: Default::default(),
             results_media: None,
             equalizer: rsing_ui::EqualizerBars::default(),
             song_preview: preview::SongPreview::new(),
@@ -933,6 +941,9 @@ impl App {
         }
         self.pointer.cancel();
         self.hit_screen = None;
+        if self.phones_key(key) {
+            return;
+        }
         // Global shortcuts come before screen input.
         if self.is_fullscreen_toggle(key) && !self.help_listens() {
             self.toggle_fullscreen();
@@ -1037,6 +1048,7 @@ impl App {
         match self.game.state {
             AppState::Medley => self.medley_key(key),
             AppState::Stats => self.stats_key(key, typed),
+            AppState::OpenMic => self.open_mic_key(key),
             AppState::Profiles => self.profiles_key(key, typed),
             AppState::Splash => {
                 self.splash.skip();
@@ -1067,6 +1079,7 @@ impl App {
                             self.game.state = AppState::ChallengeSetup;
                         }
                         Some("Party") => self.open_party(),
+                        Some("Open mic") => self.open_open_mic(),
                         Some("Stats") => self.open_stats(),
                         Some("Settings") => self.game.state = AppState::Settings,
                         _ => {}
@@ -1592,6 +1605,9 @@ impl App {
             }
             self.stop_results_media();
         } else {
+            if completed {
+                self.record_open_round();
+            }
             self.open_results();
         }
         self.record_finish(&session, if completed { "completed" } else { "failed" });
@@ -1761,7 +1777,9 @@ impl App {
             self.finish_voice_recording(false);
             session.mic.stop();
         }
-        self.game.state = self.song_selection_state();
+        if !self.return_to_open_mic() {
+            self.game.state = self.song_selection_state();
+        }
     }
 
     fn draw(&mut self) {
@@ -1818,6 +1836,8 @@ impl App {
             self.hidden = Default::default();
         }
         let hidden_parts = self.hidden_parts();
+        self.follow_phones(dt_ms);
+        self.follow_open_mic(dt_ms);
         self.follow_song_mics();
         let (video_ms, live_scores, should_finish) =
             if matches!(self.game.state, AppState::Gameplay | AppState::ConfirmExit)
@@ -1830,11 +1850,12 @@ impl App {
                         let blocks = session.mic.read_available();
                         #[cfg(test)]
                         let blocks = promo_film::sung(session).unwrap_or(blocks);
+                        session.hear_phones();
                         session.engine.process_block(&blocks);
                     } else {
                         // Keep the capture queue bounded and ensure microphone
                         // input during a pause or dialog is never scored.
-                        let _ = session.mic.read_available();
+                        let _ = (session.mic.read_available(), session.mic.read_remote());
                     }
                     if gameplay_running {
                         session.audio.recover();
@@ -2099,6 +2120,7 @@ impl App {
         let written = self.letters_text();
         self.song_pictures.look = self.video_look();
         let party_song = self.party_song().cloned();
+        let open_mic_party = self.open_mic_party();
         let contest_options = match self.game.state {
             AppState::Party => self.shown_contest_options(),
             _ => Default::default(),
@@ -2181,6 +2203,7 @@ impl App {
             let images = image_renderer.as_mut();
             self.hit_regions = open.draw(pointer, renderer, images, text, &target);
             self.hit_screen = Some(game.state);
+            draw_phones(&self.phone_desk, renderer, text, &target);
             draw_letters(&self.gamepad, &written, renderer, text, &target);
             self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
             frame.present();
@@ -2423,6 +2446,23 @@ impl App {
                 if game.state == AppState::ConfirmChallengeExit {
                     draw_confirmation(AppState::ConfirmChallengeExit, gpu, text, &mut list, wf, hf);
                 }
+            }
+            AppState::OpenMic => {
+                let scale = rsing_ui::viewport_scale(wf, hf);
+                let scene = rsing_ui::open_mic::Scene {
+                    mode: &self.open_mic.page,
+                    picture: self.phone_desk.phones().map(|phones| phones.picture()),
+                    party: &open_mic_party,
+                };
+                let mut canvas = rsing_ui::stats::Canvas {
+                    gpu,
+                    text,
+                    list: &mut list,
+                    hits: &mut self.hit_regions,
+                    scale,
+                    left: (wf - 1280.0 * scale) / 2.0,
+                };
+                rsing_ui::open_mic::draw(&scene, &mut canvas);
             }
             AppState::Party | AppState::ConfirmPartyExit => {
                 let cover = party_song.as_ref();
@@ -2681,6 +2721,7 @@ impl App {
                 if !dialog.items.is_empty() {
                     renderer.render(&mut text.atlas, &target, None, &dialog);
                 }
+                draw_phones(&self.phone_desk, renderer, text, &target);
                 draw_letters(&self.gamepad, &written, renderer, text, &target);
                 self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
                 frame.present();
@@ -3069,10 +3110,27 @@ impl App {
                 images.draw(&target, None, &[cover]);
             }
         }
+        draw_phones(&self.phone_desk, renderer, text, &target);
         draw_letters(&self.gamepad, &written, renderer, text, &target);
         self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
         frame.present();
     }
+}
+
+/// The picture for the phones of guests, which lies over every screen.
+fn draw_phones(
+    desk: &phones::PhoneDesk,
+    renderer: &mut Renderer,
+    text: &mut TextRenderer,
+    target: &Target,
+) {
+    let Some(card) = desk.card() else {
+        return;
+    };
+    let mut list = DrawList::new();
+    let (w, h) = (target.width as f32, target.height as f32);
+    phones::draw(&card, renderer.gpu(), text, &mut list, w, h);
+    renderer.render(&mut text.atlas, target, None, &list);
 }
 
 /// The letters for a game controller, over everything else.
@@ -4096,6 +4154,11 @@ mod starlight_visual_tests {
                 "medley-results",
                 "home-collage",
                 "home-quit",
+                "open-mic",
+                "open-mic-empty",
+                "open-mic-check",
+                "open-mic-table",
+                "open-mic-final",
                 "challenge-setup",
                 "challenge-setup-collage",
                 "challenge-setup-small",
@@ -4297,6 +4360,7 @@ mod starlight_visual_tests {
                     "home" | "home-collage" | "home-quit" => AppState::MainMenu,
                     name if name.starts_with("players") => AppState::PlayerSelect,
                     name if name.starts_with("party") => AppState::Party,
+                    name if name.starts_with("open-mic") => AppState::OpenMic,
                     _ => AppState::Settings,
                 };
                 rsing_ui::starlight::screen_decoration(
@@ -4482,6 +4546,21 @@ mod starlight_visual_tests {
                         }
                     }
 
+                    name if name.starts_with("open-mic") => {
+                        let scale = rsing_ui::viewport_scale(wf, hf);
+                        open_mic::tests::scene(
+                            name,
+                            &mut rsing_ui::stats::Canvas {
+                                gpu: &gpu,
+                                text: &mut text,
+                                list: &mut list,
+                                hits: &mut regions,
+                                scale,
+                                left: (wf - 1280.0 * scale) / 2.0,
+                            },
+                        );
+                    }
+
                     name if name.starts_with("party-") => party::tests::scene(
                         name,
                         &entries,
@@ -4657,6 +4736,7 @@ mod starlight_visual_tests {
                                 index,
                                 name: name.into(),
                                 max_input_channels: channels,
+                                remote: name.ends_with("(iPhone)"),
                             };
                         let devices = if scene == "mic-test-empty" {
                             Vec::new()
@@ -4861,6 +4941,7 @@ mod starlight_visual_tests {
                     "challenge-exit" => AppState::ConfirmChallengeExit,
                     "challenge-table" | "challenge-final" => AppState::ChallengeTable,
                     name if name.starts_with("party") => AppState::Party,
+                    name if name.starts_with("open-mic") => AppState::OpenMic,
                     name if name.starts_with("players") => AppState::PlayerSelect,
                     "confirm-quit" => AppState::ConfirmQuit,
                     "confirm-exit" => AppState::ConfirmExit,

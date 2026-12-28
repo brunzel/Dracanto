@@ -174,6 +174,7 @@ fn microphone_settings_round_trip() {
     let path = tmp.path().join("settings.json");
     let settings = Settings {
         mic_delay_ms: 320,
+        phone_delays: [("iPhone 393x852@3".to_string(), 130)].into(),
         mic_gate_db: -34,
         mic_delays: [
             (("Radio \"A\"".to_string(), 0), 150),
@@ -622,4 +623,16 @@ fn choices_for_the_song_selection_round_trip_and_damaged_ones_fall_back() {
         ..Default::default()
     };
     assert_eq!(load_settings(Some(&path)), expected);
+}
+
+#[test]
+fn phones_of_one_model_share_their_delay() {
+    let mut settings = Settings::default();
+    assert_eq!(settings.phone_delay_of("A"), 120);
+    for (model, delay) in [("A", 150), ("B", 90), ("C", 9_000)] {
+        settings.set_phone_delay(model, delay);
+    }
+    assert_eq!(settings.phone_delay_of("B"), 90);
+    assert_eq!(settings.phone_delay_of("C"), 500);
+    assert_eq!(settings.phone_delay_of("D"), 120, "never measured");
 }

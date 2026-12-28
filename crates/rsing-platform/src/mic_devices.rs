@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::mic::DeviceSpec;
+use crate::mic_remote::RemoteInput;
 
 /// How long the first search may take before the devices found so far count.
 const DEVICE_ENUM_TIMEOUT: Duration = Duration::from_secs(3);
@@ -38,6 +39,8 @@ struct State {
     /// Devices that this process records from. Some systems hide a device in
     /// use from a search.
     in_use: BTreeSet<String>,
+    /// Microphones in the network, which no search finds.
+    remote: Vec<Arc<RemoteInput>>,
 }
 
 impl State {
@@ -59,9 +62,11 @@ impl State {
                 index: self.index(name),
                 name: name.clone(),
                 max_input_channels: *channels,
+                remote: false,
             })
             .collect();
-        for old in self.known.iter().flat_map(|known| &known.list) {
+        let known = self.known.iter().flat_map(|known| &known.list);
+        for old in known.filter(|old| !old.remote) {
             if self.in_use.contains(&old.name) && !list.iter().any(|d| d.name == old.name) {
                 list.push(old.clone());
             }
@@ -70,6 +75,19 @@ impl State {
             .iter()
             .find(|d| Some(&d.name) == search.default_name.as_ref())
             .map(|d| d.index);
+        self.publish(list, default_index);
+    }
+
+    /// The devices of this computer, and behind them those in the network.
+    fn publish(&mut self, mut list: Vec<DeviceSpec>, default_index: Option<usize>) {
+        for remote in self.remote.clone() {
+            list.push(DeviceSpec {
+                index: self.index(remote.name()),
+                name: remote.name().to_string(),
+                max_input_channels: 1,
+                remote: true,
+            });
+        }
         let devices = InputDevices {
             list,
             default_index,
@@ -150,6 +168,22 @@ impl DeviceCache {
         if let Some((_, search)) = &mut self.state().running {
             search.default_name = Some(name);
         }
+    }
+
+    /// These microphones are in the network now.
+    pub fn set_remote(&self, remote: Vec<Arc<RemoteInput>>) {
+        let mut state = self.state();
+        state.remote = remote;
+        // The first search takes them over at its end.
+        if let Some(known) = state.known.clone() {
+            let own = known.list.iter().filter(|d| !d.remote).cloned().collect();
+            state.publish(own, known.default_index);
+        }
+    }
+
+    pub fn remote(&self, name: &str) -> Option<Arc<RemoteInput>> {
+        let state = self.state();
+        state.remote.iter().find(|r| r.name() == name).cloned()
     }
 
     pub fn hold(&self, name: &str) {
@@ -243,6 +277,24 @@ mod tests {
         assert_eq!(cache.known(), None);
         let known = cache.known_at(Instant::now() + DEVICE_ENUM_TIMEOUT);
         assert_eq!(known.unwrap().list[0].name, "Built-in");
+    }
+
+    #[test]
+    fn microphones_in_the_network_stand_behind_the_others_and_survive_a_search() {
+        let phone = |name: &str| Arc::new(RemoteInput::new(name.into(), String::new()));
+        let cache = DeviceCache::default();
+        cache.set_remote(vec![phone("Ada")]);
+        assert_eq!(cache.known(), None, "nothing is known before a search");
+        search_now(&cache, &["Built-in"]);
+        assert_eq!(names(&cache), ["Built-in", "Ada"]);
+        assert_eq!(cache.known().unwrap().default_index, Some(0));
+        cache.set_remote(vec![phone("Ada"), phone("Bob")]);
+        let before = cache.known().unwrap();
+        search_now(&cache, &["Built-in"]);
+        assert!(Arc::ptr_eq(&before, &cache.known().unwrap()), "no news");
+        assert!(cache.remote("Bob").is_some() && cache.remote("Built-in").is_none());
+        cache.set_remote(Vec::new());
+        assert_eq!(names(&cache), ["Built-in"]);
     }
 
     #[test]

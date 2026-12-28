@@ -59,6 +59,9 @@ pub enum Action {
     MicSetting(crate::MicField, i32),
     /// Start or stop the measurement of the microphone delay.
     MicMeasure,
+    OpenMic(crate::open_mic::Target),
+    /// Show or hide the picture that phones scan.
+    Phones,
     Search,
     ClearSearch,
     SetupCount(i32),

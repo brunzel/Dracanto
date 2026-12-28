@@ -31,6 +31,7 @@ pub mod menu;
 pub mod mic_test;
 pub mod navigation;
 pub mod notice;
+pub mod open_mic;
 pub mod pad;
 pub mod party;
 pub mod party_screen;

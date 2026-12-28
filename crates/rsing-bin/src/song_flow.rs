@@ -34,7 +34,9 @@ impl GameplaySession {
         // Account for the freshest input before freezing the shared audio
         // clock.
         let blocks = self.mic.read_available();
+        self.hear_phones();
         self.engine.process_block(&blocks);
+        self.engine.interrupt();
         self.audio.pause();
         // What was sung last is still on its way through the microphones and
         // has to be sung again. A pause during the run-up does not add to it.

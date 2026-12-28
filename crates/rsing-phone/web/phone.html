@@ -13,6 +13,7 @@
     gap: 16px; background: #10131c; color: #f3f1ea; font: 18px/1.45 system-ui, sans-serif;
   }
   h1 { margin: 0; font-size: 26px; }
+  h2 { margin: 12px 0 0; font-size: 18px; }
   p { margin: 0; }
   [hidden] { display: none !important; }
   input, button {
@@ -30,6 +31,30 @@
   #level { height: 100%; width: 100%; background: var(--singer); transform-origin: left; transform: scaleX(0); }
   .small { font-size: 14px; color: #a9b0c0; }
   #error { color: #ff9a8c; }
+  nav { display: flex; gap: 8px; }
+  nav button { padding: 14px 6px; font-size: 16px; }
+  nav button, .row button, #off { background: #1e2433; color: inherit; font-weight: 400; }
+  nav button[aria-pressed=true] { background: #f0b43c; color: #17130a; font-weight: 700; }
+  #news { padding: 16px; border-radius: 14px; background: #f0b43c; color: #17130a; font-weight: 700; }
+  #songs, #sing { display: flex; flex-direction: column; gap: 12px; flex: 1; }
+  #search { margin: 0; }
+  #mix { position: sticky; top: 8px; padding: 0 14px; border-radius: 14px; background: #171c29; border: 1px solid #f0b43c; }
+  .row button[aria-pressed=true] { background: #71e9df; color: #10131c; }
+  .row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #1e2433; }
+  .row div { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+  .row button { width: auto; min-width: 48px; min-height: 48px; padding: 8px 14px; font-size: 16px; white-space: nowrap; }
+  .row button.wish { background: #f0b43c; color: #17130a; font-weight: 700; }
+  select { width: 100%; padding: 16px; border: 0; border-radius: 14px; font: inherit; background: #1e2433; color: inherit; }
+  dialog { width: min(100%, 480px); border: 0; border-radius: 20px; background: #171c29; color: inherit; }
+  dialog::backdrop { background: rgb(0 0 0 / .6); }
+  dialog label { display: flex; gap: 12px; align-items: center; padding: 10px 0; }
+  dialog input { width: 24px; height: 24px; margin: 0; }
+  dialog button { margin-top: 10px; }
+  button.plain { background: #1e2433; color: inherit; font-weight: 400; }
+  .row select { width: auto; max-width: 45%; padding: 12px; font-size: 16px; }
+  #people { display: flex; flex-wrap: wrap; gap: 10px; }
+  #people button { width: auto; padding: 12px 18px; background: #1e2433; color: inherit; font-weight: 400; }
+  #people button[aria-pressed=true] { background: var(--singer); color: #10131c; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -37,44 +62,133 @@
 <form id="join">
   <label><span data-text="name"></span>
     <input id="name" maxlength="20" autocomplete="nickname" required></label>
-  <button id="start" data-text="start"></button>
+  <button id="start" data-text="signin"></button>
 </form>
-<p id="status" role="status"></p>
 <p id="error" role="alert"></p>
-<div id="voice" hidden>
-  <div id="note">–</div>
-  <div id="meter"><div id="level"></div></div>
-</div>
-<p id="figures" class="small" hidden></p>
+<main id="party" hidden>
+  <nav>
+    <button type="button" id="show-songs" data-text="songs"></button>
+    <button type="button" id="show-sing" data-text="sing"></button>
+    <button type="button" id="show-stage" data-text="organize" hidden></button>
+  </nav>
+</main>
+<p id="news" role="status" hidden></p>
+<section id="songs" hidden>
+  <div id="pairs" hidden><h2 data-text="pairs"></h2><div></div></div>
+  <div id="open" hidden><h2 data-text="open"></h2><div></div></div>
+  <h2 data-text="choose"></h2>
+  <input id="search" type="search" autocomplete="off">
+  <div id="mix" hidden></div>
+  <div id="found"></div>
+  <p id="count" class="small"></p>
+</section>
+<section id="sing" hidden>
+  <label id="other" hidden><span data-text="with"></span>
+    <select id="microphone"></select></label>
+  <p id="status" role="status"></p>
+  <button type="button" id="on" data-text="on"></button>
+  <div id="voice" hidden>
+    <div id="note">–</div>
+    <div id="meter"><div id="level"></div></div>
+  </div>
+  <div id="who" hidden>
+    <p data-text="who"></p>
+    <div id="people"></div>
+  </div>
+  <p id="figures" class="small" hidden></p>
+  <button type="button" id="off" data-text="off" hidden></button>
+</section>
+<section id="stage" hidden>
+  <button type="button" id="begin" data-text="begin"></button>
+  <div id="queue"></div>
+  <h2 data-text="singers"></h2>
+  <form id="add">
+    <input id="new" maxlength="20" autocomplete="off" required>
+    <button data-text="add"></button>
+  </form>
+  <div id="singers"></div>
+</section>
+<dialog id="assign">
+  <form method="dialog">
+    <h2 id="assigned"></h2>
+    <p data-text="whom"></p>
+    <div id="whom"></div>
+    <button id="give" value="ok" data-text="enqueue"></button>
+    <button value="" data-text="cancel" class="plain" formnovalidate></button>
+  </form>
+</dialog>
+<audio id="player" preload="auto"></audio>
 <p class="small" data-text="privacy"></p>
 <p class="small" data-text="ai"></p>
 <script>
 "use strict";
 const TEXTS = {
   en: {
-    name: "Your name", start: "Sing with this phone",
-    privacy: "Your voice stays on this phone. Only pitch and loudness go to the computer in your network.",
+    name: "Your name", signin: "Sign in",
+    songs: "Songs", sing: "Microphone", on: "Turn the microphone on", off: "Turn the microphone off",
+    pairs: "Next on the stage", open: "Looking for others to sing with", choose: "Choose a song",
+    search: "Title or artist", wish: "I want to sing this", withdraw: "Not any more", join: "Sing along",
+    listen: "Listen", quiet: "Stop listening", duet: "duet", you: "you", loading: "Loading …",
+    silent: "This phone can't play the song.", stage: "Sing first, then listen.",
+    count: (shown, all) => shown < all ? `${shown} of ${all} songs. Search to see others.` : `${all} songs`,
+    most: "You already wait for five songs. Take one back to choose another.",
+    medley: "Medley", part: "Add to the medley", unpart: "Take out of the medley", clear: "Empty",
+    parts: (names) => `Medley, ${names.length} of 5: ${names.join(", ")}`, two: "A medley has five songs.", random: "Fill up at random",
+    organize: "Organize", begin: "Start the next song", singers: "Singers", add: "Add a singer",
+    newname: "Name of somebody without a phone", assign: "Assign", whom: "Who sings? One to six.",
+    enqueue: "Put in the queue", cancel: "Cancel", first: "First", remove: "Remove",
+    away: "not connected", phone: "own phone", nobody: "any microphone",
+    pair: (song, others) => !others ? `You sing “${song}”.` : `“${song}” together with ${others}!`,
+    with: "I sing with", this: "this phone", channel: "channel",
+    wired: (name) => `You sing into the microphone “${name}”.`,
+    place: (n) => n === 1 ? "You are next." : `Place ${n} in the queue`,
+    turn: (song) => `Your turn: “${song}”.`,
+    mute: "The microphone is off. You need it only for singing.",
+    who: "Who are you in the game?",
+    privacy: "Your voice stays on this phone. Only pitch, loudness, your name, your wishes and the model of the phone go to the computer in your network.",
     ai: "Dracanto was made with AI.",
-    connecting: "Connecting …", ready: "Hold the lower end of the phone close to your mouth.",
+    ready: "Hold the lower end of the phone close to your mouth.",
     lost: "No connection to the computer. Trying again …",
     paused: "The microphone is paused. Tap here to go on.",
     tones: "Please be quiet: the phone is listening to the tones of the computer.",
     full: "All places are taken.", key: "Please scan the picture on the screen again.",
-    denied: "Without the microphone it does not work. Allow it for this page and load the page again.",
+    denied: "Without the microphone it does not work. Allow it for this page and try again.",
     nomic: "This browser does not give out the microphone. Open the page in Safari or Chrome.",
+    elsewhere: "Dracanto is open in another tab now.",
     delay: "Measured delay", way: "Way to the computer and back",
   },
   de: {
-    name: "Dein Name", start: "Mit diesem Handy singen",
-    privacy: "Deine Stimme bleibt auf dem Handy. Nur Tonhöhe und Lautstärke gehen an den Computer in deinem Netz.",
+    name: "Dein Name", signin: "Anmelden",
+    songs: "Songs", sing: "Mikrofon", on: "Mikrofon einschalten", off: "Mikrofon ausschalten",
+    pairs: "Als Nächstes auf der Bühne", open: "Hier fehlt noch jemand", choose: "Song aussuchen",
+    search: "Titel oder Interpret", wish: "Will ich singen", withdraw: "Doch nicht", join: "Mitsingen",
+    listen: "Anhören", quiet: "Anhören beenden", duet: "Duett", you: "du", loading: "Lade …",
+    silent: "Dieses Handy kann den Song nicht abspielen.", stage: "Erst singen, dann anhören.",
+    count: (shown, all) => shown < all ? `${shown} von ${all} Songs. Die Suche zeigt andere.` : `${all} Songs`,
+    most: "Du wartest schon auf fünf Songs. Nimm einen zurück, um einen anderen zu wählen.",
+    medley: "Medley", part: "Zum Medley dazu", unpart: "Aus dem Medley nehmen", clear: "Leeren",
+    parts: (names) => `Medley, ${names.length} von 5: ${names.join(", ")}`, two: "Ein Medley hat fünf Songs.", random: "Zufällig auffüllen",
+    organize: "Organisieren", begin: "Nächsten Song starten", singers: "Sänger", add: "Sänger hinzufügen",
+    newname: "Name von jemandem ohne Handy", assign: "Zuweisen", whom: "Wer singt? Eine bis sechs Personen.",
+    enqueue: "In die Warteschlange", cancel: "Abbrechen", first: "Zuerst", remove: "Entfernen",
+    away: "nicht verbunden", phone: "eigenes Handy", nobody: "irgendein Mikrofon",
+    pair: (song, others) => !others ? `Du singst „${song}“.` : `„${song}“ zusammen mit ${others}!`,
+    with: "Ich singe mit", this: "diesem Handy", channel: "Kanal",
+    wired: (name) => `Du singst in das Mikrofon „${name}“.`,
+    place: (n) => n === 1 ? "Ihr seid als Nächste dran." : `Platz ${n} in der Warteschlange`,
+    turn: (song) => `Ihr seid dran: „${song}“.`,
+    mute: "Das Mikrofon ist aus. Du brauchst es nur zum Singen.",
+    who: "Wer bist du im Spiel?",
+    privacy: "Deine Stimme bleibt auf dem Handy. Nur Tonhöhe, Lautstärke, dein Name, deine Wünsche und das Handymodell gehen an den Computer in deinem Netz.",
     ai: "Dracanto wurde mit KI erstellt.",
-    connecting: "Verbinde …", ready: "Halte das untere Ende des Handys nah an den Mund.",
+    ready: "Halte das untere Ende des Handys nah an den Mund.",
     lost: "Keine Verbindung zum Computer. Neuer Versuch …",
     paused: "Das Mikrofon macht Pause. Tippe hier, um weiterzusingen.",
     tones: "Bitte leise sein: Das Handy hört auf die Töne des Computers.",
     full: "Alle Plätze sind besetzt.", key: "Bitte scanne das Bild auf dem Schirm noch einmal.",
-    denied: "Ohne Mikrofon geht es nicht. Erlaube es für diese Seite und lade sie neu.",
+    denied: "Ohne Mikrofon geht es nicht. Erlaube es für diese Seite und versuche es noch einmal.",
     nomic: "Dieser Browser gibt das Mikrofon nicht frei. Öffne die Seite in Safari oder Chrome.",
+    elsewhere: "Dracanto ist jetzt in einem anderen Tab offen.",
     delay: "Gemessene Verzögerung", way: "Weg zum Computer und zurück",
   },
 };
@@ -93,25 +207,60 @@ const SILENCE_MS = 5000;
 const $ = (id) => document.getElementById(id);
 
 const key = location.hash.slice(1);
-let wasm, audio, stream, source, recorder, socket, device = "", answered = 0, opening = false;
-let waiting = [], failures = 0, ended = false, calibrating = false, connected = false;
+let phone = { kind: "", model: "" }, shownPeople = "";
+let wasm, socket, answered = 0, failures = 0, ended = false, connected = false;
+// The microphone: only for singing.
+let audio, stream, source, recorder, device = "", opening = false, waiting = [], calibrating = false;
+// The wishes of everybody and the songs, as the computer last told them.
+let board = { open: [], queue: [], now: null, microphones: [], microphone: null, singers: [], organizer: false, accepting: false }, seen = null, songs = [], byId = new Map(), songsSeen = 0;
+let heard = null;
 
-// The same phone keeps its place when the page is loaded again.
+// The same phone keeps its place when the page is loaded or scanned again.
 function own(name, make) {
-  let value = sessionStorage.getItem(name);
-  if (!value) sessionStorage.setItem(name, value = make());
+  let value = localStorage.getItem(name);
+  if (!value) localStorage.setItem(name, value = make());
   return value;
 }
 const id = own("id", () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16)).join(""));
-$("name").value = sessionStorage.getItem("name") || "";
+// Two tabs would take the place from each other.
+const tabs = new BroadcastChannel("dracanto");
+tabs.onmessage = () => { if (wasm && !ended) stop(text.elsewhere); };
+$("name").value = localStorage.getItem("name") || "";
+
+// Phones of one model are equally late, so the computer has to know it only once.
+// iPhones do not tell theirs, but the size of the screen narrows it down.
+async function recognize() {
+  const told = await navigator.userAgentData?.getHighEntropyValues?.(["model"]).catch(() => null);
+  if (told?.model) return { kind: told.model, model: told.model };
+  const agent = navigator.userAgent;
+  const kind = /iPhone/.test(agent) ? "iPhone"
+    : /iPad/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1) ? "iPad"
+    : /Android/.test(agent) ? "Android" : "Browser";
+  const size = [screen.width, screen.height].sort((a, b) => a - b).join("x");
+  return { kind, model: `${kind} ${size}@${devicePixelRatio}` };
+}
+
+function showPeople({ people, person }) {
+  const now = JSON.stringify([people, person]);
+  if (now === shownPeople) return;
+  shownPeople = now;
+  $("people").replaceChildren(...people.map((name) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.setAttribute("aria-pressed", String(name === person));
+    button.onclick = () => { send({ type: "person", name }); ping(); };
+    return button;
+  }));
+  show();
+}
 
 function stop(message) {
   ended = true;
+  closeMicrophone();
+  quiet();
   $("error").textContent = message;
-  $("status").textContent = "";
-  $("voice").hidden = true;
-  if (stream) for (const track of stream.getTracks()) track.stop();
-  if (audio) audio.close();
+  $("party").hidden = $("songs").hidden = $("sing").hidden = $("stage").hidden = $("news").hidden = true;
   if (socket) socket.close();
 }
 
@@ -123,8 +272,19 @@ function resting() {
 
 function show() {
   if (ended) return;
-  $("status").textContent = resting() ? text.paused
-    : !connected ? text.lost : calibrating ? text.tones : text.ready;
+  const wired = board.microphone;
+  $("on").hidden = Boolean(stream || wired);
+  $("who").hidden = !stream || !$("people").childElementCount;
+  $("voice").hidden = $("figures").hidden = $("off").hidden = !stream;
+  $("status").textContent = !connected ? text.lost : wired ? text.wired(wired[0]) : !stream ? text.mute
+    : resting() ? text.paused : calibrating ? text.tones : text.ready;
+}
+
+function open(view) {
+  for (const name of ["songs", "sing", "stage"]) {
+    $(name).hidden = name !== view;
+    $(`show-${name}`).setAttribute("aria-pressed", String(name === view));
+  }
 }
 
 // Every one of these would bend the voice or take away what sounds like music.
@@ -143,19 +303,38 @@ function record() {
   source.connect(recorder);
 }
 
+// Sign in: the computer knows who is there, and the microphone stays off.
 async function start() {
-  if (!navigator.mediaDevices || !window.AudioWorkletNode) return stop(text.nomic);
+  $("error").textContent = "";
+  tabs.postMessage("here");
+  const module = await fetch("/phone.wasm").then((answer) => answer.arrayBuffer());
+  wasm = (await WebAssembly.instantiate(module, {})).instance.exports;
+  phone = await recognize();
+  $("join").hidden = true;
+  $("party").hidden = false;
+  open("sing");
+  document.addEventListener("visibilitychange", wake);
+  // After a call, some browsers go on only with a new tap.
+  document.addEventListener("click", wake);
+  connect();
+  setInterval(ping, PING_MS);
+}
+
+async function startMicrophone() {
+  $("error").textContent = "";
+  if (!navigator.mediaDevices || !window.AudioWorkletNode) {
+    return void ($("error").textContent = text.nomic);
+  }
+  quiet();
   // Browsers let sound begin only within a tap, so this comes before any wait.
   audio = new AudioContext({ latencyHint: "interactive" });
   audio.resume();
   try {
     await openMicrophone();
   } catch (error) {
-    return stop(`${text.denied} (${error.name})`);
+    closeMicrophone();
+    return void ($("error").textContent = `${text.denied} (${error.name})`);
   }
-  $("status").textContent = text.connecting;
-  const module = await fetch("/phone.wasm").then((answer) => answer.arrayBuffer());
-  wasm = (await WebAssembly.instantiate(module, {})).instance.exports;
   wasm.start(audio.sampleRate);
   await audio.audioWorklet.addModule("/worklet.js");
   recorder = new AudioWorkletNode(audio, "recorder", { channelCount: 1, channelCountMode: "explicit" });
@@ -163,40 +342,326 @@ async function start() {
   record();
   // Some browsers run only what leads to the loudspeaker. The recorder stays silent.
   recorder.connect(audio.destination);
-
   const used = stream.getAudioTracks()[0].getSettings();
   const kept = ["echoCancellation", "noiseSuppression", "autoGainControl"].filter((name) => used[name]);
   device = `${audio.sampleRate} Hz; still on: ${kept.join(", ") || "nothing"}; ` +
     `latency: ${used.latency ?? "unknown"}; ${navigator.userAgent}`.slice(0, 200);
-
   audio.onstatechange = show;
-  $("join").hidden = true;
-  $("voice").hidden = $("figures").hidden = false;
-  document.addEventListener("visibilitychange", wake);
-  // After a call, some browsers go on only with a new tap.
-  document.addEventListener("click", wake);
+  hello();
   wake();
-  connect();
-  setInterval(ping, PING_MS);
+}
+
+function closeMicrophone() {
+  if (stream) for (const track of stream.getTracks()) track.stop();
+  audio?.close();
+  if (recorder) recorder.port.onmessage = null;
+  audio = stream = source = recorder = undefined;
+  waiting = [];
+  awake?.then((lock) => lock?.release());
+  awake = undefined;
+  send({ type: "rest" });
+  show();
 }
 
 // A phone that locks its screen also stops the microphone. Keep it awake, and go on
 // recording when it comes back.
+let awake;
 async function wake() {
-  if (ended || document.visibilityState !== "visible") return;
-  navigator.wakeLock?.request("screen").catch(() => { /* A low battery forbids it. */ });
+  if (ended || document.visibilityState !== "visible" || !stream) return;
+  // A low battery forbids it.
+  awake = navigator.wakeLock?.request("screen").catch(() => null);
   // Without a tap this may wait forever, so nobody waits for it.
   audio.resume().then(show, show);
   if (stream.getAudioTracks()[0].readyState === "ended" && !opening) {
     opening = true;
     try {
       await openMicrophone();
-      if (ended) for (const track of stream.getTracks()) track.stop();
+      if (ended || !audio) for (const track of stream?.getTracks() ?? []) track.stop();
       else record();
     } catch { /* The page asks for a tap, which tries it again. */ }
     opening = false;
   }
   show();
+}
+
+// A medley is a wish for several songs: "id+id".
+function named(id) {
+  const titles = id.split("+").map((part) => byId.get(part)?.title ?? "…");
+  return titles.length > 1 ? `${text.medley}: ${titles.join(", ")}` : titles[0];
+}
+
+function button(label, act, kind = "") {
+  const made = document.createElement("button");
+  made.type = "button";
+  made.className = kind;
+  made.textContent = label;
+  made.onclick = act;
+  return made;
+}
+
+function row(id, below, ...buttons) {
+  const line = document.createElement("div"), words = document.createElement("div");
+  line.className = "row";
+  const song = byId.get(id), small = document.createElement("div");
+  small.className = "small";
+  small.textContent = [song?.artist, song?.duet && text.duet, below].filter(Boolean).join(" · ");
+  words.append(named(id), small);
+  const plays = heard === id;
+  const listen = button(plays ? "■" : "▶", () => plays ? quiet() : play(id));
+  listen.setAttribute("aria-label", plays ? text.quiet : text.listen);
+  line.append(words, ...(song ? [listen] : []), ...buttons);
+  return line;
+}
+
+const plain = (words) => words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const withYou = ({ names, mine }) => names.map((name) => mine && name === me ? text.you : name);
+
+function wish(id) {
+  const waits = board.open.filter((wish) => wish.mine).length;
+  const joins = [...board.open, ...board.queue].some((entry) => entry.song === id);
+  $("error").textContent = !joins && waits >= 5 ? text.most : "";
+  send({ type: "wish", song: id });
+  ping();
+}
+
+function withdraw(id) {
+  send({ type: "withdraw", song: id });
+  ping();
+}
+
+// The medley that is put together, in its order.
+let mix = [];
+const MIX = 5;
+function mixed(id) {
+  if (mix.includes(id)) mix = mix.filter((part) => part !== id);
+  else if (mix.length < MIX) mix.push(id);
+  else $("error").textContent = text.two;
+  showSongs();
+}
+
+function fillUp() {
+  const rest = songs.filter((song) => song.medley && !mix.includes(song.id)).map((song) => song.id);
+  while (mix.length < MIX && rest.length) {
+    mix.push(...rest.splice(Math.floor(Math.random() * rest.length), 1));
+  }
+  showSongs();
+}
+
+function showMix() {
+  const id = mix.join("+"), line = document.createElement("div"), words = document.createElement("div");
+  $("mix").hidden = songs.filter((song) => song.medley).length < MIX;
+  line.className = "row";
+  words.textContent = text.parts(mix.map(named));
+  const done = (act) => () => { act(id); mix = []; showSongs(); };
+  const ready = mix.length < MIX ? [button(text.random, fillUp)] : [button(text.wish, done(wish), "wish"),
+    ...(board.organizer ? [button(text.assign, done(assign))] : [])];
+  if (mix.length) ready.push(button(text.clear, () => { mix = []; showSongs(); }));
+  line.append(words, ...ready);
+  $("mix").replaceChildren(line);
+}
+
+const FOUND = 60;
+// As many as may sing at once.
+const MOST = 6;
+let me = "";
+function showSongs() {
+  const mine = (id) => [...board.open, ...board.queue].some((entry) => entry.mine && entry.song === id);
+  const act = (id, label) => mine(id) ? button(text.withdraw, () => withdraw(id))
+    : button(label, () => wish(id), "wish");
+  const pairs = board.queue.map((pair, at) => [pair, at]);
+  const fill = (name, rows) => {
+    $(name).hidden = !rows.length;
+    $(name).lastElementChild.replaceChildren(...rows);
+  };
+  fill("pairs", pairs.map(([pair, at]) => row(pair.song,
+    `${withYou(pair).join(" & ")} · ${pair.mine ? text.place(at + 1) : at + 1}`,
+    ...(pair.mine || pair.names.length < MOST ? [act(pair.song, text.join)] : []))));
+  // The wishes of others come first: they wait for somebody.
+  const open = [...board.open].sort((a, b) => a.mine - b.mine);
+  fill("open", open.map((wish) => row(wish.song, withYou(wish).join(), act(wish.song, text.join))));
+  mix = mix.filter((id) => byId.has(id));
+  showMix();
+  const words = plain($("search").value).split(/\s+/).filter(Boolean);
+  const found = songs.filter((song) => words.every((word) => song.plain.includes(word)));
+  $("found").replaceChildren(...found.slice(0, FOUND).map(({ id }) => {
+    const waits = board.open.find((wish) => wish.song === id && !wish.mine);
+    const own = act(id, waits ? text.join : text.wish);
+    const part = button("＋", () => mixed(id));
+    part.setAttribute("aria-label", mix.includes(id) ? text.unpart : text.part);
+    part.setAttribute("aria-pressed", String(mix.includes(id)));
+    const give = board.organizer ? [button(text.assign, () => assign(id))] : [];
+    return row(id, waits?.names[0], own, ...(byId.get(id).medley ? [part] : []), ...give);
+  }));
+  $("count").textContent = text.count(Math.min(FOUND, found.length), found.length);
+}
+
+// What concerns the own songs, on every page.
+function showNews(known) {
+  const others = (pair) => pair.names.filter((name) => name !== me).join(", ");
+  const next = board.queue.findIndex((pair) => pair.mine);
+  const turn = board.now?.mine;
+  $("news").hidden = !turn && next < 0;
+  if (turn) {
+    $("news").textContent = text.turn(named(board.now.song));
+  } else if (next >= 0) {
+    const pair = board.queue[next];
+    $("news").textContent = `${text.pair(named(pair.song), others(pair))} ${text.place(next + 1)}`;
+  }
+  const count = (from) => from.queue.filter((pair) => pair.mine).length;
+  if (turn && !known.now?.mine) open("sing");
+  if ((turn && !known.now?.mine) || count(board) > count(known)) navigator.vibrate?.([200, 100, 200]);
+}
+
+function fillMicrophones(select, none, chosen) {
+  const { microphones } = board;
+  const channels = (name) => microphones.filter((other) => other[0] === name).length;
+  const option = (label, value) => new Option(label, JSON.stringify(value));
+  select.replaceChildren(option(none, null), ...microphones.map((input) => {
+    const [name, channel] = input;
+    return option(channels(name) > 1 ? `${name}, ${text.channel} ${channel + 1}` : name, input);
+  }));
+  select.value = JSON.stringify(chosen);
+  // Unplugged by now.
+  if (select.selectedIndex < 0) select.selectedIndex = 0;
+}
+
+function order(name, more) {
+  send({ type: "organize", order: name, ...more });
+  ping();
+}
+
+// The page of the organizer: who is there, and who sings next.
+function showStage() {
+  $("show-stage").hidden = !board.organizer;
+  if (!board.organizer) {
+    if (!$("stage").hidden) open("songs");
+    return;
+  }
+  // While microphones are checked, it starts the song without waiting for them.
+  $("begin").disabled = !board.queue.length && !board.now;
+  $("queue").replaceChildren(...board.queue.map((group, at) => row(group.song,
+    `${at + 1} · ${group.names.join(" & ")}`,
+    ...(at ? [button(text.first, () => order("prefer", { group: group.id }))] : []),
+    button(text.remove, () => order("dissolve", { group: group.id })))));
+  $("singers").replaceChildren(...board.singers.map((singer) => {
+    const line = document.createElement("div"), words = document.createElement("div");
+    const small = document.createElement("div"), select = document.createElement("select");
+    line.className = "row";
+    small.className = "small";
+    small.textContent = !singer.phone ? "" : singer.here ? text.phone : text.away;
+    words.append(singer.name, small);
+    fillMicrophones(select, singer.phone ? text.phone : text.nobody, singer.microphone);
+    select.setAttribute("aria-label", text.with);
+    select.onchange = () => order("give", { singer: singer.id, choice: JSON.parse(select.value) });
+    line.append(words, select);
+    if (!singer.phone) line.append(button(text.remove, () => order("remove", { singer: singer.id })));
+    return line;
+  }));
+}
+
+function assign(id) {
+  $("assigned").textContent = named(id);
+  $("whom").replaceChildren(...board.singers.map((singer) => {
+    const label = document.createElement("label"), box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = singer.id;
+    label.append(box, singer.name);
+    return label;
+  }));
+  const chosen = () => [...$("whom").querySelectorAll(":checked")].map((box) => box.value);
+  const count = () => { $("give").disabled = !chosen().length || chosen().length > MOST; };
+  $("whom").onchange = count;
+  count();
+  const dialog = $("assign");
+  dialog.returnValue = "";
+  dialog.onclose = () => {
+    if (dialog.returnValue === "ok") order("assign", { song: id, singers: chosen() });
+  };
+  dialog.showModal();
+}
+
+function showMicrophones() {
+  const { microphones, microphone } = board;
+  fillMicrophones($("microphone"), text.this, microphone);
+  $("other").hidden = !microphones.length;
+  if (microphone && stream) closeMicrophone();
+  show();
+}
+
+async function loadSongs() {
+  const answer = await fetch(`/songs?key=${encodeURIComponent(key)}`);
+  if (!answer.ok) throw new Error(answer.status);
+  songs = (await answer.json()).map(([id, title, artist, duet, preview, medley]) =>
+    ({ id, title, artist, duet, preview, medley, plain: plain(`${title} ${artist}`) }));
+  songs.sort((a, b) => a.title.localeCompare(b.title));
+  byId = new Map(songs.map((song) => [song.id, song]));
+}
+
+async function take(news) {
+  const known = board;
+  board = news;
+  seen = news.revision;
+  if (news.songs !== songsSeen) {
+    songsSeen = news.songs;
+    await loadSongs().catch(() => { songsSeen = -1; seen = null; });
+  }
+  showSongs();
+  $("show-songs").hidden = !board.accepting;
+  if (board.accepting !== known.accepting) open(board.accepting ? "songs" : "sing");
+  showNews(known);
+  showMicrophones();
+  // Do not take away what the organizer has just opened.
+  if (!$("stage").contains(document.activeElement) || document.activeElement.tagName !== "SELECT") showStage();
+}
+
+// Listening. Safari does not load media from a page whose certificate was accepted by
+// hand, but it does load data, so the song arrives as a whole.
+const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+let loads;
+async function play(id) {
+  if (stream && board.now?.mine) return void ($("error").textContent = text.stage);
+  if (stream) closeMicrophone();
+  quiet();
+  $("error").textContent = "";
+  heard = id;
+  showSongs();
+  const player = $("player");
+  // The tap permits the sound of this player, also when the song comes later.
+  player.src = SILENCE;
+  player.play().catch(() => {});
+  loads = new AbortController();
+  const signal = loads.signal;
+  try {
+    const url = `/audio?key=${encodeURIComponent(key)}&song=${encodeURIComponent(id)}`;
+    const answer = await fetch(url, { signal });
+    if (!answer.ok) throw new Error(answer.status);
+    const sound = await answer.blob();
+    if (signal.aborted) return;
+    player.src = URL.createObjectURL(sound);
+    await new Promise((ready, failed) => { player.onloadedmetadata = ready; player.onerror = failed; });
+    if (signal.aborted) return;
+    const length = Number.isFinite(player.duration) ? player.duration : 0;
+    player.currentTime = Math.min(byId.get(id)?.preview ?? length / 3, Math.max(0, length - 15));
+    player.onended = quiet;
+    player.onerror = null;
+    await player.play();
+  } catch {
+    if (signal.aborted) return;
+    quiet();
+    $("error").textContent = text.silent;
+  }
+}
+
+function quiet() {
+  if (heard === null) return;
+  heard = null;
+  loads?.abort();
+  const player = $("player");
+  player.onended = player.onerror = null;
+  player.pause();
+  if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
+  player.removeAttribute("src");
+  showSongs();
 }
 
 function send(message) {
@@ -212,7 +677,11 @@ function ping() {
     return connect();
   }
   const way = wasm.round_trip();
-  send({ type: "ping", sent: performance.now(), round_trip: Number.isFinite(way) ? way : null });
+  send({ type: "ping", seen, sent: performance.now(), round_trip: Number.isFinite(way) ? way : null });
+}
+
+function hello() {
+  send({ type: "hello", id, name: $("name").value, device, ...phone });
 }
 
 function connect() {
@@ -222,7 +691,9 @@ function connect() {
   answered = performance.now();
   socket.onopen = () => {
     opened = true;
-    send({ type: "hello", id, name: $("name").value, device });
+    // The computer may have begun anew.
+    seen = null;
+    hello();
     ping();
   };
   socket.onmessage = ({ data }) => {
@@ -234,7 +705,10 @@ function connect() {
     connected = true;
     $("error").textContent = "";
     calibrating = message.calibration !== null;
-    document.documentElement.style.setProperty("--singer", COLORS[message.place]);
+    document.documentElement.style.setProperty("--singer", COLORS[message.place % COLORS.length]);
+    me = message.name;
+    showPeople(message);
+    if (message.board) take(message.board);
     const result = message.outcome;
     $("figures").textContent = `${text.way}: ${wasm.round_trip().toFixed(0)} ms` +
       (result?.result === "measured" ? ` · ${text.delay}: ${result.arrival_ms.toFixed(0)} ms` : "");
@@ -254,7 +728,7 @@ function connect() {
 function hear({ block, end }) {
   const now = performance.now();
   // The computer takes the silence for a pause and says so.
-  if (ended || resting()) return;
+  if (ended || !stream || resting()) return;
   // The memory may have moved, so the view is made anew.
   new Float32Array(wasm.memory.buffer, wasm.block(), block.length).set(block);
   if (!wasm.hear(block.length, end * 1000 / audio.sampleRate, now)) return;
@@ -279,9 +753,29 @@ if (!key) {
 $("join").addEventListener("submit", (event) => {
   event.preventDefault();
   $("start").disabled = true;
-  sessionStorage.setItem("name", $("name").value);
+  localStorage.setItem("name", $("name").value);
   start().catch((error) => stop(String(error)));
 });
+$("search").placeholder = text.search;
+$("search").setAttribute("aria-label", text.search);
+$("search").oninput = showSongs;
+$("show-songs").onclick = () => open("songs");
+$("show-sing").onclick = () => open("sing");
+$("show-stage").onclick = () => open("stage");
+$("begin").onclick = () => order("start");
+$("new").placeholder = text.newname;
+$("new").setAttribute("aria-label", text.newname);
+$("add").onsubmit = (event) => {
+  event.preventDefault();
+  order("add", { name: $("new").value });
+  $("new").value = "";
+};
+$("microphone").onchange = () => {
+  send({ type: "microphone", choice: JSON.parse($("microphone").value) });
+  ping();
+};
+$("on").onclick = startMicrophone;
+$("off").onclick = closeMicrophone;
 </script>
 </body>
 </html>

@@ -10,7 +10,9 @@ Dracanto keeps its data in one folder:
 | Windows | `%APPDATA%\rsing\` |
 | Linux | `~/.config/rsing/` |
 
-All of it stays on your computer. The game sends nothing away.
+Everything stays on your computer. The game sends nothing to the internet. Only when you use
+[phones](open-mic.md), it opens a page in your own network: whoever has scanned the picture sees the
+list of songs and the names and wishes of the guests there, and can listen to songs.
 
 | File | Content |
 |---|---|
@@ -19,6 +21,7 @@ All of it stays on your computer. The game sends nothing away.
 | `statistics.sqlite3` | profiles, history and records |
 | `statistics.before-….sqlite3` | a copy from before a newer version of the game changed the statistics; you can delete it when everything works |
 | `editor-shortcuts.json` | keys that you changed in the song editor |
+| `phones` | key and certificate for the page of the [phones](open-mic.md); if you delete the folder while the game is closed, printed pictures are no longer valid |
 | `Themes` | a folder for your own [themes](themes.md); you create it yourself |
 | `settings.json.bak` | a settings file that could not be read; the game then began with the usual settings |
 | `recovery` | a folder with unsaved work from the song editor; below its first line, each file is a complete song file; if you delete the folder, this work is lost |

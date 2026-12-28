@@ -204,6 +204,7 @@ impl App {
                 self.background_collage.refresh();
                 self.panels.library_changed(&self.game.library);
                 self.renew_contest_source();
+                self.offer_songs();
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 eprintln!("[rsing] the library could not be read");

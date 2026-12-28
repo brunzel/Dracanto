@@ -80,9 +80,9 @@ impl App {
                 let Some(input) = self.player_inputs.of(player) else {
                     return;
                 };
-                let old = self.settings.mic_delay_of(Some(input));
+                let old = phones::delay_of(&self.settings, Some(input));
                 let new = old + i64::from(delta) * rsing_library::MIC_DELAY_STEP_MS;
-                self.settings.set_mic_delay(input, new);
+                phones::set_delay(&mut self.settings, input, new);
                 self.follow_song_mics();
             }
             PauseRow::LyricsSize => self.settings.lyrics_large = !self.settings.lyrics_large,
@@ -132,7 +132,7 @@ impl App {
             mics: session.mic.states(),
             mic_delays: (0..session.num_players)
                 .map(|player| self.player_inputs.of(player))
-                .map(|input| input.map(|input| self.settings.mic_delay_of(Some(input))))
+                .map(|input| input.map(|input| phones::delay_of(&self.settings, Some(input))))
                 .collect(),
             lyrics_large: self.settings.lyrics_large,
             row: self.pause.row,

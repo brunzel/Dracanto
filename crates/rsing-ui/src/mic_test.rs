@@ -145,10 +145,12 @@ impl PitchTestState {
             let device = self.devices.iter().find(|d| d.index == index);
             device.map(|d| d.name.clone()).unwrap_or_default()
         };
-        self.assignment = inputs
-            .into_iter()
-            .map(|(index, channel)| (name(index), channel as i64))
-            .collect();
+        let assignment = |input: Option<_>| {
+            input.map_or_else(Default::default, |(index, channel)| {
+                (name(index), channel as i64)
+            })
+        };
+        self.assignment = inputs.into_iter().map(assignment).collect();
     }
 
     /// The choices to save. Automatic inputs are not among them: they follow
@@ -278,6 +280,7 @@ mod tests {
             index,
             name: name.into(),
             max_input_channels: channels,
+            remote: false,
         }
     }
 

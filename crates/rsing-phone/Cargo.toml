@@ -1,6 +1,6 @@
 [package]
 name = "rsing-phone"
-description = "Prototype: phones as microphones through their browsers, with a measurement of the delay."
+description = "Phones as microphones through their browsers: server, guests, wishes and queue."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

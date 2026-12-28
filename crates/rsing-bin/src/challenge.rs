@@ -214,6 +214,8 @@ impl App {
             AppState::ChallengeRound
         } else if self.contest.party.is_some() {
             AppState::Party
+        } else if self.open_mic.page.running {
+            AppState::OpenMic
         } else if self.medley.enabled {
             AppState::Medley
         } else {

@@ -61,7 +61,7 @@ pub const GROUPS: &[Group] = groups! {
         "getting-started" "songs" "microphones" "players" "gamepad";
     "Sing" / "Singen":
         "song-selection" "playlists" "singing" "duets" "scoring" "medley" "challenge" "party"
-        "modes" "statistics";
+        "open-mic" "modes" "statistics";
     "Make it yours" / "Anpassen":
         "settings" "themes" "camera-and-recording" "editor";
     "Look it up" / "Nachschlagen":

@@ -12,7 +12,8 @@ use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{Message, WebSocket};
 
 use crate::http::{read_request, respond, Request};
-use crate::room::{FromPhone, Room};
+use crate::room::{FromPhone, Hello, Room};
+use crate::songs;
 
 const PHONE_PAGE: &str = include_str!("../web/phone.html");
 const HOST_PAGE: &str = include_str!("../web/host.html");
@@ -21,7 +22,7 @@ const WASM: &[u8] = include_bytes!("../web/phone.wasm");
 
 /// A phone asks for the time twice a second, so silence means that it is gone.
 const PATIENCE: Duration = Duration::from_secs(10);
-const MAX_CONNECTIONS: usize = 64;
+const MAX_CONNECTIONS: usize = 256;
 const MAX_MESSAGE: usize = 32 * 1024;
 /// How much of the voice the page at the computer shows.
 const CURVE_MS: f64 = 6000.0;
@@ -83,6 +84,22 @@ fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io:
         ("GET", "/worklet.js") => respond(stream, ok, "text/javascript", WORKLET.as_bytes()),
         ("GET", "/phone.wasm") => respond(stream, ok, "application/wasm", WASM),
         ("GET", "/mic") => listen(stream, request, shared),
+        ("GET", "/songs" | "/audio")
+            if parameter(&request.query, "key").as_ref() != Some(&shared.key) =>
+        {
+            respond(stream, "403 Forbidden", "text/plain", b"")
+        }
+        ("GET", "/songs") => {
+            let songs = shared.room.songs();
+            respond(stream, ok, "application/json", songs.list())
+        }
+        ("GET", "/audio") => {
+            let song = parameter(&request.query, "song").unwrap_or_default();
+            match shared.room.songs().audio(&song) {
+                Some(path) => songs::send(stream, path, request.header("range")),
+                None => respond(stream, "404 Not Found", "text/plain", b"not found"),
+            }
+        }
         ("GET", "/state") if local => {
             let state = serde_json::to_vec(&shared.room.state(CURVE_MS))?;
             respond(stream, ok, "application/json", &state)
@@ -101,7 +118,31 @@ fn handle(stream: &mut (impl Read + Write), local: bool, shared: &Shared) -> io:
     }
 }
 
-fn qr_code(address: &str) -> Result<String, qrcode::types::QrError> {
+/// Browsers escape some signs, such as the colon in the id of a song.
+fn parameter(query: &str, name: &str) -> Option<String> {
+    let mut pairs = query.split('&').filter_map(|pair| pair.split_once('='));
+    let (_, value) = pairs.find(|(key, _)| *key == name)?;
+    let mut parts = value.split('%');
+    let mut plain = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        plain.push(u8::from_str_radix(part.get(..2)?, 16).ok()?);
+        plain.extend(&part.as_bytes()[2..]);
+    }
+    String::from_utf8(plain).ok()
+}
+
+/// The dark places of the picture that leads to `address`, row by row.
+pub fn picture(address: &str) -> Result<Vec<Vec<bool>>, String> {
+    let code = qrcode::QrCode::new(address).map_err(|e| e.to_string())?;
+    let dark = code
+        .to_colors()
+        .into_iter()
+        .map(|c| c == qrcode::Color::Dark);
+    let dark: Vec<_> = dark.collect();
+    Ok(dark.chunks(code.width()).map(<[bool]>::to_vec).collect())
+}
+
+pub(crate) fn qr_code(address: &str) -> Result<String, qrcode::types::QrError> {
     let code = qrcode::QrCode::new(address)?;
     Ok(code.render::<qrcode::render::svg::Color>().build())
 }
@@ -148,27 +189,64 @@ fn talk<S: Read + Write>(
             _ => continue,
         };
         let stays = match (serde_json::from_str(&text)?, *place) {
-            (FromPhone::Hello { id, name, device }, None) => {
-                *place = room.enter(&id, &name, &device);
+            (
+                FromPhone::Hello {
+                    id,
+                    name,
+                    device,
+                    kind,
+                    model,
+                },
+                // A phone that turns the microphone on says more about itself.
+                _,
+            ) => {
+                *place = room.enter(Hello {
+                    id: &id,
+                    name: &name,
+                    device: &device,
+                    kind: &kind,
+                    model: &model,
+                });
                 if place.is_none() {
                     let full = Message::text(r#"{"full":true}"#);
                     socket.send(full).map_err(io::Error::other)?;
                 }
                 place.is_some()
             }
+            (FromPhone::Person { name }, Some((place, connection))) => {
+                room.choose(place, connection, name)
+            }
+            (FromPhone::Wish { song }, Some((place, connection))) => {
+                room.wish(place, connection, &song)
+            }
+            (FromPhone::Withdraw { song }, Some((place, connection))) => {
+                room.withdraw(place, connection, &song)
+            }
+            (FromPhone::Organize { order }, Some((place, connection))) => {
+                room.organize(place, connection, order)
+            }
+            (FromPhone::Microphone { choice }, Some((place, connection))) => {
+                room.take_microphone(place, connection, choice)
+            }
+            (FromPhone::Rest, Some((place, connection))) => room.rest(place, connection),
             (FromPhone::Voice { readings }, Some((place, connection))) => {
                 room.hear(place, connection, &readings)
             }
-            (FromPhone::Ping { sent, round_trip }, Some((place, connection))) => {
-                match room.answer(place, connection, sent, round_trip) {
-                    Some(pong) => {
-                        let pong = Message::text(serde_json::to_string(&pong)?);
-                        socket.send(pong).map_err(io::Error::other)?;
-                        true
-                    }
-                    None => false,
+            (
+                FromPhone::Ping {
+                    seen,
+                    sent,
+                    round_trip,
+                },
+                Some((place, connection)),
+            ) => match room.answer(place, connection, sent, round_trip, seen) {
+                Some(pong) => {
+                    let pong = Message::text(serde_json::to_string(&pong)?);
+                    socket.send(pong).map_err(io::Error::other)?;
+                    true
                 }
-            }
+                None => false,
+            },
             _ => false,
         };
         if !stays {
@@ -231,6 +309,37 @@ mod tests {
         let state = ask(&address, "GET /state HTTP/1.1");
         assert!(state.contains(r#""name":"Ada""#), "{state}");
         assert!(state.contains(r#""connected":true"#), "{state}");
+    }
+
+    #[test]
+    fn songs_are_only_for_who_has_the_key() {
+        let (address, shared) = start();
+        let path = std::env::temp_dir().join(format!("rsing-heard-{}.mp3", std::process::id()));
+        std::fs::write(&path, b"sound").unwrap();
+        shared.room.set_songs(songs::Songs::new(vec![songs::Song {
+            id: "v1:ab12".into(),
+            title: "One".into(),
+            artist: "Two".into(),
+            duet: true,
+            medley: true,
+            preview: Some(3.0),
+            audio: Some(path.clone()),
+        }]));
+        let get = |path: &str| ask(&address, &format!("GET {path} HTTP/1.1"));
+        for closed in ["/songs", "/songs?key=wrong", "/audio?song=v1:ab12"] {
+            assert!(get(closed).starts_with("HTTP/1.1 403"), "{closed}");
+        }
+        assert!(get("/songs?key=secret").ends_with(r#"[["v1:ab12","One","Two",true,3.0,true]]"#));
+        for id in ["v1:ab12", "v1%3Aab12", "v1%3aab12"] {
+            let answer = get(&format!("/audio?key=secret&song={id}"));
+            assert!(answer.ends_with("\r\n\r\nsound"), "{id}");
+        }
+        for wrong in ["v1%3", "v1%", "%zzab12", "v1%ffab12"] {
+            let answer = get(&format!("/audio?key=secret&song={wrong}"));
+            assert!(answer.starts_with("HTTP/1.1 404"), "{wrong}");
+        }
+        assert!(get("/audio?key=secret&song=../x").starts_with("HTTP/1.1 404"));
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

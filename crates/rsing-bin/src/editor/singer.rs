@@ -6,7 +6,7 @@ use crate::microphones::{detector, search_devices, BLOCK_SIZE, SAMPLE_RATE, SEAR
 use rsing_library::Settings;
 #[cfg(not(test))]
 use rsing_platform::mic::MicCapture as Input;
-use rsing_platform::mic::MicState;
+use rsing_platform::mic::{self, MicState};
 #[cfg(test)]
 pub(super) use stand_in::{Asked, StandIn as Input};
 
@@ -49,11 +49,18 @@ impl Singer {
         }
         editor.set_mic(state);
         let input = self.mic.inputs().pop().flatten();
-        editor.set_mic_delay(settings.mic_delay_of(input.as_ref()) as f64);
+        editor.set_mic_delay(phones::delay_of(settings, input.as_ref()) as f64);
         // Between two blocks nothing changes: the screen is drawn more often
         // than the microphone delivers.
         if !block.is_empty() {
             editor.hear(detector(settings).detect(&block), position_ms);
+        }
+        // A phone says itself when it heard something.
+        let clock_ms = mic::clock_ms();
+        for heard in self.mic.read_remote().into_iter().flatten() {
+            let loud = heard.level_db >= settings.mic_gate_db as f64;
+            let age_ms = clock_ms - heard.recorded_ms;
+            editor.hear(heard.pitch.filter(|_| loud), position_ms - age_ms);
         }
     }
 
@@ -66,7 +73,7 @@ impl Singer {
 /// The calls of `MicCapture` without a device behind them.
 #[cfg(test)]
 mod stand_in {
-    use rsing_platform::mic::{Assignments, MicState};
+    use rsing_platform::mic::{Assignments, MicState, RemotePitch};
     use std::sync::{Arc, Mutex};
 
     /// What a real microphone would have done.
@@ -109,6 +116,10 @@ mod stand_in {
         pub fn read_available(&mut self) -> Vec<Vec<f32>> {
             let block = std::mem::take(&mut self.block);
             vec![self.started.as_ref().map_or_else(Vec::new, |_| block)]
+        }
+
+        pub fn read_remote(&self) -> Vec<Vec<RemotePitch>> {
+            Vec::new()
         }
 
         pub fn states(&self) -> Vec<MicState> {

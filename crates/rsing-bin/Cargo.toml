@@ -15,6 +15,7 @@ path = "src/main.rs"
 rsing-audio = { path = "../rsing-audio" }
 rsing-format = { path = "../rsing-format" }
 rsing-library = { path = "../rsing-library" }
+rsing-phone = { path = "../rsing-phone" }
 rsing-pitch = { path = "../rsing-pitch" }
 rsing-platform = { path = "../rsing-platform" }
 rsing-render = { path = "../rsing-render" }

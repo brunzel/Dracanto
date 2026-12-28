@@ -1,10 +1,14 @@
 # Phones as microphones
 
-A prototype. Guests scan a picture, open a page in the browser of their phone and sing; nothing is
-installed. The game does not use it yet, and the release packages do not contain it. It answers
-one question on real phones: how late and how reliably does a voice arrive?
+Guests scan a picture, open a page in the browser of their phone and sing; nothing is installed.
+The game uses this in every mode (`F10`) and in the party mode [Open mic](help/en/open-mic.md).
+This document is about the technology. The decisions behind the party mode are in
+[OPEN-MIC-PLAN.md](OPEN-MIC-PLAN.md).
 
-## Try it
+## Measure without the game
+
+`rsing-phone` also is a small program of its own. It answers one question on real phones: how late
+and how reliably does a voice arrive?
 
 ```sh
 cargo run --release -p rsing-phone
@@ -38,9 +42,19 @@ apart is in the way.
   events are the truth, since everything else has only waited.
 - **What no browser tells is measured:** the delay of loudspeaker, air and recording. The tones take
   the way of a song, and the result refers to the song clock, as the scoring does.
-- **The address contains a random key** that changes with every start, so only who sees the screen can
-  join. The page for the computer answers only on the computer itself.
-- **Up to six phones.** Each keeps its place when its connection breaks.
+- **The address contains a random key.** Key, port and certificate lie in the folder `phones` of the
+  settings and stay the same, so that a printed picture stays valid. Whoever has the picture can join;
+  deleting the folder makes a new key. The page for the computer answers only on the computer itself.
+- **The phone belongs to a person, not to a place.** The capture knows phones as devices without
+  sound (`RemoteInput` in `rsing-platform`), and the game gives each singer the phone or the
+  microphone that they chose. A phone keeps its person when its connection breaks.
+- **The delay belongs to the model** (`Settings::phone_delays`). Android tells the model; an iPhone only
+  says that it is one, but its screen narrows it down. Models without a measurement get 120 ms.
+- **The room holds everything that phones share** (`Room` in `rsing-phone`): who is there, the wishes,
+  the queue and the organizers. A page gets it only when its number has changed. `Wishes` has the
+  rules and knows nothing of phones or the network.
+- **The song on the phone** is loaded whole and then played. Safari plays no media over a certificate that
+  was only accepted by hand.
 - **Standby stops the recording.** The page keeps the screen on. If somebody locks the phone anyway, the
   computer shows it as paused, and the page goes on by itself when it is visible again. If the browser
   insists on a tap, the page asks for one.
@@ -58,18 +72,24 @@ apart is in the way.
   microphone.
 - Measured on an iPhone with Brave, on 27 December 2026: mic delay 124 ms with a spread of 5 ms,
   arrival after 160 ms, slowest tone 231 ms, 12 of 12 tones.
-- **Not checked:** Android, Safari on a real iPhone, calls, and going on after standby on a real phone.
+- Checked with simulated phones over the real connection, on 28 December 2026: wishes, groups, an
+  organizer who assigns a medley, a microphone that comes late, and a lost connection. With packets up to
+  120 ms late, a perfect singer reached 10,000 points.
+- Checked in Chrome at the size of a phone and of a tablet: signing in, wishing, joining, listening,
+  assigning.
+- **Not checked:** the finished game with real phones, Android, Safari on a real iPhone, calls, going on
+  after standby on a real phone, and many phones at once in one Wi-Fi.
 
-## The way into the game
+To repeat the evening with simulated phones or with the page in a browser, see
+[DEVELOPMENT.md](DEVELOPMENT.md).
 
-The scoring is ready for phones. It counts a pitch by its time stamp and waits up to 150 ms longer for
-it than for a microphone: with the 124 ms of the iPhone, about 275 ms after the song. In a simulation
-with packets as late as those measured, a perfect singer gets the same points as without a network,
-and 10,000 up to 360 BPM. By the time of the arrival it would be little more than half of them from
-280 BPM on. What is later than that, for example in a gap of the Wi-Fi, is lost.
+## Scoring
 
-Still missing: phones as inputs beside the microphones with a delay for each phone, and the pages for
-guests and an organizer of a party.
+The scoring counts a pitch by its time stamp and waits up to 150 ms longer for it than for a
+microphone: with the 124 ms of the iPhone, about 275 ms after the song. In a simulation with packets as
+late as those measured, a perfect singer gets the same points as without a network, and 10,000 up to
+360 BPM. By the time of the arrival it would be little more than half of them from 280 BPM on. What is
+later than that, for example in a gap of the Wi-Fi, is lost.
 
 ---
 

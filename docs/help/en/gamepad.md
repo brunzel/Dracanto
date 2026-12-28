@@ -34,9 +34,10 @@ X and Y, on a PlayStation Square and Triangle, do something else on each screen:
 | Song selection | random song | favorite on or off |
 | Playlists | delete the list, or take out the song | make a new list |
 | Challenge, Party | draw a song | |
+| Open mic | take the next group off the queue | make a guest the organizer |
 | Results | sing again | accept the suggested mic delay |
 | Settings | reset the row | |
-| Microphones | channel or setting | |
+| Microphones | channel or setting | show the picture for phones |
 
 If a result cannot be saved, X tries again and Y goes on without recording, on every screen that
 shows this question. Elsewhere they keep their usual meaning.

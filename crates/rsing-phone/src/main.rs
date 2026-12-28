@@ -1,26 +1,20 @@
-//! Prototype: phones as microphones, through their browsers and without an app.
+//! Measures phones as microphones without the game.
 //!
 //! It answers one question on real phones: how late and how reliably does a voice
-//! arrive? The game itself does not use it yet.
+//! arrive?
 
-mod certificate;
-mod http;
-mod room;
-mod server;
-
-use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, TcpListener};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rsing_audio::{AudioPlayer, DecodedAudio};
+use rsing_phone::{local_address, room, server, Phones, PORT};
 use rsing_scoring::delay_tones::{self, Outcome};
 
-use server::Shared;
-
 const HELP: &str = "\
-Phones as microphones, a prototype. Open the page for this computer and scan its
+Measures how late phones are as microphones. Open the page for this computer and scan its
 picture with a phone in the same Wi-Fi.
 
   --address IP     address of this computer in the local network
@@ -37,7 +31,7 @@ struct Options {
 fn options(mut arguments: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut options = Options {
         address: None,
-        port: 8443,
+        port: PORT,
         volume: 60,
     };
     while let Some(name) = arguments.next() {
@@ -60,24 +54,6 @@ fn options(mut arguments: impl Iterator<Item = String>) -> Result<Options, Strin
     Ok(options)
 }
 
-/// The address from which this computer reaches others. Choosing a target for UDP
-/// sends nothing; the address belongs to a range for examples.
-fn local_address() -> Option<IpAddr> {
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
-    let address = socket.local_addr().ok()?.ip();
-    (!address.is_loopback() && !address.is_unspecified()).then_some(address)
-}
-
-/// Nobody can guess it, and it is short enough for a picture that scans well.
-fn random_key() -> Result<String, String> {
-    let mut bytes = [0; 8];
-    let provider = certificate::provider();
-    let filled = provider.secure_random.fill(&mut bytes);
-    filled.map_err(|_| "no random numbers".to_string())?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
 fn run() -> Result<(), String> {
     let options = options(std::env::args().skip(1))?;
     let address = options
@@ -85,26 +61,14 @@ fn run() -> Result<(), String> {
         .or_else(local_address)
         .ok_or("this computer is in no network; --address sets the address")?;
     let folder = rsing_platform::config::user_config_dir().join("phones");
-    let tls = certificate::server_config(&folder, address)?;
-    let bind = |address: IpAddr, port: u16| {
-        TcpListener::bind((address, port)).map_err(|e| format!("port {port}: {e}"))
-    };
-    let phones = bind(address, options.port)?;
-    let local = bind(Ipv4Addr::LOCALHOST.into(), options.port + 1)?;
-    let key = random_key()?;
-    let host = std::net::SocketAddr::new(address, options.port);
-    let shared = Arc::new(Shared {
-        room: room::Room::default(),
-        address: format!("https://{host}/#{key}"),
-        key,
-        calibrate: AtomicBool::new(false),
-        connections: AtomicUsize::new(0),
-    });
+    let phones = Phones::open(&folder, address, options.port)?;
+    let port = phones.host().port() + 1;
+    let local = TcpListener::bind((Ipv4Addr::LOCALHOST, port));
+    let local = local.map_err(|e| format!("port {port}: {e}"))?;
+    let shared = Arc::clone(phones.shared());
     println!("Phones:        {}", shared.address);
-    println!("This computer: http://localhost:{}/", options.port + 1);
+    println!("This computer: http://localhost:{port}/");
 
-    let served = Arc::clone(&shared);
-    std::thread::spawn(move || server::serve(phones, Some(tls), served));
     let served = Arc::clone(&shared);
     std::thread::spawn(move || server::serve(local, None, served));
     loop {
@@ -199,12 +163,5 @@ mod tests {
         ] {
             assert!(read(wrong).is_err(), "{wrong}");
         }
-    }
-
-    #[test]
-    fn keys_differ() {
-        let key = random_key().unwrap();
-        assert_eq!(key.len(), 16);
-        assert_ne!(key, random_key().unwrap());
     }
 }

@@ -99,9 +99,9 @@ impl App {
 
     /// Hear the singers again, with the inputs that they may have changed.
     pub(super) fn wake_song_mics(&mut self) {
+        let inputs = self.song_inputs();
         if let (true, Screen::Gameplay(session)) = (self.song_rests(), &mut self.screen) {
-            let inputs = &self.settings.channel_map;
-            microphones::listen(&mut session.mic, session.num_players, inputs);
+            microphones::listen(&mut session.mic, session.num_players, &inputs);
         }
     }
 

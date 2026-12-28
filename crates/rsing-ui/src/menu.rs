@@ -89,6 +89,7 @@ pub fn main_menu() -> MenuList {
         ("Sing", "mic"),
         ("Challenge", "users"),
         ("Party", "star"),
+        ("Open mic", "heart"),
         ("Medley", "music_note"),
         ("Stats", "trophy"),
         ("Settings", "gear"),

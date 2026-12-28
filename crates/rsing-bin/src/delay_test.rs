@@ -4,6 +4,7 @@
 use super::microphones::{BLOCK_SIZE, SAMPLE_RATE};
 use super::*;
 use rsing_library::{MIC_DELAY_MAX_MS, MIC_DELAY_STEP_MS};
+use rsing_platform::mic::{self, RemotePitch};
 use rsing_render::{GOLD, PANEL_BORDER, SURFACE_SOFT, TEXT, TEXT_DIM};
 use rsing_scoring::delay_tones::{self, Heard, Outcome, TONES};
 use rsing_ui::{pad, starlight};
@@ -52,6 +53,8 @@ impl Ear {
 pub(super) struct DelayTest {
     tones: AudioPlayer,
     ear: Ear,
+    /// Relates the tones to the clock of a phone.
+    timeline: rsing_audio::SongTimeline,
     /// The microphone, and a player who sings into it.
     pub(super) input: rsing_ui::mic_test::Assignment,
     pub(super) player: usize,
@@ -73,6 +76,7 @@ impl DelayTest {
         DelayTest {
             tones,
             ear: Ear::default(),
+            timeline: Default::default(),
             input,
             player,
             position_ms: 0.0,
@@ -84,17 +88,30 @@ impl DelayTest {
         self.tones.set_volume(volume);
     }
 
-    /// Take over everything that every player's microphone has recorded since the last call.
-    /// Returns the result at the end.
+    /// Take over everything that every player's microphone has recorded since the last call,
+    /// as `sound` or, from a phone, as `pitches`. Returns the result at the end.
     pub(super) fn listen(
         &mut self,
         sound: &[Vec<f32>],
+        pitches: &[Vec<RemotePitch>],
         dt_ms: f64,
         old_ms: i64,
     ) -> Option<Finding> {
         let position_ms = self.tones.position_ms();
         if let Some(samples) = sound.get(self.player) {
             self.ear.listen(samples, position_ms);
+        }
+        if position_ms > 0.0 {
+            self.timeline.look(mic::clock_ms(), position_ms);
+        }
+        for heard in pitches.get(self.player).into_iter().flatten() {
+            if let Some(time_ms) = self.timeline.song_ms(heard.recorded_ms) {
+                self.ear.heard.push(Heard {
+                    time_ms,
+                    arrived_ms: position_ms,
+                    pitch: heard.pitch,
+                });
+            }
         }
         self.still_ms = match position_ms > self.position_ms {
             true => 0.0,
@@ -358,7 +375,7 @@ mod tests {
                 sound[player] = samples.map(at).collect();
             }
             sent = complete;
-            if let Some(finding) = test.listen(&sound, FRAME_MS, 200) {
+            if let Some(finding) = test.listen(&sound, &[], FRAME_MS, 200) {
                 return finding;
             }
         }
@@ -400,8 +417,8 @@ mod tests {
 
         // The loudspeakers do not play, so the clock does not move.
         let mut test = start(0);
-        assert!(test.listen(&[], SILENT_AFTER_MS, 200).is_none());
-        let finding = test.listen(&[], 1.0, 200).unwrap();
+        assert!(test.listen(&[], &[], SILENT_AFTER_MS, 200).is_none());
+        let finding = test.listen(&[], &[], 1.0, 200).unwrap();
         assert_eq!((finding.result, finding.delay_ms()), (Result::Silent, None));
     }
 

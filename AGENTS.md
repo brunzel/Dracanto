@@ -15,7 +15,7 @@ Crates, binary target and environment variables carry the short name `rsing`.
 | [docs/SONG-FORMAT.md](docs/SONG-FORMAT.md) | parsing, timing or metadata of songs |
 | [docs/LOCALIZATION.md](docs/LOCALIZATION.md) | adding or changing text on the screen |
 | [docs/CANTI.md](docs/CANTI.md) | the 3D model and its animations |
-| [docs/PHONES.md](docs/PHONES.md) | the prototype of phones as microphones |
+| [docs/PHONES.md](docs/PHONES.md) | phones as microphones; [the plan](docs/OPEN-MIC-PLAN.md) of the party mode Open mic |
 
 If a document and the code disagree, the code and its tests are right. Fix the
 document.
@@ -34,7 +34,7 @@ document.
 | `rsing-ui` | state, layout and draw lists of all screens |
 | `rsing-platform` | operating system: paths, displays, hardware selection, microphones |
 | `rsing-bin` | the executable: wiring and ownership of live media |
-| `rsing-phone`, `rsing-phone-web` | prototype, not part of the game: phones as microphones |
+| `rsing-phone`, `rsing-phone-web` | phones as microphones: server, guests, wishes and queue; the page on the phone |
 
 Put behavior into the narrowest crate that owns it. Keep state and math testable
 without a window; keep GPU, device and media access at the edges.

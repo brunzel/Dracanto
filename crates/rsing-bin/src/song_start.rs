@@ -511,6 +511,8 @@ impl App {
             self.discard_challenge_song();
         } else if self.contest.party.is_some() {
             self.discard_party_song();
+        } else if self.open_mic.page.running {
+            self.open_mic.page.notice = Some(notice);
         } else {
             self.statistics.notice = Some(notice);
         }

@@ -36,6 +36,8 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 - Duette
 - Challenge: Turnier für 2 bis 9 Leute
 - Party: 2 oder 3 Teams
+- Wunschkonzert: Gäste suchen am Handy Songs aus, ohne App
+- Handys als Mikrofone
 - 35 Spielmodi
 - Medley: bis zu 90 Songs
 - Playlists

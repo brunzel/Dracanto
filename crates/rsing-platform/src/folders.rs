@@ -12,6 +12,26 @@ pub const PICTURES: &str = "";
 pub const DESKTOP: &str = "desktop";
 pub const DOCUMENTS: &str = "documents";
 
+/// Show a file in the program that usually opens it.
+pub fn open(path: &Path) -> std::io::Result<()> {
+    use std::process::{Command, Stdio};
+    let mut command = if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else if cfg!(windows) {
+        Command::new("explorer")
+    } else {
+        Command::new("xdg-open")
+    };
+    let command = command.arg(path).stdin(Stdio::null());
+    let mut child = command
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // Nobody waits for the program, but its end has to be collected.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// The folder for a choice of the settings page or a path.
 pub fn output_dir(choice: &str) -> PathBuf {
     match choice {

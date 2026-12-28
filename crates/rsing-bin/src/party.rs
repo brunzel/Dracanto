@@ -768,6 +768,12 @@ impl App {
     /// contest a `broken` song is drawn again. `failed` says why on that page.
     pub(super) fn leave_medley(&mut self, broken: Option<usize>, failed: bool) {
         self.medley.cancel();
+        if self.return_to_open_mic() {
+            self.medley.enabled = false;
+            let error = self.medley.error.take().filter(|_| failed);
+            self.open_mic.page.notice = error;
+            return;
+        }
         if !self.in_contest() {
             self.game.state = AppState::Medley;
             if self.medley.end_quick() {

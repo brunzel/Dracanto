@@ -2785,6 +2785,7 @@ dependencies = [
  "rsing-audio",
  "rsing-format",
  "rsing-library",
+ "rsing-phone",
  "rsing-pitch",
  "rsing-platform",
  "rsing-render",

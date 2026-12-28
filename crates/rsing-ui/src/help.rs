@@ -133,6 +133,7 @@ pub fn page_for(state: AppState) -> (&'static str, Option<&'static str>) {
             ("challenge", None)
         }
         Party | ConfirmPartyExit => ("party", None),
+        OpenMic => ("open-mic", None),
         Settings | ConfirmReset => ("settings", None),
         ConfirmCanti => ("settings", Some("Canti")),
         PitchTest => ("microphones", None),

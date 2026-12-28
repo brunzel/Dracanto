@@ -23,6 +23,8 @@ pub enum AppState {
     /// are in [`crate::party_screen::Page`].
     Party,
     ConfirmPartyExit,
+    /// The party mode in which guests choose songs on their phones.
+    OpenMic,
     Settings,
     PitchTest,
     ModelTest,

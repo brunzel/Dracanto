@@ -8,6 +8,7 @@
 | `Enter` | Choose |
 | `Esc` | Back |
 | `F1` | Help for this screen |
+| `F10` | Sing with your phone |
 | `F11` `Cmd+F` | Full screen on or off |
 | `F12` | Save a picture of the screen |
 
@@ -114,6 +115,17 @@
 | `1–3` | Use a joker of this team |
 | `F2` | Choose a profile |
 | `Esc` | Standings |
+
+## Open mic
+
+| Key | Effect |
+|---|---|
+| `Enter` | Sing now |
+| `Tab` | Standings |
+| `←` `→` | Rounds |
+| `Space` | Make a guest the organizer |
+| `Delete` | Take the next group off the queue |
+| `P` | Print the picture |
 
 ## Medley
 

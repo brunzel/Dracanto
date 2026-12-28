@@ -345,6 +345,8 @@ impl App {
             }
             Action::MicSetting(field, delta) => self.change_mic_setting(field, delta),
             Action::MicMeasure => self.measure_mic_delay(),
+            Action::Phones => self.toggle_phones(),
+            Action::OpenMic(target) => self.open_mic_target(target),
             Action::PauseSetting(row, delta) => self.change_pause_setting(row, delta),
             Action::Editor(target) => self.editor_click(target),
             Action::EditorHelp(target) => self.help_click(target),
@@ -572,6 +574,7 @@ pub(super) fn draw_controls(
         | AppState::ChallengeRound
         | AppState::ChallengeTable
         | AppState::Party
+        | AppState::OpenMic
         | AppState::Results
         | AppState::Converter
         | AppState::ChartCheck => return,
@@ -725,7 +728,7 @@ mod tests {
     fn only_the_right_arrow_reaches_the_button_that_quits() {
         let mut app = app();
         app.game.state = AppState::MainMenu;
-        for _ in 0..8 {
+        for _ in 0..9 {
             app.key_down(KeyCode::ArrowDown, None);
             assert!(!app.main_menu.quits());
         }
@@ -1128,7 +1131,7 @@ mod tests {
     fn click_navigates_and_keyboard_invalidates_pending_click() {
         let mut app = app();
         app.game.state = AppState::MainMenu;
-        target(&mut app, Action::Menu(5));
+        target(&mut app, Action::Menu(6));
         click(&mut app);
         assert_eq!(app.game.state, AppState::Settings);
         target(&mut app, Action::Menu(0));

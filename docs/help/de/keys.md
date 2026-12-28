@@ -8,6 +8,7 @@
 | `Enter` | Auswählen |
 | `Esc` | Zurück |
 | `F1` | Hilfe zu dieser Seite |
+| `F10` | Mit dem Handy singen |
 | `F11` `Cmd+F` | Vollbild ein oder aus |
 | `F12` | Ein Bild vom Bildschirm speichern |
 
@@ -114,6 +115,17 @@
 | `1–3` | Einen Joker dieses Teams nutzen |
 | `F2` | Profil wählen |
 | `Esc` | Rangliste |
+
+## Wunschkonzert
+
+| Taste | Wirkung |
+|---|---|
+| `Enter` | Jetzt lossingen |
+| `Tab` | Rangliste |
+| `←` `→` | Runden |
+| `Leertaste` | Einen Gast zum Organisator machen |
+| `Entf` | Nächste Gruppe aus der Warteschlange nehmen |
+| `P` | Bild drucken |
 
 ## Medley
 

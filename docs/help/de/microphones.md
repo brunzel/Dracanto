@@ -59,6 +59,17 @@ Gerät und Kanal. Sie stimmt also auch, wenn ein anderer Spieler das Mikrofon ni
 Hört es zu wenige Töne, mache die [Klangeffekte](settings.md#klangeffekte) oder die Lautsprecher
 lauter oder geh näher heran.
 
+## Handys
+
+Auch ein Handy kann ein Mikrofon sein. `F10` zeigt in den Menüs ein Bild: Scanne es mit dem
+Handy, im selben WLAN, und wähle deinen Namen. Für einen ganzen Abend mit Handys gibt es das
+[Wunschkonzert](open-mic.md).
+
+Handys desselben Modells sind gleich spät, deshalb gehört die Verzögerung zum Modell. Ein Modell,
+das nie gemessen wurde, bekommt 120 ms. Miss es hier einmal wie oben, mit dem Handy des gewählten
+Spielers, dann stimmt der Wert für alle Handys dieses Modells. Während einer Party misst das Spiel
+nicht.
+
 ## Meldungen zu Mikrofonen
 
 | Meldung | Bedeutung | Was du tun kannst |

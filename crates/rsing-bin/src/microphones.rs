@@ -20,7 +20,12 @@ pub(super) const SEARCH_INTERVAL_MS: f64 = 3000.0;
 /// Every microphone of the players is opened here, because tests must not do it.
 /// The editor has a stand-in for the whole microphone instead.
 pub(super) fn listen(mic: &mut MicCapture, players: usize, saved: &mic::Assignments) {
-    if !cfg!(test) {
+    // Phones have no device here that a test could open.
+    let phone = |place| {
+        let input = saved.get(&(place as i64));
+        input.is_some_and(|input| mic::remote_input(&input.0).is_some())
+    };
+    if !cfg!(test) || (0..players).all(phone) {
         mic.start(players, saved);
     }
 }
@@ -62,12 +67,18 @@ impl PlayerInputs {
 
     /// The delay of everybody's microphone.
     pub(super) fn delays_ms(&self, settings: &rsing_library::Settings) -> [f64; MAX_PLAYERS] {
-        std::array::from_fn(|player| settings.mic_delay_of(self.of(player)) as f64)
+        std::array::from_fn(|player| phones::delay_of(settings, self.of(player)) as f64)
     }
 
-    /// The largest delay among the first `players`.
+    /// The largest delay among the first `players`. The scoring waits longer for a phone.
     pub(super) fn slowest_ms(&self, settings: &rsing_library::Settings, players: usize) -> f64 {
-        let delays = self.delays_ms(settings);
+        let mut delays = self.delays_ms(settings);
+        for (delay, input) in delays.iter_mut().zip(&self.0) {
+            let phone = input.as_ref().and_then(|i| mic::remote_input(&i.0));
+            if phone.is_some() {
+                *delay += rsing_ui::gameplay::LATE_PITCH_MS;
+            }
+        }
         delays.into_iter().take(players.max(1)).fold(0.0, f64::max)
     }
 }
@@ -79,6 +90,9 @@ pub(super) struct SetupMic {
     pub(super) states: Vec<MicState>,
     /// How loud everybody is: 0 at the noise gate, 1 for a loud voice.
     pub(super) levels: Vec<f32>,
+    /// Whether anything has arrived from the microphone that everybody has now.
+    pub(super) heard: Vec<bool>,
+    inputs: Vec<Option<(String, i64)>>,
 }
 
 impl SetupMic {
@@ -88,6 +102,8 @@ impl SetupMic {
             mic: MicCapture::new(SAMPLE_RATE, BLOCK_SIZE, MAX_PLAYERS),
             states: vec![MicState::Works; MAX_PLAYERS],
             levels: vec![0.0; MAX_PLAYERS],
+            heard: vec![false; MAX_PLAYERS],
+            inputs: Vec::new(),
         }
     }
 
@@ -101,18 +117,38 @@ impl SetupMic {
         }
     }
 
-    fn update(&mut self, players: usize, settings: &rsing_library::Settings) {
+    fn update(
+        &mut self,
+        players: usize,
+        inputs: &mic::Assignments,
+        settings: &rsing_library::Settings,
+    ) {
         // How much a level falls per block, so that it does not flicker.
         const FALL: f32 = 0.12;
-        listen(&mut self.mic, players, &settings.channel_map);
+        listen(&mut self.mic, players, inputs);
         self.mic.set_gain_db(settings.singing.mic_gain_db as f64);
         self.states = self.mic.states();
-        for (player, block) in self.mic.read_available().iter().enumerate() {
-            if !block.is_empty() {
-                let level = rsing_pitch::level_db(block);
-                let level = mic_test::level_fraction(level, settings.mic_gate_db as f64);
-                self.levels[player] = level.max(self.levels[player] - FALL);
+        let sound = self.mic.read_available();
+        let phones = self.mic.read_remote();
+        let inputs = self.mic.inputs();
+        if inputs != self.inputs {
+            for (player, heard) in self.heard.iter_mut().enumerate() {
+                *heard &= inputs.get(player) == self.inputs.get(player);
             }
+            self.inputs = inputs;
+        }
+        for (player, (block, pitches)) in sound.iter().zip(&phones).enumerate() {
+            let sounds = block.iter().any(|sample| *sample != 0.0);
+            self.heard[player] |= sounds || !pitches.is_empty();
+        }
+        for (player, (block, pitches)) in sound.iter().zip(&phones).enumerate() {
+            let level = match pitches.last() {
+                Some(newest) => newest.level_db,
+                None if block.is_empty() => continue,
+                None => rsing_pitch::level_db(block),
+            };
+            let level = mic_test::level_fraction(level, settings.mic_gate_db as f64);
+            self.levels[player] = level.max(self.levels[player] - FALL);
         }
     }
 }
@@ -135,9 +171,9 @@ pub(super) struct PitchTestSession {
 }
 
 impl PitchTestSession {
-    fn new(settings: &rsing_library::Settings) -> Self {
+    fn new(settings: &rsing_library::Settings, inputs: &mic::Assignments) -> Self {
         PitchTestSession {
-            state: rsing_ui::PitchTestState::new(&settings.channel_map, Vec::new(), None),
+            state: rsing_ui::PitchTestState::new(inputs, Vec::new(), None),
             mic: MicCapture::new(SAMPLE_RATE, BLOCK_SIZE, MAX_PLAYERS),
             detectors: vec![detector(settings); MAX_PLAYERS],
             devices: None,
@@ -176,6 +212,11 @@ impl PitchTestSession {
             .then(|| Card::new(self.delay_test.as_ref(), self.finding.as_ref()))
     }
 
+    /// The tones play, so the phones have to be quiet as well.
+    pub(super) fn measures(&self) -> bool {
+        self.delay_test.is_some()
+    }
+
     fn can_measure(&self) -> bool {
         let works = self.state.mics[self.state.current] == MicState::Works;
         works && !self.state.devices.is_empty()
@@ -208,6 +249,7 @@ impl PitchTestSession {
     /// Follow the measurement. Returns the microphone and its new delay at the end.
     fn run_delay_test(
         &mut self,
+        pitches: &[Vec<mic::RemotePitch>],
         dt_ms: f64,
         settings: &rsing_library::Settings,
     ) -> Option<(mic_test::Assignment, i64)> {
@@ -224,8 +266,8 @@ impl PitchTestSession {
         }
         let test = self.delay_test.as_mut()?;
         test.set_volume(test_volume(settings));
-        let old_ms = settings.mic_delay_of(Some(&input));
-        let finding = test.listen(&self.mic.take_all(), dt_ms, old_ms)?;
+        let old_ms = phones::delay_of(settings, Some(&input));
+        let finding = test.listen(&self.mic.take_all(), pitches, dt_ms, old_ms)?;
         self.stop_delay_test();
         let delay_ms = finding.delay_ms();
         self.finding = Some(finding);
@@ -253,9 +295,17 @@ impl PitchTestSession {
                 self.state.observe(player, pitch, level);
             }
         }
+        let phones = self.mic.read_remote();
+        for (player, pitches) in phones.iter().enumerate() {
+            if let Some(newest) = pitches.last() {
+                let loud = newest.level_db >= settings.mic_gate_db as f64;
+                let pitch = newest.pitch.filter(|_| loud);
+                self.state.observe(player, pitch, newest.level_db);
+            }
+        }
         self.state.observe_mics(&self.mic.states());
         self.run_clicks(settings);
-        self.run_delay_test(dt_ms, settings)
+        self.run_delay_test(&phones, dt_ms, settings)
     }
 
     /// Take over a new search result; `None` while the first one is running.
@@ -334,14 +384,15 @@ impl App {
     /// capture of all players.
     pub(super) fn start_pitch_test(&mut self) {
         self.rest_song_mics();
-        self.pitch_test = Some(PitchTestSession::new(&self.settings));
+        self.pitch_test = Some(PitchTestSession::new(&self.settings, &self.inputs()));
         self.game.state = AppState::PitchTest;
     }
 
     /// Keep an assignment change. The capture follows with the next frame.
     pub(super) fn save_inputs(&mut self) {
         if let Some(session) = &self.pitch_test {
-            self.settings.channel_map = session.state.saved().clone();
+            let wanted = session.state.saved().clone();
+            self.keep_inputs(&wanted);
             self.save_settings();
         }
     }
@@ -375,8 +426,8 @@ impl App {
                 if delta == 0 || input.0.is_empty() {
                     return;
                 }
-                let old = settings.mic_delay_of(Some(&input));
-                settings.set_mic_delay(&input, old + delta * MIC_DELAY_STEP_MS);
+                let old = phones::delay_of(settings, Some(&input));
+                phones::set_delay(settings, &input, old + delta * MIC_DELAY_STEP_MS);
             }
             MicField::PictureOffset => {
                 settings.picture_offset_ms = (settings.picture_offset_ms
@@ -396,9 +447,11 @@ impl App {
             return;
         };
         session.state.field = MicField::Delay;
+        // Nobody could be quiet for it during a party.
+        let party = self.challenge.is_some() || self.contest.party.is_some();
         if session.delay_test.is_some() {
             session.stop_delay_test();
-        } else if session.can_measure() {
+        } else if session.can_measure() && !party && !self.open_mic.page.running {
             session.start_delay_test();
         }
     }
@@ -419,20 +472,24 @@ impl App {
     pub(super) fn update_microphones(&mut self, dt_ms: f64) {
         if let Some(session) = &mut self.pitch_test {
             if let Some((input, delay_ms)) = session.update(dt_ms, &self.settings) {
-                self.settings.set_mic_delay(&input, delay_ms);
+                phones::set_delay(&mut self.settings, &input, delay_ms);
                 self.save_settings();
             }
         }
         let players = match self.game.state {
             AppState::PlayerSelect => self.player_select.num_players,
             AppState::Countdown => self.game.session.num_players.max(1),
-            _ => {
-                self.setup_mic = None;
-                return;
-            }
+            _ => match self.checked_players() {
+                Some(players) => players,
+                None => {
+                    self.setup_mic = None;
+                    return;
+                }
+            },
         };
+        let inputs = self.inputs();
         let setup = self.setup_mic.get_or_insert_with(SetupMic::new);
-        setup.update(players, &self.settings);
+        setup.update(players, &inputs, &self.settings);
         self.player_inputs.note(setup.mic.inputs());
     }
 
@@ -449,14 +506,20 @@ impl App {
         let delays = self.player_inputs.delays_ms(&self.settings);
         let players = 0..session.num_players;
         let engine = &mut session.engine;
+        let slowest_ms = engine.mic_delay_ms();
+        engine.set_stamped(&session.mic.remote());
         if players
             .map(|p| engine.mic_delay_of(p))
             .eq(delays.iter().copied().take(session.num_players))
         {
-            return;
+            // Everybody waits longer for the first phone.
+            if engine.mic_delay_ms() == slowest_ms {
+                return;
+            }
+        } else {
+            engine.set_mic_delays(&delays);
+            session.playback.delay_changed = true;
         }
-        engine.set_mic_delays(&delays);
-        session.playback.delay_changed = true;
         // The end of a Medley excerpt leaves room for every delay.
         if !self.medley.enabled {
             let delay_ms = session.engine.mic_delay_ms();
@@ -473,12 +536,13 @@ impl App {
     /// The capture for a new song, with the inputs that the microphone page
     /// shows for these players. Normally it is running since the countdown.
     pub(super) fn take_mic(&mut self, players: usize) -> MicCapture {
+        let inputs = self.song_inputs();
         let setup = self.setup_mic.take();
         let mut mic = setup.unwrap_or_else(SetupMic::new).mic;
-        listen(&mut mic, players, &self.settings.channel_map);
+        listen(&mut mic, players, &inputs);
         mic.set_gain_db(self.settings.singing.mic_gain_db as f64);
         // What was heard before the song does not belong to it.
-        let _ = mic.read_available();
+        let _ = (mic.read_available(), mic.read_remote());
         mic
     }
 }
@@ -635,6 +699,13 @@ pub(super) fn draw_pitch_test(
         None,
     );
 
+    let button = Rect::new(
+        panel.0 + 20.0 * s,
+        panel.1 + panel.3 - h * 0.105,
+        panel.2 - 40.0 * s,
+        h * 0.05,
+    );
+    phones::draw_button(gpu, text, list, button, s, hits);
     if st.devices.is_empty() {
         let msg = tr("none found");
         let empty_font = FontSpec::body(ui_height(w, h, 0.03));
@@ -654,7 +725,7 @@ pub(super) fn draw_pitch_test(
         let (dev_name, ch) = st.assignment_for(st.current);
         let color = PLAYER_COLORS[st.current % PLAYER_COLORS.len()];
         let top = panel.1 + h * 0.075;
-        let space = panel.1 + panel.3 - h * 0.05 - top;
+        let space = panel.1 + panel.3 - h * 0.11 - top;
         let row_h = (h * 0.052).min(space / st.devices.len() as f32);
         for (i, d) in st.devices.iter().enumerate() {
             let row_y = top + i as f32 * row_h;
@@ -1087,7 +1158,7 @@ fn draw_mic_settings(
             MicField::Gate => format!("{} dB", settings.mic_gate_db).replace('-', "−"),
             MicField::Delay => {
                 let input = st.assignment_for(st.current);
-                format!("{} ms", settings.mic_delay_of(Some(&input)))
+                format!("{} ms", phones::delay_of(settings, Some(&input)))
             }
             _ => offset_label(settings),
         };
@@ -1225,6 +1296,7 @@ mod tests {
                     index,
                     name: name.to_string(),
                     max_input_channels: 2,
+                    remote: false,
                 })
                 .collect(),
             default_index: Some(0),

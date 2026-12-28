@@ -21,6 +21,7 @@ up to six microphones and shows how well each of you hits the notes.
 | **Sing** | one song for 1–6 [players](players.md) |
 | **Challenge** | a [tournament](challenge.md) for 2–9 people |
 | **Party** | an evening with [two or three teams](party.md) |
+| **Open mic** | guests [choose songs on their phones](open-mic.md) |
 | **Medley** | [excerpts](medley.md) of several songs in a row |
 | **Stats** | [records, history and players](statistics.md) |
 | **Settings** | [everything that can be changed](settings.md) |

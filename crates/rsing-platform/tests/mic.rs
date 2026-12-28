@@ -3,14 +3,26 @@
 
 use std::collections::BTreeMap;
 
-use rsing_platform::mic::{assign_inputs, resolve_channel_map, DeviceSpec, FakeMic, MAX_PLAYERS};
+use rsing_platform::mic::{self, resolve_channel_map, DeviceSpec, FakeMic, MAX_PLAYERS};
 
 fn dev(index: usize, name: &str, channels: usize) -> DeviceSpec {
     DeviceSpec {
         index,
         name: name.to_string(),
         max_input_channels: channels,
+        remote: false,
     }
+}
+
+/// The plan for devices that serve everybody.
+fn assign_inputs(
+    num_players: usize,
+    saved: &mic::Assignments,
+    devices: &[DeviceSpec],
+    default_index: Option<usize>,
+) -> Vec<(usize, usize)> {
+    let assigned = mic::assign_inputs(num_players, saved, devices, default_index);
+    assigned.into_iter().flatten().collect()
 }
 
 /// The plan without any saved choice.
@@ -90,6 +102,23 @@ fn saved_choices_win_and_nobody_else_gets_the_same_input() {
     assert_eq!(assign_inputs(2, &gone, &devices, Some(0)), [(0, 0), (3, 1)]);
     // Nothing free any more: share.
     assert_eq!(plan(4, &devices, Some(3)), [(3, 0), (0, 0), (3, 1), (3, 0)]);
+}
+
+#[test]
+fn a_microphone_in_the_network_serves_only_who_chose_it() {
+    let phone = DeviceSpec {
+        remote: true,
+        ..dev(7, "Ada", 1)
+    };
+    let ada = BTreeMap::from([(1, ("Ada".to_string(), 0))]);
+    let devices = [phone.clone(), dev(0, "a", 1)];
+    assert_eq!(
+        assign_inputs(3, &ada, &devices, None),
+        [(0, 0), (7, 0), (0, 0)]
+    );
+    assert_eq!(plan(2, &devices, None), [(0, 0), (0, 0)]);
+    let alone = mic::assign_inputs(2, &ada, &[phone], None);
+    assert_eq!(alone, [None, Some((7, 0))]);
 }
 
 #[test]

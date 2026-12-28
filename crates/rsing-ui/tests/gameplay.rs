@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use rsing_audio::SongClock;
 use rsing_format::parse_song;
-use rsing_platform::mic::FakeMic;
+use rsing_platform::mic::{FakeMic, RemotePitch};
 use rsing_ui::gameplay::GameplayView;
 use rsing_ui::show::Show;
 use rsing_ui::{AppState, Game, GameplayEngine, SongVoice};
@@ -778,7 +778,6 @@ fn sing_into_a_phone(bpm: u32, by_stamp: bool, network: Network) -> GameplayEngi
     let mut engine = GameplayEngine::new(&song, 1, SAMPLE_RATE, BLOCK, clock.clone(), difficulty);
     engine.set_stamped(&[by_stamp]);
     engine.set_mic_delays(&[DELAY_MS]);
-    let mut timeline = rsing_audio::SongTimeline::default();
     let mut packets = Vec::new();
     let mut arrival: f64 = 0.0;
     for i in 0.. {
@@ -796,18 +795,15 @@ fn sing_into_a_phone(bpm: u32, by_stamp: bool, network: Network) -> GameplayEngi
     for frame in 0.. {
         let now = frame as f64 * 1000.0 / 60.0;
         clock.set_position_ms((now / BUFFER_MS).floor() * BUFFER_MS);
-        timeline.look(BEGAN_MS + now, clock.position_ms());
+        engine.follow_clock(BEGAN_MS + now);
         while let Some((_, recorded, pitch)) = packets.next_if(|(arrival, ..)| *arrival <= now) {
             if by_stamp {
-                let stamped = timeline.song_ms(BEGAN_MS + recorded).map(|song_ms| {
-                    let level_db = -20.0;
-                    rsing_ui::gameplay::StampedPitch {
-                        song_ms,
-                        pitch,
-                        level_db,
-                    }
-                });
-                engine.process_stamped(0, stamped.as_slice());
+                let stamped = RemotePitch {
+                    recorded_ms: BEGAN_MS + recorded,
+                    pitch,
+                    level_db: -20.0,
+                };
+                engine.process_stamped(0, &[stamped]);
             } else {
                 engine.record_pitch(0, pitch);
             }
@@ -855,7 +851,7 @@ fn a_gap_in_the_network_costs_only_what_was_sung_in_it() {
 
 #[test]
 fn only_a_stamped_player_waits_for_late_pitches() {
-    use rsing_ui::gameplay::{StampedPitch, LATE_PITCH_MS};
+    use rsing_ui::gameplay::LATE_PITCH_MS;
     let song = parse_song(SONG);
     let clock = Arc::new(SongClock::new());
     let difficulty = rsing_scoring::Difficulty::Easy;
@@ -865,9 +861,12 @@ fn only_a_stamped_player_waits_for_late_pitches() {
     engine.set_stamped(&[false, true]);
     assert_eq!(engine.mic_delay_ms(), 100.0 + LATE_PITCH_MS);
 
+    // The song began at 0 of the other clock.
+    clock.set_position_ms(500.0);
+    engine.follow_clock(500.0);
     clock.set_position_ms(1_000.0);
-    let at = |song_ms, level_db| StampedPitch {
-        song_ms,
+    let at = |recorded_ms, level_db| RemotePitch {
+        recorded_ms,
         pitch: Some(0.0),
         level_db,
     };
@@ -886,4 +885,10 @@ fn only_a_stamped_player_waits_for_late_pitches() {
         .map(|s| (s.time_ms, s.pitch))
         .collect();
     assert_eq!(taken, [(750.0, Some(0.0)), (800.0, None)]);
+    // After a pause, what was recorded in it does not count.
+    engine.interrupt();
+    engine.process_stamped(1, &[at(990.0, -20.0)]);
+    engine.follow_clock(5_000.0);
+    engine.process_stamped(1, &[at(4_990.0, -20.0)]);
+    assert_eq!(engine.samples[1].len(), 2);
 }

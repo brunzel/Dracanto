@@ -20,7 +20,7 @@ The author set the goals, made the decisions and tried the results. AI makes mis
 you find one, please report it.
 
 The game itself contains no AI. It measures your voice with ordinary mathematics on your
-computer and sends nothing away.
+computer and sends nothing to the internet.
 
 ## Work of others
 

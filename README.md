@@ -36,6 +36,8 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
 - Duets
 - Challenge: tournament for 2 to 9 people
 - Party: 2 or 3 teams
+- Open mic: guests choose songs on their phones, no app needed
+- Phones as microphones
 - 35 game modes
 - Medley: up to 90 songs
 - Playlists

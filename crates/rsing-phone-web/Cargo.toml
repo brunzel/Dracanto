@@ -1,6 +1,6 @@
 [package]
 name = "rsing-phone-web"
-description = "Prototype: the part of a phone microphone that runs in the browser of the phone, as WebAssembly."
+description = "The part of a phone microphone that runs in the browser of the phone, as WebAssembly."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

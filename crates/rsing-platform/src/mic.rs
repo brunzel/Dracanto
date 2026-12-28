@@ -11,6 +11,7 @@ use cpal::{FromSample, Sample, SampleFormat, SupportedStreamConfig};
 
 use crate::mic_devices::DeviceCache;
 pub use crate::mic_devices::InputDevices;
+pub use crate::mic_remote::{RemoteInput, RemotePitch};
 use crate::mic_worker::{self, now_ms, Capture, Command, Route};
 
 /// A karaoke mic never needs more than a handful of channels. Some systems
@@ -31,6 +32,8 @@ pub struct DeviceSpec {
     pub index: usize,
     pub name: String,
     pub max_input_channels: usize,
+    /// It is in the network, see [`RemoteInput`].
+    pub remote: bool,
 }
 
 /// Gives devices with the same name distinct ones in enumeration order:
@@ -104,6 +107,21 @@ pub fn input_devices() -> Option<Arc<InputDevices>> {
     DEVICES.known()
 }
 
+/// Which microphones are in the network now. They are listed behind the others.
+pub fn set_remote_inputs(inputs: Vec<Arc<RemoteInput>>) {
+    DEVICES.set_remote(inputs);
+}
+
+/// The microphone in the network with this name.
+pub fn remote_input(name: &str) -> Option<Arc<RemoteInput>> {
+    DEVICES.remote(name)
+}
+
+/// The steady clock for the times of [`RemotePitch`].
+pub fn clock_ms() -> f64 {
+    mic_worker::clock_ms()
+}
+
 /// Look for microphones again, in the background: CoreAudio can block forever
 /// on misbehaving virtual devices.
 pub fn refresh_input_devices() {
@@ -142,12 +160,13 @@ fn search_input_devices(cache: &DeviceCache) {
     }
 }
 
-/// Which (device_index, channel_index) serves each player.
+/// Which (device_index, channel_index) serves each player, `None` without any.
 ///
 /// - A saved choice counts while its device is connected.
 /// - Everybody else gets an input nobody has: first one of each device,
 ///   beginning with the default device, then their further channels.
 /// - Without a free input, players share the first one.
+/// - A microphone in the network serves only who chose it: it belongs to a person.
 ///
 /// A player's input does not depend on how many others sing.
 pub fn assign_inputs(
@@ -155,24 +174,22 @@ pub fn assign_inputs(
     saved: &Assignments,
     devices: &[DeviceSpec],
     default_index: Option<usize>,
-) -> Vec<(usize, usize)> {
+) -> Vec<Option<(usize, usize)>> {
     let mut usable: Vec<&DeviceSpec> = devices
         .iter()
         .filter(|d| d.max_input_channels >= 1)
         .collect();
     usable.sort_by_key(|d| default_index != Some(d.index));
-    let most = usable.iter().map(|d| d.max_input_channels).max();
+    let own = || usable.iter().filter(|d| !d.remote);
+    let most = own().map(|d| d.max_input_channels).max();
     let slots: Vec<(usize, usize)> = (0..most.unwrap_or(0))
         .flat_map(|channel| {
-            usable
-                .iter()
+            own()
                 .filter(move |d| channel < d.max_input_channels)
                 .map(move |d| (d.index, channel))
         })
         .collect();
-    let Some(&first) = slots.first() else {
-        return Vec::new();
-    };
+    let first = slots.first().copied();
     let chosen: BTreeMap<i64, (usize, usize)> = resolve_channel_map(saved, devices)
         .into_iter()
         .filter_map(|(player, (index, channel))| {
@@ -190,7 +207,7 @@ pub fn assign_inputs(
                 .get(&(player as i64))
                 .copied()
                 .or_else(|| free.next())
-                .unwrap_or(first)
+                .or(first)
         })
         .collect()
 }
@@ -687,6 +704,19 @@ impl MicCapture {
         players.map(|input| input.take_all()).collect()
     }
 
+    /// Per player what a microphone in the network has heard since the last call, as
+    /// loud as [`Self::set_gain_db`] makes it. It never delivers sound.
+    pub fn read_remote(&self) -> Vec<Vec<RemotePitch>> {
+        let players = self.capture.players.iter();
+        players.map(|input| input.read_remote()).collect()
+    }
+
+    /// Whose microphone is in the network.
+    pub fn remote(&self) -> Vec<bool> {
+        let players = self.capture.players.iter();
+        players.map(|input| input.remote().is_some()).collect()
+    }
+
     /// The microphone (device name and channel) of every recorded player. It
     /// is `None` until the devices are known.
     pub fn inputs(&self) -> Vec<Option<(String, i64)>> {
@@ -702,7 +732,10 @@ impl MicCapture {
         let players = self.capture.players.iter().enumerate();
         players
             .map(|(player, input)| match player < recorded {
-                true => input.health.state(now_ms()),
+                true => match input.remote() {
+                    Some(remote) => remote.state(),
+                    None => input.health.state(now_ms()),
+                },
                 false => MicState::Works,
             })
             .collect()

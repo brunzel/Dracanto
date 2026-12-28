@@ -135,7 +135,8 @@ impl App {
     }
 
     pub(super) fn results_steps(&self) -> &'static [NextStep] {
-        NextStep::available(!self.medley.enabled)
+        // The next song of an open mic comes from the queue.
+        NextStep::available(!self.medley.enabled && !self.open_mic.page.running)
     }
 
     /// Only keys that mean something here complete the reveal, so that turning
@@ -212,6 +213,7 @@ impl App {
         self.stage_extras.voices = super::voice_recording::Voices::None;
         self.game.back_to_song_select();
         match step {
+            _ if self.return_to_open_mic() => {}
             _ if self.medley.end_quick() => {}
             _ if self.medley.enabled => self.game.state = AppState::Medley,
             NextStep::Restart => {
@@ -236,7 +238,7 @@ impl App {
         if !offer.applied {
             offer.applied = true;
             for (input, mic) in inputs.iter().zip(&offer.mics) {
-                self.settings.set_mic_delay(input, mic.new_ms);
+                phones::set_delay(&mut self.settings, input, mic.new_ms);
             }
             self.save_settings();
         }

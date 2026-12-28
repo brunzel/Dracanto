@@ -74,6 +74,9 @@ pub const STICK_SENSITIVITY_MAX: i64 = 5;
 /// Upper bound for [`Settings::mic_delays`], so a damaged file stays harmless.
 const MIC_DELAYS_MAX: usize = 1_000;
 
+/// The delay of a phone as long as none was measured, about that of an iPhone.
+pub const PHONE_DELAY_MS: i64 = 120;
+
 /// Upper bound for [`Settings::favourites`], so a damaged file stays harmless.
 const FAVOURITES_MAX: usize = 10_000;
 
@@ -101,6 +104,8 @@ pub struct Settings {
     /// What a microphone begins with that is not in `mic_delays` yet. Up to
     /// version 1.2 this was the value of all microphones.
     pub mic_delay_ms: i64,
+    /// The same for phones, by their model: phones of one model are equally late.
+    pub phone_delays: BTreeMap<String, i64>,
     /// Quieter input than this (dB below full scale) is silence.
     pub mic_gate_db: i64,
     pub player_names: Vec<String>,
@@ -243,6 +248,17 @@ impl Settings {
         self.mic_delays.insert(input.clone(), delay_ms);
     }
 
+    /// The delay of a phone of this model: the measured one, or the usual one.
+    pub fn phone_delay_of(&self, model: &str) -> i64 {
+        let measured = self.phone_delays.get(model).copied();
+        measured.unwrap_or(PHONE_DELAY_MS)
+    }
+
+    pub fn set_phone_delay(&mut self, model: &str, delay_ms: i64) {
+        let delay_ms = delay_ms.clamp(0, MIC_DELAY_MAX_MS);
+        self.phone_delays.insert(model.to_string(), delay_ms);
+    }
+
     /// Difficulty of one player position.
     pub fn difficulty_of(&self, player: usize) -> &str {
         self.player_difficulties
@@ -293,6 +309,7 @@ impl Default for Settings {
             language: crate::Language::default(),
             channel_map: BTreeMap::new(),
             mic_delays: BTreeMap::new(),
+            phone_delays: BTreeMap::new(),
             mic_delay_ms: 200,
             mic_gate_db: -40,
             player_names: Vec::new(),
@@ -438,6 +455,12 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>) -> Settings {
         let delay = field(2).and_then(|v| v.as_i64());
         if let (Some(name), Some(channel), Some(delay)) = (name, channel, delay) {
             settings.set_mic_delay(&(name.to_string(), channel), delay);
+        }
+    }
+    let phones = data.get("phone_delays").and_then(|v| v.as_object());
+    for (model, delay) in phones.into_iter().flatten().take(MIC_DELAYS_MAX) {
+        if let Some(delay) = delay.as_i64() {
+            settings.set_phone_delay(model, delay);
         }
     }
     if let Some(gate) = int_field(data, "mic_gate_db") {
@@ -691,6 +714,7 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
             .map(|((name, channel), delay)| serde_json::json!([name, channel, delay]))
             .collect::<Vec<_>>(),
         "mic_delay_ms": settings.mic_delay_ms,
+        "phone_delays": settings.phone_delays,
         "mic_gate_db": settings.mic_gate_db,
         "difficulty": settings.difficulty,
         "background_mode": settings.background_mode,

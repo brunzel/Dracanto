@@ -18,7 +18,7 @@ Der Autor hat die Ziele gesetzt, die Entscheidungen getroffen und die Ergebnisse
 du einen findest, melde ihn bitte.
 
 Im Spiel selbst steckt keine KI. Es misst deine Stimme mit gewöhnlicher Mathematik auf deinem Computer und schickt
-nichts weg.
+nichts ins Internet.
 
 ## Die Arbeit anderer
 

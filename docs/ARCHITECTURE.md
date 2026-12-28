@@ -41,7 +41,7 @@ graph TD
 | `rsing-ui` | State and layout of all screens, rules of Challenge and party, logic of the song editor, help, texts, motion; writes draw lists only |
 | `rsing-platform` | System differences: paths, disks, microphones, cameras, gamepads, hardware choice, display |
 | `rsing-bin` | The program `rsing`: window, input, and ownership of all live media and devices |
-| `rsing-phone`, `rsing-phone-web` | Prototype beside the game: phones as microphones through their browsers, see [PHONES.md](PHONES.md) |
+| `rsing-phone`, `rsing-phone-web` | Phones as microphones through their browsers: the server with guests, wishes and queue, and the page with its pitch detection, see [PHONES.md](PHONES.md) |
 
 A frame runs like this: `rsing-bin` polls its workers, reads the song clock, advances the
 state in `rsing-ui`, collects one draw list, and gives it to `rsing-render`. Microphone blocks
@@ -393,6 +393,19 @@ readable, but nothing writes them. Other rules need version 3.
 - **Linux** offers many entries for the same device and some that are no microphones. The list is
   reduced to one entry per real capture device; `RSING_MIC_FILTER=0` shows everything.
 
+### Phones
+
+A phone finds its pitches itself and sends them with a time stamp. For the capture it is a device
+without sound, and the scoring sorts its pitches into the song by their time. Everything about the
+connection is in [PHONES.md](PHONES.md).
+
+- **The server runs only after somebody asked for it,** with `F10` or in Open mic. It is the only
+  part of the game that listens on the network, and only in the local one.
+- **A phone never gets into `channel_map`.** What concerns somebody with a phone holds for this evening;
+  only choices of microphones at the computer are saved.
+- **The delay is measured only on the microphone page,** never during a contest or Open mic. Nobody could
+  be quiet for it.
+
 ### Recording the voices
 
 Off by default. While it runs, the stage shows it.
@@ -741,6 +754,21 @@ Two or three teams of one to four singers, 2 to 32 rounds.
   pages, the running party, and the referee, for a Challenge too. `in_contest()` answers for both, so
   no screen asks for one and forgets the other.
 - **A party cannot be resumed,** like a Challenge. Teams and rounds are in the settings.
+
+### Open mic
+
+Guests choose songs on their phones, and whoever wants the same one sings together. The page is in
+`rsing-ui/src/open_mic.rs`, the course of the evening in `rsing-bin/src/open_mic.rs`, and the queue in
+`rsing-phone`. The decisions are in [OPEN-MIC-PLAN.md](OPEN-MIC-PLAN.md).
+
+- **While the mode runs, every song leads back to its page,** however it ended: `return_to_open_mic()` is
+  the one place for this. Whoever leaves the page ends the mode; the standings stay.
+- **The microphones are checked before the song.** One counts as working only after something has arrived
+  from it since it was assigned. Without a microphone that failed, the song begins by itself.
+- **The average decides,** since nobody sings equally often. A round with a failed microphone does not
+  count for its singer, as in the statistics.
+- **The organizer is named only at the computer.** The printed picture hangs where everybody can see it.
+- **A medley has five songs.** For the phones it is a wish like any other, with the ids of its songs.
 
 ## Medley
 

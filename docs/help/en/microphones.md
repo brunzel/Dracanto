@@ -58,6 +58,16 @@ and the channel, so it stays right when another player takes the microphone.
 If it hears too few tones, turn up the [sound effects](settings.md#sound-effects) or the
 loudspeakers, or go closer to them.
 
+## Phones
+
+A phone can be a microphone, too. `F10` shows a picture in the menus: scan it with the phone, in
+the same Wi-Fi, and choose your name. For a whole evening with phones there is
+[Open mic](open-mic.md).
+
+Phones of the same model are equally late, so the delay belongs to the model. A model that was
+never measured gets 120 ms. Measure it once here, as above, with the phone of the chosen player,
+and every phone of that model has the right value. During a party the game does not measure.
+
 ## Messages about microphones
 
 | Message | Meaning | What to do |

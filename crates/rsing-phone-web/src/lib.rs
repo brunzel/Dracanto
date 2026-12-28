@@ -1,4 +1,4 @@
-//! Prototype of a phone as a microphone: what the browser of the phone computes.
+//! What the browser of a phone computes to be a microphone.
 //!
 //! The page hands over blocks of samples and gets back a pitch with the time at
 //! which it was sung. The same detector as in the game does the work, so a phone

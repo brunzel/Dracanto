@@ -140,6 +140,10 @@ The first release build takes a while because it optimizes across crates. A debu
 (`cargo run -p rsing-bin`) starts sooner, but it is no measure of speed. On macOS, a camera that
 refuses a setting can end a debug build; a release build shows a message instead.
 
+For phones, the game takes the address of this computer by which it reaches the network. With several
+networks that may be the wrong one: `RSING_PHONE_ADDRESS` sets another. A build script of `ring`, for the
+encrypted connection, needs a C compiler.
+
 On macOS, the permissions for microphone and camera belong to the program that starts the
 game. From a terminal, that is the terminal.
 
@@ -185,6 +189,7 @@ files to `packaging/icons`.
 | Default microphone opens and delivers sound | microphone and permission | `-p rsing-platform live_default_input -- --ignored --nocapture` |
 | Audio output opens and closes many times, and the editor restarts what it plays (silent) | audio output | `-p rsing-audio --test device_stress -- --ignored --nocapture` |
 | Song start and end hand media over without blocking | audio output, `RSING_TEST_SONGS` | `-p rsing-bin song_start_and_end -- --ignored --nocapture` |
+| An evening of Open mic with simulated phones or a browser on this computer | audio output, `RSING_TEST_SONGS`, `RSING_EVENING_SECONDS` (60), `RSING_EVENING_ROUNDS` | `-p rsing-bin an_evening_with_phones -- --ignored --nocapture` |
 | Charts keep their bytes and read the same in editor and game | `RSING_TEST_SONGS` | `-p rsing-format --test doc_agreement -- --ignored --nocapture` |
 | Both parts of every duet can reach 10,000 points | `RSING_TEST_SONGS` | `-p rsing-ui --test duets -- --ignored --nocapture` |
 | Delay suggestion on real melodies | `RSING_TEST_SONGS` | `-p rsing-scoring --test delay_fit -- --ignored --nocapture` |

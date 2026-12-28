@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use rsing_audio::SongClock;
+use rsing_audio::{SongClock, SongTimeline};
 use rsing_format::{beat_to_ms, Part, Song};
 use rsing_pitch::PitchDetector;
-use rsing_platform::mic::{FakeMic, MicState};
+use rsing_platform::mic::{FakeMic, MicState, RemotePitch};
 use rsing_scoring::{
     rounded_score, Difficulty, LineProgress, PitchSample, PlayerResult, ScoringEngine,
 };
@@ -21,15 +21,6 @@ pub const LATE_PITCH_MS: f64 = 150.0;
 /// Clocks may be this much apart. A pitch from further ahead is a mistake.
 const EARLY_PITCH_MS: f64 = 100.0;
 
-/// A pitch from an input that knows when it was recorded.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StampedPitch {
-    /// Where the song stood during the recording, see [`rsing_audio::SongTimeline`].
-    pub song_ms: f64,
-    pub pitch: Option<f64>,
-    pub level_db: f64,
-}
-
 pub struct GameplayEngine {
     pub num_players: usize,
     pub sample_rate: u32,
@@ -39,6 +30,7 @@ pub struct GameplayEngine {
     mic_delays_ms: Vec<f64>,
     /// Whose pitches come through a network and carry their own time.
     stamped: Vec<bool>,
+    timeline: SongTimeline,
     block_duration_ms: f64,
     /// What the microphone of every player does right now.
     pub mics: Vec<MicState>,
@@ -158,6 +150,7 @@ impl GameplayEngine {
             clock,
             mic_delays_ms: vec![MIC_DELAY_MS; num_players],
             stamped: vec![false; num_players],
+            timeline: SongTimeline::default(),
             block_duration_ms,
             mics: vec![MicState::Works; num_players],
             uncounted: vec![false; num_players],
@@ -228,6 +221,17 @@ impl GameplayEngine {
         }
     }
 
+    /// The song plays, and the clock of the stamps stands at `now_ms`. Call this in
+    /// every frame before [`Self::process_stamped`].
+    pub fn follow_clock(&mut self, now_ms: f64) {
+        self.timeline.look(now_ms, self.clock.position_ms());
+    }
+
+    /// The song pauses or jumps: what was recorded until it goes on does not count.
+    pub fn interrupt(&mut self) {
+        self.timeline.restart();
+    }
+
     /// How long the scoring waits for a pitch of this player beyond the delay.
     fn patience_of(&self, player: usize) -> f64 {
         if self.stamped[player] {
@@ -295,7 +299,7 @@ impl GameplayEngine {
     /// Pitches of a player with [`Self::set_stamped`], in the order of their recording.
     /// Each counts where it was sung, no matter how long it was on its way. One that comes
     /// later than [`LATE_PITCH_MS`] is lost: its beat is decided, so it is not shown either.
-    pub fn process_stamped(&mut self, player: usize, pitches: &[StampedPitch]) {
+    pub fn process_stamped(&mut self, player: usize, pitches: &[RemotePitch]) {
         if player >= self.num_players || !self.stamped[player] {
             return;
         }
@@ -308,7 +312,10 @@ impl GameplayEngine {
         let delay_ms = self.mic_delay_of(player);
         let heard_ms = self.clock.position_ms() - delay_ms;
         for stamped in pitches {
-            let time_ms = stamped.song_ms - delay_ms;
+            let Some(song_ms) = self.timeline.song_ms(stamped.recorded_ms) else {
+                continue;
+            };
+            let time_ms = song_ms - delay_ms;
             if (heard_ms - LATE_PITCH_MS..=heard_ms + EARLY_PITCH_MS).contains(&time_ms) {
                 let loud = stamped.level_db >= self.mic_gate_db;
                 self.take_sample(player, time_ms, stamped.pitch.filter(|_| loud));

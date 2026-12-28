@@ -120,6 +120,9 @@ fn meaning(place: Place, button: Button) -> Meaning {
         // Nothing is written there.
         (AppState::Results, LeftStick | RightStick) => Key(KeyCode::KeyV),
         (AppState::PitchTest, West) => Key(KeyCode::Tab),
+        (AppState::OpenMic, North) => Key(KeyCode::Space),
+        (AppState::OpenMic, West) => Key(KeyCode::Delete),
+        (AppState::PitchTest, North) => Key(phones::KEY),
         (AppState::PitchTest, LeftShoulder) => Player(-1),
         (AppState::PitchTest, RightShoulder) => Player(1),
         // A duet is counted in: who sings which part.
