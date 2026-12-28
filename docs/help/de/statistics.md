@@ -89,10 +89,9 @@ schlagen gilt. UltraStar vergibt die Punkte nach etwas anderen Regeln. Ein Duett
 wurde.
 
 Am Ende öffnet **Ergebnisse ansehen** die importierten Ergebnisse. In den Statistiken haben sie eine eigene
-Seite. Rekorde, Diagramme und die Zahlen, wie oft ein Song lief und wie oft jemand gesungen hat, umfassen beide
-Spiele. Ergebnisse eines Songs mit der gleichen Zeit gehören dabei zu einer Runde. **Bester
-Durchschnitt** und **Verlauf** enthalten nur, was hier gesungen wurde. Auf der Seite eines Spielers oder Songs stehen
-auch die Ergebnisse aus UltraStar.
+Seite. Rekorde, Durchschnitte, Diagramme und die Zahlen, wie oft ein Song lief und wie oft jemand gesungen hat,
+umfassen beide Spiele. Ergebnisse eines Songs mit der gleichen Zeit gehören dabei zu einer Runde. **Verlauf** enthält
+nur, was hier gesungen wurde. Auf der Seite eines Spielers oder Songs stehen auch die Ergebnisse aus UltraStar.
 
 Du kannst dieselbe Datei noch einmal importieren, zum Beispiel nach einem weiteren Abend mit UltraStar. Nichts
 erscheint doppelt. **Importierte Ergebnisse entfernen** nimmt alle wieder heraus.

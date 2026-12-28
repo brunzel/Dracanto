@@ -14,7 +14,7 @@
 - Statistics with a bar for all pages and charts: when you sang, how the points spread, the progress of a player
 - Lists in the statistics scroll with the wheel of the mouse and a bar that can be dragged
 - Results from UltraStar: import and export of `Ultrastar.db`, from the statistics, the settings or by dropping
-  the file on the window; they count for records, plays and performances
+  the file on the window; they count for records, averages, plays and performances
 - A file `portable.txt` beside the program keeps all data there
 - Every singer stands only once in the best list of a song
 - Singers without a profile count in the statistics like all others; the same name is the same person

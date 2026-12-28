@@ -392,9 +392,9 @@ impl Store {
           AND (?4='' OR difficulty=?4) AND (?5='' OR song=?5) AND (?6='' OR player=?6) AND ?7=''
           AND ?9 IN (0,1)
           AND (?8='' OR instr(lower(title||' '||artist||' '||name),lower(?8))>0)),
-        -- What was sung in both games. How often somebody sings has nothing to do with points.
-        sung AS (SELECT id AS round,song,song AS chart,title,artist,player,name,ended,0 AS imported FROM eligible
-          UNION ALL SELECT round,song,chart,title,artist,player,name,ended,1 FROM elsewhere),
+        -- What was sung in both games.
+        sung AS (SELECT id AS round,song,song AS chart,title,artist,player,name,ended,score,difficulty,0 AS imported FROM eligible
+          UNION ALL SELECT round,song,chart,title,artist,player,name,ended,score,difficulty,1 FROM elsewhere),
         -- Whoever is the best of all, wherever it was sung.
         best_of_all AS (SELECT song,player,part,title,artist,name,score,difficulty,ended,id,slot,0 AS imported
           FROM records WHERE difficulty!='mixed' OR ?4='mixed'
@@ -438,13 +438,14 @@ impl Store {
                 "SELECT max(artist) AS key,RANK() OVER(ORDER BY count(DISTINCT round) DESC),coalesce(max(CASE imported WHEN 0 THEN artist END),max(artist)),count(DISTINCT round),count(DISTINCT chart),count(*),nullif(max(ended),0) FROM sung WHERE trim(artist)!='' GROUP BY lower(trim(artist))".into(),"3 DESC,2,key",vec![5],vec![]),
             // Easy points are no match for hard ones, so every difficulty has its own ranks.
             View::Averages => (vec!["Rank","Player","Difficulty","Average","Best","Played","Songs"],
-                "SELECT player AS key,RANK() OVER(PARTITION BY difficulty ORDER BY round(avg(score)) DESC),max(name),difficulty,CAST(round(avg(score)) AS INTEGER),max(score),count(*),count(DISTINCT song) FROM eligible WHERE difficulty!='mixed' OR ?4='mixed' GROUP BY player,difficulty".into(),"3,4 DESC,6 DESC,key",vec![],vec![2]),
+                "SELECT player AS key,RANK() OVER(PARTITION BY difficulty ORDER BY round(avg(score)) DESC),max(name),difficulty,CAST(round(avg(score)) AS INTEGER),max(score),count(*),count(DISTINCT chart) FROM sung WHERE difficulty!='mixed' OR ?4='mixed' GROUP BY player,difficulty".into(),"3,4 DESC,6 DESC,key",vec![],vec![2]),
             View::Imported => (vec!["Song","Artist","Player","Points","Difficulty","Date",PART],
                 "SELECT json_array(song,player) AS key,title,artist,name,score,difficulty,ended,nullif(track,0) AS part FROM elsewhere".into(),
                 "c0,c1,c4,7,c3 DESC,c5,key",vec![5],vec![4]),
             View::NeverSung => return Err("this page is made from the library".into()),
             View::PlayerScores => (vec!["Difficulty","Rules","Played","Songs","Best","Average"],
-                "SELECT '' AS key,difficulty,version,count(*),count(DISTINCT song),max(score),CAST(round(avg(score)) AS INTEGER) FROM eligible WHERE player=?6 AND ?6!='' GROUP BY player,difficulty,version".into(),"2,1,key",vec![],vec![0]),
+                "SELECT '' AS key,difficulty,version,count(*),count(DISTINCT song),max(score),CAST(round(avg(score)) AS INTEGER) FROM eligible WHERE player=?6 AND ?6!='' GROUP BY player,difficulty,version
+                UNION ALL SELECT '',difficulty,'UltraStar',count(*),count(DISTINCT chart),max(score),CAST(round(avg(score)) AS INTEGER) FROM elsewhere WHERE player=?6 AND ?6!='' GROUP BY difficulty".into(),"2,1,key",vec![],vec![0]),
             View::Party => (vec!["Player","Participations","Finished","Wins","Shared wins","W / D / L","Win rate"],
                 "SELECT player AS key,max(name),count(DISTINCT tournament),count(DISTINCT CASE WHEN tournament_status='completed' THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 AND (SELECT count(*) FROM tournament_players tp WHERE tp.tournament=s.tournament AND tp.rank=1)>1 THEN tournament END),sum(counted AND won AND NOT rival)||' / '||sum(counted AND won AND rival)||' / '||sum(counted AND NOT won),printf('%.1f%% (%d)',100.0*sum(counted AND won AND NOT rival)/max(sum(counted),1),sum(counted)) FROM selected_rounds s GROUP BY player".into(),"4 DESC,2 DESC,1,key",vec![],vec![]),
             View::Tournaments => (vec!["Date","Status","Rounds","Players"],

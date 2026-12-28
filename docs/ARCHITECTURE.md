@@ -1078,8 +1078,9 @@ SQLite, bundled with the program, in the folder of the settings.
   results along expects to see them there. So do the records and the charts of the overview in the
   statistics, which also have a page with everything that was imported. How often a song was played or
   somebody sang has nothing to do with points, so it counts both games: results of one song with the same
-  date are one round (`ROUNDS`). Averages never do, because UltraStar has other rules for points. The history
-  has only the rounds of this game, but the page of one singer or song also lists imported results.
+  date are one round (`ROUNDS`). So do the averages, although UltraStar has slightly other rules for
+  points: otherwise most singers would be missing there. The scores of a single singer name the rules in a
+  column, and the handicap of a contest counts only rounds of this game. The history has only the rounds of this game, but the page of one singer or song also lists imported results.
   A result without a song waits there and is connected when the library is read.
 - **A list of the statistics scrolls through all its rows.** The worker reads `ROWS_READ` of them at once, and the next
   ones before the list gets to the end of those (`StatsState::follow`), so nobody waits. Equal rows are sorted by

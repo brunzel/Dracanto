@@ -107,3 +107,33 @@ fn a_challenge_counts_for_names_without_a_profile() {
     };
     assert_eq!(db.query(&own).unwrap().total, 1);
 }
+
+#[test]
+fn averages_and_the_own_scores_cover_both_games() {
+    let mut db = Store::memory().unwrap();
+    sing(&mut db, &start("a", vec![guest("Kira")]), &[4000]);
+    let score = |name: &str, title: &str, score: i64, ended: i64| {
+        let add = "INSERT INTO imported_scores
+             (artist,title,track,difficulty,name,score,clock,repeat,song,part,player,ended,imported)
+             VALUES ('Test',?1,0,'easy',?2,?3,?4,0,NULL,0,NULL,?4,1)";
+        let values = rusqlite::params![title, name, score, ended];
+        db.db.execute(add, values).unwrap();
+    };
+    // Neither a song in the library nor a date is needed.
+    score("KIRA", "One", 6000, 50);
+    score("Kira", "Two", 8000, 0);
+    score("Dirk", "One", 7000, 50);
+    assert_eq!(
+        rows(&db, &view(View::Averages), 7),
+        ["1 Dirk easy 7000 7000 1 1", "2 Kira easy 6000 8000 3 3"]
+    );
+    // The two games have different rules, so the page of a singer keeps them apart.
+    let own = Query {
+        player: "name kira".into(),
+        ..view(View::PlayerScores)
+    };
+    assert_eq!(
+        rows(&db, &own, 6),
+        ["easy 1 1 1 4000 4000", "easy UltraStar 2 2 8000 7000"]
+    );
+}

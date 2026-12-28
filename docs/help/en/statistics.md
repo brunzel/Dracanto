@@ -86,9 +86,9 @@ The results then count like all others: beside the song, in the lists of best re
 have to beat. UltraStar has slightly other rules for points. A duet counts for the part that was sung.
 
 When the import is finished, **Show the results** opens them. They have their own page in the
-statistics. Records, charts and the numbers that say how often a song was played and how often somebody sang cover
-both games. Results of one song with the same time belong to one round. **Best average** and **History** contain only what was sung here. The page of a
-player or a song also lists the results from UltraStar.
+statistics. Records, averages, charts and the numbers that say how often a song was played and how often somebody
+sang cover both games. Results of one song with the same time belong to one round. **History** contains only what was
+sung here. The page of a player or a song also lists the results from UltraStar.
 
 You can import the same file again, for example after another evening with UltraStar. Nothing appears twice.
 **Remove imported results** takes all of them out again.
