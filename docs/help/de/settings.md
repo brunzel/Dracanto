@@ -154,7 +154,7 @@ Song und ein Duett stehen für den Ordner.
 <!-- id: UltraStar -->
 ### Ergebnisse aus UltraStar
 
-Übernimmt die Ergebnisse von [UltraStar Deluxe](statistics.md#ergebnisse-aus-ultrastar) oder schreibt alle
+Importiert die Ergebnisse von [UltraStar Deluxe](statistics.md#ergebnisse-aus-ultrastar) oder schreibt alle
 Ergebnisse in eine Datei dafür.
 
 <!-- id: Category-Singing -->

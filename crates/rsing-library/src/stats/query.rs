@@ -1,3 +1,4 @@
+use super::charts::{activity, Charts, Date, Share, PROGRESS, TOP};
 use super::store::both;
 use super::ultrastar::IMPORTED;
 use super::*;
@@ -109,8 +110,10 @@ pub struct Page {
     pub headers: Vec<&'static str>,
     pub rows: Vec<Row>,
     pub total: usize,
-    pub highlights: Vec<Spotlight>,
+    /// The first of each: songs by plays, singers by performances, songs by points.
+    pub highlights: Vec<Vec<Spotlight>>,
     pub summary: Vec<(&'static str, i64)>,
+    pub charts: Box<Charts>,
     pub created: i64,
 }
 
@@ -380,6 +383,10 @@ impl Store {
         imported AS (SELECT * FROM ({IMPORTED}) WHERE (?5='' OR song=?5) AND ended>=?1 AND ended<?2
           AND ?3='' AND (?4='' OR difficulty=?4) AND (?6='' OR player=?6) AND ?7='' AND ?9 IN (0,1)
           AND (?8='' OR instr(lower(title||' '||artist||' '||name),lower(?8))>0)),
+        -- Everything from UltraStar, also what waits for its song.
+        elsewhere AS (SELECT * FROM imported_scores WHERE ended>=?1 AND ended<?2 AND ?3=''
+          AND (?4='' OR difficulty=?4) AND (?6='' OR player=?6) AND ?7=''
+          AND (?8='' OR instr(lower(title||' '||artist||' '||name),lower(?8))>0)),
         -- Whoever is the best of all, wherever it was sung.
         best_of_all AS (SELECT song,player,part,title,artist,name,score,difficulty,ended,id,slot,0 AS imported
           FROM records WHERE difficulty!='mixed' OR ?4='mixed'
@@ -426,7 +433,7 @@ impl Store {
             View::Averages => (vec!["Rank","Player","Difficulty","Average","Best","Played","Songs"],
                 "SELECT player AS key,RANK() OVER(PARTITION BY difficulty ORDER BY round(avg(score)) DESC),max(name),difficulty,CAST(round(avg(score)) AS INTEGER),max(score),count(*),count(DISTINCT song) FROM eligible WHERE player IS NOT NULL AND (difficulty!='mixed' OR ?4='mixed') GROUP BY player,difficulty".into(),"3,4 DESC,6 DESC,key",vec![],vec![2]),
             View::Imported => (vec!["Song","Artist","Player","Points","Difficulty","Date",PART],
-                "SELECT json_array(song,player) AS key,title,artist,coalesce((SELECT p.name FROM players p WHERE p.id=player),name) AS singer,score,difficulty,ended,nullif(track,0) AS part FROM imported_scores WHERE ended>=?1 AND ended<?2 AND ?3='' AND (?4='' OR difficulty=?4) AND (?6='' OR player=?6) AND ?7='' AND (?8='' OR instr(lower(title||' '||artist||' '||name),lower(?8))>0)".into(),
+                "SELECT json_array(song,player) AS key,title,artist,coalesce((SELECT p.name FROM players p WHERE p.id=player),name) AS singer,score,difficulty,ended,nullif(track,0) AS part FROM elsewhere".into(),
                 "c0,c1,c4,7,c3 DESC,c5,key",vec![5],vec![4]),
             View::NeverSung | View::WithVideo => return Err("this page is made from the library".into()),
             View::PlayerScores => (vec!["Difficulty","Rules","Played","Songs","Best","Average"],
@@ -462,11 +469,22 @@ impl Store {
             .collect::<Vec<_>>()
             .join(",");
         let parted = page.names_parts();
-        let duets = if parted { "count(part)>0" } else { "0" };
-        let count_sql = format!("{prefix} SELECT count(*),{duets} FROM ({body})");
-        let (total, duets): (usize, bool) = self
+        let duets = if parted {
+            format!("count(c{})>0", page.headers.len() - 1)
+        } else {
+            "0".into()
+        };
+        // The bars of all pages have one scale.
+        let most_played = match page.headers.iter().position(|h| *h == "Played") {
+            Some(i) => format!("coalesce(max(c{i}),0)"),
+            None => "0".into(),
+        };
+        let data = format!("{prefix}, data(key,{aliases}) AS ({body})");
+        let count_sql = format!("{data} SELECT count(*),{duets},{most_played} FROM data");
+        let (total, duets): (usize, bool);
+        (total, duets, page.charts.most_played) = self
             .db
-            .query_row(&count_sql, args, |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(&count_sql, args, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .map_err(|e| e.to_string())?;
         page.total = total;
         if parted && !duets {
@@ -516,7 +534,11 @@ impl Store {
         } else {
             order
         };
-        let data_sql=format!("{prefix}, data(key,{aliases}) AS ({body}) SELECT * FROM data ORDER BY {order} LIMIT {} OFFSET {}",PAGE_SIZE,q.page.min(usize::MAX/PAGE_SIZE)*PAGE_SIZE);
+        let data_sql = format!(
+            "{data} SELECT * FROM data ORDER BY {order} LIMIT {} OFFSET {}",
+            PAGE_SIZE,
+            q.page.min(usize::MAX / PAGE_SIZE) * PAGE_SIZE
+        );
         let mut stmt = self.db.prepare(&data_sql).map_err(|e| e.to_string())?;
         let columns = page.headers.len();
         let rows = stmt
@@ -612,15 +634,29 @@ impl Store {
                 .query_row(&completed_sql, args, |r| r.get(0))
                 .map_err(|e| e.to_string())?;
             page.summary.push(("Finished", completed));
+            let elsewhere: i64 = self
+                .db
+                .query_row(
+                    &format!("{prefix} SELECT count(*) FROM elsewhere"),
+                    args,
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if elsewhere > 0 {
+                page.summary.push(("Results from UltraStar", elsewhere));
+            }
+            self.read_overview(&prefix, args, q, &mut page.charts)
+                .map_err(|e| e.to_string())?;
             for (index,body) in [
-                "SELECT max(title),max(artist),count(DISTINCT id) AS plays,NULL,0 FROM eligible GROUP BY song ORDER BY plays DESC,max(title),song LIMIT 1",
-                "SELECT max(name),'',count(*) AS plays,player,0 FROM eligible WHERE player IS NOT NULL GROUP BY player ORDER BY plays DESC,max(name),player LIMIT 1",
-                "SELECT title,name,score,player,part FROM best_of_all ORDER BY score DESC,imported,ended,id,slot LIMIT 1",
+                "SELECT max(title),max(artist),count(DISTINCT id) AS plays,NULL,0 FROM eligible GROUP BY song ORDER BY plays DESC,max(title),song",
+                "SELECT max(name),'',count(*) AS plays,player,0 FROM eligible WHERE player IS NOT NULL GROUP BY player ORDER BY plays DESC,max(name),player",
+                "SELECT title,name,score,player,part FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY song ORDER BY score DESC,imported,ended,id,slot) AS place FROM best_of_all) WHERE place=1 ORDER BY score DESC,imported,ended,id,slot",
             ].iter().enumerate() {
-                let sql = format!("{prefix} {body}");
+                let sql = format!("{prefix} {body} LIMIT {TOP}");
                 let mut statement = self.db.prepare(&sql).map_err(|e| e.to_string())?;
                 let mut rows = statement.query(args).map_err(|e| e.to_string())?;
-                let highlight = if let Some(row) = rows.next().map_err(|e| e.to_string())? {
+                let mut highlights = Vec::new();
+                while let Some(row) = rows.next().map_err(|e| e.to_string())? {
                     let profile: Option<String> = row.get(3).map_err(|e| e.to_string())?;
                     let mut item = Spotlight { name: row.get(0).map_err(|e| e.to_string())?, detail: row.get(1).map_err(|e| e.to_string())?, value: row.get(2).map_err(|e| e.to_string())?, guest: index==2 && profile.is_none(), part: row.get(4).map_err(|e| e.to_string())? };
                     if let Some(id) = profile {
@@ -628,11 +664,75 @@ impl Store {
                         let ambiguous: bool = self.db.query_row("SELECT EXISTS(SELECT 1 FROM players WHERE name=?1 AND id!=?2)",params![name.as_str(),id],|r|r.get(0)).map_err(|e|e.to_string())?;
                         if ambiguous { *name=format!("{} · {}",short_id(&id),name); }
                     }
-                    item
-                } else { Spotlight::default() };
-                page.highlights.push(highlight);
+                    highlights.push(item);
+                }
+                page.highlights.push(highlights);
             }
         }
+        let of_singer = matches!(q.view, View::History | View::PlayerScores);
+        if of_singer && !q.player.is_empty() && q.tournament.is_empty() {
+            let sql = format!(
+                "{prefix} SELECT ended,score FROM eligible ORDER BY ended DESC,id DESC LIMIT {PROGRESS}"
+            );
+            let newest = self.db.prepare(&sql).and_then(|mut newest| {
+                newest
+                    .query_map(args, |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            });
+            page.charts.progress = newest.map_err(|e| e.to_string())?;
+            page.charts.progress.reverse();
+        }
         Ok(page)
+    }
+    /// When was sung, and how many points there were.
+    fn read_overview(
+        &self,
+        prefix: &str,
+        args: &[&dyn rusqlite::ToSql],
+        q: &Query,
+        charts: &mut Charts,
+    ) -> rusqlite::Result<()> {
+        let results = "(SELECT ended,score,0 AS imported FROM eligible
+            UNION ALL SELECT ended,score,1 FROM elsewhere)";
+        // Old files of UltraStar know no dates.
+        let mut statement = self.db.prepare(&format!(
+            "{prefix} SELECT date(ended,'unixepoch','localtime') AS day,imported,count(*)
+             FROM {results} WHERE ended>0 GROUP BY day,imported ORDER BY day"
+        ))?;
+        let mut rows = statement.query(args)?;
+        let mut days: Vec<(Date, Share)> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let day: Option<String> = row.get(0)?;
+            let Some(day) = day.as_deref().and_then(Date::parse) else {
+                continue;
+            };
+            if days.last().is_none_or(|(last, _)| *last != day) {
+                days.push((day, Share::default()));
+            }
+            if let Some((_, share)) = days.last_mut() {
+                share.add(row.get(1)?, row.get(2)?);
+            }
+        }
+        let range = if q.since > 0 && q.until < i64::MAX {
+            let local = |time: i64| -> rusqlite::Result<Option<Date>> {
+                let sql = "SELECT date(?1,'unixepoch','localtime')";
+                let day: Option<String> = self.db.query_row(sql, [time], |r| r.get(0))?;
+                Ok(day.as_deref().and_then(Date::parse))
+            };
+            local(q.since)?.zip(local(q.until - 1)?)
+        } else {
+            None
+        };
+        charts.activity = activity(&days, range);
+        let mut statement = self.db.prepare(&format!(
+            "{prefix} SELECT max(0,min(score/1000,9)) AS thousand,imported,count(*)
+             FROM {results} GROUP BY thousand,imported"
+        ))?;
+        let mut rows = statement.query(args)?;
+        while let Some(row) = rows.next()? {
+            let thousand: usize = row.get(0)?;
+            charts.points[thousand].add(row.get(1)?, row.get(2)?);
+        }
+        Ok(())
     }
 }

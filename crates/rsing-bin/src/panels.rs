@@ -1862,9 +1862,10 @@ pub(super) mod tests {
             app.statistics.ui.page.total == 1
         });
         assert_eq!(app.statistics.ui.query.view, View::Imported);
-        app.game.state = AppState::Settings;
-        app.open_ultrastar();
-        assert_eq!(plan(&app), 3);
+        // The statistics open the same dialog.
+        app.statistics.ui.focus = rsing_ui::stats::ULTRASTAR;
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!((app.game.state, plan(&app)), (AppState::Stats, 3));
 
         app.key_down(KeyCode::ArrowDown, None);
         app.key_down(KeyCode::Enter, None);

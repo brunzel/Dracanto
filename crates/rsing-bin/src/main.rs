@@ -2441,15 +2441,13 @@ impl App {
             }
         }
         match game.state {
-            AppState::Stats => rsing_ui::stats::draw(
-                &self.statistics.ui,
-                gpu,
-                text,
-                &mut list,
-                wf,
-                hf,
-                &mut self.hit_regions,
-            ),
+            AppState::Stats => {
+                let hits = &mut self.hit_regions;
+                rsing_ui::stats::draw(&self.statistics.ui, gpu, text, &mut list, wf, hf, hits);
+                if let Some(view) = &panel_view {
+                    rsing_ui::list_panel::draw(view, gpu, text, &mut list, wf, hf, hits);
+                }
+            }
             AppState::Profiles => stats::draw_profiles(
                 &self.statistics,
                 gpu,

@@ -1072,11 +1072,15 @@ SQLite, bundled with the program, in the folder of the settings.
   which attempts came with which file, and those go on with it.
 - **Results of UltraStar are stored apart.** `imported_scores` holds them beside the rounds of this game, with
   the names, the date and the voice exactly as the file has them. That is their key, so a second import
-  adds nothing, and an export gives them back unchanged. Records and lists
-  of best results beside a song and in a round read the table like the rounds of this game
+  adds nothing, and an export gives them back unchanged. Records and lists of best results beside a
+  song and in a round read the table like the rounds of this game
   (`leaders`, `top_lists`, `song_history`, `record_holder`, `records_before`): somebody who brings old
-  results along expects to see them there. So do the records in the statistics, which also have a page
-  with everything that was imported. Plays, averages and the history never do. A result without a song waits there and is connected when the library is read.
+  results along expects to see them there. So do the records and the charts of the overview in the
+  statistics, which also have a page with everything that was imported. Plays, averages and the history never do.
+  A result without a song waits there and is connected when the library is read.
+- **A chart has one color.** Its data come with the page from the same query and the same filters (`Charts`).
+  Results from UltraStar are the same color, paler: this can be told apart in every theme and without seeing
+  colors. Days, months or years have columns without gaps, whichever fits the time that is covered.
 - **UltraStar deletes its database when anything in it surprises it,** so an export writes the tables
   exactly as its source creates them, always into a new file, and leaves the rest to UltraStar. The file
   has the format from before 2026.5, with a zero behind every name: older versions find nothing without

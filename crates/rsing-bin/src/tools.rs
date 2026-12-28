@@ -163,7 +163,8 @@ impl App {
                 self.game.state = AppState::Settings;
             }
             // A list that is open there keeps what it was asked.
-            if self.game.state == AppState::Settings && self.panels.takes_ultrastar() {
+            let here = matches!(self.game.state, AppState::Settings | AppState::Stats);
+            if here && self.panels.takes_ultrastar() {
                 self.read_ultrastar(path);
             }
         } else if self.game.state == AppState::Settings && path.is_dir() {

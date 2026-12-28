@@ -847,11 +847,11 @@ fn song_records_choose_one_winner_and_activity_combines_difficulties() {
     assert_eq!(easy.cells[5].text(), "8000");
     let overview = db.query(&Query::default()).unwrap();
     assert_eq!(overview.highlights.len(), 3);
-    assert_eq!(overview.highlights[0].name, "Alpha");
-    assert_eq!(overview.highlights[0].value, 4); // Shared play, not eight performances.
-    assert_eq!(overview.highlights[1].name, "Alex");
-    assert_eq!(overview.highlights[1].value, 5);
-    assert_eq!(overview.highlights[2].value, 9000);
+    assert_eq!(overview.highlights[0][0].name, "Alpha");
+    assert_eq!(overview.highlights[0][0].value, 4); // Shared play, not eight performances.
+    assert_eq!(overview.highlights[1][0].name, "Alex");
+    assert_eq!(overview.highlights[1][0].value, 5);
+    assert_eq!(overview.highlights[2][0].value, 9000);
     let mut a = start("guest-record", vec![Person::guest("Visitor".into())]);
     a.song.metadata.title = "Alpha".into();
     db.start(&a).unwrap();
@@ -1091,7 +1091,7 @@ fn players_five_and_six_count_like_the_others() {
     let overview = db.query(&Query::default()).unwrap();
     let counts: Vec<i64> = overview.summary.iter().map(|(_, n)| *n).collect();
     assert_eq!(counts, [1, 6, 6, 1, 0]);
-    assert_eq!(overview.highlights[2].detail, "Fay");
+    assert_eq!(overview.highlights[2][0].detail, "Fay");
     // The lists of the best results.
     let top = db.top_lists("six").unwrap();
     assert_eq!((top.len(), top[0].rows.len()), (1, 6));
@@ -1491,7 +1491,7 @@ fn the_history_names_the_part_only_where_a_duet_is_listed() {
     // One round of a solo song needs no column for it.
     assert!(!page(&db, View::Attempt, "solo").names_parts());
     // The best result of the overview belongs to a part, too.
-    let highest = |db: &Store| page(db, View::Overview, "").highlights[2].clone();
+    let highest = |db: &Store| page(db, View::Overview, "").highlights[2][0].clone();
     assert_eq!((highest(&db).value, highest(&db).part), (9000, 1));
     let another = start("another", vec![alex.clone()]);
     sing(&mut db, &another, &[9500]);
@@ -1606,7 +1606,7 @@ fn a_conversion_moves_part_one_and_leaves_part_two_in_the_history() {
     sing(&mut db, &both, &[6000, 9000]);
     assert_eq!(holders(&db, &duet_key), [None, Some(7000), Some(9000)]);
     // The tile leads to the table of records, so it must show one of them.
-    let highest = |db: &Store| db.query(&Query::default()).unwrap().highlights[2].value;
+    let highest = |db: &Store| db.query(&Query::default()).unwrap().highlights[2][0].value;
     assert_eq!(highest(&db), 9000);
 
     // And a solo song again, which is edited once more.
@@ -2158,4 +2158,48 @@ fn dracanto_1_0_goes_on_with_a_file_that_knows_modes() {
     drop(db);
     drop(Store::open(&path).unwrap());
     std::fs::remove_dir_all(folder).unwrap();
+}
+#[test]
+fn the_charts_follow_the_results_and_the_singer() {
+    let mut db = Store::memory().unwrap();
+    let people = vec![Person::named("Ann".into()), Person::named("Bo".into())];
+    let noon = 1_773_144_000; // 2026-03-10, far from midnight in every country with songs.
+    for (i, scores) in [[4_200, 10_000], [6_100, 800], [6_900, 0]]
+        .iter()
+        .enumerate()
+    {
+        let id = format!("r{i}");
+        db.start(&start(&id, people.clone())).unwrap();
+        let mut end = finish(&id, scores);
+        end.ended = noon + i as i64 * 86_400;
+        db.finish(&end).unwrap();
+    }
+    let overview = db.query(&Query::default()).unwrap();
+    let days = &overview.charts.activity;
+    let results: Vec<_> = days.iter().map(|day| day.results.here).collect();
+    assert_eq!(results, [0, 0, 0, 0, 2, 2, 2]);
+    let points = overview.charts.points.map(|share| share.here);
+    assert_eq!(
+        points,
+        [2, 0, 0, 0, 1, 0, 2, 0, 0, 1],
+        "10,000 is in the last"
+    );
+    assert!(overview.charts.progress.is_empty());
+
+    let played = |view| {
+        let query = Query {
+            view,
+            ..Default::default()
+        };
+        db.query(&query).unwrap().charts.most_played
+    };
+    assert_eq!((played(View::Songs), played(View::Players)), (3, 3));
+    let ann = Query {
+        view: View::History,
+        player: people[0].id.clone().unwrap(),
+        ..Default::default()
+    };
+    let progress = db.query(&ann).unwrap().charts.progress;
+    let points: Vec<_> = progress.iter().map(|(_, points)| *points).collect();
+    assert_eq!(points, [4_200, 6_100, 6_900], "oldest first");
 }

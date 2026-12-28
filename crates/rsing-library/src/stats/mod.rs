@@ -1,5 +1,6 @@
 //! Local statistics records and SQLite storage. No audio or renderer ownership.
 mod best;
+pub mod charts;
 mod library;
 mod query;
 mod store;

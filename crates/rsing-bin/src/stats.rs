@@ -275,7 +275,9 @@ impl App {
                 Reply::Top(id, lists) => self.accept_top_list(id, lists),
                 Reply::Imported(_, Ok(imported)) => {
                     self.statistics.imported = imported;
-                    self.statistics.ui.imported = imported.all > 0;
+                    if self.statistics.ui.set_imported(imported.all > 0) {
+                        self.refresh_stats();
+                    }
                     if self.statistics.worker.as_ref().is_some_and(Worker::saved) {
                         self.ultrastar_done(None);
                     }
@@ -570,10 +572,11 @@ impl App {
                 ui.selected = 0;
                 ui.focus = 19;
             }
-            20 => ui.tab(2),
-            21 => ui.tab(3),
-            22 => ui.tab(1),
-            23 => ui.tab(5),
+            20 => ui.show(data::View::Songs),
+            21 => ui.show(data::View::Players),
+            22 => ui.show(data::View::Highscores),
+            23 => ui.show(data::View::History),
+            25 => ui.show(data::View::Averages),
             13 => {
                 ui.focus = 13;
                 ui.sort_focus = value as usize;
@@ -585,7 +588,11 @@ impl App {
                 }
                 ui.query.page = 0;
             }
-            rsing_ui::stats::FIRST_PAGE.. => ui.show_page(action - rsing_ui::stats::FIRST_PAGE),
+            rsing_ui::stats::ULTRASTAR => return self.open_ultrastar(),
+            rsing_ui::stats::BACK => {
+                ui.back();
+            }
+            _ => return,
         }
         self.refresh_stats();
     }
@@ -634,24 +641,22 @@ impl App {
                         as usize;
                     return;
                 }
-                if self.statistics.ui.focus == 0 {
-                    self.statistics.ui.cycle(d);
+                self.statistics.ui.navigate(if d < 0 {
+                    rsing_ui::navigation::Direction::Left
                 } else {
-                    self.statistics.ui.navigate(if d < 0 {
-                        rsing_ui::navigation::Direction::Left
-                    } else {
-                        rsing_ui::navigation::Direction::Right
-                    });
-                    return;
-                }
+                    rsing_ui::navigation::Direction::Right
+                });
+                return;
             }
             KeyCode::ArrowUp | KeyCode::ArrowDown => {
-                self.statistics.ui.navigate(if key == KeyCode::ArrowUp {
+                let changed = self.statistics.ui.navigate(if key == KeyCode::ArrowUp {
                     rsing_ui::navigation::Direction::Up
                 } else {
                     rsing_ui::navigation::Direction::Down
                 });
-                return;
+                if !changed {
+                    return;
+                }
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 let focus = self.statistics.ui.focus;
@@ -664,7 +669,9 @@ impl App {
                         return;
                     }
                 } else if focus == 0 {
-                    self.statistics.ui.focus_next(1);
+                    self.statistics
+                        .ui
+                        .navigate(rsing_ui::navigation::Direction::Right);
                     return;
                 } else {
                     self.stats_action(
@@ -1026,7 +1033,10 @@ impl App {
             let ui = &mut self.statistics.ui;
             if ui.player_detail() {
                 if p.id.is_none() {
-                    ui.tab(if ui.tab == 4 { 4 } else { 3 });
+                    let own = [data::View::Party, data::View::Averages];
+                    let page = rsing_ui::stats::ENTRIES[ui.tab].view;
+                    let stays = own.contains(&page);
+                    ui.show(if stays { page } else { data::View::Players });
                 } else {
                     ui.detail_label = p.name.clone();
                 }
@@ -1728,7 +1738,7 @@ mod tests {
         let mut app = app();
         app.open_stats();
         await_page(&mut app);
-        app.key_down(KeyCode::ArrowRight, None);
+        app.key_down(KeyCode::ArrowDown, None);
         let ui = &app.statistics.ui;
         assert_eq!((ui.tab, ui.loading), (1, true));
         assert_eq!(ui.waited_ms, 0.0);
@@ -1971,8 +1981,7 @@ mod tests {
         app.statistics.ui.focus = 14;
         app.key_down(KeyCode::Enter, None);
         assert!(app.statistics.ui.filters_open);
-        app.key_down(KeyCode::Tab, None);
-        assert_eq!(app.statistics.ui.focus, 15);
+        // Without a filter there is nothing to reset.
         app.key_down(KeyCode::Tab, None);
         assert_eq!(app.statistics.ui.focus, 2);
         app.key_down(KeyCode::Tab, None);
@@ -2002,9 +2011,9 @@ mod tests {
         app.modifiers = ModifiersState::SHIFT;
         app.key_down(KeyCode::Tab, None);
         assert_eq!(app.statistics.ui.focus, 5);
+        app.statistics.ui.show(View::Players);
         app.statistics.ui.query.player = "synthetic-player".into();
         app.statistics.ui.query.view = View::PlayerScores;
-        app.statistics.ui.tab = 3;
         app.statistics.profile_parent = Some(AppState::Stats);
         app.choose_profile(51); // All players leaves an individual score summary.
         assert_eq!(app.statistics.ui.query.view, View::Players);
@@ -2519,6 +2528,8 @@ mod tests {
             ("Pixel Parade", "Canti & the Embers"),
             ("Paper Planets", "Orbit Avenue"),
         ];
+        // Some evenings, every one about two weeks after the last.
+        let ended = |i: i64| data::now() - 200 + i - (11 - i) / 2 * 15 * 86_400;
         for (i, (title, artist)) in songs.into_iter().enumerate() {
             let i = i as i64;
             let song = rsing_format::parse_song(&format!(
@@ -2532,12 +2543,12 @@ mod tests {
                 difficulties: vec!["easy".into(); 4],
                 parts: vec![0; 4],
                 mode: "sing".into(),
-                started: data::now() - 300 + i,
+                started: ended(i) - 100,
             })
             .unwrap();
             db.finish(&Finish {
                 id: format!("s{i}"),
-                ended: data::now() - 200 + i,
+                ended: ended(i),
                 status: "completed".into(),
                 difficulties: vec!["easy".into(); 4],
                 changed: i == 2,
@@ -2727,6 +2738,7 @@ mod tests {
         let imported = demo_database_with_imports();
         let catalog =
             rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/nonexistent-test-themes"));
+        let theme = std::env::var("RSING_SCENE_THEME").unwrap_or("starlight".into());
         for language in rsing_library::Language::ALL {
             if std::env::var("RSING_SCENE_LANGUAGE").is_ok_and(|code| code != language.code()) {
                 continue;
@@ -2766,6 +2778,7 @@ mod tests {
                     "duet-highscores",
                     "duet-history",
                     "ultrastar",
+                    "ultrastar-overview",
                     "ultrastar-highscores",
                 ] {
                     if std::env::var("RSING_SCENE_FILTER").is_ok_and(|filter| {
@@ -2805,7 +2818,7 @@ mod tests {
                     }) {
                         continue;
                     }
-                    rsing_render::set_active_palette(catalog.palette_for("starlight", "stats"));
+                    rsing_render::set_active_palette(catalog.palette_for(&theme, "stats"));
                     let mut ui = rsing_ui::stats::StatsState::default();
                     let db = if scene.starts_with("duet") {
                         &duets
@@ -2829,10 +2842,11 @@ mod tests {
                         "ultrastar-highscores" => View::Highscores,
                         _ => View::Overview,
                     };
-                    ui.tab = rsing_ui::stats::VIEWS
-                        .iter()
-                        .position(|v| v == &ui.query.view)
-                        .unwrap_or(usize::from(scene == "ultrastar"));
+                    let entry = |view| {
+                        let mut entries = rsing_ui::stats::ENTRIES.iter();
+                        entries.position(|entry| entry.view == view).unwrap_or(0)
+                    };
+                    ui.tab = entry(ui.query.view);
                     if scene.ends_with("highscores") {
                         let songs = Query {
                             view: View::Songs,
@@ -2842,9 +2856,13 @@ mod tests {
                         ui.query.song = db.query(&songs).unwrap().rows[0].key.clone();
                     }
                     if scene == "player-scores" {
+                        ui.show(View::Players);
                         ui.query.player = db.profiles("", 0).unwrap()[0].id.clone().unwrap();
-                        ui.tab = 3;
+                        ui.query.view = View::PlayerScores;
                         ui.detail_label = db.profiles("", 0).unwrap()[0].name.clone();
+                    }
+                    if matches!(scene, "tournaments" | "standings") {
+                        ui.tab = entry(View::Party);
                     }
                     if scene == "standings" {
                         ui.query.tournament = "party".into();
@@ -2873,6 +2891,7 @@ mod tests {
                         ui.page.total = 0;
                         ui.page.summary.clear();
                         ui.page.highlights.clear();
+                        ui.page.charts = Default::default();
                     }
                     if scene == "error" {
                         ui.error = Some("Synthetic storage failure".into());

@@ -11,6 +11,11 @@
 - Warm up before every song: the game and the phones show the pitch as a line, somebody starts the song
 - Every microphone and every phone model has its own delay, measured on the microphone page (`Enter`)
 - Pitches count by the time at which they were sung
+- Statistics with a bar for all pages and charts: when you sang, how the points spread, the progress of a player
+- Results from UltraStar: import and export of `Ultrastar.db`, from the statistics, the settings or by dropping
+  the file on the window
+- A file `portable.txt` beside the program keeps all data there
+- Every singer stands only once in the best list of a song
 
 ## 1.2.1
 

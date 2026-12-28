@@ -5,21 +5,36 @@ zählen nur Songs, die zu Ende gesungen wurden. Der Verlauf nennt auch abgebroch
 
 ![Die Übersicht der Statistiken](pictures/statistics.jpg)
 
-| Reiter | Inhalt |
+Die Leiste links führt zu jeder Seite:
+
+| Seite | Inhalt |
 |---|---|
-| **Übersicht** | Summen, der meistgesungene Song, wer am häufigsten singt und das beste Ergebnis |
+| **Übersicht** | Summen, Diagramme, die meistgesungenen Songs, wer am häufigsten singt und die besten Ergebnisse |
 | **Songrekorde** | das beste Ergebnis jedes Songs, bei Duetten eins für jede Stimme |
+| **Ergebnisse aus UltraStar** | alles, was [importiert](#ergebnisse-aus-ultrastar) wurde; nur nach einem Import da |
 | **Meistgesungen** | Songs, geordnet danach, wie oft sie liefen |
+| **Interpreten** | Interpreten, geordnet danach, wie oft ihre Songs liefen |
+| **Nie gesungen** | Songs, die noch niemand zu Ende gesungen hat |
+| **Mit Video** | Songs mit einem Video |
 | **Aktivste Spieler** | Spieler, geordnet nach der Zahl ihrer Auftritte; öffne einen für die Einzelheiten |
+| **Bester Durchschnitt** | Spieler, geordnet nach ihrem Durchschnitt, für jede Schwierigkeit |
 | **Challenge** | Siege und beendete Turniere |
 | **Verlauf** | alles, was gesungen wurde |
 
-**Meistgesungen** hat vier Seiten: **Songs**, **Interpreten**, **Nie gesungen** und **Mit Video**. **Aktivste
-Spieler** hat zwei: **Meiste Songs** und **Bester Durchschnitt**. Die Knöpfe dafür stehen rechts über der Liste.
+## Die Diagramme
+
+- **Ergebnisse pro Tag, Monat oder Jahr** zeigt, wann ihr gesungen habt. Welches der drei erscheint, hängt vom
+  Zeitraum ab. Ergebnisse aus UltraStar sind blasser.
+- **Verteilung der Punkte** zeigt, wie viele Ergebnisse in jedem Tausend Punkte liegen.
+- Balken neben einer Zahl vergleichen die Zeilen einer Liste.
+- Die Seite eines Spielers beginnt mit einer Linie: den Punkten in den letzten Songs, höchstens 40.
+
+Wähle in der Übersicht ein Diagramm aus, um die Seite dazu zu öffnen.
 
 ## Etwas finden
 
 - Tippe, um zu suchen.
+- `Hoch` und `Runter` in der Leiste links wechseln die Seite, `Rechts` führt hinein, `Links` zurück.
 - `Enter` auf einem Spaltentitel sortiert danach, noch einmal dreht die Reihenfolge um.
 - `Enter` auf einem Interpreten zeigt seine Songs.
 - `F2` zeigt nur einen Spieler.
@@ -46,9 +61,10 @@ Diese Ergebnisse sind keine Rekorde:
 
 ## Ergebnisse aus UltraStar
 
-UltraStar Deluxe bewahrt seine Ergebnisse in der Datei `Ultrastar.db` auf. Zieh diese Datei im Hauptmenü oder in
-den Einstellungen auf das Fenster, oder wähle **Einstellungen → Songs → Ergebnisse aus UltraStar → Ergebnisse
-übernehmen**. Die Datei wird nur gelesen.
+UltraStar Deluxe bewahrt seine Ergebnisse in der Datei `Ultrastar.db` auf. Zieh diese Datei in den
+Statistiken, im Hauptmenü oder in den Einstellungen auf das Fenster, oder wähle am Ende der Leiste links
+**Import / Export** und dann **Ergebnisse importieren**. Den gleichen Dialog öffnet **Einstellungen → Songs →
+Ergebnisse aus UltraStar**. Die Datei wird nur gelesen.
 
 Du findest sie hier, außer UltraStar wurde nur entpackt. Dann liegt sie neben dem Programm:
 
@@ -70,19 +86,18 @@ Danach zählen die Ergebnisse wie alle anderen: neben dem Song, in den Bestenlis
 schlagen gilt. UltraStar vergibt die Punkte nach etwas anderen Regeln. Ein Duett zählt für die Stimme, die gesungen
 wurde.
 
-Am Ende öffnet **Ergebnisse ansehen** die übernommenen Ergebnisse. In den Statistiken findest du sie wieder:
-**Songrekorde** hat eine Seite **Alle** mit dem besten Ergebnis jedes Songs aus beiden Spielen und eine Seite
-**UltraStar** mit allem, was übernommen wurde. Wie oft jemand gesungen hat, der Durchschnitt und der Verlauf
+Am Ende öffnet **Ergebnisse ansehen** die importierten Ergebnisse. In den Statistiken haben sie eine eigene
+Seite. **Songrekorde** und die Diagramme der Übersicht umfassen beide Spiele. Wie oft jemand gesungen hat, der Durchschnitt und der Verlauf
 zählen nur, was hier gesungen wurde.
 
-Du kannst dieselbe Datei noch einmal übernehmen, zum Beispiel nach einem weiteren Abend mit UltraStar. Nichts
-erscheint doppelt. **Übernommene Ergebnisse entfernen** nimmt alle wieder heraus.
+Du kannst dieselbe Datei noch einmal importieren, zum Beispiel nach einem weiteren Abend mit UltraStar. Nichts
+erscheint doppelt. **Importierte Ergebnisse entfernen** nimmt alle wieder heraus.
 
-**Ergebnisse exportieren** schreibt alles in eine neue Datei `Ultrastar.db`: was hier gesungen wurde und was aus
+**Import / Export → Ergebnisse exportieren** schreibt alles in eine neue Datei `Ultrastar.db`: was hier gesungen wurde und was aus
 UltraStar kam. Darin sind nur Ergebnisse, die hier zählen. Gibt es in dem Ordner schon eine solche Datei, bekommt
 die neue eine Nummer, und die alte bleibt, wie sie ist. Um sie zu benutzen, beende UltraStar, hebe eine Kopie
 seiner eigenen Datei auf und lege die neue mit dem Namen `Ultrastar.db` an ihre Stelle. Hast du deine Ergebnisse
-aus UltraStar vorher nicht übernommen, fehlen sie in der neuen Datei.
+aus UltraStar vorher nicht importiert, fehlen sie in der neuen Datei.
 
 ## Wenn sich ein Ergebnis nicht speichern lässt
 

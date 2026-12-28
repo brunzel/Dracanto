@@ -240,7 +240,7 @@ Options, all optional:
 | | starlight | also `branding`, `dialogs` or `medley-session` |
 | | singing | parts of scene names, separated by commas, such as `golden,duel`; `duet` selects everything with two parts |
 | | editor | whole scene names, separated by commas, such as `editor-text,editor-leave` |
-| `RSING_SCENE_THEME` | starlight, singing, editor | theme, default `starlight` |
+| `RSING_SCENE_THEME` | starlight, singing, editor, stats | theme, default `starlight` |
 | `RSING_SCENE_SIZES` | singing, editor | `WIDTHxHEIGHT`, separated by commas, default `1280x720` |
 | | starlight | a selection of `1280x720,1920x1080,2560x1440`, default all three |
 | `RSING_SCENE_MASCOT` | starlight, stats | adds a visit of Canti at this second, such as `1.5` |

@@ -261,7 +261,14 @@ fn imported_results_stand_in_the_lists_and_hold_records_but_are_no_plays() {
     let best: Vec<_> = records.iter().map(|row| (&*row[2], &*row[3])).collect();
     assert_eq!(best, [("Ada K", "9000"), ("Bo", "5000")]);
     let overview = db.query(&Query::default()).unwrap();
-    assert_eq!(overview.highlights[2].value, 9000);
+    assert_eq!(overview.highlights[2][0].value, 9000);
+    // The charts tell both games apart.
+    let share = overview.charts.points[9];
+    assert_eq!((share.here, share.ultrastar), (0, 1));
+    let sung: Vec<_> = overview.charts.activity.iter().map(|c| c.results).collect();
+    // Of six results two have no date.
+    assert_eq!(sung.iter().map(|s| s.ultrastar).sum::<i64>(), 4);
+    assert_eq!(overview.summary[5], ("Results from UltraStar", 6));
     assert_eq!(overview.summary[1].1, 2, "performances of this game");
 
     // Who sang in both games is there once, with the better result of the two.
