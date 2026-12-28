@@ -25,6 +25,8 @@ erreichen.
   [welche Zeilen](settings.md#zeilenlob) es bekommen.
 - **Serien** zählen die Noten, die du nacheinander triffst, ab fünf Noten. Du kannst sie
   [ausschalten](settings.md#trefferserie).
+- **Deine Stimme** erscheint ein kleines Stück hinter der aktuellen Stelle, weil ein Mikrofon etwas
+  Zeit braucht. Was gezeichnet ist, steht fest.
 - **Rap-Teile** brauchen deine Stimme, aber keine Tonhöhe.
 - **Nach einer längeren Pause** läuft ein Licht auf das erste Wort zu, und Punkte zählen bis zu
   deinem Einsatz.

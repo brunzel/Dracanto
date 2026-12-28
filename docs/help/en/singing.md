@@ -26,6 +26,8 @@ line.
   [which lines](settings.md#praise-for-lines) get it.
 - **Streaks** count the notes that you hit in a row, from five notes on. You can
   [switch them off](settings.md#streak).
+- **Your voice** appears a little behind the current place, because a microphone needs some time. What is
+  drawn is certain.
 - **Rap parts** need your voice, but no pitch.
 - **After a longer rest,** a light runs toward the first word and dots count down to
   your entry.

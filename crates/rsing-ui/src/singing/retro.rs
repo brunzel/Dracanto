@@ -543,10 +543,8 @@ fn draw_line(
     let samples = view.samples.get(player).unwrap_or(&empty);
     let tolerance = view.tolerance(player);
     let from = frame.line.start_ms - sheet::PITCH_HOLD_MS;
-    let mut runs = sheet::sung_runs(samples, frame.notes, from, now_ms, tolerance);
-    let held = show.singers[player].voice.note;
-    let held = held.and_then(|note| note.checked_sub(frame.first));
-    hold_on(&mut runs, frame.notes, held, now_ms);
+    let heard_ms = show.singers[player].voice.heard_ms(now_ms);
+    let runs = sheet::sung_runs(samples, frame.notes, from, heard_ms, tolerance);
     for run in &runs {
         // Wrong notes are thinner and stand where they were sung.
         let share = if run.hit { 1.0 } else { 0.65 };
@@ -576,7 +574,7 @@ fn draw_line(
             color,
             seed: player as u64,
         };
-        star_effects::twinkle(list, &held, now_ms, per_slot, s, |ms| frame.x(ms));
+        star_effects::twinkle(list, &held, heard_ms, per_slot, s, |ms| frame.x(ms));
     }
 }
 

@@ -46,6 +46,9 @@ pub struct Voice {
     /// How long the current note has been hit without a break.
     pub held_ms: f64,
     pub vibrato: bool,
+    /// How far the picture of the voice is behind the song: the delay of the microphone
+    /// and the length of its blocks.
+    lag_ms: f64,
     /// Average distance to the note in semitones.
     lean: f32,
     lost_ms: f64,
@@ -365,6 +368,7 @@ impl Show {
             let heard = Heard {
                 samples: if old { &[] } else { samples },
                 now_ms: now_ms - delay_ms,
+                delay_ms,
                 tolerance,
                 level,
             };
@@ -478,12 +482,41 @@ struct Heard<'a> {
     samples: &'a [PitchSample],
     /// The moment whose voice arrives now.
     now_ms: f64,
+    delay_ms: f64,
     tolerance: f64,
     level: f32,
 }
 
 impl Voice {
+    /// The voice is known and drawn up to this moment of the song; the marker stands
+    /// there. In the course of the song it never goes back.
+    pub fn heard_ms(&self, now_ms: f64) -> f64 {
+        now_ms - self.lag_ms
+    }
+
+    /// Stay behind the newest sample, whether it has a pitch or not. The blocks arrive
+    /// one by one, but the picture shall not move in steps, so it keeps the distance that
+    /// the latest of them needs.
+    fn keep_distance(&mut self, dt: f64, heard: &Heard<'_>) {
+        /// A block of a microphone lasts 46 ms.
+        const BLOCK_MS: f64 = 50.0;
+        /// After a longer gap there is nothing to smooth.
+        const JUMP_MS: f64 = 300.0;
+        let Some(newest) = heard.samples.last() else {
+            self.lag_ms = self.lag_ms.max(heard.delay_ms);
+            return;
+        };
+        let least = (heard.now_ms + heard.delay_ms - newest.time_ms).max(0.0);
+        let spare = self.lag_ms - least;
+        if (0.0..JUMP_MS).contains(&spare) {
+            self.lag_ms -= (spare - BLOCK_MS).max(0.0) * (dt / 500.0).min(1.0);
+        } else {
+            self.lag_ms = least;
+        }
+    }
+
     fn advance(&mut self, dt: f64, heard: &Heard<'_>, model: &SongModel) {
+        self.keep_distance(dt, heard);
         // Fast attack, slow release: the ring answers in the next frame.
         let speed = if heard.level > self.level { 50.0 } else { 6.7 };
         follow(&mut self.level, heard.level, speed, dt);
@@ -891,6 +924,71 @@ mod tests {
         assert!(heard(last + 20.0));
     }
 
+    /// What was drawn once stays: neither late blocks nor the end of a note take
+    /// anything of it back.
+    #[test]
+    fn the_picture_of_a_voice_only_grows() {
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 16 0 a\n: 16 16 4 b\nE");
+        let voices = SongVoice::all(&song);
+        let notes = &voices[0].model.notes;
+        // Right on the first note, a slide, silence, and beside the second one.
+        let pitch = |at: f64| match at {
+            ..1_500.0 => Some(0.1),
+            ..1_530.0 => Some(2.0),
+            ..2_100.0 => None,
+            ..2_900.0 => Some(4.2),
+            _ => Some(8.0),
+        };
+        for (delay_ms, block_ms) in [(200.0, 46.4), (120.0, 11.6), (0.0, 46.4)] {
+            let mut voice = Voice::default();
+            let (mut samples, mut drawn) = (Vec::new(), Vec::<crate::sheet::SungRun>::new());
+            let mut heard_ms = f64::NEG_INFINITY;
+            let mut sent = 0;
+            for frame in 0..270 {
+                let now_ms = f64::from(frame) * 16.0;
+                // Every fifth block is late by a frame and a half.
+                let late = |block: i32| if block % 5 == 0 { 24.0 } else { 0.0 };
+                while f64::from(sent) * block_ms + late(sent) <= now_ms {
+                    let time_ms = f64::from(sent) * block_ms - delay_ms;
+                    let pitch = pitch(time_ms);
+                    samples.push(PitchSample { time_ms, pitch });
+                    sent += 1;
+                }
+                let heard = Heard {
+                    samples: &samples,
+                    now_ms: now_ms - delay_ms,
+                    delay_ms,
+                    tolerance: 1.0,
+                    level: 0.5,
+                };
+                voice.advance(16.0, &heard, &voices[0].model);
+                let until = voice.heard_ms(now_ms);
+                assert!(until >= heard_ms, "back from {heard_ms} to {until}");
+                let Some(newest) = samples.last() else {
+                    continue;
+                };
+                assert!(until <= newest.time_ms + 1e-6, "a guess");
+                heard_ms = until;
+                let runs = crate::sheet::sung_runs(&samples, notes, 0.0, until, 1.0);
+                for old in &drawn {
+                    let same = runs.iter().any(|run| {
+                        run.note == old.note
+                            && run.hit == old.hit
+                            && run.start_ms <= old.start_ms
+                            && run.end_ms >= old.end_ms
+                    });
+                    assert!(same, "{old:?} is gone at {now_ms}: {runs:?}");
+                }
+                drawn = runs;
+            }
+            let hits = drawn.iter().map(|run| (run.note, run.hit));
+            let hits: Vec<_> = hits.collect();
+            assert_eq!(hits, [(0, true), (1, true), (1, false)]);
+            let lag = 4_304.0 - heard_ms - delay_ms;
+            assert!(lag < 90.0, "{lag} ms behind the microphone");
+        }
+    }
+
     /// Pitch detection wobbles and misses single blocks. The bar must not
     /// flicker with it, but it goes out when the voice stops.
     #[test]
@@ -903,6 +1001,7 @@ mod tests {
             let heard = Heard {
                 samples: &samples,
                 now_ms: at,
+                delay_ms: 0.0,
                 tolerance: 1.0,
                 level: 0.7,
             };

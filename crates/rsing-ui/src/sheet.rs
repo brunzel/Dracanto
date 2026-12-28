@@ -251,14 +251,6 @@ pub struct Fill {
     pub x1: f32,
 }
 
-/// One voiced point beside the notes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TracePoint {
-    pub x: f32,
-    pub y: f32,
-    pub on_pitch: bool,
-}
-
 /// The drawable voice of one player.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Trace {
@@ -266,8 +258,6 @@ pub struct Trace {
     pub fills: Vec<Fill>,
     /// Lines between voiced points that hit no note: `[x0, y0, x1, y1]`.
     pub misses: Vec<[f32; 4]>,
-    /// The voice right now; `None` once the singer is silent.
-    pub head: Option<TracePoint>,
 }
 
 /// Build the visible voice from recent samples.
@@ -276,10 +266,14 @@ pub struct Trace {
 /// [`PITCH_HOLD_MS`]. Hits fill their note, whose rules match the scoring;
 /// everything else is a line at the sung pitch, folded into the octave of the
 /// nearest note. Silence interrupts both.
+///
+/// Everything ends at `heard_ms`, see [`crate::show::Voice::heard_ms`]. Nothing is drawn
+/// before the microphone has told it, so nothing has to be taken back.
 pub fn build_trace(
     samples: &[PitchSample],
     notes: &[NoteTiming],
     now_ms: f64,
+    heard_ms: f64,
     tolerance: f64,
     range: (f64, f64),
     r: &SheetLayout,
@@ -287,7 +281,7 @@ pub fn build_trace(
     let (lo, hi) = range;
     let mut trace = Trace::default();
     // Sample time, hit note and point of the previous sample if it was voiced.
-    let mut previous: Option<(f64, Option<usize>, TracePoint)> = None;
+    let mut previous: Option<(f64, Option<usize>, [f32; 2])> = None;
     let mut interval: f64 = 0.0;
     let mut last_time = None;
 
@@ -324,21 +318,32 @@ pub fn build_trace(
                 r,
             ),
         };
-        let point = TracePoint {
-            x: x_for(s.time_ms, now_ms, r),
-            y,
-            on_pitch: hit.is_some(),
-        };
+        let point = [x_for(s.time_ms, now_ms, r), y];
         if hit.is_none() {
             let from = connected
                 .filter(|(_, note, _)| note.is_none())
-                .map_or((x_for(since, now_ms, r), y), |(_, _, p)| (p.x, p.y));
-            trace.misses.push([from.0, from.1, point.x, point.y]);
+                .map_or([x_for(since, now_ms, r), y], |(_, _, point)| point);
+            trace.misses.push([from[0], from[1], point[0], point[1]]);
         }
         previous = Some((s.time_ms, hit, point));
     }
-    trace.head = previous.map(|(.., point)| point);
+    trace.end_at(x_for(heard_ms, now_ms, r));
     trace
+}
+
+impl Trace {
+    /// Cut off what lies to the right of `end`.
+    fn end_at(&mut self, end: f32) {
+        self.fills.retain(|fill| fill.x0 < end);
+        self.misses.retain(|line| line[0] < end);
+        for fill in &mut self.fills {
+            fill.x1 = fill.x1.min(end);
+        }
+        for [x0, y0, x1, y1] in self.misses.iter_mut().filter(|line| line[2] > end) {
+            *y1 = *y0 + (*y1 - *y0) * (end - *x0) / (*x1 - *x0);
+            *x1 = end;
+        }
+    }
 }
 
 /// Add `[from, to]`, cut to the note, to its last run or start a new one.
@@ -375,26 +380,29 @@ pub struct SungRun {
 }
 
 /// Everything that was sung on `notes` between two moments, in the order of
-/// time. A sample speaks for the time before it, as in [`build_trace`]. Beside
-/// the notes nothing is recorded; freestyle has no right and wrong.
+/// time. A sample speaks for the time before it, as in [`build_trace`], and nothing
+/// goes beyond `heard_ms`. Beside the notes nothing is recorded; freestyle has no right
+/// and wrong.
 pub fn sung_runs(
     samples: &[PitchSample],
     notes: &[NoteTiming],
     from_ms: f64,
-    now_ms: f64,
+    heard_ms: f64,
     tolerance: f64,
 ) -> Vec<SungRun> {
     /// A wrong pitch moves less than this without beginning a new run.
     const STEADY: f64 = 0.75;
-    /// The voice slides through shorter ones on its way.
+    /// The voice slides through shorter ones on its way. Until a run is as long, it is
+    /// not shown: it might have to vanish again.
     const SHORTEST_MS: f64 = 50.0;
     let mut runs: Vec<SungRun> = Vec::new();
     // Time and note of the previous sample if it was voiced.
     let mut previous: Option<(f64, Option<usize>)> = None;
     let (mut interval, mut last_time) = (0.0, None);
     let from = samples.partition_point(|s| s.time_ms < from_ms);
-    let to = samples.partition_point(|s| s.time_ms <= now_ms);
-    for s in &samples[from..to.max(from)] {
+    // The one behind the end speaks for the time around it.
+    let to = samples.partition_point(|s| s.time_ms < heard_ms) + 1;
+    for s in &samples[from..to.clamp(from, samples.len())] {
         let step = last_time.map_or(0.0, |last| s.time_ms - last);
         last_time = Some(s.time_ms);
         if step > 0.0 && step <= PITCH_HOLD_MS {
@@ -442,8 +450,11 @@ pub fn sung_runs(
             }),
         }
     }
-    let newest = runs.last().copied();
-    runs.retain(|run| run.hit || run.end_ms - run.start_ms >= SHORTEST_MS || Some(*run) == newest);
+    runs.retain(|run| run.hit || run.end_ms - run.start_ms >= SHORTEST_MS);
+    runs.retain(|run| run.start_ms < heard_ms);
+    for run in &mut runs {
+        run.end_ms = run.end_ms.min(heard_ms);
+    }
     runs
 }
 
@@ -629,7 +640,13 @@ mod tests {
     }
 
     fn trace(samples: &[PitchSample], notes: &[NoteTiming], now: f64, tolerance: f64) -> Trace {
-        build_trace(samples, notes, now, tolerance, (-6.0, 6.0), &layout())
+        build_trace(samples, notes, now, now, tolerance, (-6.0, 6.0), &layout())
+    }
+
+    /// Whether the newest part of the voice hits its note.
+    fn ends_on_pitch(t: &Trace) -> bool {
+        let hit = t.fills.last().map_or(f32::MIN, |fill| fill.x1);
+        t.misses.last().is_none_or(|line| line[2] < hit)
     }
 
     #[test]
@@ -650,7 +667,7 @@ mod tests {
         assert_eq!((t.fills[0].note, t.fills[1].note), (0, 1));
         assert_eq!((t.fills[0].x0, t.fills[0].x1), (x(0.0), x(125.0)));
         assert_eq!((t.fills[1].x0, t.fills[1].x1), (x(125.0), x(250.0)));
-        assert!(!t.head.unwrap().on_pitch, "the last sample is past the end");
+        assert!(!ends_on_pitch(&t), "the last sample is past the end");
     }
 
     #[test]
@@ -669,11 +686,8 @@ mod tests {
             let t = trace(&samples, &notes, 500.0, 1.0);
             assert_eq!(t.fills.len(), if gap.pitch.is_none() { 2 } else { 1 });
             assert_eq!(t.misses.len(), usize::from(gap.pitch.is_some()));
-            assert!(t.head.unwrap().on_pitch);
+            assert!(ends_on_pitch(&t));
         }
-        // Silence hides the marker at once.
-        let t = trace(&[sample(100.0, 0.0), silence(146.0)], &notes, 200.0, 1.0);
-        assert_eq!(t.head, None);
     }
 
     #[test]
@@ -682,15 +696,15 @@ mod tests {
         for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
             let r = sheet_layout(width, height);
             let at = |pitch| {
-                let samples = [sample(100.0, pitch)];
-                build_trace(&samples, &notes, 100.0, 0.0, (-6.0, 6.0), &r)
+                let samples = [sample(50.0, pitch), sample(100.0, pitch)];
+                build_trace(&samples, &notes, 100.0, 100.0, 0.0, (-6.0, 6.0), &r)
             };
-            let hit = at(12.49).head.unwrap();
-            assert!(hit.on_pitch);
-            assert_eq!(hit.y, y_for(0.0, -6.0, 6.0, &r));
-            let miss = at(12.51).head.unwrap();
-            assert!(!miss.on_pitch);
-            assert!((miss.y - y_for(0.51, -6.0, 6.0, &r)).abs() < 0.001);
+            let hit = at(12.49);
+            assert!(hit.misses.is_empty() && hit.fills.len() == 1);
+            let miss = at(12.51);
+            assert!(miss.fills.is_empty());
+            let y = miss.misses.last().unwrap()[3];
+            assert!((y - y_for(0.51, -6.0, 6.0, &r)).abs() < 0.001);
         }
     }
 
@@ -702,7 +716,6 @@ mod tests {
         let t = trace(&samples, &note_timings(&song), 100.0, 0.0);
         assert_eq!(t.fills.len(), 1);
         assert!(t.misses.is_empty());
-        assert_eq!(t.head.unwrap().y, y_for(0.0, -6.0, 6.0, &layout()));
 
         song.lines[0].notes[0].note_type = NoteType::Freestyle;
         let samples = [sample(50.0, 0.0), sample(100.0, 0.0)];
@@ -722,9 +735,10 @@ mod tests {
         let samples = [sample(150.0, 4.0), sample(249.0, 4.0)];
         let t = trace(&samples, &targets, 249.0, 1.0);
         assert_eq!(t.fills.last().unwrap().note, 1);
-        assert!(t.head.unwrap().on_pitch);
-        let t = trace(&[sample(250.0, 4.0)], &targets, 250.0, 1.0);
-        assert!(!t.head.unwrap().on_pitch);
+        assert!(ends_on_pitch(&t));
+        let late = [sample(250.0, 4.0), sample(270.0, 4.0)];
+        let t = trace(&late, &targets, 270.0, 1.0);
+        assert!(!ends_on_pitch(&t));
     }
 
     #[test]
@@ -741,7 +755,7 @@ mod tests {
         assert_eq!(t.misses.len(), 3);
         assert_eq!(t.misses[1][..2], t.misses[0][2..]);
         assert_ne!(t.misses[2][..2], t.misses[1][2..]);
-        assert_eq!(t.head.unwrap().x, x_for(400.0, 500.0, &layout()));
+        assert_eq!(t.misses[2][2], x_for(400.0, 500.0, &layout()));
     }
 
     #[test]

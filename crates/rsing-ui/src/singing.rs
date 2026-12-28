@@ -669,7 +669,7 @@ fn draw_sheet(
     draw_voices(list, sheet, view, show);
     if full > 0.0 {
         let effects = list.items.len();
-        draw_events(list, sheet, view);
+        draw_events(list, sheet, view, show);
         if lively {
             draw_twinkles(list, sheet, view, show);
         }
@@ -884,8 +884,8 @@ fn player_color(player: usize) -> Color {
 }
 
 /// The singers' voices. Hits fill the note in the player color, each player in
-/// an own band; wrong notes are thin lines at the sung pitch. The orb at the
-/// playhead follows the voice at once.
+/// an own band; wrong notes are thin lines at the sung pitch. The orb stands at their
+/// end. That is a little behind the playhead, because a microphone answers late.
 fn draw_voices(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>, show: &Show) {
     for (place, player) in sheet.places() {
         draw_voice(list, sheet, view, &show.singers[player], player, place);
@@ -918,6 +918,7 @@ fn draw_voice(
         &view.samples[player],
         notes,
         sheet.now_ms,
+        singer.voice.heard_ms(sheet.now_ms),
         view.tolerance(player),
         (sheet.lo, sheet.hi),
         r,
@@ -931,21 +932,9 @@ fn draw_voice(
     let voice = &singer.voice;
     let still = crate::motion::policy().reduced();
     let newest = trace.fills.len().wrapping_sub(1);
-    // The microphone answers late. Until then the held voice goes on in a
-    // paler color that cannot be mistaken for earned points.
-    let assumed = voice.shown.map(|note| sheet::Fill {
-        note,
-        x0: trace
-            .fills
-            .last()
-            .filter(|fill| fill.note == note)
-            .map_or(sheet.x(notes[note].start_ms), |fill| fill.x1),
-        x1: r.playhead_x.min(sheet.x(notes[note].end_ms)),
-    });
     let seen = sheet.seen();
-    let fills = trace.fills.iter().enumerate();
-    let fills = fills.map(|(i, fill)| (*fill, 1.0, i == newest && voice.shown == Some(fill.note)));
-    for (fill, alpha, live) in fills.chain(assumed.map(|fill| (fill, 0.4 * voice.shine, false))) {
+    for (i, fill) in trace.fills.iter().enumerate() {
+        let live = i == newest && voice.shown == Some(fill.note);
         let note = &notes[fill.note];
         let (x0, bar) = sheet.bar(note);
         let edge = sheet::edge_alpha(x0, x0 + bar, r);
@@ -969,7 +958,7 @@ fn draw_voice(
             if right <= left {
                 continue;
             }
-            let shade = color.with_alpha(alpha * edge);
+            let shade = color.with_alpha(edge);
             list.rrect(left, y, right - left, band, radius, shade);
             if live && voice.core > 0.01 {
                 // Right in the middle of the note: a bright core.
@@ -979,7 +968,8 @@ fn draw_voice(
             }
         }
         if live && voice.vibrato && !still {
-            draw_vibrato(list, sheet, &view.samples[player], note, off);
+            let heard_ms = voice.heard_ms(sheet.now_ms);
+            draw_vibrato(list, sheet, &view.samples[player], note, heard_ms, off);
         }
     }
     let lane = lane(place, singers, s);
@@ -987,13 +977,6 @@ fn draw_voice(
         let edge = sheet::edge_alpha(x1, x1, r).min(1.0);
         let shade = off.with_alpha(edge);
         list.line(x0, y0 + lane, x1, y1 + lane, 3.0 * s, shade);
-    }
-    if let (None, Some(pitch), Some(head)) = (voice.note, voice.pitch, trace.head) {
-        if !head.on_pitch && singing_now(sheet.model, sheet.now_ms) {
-            let y = sheet.y(pitch) + lane;
-            let shade = off.with_alpha(0.4);
-            list.line(head.x, head.y + lane, r.playhead_x, y, 3.0 * s, shade);
-        }
     }
 }
 
@@ -1003,6 +986,7 @@ fn draw_vibrato(
     sheet: &Sheet,
     samples: &[PitchSample],
     note: &NoteTiming,
+    heard_ms: f64,
     color: Color,
 ) {
     const WINDOW_MS: f64 = 700.0;
@@ -1012,7 +996,7 @@ fn draw_vibrato(
     let semitone = sheet.layout.height / (sheet.hi - sheet.lo).max(1.0) as f32;
     let points: Vec<(f32, f32)> = samples[from..]
         .iter()
-        .filter(|p| p.time_ms >= note.start_ms && p.time_ms <= sheet.now_ms)
+        .filter(|p| p.time_ms >= note.start_ms && p.time_ms <= heard_ms)
         .filter_map(|p| {
             let sung = sheet::fold_to_target(p.pitch?, Some(note.pitch));
             let swing = (sung - note.pitch) as f32 * semitone;
@@ -1042,7 +1026,7 @@ fn singing_now(model: &SongModel, now_ms: f64) -> bool {
 /// Height of a player's voice marker, if it is shown.
 fn orb_y(sheet: &Sheet, singer: &Singer, place: usize) -> Option<f32> {
     let pitch = singer.voice.pitch?;
-    if !singing_now(sheet.model, sheet.now_ms) {
+    if !singing_now(sheet.model, singer.voice.heard_ms(sheet.now_ms)) {
         return None;
     }
     let (s, singers) = (sheet.layout.scale, sheet.singers.len());
@@ -1069,12 +1053,15 @@ fn orb_size(sheet: &Sheet) -> f32 {
 fn orb_places(sheet: &Sheet, show: &Show) -> [Option<(f32, f32)>; MAX_PLAYERS] {
     let d = orb_size(sheet) + 3.0 * sheet.layout.scale;
     let mut heights = [None; MAX_PLAYERS];
+    let mut ends = [sheet.layout.playhead_x; MAX_PLAYERS];
     for (place, player) in sheet.places() {
-        heights[place] = orb_y(sheet, &show.singers[player], place);
+        let singer = &show.singers[player];
+        heights[place] = orb_y(sheet, singer, place);
+        ends[place] = sheet.x(singer.voice.heard_ms(sheet.now_ms));
     }
     std::array::from_fn(|place| {
         let y: f32 = heights[place]?;
-        let mut x = sheet.layout.playhead_x;
+        let mut x = ends[place];
         for (other, height) in heights.iter().enumerate() {
             if let Some(height) = height.filter(|_| other != place) {
                 let near = (1.25 - (height - y).abs() / d).clamp(0.0, 1.0);
@@ -1274,12 +1261,12 @@ fn event_color(kind: HitKind) -> Color {
     }
 }
 
-/// Stars and rings that leave the playhead when something was achieved.
-fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
+/// Stars and rings that leave the marker of the voice when something was achieved.
+fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>, show: &Show) {
     let Some(feedback) = view.feedback else {
         return;
     };
-    let (r, s) = (&sheet.layout, sheet.layout.scale);
+    let s = sheet.layout.scale;
     let policy = crate::motion::policy();
     for (event, count) in feedback.events().iter().zip(event_particles(feedback)) {
         if !sheet.sings(event.player) {
@@ -1301,6 +1288,8 @@ fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
         }
         let c = event_color(event.kind);
         let y = sheet.y(event.pitch);
+        let voice = &show.singers[event.player].voice;
+        let from = sheet.x(voice.heard_ms(sheet.now_ms));
         let t = (event.age_ms / style.duration_ms) as f32;
         let a = (1. - t).powi(2);
         let fan = event.kind == HitKind::Streak && event.streak >= 30;
@@ -1313,14 +1302,14 @@ fn draw_events(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>) {
             };
             let reach = (20. + (i * 17 % 85) as f32) * style.travel * s * (1. - (1. - t).powi(3));
             let d = (if i % 3 == 0 { 7. } else { 4. }) * s;
-            let x = r.playhead_x + angle.cos() * reach - d / 2.;
+            let x = from + angle.cos() * reach - d / 2.;
             let y = y + angle.sin() * reach * 0.65 - d / 2.;
             list.star(x, y, d, 4, 0.3, 0., c.with_alpha(a));
         }
         if style.ring {
             let d = (12. + 65. * t) * s;
             let ring = c.with_alpha(a * 0.45);
-            list.circle_stroke(r.playhead_x - d / 2., y - d / 2., d, s, ring);
+            list.circle_stroke(from - d / 2., y - d / 2., d, s, ring);
         }
     }
 }
@@ -1355,7 +1344,8 @@ fn twinkles_per_slot(singers: usize) -> usize {
 fn draw_twinkles(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>, show: &Show) {
     let (s, now_ms) = (sheet.layout.scale, sheet.now_ms);
     let notes = &sheet.model.notes;
-    let from_ms = now_ms - star_effects::TWINKLE_MS - sheet::PITCH_HOLD_MS;
+    // The slowest microphone answers half a second late.
+    let from_ms = now_ms - star_effects::TWINKLE_MS - sheet::PITCH_HOLD_MS - 600.0;
     let golden = |n: &NoteTiming| n.golden && n.start_ms <= now_ms && n.end_ms >= from_ms;
     if !notes.iter().any(golden) {
         return;
@@ -1364,8 +1354,9 @@ fn draw_twinkles(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>, sh
     for (place, player) in sheet.places() {
         let samples = &view.samples[player];
         let tolerance = view.tolerance(player);
-        let mut runs = sheet::sung_runs(samples, notes, from_ms, now_ms, tolerance);
-        hold_on(&mut runs, notes, show.singers[player].voice.note, now_ms);
+        let heard_ms = show.singers[player].voice.heard_ms(now_ms);
+        let from_ms = heard_ms - star_effects::TWINKLE_MS - sheet::PITCH_HOLD_MS;
+        let runs = sheet::sung_runs(samples, notes, from_ms, heard_ms, tolerance);
         let (top, band) =
             sheet::player_band(place, sheet.singers.len(), sheet.note_height, 2.0 * s);
         for run in runs.iter().filter(|run| run.hit && notes[run.note].golden) {
@@ -1377,27 +1368,8 @@ fn draw_twinkles(list: &mut DrawList, sheet: &Sheet, view: &GameplayView<'_>, sh
                 color: player_color(player),
                 seed: player as u64,
             };
-            star_effects::twinkle(list, &held, now_ms, per_slot, s, |ms| sheet.x(ms));
+            star_effects::twinkle(list, &held, heard_ms, per_slot, s, |ms| sheet.x(ms));
         }
-    }
-}
-
-/// The microphone answers late. Until then a held voice goes on.
-fn hold_on(runs: &mut Vec<SungRun>, notes: &[NoteTiming], held: Option<usize>, now_ms: f64) {
-    let Some((index, note)) = held.and_then(|index| Some((index, notes.get(index)?))) else {
-        return;
-    };
-    let end_ms = now_ms.min(note.end_ms);
-    match runs.last_mut().filter(|run| run.hit && run.note == index) {
-        Some(run) => run.end_ms = run.end_ms.max(end_ms),
-        None if end_ms > note.start_ms => runs.push(SungRun {
-            note: index,
-            hit: true,
-            pitch: note.pitch,
-            start_ms: note.start_ms,
-            end_ms,
-        }),
-        None => {}
     }
 }
 
