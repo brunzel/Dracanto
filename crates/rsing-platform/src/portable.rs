@@ -313,7 +313,8 @@ mod tests {
     #[test]
     fn folders_on_the_same_disk_are_found_under_another_name_of_it() {
         let disks = tempfile::tempdir().unwrap();
-        let disk = |name: &str| disks.path().join(name);
+        // With the separators of the system, as the game writes them.
+        let disk = |name: &str| -> PathBuf { disks.path().join(name).components().collect() };
         let (home, songs) = (disk("E/Dracanto"), disk("E/Karaoke/Pop"));
         let way = way_to(&songs, &home).unwrap();
         assert_eq!(way, "../Karaoke/Pop");

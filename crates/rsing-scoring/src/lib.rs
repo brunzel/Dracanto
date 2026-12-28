@@ -187,7 +187,9 @@ pub fn line_bonus_factor(coverage: f64) -> f64 {
     } else if coverage >= 0.9 {
         1.0
     } else {
-        ((coverage - 0.4) * 2.0).powi(2)
+        // Not `powi`: some systems round its last bit in another way.
+        let share = (coverage - 0.4) * 2.0;
+        share * share
     }
 }
 

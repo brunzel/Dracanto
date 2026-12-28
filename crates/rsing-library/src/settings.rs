@@ -860,7 +860,11 @@ mod tests {
     #[test]
     fn the_portable_game_finds_its_folders_on_a_disk_with_another_name() {
         let disks = tempfile::tempdir().unwrap();
-        let at = |place: &str| disks.path().join(place).to_str().unwrap().to_string();
+        // With the separators of the system, as the game writes them.
+        let at = |place: &str| {
+            let place: PathBuf = disks.path().join(place).components().collect();
+            place.to_str().unwrap().to_string()
+        };
         let settings = |disk: &str| Settings {
             song_folders: vec![at(&format!("{disk}/Songs")), at("gone")],
             output_folder: at(&format!("{disk}/Party")),
