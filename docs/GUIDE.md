@@ -28,7 +28,7 @@ instead, see [Take the game along](help/en/data.md#take-the-game-along).
 
 Dracanto comes without music. You bring your own [songs](#song-library).
 
-Beside each archive is a file with the ending `.sha256`. Compare its checksum if
+On the page of the release, GitHub shows the SHA-256 checksum of each file. Compare it if
 you want to be sure that the download is complete and unchanged.
 
 ### macOS
