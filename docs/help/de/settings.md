@@ -205,8 +205,8 @@ Welche Zeilen am Ende einen Kommentar bekommen: **Nur gute**, **Alle** oder kein
 <!-- id: Effects -->
 ### Effekte
 
-Sterne, Ringe, fliegende Punkte und das Licht im Takt, während du singst. Schaltest du sie aus, bleiben
-Noten, Punkte und Kommentare.
+Sterne, Ringe und fliegende Punkte, während du singst. Schaltest du sie aus, bleiben Noten, Punkte und
+Kommentare.
 
 <!-- id: TimeDisplay -->
 ### Zeit

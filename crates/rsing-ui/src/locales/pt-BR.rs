@@ -742,7 +742,7 @@
     ("Bars", "Barras"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "O que um cartão de pontos mostra ao lado dos pontos: uma barra para as últimas frases, o sinal do microfone ou os pontos ainda possíveis."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "Quais frases recebem um comentário no fim: só as boas, todas ou nenhuma."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "Faíscas, anéis, pontos voando e luz no ritmo da música enquanto você canta."),
+    ("Sparks, rings and flying points while you sing.", "Faíscas, anéis e pontos voando enquanto você canta."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "O que aparece à direita da barra de tempo: a duração da música ou o tempo restante."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "Os resultados dão um título a cada pontuação, de Antitalento a Ultrastar."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "Como se vê qual sílaba está sendo cantada: a cor desliza, muda de uma vez, a sílaba aumenta ou uma bolinha vai pulando."),

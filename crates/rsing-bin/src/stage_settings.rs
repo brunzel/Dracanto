@@ -57,7 +57,7 @@ impl FrameRate {
 }
 
 /// Where clicks belong in a song of `length_ms`: at the start of every note that
-/// is sung, at every quarter beat that the light follows, or at both.
+/// is sung, at every quarter beat that the stage follows, or at both.
 fn click_places<'a>(
     clicks: Clicks,
     voices: impl IntoIterator<Item = &'a rsing_ui::SongVoice>,

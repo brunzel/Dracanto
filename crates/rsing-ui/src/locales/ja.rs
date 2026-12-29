@@ -742,7 +742,7 @@
     ("Bars", "黒帯"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "スコアカードでスコアの横に表示するものです。最近のフレーズの評価バー、マイクの音、まだ到達できるスコアから選べます。"),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "どのフレーズの終わりにひとことを出すかを決めます。良いフレーズだけ、すべて、なしから選べます。"),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "歌っている間の火花、輪、飛んでいく点数、拍に合わせた光です。"),
+    ("Sparks, rings and flying points while you sing.", "歌っている間の火花、輪、飛んでいく点数です。"),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "タイムバーの右端に表示するものです。曲の長さか残り時間を選べます。"),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "結果では、どのスコアにも称号が付きます。いちばん下が逆に天才、いちばん上が Ultrastar です。"),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "歌っている音節の見せ方です。色が流れる、すぐに変わる、音節が拡大する、ボールが跳ねて進む、から選べます。"),

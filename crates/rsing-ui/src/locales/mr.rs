@@ -742,7 +742,7 @@
     ("Bars", "पट्ट्या"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "गुण कार्डवर गुणांसोबत काय दिसते: शेवटच्या ओळींसाठी एक पट्टी, मायक्रोफोनचा सिग्नल, किंवा अजून मिळू शकणारे गुण."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "कोणत्या ओळी संपल्यावर प्रतिक्रिया मिळते: चांगल्या, सर्व किंवा कोणत्याही नाही."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "गाताना ठिणग्या, वर्तुळे, उडणारे गुण आणि तालावर चालणारा प्रकाश."),
+    ("Sparks, rings and flying points while you sing.", "गाताना ठिणग्या, वर्तुळे आणि उडणारे गुण."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "वेळेच्या पट्टीच्या उजव्या टोकाला काय दिसते: गाण्याचा अवधी किंवा उरलेला वेळ."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "निकालात प्रत्येक गुणसंख्येला एक किताब मिळतो, बेसूर उस्ताद ते Ultrastar."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "गायला जाणारा शब्दांश कसा दिसतो: रंग सरकतो, रंग लगेच बदलतो, शब्दांश मोठा होतो, किंवा एक चेंडू सोबत उड्या मारतो."),

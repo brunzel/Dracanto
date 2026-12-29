@@ -742,7 +742,7 @@
     ("Bars", "Có viền"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "Thẻ điểm hiện gì bên cạnh điểm: thanh đánh giá các câu vừa hát, âm thanh của micro, hoặc số điểm còn có thể đạt."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "Câu nào được nhận xét khi hát xong: chỉ câu tốt, mọi câu, hoặc không câu nào."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "Tia lửa, vòng sáng, điểm bay và ánh sáng theo nhịp khi bạn hát."),
+    ("Sparks, rings and flying points while you sing.", "Tia lửa, vòng sáng và điểm bay khi bạn hát."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "Nội dung ở đầu bên phải thanh thời gian: độ dài bài hát hoặc thời gian còn lại."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "Phần kết quả tặng mỗi mức điểm một danh hiệu, từ Thánh lạc giọng đến Ultrastar."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "Cách nhận ra âm tiết đang hát: màu trượt dần, màu đổi ngay, âm tiết phóng to, hoặc một quả bóng nảy theo."),

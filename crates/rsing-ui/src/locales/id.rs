@@ -742,7 +742,7 @@
     ("Bars", "Bilah tepi"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "Apa yang tampil di kartu skor di samping poin: bilah untuk baris terakhir, suara mikrofon, atau poin yang masih mungkin diraih."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "Baris mana yang mendapat komentar setelah selesai: yang bagus, semuanya, atau tidak ada."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "Percikan, cincin, poin yang melayang, dan cahaya yang mengikuti irama saat kamu bernyanyi."),
+    ("Sparks, rings and flying points while you sing.", "Percikan, cincin, dan poin yang melayang saat kamu bernyanyi."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "Apa yang tampil di ujung kanan bilah waktu: durasi lagu atau sisa waktu."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "Hasil memberi setiap skor sebuah gelar, dari Jagoan fals sampai Ultrastar."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "Cara menandai suku kata yang sedang dinyanyikan: warnanya bergeser atau langsung berubah, suku katanya membesar, atau bola ikut melompat."),

@@ -529,7 +529,6 @@ pub(super) fn export(settings: Export<'_>) {
                 publish(StageFrame {
                     time_ms: stage_ms,
                     opening_ms: None,
-                    beat: None,
                     role: StageRole::Singing,
                     policy: settings.policy,
                     song: None,

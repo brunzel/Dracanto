@@ -273,7 +273,6 @@ fn export_motion_scenes() {
             publish(StageFrame {
                 time_ms: time,
                 opening_ms: None,
-                beat: (case == "stage").then_some((time as f32 / 500.).fract()),
                 role,
                 policy,
                 song: None,

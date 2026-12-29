@@ -5,7 +5,7 @@ under **Settings → Picture and video → Theme**.
 
 Dracanto has seven themes: **Starlight**, **Aurora**, **Afterglow**, **Warm Sand**,
 **Sage**, **Midnight** and **Retro Blue**. Retro Blue has a background of its own, with a
-band of twinkling stars at the lower edge. It is a bow to the karaoke games of the 2000s.
+band of stars at the lower edge. It is a bow to the karaoke games of the 2000s.
 
 ## Your own theme
 

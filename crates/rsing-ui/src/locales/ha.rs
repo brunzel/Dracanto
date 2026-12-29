@@ -742,7 +742,7 @@
     ("Bars", "Baƙaƙen gefuna"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "Abin da katin maki yake nunawa a gefen maki: sanda ta layukan ƙarshe, sautin makirufo, ko makin da har yanzu zai yiwu."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "Layukan da suke samun magana idan sun ƙare: masu kyau, duka, ko babu."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "Walƙiya, zobba, maki masu tashi da hasken da ke bin bugun kiɗa yayin da kake rera waƙa."),
+    ("Sparks, rings and flying points while you sing.", "Walƙiya, zobba da maki masu tashi yayin da kake rera waƙa."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "Abin da ke gefen dama na sandar lokaci: tsawon waƙa, ko sauran lokaci."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "Sakamako yana ba kowane maki laƙabi, daga Gwanin kuskure zuwa Ultrastar."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "Yadda ake nuna gaɓar da ake rerawa: launi yana zamewa, yana canzawa nan take, gaɓar tana ƙara girma, ko ƙwallo tana tsalle tare da ita."),

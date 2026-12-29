@@ -742,7 +742,7 @@
     ("Bars", "Полосы"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "Что показывает карточка рядом с баллами: шкалу для последних строк, сигнал микрофона или ещё возможные баллы."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "Какие строки в конце получают отзыв: хорошие, все или никакие."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "Искры, кольца, летящие баллы и свет в такт, пока ты поёшь."),
+    ("Sparks, rings and flying points while you sing.", "Искры, кольца и летящие баллы, пока ты поёшь."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "Что стоит справа на шкале времени: длительность песни или оставшееся время."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "В результатах каждая сумма баллов получает титул, от Антиталанта до Ultrastar."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "Как выделяется слог, который поётся: цвет скользит или сразу меняется, слог увеличивается или по тексту прыгает мячик."),

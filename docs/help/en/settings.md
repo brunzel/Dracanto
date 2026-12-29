@@ -209,8 +209,7 @@ Which lines get a word when they are over: **Good lines**, **All lines** or none
 <!-- id: Effects -->
 ### Effects
 
-Stars, rings, flying points and the light in the beat while you sing. Without them, notes,
-points and comments stay.
+Stars, rings and flying points while you sing. Without them, notes, points and comments stay.
 
 <!-- id: TimeDisplay -->
 ### Time

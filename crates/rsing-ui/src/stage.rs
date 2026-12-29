@@ -15,7 +15,6 @@ pub enum StageRole {
 pub struct StageFrame {
     pub time_ms: f64,
     pub opening_ms: Option<f64>,
-    pub beat: Option<f32>,
     pub role: StageRole,
     pub policy: MotionPolicy,
     /// Only while somebody sings.
@@ -24,8 +23,6 @@ pub struct StageFrame {
 /// What the running song adds to the light.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Song {
-    /// Light of the beat, 0 to 1.
-    pub light: f32,
     /// Strength of the chorus, 0 to 1.
     pub chorus: f32,
     /// Form of the singers, 0 to 1.
@@ -45,25 +42,10 @@ pub fn musical_phase(audio_ms: f64, bpm: f64, gap_ms: f64) -> Option<f32> {
     let phase = rsing_format::timing::ms_to_beat(audio_ms, bpm, gap_ms) / 4.;
     phase.is_finite().then(|| phase.rem_euclid(1.) as f32)
 }
-pub fn pulse(frame: StageFrame) -> f32 {
-    if frame.policy.reduced() {
-        return 0.;
-    }
-    frame
-        .beat
-        .filter(|p| p.is_finite())
-        .map_or(0., |p| (1. - p.clamp(0., 1.)).powi(4))
-        * frame.policy.amplitude()
-}
 /// Common limit of all lights that change with the music.
 pub const MAX_LIGHT: f32 = 0.18;
-/// The beat may lighten the picture by less than a tenth.
-const MAX_BEAT: f32 = 0.13;
-/// Opacity of the light behind the notes on the beat.
-pub fn beat_alpha(song: Song, policy: MotionPolicy) -> f32 {
-    let strength = 0.05 + 0.06 * song.chorus.clamp(0., 1.);
-    (strength * song.light.clamp(0., 1.) * policy.amplitude()).min(MAX_BEAT)
-}
+/// The beams wander, but their strength follows the song and the singers only: a light
+/// that swings with the beat or a timer would flicker all evening.
 pub fn draw_stage(list: &mut DrawList, frame: StageFrame, w: f32, h: f32) {
     let time = if frame.policy.reduced() {
         0.
@@ -76,15 +58,10 @@ pub fn draw_stage(list: &mut DrawList, frame: StageFrame, w: f32, h: f32) {
         StageRole::Results => 0.75,
         _ => 1.,
     };
-    let mut intensity = (0.075 + 0.04 * pulse(frame)) * gain;
+    let mut intensity = 0.075 * gain;
     if let Some(song) = frame.song {
         // Verses are calm, a chorus and good singers warm the stage up.
         intensity *= (0.7 + 0.8 * song.heat.clamp(0., 1.)) * (1. + 1.2 * song.chorus);
-        let beat = beat_alpha(song, frame.policy);
-        if beat > 0. {
-            let light = ACCENT.lerp(ACCENT2, 0.35).with_alpha(beat);
-            list.soft_light(-w * 0.15, h * 0.05, w * 1.3, h * 0.95, light);
-        }
     }
     let intensity = intensity.min(MAX_LIGHT);
     for (i, period, color) in [(0., 8., ACCENT), (1., 11., ACCENT2)] {

@@ -50,8 +50,7 @@ pub enum Scenery {
     /// Soft lights, drifting bubbles and stars everywhere.
     #[default]
     Stage,
-    /// A blue gradient with bright bars and stars that twinkle near the lower
-    /// edge.
+    /// A blue gradient with bright bars and stars near the lower edge.
     StarBand,
 }
 

@@ -38,7 +38,6 @@ use winit::event::Ime;
 
 /// A song that opens faster than this shows no waiting screen.
 const WAITING_AFTER: Duration = Duration::from_millis(250);
-const CARET: Duration = Duration::from_millis(530);
 
 /// What the editor needs before a song is open.
 #[derive(Default)]
@@ -198,8 +197,6 @@ pub(super) struct Session {
     /// A long row of syllables stays around this note until then, so that a
     /// second click hits the same one as the first.
     still: Option<(Place, Duration)>,
-    /// The last key, for a caret that does not blink away under it.
-    typed: Duration,
     /// Contents that are not in the file yet. The first one is on its way.
     saves: VecDeque<Vec<u8>>,
     /// The file is read again as soon as they are written.
@@ -240,7 +237,6 @@ impl Session {
             grip: None,
             size: Cell::default(),
             still: None,
-            typed: Duration::ZERO,
             saves: VecDeque::new(),
             reloading: false,
             copies: Copies::default(),
@@ -363,7 +359,6 @@ impl App {
                     self.game.state = AppState::SongSelect;
                     return true;
                 };
-                session.typed = now;
                 session.still = None;
                 if !matches!(session.stage, Stage::Ready(_)) {
                     if matches!(
@@ -449,12 +444,10 @@ impl App {
         if self.game.state != AppState::Editor || text.peek().is_none() {
             return;
         }
-        let now = self.pointer_epoch.elapsed();
         let session = self.editor.as_mut();
         if let Some(session) = session.filter(|s| !s.busy() && s.help.is_none()) {
             session.held = None;
             session.still = None;
-            session.typed = now;
             if let Some(editor) = session.editor_mut() {
                 text.for_each(|typed| editor.text(typed));
             }
@@ -716,7 +709,6 @@ impl App {
             grip: None,
             size: Cell::default(),
             still: None,
-            typed: now,
             saves: VecDeque::new(),
             reloading: false,
             copies: Copies::default(),
@@ -908,9 +900,6 @@ impl App {
         }
         let held = self.editor.as_mut().and_then(|s| s.held.as_mut());
         if let Some(press) = held.and_then(|held| held.due(now)) {
-            if let Some(session) = &mut self.editor {
-                session.typed = now;
-            }
             self.editor_press(press);
         }
     }
@@ -1174,12 +1163,6 @@ fn typed_at(editor: &Editor, w: f32, h: f32) -> Option<Rect> {
     Some(Rect::new(lyrics.centerx(), lyrics.y, 1.0, lyrics.h))
 }
 
-/// Whether the caret of typed text is visible.
-fn caret(since_typing: Duration) -> bool {
-    let still = rsing_ui::motion::policy().reduced();
-    still || (since_typing.as_millis() / CARET.as_millis()).is_multiple_of(2)
-}
-
 /// The picture of the editor with its question. Returns the video if it is shown;
 /// it lies between two parts of the list.
 #[allow(clippy::too_many_arguments)]
@@ -1228,7 +1211,6 @@ pub(super) fn draw(
         locked: session.locked,
         hint: &hint,
         keys: &draw::BUTTONS.map(keys),
-        caret: caret(now.saturating_sub(session.typed)),
         still: session.still(now),
         grip: session.grip,
         drag: hold.and_then(|hold| Some((hold.place(), hold.staff(editor)?))),

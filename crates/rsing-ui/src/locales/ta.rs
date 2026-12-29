@@ -742,7 +742,7 @@
     ("Bars", "பட்டைகள்"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "மதிப்பெண் அட்டை புள்ளிகளின் அருகில் காட்டுவது: கடைசி வரிகளுக்கான பட்டை, மைக்கின் ஒலி அல்லது இன்னும் சாத்தியமான புள்ளிகள்."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "எந்த வரிகள் முடியும்போது ஒரு கருத்து வரும்: நல்ல வரிகள், அனைத்து வரிகள் அல்லது எதுவும் இல்லை."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "நீ பாடும்போது தீப்பொறிகள், வளையங்கள், பறக்கும் புள்ளிகள், தாளத்தைப் பின்பற்றும் ஒளி."),
+    ("Sparks, rings and flying points while you sing.", "நீ பாடும்போது தீப்பொறிகள், வளையங்கள், பறக்கும் புள்ளிகள்."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "நேரப் பட்டையின் வலது முனையில் வருவது: பாடலின் நீளம் அல்லது மீதி நேரம்."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "முடிவுகளில் ஒவ்வொரு மதிப்பெண்ணுக்கும் ஒரு பட்டம் கிடைக்கும், இசைக் குறும்பு முதல் Ultrastar வரை."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "ஓர் அசை பாடப்படுவதைக் காட்டும் முறை: நிறம் சறுக்கும், உடனே மாறும், அசை பெரிதாகும் அல்லது ஒரு பந்து கூடவே துள்ளும்."),

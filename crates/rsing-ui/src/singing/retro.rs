@@ -467,15 +467,20 @@ fn draw_field(
     // The answer to the last note can come when the next line is there already.
     let own = |event: &&HitEvent| event.player == place.player;
     for event in feedback.events().iter().filter(own) {
-        let Some(index) = flashing(event) else {
+        let Some(index) = hit_in_full(event) else {
             continue;
         };
         let line = sheet.model.lines.partition_point(|line| line.last <= index);
-        let found = frame(stage, place, sheet, view, line)
-            .and_then(|frame| Some((frame.note(sheet.model.notes.get(index)?), index)));
-        if let Some((bar, index)) = found {
-            let color = flash_color(&sheet.model.notes[index], place.player);
-            star_effects::flash(list, bar, color, event.age_ms, stage.scale);
+        let bar = frame(stage, place, sheet, view, line)
+            .and_then(|frame| Some(frame.note(sheet.model.notes.get(index)?)));
+        if let Some(bar) = bar {
+            if sheet.model.notes[index].golden {
+                let color = player_color(place.player);
+                let stars = pop_stars(view.samples.len());
+                let (seed, s) = (index as u64, stage.scale);
+                star_effects::pop(list, bar, color, stars, seed, event.age_ms, s);
+            }
+            star_effects::hit(list, bar, event.age_ms, stage.scale);
         }
     }
 }
@@ -505,13 +510,6 @@ fn draw_line(
     let (s, now_ms) = (frame.s, sheet.now_ms);
     let color = player_color(player);
     let still = crate::motion::policy().reduced();
-    let beat = if still {
-        0.75
-    } else {
-        // The notes breathe in the color of their singer.
-        let swing = (1.0 + (now_ms / 1000.0 * 3.0).sin()) / 4.0;
-        swing.sqrt() as f32 / 2.0 + 0.5
-    };
     let seen = (frame.lines.x, frame.lines.right());
     let grey = unsung();
     for note in frame.notes {
@@ -525,7 +523,7 @@ fn draw_line(
             continue;
         }
         let radius = bar.h / 2.0;
-        list.glow_rrect(bar.x, bar.y, bar.w, bar.h, radius, color, 0.75 * beat);
+        list.glow_rrect(bar.x, bar.y, bar.w, bar.h, radius, color, 0.56);
         let shade = match note.golden {
             true if lively => grey.lerp(GOLD, 0.35),
             true => GOLD,
@@ -559,12 +557,23 @@ fn draw_line(
     if !lively {
         return;
     }
+    let sung = [(heard_ms, runs)];
     let share = if view.samples.len() > 1 { 0.7 } else { 1.0 };
     for (i, note) in frame.notes.iter().enumerate().filter(|(_, n)| n.golden) {
         let seed = ((frame.first + i) as u64) << 8 | player as u64;
-        star_effects::golden(list, frame.note(note), seen, seed, now_ms, share, s);
+        let stars = Golden {
+            note: frame.note(note),
+            seen,
+            seed,
+            now_ms,
+            share,
+            scale: s,
+        };
+        let moment = |along: f32| note.start_ms + (note.end_ms - note.start_ms) * f64::from(along);
+        star_effects::golden(list, &stars, |along| reached(&sung, i, moment(along)));
     }
-    let per_slot = twinkles_per_slot(view.samples.len());
+    let (_, runs) = &sung[0];
+    let per_slot = sparks_per_slot(view.samples.len());
     let golden = |run: &&SungRun| run.hit && frame.notes[run.note].golden;
     for run in runs.iter().filter(golden) {
         let held = Held {
@@ -575,7 +584,7 @@ fn draw_line(
             color,
             seed: player as u64,
         };
-        star_effects::twinkle(list, &held, heard_ms, per_slot, s, |ms| frame.x(ms));
+        star_effects::ignite(list, &held, heard_ms, per_slot, s, |ms| frame.x(ms));
     }
 }
 

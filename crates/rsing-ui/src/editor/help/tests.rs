@@ -794,7 +794,6 @@ impl Player {
             keymap: &self.keymap,
             keyboard: self.keyboard,
             now: self.now,
-            blink: true,
         }
     }
 
@@ -856,7 +855,6 @@ fn a_press_shows_what_is_printed_on_its_key() {
             keymap,
             keyboard,
             now: START,
-            blink: true,
         };
         next_line(&view, &mut text, SIZES[1], golden).names()
     };
@@ -1024,7 +1022,6 @@ fn a_sign_that_the_fonts_lack_gives_way_to_the_us_name() {
             mac: false,
         },
         now: START,
-        blink: true,
     };
     let mut picture = |view: &HelpView| {
         let (mut list, mut hits) = (rsing_render::DrawList::new(), Vec::new());

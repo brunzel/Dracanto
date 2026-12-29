@@ -21,8 +21,6 @@ pub struct HelpView<'a> {
     pub keymap: &'a Keymap,
     pub keyboard: Keyboard<'a>,
     pub now: Duration,
-    /// The field that waits for keys is bright now.
-    pub blink: bool,
 }
 
 const ROW: f32 = 30.0;
@@ -378,7 +376,7 @@ fn draw_command(
     c.line(&line.text, text, middle, line.font, TEXT);
     let field = Rect::new(left, y, frame.keys - 14.0 * s, h);
     match pressed {
-        Some(pressed) if marked => return draw_waiting(c, pressed, field, view.blink),
+        Some(pressed) if marked => return draw_waiting(c, pressed, field),
         _ => {}
     }
     if line.shortcuts.is_empty() {
@@ -462,17 +460,12 @@ fn draw_keys(c: &mut Canvas, keys: &Keys, x: f32, y: f32, scale: f32) {
 }
 
 /// The field in the place of the keys while new ones are awaited.
-fn draw_waiting(c: &mut Canvas, pressed: &Pressed, rect: Rect, blink: bool) {
+fn draw_waiting(c: &mut Canvas, pressed: &Pressed, rect: Rect) {
     let s = c.s;
     let (y, h, radius) = (rect.y + 2.0 * s, rect.h - 4.0 * s, 7.0 * s);
     let Rect { x, w, .. } = rect;
     c.list.rrect(x, y, w, h, radius, PANEL.lerp(ACCENT, 0.12));
-    let edge = if blink || matches!(pressed, Pressed::Keys(_)) {
-        ACCENT
-    } else {
-        ACCENT.with_alpha(0.45)
-    };
-    c.list.rrect_stroke(x, y, w, h, radius, 2.0 * s, edge);
+    c.list.rrect_stroke(x, y, w, h, radius, 2.0 * s, ACCENT);
     if let Pressed::Keys(keys) = pressed {
         let scale = ((w - 12.0 * s) / keys.width).min(1.0);
         return draw_keys(c, keys, x + 6.0 * s, rect.centery(), scale * 0.9);
@@ -590,7 +583,6 @@ pub(super) fn check(
         keymap,
         keyboard,
         now: Duration::ZERO,
-        blink: true,
     };
     let mut laid = Laid::default();
     laid.prepare(&view, text, frame);

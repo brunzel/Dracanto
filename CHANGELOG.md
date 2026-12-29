@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- With a picture offset, the sung notes no longer come too late or in jumps
+- The test of the picture offset shows the disc exactly as late as a song shows its notes
+- No more light that swings with the beat or by itself, and no flash on a note that was hit: a single star
+  on its corner instead
+- Golden notes: smaller stars that turn, sparks that take the stars with them while you hit a note, and
+  a small explosion when you hit all of it
+
 ## 1.3.0
 
 - Phones as microphones, without an app (`F10`)

@@ -15,7 +15,6 @@ fn stage_modes_caps_and_determinism() {
     let f = StageFrame {
         time_ms: 0.,
         opening_ms: None,
-        beat: Some(0.),
         role: StageRole::Menu,
         policy: MotionPolicy::default(),
         song: None,
@@ -35,6 +34,12 @@ fn stage_modes_caps_and_determinism() {
     assert_eq!(a.items.len(), 2);
     assert_ne!(a.items[0].aux, b.items[0].aux);
     assert!(a.items.iter().all(|i| i.color[3] <= 0.18));
+    let light = |list: &DrawList| list.items.iter().map(|i| i.color).collect::<Vec<_>>();
+    assert_eq!(
+        light(&a),
+        light(&b),
+        "the beams move, but they do not flicker"
+    );
     let reduced = StageFrame {
         policy: MotionPolicy {
             mode: MotionMode::Reduced,
