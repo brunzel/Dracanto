@@ -89,8 +89,8 @@ fn begin(app: &mut App) {
     press(app, &[KeyCode::KeyR, KeyCode::Enter]);
     assert_eq!(app.game.state, AppState::Countdown);
     app.game.tick_countdown(3_000.0);
-    let session = session(app);
-    app.appoint_referee(&session.engine, session.voices[0].song.lines.len());
+    let mut session = session(app);
+    app.appoint_referee(&session.engine, &session.voices[0].model, &mut session.show);
     app.screen = Screen::Gameplay(Box::new(session));
     app.game.state = AppState::Gameplay;
 }
@@ -246,8 +246,8 @@ fn a_round_that_is_left_is_sung_again_or_counts() {
         assert_eq!(app.contest.party.as_ref().unwrap().completed, 0);
         press(&mut app, &[KeyCode::Enter]);
         app.game.tick_countdown(3_000.0);
-        let session = session(&app);
-        app.appoint_referee(&session.engine, 2);
+        let mut session = session(&app);
+        app.appoint_referee(&session.engine, &session.voices[0].model, &mut session.show);
         app.screen = Screen::Gameplay(Box::new(session));
         judge(&mut app, 100.0, &[900, 1_000]);
         app.contest.judged = vec![1, 1];
@@ -260,6 +260,104 @@ fn a_round_that_is_left_is_sung_again_or_counts() {
             assert!(!app.contest_record().1);
         }
     }
+}
+
+/// Share of the ink over the notes of both singers after a while.
+fn ink(app: &mut App) -> [f32; 2] {
+    let Screen::Gameplay(session) = &mut app.screen else {
+        panic!("nobody sings");
+    };
+    let session = &mut **session;
+    for frame in 0..60 {
+        let now_ms = f64::from(frame) * 16.0;
+        let (engine, voices) = (&mut session.engine, &session.voices);
+        session.show.advance(16.0, now_ms, engine, voices, &[]);
+    }
+    [0, 1].map(|singer| session.show.ink(singer))
+}
+
+#[test]
+fn ink_lands_only_on_the_notes_of_the_leader() {
+    use rsing_library::SheetMode;
+    let mut app = app();
+    app.settings.sheet_mode = SheetMode::Shared;
+    assert_eq!(app.sheet_mode(), SheetMode::Shared);
+    party(&mut app, Mode::BlindInLead, &[1, 1]);
+    begin(&mut app);
+    assert_eq!(
+        app.sheet_mode(),
+        SheetMode::Own,
+        "one of them needs clean notes"
+    );
+    judge(&mut app, 100.0, &[300, 0]);
+    assert_eq!(ink(&mut app), [0.0, 0.0], "nobody has finished a line");
+    let Screen::Gameplay(session) = &mut app.screen else {
+        panic!("nobody sings");
+    };
+    sing_first_line(session);
+    judge(&mut app, 1_000.0, &[300, 900]);
+    assert_eq!(app.contest.judged, [1, 1]);
+    assert_eq!(ink(&mut app), [0.0, 1.0]);
+    // A normal round has none of it.
+    party(&mut app, Mode::Duel, &[1, 1]);
+    begin(&mut app);
+    judge(&mut app, 1_000.0, &[300, 900]);
+    assert_eq!(ink(&mut app), [0.0, 0.0]);
+    assert_eq!(app.sheet_mode(), SheetMode::Shared);
+}
+
+/// The next excerpt begins with ink for whoever leads in the medley so far.
+#[test]
+fn the_lead_of_a_medley_goes_on_in_its_next_song() {
+    let mut app = app();
+    party(&mut app, Mode::MedleyBlindInLead, &[1, 1]);
+    app.game.players.names = vec!["Ann".into(), "Ben".into()];
+    app.medley.enabled = true;
+    let row = |score| rsing_ui::ResultRow {
+        score,
+        ..Default::default()
+    };
+    for (scores, expected) in [
+        (vec![], [0.0, 0.0]),
+        (vec![row(7_000), row(5_000)], [1.0, 0.0]),
+        (vec![row(5_000), row(5_000)], [0.0, 0.0]),
+    ] {
+        app.medley.totals = scores;
+        let mut session = session(&app);
+        app.appoint_referee(&session.engine, &session.voices[0].model, &mut session.show);
+        assert_eq!([0, 1].map(|singer| session.show.ink(singer)), expected);
+    }
+}
+
+#[test]
+fn the_music_stops_for_whole_lines_and_only_in_its_mode() {
+    let mut app = app();
+    app.settings.music_off_share = 100;
+    party(&mut app, Mode::MusicOff, &[1, 1]);
+    begin(&mut app);
+    let volumes = |app: &App| {
+        let Screen::Gameplay(session) = &app.screen else {
+            panic!("nobody sings");
+        };
+        let lines = &session.voices[0].model.lines;
+        let middle = |line: &rsing_ui::song_model::LineSpan| (line.start_ms + line.end_ms) / 2.0;
+        let volume = |line| app.contest.silence.volume(middle(line));
+        lines.iter().map(volume).collect::<Vec<_>>()
+    };
+    assert_eq!(volumes(&app), [1.0, 0.0]);
+    // The share goes into the volume, and the clock of the song runs on.
+    let prefs = app.settings.singing.clone();
+    let videos = song_video::Worker::new();
+    let Screen::Gameplay(session) = &mut app.screen else {
+        panic!("nobody sings");
+    };
+    session.trim(&prefs, &videos, 0.0);
+    assert_eq!(session.audio.volume(), 0.0);
+    session.trim(&prefs, &videos, 1.0);
+    assert!(session.audio.volume() > 0.0);
+    party(&mut app, Mode::Duel, &[1, 1]);
+    begin(&mut app);
+    assert_eq!(volumes(&app), [1.0, 1.0]);
 }
 
 #[test]
@@ -404,7 +502,7 @@ fn the_options_are_kept_and_lead_back_where_they_came_from() {
     // From the settings, the list of modes leads back to them.
     app.game.state = AppState::Settings;
     use rsing_ui::settings_page::Row;
-    for (row, party, at_first) in [(Row::ChallengeModes, false, 0), (Row::PartyModes, true, 15)] {
+    for (row, party, at_first) in [(Row::ChallengeModes, false, 0), (Row::PartyModes, true, 19)] {
         app.settings_page.focus(row);
         press(&mut app, &[KeyCode::Enter]);
         assert_eq!(
@@ -415,9 +513,9 @@ fn the_options_are_kept_and_lead_back_where_they_came_from() {
         let count = |app: &App| contest::selected_modes(&app.settings, party).len();
         assert_eq!(count(&app), at_first);
         for (target, left) in [
-            (ModeTarget::All, 35),
-            (ModeTarget::Mode(0), 34),
-            (ModeTarget::Standard, 15),
+            (ModeTarget::All, 39),
+            (ModeTarget::Mode(0), 38),
+            (ModeTarget::Standard, 19),
             (ModeTarget::None, 0),
             (ModeTarget::Mode(0), 1),
             (ModeTarget::Mode(0), 0),
@@ -451,7 +549,7 @@ fn the_pages_show_the_source_without_looking_for_its_songs() {
     // A list that is gone is not offered by the next page.
     app.open_contest_options(true);
     assert_eq!(shown(&app), Source::All);
-    assert_eq!(app.shown_contest_options().modes.len(), 15);
+    assert_eq!(app.shown_contest_options().modes.len(), 19);
     // Neither is a folder that is not in the new library.
     app.contest.source = Source::Folder("Odd".into());
     let (sender, receiver) = std::sync::mpsc::channel();

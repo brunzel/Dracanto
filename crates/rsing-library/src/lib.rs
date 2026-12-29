@@ -56,5 +56,5 @@ pub use preferences::{
 pub mod singing_prefs;
 pub use singing_prefs::{
     Clicks, ExtraDisplay, LinePraise, LyricEffect, NoteNames, SingScreen, SingingPrefs, VideoFit,
-    VideoShow, MIC_GAIN_MAX_DB, MIC_GAIN_STEP_DB, SONG_VOLUME_STEP,
+    VideoShow, MIC_GAIN_MAX_DB, MIC_GAIN_STEP_DB, SONG_VOLUME_STEP, TRIM_MAX_S, TRIM_MIN_S,
 };

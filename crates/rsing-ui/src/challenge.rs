@@ -1,5 +1,5 @@
 //! Headless Challenge tournament: rotating two-microphone duels and standings.
-use crate::contest::{Deck, Options, Songs};
+use crate::contest::{Choice, Deck, Options, Shelf, Songs};
 use crate::rules::{Conditions, Entrant, Mode, Verdict};
 
 pub const MAX_PARTICIPANTS: usize = 9;
@@ -7,7 +7,10 @@ pub const MAX_ROUNDS: usize = 99;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RoundFocus {
-    Category,
+    /// By what the songs are chosen: genre, year and so on.
+    Kind,
+    /// Which of them.
+    Value,
     Joker,
     #[default]
     Primary,
@@ -68,7 +71,10 @@ pub struct Round {
     pub song: Option<usize>,
     pub scores: Option<[i64; 2]>,
     pub jokers: usize,
-    pub category: usize,
+    /// Places in [`Challenge::choices`] and in its shelves. At first all songs.
+    pub choice: [usize; 2],
+    /// The ones that the last song was drawn from.
+    pub drawn_from: [usize; 2],
     pub mode: Mode,
     /// How the round ended, with the hits of a mode that counts them.
     pub verdict: Option<Verdict>,
@@ -93,6 +99,9 @@ pub struct Challenge {
     /// Smoothed visual snapshot of the preview audio clock; absent while loading.
     pub preview_position_ms: Option<f64>,
     pub options: Options,
+    /// What the songs of a round can be chosen by. Empty if the source is chosen for
+    /// the whole tournament.
+    pub choices: Vec<Choice>,
     /// Average of the latest results of every participant, if there are enough.
     pub averages: Vec<Option<f64>>,
     seed: u64,
@@ -182,7 +191,8 @@ impl Challenge {
                 song: None,
                 scores: None,
                 jokers: options.jokers,
-                category: 0,
+                choice: [0; 2],
+                drawn_from: [0; 2],
                 mode,
                 verdict: None,
                 songs: Songs::default(),
@@ -192,6 +202,7 @@ impl Challenge {
             averages: vec![None; n],
             seed: seed as u64,
             options,
+            choices: Vec::new(),
             deck: Deck::default(),
             standings: names
                 .into_iter()
@@ -232,10 +243,14 @@ impl Challenge {
         let Some(round) = self.current() else {
             return Vec::new();
         };
-        let mut actions = Vec::with_capacity(4);
-        if self.chooses_category() {
-            actions.push(RoundFocus::Category);
-        } else if round.ready() && round.jokers > 0 {
+        let mut actions = Vec::with_capacity(5);
+        if self.chooses() {
+            actions.push(RoundFocus::Kind);
+            if self.kind().is_some_and(|kind| kind.shelves.len() > 1) {
+                actions.push(RoundFocus::Value);
+            }
+        }
+        if round.ready() && round.jokers > 0 {
             actions.push(RoundFocus::Joker);
         }
         actions.extend([RoundFocus::Primary, RoundFocus::Table]);
@@ -249,17 +264,33 @@ impl Challenge {
     }
 
     pub fn navigate_direction(&mut self, direction: crate::navigation::Direction) {
+        use crate::navigation::Direction;
         let controls = self.controls();
         let Some(index) = controls.iter().position(|(focus, _)| *focus == self.focus) else {
             return;
         };
         let rects: Vec<_> = controls.iter().map(|(_, rect)| *rect).collect();
-        self.focus = controls[crate::navigation::neighbor(&rects, index, direction)].0;
+        let next = controls[crate::navigation::neighbor(&rects, index, direction)].0;
+        // Left and right change what is chosen, so up and down go through both
+        // fields one after the other, although they stand side by side.
+        let chooser = |focus: &RoundFocus| matches!(focus, RoundFocus::Kind | RoundFocus::Value);
+        let fields = || controls.iter().map(|(focus, _)| *focus).filter(chooser);
+        let (first, last) = (fields().next(), fields().next_back());
+        self.focus = match (self.focus, direction) {
+            (RoundFocus::Kind, Direction::Down) if last == Some(RoundFocus::Value) => {
+                RoundFocus::Value
+            }
+            (RoundFocus::Value, Direction::Up) => RoundFocus::Kind,
+            (_, Direction::Up) if chooser(&next) => last.unwrap_or(next),
+            (_, Direction::Down) if chooser(&next) => first.unwrap_or(next),
+            _ => next,
+        };
     }
 
     pub fn control_bounds(&self, focus: RoundFocus) -> [f32; 4] {
         match focus {
-            RoundFocus::Category => [150.0, 306.0, 980.0, 46.0],
+            RoundFocus::Kind => [80.0, 306.0, 370.0, 46.0],
+            RoundFocus::Value => [470.0, 306.0, 730.0, 46.0],
             RoundFocus::Joker => [265.0, 602.0, 345.0, 52.0],
             RoundFocus::Table => [962.0, 67.0, 238.0, 46.0],
             RoundFocus::Primary => [
@@ -275,23 +306,74 @@ impl Challenge {
         }
     }
 
-    /// The players choose a folder for their round, unless the songs of the
-    /// contest are chosen already or a medley needs many of them.
-    pub fn chooses_category(&self) -> bool {
-        let open = |r: &Round| r.song.is_none() && r.mode.medley().is_none();
-        self.options.source == crate::contest::Source::All && self.current().is_some_and(open)
+    /// The players choose where the song of their round comes from, unless that is
+    /// decided for the whole tournament or a medley needs many songs. After the first
+    /// draw it is worth something only with a joker: whoever wants a song from
+    /// somewhere else has to draw again.
+    pub fn chooses(&self) -> bool {
+        let open = |r: &Round| r.mode.medley().is_none() && (r.song.is_none() || r.jokers > 0);
+        self.choices.len() > 1 && self.current().is_some_and(open)
     }
 
-    /// Category stays locked after the first draw, including retries/aborts.
-    pub fn change_category(&mut self, delta: i32, count: usize) {
-        if !self.chooses_category() {
+    /// By what the songs of this round are chosen.
+    pub fn kind(&self) -> Option<&Choice> {
+        self.choices.get(self.current()?.choice[0])
+    }
+
+    /// The songs that this round is drawn from; none if the source decides it.
+    pub fn shelf(&self) -> Option<&Shelf> {
+        let round = self.current().filter(|r| r.mode.medley().is_none())?;
+        self.kind()?.shelves.get(round.choice[1])
+    }
+
+    /// The next field after this one is chosen: at last the button that draws.
+    pub fn accept_choice(&mut self) {
+        let several = self.kind().is_some_and(|kind| kind.shelves.len() > 1);
+        self.focus = match self.focus {
+            RoundFocus::Kind if several => RoundFocus::Value,
+            _ if self.current().is_some_and(Round::ready) => RoundFocus::Joker,
+            _ => RoundFocus::Primary,
+        };
+    }
+
+    /// What the song of this round was chosen by; empty without a choice.
+    pub fn chosen_name(&self, round: usize) -> &str {
+        let name = self.rounds.get(round).and_then(|round| {
+            let [kind, shelf] = round.drawn_from;
+            Some(self.choices.get(kind)?.shelves.get(shelf)?.name.as_str())
+        });
+        name.unwrap_or_default()
+    }
+
+    /// Another kind, or another one of its shelves.
+    pub fn change_choice(&mut self, field: RoundFocus, delta: i32) {
+        if !self.chooses() || delta == 0 {
             return;
         }
-        if let Some(round) = self.rounds.get_mut(self.completed) {
-            if round.song.is_none() && count > 0 {
-                round.category =
-                    (round.category as i64 + delta as i64).rem_euclid(count as i64) as usize;
-            }
+        let shelves = self.kind().map_or(0, |kind| kind.shelves.len());
+        let kinds = self.choices.len();
+        let Some(round) = self.rounds.get_mut(self.completed) else {
+            return;
+        };
+        let turn = |value: usize, count: usize| {
+            (value as i64 + i64::from(delta)).rem_euclid(count.max(1) as i64) as usize
+        };
+        round.choice = match field {
+            RoundFocus::Kind => [turn(round.choice[0], kinds), 0],
+            RoundFocus::Value => [round.choice[0], turn(round.choice[1], shelves)],
+            _ => return,
+        };
+    }
+
+    /// The songs of the next draw.
+    pub fn pool(&self, library: &[rsing_library::SongIndexEntry]) -> Vec<usize> {
+        let source = &self.options.source;
+        if self.current().is_some_and(|r| r.mode.medley().is_some()) {
+            return source.medley_pool(library, None, self.options.medley_tagged);
+        }
+        match self.shelf() {
+            Some(shelf) => shelf.songs.clone(),
+            None => source.pool(library, None),
         }
     }
 
@@ -319,6 +401,7 @@ impl Challenge {
             round.jokers -= 1;
         }
         round.song = round.songs.drawn.last().copied();
+        round.drawn_from = round.choice;
         self.focus = RoundFocus::Primary;
         self.presentation_ms = 0.0;
         self.preview_position_ms = None;
@@ -326,7 +409,7 @@ impl Challenge {
     }
 
     /// Take back a drawn song that cannot be played. The players are not to
-    /// blame: the next draw is free, and they may choose another category.
+    /// blame: the next draw is free, and they may choose another shelf.
     pub fn discard_song(&mut self) {
         let Some(round) = self.rounds.get_mut(self.completed) else {
             return;
@@ -477,6 +560,33 @@ mod tests {
     use crate::contest::Source;
     use std::collections::HashSet;
 
+    /// All songs, and three genres.
+    fn choices() -> Vec<Choice> {
+        use crate::contest::ChooseBy;
+        let shelf = |name: &str, songs: &[usize]| Shelf {
+            name: name.into(),
+            songs: songs.to_vec(),
+        };
+        vec![
+            Choice {
+                by: ChooseBy::All,
+                shelves: vec![shelf("", &[0, 1, 2, 3, 4, 5, 6])],
+            },
+            Choice {
+                by: ChooseBy::Group(rsing_library::GroupBy::Genre),
+                shelves: vec![
+                    shelf("Pop", &[0, 1]),
+                    shelf("Rock", &[2, 3]),
+                    shelf("", &[4]),
+                ],
+            },
+        ]
+    }
+    fn choosing(n: usize, rounds: usize) -> Challenge {
+        let mut c = game(n, rounds);
+        c.choices = choices();
+        c
+    }
     fn game(n: usize, rounds: usize) -> Challenge {
         Challenge::new((0..n).map(|i| format!("Player {i}")).collect(), rounds, 3).unwrap()
     }
@@ -545,18 +655,20 @@ mod tests {
         assert!(!c.draw_song(&[0], 0.0));
     }
     #[test]
-    fn jokers_pool_exhaustion_and_category_lock() {
-        let mut c = game(3, 3);
+    fn jokers_and_pool_exhaustion() {
+        let mut c = choosing(3, 3);
         assert!(!c.draw_song(&[], 0.0));
-        c.change_category(1, 3);
+        c.change_choice(RoundFocus::Kind, 1);
         let mut seen = HashSet::new();
         for _ in 0..6 {
             assert!(c.draw_song(&[0, 1, 2, 3, 4, 5, 6], 0.0));
             assert!(seen.insert(c.current().unwrap().song.unwrap()));
         }
         assert!(!c.draw_song(&[0, 1], 0.0));
-        c.change_category(1, 3);
-        assert_eq!(c.current().unwrap().category, 1);
+        // Without a joker nothing can be drawn, so there is nothing to choose.
+        assert!(!c.chooses());
+        c.change_choice(RoundFocus::Kind, 1);
+        assert_eq!(c.current().unwrap().choice, [1, 0]);
         assert_eq!(c.completed, 0); // Browsing/canceling does not score.
         c.record(0, [0, 0]);
         c.draw_song(&[5, 6], 0.0);
@@ -566,7 +678,7 @@ mod tests {
     }
     #[test]
     fn an_unplayable_song_is_replaced_for_free() {
-        let mut c = game(2, 2);
+        let mut c = choosing(2, 2);
         for _ in 0..6 {
             c.draw_song(&[0, 1, 2], 0.0);
         }
@@ -574,8 +686,8 @@ mod tests {
         let broken = c.current().unwrap().song.unwrap();
         c.discard_song();
         assert_eq!(c.completed, 0);
-        c.change_category(1, 3);
-        assert_eq!(c.current().unwrap().category, 1);
+        c.change_choice(RoundFocus::Kind, 1);
+        assert_eq!(c.current().unwrap().choice, [1, 0]);
         // Neither this round nor a later one offers the song again.
         for round in 0..2 {
             assert!(c.draw_song(&[0, 1, 2], 0.0));
@@ -589,6 +701,70 @@ mod tests {
         assert!(c.draw_song(&[4], 0.0));
         assert_eq!(c.current().unwrap().jokers, 5);
     }
+
+    #[test]
+    fn a_joker_pays_for_a_song_from_somewhere_else() {
+        let mut c = choosing(2, 2);
+        assert_eq!(c.pool(&[]), [0, 1, 2, 3, 4, 5, 6]);
+        // The first choice is free.
+        c.change_choice(RoundFocus::Kind, 1);
+        c.change_choice(RoundFocus::Value, -1);
+        assert_eq!(c.pool(&[]), [4]);
+        c.change_choice(RoundFocus::Value, -1);
+        assert!(c.draw_song(&c.pool(&[]), 0.0));
+        assert_eq!(c.current().unwrap().song, Some(2));
+        assert_eq!(c.current().unwrap().jokers, 5);
+        assert_eq!(c.chosen_name(0), "Rock");
+        // Looking around costs nothing and leaves the song.
+        c.change_choice(RoundFocus::Value, -1);
+        assert_eq!(c.current().unwrap().song, Some(2));
+        assert_eq!(c.current().unwrap().jokers, 5);
+        assert_eq!(c.chosen_name(0), "Rock", "the song is still from there");
+        // The draw costs a joker, from the same shelf or from another one.
+        assert!(c.draw_song(&c.pool(&[]), 0.0));
+        assert!([0, 1].contains(&c.current().unwrap().song.unwrap()));
+        assert_eq!(c.current().unwrap().jokers, 4);
+        assert_eq!(c.chosen_name(0), "Pop");
+        // Another kind begins with its first shelf, and the next round with all songs.
+        c.change_choice(RoundFocus::Kind, 1);
+        assert_eq!(c.current().unwrap().choice, [0, 0]);
+        c.record(0, [1, 0]);
+        assert_eq!(c.current().unwrap().choice, [0, 0]);
+        assert_eq!(c.chosen_name(1), "");
+    }
+
+    #[test]
+    fn both_fields_of_the_choice_are_reached_one_after_the_other() {
+        use crate::navigation::Direction::{Down, Up};
+        let mut c = choosing(2, 2);
+        c.navigate_direction(Up);
+        assert_eq!(c.focus, RoundFocus::Kind, "all songs have no second field");
+        c.accept_choice();
+        assert_eq!(c.focus, RoundFocus::Primary);
+        c.navigate_direction(Up);
+        c.change_choice(c.focus, 1);
+        c.navigate_direction(Up);
+        assert_eq!(c.focus, RoundFocus::Table);
+        for expected in [RoundFocus::Kind, RoundFocus::Value, RoundFocus::Primary] {
+            c.navigate_direction(Down);
+            assert_eq!(c.focus, expected);
+        }
+        for expected in [RoundFocus::Value, RoundFocus::Kind, RoundFocus::Table] {
+            c.navigate_direction(Up);
+            assert_eq!(c.focus, expected);
+        }
+        c.focus = RoundFocus::Kind;
+        c.accept_choice();
+        assert_eq!(c.focus, RoundFocus::Value);
+        c.accept_choice();
+        assert_eq!(c.focus, RoundFocus::Primary);
+        // With a song, a new choice is there to draw again.
+        c.draw_song(&[0, 1, 2], 0.0);
+        c.focus = RoundFocus::Value;
+        c.accept_choice();
+        assert_eq!(c.focus, RoundFocus::Joker);
+    }
+
     #[test]
     fn bounded_setup_and_long_tournaments() {
         assert!(Challenge::new(vec![], 1, 0).is_none());
@@ -601,9 +777,9 @@ mod tests {
 
     #[test]
     fn navigation_never_draws_or_spends_jokers_and_skips_unavailable_actions() {
-        let mut c = game(2, 2);
+        let mut c = choosing(2, 2);
         c.navigate(-1);
-        assert_eq!(c.focus, RoundFocus::Category);
+        assert_eq!(c.focus, RoundFocus::Kind);
         c.navigate(-1);
         assert_eq!(c.focus, RoundFocus::Table);
         assert_eq!(c.current().unwrap().song, None);
@@ -630,7 +806,7 @@ mod tests {
         assert_eq!(c.presentation_ms, 0.0);
         assert_eq!(c.preview_position_ms, None);
         c.navigate(-1);
-        assert_eq!(c.focus, RoundFocus::Category);
+        assert_eq!(c.focus, RoundFocus::Kind);
     }
 
     fn with(n: usize, rounds: usize, options: Options) -> Challenge {
@@ -774,9 +950,9 @@ mod tests {
             ..Default::default()
         };
         let mut c = with(2, 2, options);
-        assert!(!c.chooses_category());
-        c.change_category(1, 3);
-        assert_eq!(c.current().unwrap().category, 0);
+        assert!(!c.chooses());
+        c.change_choice(RoundFocus::Kind, 1);
+        assert_eq!(c.current().unwrap().choice, [0, 0]);
         c.navigate(1);
         assert_eq!(c.focus, RoundFocus::Table);
         // Without jokers the first song is the only one.

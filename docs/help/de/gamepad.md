@@ -63,7 +63,7 @@ ein, und ein Handy, das weg ist, entfernt er.
 |---|---|---|
 | Menü | Options | Pause oder weiter |
 | B | Kreis | den Song verlassen; in der Pause: weiter |
-| X | Quadrat | eine lange Pause oder das Ende überspringen |
+| X | Quadrat | eine lange Gesangspause oder das Ende überspringen |
 | Y | Dreieck | Noten, Punkte, Text und Zeit nacheinander ausblenden |
 | Ansicht | Share, Create | diese Hilfe |
 

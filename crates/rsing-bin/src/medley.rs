@@ -58,10 +58,11 @@ pub(super) struct Prepared {
     pub(super) pictures: Option<song_pictures::Pictures>,
 }
 impl Prepared {
-    pub(super) fn range(&self) -> song_start::Range {
-        song_start::Range {
+    pub(super) fn range(&self) -> Range {
+        Range {
             start_ms: self.clock.position_ms(),
             end_ms: Some(self.end_ms),
+            ..Default::default()
         }
     }
 }
@@ -128,7 +129,7 @@ pub(super) struct MedleyMode {
     pub remaining: VecDeque<usize>,
     pub total: usize,
     pub played: usize,
-    totals: Vec<rsing_ui::ResultRow>,
+    pub(super) totals: Vec<rsing_ui::ResultRow>,
     /// The songs so far, to leaf through at the end.
     songs: Vec<results_pages::SongPage>,
     pub error: Option<&'static str>,
@@ -724,12 +725,12 @@ impl App {
             difficulties[0],
         );
         self.configure_engine(&mut engine);
-        self.appoint_referee(&engine, ready.song.lines.len());
         let song_start::Stage { voices, mut show } = {
             let view = self.stage_view();
             self.counting.take_stage(&ready.song, view)
         };
         show.start_hidden(self.hidden_parts());
+        self.appoint_referee(&engine, &voices[0].model, &mut show);
         self.stage_extras.reset_vocal_hint();
         self.set_the_stage(&audio, &engine, &voices, &mut show, ready.end_ms);
         audio.start();

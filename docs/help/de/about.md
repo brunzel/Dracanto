@@ -19,8 +19,8 @@ du einen findest, melde ihn bitte.
 
 KI im Spiel selbst dient nur einem Zweck: Sie trennt in einem Song den Gesang von der Musik, damit du den
 Originalgesang leiser oder ausschalten und selbst singen kannst. Sie ist optional und läuft nur lokal auf
-deinem Computer, nicht in einer Cloud. Sie ist aus, bis du die
-[Gesangstrennung](settings.md#gesangstrennung) einschaltest; dann lädt das Spiel das KI-Modell HTDemucs
+deinem Computer, nicht in einer Cloud. Sie ist aus, bis du
+[Instrumental per KI](settings.md#instrumental-per-ki) einschaltest; dann lädt das Spiel das KI-Modell HTDemucs
 herunter. Deine Stimme misst es mit gewöhnlicher Mathematik. Songs und Stimmen werden nicht ins
 Internet geschickt.
 

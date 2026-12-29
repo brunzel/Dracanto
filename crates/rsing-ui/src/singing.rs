@@ -327,16 +327,16 @@ pub fn draw_gameplay(
     let players = view.names.len();
     let layout = StageLayout::with_voices(players, sung.len(), view.large_lyrics, width, height)
         .with_own_sheets(view.own_sheets(&sung));
-    // The first line is shown while the song is counted in, even if a long
-    // intro follows.
-    let counted = 1.0 - crate::count_in::handover(view.count_in_ms.unwrap_or(0.0));
+    // The count-in shows what stands there when the song starts. Before a long intro
+    // that is nothing, or the notes would leave right after the last number.
+    let start_ms = view.count_in_ms.and(view.playback_start_ms);
+    let shown_ms = start_ms.map_or(clock_ms, |start| clock_ms.max(start));
     let models = || sung.iter().map(|&voice| &view.voices[voice].model);
-    let presence = common_presence(models(), clock_ms, view.mic_delay_ms).max(counted);
+    let presence = common_presence(models(), shown_ms, view.mic_delay_ms);
     let sheet = |storey: usize, own: Option<usize>| {
         let mut sheet = Sheet::new(view, sung[storey], storey, &layout, clock_ms, own);
         if sung.len() > 1 {
-            let own = sheet.model.presence(clock_ms, view.mic_delay_ms);
-            sheet.lit = own.max(counted);
+            sheet.lit = sheet.model.presence(shown_ms, view.mic_delay_ms);
         }
         sheet
     };
@@ -427,6 +427,20 @@ pub fn draw_gameplay(
         draw_bursts(list, fields, feedback);
     }
     list.present_since(start, [0.0, 0.0], sheet_alpha * full);
+    // The ink lies on everything that the notes show, but not on whose they are.
+    for sheet in fields.iter().filter(|sheet| sheet.own.is_some()) {
+        let player = sheet.singers[0];
+        let amount = show.ink(player) * sheet_alpha;
+        crate::ink_blots::draw(
+            list,
+            sheet.panel,
+            sheet.panel,
+            amount,
+            clock_ms,
+            player,
+            layout.scale,
+        );
+    }
     if sheets.len() > 1 {
         for sheet in &sheets {
             let start = list.items.len();
@@ -452,7 +466,7 @@ pub fn draw_gameplay(
         for sheet in if words { &sheets } else { fields } {
             let start = list.items.len();
             draw_waiting(text, gpu, list, &layout, sheet, view, words);
-            list.present_since(start, [0.0, 0.0], presence * moved);
+            list.present_since(start, [0.0, 0.0], presence * moved * entered);
         }
     }
     // In a long rest nothing is sung at the goal, so there is no hurry to show.
@@ -480,7 +494,8 @@ pub fn draw_gameplay(
         view,
         rest,
         clock_ms,
-        1.0 - presence,
+        // Not beside the number of the count-in.
+        (1.0 - presence) * entered,
     );
     if let (1, 2) = (sung.len(), view.voices.len()) {
         // Nobody sings the other voice, but it goes on in the rests of this one.
@@ -2004,6 +2019,80 @@ fn draw_crown(list: &mut DrawList, layout: &StageLayout, show: &Show) {
     draw_icon(list, "crown", rect, GOLD);
 }
 
+/// The part of the song that a time bar stands for, and where it is now.
+#[derive(Clone, Copy, Debug)]
+struct SongSpan {
+    from: f64,
+    to: f64,
+    now: f64,
+}
+
+impl SongSpan {
+    fn new(sheets: &[Sheet], view: &GameplayView<'_>) -> Self {
+        let last = sheets.iter().map(|sheet| sheet.model.end_ms());
+        let last = || last.fold(0.0, f64::max);
+        Self {
+            from: view.playback_start_ms.unwrap_or(0.0),
+            to: view.audio_duration_ms.unwrap_or_else(last),
+            now: sheets[0].now_ms,
+        }
+    }
+
+    fn total(&self) -> f64 {
+        (self.to - self.from).max(1.0)
+    }
+
+    /// Where this moment stands on a bar.
+    fn x(&self, bar: Rect, ms: f64) -> f32 {
+        bar.x + bar.w * ((ms - self.from) / self.total()).clamp(0.0, 1.0) as f32
+    }
+
+    /// What stands at both ends of the bar: the time so far, and the whole or the
+    /// remaining one.
+    fn times(&self, remaining: bool) -> [String; 2] {
+        let total = self.total();
+        let sung = (self.now - self.from).clamp(0.0, total);
+        let end = if remaining {
+            format!("-{}", mmss(total - sung))
+        } else {
+            mmss(total)
+        };
+        [mmss(sung), end]
+    }
+}
+
+/// What the time bar of every singing screen tells about one voice: where there is
+/// something to sing, so breaks can be seen coming, the chorus, and how well each
+/// line went.
+fn draw_lane(list: &mut DrawList, lane: Rect, sheet: &Sheet, show: &Show, span: SongSpan, s: f32) {
+    let (model, radius) = (sheet.model, (lane.h / 2.0).min(1.5 * s));
+    let mut stretch = |from: f64, to: f64, color: Color| {
+        let (x0, x1) = (span.x(lane, from), span.x(lane, to));
+        if x1 > x0 {
+            list.rrect(x0, lane.y, (x1 - x0).max(1.0), lane.h, radius, color);
+        }
+    };
+    stretch(span.from, span.to, ON_SCRIM.with_alpha(0.14));
+    for &(from, to) in &model.sections {
+        stretch(from, to, ON_SCRIM.with_alpha(0.32));
+    }
+    for &(from, to) in &model.choruses {
+        stretch(from, to, ON_SCRIM.with_alpha(0.30));
+    }
+    for (index, line) in model.lines.iter().enumerate() {
+        if let Some(result) = show.line_result(sheet.voice, index) {
+            stretch(line.start_ms, line.end_ms, line_color(f64::from(result)));
+        }
+    }
+}
+
+/// The needle of a time bar.
+fn draw_now(list: &mut DrawList, bar: Rect, span: SongSpan, h: f32, s: f32) {
+    let (x, w) = (span.x(bar, span.now), 4.0 * s);
+    let y = bar.centery() - h / 2.0;
+    list.rrect(x - w / 2.0, y, w, h, w / 2.0, ON_SCRIM);
+}
+
 /// Song position, sung stretches and how well each line went: one lane per
 /// voice on the stage.
 fn draw_time_bar(
@@ -2016,81 +2105,34 @@ fn draw_time_bar(
     show: &Show,
 ) {
     let s = layout.scale;
-    let clock_ms = sheets[0].now_ms;
-    let origin = view.playback_start_ms.unwrap_or(0.0);
-    let last = sheets.iter().map(|sheet| sheet.model.end_ms());
-    let last = || last.fold(0.0, f64::max);
-    let end = view.audio_duration_ms.unwrap_or_else(last);
-    let total = (end - origin).max(1.0);
+    let span = SongSpan::new(sheets, view);
     let r = layout.time_bar();
-    let at = |ms: f64| r.x + r.w * ((ms - origin) / total).clamp(0.0, 1.0) as f32;
     let first = layout.lane(0);
     let lanes = layout.lane(sheets.len() - 1).bottom() - first.y;
     underlay(list, Rect::new(first.x, first.y, first.w, lanes), s);
-    for Sheet {
-        model,
-        voice,
-        storey,
-        ..
-    } in sheets
-    {
-        let lane = layout.lane(*storey);
-        let radius = (lane.h / 2.0).min(1.5 * s);
-        let mut stretch = |from: f64, to: f64, color: Color| {
-            let (x0, x1) = (at(from), at(to));
-            if x1 > x0 {
-                list.rrect(x0, lane.y, (x1 - x0).max(1.0), lane.h, radius, color);
-            }
-        };
-        stretch(origin, end, ON_SCRIM.with_alpha(0.14));
-        // Where there is something to sing, so breaks can be seen coming. The
-        // chorus stands out.
-        for &(from, to) in &model.sections {
-            stretch(from, to, ON_SCRIM.with_alpha(0.32));
-        }
-        for &(from, to) in &model.choruses {
-            stretch(from, to, ON_SCRIM.with_alpha(0.30));
-        }
-        for (index, line) in model.lines.iter().enumerate() {
-            if let Some(result) = show.line_result(*voice, index) {
-                stretch(line.start_ms, line.end_ms, line_color(f64::from(result)));
-            }
-        }
+    for sheet in sheets {
+        draw_lane(list, layout.lane(sheet.storey), sheet, show, span, s);
     }
-    let now = at(clock_ms);
-    let (w, h) = (4.0 * s, lanes + 10.0 * s);
-    list.rrect(
-        now - w / 2.0,
-        r.centery() - h / 2.0,
-        w,
-        h,
-        w / 2.0,
-        ON_SCRIM,
-    );
+    draw_now(list, r, span, lanes + 10.0 * s, s);
 
     let font = FontSpec::body(18.0 * s);
     let y = r.centery() - 12.0 * s;
-    let clock = mmss((clock_ms - origin).clamp(0.0, total));
+    let [sung, end] = span.times(show.options().time_remaining);
     let start = list.items.len();
     label(
         text,
         gpu,
         list,
-        &clock,
+        &sung,
         40.0 * s,
         y,
         font,
         ON_SCRIM,
         60.0 * s,
     );
-    let total = if show.options().time_remaining {
-        format!("-{}", mmss((end - clock_ms).clamp(0.0, total)))
-    } else {
-        mmss(total)
-    };
-    let tw = text.measure(&total, font, None).0;
+    let tw = text.measure(&end, font, None).0;
     let x = layout.width - 40.0 * s - tw;
-    label(text, gpu, list, &total, x, y, font, ON_SCRIM, tw + s);
+    label(text, gpu, list, &end, x, y, font, ON_SCRIM, tw + s);
     list.outline_since(start, 1.2 * s, Color::BLACK.with_alpha(0.5));
 }
 

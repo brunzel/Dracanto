@@ -314,28 +314,15 @@ impl SongSelectState {
         if self.group_by == GroupBy::Folder {
             return self.folder_tabs(songs);
         }
-        // Pop and POP are the same; the first spelling is shown.
-        let mut groups: HashMap<String, (String, Vec<usize>)> = HashMap::new();
-        for (index, song) in songs.iter().enumerate().filter(|(_, s)| self.offers(s)) {
-            for value in shared_values(self.group_by, song, &self.names[index].by_artist) {
-                let (_, list) = groups
-                    .entry(fold(&value))
-                    .or_insert_with(|| (value, Vec::new()));
-                if list.last() != Some(&index) {
-                    list.push(index);
-                }
-            }
-        }
-        let mut groups: Vec<_> = groups.into_iter().collect();
-        // Songs that do not say it come last.
-        groups.sort_by(|(a, _), (b, _)| (a.is_empty(), a).cmp(&(b.is_empty(), b)));
+        let offered = songs.iter().enumerate().filter(|(_, s)| self.offers(s));
+        let groups = shared_groups(offered.map(|(index, song)| {
+            let artist = &self.names[index].by_artist;
+            (index, shared_values(self.group_by, song, artist))
+        }));
         let tab = |(key, (value, songs)): (String, (String, Vec<usize>))| Tab {
             group: Group::Shared {
                 code: format!("/{}/{key}", self.group_by.code()),
-                label: match (self.group_by, value.parse::<i64>()) {
-                    (GroupBy::Decade, Ok(first)) => format!("{first}–{}", first + 9),
-                    _ => value,
-                },
+                label: value_label(self.group_by, value),
             },
             songs,
         };
@@ -1000,6 +987,73 @@ impl SongSelectState {
     }
 }
 
+/// Songs with the same value, by its folded name: how the first of them writes it,
+/// and all of them. Songs that do not say it come last.
+fn shared_groups(
+    songs: impl Iterator<Item = (usize, Vec<String>)>,
+) -> Vec<(String, (String, Vec<usize>))> {
+    // Pop and POP are the same; the first spelling is shown.
+    let mut groups: HashMap<String, (String, Vec<usize>)> = HashMap::new();
+    for (index, values) in songs {
+        for value in values {
+            let (_, list) = groups
+                .entry(fold(&value))
+                .or_insert_with(|| (value, Vec::new()));
+            if list.last() != Some(&index) {
+                list.push(index);
+            }
+        }
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by(|(a, _), (b, _)| (a.is_empty(), a).cmp(&(b.is_empty(), b)));
+    groups
+}
+
+/// A decade is known by its first year and shown with its last one, too.
+fn value_label(by: GroupBy, value: String) -> String {
+    match (by, value.parse::<i64>()) {
+        (GroupBy::Decade, Ok(first)) => format!("{first}–{}", first + 9),
+        _ => value,
+    }
+}
+
+/// The songs of a contest by what they say about themselves: a name, empty for
+/// songs that do not say it, and their places in the library. Without `by`, it is
+/// their year.
+pub fn challenge_shelves(
+    songs: &[SongIndexEntry],
+    by: Option<GroupBy>,
+) -> Vec<(String, Vec<usize>)> {
+    let suited = || songs.iter().enumerate().filter(|(_, s)| suits_challenge(s));
+    if by == Some(GroupBy::Folder) {
+        // In the order of the library, as everywhere.
+        let names = folders(suited().map(|(_, song)| song));
+        let of = |name: String| {
+            let songs = challenge_pool(songs, Some(&name));
+            match name.as_str() {
+                UNCATEGORIZED => (tr("Uncategorized").into(), songs),
+                _ => (name, songs),
+            }
+        };
+        return names.into_iter().map(of).collect();
+    }
+    let values = |song: &SongIndexEntry| match by {
+        Some(by) => shared_values(by, song, &song.artist),
+        None => vec![year(song).map_or_else(String::new, |year| year.to_string())],
+    };
+    let groups = shared_groups(suited().map(|(index, song)| (index, values(song))));
+    let shelf = |(_, (value, songs)): (String, (String, Vec<usize>))| {
+        (by.map_or(value.clone(), |by| value_label(by, value)), songs)
+    };
+    groups.into_iter().map(shelf).collect()
+}
+
+/// The year of a song, if it can be one.
+fn year(song: &SongIndexEntry) -> Option<i64> {
+    let year = song.metadata.year?;
+    (1000..10_000).contains(&year).then_some(year)
+}
+
 /// The values of a song that it is grouped by; one empty value if it has none.
 fn shared_values(by: GroupBy, song: &SongIndexEntry, artist: &str) -> Vec<String> {
     let data = &song.metadata;
@@ -1013,8 +1067,7 @@ fn shared_values(by: GroupBy, song: &SongIndexEntry, artist: &str) -> Vec<String
         GroupBy::Language => listed(&data.language),
         GroupBy::Edition => listed(&data.edition),
         GroupBy::Decade => {
-            let year = data.year.filter(|year| (1000..10_000).contains(year));
-            let decade = year.map(|year| (year / 10 * 10).to_string());
+            let decade = year(song).map(|year| (year / 10 * 10).to_string());
             decade.into_iter().collect()
         }
         // One group for every Chinese character would be no help.

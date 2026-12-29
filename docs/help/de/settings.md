@@ -28,7 +28,7 @@ Drücke beim Singen `E`, oder wähle in der Pause **Einstellungen**. Der Song wa
 zurück in die Pause, und dort geht er mit **Fortsetzen** weiter. Was du geändert hast, gilt sofort. Punkte, die du schon
 hast, bleiben.
 
-- Erst ab dem nächsten Song gelten **Zeilenbonus**, **Gemeinsam singen**, **Songs angleichen**,
+- Erst ab dem nächsten Song gelten **Zeilenbonus**, **Gemeinsam singen**, **Alle Songs gleich laut**,
   **Videos per Hardware dekodieren** und das Einschalten von **Stimmen aufnehmen**.
 - Songordner, die Spielmodi und die Seite von Canti öffnen sich erst nach dem Song.
 - Eine andere Schwierigkeit zählt ab der Stelle, an der du bist. Das Ergebnis ist dann kein Rekord.
@@ -225,6 +225,28 @@ Die Ergebnisse geben jeder Punktzahl einen Titel. Normalerweise ist das aus. Die
 **An:** Wenn du die [Ergebnisse](scoring.md#beste-ergebnisse) verlässt, erscheinen zuerst die besten
 Ergebnisse des Songs. Ohne diese Einstellung zeigt sie `↓`.
 
+<!-- id: SkipIntro -->
+### Intro überspringen
+
+Der Song beginnt so viele Sekunden vor der ersten Note, 3–20. Ein kürzeres Intro bleibt, wie es ist.
+Normalerweise ist das aus, und du hörst das ganze Intro.
+
+<!-- id: SkipBreaks -->
+### Lange Gesangspausen überspringen
+
+In einer langen Gesangspause springt der Song so viele Sekunden vor die nächste Note, 3–20. Die letzte
+Zeile hat drei Sekunden zum Ausklingen, und ein Sprung, der weniger als drei Sekunden spart, entfällt. Normalerweise
+ist das aus.
+
+<!-- id: SkipOutro -->
+### Outro überspringen
+
+So viele Sekunden nach der letzten Note, 3–20, ist der Song ausgeblendet, und die Ergebnisse kommen. Alle
+Punkte zählen. Normalerweise ist das aus, und der Song spielt bis zum Ende.
+
+Diese drei Einstellungen hängen nicht voneinander ab. Bei einem Duett zählt eine Stimme nicht, die niemand
+singt. Ein [Medley](medley.md) hat eigene Zeiten. Mit `S` überspringst du jederzeit von Hand.
+
 <!-- id: Category-Text -->
 ## Noten und Text
 
@@ -326,13 +348,13 @@ in der Pause um fünf Prozentpunkte. `K` schaltet für diesen Song um. Du kannst
 [Regler in der Pause](singing.md#pause) auch mit der Maus bedienen.
 
 <!-- id: Demucs -->
-### Gesangstrennung
+### Instrumental per KI
 
-In der Übersicht **Ton** steht rechts neben der Gesangstrennung **An** oder **Aus**.
-Die Trennung holt den Gesang aus einem Song heraus. So kannst du den Originalgesang auch dann leiser
-stellen, wenn der Song keine Instrumentalspur hat. Sie ist optional und ab Werk aus. Ihre KI läuft nur
-lokal auf deinem Computer, nicht in einer Cloud. Dracanto enthält kein Modell. Wähle
-**Gesangstrennung** und bestätige den Hinweis zum Download von HTDemucs (84 MB). Die Berechnung
+In der Übersicht **Ton** steht rechts neben **Instrumental per KI** ein **An** oder **Aus**.
+Eine KI holt den Gesang aus einem Song heraus. So kannst du den Originalgesang auch dann leiser
+stellen, wenn der Song keine Instrumentalspur hat. Sie ist optional, ab Werk aus und läuft
+nur lokal auf deinem Computer, nicht in einer Cloud. Dracanto enthält kein Modell. Wähle
+**Instrumental per KI** und bestätige den Hinweis zum Download von HTDemucs (84 MB). Die Berechnung
 kann mehrere GB Arbeitsspeicher belegen. Sie läuft auf der Grafikkarte, wenn diese Vulkan oder
 Metal bietet, sonst auf dem Prozessor. Die Songs bleiben auf deinem Gerät. Unter
 **Downloadadresse** kannst du eine HTTPS-Adresse für dieselbe Datei einfügen. Leere das Feld
@@ -345,7 +367,7 @@ verstrichene Zeit, danach den Fortschritt in Prozent.
 Dracanto speichert das letzte abgeschlossene Ergebnis im Profil. Unter **Ton** steht der
 Faktor neben dem Schalter. 2× bedeutet, dass der Rechner zwei Sekunden Musik in einer
 Sekunde verarbeitet. Die Ladezeit des Modells steht im Detailfenster unter **Start** und
-zählt dabei nicht mit. Bei weniger als 1× bleibt die Trennung aus, bis eine neue Messung
+zählt dabei nicht mit. Bei weniger als 1× bleibt es aus, bis eine neue Messung
 mindestens 1× erreicht.
 
 Nach dem Test kannst du mit **Original anhören** und **Instrumental anhören** an derselben
@@ -353,13 +375,13 @@ Stelle wechseln. Erneutes Anklicken startet den Ausschnitt von vorn. **Stopp** b
 die Wiedergabe. Die Hörprobe ist bis zum Songwechsel oder Schließen des Fensters verfügbar.
 Für die Lautstärke gilt die Vorschau.
 
-Beim Singen haben vorhandene Songspuren Vorrang. Bis die Trennung aufholt, hörst du den
+Beim Singen haben vorhandene Songspuren Vorrang. Bis die Berechnung aufholt, hörst du den
 Originalmix. Sie beginnt am Anfang des Songs, in einem [Medley](medley.md) kommt sie deshalb oft zu spät.
 Der lokale Zwischenspeicher nutzt bis zu 2 GiB. Beim Ausschalten bleiben
 Modell und Zwischenspeicher erhalten.
 
 <!-- id: MatchLoudness -->
-### Songs angleichen
+### Alle Songs gleich laut
 
 Bringt leise und laute Aufnahmen auf eine ähnliche Lautstärke. Eine Änderung gilt ab dem nächsten Song, der
 geladen wird.
@@ -521,14 +543,14 @@ Normalerweise ist das aus.
 <!-- id: ChallengeModes -->
 ### Modi der Challenge
 
-Öffnet die Liste der 35 Modi. Dort wählst du, welche in einer [Challenge](challenge.md) drankommen können.
+Öffnet die Liste der 39 Modi. Dort wählst du, welche in einer [Challenge](challenge.md) drankommen können.
 Am Anfang ist keiner ausgewählt, dann sind alle Runden normale Duelle. Siehe
 [Alle Modi](modes.md#modi-auswählen).
 
 <!-- id: PartyModes -->
 ### Modi der Party
 
-Dieselbe Liste für eine [Party](party.md), mit eigener Auswahl. Am Anfang sind 15 ausgewählt.
+Dieselbe Liste für eine [Party](party.md), mit eigener Auswahl. Am Anfang sind 19 ausgewählt.
 
 <!-- id: DuelShare -->
 ### Anteil normaler Duelle
@@ -536,6 +558,14 @@ Dieselbe Liste für eine [Party](party.md), mit eigener Auswahl. Am Anfang sind 
 Wie viele der Runden mit Modi trotzdem normale Duelle sind, 0–100 % in Schritten von 10, normal 0 %. Bei
 mehr als 0 % entscheidet allein dieser Wert, wie viele Duelle kommen, auch wenn du **Duell** als Modus
 ausgewählt hast.
+
+<!-- id: MusicOff -->
+### Musik aus: Chance pro Zeile
+
+Wie wahrscheinlich der Song in den Modi **Musik aus** und **Medley: Musik aus** für eine Zeile stumm ist,
+5–100 % in Schritten von 5, normal 20 %. Die erste Zeile und die nach einer stummen sind immer zu hören, bei
+100 % ist also jede zweite Zeile stumm. In jedem Song ist mindestens eine Zeile stumm. Siehe
+[Alle Modi](modes.md#spezial).
 
 <!-- id: ChallengeJokers -->
 ### Joker pro Runde
@@ -551,7 +581,7 @@ Dafür braucht jeder in der Runde vier Ergebnisse, bei Gästen bewirkt es also n
 aus.
 
 <!-- id: Pairings -->
-### Paarungen
+### Wer gegen wen
 
 Wer in einer Challenge auf wen trifft. **Fester Plan:** Jeder singt gegen jeden. **Gelost:** Der Zufall
 entscheidet.

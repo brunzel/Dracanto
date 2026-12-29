@@ -11,7 +11,7 @@
    with its holder and the best result of the first singer are on the right. You can have
    [other results](settings.md#best-results-of-a-song) there.
 6. **Difficulty** of the song itself, one to five marks. The game estimates it from the
-   range, the leaps, the speed, long notes and rap parts.
+   range, the number of different tones, the leaps and the speed. For rap only the speed counts.
 
 ## Browse
 

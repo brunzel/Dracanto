@@ -391,22 +391,26 @@ impl StageLayout {
 
     /// The part of the time bar that belongs to one voice.
     pub fn lane(&self, storey: usize) -> Rect {
-        const HEIGHT: f32 = 5.0;
-        const GAP: f32 = 2.0;
-        let bar = self.time_bar();
-        if self.voices == 1 {
-            return bar;
-        }
-        let s = self.scale;
-        let first = bar.centery() - (HEIGHT + GAP / 2.0) * s;
-        let down = storey.min(1) as f32 * (HEIGHT + GAP) * s;
-        Rect::new(bar.x, first + down, bar.w, HEIGHT * s)
+        lane(self.time_bar(), self.voices, storey, self.scale)
     }
 
     /// Left edge of the score cards; the song title and Canti end before it.
     pub fn cards_left(&self) -> f32 {
         self.cards_left
     }
+}
+
+/// The part of a time bar that belongs to one voice. One voice has all of it, two
+/// share its middle.
+pub fn lane(bar: Rect, voices: usize, storey: usize, s: f32) -> Rect {
+    const HEIGHT: f32 = 5.0;
+    const GAP: f32 = 2.0;
+    if voices == 1 {
+        return bar;
+    }
+    let first = bar.centery() - (HEIGHT + GAP / 2.0) * s;
+    let down = storey.min(1) as f32 * (HEIGHT + GAP) * s;
+    Rect::new(bar.x, first + down, bar.w, HEIGHT * s)
 }
 
 #[cfg(test)]

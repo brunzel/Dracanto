@@ -1,9 +1,9 @@
 # Alle Modi
 
-Ein Modus ist eine Regel für eine Runde. In einer [Party](party.md) sind am Anfang 15 ausgewählt, in einer
+Ein Modus ist eine Regel für eine Runde. In einer [Party](party.md) sind am Anfang 19 ausgewählt, in einer
 [Challenge](challenge.md) keiner. Ohne Modi sind alle Runden normale Duelle.
 
-Es gibt 35 Modi. Sie werden am Anfang gelost, und jeder ausgewählte kommt einmal dran, bevor sich
+Es gibt 39 Modi. Sie werden am Anfang gelost, und jeder ausgewählte kommt einmal dran, bevor sich
 einer wiederholt. Name und Regel stehen auf der Seite der Runde.
 
 ## Modi auswählen
@@ -12,7 +12,7 @@ einer wiederholt. Name und Regel stehen auf der Seite der Runde.
 Challenge** heißen die Zeilen **Modi der Challenge** und **Modi der Party**. Beide haben ihre eigene
 Auswahl, und der Titel der Seite sagt, welche du änderst.
 
-![Die Seite mit allen 35 Modi in sieben Gruppen, für die Party sind 15 ausgewählt](pictures/modes.jpg)
+![Die Seite mit allen 39 Modi in sieben Gruppen, für die Party sind 19 ausgewählt](pictures/modes.jpg)
 
 | Taste | Wirkung |
 |---|---|
@@ -20,10 +20,10 @@ Auswahl, und der Titel der Seite sagt, welche du änderst.
 | `Enter` oder `Leertaste` | den Modus ein- oder ausschalten |
 | `Esc` | zurück |
 
-- **Standardauswahl** schaltet 15 Modi ein: Duell, Blind, Ohne Punktestand, Wer hat zuerst 5000, Blind
-  bis 5000, 5000 ohne Punktestand, 500 Vorsprung, 1000 Vorsprung, Pitch Perfect, Battle Lines und die fünf
-  Medleys.
-- **Alle auswählen** schaltet alle 35 ein.
+- **Standardauswahl** schaltet 19 Modi ein: Duell, Blind, Ohne Punktestand, Blind in Führung, Wer hat
+  zuerst 5000, Blind bis 5000, 5000 ohne Punktestand, 500 Vorsprung, 1000 Vorsprung, Pitch Perfect, Battle
+  Lines, Musik aus und die sieben Medleys.
+- **Alle auswählen** schaltet alle 39 ein.
 - **Alle abwählen** schaltet alle aus. Dann ist jede Runde ein normales Duell.
 
 ## Welche Modi drankommen können
@@ -56,6 +56,11 @@ schlagen kannst. Ein Song, den du zu Ende singst, zählt trotzdem.
 | **Blind** | Du siehst keine Noten. Die höchste Punktzahl gewinnt. |
 | **Ohne Punktestand** | Du siehst bis zum Schluss keine Punkte. Die höchste Punktzahl gewinnt. |
 | **Blind ohne Punkte** | Du siehst weder Noten noch Punkte. Die höchste Punktzahl gewinnt. |
+| **Blind in Führung** | Bewegte Tinte verdeckt den größten Teil der Noten von dem, der führt, und nur seine. Die höchste Punktzahl gewinnt. |
+
+Bei **Blind in Führung** hat jeder seine eigenen Noten, egal was unter
+[Notenblatt](settings.md#notenblatt) steht. Die Tinte kommt und geht am Ende einer Zeile. Bei Gleichstand hat
+niemand welche. Den Songtext sehen immer alle.
 
 ## Ziel
 
@@ -113,18 +118,25 @@ In diesen Modi gewinnt die höchste Punktzahl, aber nicht alle bekommen für ein
 | **Tausendermarken** | Wer einen neuen Tausender zuerst erreicht, bekommt eine Marke. Die meisten Marken gewinnen. |
 | **Punktetausch** | Alle 12 bis 40 Sekunden tauschen zwei Punktestände die Plätze. Die höchste Punktzahl gewinnt. |
 | **Teamsingen** | Gib das Mikrofon nach je 7 Zeilen an den Nächsten im Team weiter. Sein Name erscheint zwei Zeilen vorher. Die höchste Punktzahl gewinnt. |
+| **Musik aus** | Ab und zu ist der Song für eine Zeile stumm, und ihr singt weiter. Die höchste Punktzahl gewinnt. |
+
+Bei **Musik aus** sind auch der Originalgesang und die [Klicks](settings.md#klicks) stumm; Noten, Songtext und
+Video laufen weiter. Die erste Zeile ist immer zu hören, ebenso die nach einer stummen. Wie wahrscheinlich eine
+stumme Zeile ist, steht in den [Einstellungen](settings.md#musik-aus-chance-pro-zeile).
 
 ## Medley
 
 Ihr zieht nacheinander fünf Songs und singt aus jedem einen Ausschnitt. In den beiden Überraschungsmodi
-zieht ihr nur den ersten. Das kostet nichts; danach ersetzt ein Joker den letzten Song. Eine Kategorie gibt
-es in diesen Runden einer Challenge nicht. Der höchste Durchschnitt gewinnt.
+zieht ihr nur den ersten. Das kostet nichts; danach ersetzt ein Joker den letzten Song. Genre, Jahr
+und so weiter wählt ihr in diesen Runden einer Challenge nicht. Der höchste Durchschnitt gewinnt.
 
 | Modus | Regel |
 |---|---|
 | **Medley** | Du siehst alles. |
 | **Blindes Medley** | Du siehst keine Noten. |
+| **Medley: Blind in Führung** | Tinte verdeckt die Noten von dem, der im ganzen Medley bisher führt. |
 | **Medley ohne Punktestand** | Du siehst keine Punkte. |
+| **Medley: Musik aus** | Ab und zu ist der Song für eine Zeile stumm. |
 | **Überraschungsmedley** | Du kennst nur den ersten Song. |
 | **Blindes Überraschungsmedley** | Du kennst nur den ersten Song und siehst keine Noten. |
 

@@ -41,7 +41,7 @@
 | `F5` | Den Song in die Playlist aufnehmen oder herausnehmen |
 | `Umschalt+F5` | Die Playlist für den Song wählen |
 | `F6` | Reihenfolge ändern |
-| `F7` | Playback ohne Singen |
+| `F7` | Nur anhören |
 | `F8` | Songmenü |
 | `F9` | Medley mit diesem Song |
 | `Enter` | Singen |
@@ -75,7 +75,7 @@
 | Taste | Wirkung |
 |---|---|
 | `P` `Leertaste` | Pause oder weiter |
-| `S` | Lange Pause oder das Ende überspringen |
+| `S` | Lange Gesangspause oder das Ende überspringen |
 | `V` | Ansicht wechseln |
 | `N` | Noten, Punkte, Text und Zeit nacheinander ausblenden |
 | `L` | Text ausblenden oder zeigen |
@@ -104,7 +104,7 @@
 | Taste | Wirkung |
 |---|---|
 | `O` | Optionen |
-| `←` `→` | Vorherige oder nächste Kategorie |
+| `←` `→` | Wert ändern |
 | `R` `J` | Song ziehen oder Joker nutzen |
 | `Esc` | Rangliste |
 
@@ -174,8 +174,10 @@
 | Taste | Wirkung |
 |---|---|
 | `A–Z` | Suche |
-| `↑` `↓` | Text rollen |
-| `←` `→` | Vorherige oder nächste Seite |
+| `↑` `↓` | Vorherige oder nächste Seite |
+| `→` `Enter` | In die Seite; dort scrollen ↑ und ↓ |
+| `←` | Zurück zur Liste der Seiten |
+| `Bild ↑` `Bild ↓` | Text scrollen |
 | `Tab` | Nächster Link oder nächstes Bild |
 | `Esc` | Zurück |
 | `F1` | Schließen |

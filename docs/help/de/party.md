@@ -15,7 +15,7 @@ Wähle im Hauptmenü **Party**.
 | **Teams** | zwei oder drei Teams |
 | **Runden** | 2 bis 32 Runden, am Anfang 10 |
 | die Zahl neben einem Team | ein bis vier Sänger |
-| **Teams mischen** | mischt alle und verteilt sie neu auf die Teams |
+| **Teams mischen** | mischt alle und bildet andere Teams. Gäste ohne Namen behalten ihre Nummer |
 | **Optionen** | Modi, Songs, Schwierigkeit und Handicap |
 | **Los geht’s!** | beginnt die Party |
 

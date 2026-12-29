@@ -72,6 +72,8 @@ pub enum Action {
     SetupAdjust(usize),
     ChallengeCount(i32),
     ChallengeRounds(i32),
+    /// Choose where the song of a round comes from. Without steps it only gets the focus.
+    ChallengeChoice(crate::challenge::RoundFocus, i32),
     Stats(usize, i32),
     Profile(usize),
     OpenProfiles,

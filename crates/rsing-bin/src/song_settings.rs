@@ -142,6 +142,9 @@ impl App {
             self.stage_extras.without_voice = false;
         }
         self.set_the_stage(audio, engine, voices, show, length_ms);
+        if before.singing.outro_s != now.singing.outro_s && !self.medley.enabled {
+            session.set_end(&self.game.session.parts(), &now.singing);
+        }
 
         let camera = |s: &rsing_library::Settings| (s.camera.clone(), s.camera_size);
         if camera(now) != camera(before) || now.camera_mirror != before.camera_mirror {

@@ -228,7 +228,7 @@ fn draw_setup(scene: &Scene<'_>, c: &mut Canvas<'_>) {
             Control::Player(i) => {
                 let empty = setup.players.names[i].trim().is_empty();
                 let name = if empty {
-                    numbered("Player {n}", i + 1)
+                    setup.players.guest(i)
                 } else {
                     setup.players.names[i].clone()
                 };

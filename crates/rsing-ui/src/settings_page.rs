@@ -8,7 +8,7 @@
 use rsing_library::settings::{
     CHALLENGE_JOKERS_MAX, COLLAGE_COUNT_MAX, COLLAGE_TENURE_MAX, COLLAGE_TENURE_MIN,
     COLLAGE_TENURE_STEP, DUEL_SHARE_STEP, MEDLEY_LEAD_MAX, MEDLEY_LEAD_MIN, MEDLEY_PAUSE_MAX,
-    MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB, PICTURE_OFFSET_MAX_MS,
+    MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB, MUSIC_OFF_STEP, PICTURE_OFFSET_MAX_MS,
     PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_STEP_MS, PREVIEW_FADE_MAX_MS, PREVIEW_FADE_STEP_MS,
     STICK_SENSITIVITY_MAX, STICK_SENSITIVITY_MIN,
 };
@@ -16,6 +16,7 @@ use rsing_library::{
     BestList, CantiPlace, Clicks, ExtraDisplay, GroupBy, LinePraise, LyricEffect, MotionMode,
     NoteNames, NoteSize, PadSigns, Settings, SheetMode, ShuffleTime, SingScreen, SongSort,
     StageView, VideoFit, VideoShow, MIC_GAIN_MAX_DB, MIC_GAIN_STEP_DB, SONG_VOLUME_STEP,
+    TRIM_MAX_S, TRIM_MIN_S,
 };
 use rsing_platform::config::display_path;
 use rsing_platform::folders::{DESKTOP, DOCUMENTS, PICTURES};
@@ -138,6 +139,9 @@ pub enum Row {
     OldTitles,
     TimeDisplay,
     TopList,
+    SkipIntro,
+    SkipBreaks,
+    SkipOutro,
     LyricsSize,
     LyricEffect,
     GoldenSyllables,
@@ -174,6 +178,7 @@ pub enum Row {
     ChallengeModes,
     PartyModes,
     DuelShare,
+    MusicOff,
     Gamepad,
     Handicap,
     MicGain,
@@ -260,6 +265,9 @@ fields! {
     Effects => singing.effects,
     TimeDisplay => singing.time_remaining,
     OldTitles => singing.old_titles,
+    SkipIntro => singing.intro_s,
+    SkipBreaks => singing.break_s,
+    SkipOutro => singing.outro_s,
     LyricEffect => singing.lyric_effect,
     GoldenSyllables => singing.golden_syllables,
     NoteNames => singing.note_names,
@@ -280,6 +288,7 @@ fields! {
     ChallengeModes => challenge_modes,
     PartyModes => party_modes,
     DuelShare => duel_share,
+    MusicOff => music_off_share,
     ChallengeJokers => challenge_jokers,
     Handicap => contest_handicap,
     Pairings => drawn_pairs,
@@ -294,7 +303,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 81] = [
+    pub const ALL: [Self; 85] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -323,6 +332,9 @@ impl Row {
         Self::TimeDisplay,
         Self::OldTitles,
         Self::TopList,
+        Self::SkipIntro,
+        Self::SkipBreaks,
+        Self::SkipOutro,
         Self::NoteSheets,
         Self::NoteSize,
         Self::LyricsSize,
@@ -365,6 +377,7 @@ impl Row {
         Self::ChallengeModes,
         Self::PartyModes,
         Self::DuelShare,
+        Self::MusicOff,
         Self::ChallengeJokers,
         Self::Handicap,
         Self::Pairings,
@@ -407,7 +420,10 @@ impl Row {
             | Self::Effects
             | Self::TimeDisplay
             | Self::OldTitles
-            | Self::TopList => Category::Singing,
+            | Self::TopList
+            | Self::SkipIntro
+            | Self::SkipBreaks
+            | Self::SkipOutro => Category::Singing,
             Self::NoteSheets
             | Self::NoteSize
             | Self::LyricsSize
@@ -445,6 +461,7 @@ impl Row {
             Self::ChallengeModes
             | Self::PartyModes
             | Self::DuelShare
+            | Self::MusicOff
             | Self::ChallengeJokers
             | Self::Handicap
             | Self::Pairings
@@ -509,6 +526,9 @@ impl Row {
             Self::Effects => "Effects",
             Self::TimeDisplay => "Time",
             Self::OldTitles => "Titles for scores",
+            Self::SkipIntro => "Skip the intro",
+            Self::SkipBreaks => "Skip long breaks",
+            Self::SkipOutro => "Skip the ending",
             Self::LyricEffect => "Lyric effect",
             Self::GoldenSyllables => "Golden syllables",
             Self::NoteNames => "Note names instead of words",
@@ -529,6 +549,7 @@ impl Row {
             Self::ChallengeModes => "Modes of a Challenge",
             Self::PartyModes => "Modes of a party",
             Self::DuelShare => "Share of normal duels",
+            Self::MusicOff => "Music Off: chance per line",
             Self::ChallengeJokers => "Jokers per round",
             Self::Handicap => "Handicap",
             Self::Pairings => "Pairings",
@@ -596,6 +617,9 @@ impl Row {
             Self::Effects => "Sparks, rings and flying points while you sing.",
             Self::TimeDisplay => "What stands at the right end of the time bar: the length of the song, or the time that is left.",
             Self::OldTitles => "The results give every score a title, from Anti-talent to Ultrastar.",
+            Self::SkipIntro => "The song begins this many seconds before the first note.",
+            Self::SkipBreaks => "In a long break, the song jumps to this many seconds before the next note.",
+            Self::SkipOutro => "The song fades out this many seconds after the last note, and the results follow.",
             Self::LyricEffect => "How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.",
             Self::GoldenSyllables => "Mark the syllables whose notes count twice.",
             Self::NoteNames => "Sing do re mi: the lyrics name the notes. European ends with si, American with ti, Japanese with shi.",
@@ -613,9 +637,10 @@ impl Row {
             Self::FrameRate => "Show in the corner how many pictures per second are drawn.",
             Self::MicGain => "Make all microphones louder for the game. Too much of it lets it hear the room.",
             Self::RecordVoices => "Keep what everybody sings as a file, in the folder Dracanto of your music. The screen says so while it runs.",
-            Self::ChallengeModes => "Which of the 35 modes can be drawn in a Challenge. Without any, all rounds are normal duels.",
-            Self::PartyModes => "Which of the 35 modes can be drawn in a party. Without any, all rounds are normal duels.",
+            Self::ChallengeModes => "Which of the 39 modes can be drawn in a Challenge. Without any, all rounds are normal duels.",
+            Self::PartyModes => "Which of the 39 modes can be drawn in a party. Without any, all rounds are normal duels.",
             Self::DuelShare => "How many of the rounds with modes are normal duels in spite of it.",
+            Self::MusicOff => "How likely the song is silent for a line in both modes with this name. The first line and the one after a silent line always sound.",
             Self::ChallengeJokers => "How often another song can be drawn in one round of a Challenge.",
             Self::Handicap => "Whoever was better in the last 10 songs gets fewer points. It needs 4 results of everybody.",
             Self::Pairings => "The fixed plan lets everybody sing against everybody. Drawn pairings are a surprise.",
@@ -636,6 +661,7 @@ impl Row {
         let text = match self {
             row if row.opens() => return String::new(),
             Self::DuelShare => return format!("{}%", settings.duel_share),
+            Self::MusicOff => return format!("{}%", settings.music_off_share),
             Self::ChallengeJokers => return settings.challenge_jokers.to_string(),
             Self::Language => return settings.language.native_name().into(),
             Self::Sounds => return volume(settings.sound_volume),
@@ -755,6 +781,9 @@ impl Row {
             Self::TimeDisplay if singing.time_remaining => "Time left",
             Self::TimeDisplay => "Length",
             Self::OldTitles => on_off(singing.old_titles),
+            Self::SkipIntro => return trimmed(singing.intro_s),
+            Self::SkipBreaks => return trimmed(singing.break_s),
+            Self::SkipOutro => return trimmed(singing.outro_s),
             Self::LyricEffect => match singing.lyric_effect {
                 LyricEffect::Slide => "Slide",
                 LyricEffect::Simple => "Simple",
@@ -849,7 +878,11 @@ impl Row {
                 | Self::MicGain
                 | Self::StickSensitivity
                 | Self::DuelShare
+                | Self::MusicOff
                 | Self::ChallengeJokers
+                | Self::SkipIntro
+                | Self::SkipBreaks
+                | Self::SkipOutro
         )
     }
 
@@ -951,6 +984,12 @@ impl Row {
             Self::CameraMirror => settings.camera_mirror ^= true,
             Self::CameraAuto => settings.camera_auto ^= true,
             Self::DuelShare => turn(&mut settings.duel_share, step * DUEL_SHARE_STEP, 0, 100),
+            Self::MusicOff => turn(
+                &mut settings.music_off_share,
+                step * MUSIC_OFF_STEP,
+                MUSIC_OFF_STEP,
+                100,
+            ),
             Self::ChallengeJokers => {
                 turn(
                     &mut settings.challenge_jokers,
@@ -973,6 +1012,9 @@ impl Row {
             Self::Effects => singing.effects ^= true,
             Self::TimeDisplay => singing.time_remaining ^= true,
             Self::OldTitles => singing.old_titles ^= true,
+            Self::SkipIntro => trim(&mut singing.intro_s, step),
+            Self::SkipBreaks => trim(&mut singing.break_s, step),
+            Self::SkipOutro => trim(&mut singing.outro_s, step),
             Self::LyricEffect => singing.lyric_effect = singing.lyric_effect.step(step),
             Self::GoldenSyllables => singing.golden_syllables ^= true,
             Self::NoteNames => singing.note_names = singing.note_names.step(step),
@@ -1014,9 +1056,13 @@ impl Row {
             Self::CollageCount
                 | Self::CollageTenure
                 | Self::DuelShare
+                | Self::MusicOff
                 | Self::ChallengeJokers
                 | Self::MedleyLead
                 | Self::MedleyPause
+                | Self::SkipIntro
+                | Self::SkipBreaks
+                | Self::SkipOutro
         )
     }
 
@@ -1047,9 +1093,13 @@ impl Row {
             Self::CollageCount => settings.collage_count = 1,
             Self::CollageTenure => settings.collage_tenure = COLLAGE_TENURE_MIN,
             Self::DuelShare => settings.duel_share = 0,
+            Self::MusicOff => settings.music_off_share = MUSIC_OFF_STEP,
             Self::ChallengeJokers => settings.challenge_jokers = 0,
             Self::MedleyLead => settings.medley_lead = MEDLEY_LEAD_MIN,
             Self::MedleyPause => settings.medley_pause = 0,
+            Self::SkipIntro => settings.singing.intro_s = 0,
+            Self::SkipBreaks => settings.singing.break_s = 0,
+            Self::SkipOutro => settings.singing.outro_s = 0,
             _ => {}
         }
     }
@@ -1124,6 +1174,23 @@ fn turn(value: &mut i64, step: i64, min: i64, max: i64) {
         next if next < min => max,
         next => next,
     };
+}
+
+/// The next length of an intro, a break or an ending. "Off" comes before the shortest one.
+fn trim(value: &mut i64, step: i64) {
+    let off = TRIM_MIN_S - 1;
+    *value = (*value).max(off);
+    turn(value, step, off, TRIM_MAX_S);
+    if *value == off {
+        *value = 0;
+    }
+}
+
+fn trimmed(seconds: i64) -> String {
+    match seconds {
+        0 => tr("Off").into(),
+        seconds => format!("{seconds} s"),
+    }
 }
 
 /// What the player chose, or else what the platform does.
@@ -1682,6 +1749,7 @@ mod tests {
                 // The file would be read with the same values.
                 assert!((0..=100).contains(&settings.applause_volume));
                 assert!((0..=100).contains(&settings.duel_share));
+                assert!((MUSIC_OFF_STEP..=100).contains(&settings.music_off_share));
                 assert!((0..=CHALLENGE_JOKERS_MAX).contains(&settings.challenge_jokers));
                 assert!((0..=100).contains(&settings.preview_volume));
                 assert!((0..=PREVIEW_FADE_MAX_MS).contains(&settings.preview_fade_ms));
@@ -1693,6 +1761,10 @@ mod tests {
                 assert!((MIC_GATE_MIN_DB..=MIC_GATE_MAX_DB).contains(&settings.mic_gate_db));
                 assert!((0..=100).contains(&settings.singing.song_volume));
                 assert!((0..=MIC_GAIN_MAX_DB).contains(&settings.singing.mic_gain_db));
+                let singing = &settings.singing;
+                for length in [singing.intro_s, singing.break_s, singing.outro_s] {
+                    assert!(length == 0 || (TRIM_MIN_S..=TRIM_MAX_S).contains(&length));
+                }
             }
         }
     }
@@ -1828,6 +1900,8 @@ mod tests {
         for row in Row::ALL.into_iter().filter(|row| !row.opens()) {
             let value = row.value(&Settings::default());
             let number = value.contains(|ch: char| ch.is_ascii_digit());
+            // These numbers are off out of the box.
+            let number = number || [Row::SkipIntro, Row::SkipBreaks, Row::SkipOutro].contains(&row);
             // A choice of three picture sizes, not a number.
             let number = number && row != Row::CameraSize;
             assert_eq!(row.counts(), number, "{row:?} {value}");

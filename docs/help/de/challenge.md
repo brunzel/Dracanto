@@ -6,8 +6,9 @@ denselben Song gegeneinander. Wollt ihr lieber in Teams singen, wählt eine [Par
 ## So läuft es ab
 
 1. Wählt die Leute und die Zahl der Runden, von 1 bis 99. Normalerweise trifft jeder zweimal auf jeden.
-2. Wer in der Runde zuerst steht, wählt eine Kategorie: alle Songs oder einen Ordner. `↑` geht zur Kategorie, `←`
-   und `→` ändern sie. Nach dem ersten Ziehen steht sie für diese Runde fest.
+2. Wer in der Runde zuerst steht, wählt, woher der Song kommt: aus allen Songs oder aus einem Ordner, Genre,
+   Jahrzehnt, Jahr, einer Sprache, Edition oder [Playlist](playlists.md). `↑` geht dorthin. `←` und `→` ändern
+   die Wahl: erst die Art, dann mit `↓` darunter, welche. Die Zahl dahinter sagt, wie viele Songs es sind.
 3. Zieht mit `Enter` oder `R` einen Song.
 4. `Enter` startet den Song. Der erste Name nimmt das Mikrofon von Spieler 1, der zweite das von Spieler 2.
    Wer ein [Handy](microphones.md#handys) als Mikrofon hat, singt in dieses.
@@ -17,8 +18,9 @@ denselben Song gegeneinander. Wollt ihr lieber in Teams singen, wählt eine [Par
 
 ## Joker
 
-Gefällt euch der Song nicht, gibt `J` oder `R` einen Joker aus und zieht einen anderen. Jede Runde hat fünf
-Joker; das ändern die [Einstellungen](settings.md#joker-pro-runde).
+Gefällt euch der Song nicht, gibt `J` oder `R` einen Joker aus und zieht einen anderen. Vorher
+könnt ihr ein anderes Genre, Jahr oder eine andere Playlist wählen: Den Joker kostet erst das Ziehen, nicht das
+Umschauen. Jede Runde hat fünf Joker; das ändern die [Einstellungen](settings.md#joker-pro-runde).
 
 <!-- id: ContestOptions -->
 ## Optionen
@@ -28,7 +30,7 @@ Joker; das ändern die [Einstellungen](settings.md#joker-pro-runde).
 - **Modi auswählen:** welche [Modi](modes.md) mit eigener Regel drankommen können. Am Anfang ist keiner
   ausgewählt, dann sind alle Runden normale Duelle. Eine Party hat ihre eigene Auswahl.
 - **Songs:** alle Songs, ein Ordner oder eine [Playlist](playlists.md). Mit einem Ordner oder einer Playlist
-  wählt ihr in den Runden keine Kategorie mehr. Diese Wahl gilt, bis du das Spiel schließt.
+  gibt es in den Runden nichts mehr zu wählen. Diese Wahl gilt, bis du das Spiel schließt.
 - **Schwierigkeit:** eine Stufe für alle.
 - **Handicap:** Wer in den letzten 10 Songs besser war, bekommt weniger Punkte. Dafür brauchen beide Sänger
   vier Ergebnisse.

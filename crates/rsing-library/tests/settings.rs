@@ -569,6 +569,7 @@ fn choices_of_a_contest_survive_and_stay_inside_their_bounds() {
         challenge_modes: vec!["duel".into(), "blind".into()],
         party_modes: Some(Vec::new()),
         duel_share: 30,
+        music_off_share: 45,
         challenge_jokers: 0,
         contest_handicap: true,
         drawn_pairs: true,
@@ -582,11 +583,11 @@ fn choices_of_a_contest_survive_and_stay_inside_their_bounds() {
     };
     save_settings(&settings, Some(&path)).unwrap();
     assert_eq!(load_settings(Some(&path)), settings);
-    let wild = r#"{"duel_share": 900, "challenge_jokers": -3, "party_rounds": 1,
+    let wild = r#"{"duel_share": 900, "music_off_share": 0, "challenge_jokers": -3, "party_rounds": 1,
         "party_teams": [0, 9, 2, 2], "party_modes": [1, "duel"], "challenge_modes": true, "drawn_pairs": "yes"}"#;
     std::fs::write(&path, wild).unwrap();
     let read = load_settings(Some(&path));
-    assert_eq!(read.duel_share, 100);
+    assert_eq!((read.duel_share, read.music_off_share), (100, 5));
     assert_eq!((read.challenge_jokers, read.party_rounds), (0, 2));
     assert_eq!(read.party_teams, [1, 4, 2]);
     assert_eq!(read.party_modes, Some(vec!["duel".to_string()]));

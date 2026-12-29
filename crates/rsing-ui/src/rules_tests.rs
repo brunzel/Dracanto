@@ -36,12 +36,12 @@ fn winners(mode: Mode, scores: [i64; 2]) -> Vec<bool> {
 }
 
 #[test]
-fn there_are_35_modes_and_15_of_them_are_the_standard() {
+fn there_are_39_modes_and_19_of_them_are_the_standard() {
     let codes: HashSet<_> = Mode::ALL.iter().map(|m| m.code()).collect();
     let names: HashSet<_> = Mode::ALL.iter().map(|m| m.name()).collect();
     let rules: HashSet<_> = Mode::ALL.iter().map(|m| m.rule()).collect();
-    assert_eq!([codes.len(), names.len(), rules.len()], [35; 3]);
-    assert_eq!(Mode::standard_selection().len(), 15);
+    assert_eq!([codes.len(), names.len(), rules.len()], [39; 3]);
+    assert_eq!(Mode::standard_selection().len(), 19);
     for mode in Mode::ALL {
         assert_eq!(Mode::from_code(mode.code()), Some(mode));
         assert_eq!(mode.medley().is_some(), mode.group() == ModeGroup::Medley);
@@ -49,7 +49,7 @@ fn there_are_35_modes_and_15_of_them_are_the_standard() {
     }
     assert_eq!(Mode::from_code("unknown"), None);
     let sizes = ModeGroup::ALL.map(|group| Mode::ALL.iter().filter(|m| m.group() == group).count());
-    assert_eq!(sizes, [4, 9, 6, 4, 4, 3, 5]);
+    assert_eq!(sizes, [5, 9, 6, 4, 4, 4, 7]);
     // The groups follow each other in the list.
     let order: Vec<_> = Mode::ALL.iter().map(|m| m.group() as usize).collect();
     assert!(order.is_sorted());
@@ -98,7 +98,11 @@ fn the_highest_score_wins_and_equal_ones_share_it() {
         Mode::Blind,
         Mode::Unscored,
         Mode::BlindUnscored,
+        Mode::BlindInLead,
+        Mode::MusicOff,
         Mode::Medley,
+        Mode::MedleyBlindInLead,
+        Mode::MedleyMusicOff,
     ] {
         assert_eq!(winners(mode, [7_000, 6_999]), [true, false]);
         assert_eq!(winners(mode, [10, 20]), [false, true]);
@@ -180,6 +184,7 @@ fn a_record_is_promised_only_for_a_whole_song_with_the_usual_points() {
         Mode::Blind,
         Mode::Unscored,
         Mode::BlindUnscored,
+        Mode::BlindInLead,
         Mode::Secret5000,
         Mode::AtLeast3500,
         Mode::AtLeast5000,
@@ -189,6 +194,7 @@ fn a_record_is_promised_only_for_a_whole_song_with_the_usual_points() {
         Mode::WinBy500,
         Mode::PitchPerfect,
         Mode::ThousandMarks,
+        Mode::MusicOff,
     ];
     let songs = promising.filter(|m| m.medley().is_none());
     assert_eq!(songs.collect::<Vec<_>>(), expected);
@@ -599,21 +605,21 @@ fn only_modes_that_can_be_played_are_offered() {
         medley_songs: 5,
     };
     let count = |with| Mode::ALL.iter().filter(|m| m.playable(with)).count();
-    assert_eq!(count(usual), 34);
+    assert_eq!(count(usual), 38);
     assert_eq!(
         count(Conditions {
             team_size: 2,
             ..usual
         }),
-        35
+        39
     );
-    assert_eq!(count(Conditions { jokers: 3, ..usual }), 33);
+    assert_eq!(count(Conditions { jokers: 3, ..usual }), 37);
     assert_eq!(
         count(Conditions {
             medley_songs: 4,
             ..usual
         }),
-        29
+        31
     );
     assert_eq!(
         count(Conditions {
@@ -621,5 +627,58 @@ fn only_modes_that_can_be_played_are_offered() {
             ..usual
         }),
         0
+    );
+}
+
+/// The ink follows the lead only when everybody has finished the same line.
+#[test]
+fn ink_runs_over_the_notes_of_whoever_leads() {
+    let mut r = referee(Mode::BlindInLead);
+    assert_eq!(r.inked(), None, "at first nobody leads");
+    let finish = |r: &mut Referee, scores: &[i64], lines: &[(usize, f64)]| {
+        r.update(Progress {
+            now_ms: 0.0,
+            scores,
+            lines,
+        });
+        r.inked()
+    };
+    assert_eq!(finish(&mut r, &[500, 400], &[]), None, "within the line");
+    assert_eq!(finish(&mut r, &[500, 400], &[(0, 1.0)]), None);
+    assert_eq!(finish(&mut r, &[500, 400], &[(1, 1.0)]), Some(0));
+    assert_eq!(finish(&mut r, &[500, 900], &[]), Some(0));
+    let both = [(0, 1.0), (1, 1.0)];
+    assert_eq!(finish(&mut r, &[500, 900], &both), Some(1));
+    assert_eq!(finish(&mut r, &[900, 900], &both), None, "nobody leads");
+    // The same scores in another mode leave everybody the notes.
+    let mut duel = referee(Mode::Duel);
+    assert_eq!(finish(&mut duel, &[500, 400], &both), None);
+    assert!(
+        r.verdict().unchanged,
+        "the points are those of a normal duel"
+    );
+}
+
+#[test]
+fn the_lead_of_a_medley_goes_on_in_its_next_song() {
+    let mut r = referee(Mode::MedleyBlindInLead).after([4_000, 5_000]);
+    assert_eq!(r.inked(), Some(1), "from the first note on");
+    let both = [(0, 1.0), (1, 1.0)];
+    for (scores, inked) in [
+        ([900, 0], Some(1)),
+        ([1_000, 0], None),
+        ([1_100, 0], Some(0)),
+    ] {
+        r.update(Progress {
+            now_ms: 0.0,
+            scores: &scores,
+            lines: &both,
+        });
+        assert_eq!(r.inked(), inked, "{scores:?}");
+    }
+    assert_eq!(
+        r.verdict().scores,
+        [1_100, 0],
+        "every song has its own points"
     );
 }

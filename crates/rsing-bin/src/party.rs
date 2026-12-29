@@ -7,6 +7,8 @@ use rsing_ui::party::{Control, Party, RoundFocus, Setup};
 use rsing_ui::party_screen::{self, OptionRow, Page, Target};
 use rsing_ui::rules::{self, Mode, Progress, Referee, Verdict};
 use rsing_ui::rules_screen::{mode_controls, ModeTarget};
+use rsing_ui::silence::Silence;
+use rsing_ui::song_model::SongModel;
 
 /// How long the winners stay at least.
 const FINALE_MS: f64 = 800.0;
@@ -34,6 +36,8 @@ pub(super) struct Contest {
     pub notice: Option<&'static str>,
     /// Judges the song that is sung.
     referee: Option<Referee>,
+    /// Where the song has no sound, in the modes Music Off.
+    pub silence: Silence,
     /// The next line of every singer that is not finished yet.
     judged: Vec<usize>,
     /// A bar was full in Pitch Perfect, and nobody has heard it yet.
@@ -62,6 +66,7 @@ impl Contest {
             from_settings: false,
             notice: None,
             referee: None,
+            silence: Silence::default(),
             judged: Vec::new(),
             rings: false,
             last: None,
@@ -146,6 +151,7 @@ impl Contest {
                 }
             }
         }
+        session.show.set_inked(referee.inked());
         *scores = referee.points();
         referee.ended()
     }
@@ -687,15 +693,44 @@ impl App {
         party.and_then(Party::current).map(|round| round.mode)
     }
 
-    /// Somebody has to judge the song that begins.
-    pub(super) fn appoint_referee(&mut self, engine: &rsing_ui::GameplayEngine, lines: usize) {
+    /// Everybody needs an own note sheet where ink covers only one of them.
+    pub(super) fn sheet_mode(&self) -> rsing_library::SheetMode {
+        match self.round_mode() {
+            Some(mode) if mode.inks_leader() => rsing_library::SheetMode::Own,
+            _ => self.settings.sheet_mode,
+        }
+    }
+
+    /// Somebody has to judge the song that begins. `model` is the voice of all singers.
+    pub(super) fn appoint_referee(
+        &mut self,
+        engine: &rsing_ui::GameplayEngine,
+        model: &SongModel,
+        show: &mut rsing_ui::show::Show,
+    ) {
         self.contest.judged.clear();
-        self.contest.referee = self.round_rules().map(|(mode, entrants, seed)| {
-            let scored = |line: &usize| engine.line_progress(0, *line).is_some();
-            let total = (0..lines).filter(scored).count();
+        self.contest.silence = Silence::default();
+        self.contest.referee = None;
+        if let Some((mode, entrants, seed)) = self.round_rules() {
+            let lines = model.lines.iter().enumerate();
+            let scored = lines.filter(|(i, _)| engine.line_progress(0, *i).is_some());
+            let sung: Vec<_> = scored.map(|(_, l)| [l.start_ms, l.end_ms]).collect();
             self.contest.judged = vec![0; entrants.len()];
-            Referee::new(mode, &entrants, total, seed)
-        });
+            let mut referee = Referee::new(mode, &entrants, sung.len(), seed);
+            // The excerpts of a medley are one round.
+            let excerpt = if self.medley.enabled {
+                referee = referee.after(self.medley.totals.iter().map(|row| row.score));
+                self.medley.played as u64
+            } else {
+                0
+            };
+            if mode.stops_music() {
+                let share = self.settings.music_off_share;
+                self.contest.silence = Silence::draw(&sung, share, seed ^ (excerpt << 32));
+            }
+            self.contest.referee = Some(referee);
+        }
+        show.start_inked(self.contest.referee.as_ref().and_then(Referee::inked));
     }
 
     /// The song of a round is over: who has won it?
@@ -965,6 +1000,7 @@ impl Contest {
             (self.page, self.option, self.mode, self.source.name()),
             (self.setup.focus(), self.setup.rounds, &self.setup.sizes),
             (players.adjusting, &players.names, &players.profile_ids),
+            &players.numbers,
             party,
         )
     }

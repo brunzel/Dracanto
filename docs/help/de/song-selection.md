@@ -11,7 +11,7 @@
    der Rekord mit seinem Halter und der Bestwert des ersten Spielers. Du kannst dort auch
    [andere Ergebnisse](settings.md#bestenliste-am-song) zeigen lassen.
 6. **Schwierigkeit** des Songs selbst, ein bis fünf Punkte. Das Spiel schätzt sie aus Umfang,
-   Sprüngen, Tempo, langen Tönen und Rap-Teilen.
+   Zahl der verschiedenen Töne, Sprüngen und Tempo. Bei Rap zählt nur das Tempo.
 
 ## Blättern
 
@@ -23,7 +23,7 @@
 - Bleibst du auf einem Song, spielt eine Vorschau. `Bild ↑` und `Bild ↓` ändern ihre Lautstärke.
 - Mit [Zufallswiedergabe](settings.md#zufallswiedergabe) geht die Songauswahl von selbst weiter.
 - `F2` singt ein [Medley aus 5 zufälligen Songs](medley.md#aus-der-songauswahl) der Gruppe oder der Suche.
-- `F7` [spielt Songs nur ab](#playback-ohne-singen), ohne Singen.
+- `F7` [spielt Songs nur ab](#nur-anhören), ohne Singen.
 - Ein Zeichen mit zwei Personen auf dem Cover steht für ein [Duett](duets.md). Dort siehst du den
   Rekord jeder Stimme.
 
@@ -51,12 +51,12 @@ gefunden, steht die Zeile unter dem Cover. `Esc` löscht die Suche.
 | **Playlists** | zeigt alle [Playlists](playlists.md), wie `Umschalt+F5` |
 | **Zu den Favoriten** | merkt den Song, wie `F3` |
 | **Zufälliger Song aus allen Gruppen** | geht zu einem anderen Song, wie `Umschalt+Tab` |
-| **Playback ohne Singen** | [spielt zufällige Songs](#playback-ohne-singen), wie `F7` |
+| **Nur anhören** | [spielt zufällige Songs](#nur-anhören), wie `F7` |
 | **Songdatei prüfen** | [sucht Fehler](editor.md#eine-songdatei-prüfen) in den Noten |
 | **Song bearbeiten** | öffnet den [Song-Editor](editor.md) |
 
 <!-- id: Playback -->
-## Playback ohne Singen
+## Nur anhören
 
 `F7` spielt den gewählten Song von Anfang bis Ende und danach die anderen Songs der Gruppe in zufälliger
 Reihenfolge. Jeder kommt einmal dran, bevor sich einer wiederholt. Das Video füllt den Bildschirm, ein

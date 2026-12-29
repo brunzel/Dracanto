@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 - Open Mic: Gäste suchen am Handy Songs aus
 - Handys als Mikrofone, ohne App
 - Filtert den Lautsprecherton aus den Mikrofonen und misst ihre Verzögerung beim Singen
-- 35 Spielmodi
+- 39 Spielmodi
 - Medley: bis zu 90 Songs
 - Playlists
 - Originalgesang leiser oder aus, optional mit KI, die nur lokal läuft, ohne Cloud (HTDemucs)
@@ -72,11 +72,11 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 <sub>Songs, Interpreten und Stimmen in den Bildern und Videos sind erfunden und
 [mit KI erstellt](#mit-ki-erstellt).</sub>
 
-**Optionale Instrumentalspuren.** Unter **Einstellungen → Ton → Gesangstrennung** kannst du
+**Optionale Instrumentalspuren.** Unter **Einstellungen → Ton → Instrumental per KI** kannst du
 HTDemucs herunterladen und mit einem lokalen Song testen. Diese KI trennt den Gesang von der Musik,
 damit du den Originalgesang auch in Songs ohne Instrumentalspur leiser stellen kannst. Sie läuft nur auf deinem
 Computer, nicht in einer Cloud. Die Funktion ist anfangs aus. Es wird kein Modell
-mitgeliefert. Siehe [Toneinstellungen](docs/help/de/settings.md#gesangstrennung).
+mitgeliefert. Siehe [Toneinstellungen](docs/help/de/settings.md#instrumental-per-ki).
 
 ## Download
 
@@ -249,8 +249,8 @@ von jemandem mit Deutsch als Muttersprache überarbeitet.
 
 KI im Spiel selbst dient nur einem Zweck: Sie trennt in einem Song den Gesang von der Musik, damit du den
 Originalgesang leiser oder ausschalten und selbst singen kannst. Sie ist optional und läuft nur lokal auf
-deinem Computer, nicht in einer Cloud. Sie ist aus, bis du die
-[Gesangstrennung](docs/help/de/settings.md#gesangstrennung) einschaltest; dann lädt das Spiel das KI-Modell
+deinem Computer, nicht in einer Cloud. Sie ist aus, bis du
+[Instrumental per KI](docs/help/de/settings.md#instrumental-per-ki) einschaltest; dann lädt das Spiel das KI-Modell
 HTDemucs herunter. Songs und Stimmen werden nirgendwohin geschickt.
 
 Die Schriften, der Applaus, die Klaviertöne im Song-Editor, FFmpeg und die Bibliotheken sind das Werk

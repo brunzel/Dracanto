@@ -45,6 +45,7 @@ impl Setup {
         players.max_players = MAX_MEMBERS;
         players.names.resize(MAX_MEMBERS, String::new());
         players.profile_ids.resize(MAX_MEMBERS, None);
+        players.numbers = (0..MAX_MEMBERS).collect();
         for (slot, name) in players.names.iter_mut().zip(names) {
             slot.clone_from(name);
         }
@@ -63,12 +64,26 @@ impl Setup {
             rounds: rounds.clamp(PARTY_ROUNDS_MIN, PARTY_ROUNDS_MAX) as usize,
             focus: Control::Start,
         };
-        setup.recount();
+        setup.recount(true);
         setup
     }
 
-    fn recount(&mut self) {
+    /// Whether the guests are still numbered as they stand, because nobody has
+    /// mixed them.
+    fn in_order(&self) -> bool {
+        self.players.numbers[..self.players.num_players].is_sorted()
+    }
+
+    /// The teams have other sizes. Guests that were `in_order` before stay it; those
+    /// that were mixed keep their numbers, and who joins gets the lowest free one.
+    fn recount(&mut self, in_order: bool) {
         self.players.num_players = self.sizes.iter().sum();
+        let mixed = if in_order {
+            0
+        } else {
+            self.players.num_players
+        };
+        self.players.numbers[mixed..].sort_unstable();
         // Nobody who is not there can block a profile for somebody else.
         for slot in self.players.num_players..MAX_MEMBERS {
             self.players.names[slot].clear();
@@ -93,6 +108,7 @@ impl Setup {
         }
         turn(&mut self.players.names, from, to);
         turn(&mut self.players.profile_ids, from, to);
+        turn(&mut self.players.numbers, from, to);
     }
 
     pub fn change_size(&mut self, team: usize, delta: i32) {
@@ -100,6 +116,7 @@ impl Setup {
             return;
         };
         let wanted = (size as i32 + delta).clamp(1, TEAM_SIZE as i32) as usize;
+        let in_order = self.in_order();
         while self.sizes[team] < wanted {
             // An empty place from behind the last player.
             let count = self.players.num_players;
@@ -113,7 +130,7 @@ impl Setup {
             self.sizes[team] -= 1;
             self.players.num_players -= 1;
         }
-        self.recount();
+        self.recount(in_order);
         self.set_focus(Control::Size(team));
     }
 
@@ -121,8 +138,9 @@ impl Setup {
         let span = (PARTY_TEAMS_MAX - PARTY_TEAMS_MIN + 1) as i32;
         let at = self.sizes.len() as i32 - PARTY_TEAMS_MIN as i32;
         let count = (at + delta).rem_euclid(span) as usize + PARTY_TEAMS_MIN;
+        let in_order = self.in_order();
         self.sizes.resize(count, self.sizes[0]);
-        self.recount();
+        self.recount(in_order);
         self.set_focus(Control::Teams);
     }
 
@@ -132,14 +150,28 @@ impl Setup {
         self.set_focus(Control::Rounds);
     }
 
-    /// Mix everybody and deal the teams anew; their sizes stay.
+    /// Mix everybody and deal the teams anew; their sizes stay. There is always
+    /// somebody with another team than before.
     pub fn shuffle(&mut self, seed: u64) {
         let mut rng = crate::rules::seeded(seed);
-        for last in (1..self.players.num_players).rev() {
-            let other = rng.below(last + 1);
-            self.players.names.swap(last, other);
-            self.players.profile_ids.swap(last, other);
+        // Who comes to which place.
+        let mut order: Vec<usize> = (0..self.players.num_players).collect();
+        for last in (1..order.len()).rev() {
+            order.swap(last, rng.below(last + 1));
         }
+        let ends: Vec<usize> = (0..self.sizes.len()).map(|t| self.first(t + 1)).collect();
+        let team = |place: usize| ends.iter().position(|end| place < *end);
+        let same = |(to, from): (usize, &usize)| team(to) == team(*from);
+        if order.iter().enumerate().all(same) {
+            order.swap(0, self.first(1));
+        }
+        fn deal<T: Clone>(row: &mut [T], order: &[usize]) {
+            let dealt: Vec<T> = order.iter().map(|from| row[*from].clone()).collect();
+            row[..order.len()].clone_from_slice(&dealt);
+        }
+        deal(&mut self.players.names, &order);
+        deal(&mut self.players.profile_ids, &order);
+        deal(&mut self.players.numbers, &order);
         self.set_focus(Control::Shuffle);
     }
 
@@ -792,6 +824,59 @@ mod tests {
             assert_eq!(s.players.profile_ids[a].as_deref(), Some("a"));
         }
         assert!(orders.len() > 5);
+    }
+
+    /// The names of each team, in any order.
+    fn rosters(setup: &Setup) -> Vec<Vec<String>> {
+        let names = setup.players.result();
+        let team = |places: Vec<usize>| {
+            let mut team: Vec<_> = places.iter().map(|i| names[*i].clone()).collect();
+            team.sort();
+            team
+        };
+        setup.teams().into_iter().map(team).collect()
+    }
+
+    #[test]
+    fn shuffling_always_deals_other_teams_also_without_names() {
+        for sizes in [&[1, 1][..], &[2, 2], &[3, 4, 3], &[1, 1, 1]] {
+            let mut s = Setup::new(&[], &[], sizes, 10);
+            let mut everybody = s.players.result();
+            for seed in 0..50 {
+                let before = rosters(&s);
+                s.shuffle(seed);
+                assert_ne!(rosters(&s), before, "{sizes:?}");
+            }
+            let mut after = s.players.result();
+            everybody.sort();
+            after.sort();
+            assert_eq!(after, everybody, "nobody is lost or there twice");
+        }
+    }
+
+    #[test]
+    fn a_mixed_guest_keeps_the_number_when_somebody_joins_or_leaves() {
+        let mut s = Setup::new(&[], &[], &[2, 2], 10);
+        // Before the first mix the numbers follow the places.
+        s.change_size(0, 1);
+        assert_eq!(s.players.numbers[..5], [0, 1, 2, 3, 4]);
+        s.change_size(0, -1);
+        assert_eq!(s.players.numbers[..4], [0, 1, 2, 3]);
+        let mut seed = 0;
+        while s.in_order() {
+            s.shuffle(seed);
+            seed += 1;
+        }
+        let mixed = s.players.numbers[..4].to_vec();
+        s.change_size(0, 1);
+        let [a, b, c, d] = mixed[..] else { panic!() };
+        assert_eq!(s.players.numbers[..5], [a, b, 4, c, d]);
+        s.change_size(0, -1);
+        s.change_size(0, -1);
+        assert_eq!(s.players.numbers[..3], [a, c, d]);
+        // Whoever comes next takes the number that is free.
+        s.change_size(1, 1);
+        assert_eq!(s.players.numbers[..4], [a, c, d, b]);
     }
 
     #[test]

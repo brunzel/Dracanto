@@ -8,8 +8,9 @@ them sing the same song against each other. If you would rather sing in teams, c
 
 1. Choose the people and the number of rounds, from 1 to 99. Normally everybody meets
    everybody twice.
-2. The first singer of the round chooses a category: all songs or one folder. `↑` goes to the
-   category, `←` and `→` change it. After the first draw it stays fixed for this round.
+2. The first singer of the round chooses where the song comes from: all songs, or a folder, genre, decade,
+   year, language, edition or [playlist](playlists.md). `↑` goes there. `←` and `→` change it: first the
+   kind, then below `↓` which one. The number behind it says how many songs there are.
 3. Draw a song with `Enter` or `R`.
 4. `Enter` starts the song. The first name uses the microphone of player 1, the second that of player 2.
    Whoever has a [phone](microphones.md#phones) as microphone sings into that.
@@ -19,8 +20,9 @@ them sing the same song against each other. If you would rather sing in teams, c
 
 ## Jokers
 
-If you do not like the song, `J` or `R` spends a joker and draws another one. Every round has five
-jokers; the [settings](settings.md#jokers-per-round) change that.
+If you do not like the song, `J` or `R` spends a joker and draws another one. Before that you
+may choose another genre, year or playlist: only the draw costs the joker, looking does not. Every round
+has five jokers; the [settings](settings.md#jokers-per-round) change that.
 
 <!-- id: ContestOptions -->
 ## Options
@@ -29,8 +31,8 @@ jokers; the [settings](settings.md#jokers-per-round) change that.
 
 - **Choose modes:** which [modes](modes.md) with a rule of their own can come. None is selected at first,
   so all rounds are normal duels. A party has its own selection.
-- **Songs:** all songs, one folder or one [playlist](playlists.md). With a folder or a playlist, you
-  choose no category in the rounds. This choice holds until you close the game.
+- **Songs:** all songs, one folder or one [playlist](playlists.md). With a folder or a playlist, there
+  is nothing to choose in the rounds. This choice holds until you close the game.
 - **Difficulty:** one level for everybody.
 - **Handicap:** whoever was better in the last 10 songs gets fewer points. It needs four results of both
   singers.

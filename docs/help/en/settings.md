@@ -229,6 +229,27 @@ The results give every score a title. Normally this is off. The titles are on th
 **On:** when you leave the [results](scoring.md#best-results), the best results of the song
 appear first. Without this setting, `↓` shows them.
 
+<!-- id: SkipIntro -->
+### Skip the intro
+
+The song begins so many seconds before the first note, 3–20. A shorter intro stays as it is. Normally
+this is off, and you hear the whole intro.
+
+<!-- id: SkipBreaks -->
+### Skip long breaks
+
+In a long break, the song jumps to so many seconds before the next note, 3–20. The last line has three
+seconds to end, and a jump that would save less than three seconds is left out. Normally this is off.
+
+<!-- id: SkipOutro -->
+### Skip the ending
+
+So many seconds after the last note, 3–20, the song has faded out and the results come. All points
+count. Normally this is off, and the song plays to its end.
+
+These three settings do not depend on each other. In a duet, a part that nobody sings does not count.
+A [medley](medley.md) has its own times. With `S` you can skip by hand at any time.
+
 <!-- id: Category-Text -->
 ## Notes and lyrics
 
@@ -528,14 +549,14 @@ too. Normally it is off.
 <!-- id: ChallengeModes -->
 ### Modes of a Challenge
 
-Opens the list of the 35 modes. You choose there which of them can come in a
+Opens the list of the 39 modes. You choose there which of them can come in a
 [Challenge](challenge.md). None is selected at first, so all rounds are normal duels. See
 [All modes](modes.md#choose-the-modes).
 
 <!-- id: PartyModes -->
 ### Modes of a party
 
-The same list for a [party](party.md), with a selection of its own. 15 are selected at first.
+The same list for a [party](party.md), with a selection of its own. 19 are selected at first.
 
 <!-- id: DuelShare -->
 ### Share of normal duels
@@ -543,6 +564,13 @@ The same list for a [party](party.md), with a selection of its own. 15 are selec
 How many of the rounds with modes are normal duels all the same, 0–100% in steps of 10,
 normally 0%. With more than 0%, this alone decides how many duels come, also if you selected
 **Duel** as a mode.
+
+<!-- id: MusicOff -->
+### Music Off: chance per line
+
+How likely the song is silent for a line in the modes **Music Off** and **Music Off Medley**, 5–100% in
+steps of 5, normally 20%. The first line and the one after a silent line always sound, so at 100% every
+second line is silent. At least one line is silent in every song. See [All modes](modes.md#special).
 
 <!-- id: ChallengeJokers -->
 ### Jokers per round

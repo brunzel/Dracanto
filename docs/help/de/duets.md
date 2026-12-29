@@ -23,7 +23,7 @@ beginnt er wie oben beschrieben.
 - **Zwei Stimmen** stehen übereinander. Die Zeichen am linken Rand zeigen, wer welche singt.
 - **Während deine Stimme Pause hat,** ist ihr Feld dunkler und zählt die Sekunden, bis es
   weitergeht.
-- **Singt ihr alle dieselbe Stimme,** sieht es aus wie bei jedem anderen Song. In einer langen Pause
+- **Singt ihr alle dieselbe Stimme,** sieht es aus wie bei jedem anderen Song. In einer langen Gesangspause
   zeigt eine kleine Zeile, was die andere Stimme singt.
 - **Die Stimmen heißen** wie die Sänger, wenn der Song beide nennt, sonst *Stimme 1* und *Stimme 2*.
 

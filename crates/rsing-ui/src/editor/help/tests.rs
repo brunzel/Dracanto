@@ -198,6 +198,25 @@ fn the_wheel_moves_the_list_and_marks_nothing() {
 }
 
 #[test]
+fn the_bar_beside_the_commands_can_be_dragged() {
+    let mut player = Player::at(Command::ALL[0]);
+    let track = Rect::new(1200.0, 80.0, 6.0, 500.0);
+    let grab = player.help.grab(track, 81.0).unwrap();
+    assert_eq!(player.help.top, 0, "it does not jump");
+    player.help.drag(grab, 9_000.0);
+    assert_eq!(player.help.top, player.help.last_top());
+    player.help.drag(grab, -9_000.0);
+    assert_eq!(player.help.top, 0);
+    // A click beside the thumb brings it there.
+    player.help.grab(track, 330.0).unwrap();
+    assert!(player.help.top.abs_diff(player.help.last_top() / 2) <= 1);
+    assert_eq!(player.help.selected(), Command::ALL[0], "it marks nothing");
+    // A list that is seen as a whole has no bar.
+    player.help.rows.set(line_count());
+    assert!(player.help.grab(track, 81.0).is_none());
+}
+
+#[test]
 fn a_change_brings_back_a_command_that_was_scrolled_away() {
     for key in ["F2", "Shift+F2", "Delete", "F9"] {
         let mut player = Player::at(Command::Leave);

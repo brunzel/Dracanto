@@ -12,6 +12,11 @@ pub const MIC_GAIN_STEP_DB: i64 = 3;
 /// Step of [`SingingPrefs::song_volume`], for the setting and the keys.
 pub const SONG_VOLUME_STEP: i64 = 5;
 
+/// Bounds of [`SingingPrefs::intro_s`], `break_s` and `outro_s` unless they are off.
+/// Less would cut off the run-up to a note, or the praise for the last line.
+pub const TRIM_MIN_S: i64 = 3;
+pub const TRIM_MAX_S: i64 = 20;
+
 /// Upper bound for [`SingingPrefs::song_fits`], so a damaged file stays harmless.
 const SONG_FITS_MAX: usize = 10_000;
 
@@ -180,6 +185,13 @@ pub struct SingingPrefs {
     pub time_remaining: bool,
     /// Results carry the titles of the old karaoke games.
     pub old_titles: bool,
+    /// Seconds of the song before its first note. 0 plays the whole intro.
+    pub intro_s: i64,
+    /// Seconds before the next note where the song goes on after a long break. 0 plays
+    /// all breaks.
+    pub break_s: i64,
+    /// Seconds of the song after its last note. 0 plays it to its end.
+    pub outro_s: i64,
     pub lyric_effect: LyricEffect,
     /// Mark the syllables that count twice.
     pub golden_syllables: bool,
@@ -218,6 +230,9 @@ impl Default for SingingPrefs {
             effects: true,
             time_remaining: false,
             old_titles: false,
+            intro_s: 0,
+            break_s: 0,
+            outro_s: 0,
             lyric_effect: LyricEffect::default(),
             golden_syllables: true,
             note_names: NoteNames::default(),
@@ -283,6 +298,16 @@ impl SingingPrefs {
         switch("effects", &mut prefs.effects);
         switch("time_remaining", &mut prefs.time_remaining);
         switch("old_titles", &mut prefs.old_titles);
+        for (key, to) in [
+            ("intro_s", &mut prefs.intro_s),
+            ("break_s", &mut prefs.break_s),
+            ("outro_s", &mut prefs.outro_s),
+        ] {
+            number(key, to, TRIM_MAX_S);
+            if *to > 0 {
+                *to = (*to).max(TRIM_MIN_S);
+            }
+        }
         prefs.lyric_effect = LyricEffect::from_code(code("lyric_effect"));
         switch("golden_syllables", &mut prefs.golden_syllables);
         prefs.note_names = NoteNames::from_code(code("note_names"));
@@ -314,13 +339,16 @@ impl SingingPrefs {
             .iter()
             .map(|(song, fit)| (song.clone(), fit.code().into()))
             .collect();
-        let values: [(&str, Value); 22] = [
+        let values: [(&str, Value); 25] = [
             ("sing_screen", self.screen.code().into()),
             ("extra_display", self.extra_display.code().into()),
             ("line_praise", self.line_praise.code().into()),
             ("effects", self.effects.into()),
             ("time_remaining", self.time_remaining.into()),
             ("old_titles", self.old_titles.into()),
+            ("intro_s", self.intro_s.into()),
+            ("break_s", self.break_s.into()),
+            ("outro_s", self.outro_s.into()),
             ("lyric_effect", self.lyric_effect.code().into()),
             ("golden_syllables", self.golden_syllables.into()),
             ("note_names", self.note_names.code().into()),
@@ -354,6 +382,9 @@ mod tests {
             effects: false,
             time_remaining: true,
             old_titles: true,
+            intro_s: 5,
+            break_s: 4,
+            outro_s: 12,
             lyric_effect: LyricEffect::Ball,
             golden_syllables: false,
             note_names: NoteNames::Japanese,
@@ -390,13 +421,14 @@ mod tests {
         );
         let damaged = serde_json::json!({
             "extra_display": 4, "line_praise": "loud", "effects": "yes",
-            "song_volume": 900, "mic_gain_db": -7, "song_fits": ["a"], "video": null,
+            "song_volume": 900, "mic_gain_db": -7, "intro_s": -4, "break_s": true, "outro_s": "long", "song_fits": ["a"], "video": null,
         });
         let prefs = SingingPrefs::from_json(damaged.as_object().unwrap());
         assert_eq!(prefs, SingingPrefs::default());
-        let loud = serde_json::json!({ "mic_gain_db": 60 });
+        let loud = serde_json::json!({ "mic_gain_db": 60, "intro_s": 1, "outro_s": 99 });
         let prefs = SingingPrefs::from_json(loud.as_object().unwrap());
         assert_eq!(prefs.mic_gain_db, MIC_GAIN_MAX_DB);
+        assert_eq!((prefs.intro_s, prefs.outro_s), (TRIM_MIN_S, TRIM_MAX_S));
     }
 
     #[test]

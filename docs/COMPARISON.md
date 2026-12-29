@@ -36,7 +36,7 @@ does not have it or that we found no sign of it. If something is wrong or out of
 | **Latest release** | 1.4.0 (Dec 2026) | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
 | **Singers at the same time** | 6 | 6 | 6 | no fixed limit | 11 | 6 |
 | **Duet songs** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| **Party modes** | Challenge: a tournament for 2 to 9; a party with two or three teams; 35 kinds of rounds; Open Mic for guests with phones | teams and knockout, 22 kinds of rounds | 6, for example Tic-Tac-Toe and Rule Roulette ¹ | teams and knockout, 7 round modifiers | – | teams and knockout, 18 kinds of rounds |
+| **Party modes** | Challenge: a tournament for 2 to 9; a party with two or three teams; 39 kinds of rounds; Open Mic for guests with phones | teams and knockout, 22 kinds of rounds | 6, for example Tic-Tac-Toe and Rule Roulette ¹ | teams and knockout, 7 round modifiers | – | teams and knockout, 18 kinds of rounds |
 | **Medley** | ✓ | ✓ | ✓ | ✓ | – | ✓ |
 | **Own level for every singer** | ✓ | ✓ | ✓ | one for all | one for all | ✓ |
 | **Statistics screens** | ✓ | ✓ | ✓ ¹ | high scores | high scores | ✓ |

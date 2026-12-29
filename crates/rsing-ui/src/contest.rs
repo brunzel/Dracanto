@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use rsing_library::{Settings, SongIndexEntry};
+use rsing_library::{GroupBy, Settings, SongIndexEntry};
 
 use crate::rng::Lcg;
 use crate::rules::Mode;
@@ -74,6 +74,88 @@ pub fn sources(library: &[SongIndexEntry], playlists: Vec<(String, Vec<usize>)>)
     let playlists = playlists.into_iter();
     sources.extend(playlists.map(|(name, songs)| Source::Playlist { name, songs }));
     sources
+}
+
+/// By what the players can choose the songs of a round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChooseBy {
+    All,
+    Group(GroupBy),
+    Year,
+    Playlist,
+}
+
+impl ChooseBy {
+    /// English name, for `tr`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All songs",
+            Self::Group(by) => crate::settings_page::group_name(by),
+            Self::Year => "Year",
+            Self::Playlist => "Playlists",
+        }
+    }
+}
+
+/// Songs that can be chosen together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shelf {
+    /// Empty for songs that do not say what they are chosen by.
+    pub name: String,
+    /// Indices into the library.
+    pub songs: Vec<usize>,
+}
+
+/// One way to choose the songs of a round, with everything that it offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub by: ChooseBy,
+    pub shelves: Vec<Shelf>,
+}
+
+/// All ways to choose the songs of a round. What leaves no choice is left out, as
+/// the edition if no song names one.
+pub fn choices(library: &[SongIndexEntry], playlists: Vec<(String, Vec<usize>)>) -> Vec<Choice> {
+    use crate::song_list::{challenge_pool, challenge_shelves, suits_challenge};
+    let shelf = |(name, songs): (String, Vec<usize>)| Shelf { name, songs };
+    let grouped = |by: Option<GroupBy>| -> Vec<Shelf> {
+        let shelves = challenge_shelves(library, by);
+        shelves.into_iter().map(shelf).collect()
+    };
+    let all = (String::new(), challenge_pool(library, None));
+    let mut choices = vec![Choice {
+        by: ChooseBy::All,
+        shelves: vec![shelf(all)],
+    }];
+    for by in [
+        ChooseBy::Group(GroupBy::Folder),
+        ChooseBy::Group(GroupBy::Genre),
+        ChooseBy::Group(GroupBy::Decade),
+        ChooseBy::Year,
+        ChooseBy::Group(GroupBy::Language),
+        ChooseBy::Group(GroupBy::Edition),
+    ] {
+        let shelves = match by {
+            ChooseBy::Group(by) => grouped(Some(by)),
+            _ => grouped(None),
+        };
+        if shelves.len() > 1 {
+            choices.push(Choice { by, shelves });
+        }
+    }
+    let suited = |(name, mut songs): (String, Vec<usize>)| {
+        songs.retain(|&i| library.get(i).is_some_and(suits_challenge));
+        shelf((name, songs))
+    };
+    let lists = playlists.into_iter().map(suited);
+    let shelves: Vec<_> = lists.filter(|list| !list.songs.is_empty()).collect();
+    if !shelves.is_empty() {
+        choices.push(Choice {
+            by: ChooseBy::Playlist,
+            shelves,
+        });
+    }
+    choices
 }
 
 /// The rules of one contest. The standard is the Challenge as it always was.
@@ -389,7 +471,7 @@ mod tests {
         let settings = Settings::default();
         assert_eq!(Options::from_settings(&settings, false), Options::default());
         let party = Options::from_settings(&settings, true);
-        assert_eq!(party.modes.len(), 15);
+        assert_eq!(party.modes.len(), 19);
         let with = crate::rules::Conditions {
             singers: 2,
             team_size: 1,
@@ -399,7 +481,62 @@ mod tests {
         assert_eq!(Options::default().draw_modes(with, 40, 1), [Mode::Duel; 40]);
         let drawn = party.draw_modes(with, 40, 1);
         assert!(drawn.iter().all(|mode| mode.medley().is_none()));
-        assert_eq!(drawn.iter().collect::<HashSet<_>>().len(), 10);
+        assert_eq!(drawn.iter().collect::<HashSet<_>>().len(), 12);
+    }
+
+    fn saying(category: &str, genres: &[&str], year: Option<i64>) -> SongIndexEntry {
+        let mut song = song();
+        song.category = category.into();
+        song.metadata.genre = genres.iter().map(|genre| genre.to_string()).collect();
+        song.metadata.year = year;
+        song
+    }
+
+    fn named(choices: &[Choice], by: ChooseBy) -> Vec<(&str, &[usize])> {
+        let choice = choices.iter().find(|choice| choice.by == by);
+        let shelves = choice.map_or(&[][..], |choice| &choice.shelves);
+        shelves
+            .iter()
+            .map(|shelf| (shelf.name.as_str(), shelf.songs.as_slice()))
+            .collect()
+    }
+
+    #[test]
+    fn the_songs_of_a_round_are_chosen_by_what_they_say_about_themselves() {
+        let library = [
+            saying("B", &["Pop", "Rock"], Some(1984)),
+            saying("A", &["rock"], Some(1989)),
+            saying("A", &[], None),
+        ];
+        let lists = vec![
+            ("Party".to_string(), vec![2, 0]),
+            ("Empty".to_string(), vec![]),
+        ];
+        let choices = choices(&library, lists);
+        let kinds: Vec<_> = choices.iter().map(|choice| choice.by).collect();
+        // Nobody names a language or an edition: that would be no choice.
+        assert_eq!(
+            kinds,
+            [
+                ChooseBy::All,
+                ChooseBy::Group(GroupBy::Folder),
+                ChooseBy::Group(GroupBy::Genre),
+                ChooseBy::Group(GroupBy::Decade),
+                ChooseBy::Year,
+                ChooseBy::Playlist,
+            ]
+        );
+        assert_eq!(named(&choices, ChooseBy::All), [("", &[0, 1, 2][..])]);
+        let genres = named(&choices, ChooseBy::Group(GroupBy::Genre));
+        // One song has two of them; the ones without any come last.
+        assert_eq!(genres, [("Pop", &[0][..]), ("Rock", &[0, 1]), ("", &[2])]);
+        let decades = named(&choices, ChooseBy::Group(GroupBy::Decade));
+        assert_eq!(decades, [("1980–1989", &[0, 1][..]), ("", &[2])]);
+        let years = named(&choices, ChooseBy::Year);
+        assert_eq!(years, [("1984", &[0][..]), ("1989", &[1]), ("", &[2])]);
+        let lists = named(&choices, ChooseBy::Playlist);
+        assert_eq!(lists, [("Party", &[2, 0][..])]);
+        assert_eq!(super::choices(&[], Vec::new()).len(), 1);
     }
 
     #[test]
@@ -409,7 +546,7 @@ mod tests {
         toggle_mode(&mut modes, Mode::Joker);
         toggle_mode(&mut modes, Mode::Duel);
         save_modes(&mut settings, true, &modes);
-        assert_eq!(settings.party_modes.as_ref().unwrap().len(), 15);
+        assert_eq!(settings.party_modes.as_ref().unwrap().len(), 19);
         assert_eq!(selected_modes(&settings, true), modes);
         assert!(selected_modes(&settings, false).is_empty());
         toggle_mode(&mut modes, Mode::Duel);
@@ -417,10 +554,10 @@ mod tests {
         save_modes(&mut settings, true, &modes);
         assert_eq!(settings, Settings::default(), "the standard is not written");
         settings.party_modes = Some(vec!["from_a_later_version".into()]);
-        assert_eq!(selected_modes(&settings, true).len(), 15);
+        assert_eq!(selected_modes(&settings, true).len(), 19);
         // A Challenge has its own, and the standard selection is one of many.
         save_modes(&mut settings, false, &Mode::standard_selection());
-        assert_eq!(selected_modes(&settings, false).len(), 15);
+        assert_eq!(selected_modes(&settings, false).len(), 19);
         let mut one = vec![Mode::Blind];
         toggle_mode(&mut one, Mode::Blind);
         assert!(one.is_empty());

@@ -32,7 +32,9 @@ line.
 - **Rap parts** need your voice, but no pitch.
 - **After a longer rest,** a light runs toward the first word and dots count down to
   your entry.
-- **In a long break,** the notes make room for the video.
+- **In a long break** and before a long intro, the notes make room for the video. They are there
+  again four seconds before you sing.
+- **Long intros, breaks and endings** can be [skipped automatically](settings.md#skip-the-intro).
 
 ![Six players sing the same song on one note sheet](pictures/six-singers.jpg)
 
@@ -42,7 +44,8 @@ words, other effects for the lyrics, and notes of their own for every singer.
 ## Retro
 
 On the [singing screen](settings.md#singing-screen) **Retro** every line stands still, as in the CMD version of
-UltraStar Deluxe. The lyrics have a fixed bar, and in a duet each part has its own.
+UltraStar Deluxe. The lyrics have a fixed bar, and in a duet each part has its own. The bar
+at the bottom shows the sung parts and how well they went, as on the normal screen.
 
 ![Two players on the singing screen Retro, each with their own note lines, and the lyrics below](pictures/retro.jpg)
 

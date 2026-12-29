@@ -179,6 +179,10 @@ pub struct Show {
     hidden: Hidden,
     /// How much of notes, scores, lyrics and time is there.
     shown: [f32; 4],
+    /// Whose notes are under the ink.
+    inked: Option<usize>,
+    /// How much of the ink is there, per player.
+    ink: [f32; MAX_PLAYERS],
     /// The running number of hits is drawn at all.
     pub streaks: bool,
     options: StageOptions,
@@ -212,6 +216,8 @@ impl Default for Show {
             fresh: true,
             hidden: Hidden::default(),
             shown: [1.0; 4],
+            inked: None,
+            ink: [0.0; MAX_PLAYERS],
             streaks: true,
             options: StageOptions::default(),
             recording: false,
@@ -285,6 +291,22 @@ impl Show {
     pub fn start_hidden(&mut self, hidden: Hidden) {
         self.hidden = hidden;
         self.shown = hidden.parts().map(|gone| f32::from(!gone));
+    }
+
+    /// Ink runs over the notes of this player, and leaves those of all others.
+    pub fn set_inked(&mut self, player: Option<usize>) {
+        self.inked = player;
+    }
+
+    /// The same without a transition, for the first picture of a song.
+    pub fn start_inked(&mut self, player: Option<usize>) {
+        self.inked = player;
+        self.ink = std::array::from_fn(|i| f32::from(Some(i) == player));
+    }
+
+    /// Share of the ink over the notes of a player, while it lands or leaves.
+    pub fn ink(&self, player: usize) -> f32 {
+        self.ink.get(player).copied().unwrap_or(0.0)
     }
 
     /// Share of a part in the picture, while it goes or comes.
@@ -416,6 +438,10 @@ impl Show {
         for (shown, gone) in self.shown.iter_mut().zip(self.hidden.parts()) {
             let step = (dt / 250.0) as f32;
             *shown += (f32::from(!gone) - *shown).clamp(-step, step);
+        }
+        for (player, ink) in self.ink.iter_mut().enumerate() {
+            let step = (dt / 450.0) as f32;
+            *ink += (f32::from(Some(player) == self.inked) - *ink).clamp(-step, step);
         }
         self.idle_ms += dt;
         let (goal, step) = if self.idle_ms < CONTROLS_REST_MS {

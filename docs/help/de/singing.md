@@ -31,7 +31,10 @@ erreichen.
 - **Rap-Teile** brauchen deine Stimme, aber keine Tonhöhe.
 - **Nach einer längeren Pause** läuft ein Licht auf das erste Wort zu, und Punkte zählen bis zu
   deinem Einsatz.
-- **In einer langen Pause** machen die Noten Platz für das Video.
+- **In einer langen Gesangspause** und vor einem langen Intro machen die Noten Platz für das Video. Vier
+  Sekunden vor deinem Einsatz sind sie wieder da.
+- **Lange Intros, Gesangspausen und Outros** kann das Spiel [von selbst
+  überspringen](settings.md#intro-überspringen).
 
 ![Sechs Spieler singen denselben Song auf einem Notenblatt](pictures/six-singers.jpg)
 
@@ -42,6 +45,7 @@ Notennamen statt Silben, andere Effekte für den Text und eigene Noten für jede
 
 Auf dem [Singbildschirm](settings.md#singbildschirm) **Retro** steht jede Zeile still, wie in der CMD-Version von
 UltraStar Deluxe. Der Text hat einen festen Balken, und bei einem Duett hat jede Stimme ihren eigenen.
+Die Leiste ganz unten zeigt wie auf dem normalen Bildschirm die Gesangsstellen und wie gut sie gelungen sind.
 
 ![Zwei Spieler auf dem Singbildschirm Retro: jeder hat eigene Notenlinien, unten steht der Text](pictures/retro.jpg)
 
@@ -50,7 +54,7 @@ UltraStar Deluxe. Der Text hat einen festen Balken, und bei einem Duett hat jede
 | Taste | Wirkung |
 |---|---|
 | `P` oder `Leertaste` | Pause |
-| `S` | eine lange Pause überspringen, nach der letzten Note zu den Ergebnissen |
+| `S` | eine lange Gesangspause überspringen, nach der letzten Note zu den Ergebnissen |
 | `V` | [Ansicht](settings.md#ansicht): alles, Noten und Text oder nur Text |
 | `N` | die Noten ausblenden; noch einmal: auch die Punkte, dann den Text, dann die Zeit, dann alles wieder zeigen |
 | `L` | nur den Text ausblenden oder zeigen |
@@ -77,7 +81,7 @@ funktionieren. `K` wechselt vorübergehend zwischen 0 % und deinem Wert. Steht d
 auf 0 %, holt `K` den Originalmix zurück.
 
 Bei **HTDemucs** oder einer mitgelieferten **Instrumentalspur** hörst du bei 0 % die
-Begleitung. Fehlen separate Spuren und ist die [Gesangstrennung](settings.md#gesangstrennung)
+Begleitung. Fehlen separate Spuren und ist [Instrumental per KI](settings.md#instrumental-per-ki)
 aus, regelt derselbe Schieber bei **Stereo** die Absenkung der Mitte. Bei 0 % ist der
 Filter am stärksten. Manche Instrumente werden dabei ebenfalls leiser.
 

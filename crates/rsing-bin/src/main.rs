@@ -59,6 +59,8 @@ mod song_scenes;
 mod song_select;
 mod song_settings;
 mod song_start;
+#[cfg(test)]
+mod song_trim_tests;
 mod song_video;
 mod sounds;
 mod stage_settings;
@@ -81,6 +83,7 @@ use rsing_render::{
     create_gpu, Color, DrawList, FontSpec, Gpu, Renderer, Target, TextRenderer, ACCENT, ACCENT2,
     ACCENT_HOT, BG, PANEL_BORDER, PLAYER_COLORS, SCRIM,
 };
+use rsing_ui::trim::Range;
 use rsing_ui::{AppState, Game};
 use rsing_video::VideoRenderer;
 use winit::application::ApplicationHandler;
@@ -324,6 +327,11 @@ struct Playback {
     start_ms: f64,
     /// `#END`; without it the song ends with its audio.
     end_ms: Option<f64>,
+    /// The song fades out at its end, and comes in behind the place where it was cut.
+    fades_out: bool,
+    came_in_ms: Option<f64>,
+    /// It is quieter than the settings say.
+    faded: bool,
     /// The singers skipped the outro.
     outro_skipped: bool,
     /// Intros and breaks can be skipped; a medley excerpt has none.
@@ -581,6 +589,8 @@ struct App {
     foreign_keys: Vec<PhysicalKey>,
     gamepad: gamepad::PadInput,
     pointer: rsing_ui::pointer::PointerState,
+    /// The scroll bar that the mouse holds.
+    bar: Option<mouse::Bar>,
     pointer_epoch: std::time::Instant,
     hit_regions: Vec<HitRegion>,
     hit_screen: Option<AppState>,
@@ -755,6 +765,7 @@ impl App {
             foreign_keys: Vec::new(),
             gamepad: Default::default(),
             pointer: Default::default(),
+            bar: None,
             pointer_epoch: std::time::Instant::now(),
             hit_regions: Vec::new(),
             hit_screen: None,
@@ -1431,9 +1442,19 @@ impl App {
         };
         let path = entry.folder.join(video);
         let gap_ms = self.video_gap_ms(&entry.metadata);
-        // The chart is not read yet; `begin_gameplay` opens the video again in
-        // the rare case that `#START` would cut off the first notes.
-        let start_ms = (entry.metadata.start_sec.unwrap_or(0.0) * 1000.0).max(0.0);
+        let prefs = &self.settings.singing;
+        let start_ms = if prefs.intro_s > 0 {
+            // Only the chart says where the song begins.
+            let Some(song) = self.song_files.chart_of(&entry.txt_path) else {
+                return;
+            };
+            let parts = self.game.session.parts();
+            Range::of(song, &parts, prefs, self.slowest_mic_ms(), None).start_ms
+        } else {
+            // The chart is not read yet; `begin_gameplay` opens the video again in
+            // the rare case that `#START` would cut off the first notes.
+            (entry.metadata.start_sec.unwrap_or(0.0) * 1000.0).max(0.0)
+        };
         if !self
             .prepared_video
             .as_ref()
@@ -1517,7 +1538,11 @@ impl App {
 
         // Normally opened during the countdown; opened here otherwise.
         let video_gap_ms = self.video_gap_ms(&song.metadata);
-        let (start_ms, end_ms) = rsing_ui::playback_range(&song, self.slowest_mic_ms());
+        let parts = self.game.session.parts();
+        let delay_ms = self.slowest_mic_ms();
+        let Range {
+            start_ms, fades_in, ..
+        } = Range::of(&song, &parts, &self.settings.singing, delay_ms, None);
         let prepared = self.prepared_video.take().filter(|prepared| {
             video_path
                 .as_ref()
@@ -1580,24 +1605,36 @@ impl App {
         let mut engine = rsing_ui::GameplayEngine::with_voices(
             &song,
             &voices,
-            &self.game.session.parts(),
+            &parts,
             44100,
             2048,
             clock,
             difficulties[0],
         );
         self.configure_engine(&mut engine);
-        self.appoint_referee(&engine, voices[0].song.lines.len());
+        self.appoint_referee(&engine, &voices[0].model, &mut show);
         phases.mark("engine");
         let audio_duration_ms = if audio.duration_ms() > 0.0 {
             Some(audio.duration_ms())
         } else {
             None
         };
+        let Range {
+            end_ms, fades_out, ..
+        } = Range::of(
+            &song,
+            &parts,
+            &self.settings.singing,
+            delay_ms,
+            audio_duration_ms,
+        );
         let names = self.game.players.names.clone();
         let length_ms = audio.duration_ms();
         self.stage_extras.reset_vocal_hint();
         self.set_the_stage(&audio, &engine, &voices, &mut show, length_ms);
+        if fades_in {
+            audio.set_volume(0.0);
+        }
 
         // Only start the master clock once all gameplay consumers are ready.
         if audio_started {
@@ -1629,6 +1666,8 @@ impl App {
             playback: Playback {
                 start_ms,
                 end_ms,
+                fades_out,
+                came_in_ms: fades_in.then_some(start_ms),
                 skippable: true,
                 restartable: !self.in_contest(),
                 video_file,
@@ -1922,6 +1961,7 @@ impl App {
             self.hidden = Default::default();
         }
         let hidden_parts = self.hidden_parts();
+        let sheet_mode = self.sheet_mode();
         let medley_pause_ms = self.medley_pause_ms();
         self.follow_phones(dt_ms);
         self.follow_open_mic(dt_ms);
@@ -1971,6 +2011,9 @@ impl App {
                         let _ = (session.mic.read_available(), session.mic.read_remote());
                     }
                     if gameplay_running {
+                        let clock_ms = session.audio.position_ms();
+                        let loud = self.contest.silence.volume(clock_ms);
+                        session.trim(&self.settings.singing, &self.song_videos, loud);
                         session.audio.recover();
                     }
                     let clock_ms = session.audio.position_ms();
@@ -2528,7 +2571,6 @@ impl App {
                     game.state,
                     &self.challenge_setup,
                     self.challenge.as_ref(),
-                    &song_select.categories,
                     &game.library,
                     self.challenge_error,
                     has_challenge_cover,
@@ -2832,7 +2874,8 @@ impl App {
                 } else {
                     let players = game.session.num_players;
                     let delay_ms = self.player_inputs.slowest_ms(&self.settings, players);
-                    song_files.range(delay_ms, self.song_audio.duration_ms())
+                    let (parts, prefs) = (game.session.parts(), &self.settings.singing);
+                    song_files.range(&parts, prefs, delay_ms, self.song_audio.duration_ms())
                 };
                 let mut stage = counting.stage.take();
                 let parts = game.session.parts();
@@ -2857,7 +2900,7 @@ impl App {
                 );
                 let scene = rsing_ui::count_in::CountIn {
                     duet,
-                    own_sheets: song_start::own_sheets(self.settings.sheet_mode, &voice_of),
+                    own_sheets: song_start::own_sheets(sheet_mode, &voice_of),
                     retro: song_start::retro(
                         self.settings.singing.screen,
                         singers.len(),
@@ -2885,6 +2928,7 @@ impl App {
                                 .player_inputs
                                 .slowest_ms(&self.settings, voice_of.len()),
                             settings: &self.settings,
+                            sheet_mode,
                         };
                         (stage, look)
                     }),
@@ -2939,7 +2983,7 @@ impl App {
                         has_video: video_drawn,
                         can_skip: gameplay_controls.skip,
                         large_lyrics: self.settings.lyrics_large,
-                        sheet_mode: self.settings.sheet_mode,
+                        sheet_mode,
                         note_size: self.settings.note_size,
                         continues_at_ms: run_up,
                         counted_ms: count_ms.filter(|_| singing).or(lead_ms),
@@ -4317,6 +4361,7 @@ mod starlight_visual_tests {
                 "challenge-setup-edit",
                 "challenge-setup-rounds-edit",
                 "challenge-round-empty",
+                "challenge-round-kind",
                 "challenge-round-collage",
                 "challenge-round",
                 "challenge-round-cover",
@@ -4464,6 +4509,7 @@ mod starlight_visual_tests {
                                 | "challenge-setup-small"
                                 | "challenge-setup-edit"
                                 | "challenge-round-empty"
+                                | "challenge-round-kind"
                                 | "challenge-round"
                                 | "challenge-round-error"
                                 | "challenge-table"
@@ -4636,6 +4682,25 @@ mod starlight_visual_tests {
                         let mut challenge =
                             rsing_ui::challenge::Challenge::new(setup.players.result(), 12, 0)
                                 .unwrap();
+                        // The songs say more about themselves than in the other scenes.
+                        let mut songs = entries.clone();
+                        for (i, song) in songs.iter_mut().enumerate() {
+                            song.metadata.genre = vec![["Pop", "Rock"][i % 2].into()];
+                            song.metadata.year = Some(1984 + 7 * i as i64);
+                        }
+                        let playlist = ("Party".to_string(), vec![0, 1]);
+                        challenge.choices = rsing_ui::contest::choices(&songs, vec![playlist]);
+                        if name == "challenge-round" || name == "challenge-round-kind" {
+                            use rsing_ui::challenge::RoundFocus;
+                            let by =
+                                rsing_ui::contest::ChooseBy::Group(rsing_library::GroupBy::Genre);
+                            while challenge.kind().is_some_and(|kind| kind.by != by) {
+                                challenge.change_choice(RoundFocus::Kind, 1);
+                            }
+                            if name == "challenge-round-kind" {
+                                challenge.focus = RoundFocus::Value;
+                            }
+                        }
                         let state = match name {
                             name if name.starts_with("challenge-setup") => AppState::ChallengeSetup,
                             name if name.starts_with("challenge-round") => AppState::ChallengeRound,
@@ -4643,8 +4708,12 @@ mod starlight_visual_tests {
                             _ => AppState::ChallengeTable,
                         };
                         if state == AppState::ChallengeRound {
-                            if name != "challenge-round-empty" && name != "challenge-round-collage"
-                            {
+                            if !matches!(
+                                name,
+                                "challenge-round-empty"
+                                    | "challenge-round-kind"
+                                    | "challenge-round-collage"
+                            ) {
                                 for _ in 0..if name == "challenge-round-no-jokers" {
                                     6
                                 } else {
@@ -4679,7 +4748,6 @@ mod starlight_visual_tests {
                             state,
                             &setup,
                             Some(&challenge),
-                            &["Electronic Pop".into()],
                             &entries,
                             (name == "challenge-round-error").then_some(
                                 "This song can't be played. Draw another one without a joker.",

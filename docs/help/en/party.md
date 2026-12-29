@@ -15,7 +15,7 @@ Choose **Party** in the main menu.
 | **Teams** | two or three teams |
 | **Rounds** | 2 to 32 rounds, 10 at first |
 | the number beside a team | one to four singers |
-| **Shuffle teams** | mixes everybody and deals the teams again |
+| **Shuffle teams** | mixes everybody and deals other teams. Guests without a name keep their number |
 | **Options** | modes, songs, difficulty and handicap |
 | **Let's go!** | begins the party |
 

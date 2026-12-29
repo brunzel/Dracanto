@@ -47,10 +47,13 @@ Seite [Tasten im Überblick](keys.md).
 
 ## Diese Hilfe
 
-Tippe ein Wort, um in allen Seiten zu suchen. `↑` und `↓` rollen den Text, `←` und `→`
-blättern um. `Tab` geht von Link zu Link und zu den Bildern, `Enter` öffnet sie. Ein Bild
-füllt dann das ganze Fenster. `Esc` führt Seite für Seite zurück und am Ende aus der Hilfe
-hinaus. `F1` schließt sie sofort.
+`↑` und `↓` wählen links in der Liste eine Seite. `→` oder `Enter` geht in die Seite: Dort
+rollen `↑` und `↓` den Text, und `←` führt zurück zur Liste. `Bild ↑`, `Bild ↓`, das Mausrad
+und der Balken am rechten Rand rollen den Text jederzeit.
+
+Tippe ein Wort, um in allen Seiten zu suchen. `Tab` geht von Link zu Link und zu den
+Bildern, `Enter` öffnet sie. Ein Bild füllt dann das ganze Fenster. `Esc` führt von einem
+Link zurück, dann zur Liste und am Ende aus der Hilfe hinaus. `F1` schließt sie sofort.
 
 ---
 

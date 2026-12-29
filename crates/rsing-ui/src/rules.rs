@@ -18,6 +18,7 @@ pub enum Mode {
     Blind,
     Unscored,
     BlindUnscored,
+    BlindInLead,
     FirstTo5000,
     BlindTo5000,
     UnscoredTo5000,
@@ -44,9 +45,12 @@ pub enum Mode {
     ThousandMarks,
     ScoreSwap,
     TeamSinging,
+    MusicOff,
     Medley,
     MedleyBlind,
+    MedleyBlindInLead,
     MedleyUnscored,
+    MedleyMusicOff,
     MedleySurprise,
     MedleyBlindSurprise,
 }
@@ -130,11 +134,12 @@ pub struct Conditions {
 }
 
 impl Mode {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 39] = [
         Self::Duel,
         Self::Blind,
         Self::Unscored,
         Self::BlindUnscored,
+        Self::BlindInLead,
         Self::FirstTo5000,
         Self::BlindTo5000,
         Self::UnscoredTo5000,
@@ -161,9 +166,12 @@ impl Mode {
         Self::ThousandMarks,
         Self::ScoreSwap,
         Self::TeamSinging,
+        Self::MusicOff,
         Self::Medley,
         Self::MedleyBlind,
+        Self::MedleyBlindInLead,
         Self::MedleyUnscored,
+        Self::MedleyMusicOff,
         Self::MedleySurprise,
         Self::MedleyBlindSurprise,
     ];
@@ -175,6 +183,7 @@ impl Mode {
             Self::Blind => "blind",
             Self::Unscored => "unscored",
             Self::BlindUnscored => "blind_unscored",
+            Self::BlindInLead => "blind_in_lead",
             Self::FirstTo5000 => "first_to_5000",
             Self::BlindTo5000 => "blind_to_5000",
             Self::UnscoredTo5000 => "unscored_to_5000",
@@ -201,9 +210,12 @@ impl Mode {
             Self::ThousandMarks => "thousand_marks",
             Self::ScoreSwap => "score_swap",
             Self::TeamSinging => "team_singing",
+            Self::MusicOff => "music_off",
             Self::Medley => "medley",
             Self::MedleyBlind => "medley_blind",
+            Self::MedleyBlindInLead => "medley_blind_in_lead",
             Self::MedleyUnscored => "medley_unscored",
+            Self::MedleyMusicOff => "medley_music_off",
             Self::MedleySurprise => "medley_surprise",
             Self::MedleyBlindSurprise => "medley_blind_surprise",
         }
@@ -220,6 +232,7 @@ impl Mode {
             Self::Blind => "Blind",
             Self::Unscored => "Unscored Battle",
             Self::BlindUnscored => "Blind and unscored",
+            Self::BlindInLead => "Blind in Lead",
             Self::FirstTo5000 => "First to 5000",
             Self::BlindTo5000 => "Blind to 5000",
             Self::UnscoredTo5000 => "Unscored to 5000",
@@ -246,9 +259,12 @@ impl Mode {
             Self::ThousandMarks => "Thousand Marks",
             Self::ScoreSwap => "Score Swap",
             Self::TeamSinging => "Team Singing",
+            Self::MusicOff => "Music Off",
             Self::Medley => "Medley",
             Self::MedleyBlind => "Blind Medley",
+            Self::MedleyBlindInLead => "Blind in Lead Medley",
             Self::MedleyUnscored => "Unscored Medley",
+            Self::MedleyMusicOff => "Music Off Medley",
             Self::MedleySurprise => "Surprise Medley",
             Self::MedleyBlindSurprise => "Blind Surprise Medley",
         }
@@ -261,6 +277,7 @@ impl Mode {
             Self::Blind => "You see no notes. The highest score wins.",
             Self::Unscored => "You see no scores until the end. The highest score wins.",
             Self::BlindUnscored => "You see neither notes nor scores. The highest score wins.",
+            Self::BlindInLead => "Ink covers the notes of whoever leads. The highest score wins.",
             Self::FirstTo5000 => "Whoever has 5000 points first wins, and the song ends.",
             Self::BlindTo5000 => "You see no notes. Whoever has 5000 points first wins, and the song ends.",
             Self::UnscoredTo5000 => "You see no scores. Whoever has 5000 points first wins, and the song ends.",
@@ -287,9 +304,12 @@ impl Mode {
             Self::ThousandMarks => "Whoever reaches a new thousand first gets a mark. The most marks win.",
             Self::ScoreSwap => "The scores change places now and then, and nobody knows when. The highest score wins.",
             Self::TeamSinging => "Pass the microphone to the next one of your team after every 7 lines. The highest score wins.",
+            Self::MusicOff => "The music stops for a line now and then. The highest score wins.",
             Self::Medley => "Parts of 5 songs in a row. The highest score wins.",
             Self::MedleyBlind => "Parts of 5 songs in a row, and you see no notes. The highest score wins.",
+            Self::MedleyBlindInLead => "Parts of 5 songs in a row, and ink covers the notes of whoever leads. The highest score wins.",
             Self::MedleyUnscored => "Parts of 5 songs in a row, and you see no scores. The highest score wins.",
+            Self::MedleyMusicOff => "Parts of 5 songs in a row, and the music stops for a line now and then. The highest score wins.",
             Self::MedleySurprise => "Parts of 5 songs in a row. You know only the first one. The highest score wins.",
             Self::MedleyBlindSurprise => "Parts of 5 songs in a row. You know only the first one and see no notes. The highest score wins.",
         }
@@ -297,7 +317,9 @@ impl Mode {
 
     pub fn group(self) -> ModeGroup {
         match self {
-            Self::Duel | Self::Blind | Self::Unscored | Self::BlindUnscored => ModeGroup::Duel,
+            Self::Duel | Self::Blind | Self::Unscored | Self::BlindUnscored | Self::BlindInLead => {
+                ModeGroup::Duel
+            }
             Self::FirstTo5000
             | Self::BlindTo5000
             | Self::UnscoredTo5000
@@ -319,22 +341,27 @@ impl Mode {
             Self::Handicap5000 | Self::Handicap1000 | Self::Regulator | Self::Joker => {
                 ModeGroup::Balance
             }
-            Self::ThousandMarks | Self::ScoreSwap | Self::TeamSinging => ModeGroup::Special,
+            Self::ThousandMarks | Self::ScoreSwap | Self::TeamSinging | Self::MusicOff => {
+                ModeGroup::Special
+            }
             Self::Medley
             | Self::MedleyBlind
+            | Self::MedleyBlindInLead
             | Self::MedleyUnscored
+            | Self::MedleyMusicOff
             | Self::MedleySurprise
             | Self::MedleyBlindSurprise => ModeGroup::Medley,
         }
     }
 
-    /// One of the 15 modes of the standard selection.
+    /// One of the 19 modes of the standard selection.
     pub fn standard(self) -> bool {
         matches!(
             self,
             Self::Duel
                 | Self::Blind
                 | Self::Unscored
+                | Self::BlindInLead
                 | Self::FirstTo5000
                 | Self::BlindTo5000
                 | Self::UnscoredTo5000
@@ -342,6 +369,7 @@ impl Mode {
                 | Self::Lead1000
                 | Self::PitchPerfect
                 | Self::BattleLines
+                | Self::MusicOff
         ) || self.medley().is_some()
     }
 
@@ -381,7 +409,11 @@ impl Mode {
     pub fn medley(self) -> Option<MedleyPlan> {
         const SONGS: usize = 5;
         let chosen = match self {
-            Self::Medley | Self::MedleyBlind | Self::MedleyUnscored => SONGS,
+            Self::Medley
+            | Self::MedleyBlind
+            | Self::MedleyBlindInLead
+            | Self::MedleyUnscored
+            | Self::MedleyMusicOff => SONGS,
             Self::MedleySurprise | Self::MedleyBlindSurprise => 1,
             _ => return None,
         };
@@ -389,6 +421,17 @@ impl Mode {
             songs: SONGS,
             chosen,
         })
+    }
+
+    /// Ink runs over the notes of whoever leads. Everybody needs an own note
+    /// sheet then, or it would cover those of the others, too.
+    pub fn inks_leader(self) -> bool {
+        matches!(self, Self::BlindInLead | Self::MedleyBlindInLead)
+    }
+
+    /// The song is silent for some lines, see [`crate::silence`].
+    pub fn stops_music(self) -> bool {
+        matches!(self, Self::MusicOff | Self::MedleyMusicOff)
     }
 
     /// Whether the points that count can differ from what was sung.
@@ -631,6 +674,10 @@ pub struct Referee {
     moments: Vec<(Moment, f64)>,
     now_ms: Option<f64>,
     ended: bool,
+    /// Points from the songs of a medley before this one.
+    before: Vec<i64>,
+    /// Who was ahead when everybody had finished the same line.
+    leader: Option<usize>,
 }
 
 /// What happened in a song since the last look.
@@ -678,7 +725,18 @@ impl Referee {
             moments: Vec::new(),
             now_ms: None,
             ended: false,
+            before: vec![0; entrants.len()],
+            leader: None,
         }
+    }
+
+    /// A medley goes on: whoever was ahead in its songs before still is.
+    pub fn after(mut self, before: impl IntoIterator<Item = i64>) -> Self {
+        for (own, points) in self.before.iter_mut().zip(before) {
+            *own = points;
+        }
+        self.leader = self.ahead();
+        self
     }
 
     pub fn mode(&self) -> Mode {
@@ -703,6 +761,11 @@ impl Referee {
     pub fn changes_scores(&self) -> bool {
         let handicap = |c: &Contestant| c.entrant.handicap != 1.0;
         self.mode.changes_scores() || self.contestants.iter().any(handicap)
+    }
+
+    /// Whose notes are under the ink: whoever leads alone.
+    pub fn inked(&self) -> Option<usize> {
+        self.leader.filter(|_| self.mode.inks_leader())
     }
 
     /// The value that the bar has to stay above, for Battle Lines.
@@ -756,6 +819,11 @@ impl Referee {
         }
         for &(singer, share) in progress.lines {
             self.finish_line(singer, share);
+        }
+        // Within a line the lead can change with every note, and the ink would flicker.
+        let first = self.contestants.first().map(|c| c.lines);
+        if !progress.lines.is_empty() && self.contestants.iter().all(|c| Some(c.lines) == first) {
+            self.leader = self.ahead();
         }
         match self.mode {
             Mode::ScoreSwap => self.swap(now_ms),
@@ -900,6 +968,13 @@ impl Referee {
             .filter(|(i, c)| *i != singer && !c.out)
             .map(|(_, c)| c.points)
             .fold(0.0, f64::max)
+    }
+
+    /// Who has more points than everybody else, with those of the songs before.
+    fn ahead(&self) -> Option<usize> {
+        let points = |singer: usize| self.contestants[singer].points() + self.before[singer];
+        let singers = || 0..self.contestants.len();
+        singers().find(|&own| singers().all(|other| other == own || points(own) > points(other)))
     }
 
     fn check_end(&mut self) {

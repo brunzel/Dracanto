@@ -300,6 +300,86 @@ fn the_stage_is_drawn_in_windows_of_every_shape() {
     }
 }
 
+/// Sung stretches, chorus and the results of the lines were missing on "Retro".
+#[test]
+fn the_time_bar_tells_the_same_on_both_screens() {
+    use rsing_library::StageView;
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("skipped: no GPU");
+        return;
+    };
+    let mut text = TextRenderer::new();
+    for (chart, singers, heights) in [(CHART, "11", [6.0, 8.0]), (DUET, "12", [5.0, 5.0])] {
+        // Everything on the bar: where it stands, as a share of it, and its color.
+        let mut stretches = |retro: bool, height: f32| {
+            let song = rsing_format::parse_song(chart);
+            let mut sim = Simulation::with_parts(song, &parts(singers));
+            sim.show = show(StageView::Full, retro);
+            sim.run_to(21_600.0, voice);
+            let mut list = DrawList::new();
+            let size = (1280.0, 720.0);
+            sim.draw(&mut text, &gpu, &mut list, &names(), size, |_| {});
+            let on_bar = |item: &&rsing_render::Instance| {
+                let [_, y, w, h] = item.pos_size;
+                y > 650.0 && w > 5.0 && (h - height).abs() < 0.01
+            };
+            let bar: Vec<_> = list.items.iter().filter(on_bar).copied().collect();
+            let [x, _, w, _] = bar.first().expect("the bar").pos_size;
+            let share = |item: &rsing_render::Instance| {
+                let [from, _, wide, _] = item.pos_size;
+                ((from - x) / w, wide / w, item.color)
+            };
+            bar.iter().map(share).collect::<Vec<_>>()
+        };
+        let (new, old) = (stretches(false, heights[0]), stretches(true, heights[1]));
+        // The whole song, two sung stretches and three lines.
+        assert!(new.len() >= 6, "{singers}: {}", new.len());
+        assert_eq!(new.len(), old.len(), "{singers}");
+        for (a, b) in new.iter().zip(&old) {
+            let near = (a.0 - b.0).abs() < 0.002 && (a.1 - b.1).abs() < 0.002;
+            assert!(near && a.2 == b.2, "{singers}: {a:?} {b:?}");
+        }
+    }
+}
+
+/// Before a long intro, the notes and the words stood there until the last number,
+/// and left right after it.
+#[test]
+fn the_count_in_shows_only_what_stays_when_the_song_starts() {
+    use rsing_library::StageView;
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("skipped: no GPU");
+        return;
+    };
+    let mut text = TextRenderer::new();
+    for (chart, singers) in [(CHART, "11"), (DUET, "12")] {
+        for (gap_ms, stays) in [(3_000, true), (7_000, true), (20_000, false)] {
+            for retro in [false, true] {
+                let mut song = rsing_format::parse_song(chart);
+                song.metadata.gap_ms = gap_ms;
+                let mut sim = Simulation::with_parts(song, &parts(singers));
+                sim.show = show(StageView::Full, retro);
+                // Before the number leaves, all that can be read here are the words.
+                for left_ms in [3_000.0, 1_000.0, 300.0] {
+                    sim.now_ms = -left_ms;
+                    let mut list = DrawList::new();
+                    let size = (1280.0, 720.0);
+                    sim.draw(&mut text, &gpu, &mut list, &names(), size, |view| {
+                        view.playback_start_ms = Some(0.0);
+                        view.count_in_ms = Some(left_ms);
+                    });
+                    let read = |item: &&rsing_render::Instance| {
+                        item.params[0] == rsing_render::draw::KIND_TEXT && item.color[3] > 0.0
+                    };
+                    let words = list.items.iter().filter(read).count();
+                    let place = format!("{singers}, {gap_ms} ms, retro {retro}, {left_ms} left");
+                    assert_eq!(words > 0, stays, "{place}: {words}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_run_up_shows_only_where_somebody_sings() {
     let Some(gpu) = rsing_render::create_gpu() else {
@@ -541,6 +621,10 @@ fn export_singing_scenes() {
         ("own-four", 4, 21_600.0, StageView::Full, false),
         ("own-five", 5, 25_500.0, StageView::Full, true),
         ("own-six", 6, 21_600.0, StageView::Full, false),
+        ("own-ink", 2, 21_600.0, StageView::Full, false),
+        ("own-ink-later", 2, 22_300.0, StageView::Full, false),
+        ("own-ink-three", 3, 15_300.0, StageView::Full, true),
+        ("retro-ink", 2, 21_600.0, StageView::Full, true),
         ("own-six-run-up", 6, 15_300.0, StageView::Full, false),
         ("own-large", 6, 28_500.0, StageView::Full, true),
         ("notes-small", 2, 21_600.0, StageView::Full, false),
@@ -621,6 +705,9 @@ fn export_singing_scenes() {
         let players = 0..sim.engine.num_players;
         let records: Vec<_> = players.map(|p| own(sim.engine.part(p))).collect();
         sim.show.set_records(records);
+        if name.contains("ink") {
+            sim.show.start_inked(Some(0));
+        }
         if name.contains("mixed") {
             use rsing_scoring::Difficulty::{Easy, Hard};
             let levels = [Easy, Hard, Hard, Easy, Hard, Easy];

@@ -156,9 +156,14 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   now, and if title and artist are both new: that is another song in the same file. The list is
   written after the statistics have moved the results, so a crash in between repeats the move and
   loses nothing. A file that was renamed and changed at once is not recognized.
-- **Difficulty marks** from 1 to 5 come from pitch range, steps between notes, syllables per
-  second, the longest note and the share of rap. They are an estimate that divides a normal
-  library into useful groups, not a rule. A duet has the marks of its harder part.
+- **Difficulty marks** from 1 to 5 come from four values: pitch range, number of different tones,
+  steps between notes, and syllables per second in the quick lines. Each lies somewhere between
+  easy and hard, and their weighted mean gives the marks, so no value alone tips a song over. The
+  outermost 3% of the singing time do not count for the range: a single high note makes no song
+  hard. Rap has only its speed. Weights and limits follow a comparison with some two thousand
+  results of singers. Long notes were part of it once, but the songs with long notes had the
+  better results. The marks are an estimate that divides a normal library into useful groups. A
+  duet has the marks of its harder part.
 - **Search** compares folded text: case, accents, quotes and dashes do not matter. The index is
   built once during the scan and includes the lyrics. Three kinds of hits follow each other: title or
   artist hold the text as it was typed, title and artist together hold all its words in any order,
@@ -626,7 +631,8 @@ The camera takes the place of the song video. The rest of the game knows a `Came
 - **The screen "Retro" is a stage of its own** (`singing/retro.rs`), after the CMD version and drawn
   anew. A line stands still over the whole width, every singer has own lines, and the picture
   stays free behind them. `retro_places` tells the count-in and the contest news where
-  everybody stands.
+  everybody stands. The time bar has another place, but `draw_lane` fills it on both screens, so both
+  tell the same.
 - **Stars say what was hit** (`star_effects.rs`): a single one on the corner of a note that was hit to
   95%, with a small explosion if the note is golden, and a large explosion when that is true of all scored
   notes of a line. Where a golden note is sung, arcs jump and sparks fly as on a spark plug. The arcs take
@@ -654,7 +660,8 @@ The camera takes the place of the song video. The rest of the game knows a `Came
 - **What the settings add or take away** is in `StageOptions` (`stage_extras.rs`) and `LyricLook`
   (`lyric_look.rs`). It is decoration and never changes points.
 - **Count-in.** It is drawn over the real stage at a negative display time; the song clock does not
-  start early. It waits for the chart and the sound, never for microphones or pictures.
+  start early. It waits for the chart and the sound, never for microphones or pictures. It shows
+  what stands there when the song starts, so before a long intro there are no notes and no words.
 - **Parts are chosen in the count-in,** where the stage already shows the result. A page before it
   would delay every start for a choice that is mostly right. So a change starts the count again,
   and `Space` stops it for groups that have to talk. A solo song has none of these keys. Every
@@ -677,6 +684,12 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   clock stays the only source of time. In a duet all voices must rest that somebody sings. A
   part without a singer is a break: whoever sings alone skips the solos of the partner and has the
   results after their own last note.
+- **Songs that leave parts out by themselves** (`rsing_ui::trim`). `Range::of` is the only place that
+  decides what is played, for the count-in, the start and the end, so the time bar never promises
+  another length. A shorter intro moves the start, because then nothing has to jump. A long break is
+  left with the same jump as `S`, but only while the song passes that place: after a pause close to it,
+  the run-up would otherwise be cut again. The volume follows the position of the song and not the time,
+  so pausing in a fade needs no extra state. Medley excerpts have their own range and are left alone.
 - **Two voices are two storeys.** `StageLayout` has one storey per voice that is sung: a sheet with
   its lyrics below it. With one voice it is the stage of a solo song, down to the pixel. Cards,
   messages and the upper edge of the first sheet have the same place in both cases, so only what
@@ -782,17 +795,21 @@ The camera takes the place of the song video. The rest of the game knows a `Came
 A tournament of duels for 2 to 9 people and 1 to 99 rounds. The rules follow the Challenge mode of
 a mod for UltraStar Deluxe, see [Credits](#credits).
 
-- **Rules.** The first singer of a duel chooses the category and draws a song. Five jokers allow
-  another draw; a setting changes their number. A win gives 2 points, a draw 1. Equal points are ordered by the difference of the
+- **Rules.** The first singer of a duel chooses where the song comes from and draws one. Five jokers
+  allow another draw; a setting changes their number. A win gives 2 points, a draw 1. Equal points are ordered by the difference of the
   scores, and equal places are shared.
 - **The schedule** is a round robin with a return leg that swaps the roles. Everybody meets
   everybody equally often, which pure chance cannot promise. A setting draws the pairs instead.
   `draw_pairs` then takes chance only between pairs that have met equally often, and avoids that
   somebody sings three times in a row.
-- **Songs do not repeat** until the category is used up. A song that cannot be played is replaced
-  without a joker, and the category may change, since nobody is to blame.
+- **The choice has two steps:** a kind, such as genre or year, and one of its shelves. `contest::choices`
+  puts the shelves together once, when the tournament starts, with the same grouping as the song selection.
+  A kind that leaves no choice is not there. The choice may change as long as a draw is possible. It costs
+  nothing by itself, since only the draw spends a joker.
+- **Songs do not repeat** until the chosen shelf is used up. A song that cannot be played is replaced
+  without a joker, and the choice may change, since nobody is to blame.
 - **No duets.** Their parts have different notes, so points would not decide a duel. One rule
-  (`suits_challenge`) keeps them out of the draw and out of the categories, so nobody can choose a
+  (`suits_challenge`) keeps them out of the draw and out of the shelves, so nobody can choose a
   folder that holds nothing else. The countdown looks at the chart again, which may have become a
   duet since the scan.
 - **One level for all.** Personal levels would decide a contest before it starts.
@@ -804,8 +821,8 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
 ### Game modes
 
 A mode is the rule of one round, in a Challenge or a party: what the singers see, how points change,
-when the song ends, who is out and who wins. There are 35 in 7 groups, 15 of them in the standard
-selection. They follow the party modes of the mod, as its descriptions state them.
+when the song ends, who is out and who wins. There are 39 in 7 groups, 19 of them in the standard
+selection. Most follow the party modes of the mod, as its descriptions state them.
 
 - **The scoring engine never knows of a mode.** A `Referee` (`rules.rs`) reads the points of the
   engines and the finished lines and keeps the points of the round. Everything there is pure, and all
@@ -824,6 +841,15 @@ selection. They follow the party modes of the mod, as its descriptions state the
 - **Modes are drawn at the start.** Each selected one comes once before one repeats. What cannot be
   played is left out before: Team Singing without teams, a medley with too few songs, Joker Bonus with
   fewer than four jokers.
+- **Blind in Lead covers notes instead of hiding them** (`ink_blots.rs`). The blots move, so that about a
+  tenth of the field is free, but never the same tenth for long. A test measures the covered share. They read
+  the clock of the song and stand still in a pause. The lead changes only when all singers have finished the
+  same number of lines, or it would jump with every note. In a medley the sum so far decides. Such a round
+  always has one sheet per singer.
+- **Music Off changes the volume, never the clock** (`silence.rs`). The silent lines are drawn when the song
+  starts, from the seed of the round, so an aborted round is the same again. The echo filter takes its
+  reference behind the volume and needs to know nothing of it. Clicks are mixed in behind the volume, so those of
+  a silent line are left out.
 - **The rating bar** begins at 50, stays between 0 and 99 and moves with every finished line. The
   extra display on the score cards uses the same function, so both always agree.
 - **The handicap** compares the averages of the last ten results. The weakest keeps all points, the
@@ -845,6 +871,9 @@ Two or three teams of one to four singers, 2 to 32 rounds.
 - **One field of the program holds what a contest needs** (`Contest` in `rsing-bin/src/party.rs`): the
   pages, the running party, and the referee, for a Challenge too. `in_contest()` answers for both, so
   no screen asks for one and forgets the other.
+- **A guest without a name has a number that goes along** when the teams are mixed (`numbers` in
+  `PlayerSelectState`). With the number of the place, mixing guests would change nothing that anybody
+  sees. Mixing always puts somebody into another team.
 - **A party cannot be resumed,** like a Challenge. Teams and rounds are in the settings.
 
 ### Open Mic
@@ -1248,6 +1277,11 @@ moved aside like a damaged one instead of being misread.
   signs that nobody writes.
 - **The help lies over a screen and is no state of the game.** What is below keeps its state. A running
   song pauses, and goes on only when a singer says so.
+- **The list of pages or the page has the focus,** as in the settings. The arrows walk through the list
+  first. Pages that were only passed are no steps back; links, results of the search and clicks are.
+- **A scroll bar that can be dragged is one piece of code,** `scroll_bar.rs` in `rsing-ui`: statistics,
+  help and the commands of the editor only say where their thumb is. `Bar` in `rsing-bin/src/mouse.rs`
+  remembers whose bar the mouse holds, so the mouse may leave it.
 - **Pictures are decoded on a thread** and dropped with their page.
 
 ## Gamepads

@@ -4,6 +4,7 @@
 use super::*;
 use rsing_ui::editor::help::{self, HelpView, Keyboard, Outcome, Target};
 use rsing_ui::editor::Help;
+use rsing_ui::scroll_bar::Grab;
 
 const MAC: bool = cfg!(target_os = "macos");
 
@@ -107,6 +108,19 @@ impl App {
         open.help.scroll(steps);
         open.clicks.forget();
         true
+    }
+
+    /// The mouse takes the bar beside the commands.
+    pub(crate) fn grab_commands(&mut self, track: rsing_render::Rect, y: f32) -> Option<Grab> {
+        let open = self.editor.as_mut()?.help.as_mut()?;
+        open.clicks.forget();
+        open.help.grab(track, y)
+    }
+
+    pub(crate) fn drag_commands(&mut self, grab: Grab, y: f32) {
+        if let Some(open) = self.editor.as_mut().and_then(|s| s.help.as_mut()) {
+            open.help.drag(grab, y);
+        }
     }
 
     fn in_help(

@@ -6,7 +6,7 @@ use rsing_render::image::ImageData;
 use rsing_ui::count_in::Singer;
 use rsing_ui::{motion::*, stage::*, MAX_PLAYERS};
 
-pub(super) const CASES: [&str; 21] = [
+pub(super) const CASES: [&str; 23] = [
     "countdown",
     "countdown-long",
     "countdown-bare",
@@ -25,6 +25,8 @@ pub(super) const CASES: [&str; 21] = [
     "duet-paused",
     "duet-run-up",
     "countdown-retro",
+    "countdown-intro",
+    "countdown-intro-retro",
     "duet-countdown-retro",
     "medley-next-retro",
     "pause-retro",
@@ -149,6 +151,8 @@ impl Scene<'_> {
             "countdown" => &[60.0, 700.0, 1_700.0, 2_600.0, 2_800.0, 2_920.0, 3_010.0],
             // Its files take longer than the countdown.
             "countdown-long" => &[1_200.0, 3_400.0],
+            // A long intro follows, so the notes come much later.
+            "countdown-intro" | "countdown-intro-retro" => &[1_700.0, 2_880.0, 3_200.0],
             "medley-loading" => &[600.0],
             "countdown-retro" | "duet-countdown-retro" => &[700.0, 1_700.0, 2_800.0, 3_010.0],
             "medley-next-retro" => &[800.0],
@@ -260,15 +264,17 @@ impl Scene<'_> {
             let levels = [rsing_scoring::Difficulty::Medium; MAX_PLAYERS];
             let look = song_start::StageLook {
                 voice_of: &voice_of,
-                range: song_start::Range {
+                range: Range {
                     start_ms: 0.0,
                     end_ms: Some(180_000.0),
+                    ..Default::default()
                 },
                 age_ms: self.counting.stage_ms(),
                 difficulties: &levels[..singers.len()],
                 difficulty: "medium",
                 mic_delay_ms: 200.0,
                 settings: &settings,
+                sheet_mode: settings.sheet_mode,
             };
             let stage = (self.case != "medley-loading").then_some((&mut stage, look));
             let hits = &mut Vec::new();
@@ -452,6 +458,8 @@ pub(super) fn export(settings: Export<'_>) {
                 let mut song = song();
                 if case == "medley-lead" {
                     song.metadata.gap_ms += 40_000;
+                } else if case.starts_with("countdown-intro") {
+                    song.metadata.gap_ms += 15_000;
                 }
                 song
             },

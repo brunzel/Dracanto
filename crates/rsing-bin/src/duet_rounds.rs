@@ -18,7 +18,7 @@ fn counting(name: &str, singers: &[&str]) -> App {
     counting_in(DUET, name, singers)
 }
 
-fn counting_in(chart: &str, name: &str, singers: &[&str]) -> App {
+pub(super) fn counting_in(chart: &str, name: &str, singers: &[&str]) -> App {
     let path = std::env::temp_dir().join(format!("rsing-duet-{name}-{}.txt", std::process::id()));
     std::fs::write(&path, chart).unwrap();
     let mut app = app_with(&parse_song(chart));
@@ -50,7 +50,7 @@ pub(super) fn until(app: &mut App, done: impl Fn(&App) -> bool) {
 }
 
 /// Let the countdown read the chart. It does not wait for other files.
-fn read_chart(app: &mut App) {
+pub(super) fn read_chart(app: &mut App) {
     let deadline = Instant::now() + Duration::from_secs(5);
     app.tick_start(10.0);
     while app.game.state == AppState::Countdown && app.song_files.chart().is_none() {
@@ -65,7 +65,7 @@ pub(super) fn save(app: &mut App) {
     until(app, |app| app.statistics.worker.as_ref().unwrap().saved());
 }
 
-fn begin(app: &mut App) {
+pub(super) fn begin(app: &mut App) {
     // A song only starts with statistics that can be written.
     save(app);
     read_chart(app);
@@ -391,7 +391,8 @@ P2\n: 0 16 4 li\n- 16\n: 480 16 5 le\n- 496\nE\n";
         app.song_audio.provide(path, silence(51_000));
         let delay_ms = app.slowest_mic_ms();
         read_chart(&mut app);
-        let counted = app.song_files.range(delay_ms, app.song_audio.duration_ms());
+        let (prefs, audio_ms) = (&app.settings.singing, app.song_audio.duration_ms());
+        let counted = app.song_files.range(&[part], prefs, delay_ms, audio_ms);
         let counted = counted.map(|range| (range.start_ms, range.end_ms));
         assert_eq!(counted, Some((17_000.0, Some(51_000.0))), "{part:?}");
 
@@ -705,18 +706,30 @@ fn a_challenge_never_draws_a_duet() {
 
     let names = vec!["Ann".into(), "Ben".into()];
     app.challenge = rsing_ui::challenge::Challenge::new(names, 1, 0);
+    let everywhere = vec![("List".to_string(), vec![0, 1, 2, 3])];
+    app.challenge.as_mut().unwrap().choices =
+        rsing_ui::contest::choices(&app.game.library, everywhere);
     app.game.state = AppState::ChallengeRound;
     let round = |app: &App| app.challenge.as_ref().unwrap().current().cloned().unwrap();
-    // All songs, then one category after the other.
-    for (category, expected) in [[1, 3], [1, 1], [3, 3]].into_iter().enumerate() {
-        while round(&app).category != category {
-            app.challenge.as_mut().unwrap().focus = rsing_ui::challenge::RoundFocus::Category;
-            app.key_down(KeyCode::ArrowRight, None);
+    // All songs, then one folder after the other, and a playlist with duets.
+    let lists = app.challenge.as_ref().unwrap().choices.len() - 1;
+    for (choice, expected) in [
+        ([0, 0], [1, 3]),
+        ([1, 0], [1, 1]),
+        ([1, 1], [3, 3]),
+        ([lists, 0], [1, 3]),
+    ] {
+        use rsing_ui::challenge::RoundFocus;
+        for (field, place) in [(RoundFocus::Kind, 0), (RoundFocus::Value, 1)] {
+            while round(&app).choice[place] != choice[place] {
+                app.challenge.as_mut().unwrap().focus = field;
+                app.key_down(KeyCode::ArrowRight, None);
+            }
         }
         for _ in 0..12 {
             app.key_down(KeyCode::KeyR, None);
             let song = round(&app).song.expect("there is a song to draw");
-            assert!(expected.contains(&song), "category {category}: {song}");
+            assert!(expected.contains(&song), "{choice:?}: {song}");
             app.discard_challenge_song();
         }
     }

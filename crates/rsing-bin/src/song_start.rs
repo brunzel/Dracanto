@@ -124,12 +124,25 @@ impl SongFiles {
         self.chart.as_ref()?.as_deref()
     }
 
-    /// What is played of that chart: the same for both parts of a duet.
+    /// The same if it is the one of this file.
+    pub(crate) fn chart_of(&self, path: &Path) -> Option<&Song> {
+        self.chart().filter(|_| self.path.as_deref() == Some(path))
+    }
+
+    /// What is played of that chart for singers of these `parts`.
     /// `audio_ms` is the length of the song's audio, once it is known.
-    pub(crate) fn range(&self, mic_delay_ms: f64, audio_ms: Option<f64>) -> Option<Range> {
-        let (start_ms, end_ms) = rsing_ui::playback_range(self.chart()?, mic_delay_ms);
-        let end_ms = end_ms.or(audio_ms);
-        Some(Range { start_ms, end_ms })
+    pub(crate) fn range(
+        &self,
+        parts: &[Part],
+        prefs: &rsing_library::SingingPrefs,
+        mic_delay_ms: f64,
+        audio_ms: Option<f64>,
+    ) -> Option<Range> {
+        let range = Range::of(self.chart()?, parts, prefs, mic_delay_ms, audio_ms);
+        Some(Range {
+            end_ms: range.end_ms.or(audio_ms),
+            ..range
+        })
     }
 
     /// The chart of `path`, read here if nobody asked for it before. Its
@@ -147,13 +160,6 @@ fn read_chart(path: &Path) -> Chart {
     let sung = !song.lines.is_empty() || song.is_duet();
     let playable = sung && rsing_format::validate(&song).is_empty();
     playable.then(|| Box::new(song))
-}
-
-/// The part of the song that is played.
-#[derive(Clone, Copy)]
-pub(crate) struct Range {
-    pub start_ms: f64,
-    pub end_ms: Option<f64>,
 }
 
 /// What the singing screen keeps about a song. It is made as soon as the chart
@@ -212,6 +218,8 @@ pub(super) struct StageLook<'a> {
     /// The one of the slowest microphone.
     pub mic_delay_ms: f64,
     pub settings: &'a rsing_library::Settings,
+    /// The one of the settings, unless the mode of a round needs another one.
+    pub sheet_mode: rsing_library::SheetMode,
 }
 
 /// What the countdown knows beyond the time that is left.
@@ -422,10 +430,10 @@ impl App {
         let Some(entry) = self.game.selected_song().cloned() else {
             return true;
         };
-        self.prepare_song_video();
         self.song_pictures.expect(&entry);
         self.song_files.request(&entry);
         self.collect_song_files();
+        self.prepare_song_video();
         let chart_read = self.song_files.chart.is_some();
         if chart_read && self.song_files.chart().is_none() {
             self.refuse_song("This song can't be played. Choose another song.");
@@ -586,7 +594,7 @@ pub(super) fn draw(
             playback_start_ms: Some(look.range.start_ms),
             has_video: over_picture,
             large_lyrics: look.settings.lyrics_large,
-            sheet_mode: look.settings.sheet_mode,
+            sheet_mode: look.sheet_mode,
             note_size: look.settings.note_size,
             count_in_ms: Some(scene.remaining_ms),
             ..rsing_ui::gameplay::GameplayView::new(&stage.voices)

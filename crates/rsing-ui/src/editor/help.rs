@@ -11,6 +11,8 @@ use std::time::Duration;
 use super::keymap::original;
 use super::{Command, Group, Key, Keymap, Level, Press, Reach, Refusal, Shortcut};
 use crate::i18n::{message, sentences, tr};
+use crate::scroll_bar::{self, Grab};
+use rsing_render::Rect;
 
 pub use draw::{draw, HelpView};
 
@@ -26,6 +28,8 @@ pub enum Target {
     /// One of the shortcuts of a command, by its number.
     Shortcut(Command, usize),
     Button(Step),
+    /// The bar beside the list.
+    Bar,
 }
 
 /// What the keys of the help do. They are buttons as well.
@@ -251,6 +255,8 @@ impl Help {
     ) -> Outcome {
         let (command, shortcut) = match target {
             Target::Button(step) => return self.step(step, now, keymap, keyboard),
+            // The mouse takes it with `grab`.
+            Target::Bar => return Outcome::Nothing,
             Target::Command(command) => (command, 0),
             Target::Shortcut(command, shortcut) => (command, shortcut),
         };
@@ -272,6 +278,31 @@ impl Help {
         } else {
             (self.top + by).min(self.last_top())
         };
+    }
+
+    /// Where the thumb begins and how long it is, as shares of its track. A list
+    /// that is seen as a whole has none.
+    fn thumb(&self) -> Option<[f32; 2]> {
+        let last = self.last_top();
+        let seen = self.rows.get() as f32 / line_count() as f32;
+        let way = self.top.min(last) as f32 / last.max(1) as f32;
+        (last > 0).then(|| scroll_bar::thumb(way, seen))
+    }
+
+    /// The mouse takes the thumb, or the track beside it.
+    pub fn grab(&mut self, track: Rect, y: f32) -> Option<Grab> {
+        let (grab, beside) = Grab::new(track, self.thumb()?, y);
+        if beside {
+            self.drag(grab, y);
+        }
+        Some(grab)
+    }
+
+    /// The mouse has moved with the thumb. As the wheel, it marks nothing.
+    pub fn drag(&mut self, grab: Grab, y: f32) {
+        if let Some([_, length]) = self.thumb() {
+            self.top = (grab.way(y, length) * self.last_top() as f32).round() as usize;
+        }
     }
 
     fn step(

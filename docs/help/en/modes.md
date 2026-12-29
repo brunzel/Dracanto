@@ -1,9 +1,9 @@
 # All modes
 
-A mode is a rule for one round. In a [party](party.md), 15 are selected at first, in a
+A mode is a rule for one round. In a [party](party.md), 19 are selected at first, in a
 [Challenge](challenge.md) none. Without modes, all rounds are normal duels.
 
-There are 35 modes. They are drawn at the start, and every selected mode comes once
+There are 39 modes. They are drawn at the start, and every selected mode comes once
 before one comes again. The name and the rule stand on the page of the round.
 
 ## Choose the modes
@@ -12,7 +12,7 @@ Open **Options → Choose modes** in a Challenge or a party. In **Settings → P
 Challenge**, the rows are **Modes of a Challenge** and **Modes of a party**. Both have a
 selection of their own, and the title of the page says which one you change.
 
-![The page with all 35 modes in seven groups; 15 are selected for the party](pictures/modes.jpg)
+![The page with all 39 modes in seven groups; 19 are selected for the party](pictures/modes.jpg)
 
 | Key | Effect |
 |---|---|
@@ -20,10 +20,10 @@ selection of their own, and the title of the page says which one you change.
 | `Enter` or `Space` | switch the mode on or off |
 | `Esc` | back |
 
-- **Standard selection** switches on 15 modes: Duel, Blind, Unscored Battle, First to
-  5000, Blind to 5000, Unscored to 5000, Lead by 500, Lead by 1000, Pitch Perfect, Battle
-  Lines and the five medleys.
-- **Select all** switches on all 35.
+- **Standard selection** switches on 19 modes: Duel, Blind, Unscored Battle, Blind in Lead,
+  First to 5000, Blind to 5000, Unscored to 5000, Lead by 500, Lead by 1000, Pitch Perfect, Battle
+  Lines, Music Off and the seven medleys.
+- **Select all** switches on all 39.
 - **Deselect all** switches all of them off. Then every round is a normal duel.
 
 ## Which modes can come
@@ -56,6 +56,11 @@ song that you sing to its end still counts.
 | **Blind** | You see no notes. The highest score wins. |
 | **Unscored Battle** | You see no scores until the end. The highest score wins. |
 | **Blind and unscored** | You see neither notes nor scores. The highest score wins. |
+| **Blind in Lead** | Moving ink covers most of the notes of whoever leads, and only theirs. The highest score wins. |
+
+In **Blind in Lead** everybody has their own notes, whatever
+[Note sheets](settings.md#note-sheets) says. The ink comes and goes at the end of a line. With equal scores
+nobody has any. The lyrics stay for everybody.
 
 ## Goal
 
@@ -113,18 +118,25 @@ In these modes the highest score wins, but not everybody gets the same points fo
 | **Thousand Marks** | Whoever reaches a new thousand first gets a mark. The most marks win. |
 | **Score Swap** | Every 12 to 40 seconds two scores change places. The highest score wins. |
 | **Team Singing** | Pass the microphone to the next one of your team after every 7 lines. The next name appears two lines before. The highest score wins. |
+| **Music Off** | The song is silent for a line now and then, and you go on singing. The highest score wins. |
+
+In **Music Off** the original vocals and the [clicks](settings.md#clicks) are silent too; notes, lyrics and
+video go on. The first line always sounds, and so does the line after a silent one. The
+[settings](settings.md#music-off-chance-per-line) say how likely a silent line is.
 
 ## Medley
 
 You draw five songs one after the other and sing an excerpt of each. In the two surprise modes you
 draw only the first one. These draws are free; after that, a joker replaces the last song. A
-Challenge has no category in these rounds. The highest average wins.
+Challenge lets you choose no genre, year and so on in these rounds. The highest average wins.
 
 | Mode | Rule |
 |---|---|
 | **Medley** | You see everything. |
 | **Blind Medley** | You see no notes. |
+| **Blind in Lead Medley** | Ink covers the notes of whoever leads in the whole medley so far. |
 | **Unscored Medley** | You see no scores. |
+| **Music Off Medley** | The song is silent for a line now and then. |
 | **Surprise Medley** | You know only the first song. |
 | **Blind Surprise Medley** | You know only the first song and see no notes. |
 

@@ -104,7 +104,7 @@
 | Key | Effect |
 |---|---|
 | `O` | Options |
-| `←` `→` | Previous or next category |
+| `←` `→` | Change the value |
 | `R` `J` | Draw a song or use a joker |
 | `Esc` | Standings |
 
@@ -174,8 +174,10 @@
 | Key | Effect |
 |---|---|
 | `A–Z` | Search |
-| `↑` `↓` | Scroll |
-| `←` `→` | Previous or next page |
+| `↑` `↓` | Previous or next page |
+| `→` `Enter` | Into the page; ↑ and ↓ scroll there |
+| `←` | Back to the list of pages |
+| `Page Up` `Page Down` | Scroll |
 | `Tab` | Next link or picture |
 | `Esc` | Back |
 | `F1` | Close |

@@ -14,7 +14,16 @@
 - A single star on a note that was hit in full instead of a flash. Golden notes: turning stars, sparks and a small explosion
 - Large song folders load in about half the time and need less than a quarter of the memory
 - `#AUDIO` comes before `#MP3` if a song has both
+- Retro: the bar at the bottom shows the sung parts, how well each line went and the length of the song, as on the normal screen
+- No notes in the count-in if a long intro follows. They stood there and vanished when the song started
+- Skip automatically: long intros, long breaks and the ending, each with its own number of seconds (**Settings → Singing**). Normally all three are off
 - Song selection: the line below the covers names all genres of a song, not only the first
+- Song selection: the difficulty of a song is estimated anew. It fits better what singers really reach, and a single high or long note no longer decides
+- Help: `↑` `↓` choose a page, `→` goes into it and `←` back to the list
+- The bar at the right edge of the help and of the commands in the editor can be dragged with the mouse
+- Four new modes for party and Challenge, 39 in all: **Blind in Lead**, where moving ink covers the notes of whoever leads, and **Music Off**, where the song is silent for a line now and then. Both also as a medley
+- Challenge: choose the song by genre, decade, year, language, edition or playlist, not only by folder. A joker draws again, also from somewhere else
+- Party: **Shuffle teams** always deals other teams, also when nobody has a name
 
 ## 1.3.0
 

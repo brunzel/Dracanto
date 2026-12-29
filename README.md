@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
 - Open Mic: guests choose songs on their phones
 - Phones as microphones, no app needed
 - Loudspeaker sound removed from the microphones, their delay measured while you sing
-- 35 game modes
+- 39 game modes
 - Medley: up to 90 songs
 - Playlists
 - Original vocals quieter or off, optionally with AI that runs only locally, no cloud (HTDemucs)

@@ -9,7 +9,7 @@ use rsing_render::*;
 
 use super::super::draw::{sign, Canvas};
 use super::super::{Cap, Command, Key, Keymap, Reach, Shortcut};
-use super::{guessed, items, line_count, Help, Item, Keyboard, State, Step, Target};
+use super::{guessed, items, Help, Item, Keyboard, State, Step, Target};
 use crate::i18n::{language, tr};
 use crate::pointer::{Action, HitRegion};
 use crate::starlight::{fit, panel, paragraph};
@@ -311,7 +311,7 @@ pub fn draw(
             }
         }
     }
-    draw_bar(c, top, &frame);
+    draw_bar(c, help, &frame, hits);
     draw_status(c, view, laid, frame.status);
     draw_buttons(c, view, laid, frame.buttons, hits);
 }
@@ -476,19 +476,20 @@ fn draw_waiting(c: &mut Canvas, pressed: &Pressed, rect: Rect) {
 }
 
 /// How far down the list is.
-fn draw_bar(c: &mut Canvas, top: usize, frame: &Frame) {
-    let (s, list, rows) = (c.s, frame.list, frame.rows());
-    let total = line_count();
-    if rows >= total {
+fn draw_bar(c: &mut Canvas, help: &Help, frame: &Frame, hits: &mut Vec<HitRegion>) {
+    let Some([start, length]) = help.thumb() else {
         return;
-    }
-    let (w, h) = (5.0 * s, rows as f32 * ROW * s);
+    };
+    let (s, list) = (c.s, frame.list);
+    let (w, h) = (6.0 * s, frame.rows() as f32 * ROW * s);
     let x = list.right() - w;
-    let part = |n: usize| h * n as f32 / total as f32;
     c.list
         .rrect(x, list.y, w, h, w / 2.0, PANEL_BORDER.with_alpha(0.5));
-    let (y, high) = (list.y + part(top), part(rows));
+    let (y, high) = (list.y + start * h, length * h);
     c.list.rrect(x, y, w, high, w / 2.0, TEXT_DIM);
+    // Wider than it looks, so that it is easy to take.
+    let around = Rect::new(x - 7.0 * s, list.y, w + 20.0 * s, h);
+    hits.push(HitRegion::new(around, Action::EditorHelp(Target::Bar)));
 }
 
 fn draw_status(c: &mut Canvas, view: &HelpView, laid: &Laid, rect: Rect) {

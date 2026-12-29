@@ -6,6 +6,8 @@ use crate::{
 use rsing_library::stats::{Cell, Page, Query, Row, View, PAGE_SIZE, ROWS_READ};
 use rsing_render::*;
 
+use crate::scroll_bar::Grab;
+
 mod charts;
 mod view;
 pub use view::draw;
@@ -64,15 +66,6 @@ pub struct Left {
     focus: usize,
     label: String,
 }
-/// The bar beside the table while the mouse holds it.
-#[derive(Clone, Copy, Debug)]
-pub struct Grab {
-    /// The track, from its upper end and with its height.
-    track: [f32; 2],
-    /// Where the mouse holds the thumb.
-    hold: f32,
-}
-
 #[derive(Clone, Default)]
 pub struct StatsState {
     pub query: Query,
@@ -520,33 +513,25 @@ impl StatsState {
         if !self.has_rows() || self.last_top() == 0 {
             return None;
         }
-        let length = (PAGE_SIZE as f32 / self.count() as f32).max(0.08);
+        let seen = PAGE_SIZE as f32 / self.count() as f32;
         let way = self.top as f32 / self.last_top() as f32;
-        Some([way * (1.0 - length), length])
+        Some(crate::scroll_bar::thumb(way, seen))
     }
     /// The mouse takes the thumb, or the track beside it. Then the thumb comes to the
     /// mouse.
     pub fn grab(&mut self, track: Rect, y: f32) -> Option<Grab> {
-        let [start, length] = self.thumb()?;
-        let (start, length) = (track.y + start * track.h, length * track.h);
-        let on_thumb = (start..=start + length).contains(&y);
-        let grab = Grab {
-            track: [track.y, track.h],
-            hold: if on_thumb { y - start } else { length / 2.0 },
-        };
-        if !on_thumb {
+        let (grab, beside) = Grab::new(track, self.thumb()?, y);
+        if beside {
             self.drag(grab, y);
         }
         Some(grab)
     }
     /// The mouse has moved with the thumb.
     pub fn drag(&mut self, grab: Grab, y: f32) {
-        let Some([_, length]) = self.thumb() else {
-            return;
-        };
-        let [start, height] = grab.track;
-        let way = (y - grab.hold - start) / (height * (1.0 - length)).max(1.0);
-        self.scroll_to((way.clamp(0.0, 1.0) * self.last_top() as f32).round() as usize);
+        if let Some([_, length]) = self.thumb() {
+            let way = grab.way(y, length);
+            self.scroll_to((way * self.last_top() as f32).round() as usize);
+        }
     }
     /// The rows that have to be read next, before the list gets to the end of those
     /// that are there.

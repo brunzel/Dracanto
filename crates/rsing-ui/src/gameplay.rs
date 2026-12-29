@@ -670,17 +670,31 @@ pub enum Skip {
     Finish,
 }
 
+/// A break is skipped if at least this much of it is left ...
+pub(crate) const WORTHWHILE_MS: f64 = 7_000.0;
+/// ... and the song goes on this long before the next note.
+pub(crate) const RUN_UP_MS: f64 = 4_000.0;
+/// What is sung last has been scored this long after its microphone delay.
+pub(crate) const SETTLE_MS: f64 = 300.0;
+
 impl GameplayEngine {
     /// Offer to skip only where nothing is left to sing for a while and the
     /// delayed microphone has decided everything before it. A voice that nobody
     /// sings does not count: whoever sings alone may skip the partner's solo.
     pub fn skip(&self, voices: &[SongVoice], clock_ms: f64) -> Option<Skip> {
-        const WORTHWHILE_MS: f64 = 7_000.0;
-        const RUN_UP_MS: f64 = 4_000.0;
-        const SETTLE_MS: f64 = 300.0;
         if self.all_decided() {
             return Some(Skip::Finish);
         }
+        let (sung_until, next) = self.around(voices, clock_ms);
+        (next.is_finite()
+            && next - clock_ms >= WORTHWHILE_MS
+            && clock_ms >= sung_until + self.mic_delay_ms() + SETTLE_MS)
+            .then_some(Skip::To(next - RUN_UP_MS))
+    }
+
+    /// Until when the notes last that have begun, and when the next one begins. Only
+    /// voices count that somebody sings. Infinite if there is none.
+    pub(crate) fn around(&self, voices: &[SongVoice], clock_ms: f64) -> (f64, f64) {
         let mut sung_until = f64::NEG_INFINITY;
         let mut next = f64::INFINITY;
         for note in self.sung(voices).flat_map(|voice| &voice.model.notes) {
@@ -690,10 +704,7 @@ impl GameplayEngine {
                 next = next.min(note.start_ms);
             }
         }
-        (next.is_finite()
-            && next - clock_ms >= WORTHWHILE_MS
-            && clock_ms >= sung_until + self.mic_delay_ms() + SETTLE_MS)
-            .then_some(Skip::To(next - RUN_UP_MS))
+        (sung_until, next)
     }
 
     /// True once the last note of every player has been scored.
@@ -705,9 +716,14 @@ impl GameplayEngine {
 /// Start and end of every note of the whole song in milliseconds, also of a
 /// voice that nobody sings.
 pub fn note_spans(song: &Song) -> impl Iterator<Item = (f64, f64)> + '_ {
-    let ms = |beat| beat_to_ms(beat, song.metadata.bpm, song.metadata.gap_ms as f64);
     let notes = song.all_notes().into_iter();
-    notes.map(move |note| (ms(note.start_beat), ms(note.end_beat())))
+    notes.map(move |note| span(song, note))
+}
+
+/// Start and end of one note of this song in milliseconds.
+pub(crate) fn span(song: &Song, note: &rsing_format::Note) -> (f64, f64) {
+    let ms = |beat| beat_to_ms(beat, song.metadata.bpm, song.metadata.gap_ms as f64);
+    (ms(note.start_beat), ms(note.end_beat()))
 }
 
 /// When the last note of the whole song ends; zero without notes.
@@ -731,7 +747,7 @@ pub fn playback_range(song: &Song, mic_delay_ms: f64) -> (f64, Option<f64>) {
         .end_ms
         .map(|end| end as f64)
         .filter(|end| *end >= last && *end > start)
-        .map(|end| end.max(last + mic_delay_ms + 300.0));
+        .map(|end| end.max(last + mic_delay_ms + SETTLE_MS));
     (if start.is_finite() { start } else { 0.0 }, end)
 }
 

@@ -16,6 +16,9 @@ pub struct PlayerSelectState {
     pub names: Vec<String>,
     /// Stable selected profiles; None means a guest.
     pub profile_ids: Vec<Option<String>>,
+    /// What a guest without a name is called, counted from 0. It is the place,
+    /// until teams are mixed.
+    pub numbers: Vec<usize>,
     /// Index of the player whose profile is chosen.
     pub editing: usize,
     /// Keyboard focus: player slots, count, optional rounds, Start and Back.
@@ -41,6 +44,7 @@ impl PlayerSelectState {
             num_players,
             names,
             profile_ids: vec![None; 9],
+            numbers: (0..max_players).collect(),
             editing: 0,
             focus: 0,
             adjusting: false,
@@ -108,15 +112,17 @@ impl PlayerSelectState {
     /// a localized `Player N` (1-based). Explicit names are never translated.
     pub fn result(&self) -> Vec<String> {
         (0..self.num_players)
-            .map(|i| {
-                let name = self.names[i].trim();
-                if name.is_empty() {
-                    crate::i18n::numbered("Player {n}", i + 1)
-                } else {
-                    name.to_string()
-                }
+            .map(|i| match self.names[i].trim() {
+                "" => self.guest(i),
+                name => name.to_string(),
             })
             .collect()
+    }
+
+    /// What this player is called without a name.
+    pub fn guest(&self, slot: usize) -> String {
+        let number = self.numbers.get(slot).copied().unwrap_or(slot);
+        crate::i18n::numbered("Player {n}", number + 1)
     }
 
     /// Reset the entry state (confirmation + focus) while keeping the names

@@ -1,5 +1,8 @@
 //! Leaving, pausing and resuming a song.
 use super::*;
+use rsing_format::Part;
+use rsing_library::SingingPrefs;
+use rsing_ui::trim;
 
 /// How far a song goes back when it continues after a pause, so that nobody has
 /// to enter in the middle of a word.
@@ -91,6 +94,55 @@ impl GameplaySession {
     /// The song moves on: it is neither paused nor counted in again.
     pub(super) fn runs(&self) -> bool {
         !self.paused && self.playback.count_ms.is_none()
+    }
+
+    /// Decide where the song ends for singers of these `parts`.
+    pub(super) fn set_end(&mut self, parts: &[Part], prefs: &SingingPrefs) {
+        let delay_ms = self.engine.mic_delay_ms();
+        let range = Range::of(&self.song, parts, prefs, delay_ms, self.audio_duration_ms);
+        (self.playback.end_ms, self.playback.fades_out) = (range.end_ms, range.fades_out);
+    }
+
+    /// Leave out what the players do not want to hear, once per frame of the running
+    /// song. Only the volume changes there: the song never moves without a jump. `loud`
+    /// is the share that the rules of a round leave of it.
+    pub(super) fn trim(&mut self, prefs: &SingingPrefs, videos: &song_video::Worker, loud: f64) {
+        let clock_ms = self.audio.position_ms();
+        let leaves = self.playback.skippable && self.audio_started;
+        let rest = leaves.then(|| {
+            self.engine
+                .long_break(&self.voices, clock_ms, prefs.break_s)
+        });
+        let rest = rest.flatten();
+        if let Some(rest) = rest.filter(|rest| clock_ms >= rest.from_ms) {
+            self.jump_to(rest.to_ms, videos);
+            self.playback.came_in_ms = Some(rest.to_ms);
+            self.fade(0.0, prefs);
+            return;
+        }
+        let playback = &self.playback;
+        let end = Range {
+            end_ms: playback.end_ms,
+            fades_out: playback.fades_out,
+            ..Default::default()
+        };
+        let share = end.volume(clock_ms)
+            * rest.map_or(1.0, |rest| rest.volume(clock_ms))
+            * (playback.came_in_ms).map_or(1.0, |cut| trim::volume_behind(cut, clock_ms));
+        if share >= 1.0 {
+            self.playback.came_in_ms = None;
+        }
+        self.fade(share * loud, prefs);
+    }
+
+    /// The song has this share of its volume.
+    fn fade(&mut self, share: f64, prefs: &SingingPrefs) {
+        // The keys and the settings change the volume themselves.
+        if share < 1.0 || self.playback.faded {
+            let volume = prefs.song_volume as f64 / 100.0 * share;
+            self.audio.set_volume(volume as f32);
+            self.playback.faded = share < 1.0;
+        }
     }
 
     /// Where singing goes on, while the song still runs up to it.

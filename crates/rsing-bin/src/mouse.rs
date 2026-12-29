@@ -1,11 +1,46 @@
 //! Window-edge mouse dispatch. Screen hit regions come from the rendered layout.
 use super::*;
 use rsing_ui::pointer::{hit_index, hit_test, PointerState};
+use rsing_ui::scroll_bar::Grab;
 use rsing_ui::ConfirmChoice;
 use std::time::Duration;
 use winit::window::CursorIcon;
 
+/// Whose scroll bar the mouse holds, and where.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Bar {
+    Statistics(Grab),
+    /// The page of the help.
+    Page(Grab),
+    /// The commands of the editor.
+    Commands(Grab),
+}
+
 impl App {
+    /// The mouse went down on this. If it is a scroll bar, the bar follows it.
+    fn take_bar(&mut self, hit: HitRegion, y: f32) {
+        use rsing_ui::{editor::help as commands, help, stats};
+        let track = hit.rect;
+        self.bar = match hit.action {
+            Action::Stats(stats::SCROLL_BAR, 0) => {
+                self.statistics.ui.grab(track, y).map(Bar::Statistics)
+            }
+            Action::Help(help::Target::Bar) => self.grab_page(track, y).map(Bar::Page),
+            Action::EditorHelp(commands::Target::Bar) => {
+                self.grab_commands(track, y).map(Bar::Commands)
+            }
+            _ => None,
+        };
+    }
+
+    fn pull_bar(&mut self, bar: Bar, y: f32) {
+        match bar {
+            Bar::Statistics(grab) => self.statistics.ui.drag(grab, y),
+            Bar::Page(grab) => self.drag_page(grab, y),
+            Bar::Commands(grab) => self.drag_commands(grab, y),
+        }
+    }
+
     fn pointer_hit(&self) -> Option<HitRegion> {
         if self.hit_screen != Some(self.game.state) {
             return None;
@@ -37,8 +72,8 @@ impl App {
             self.pointer.enter(self.pointer_epoch.elapsed());
             self.pointer.position = Some(position);
             self.pull_note(position);
-            if let Some(grab) = self.statistics.grab {
-                self.statistics.ui.drag(grab, position[1]);
+            if let Some(bar) = self.bar {
+                self.pull_bar(bar, position[1]);
                 self.mouse_activity();
                 return;
             }
@@ -126,12 +161,10 @@ impl App {
         }
         let hit = self.pointer_hit();
         let action = hit.map(|h| h.action);
-        self.statistics.grab = None;
+        self.bar = None;
         if pressed {
             if let (Some(hit), Some([_, y])) = (hit, self.pointer.position) {
-                if hit.action == Action::Stats(rsing_ui::stats::SCROLL_BAR, 0) {
-                    self.statistics.grab = self.statistics.ui.grab(hit.rect, y);
-                }
+                self.take_bar(hit, y);
             }
             // Beside the list of values a click closes it and does nothing else.
             if action.is_none() && self.setting_list_open() && self.help.is_none() {
@@ -206,23 +239,6 @@ impl App {
                 {
                     let players = self.setup_players();
                     players.focus = players.start_focus();
-                }
-                if self.game.state == AppState::ChallengeRound
-                    && matches!(command, Command::PreviousCategory | Command::NextCategory)
-                {
-                    if let Some(c) = &mut self.challenge {
-                        c.change_category(
-                            if command == Command::PreviousCategory {
-                                -1
-                            } else {
-                                1
-                            },
-                            self.song_select.categories.len() + 1,
-                        );
-                    }
-                    self.pointer.cancel();
-                    self.hit_screen = None;
-                    return;
                 }
                 if self.game.state == AppState::ChallengeRound && command == Command::Confirm {
                     if let Some(c) = &mut self.challenge {
@@ -301,6 +317,12 @@ impl App {
                 self.reset_settings(self.settings_page.category().rows());
             }
             Action::Party(target) => self.party_click(target),
+            Action::ChallengeChoice(field, steps) => {
+                if let Some(c) = self.challenge.as_mut().filter(|c| c.chooses()) {
+                    c.focus = field;
+                    c.change_choice(field, steps);
+                }
+            }
             Action::Player(i) => {
                 let players = if self.game.state == AppState::ChallengeSetup {
                     &mut self.challenge_setup.players
@@ -445,8 +467,13 @@ impl App {
             AppState::PlayerSelect => self.player_select.navigate_setup(steps, false),
             AppState::ChallengeSetup => self.challenge_setup.players.navigate_setup(steps, false),
             AppState::ChallengeRound => {
+                // The field below the pointer, or else the one with the focus.
+                let below = match self.pointer_hit().map(|hit| hit.action) {
+                    Some(Action::ChallengeChoice(field, _)) => Some(field),
+                    _ => None,
+                };
                 if let Some(c) = &mut self.challenge {
-                    c.change_category(steps, self.song_select.categories.len() + 1);
+                    c.change_choice(below.unwrap_or(c.focus), steps);
                 }
             }
             AppState::Party => self.party_wheel(steps),
@@ -924,18 +951,30 @@ mod tests {
     }
 
     #[test]
-    fn challenge_round_arrows_reach_category_and_standings_without_drawing() {
+    fn challenge_round_arrows_reach_the_choice_and_standings_without_drawing() {
         use rsing_ui::challenge::RoundFocus;
         let mut app = app();
         app.game.state = AppState::ChallengeRound;
         app.challenge = rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0);
+        app.challenge.as_mut().unwrap().choices =
+            rsing_ui::contest::choices(&app.game.library, Vec::new());
         app.key_down(KeyCode::ArrowUp, None);
-        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Category);
+        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Kind);
         app.key_down(KeyCode::ArrowRight, None);
-        assert_eq!(
-            app.challenge.as_ref().unwrap().current().unwrap().category,
-            1
-        );
+        let choice = |app: &App| app.challenge.as_ref().unwrap().current().unwrap().choice;
+        assert_eq!(choice(&app), [1, 0]);
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Value);
+        app.key_down(KeyCode::ArrowRight, None);
+        assert_eq!(choice(&app), [1, 1]);
+        // The wheel turns the field below the pointer, or else the one with the focus.
+        target(&mut app, Action::Command(Command::Random));
+        app.mouse_wheel(winit::event::MouseScrollDelta::LineDelta(0.0, 1.0));
+        assert_eq!(choice(&app), [1, 0]);
+        target(&mut app, Action::ChallengeChoice(RoundFocus::Kind, 1));
+        app.mouse_wheel(winit::event::MouseScrollDelta::LineDelta(0.0, 1.0));
+        assert_eq!(choice(&app), [0, 0]);
+        app.challenge.as_mut().unwrap().focus = RoundFocus::Kind;
         app.key_down(KeyCode::ArrowUp, None);
         assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Table);
         app.key_down(KeyCode::ArrowDown, None);
@@ -985,7 +1024,9 @@ mod tests {
         assert_eq!(app.challenge_setup.players.result()[2], "X");
         app.mouse_action(Action::Command(Command::Confirm));
         assert_eq!(app.game.state, AppState::ChallengeRound);
-        app.mouse_action(Action::Command(Command::NextCategory));
+        use rsing_ui::challenge::RoundFocus;
+        // By folders, and of these the first one.
+        app.mouse_action(Action::ChallengeChoice(RoundFocus::Kind, 1));
         app.mouse_action(Action::Command(Command::Random));
         let round = app.challenge.as_ref().unwrap().current().unwrap();
         let pair = round.players;
@@ -1001,15 +1042,12 @@ mod tests {
         assert_eq!(app.game.state, AppState::ChallengeRound);
         // Left selects the joker, but a direct Sing click still means Sing.
         app.key_down(KeyCode::ArrowLeft, None);
-        assert_eq!(
-            app.challenge.as_ref().unwrap().focus,
-            rsing_ui::challenge::RoundFocus::Joker
-        );
-        app.mouse_action(Action::Command(Command::NextCategory));
-        assert_eq!(
-            app.challenge.as_ref().unwrap().current().unwrap().category,
-            1
-        );
+        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Joker);
+        // Another choice changes neither the song nor the jokers.
+        app.mouse_action(Action::ChallengeChoice(RoundFocus::Value, 1));
+        let round = app.challenge.as_ref().unwrap().current().unwrap();
+        assert_eq!((round.choice, round.jokers), ([1, 1], 5));
+        assert_eq!(round.song, Some(selected));
         app.mouse_action(Action::Command(Command::Confirm));
         assert_eq!(app.game.state, AppState::Countdown);
         assert_eq!(app.game.session.num_players, 2);

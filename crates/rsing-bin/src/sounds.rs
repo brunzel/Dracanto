@@ -238,7 +238,7 @@ impl App {
         let stats = &self.statistics;
         let page = &stats.ui;
         let round = self.challenge.as_ref().map(|c| {
-            let round = c.current().map(|r| (r.song, r.category, r.jokers));
+            let round = c.current().map(|r| (r.song, r.choice, r.jokers));
             (c.focus as u8, c.completed, round)
         });
         let hasher = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default();

@@ -47,10 +47,13 @@ page [Keys at a glance](keys.md).
 
 ## This help
 
-Type a word to search in all pages. `↑` and `↓` scroll, `←` and `→` turn the
-pages. `Tab` goes from link to link and to the pictures, `Enter` opens them. A
-picture then fills the window. `Esc` leads back, page by page, and finally out of the
-help. `F1` closes it at once.
+`↑` and `↓` choose a page in the list on the left. `→` or `Enter` goes into the page:
+there `↑` and `↓` scroll, and `←` leads back to the list. `Page Up`, `Page Down`, the wheel
+of the mouse and the bar at the right edge scroll at any time.
+
+Type a word to search in all pages. `Tab` goes from link to link and to the pictures,
+`Enter` opens them. A picture then fills the window. `Esc` leads back from a link, then to
+the list and finally out of the help. `F1` closes it at once.
 
 ---
 

@@ -220,7 +220,7 @@ mod tests {
             "Arrows / Tab: choose · Enter: select or edit · Esc: back",
             3,
         ),
-        ("Left/Right: category · Up/Down: choose · Enter: done", 3),
+        ("Left/Right: change · Up/Down: choose · Enter: done", 3),
         ("Arrows / Tab: choose · Enter: select · Esc: standings", 3),
         ("Enter: continue · Esc: leave challenge", 2),
         ("Enter adds the selected song", 1),

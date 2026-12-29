@@ -600,8 +600,7 @@ impl App {
         }
         // The end of a Medley excerpt leaves room for every delay.
         if !self.medley.enabled {
-            let delay_ms = session.engine.mic_delay_ms();
-            session.playback.end_ms = rsing_ui::playback_range(&session.song, delay_ms).1;
+            session.set_end(&self.game.session.parts(), &self.settings.singing);
         }
     }
 

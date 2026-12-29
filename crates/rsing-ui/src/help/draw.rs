@@ -271,19 +271,21 @@ fn page(help: &Help, frame: &Frame, loaded: &dyn Fn(&str) -> bool, pen: &mut Pen
         }
     }
     // How far down the page is, and how much of it is seen.
-    if help.limit > 0.0 {
-        let track = Rect::new(
-            frame.foot.right() - 14.0 * s,
-            area.y + 8.0 * s,
-            6.0 * s,
-            0.0,
-        );
-        let height = area.h - 16.0 * s;
-        let part = help.view / (help.limit + help.view);
-        let size = (height * part).max(24.0 * s);
-        let y = track.y + (height - size) * (help.shown().scroll / help.limit);
+    if let Some([start, length]) = help.thumb() {
+        let (x, w) = (frame.foot.right() - 16.0 * s, 8.0 * s);
+        let track = Rect::new(x, area.y + 8.0 * s, w, area.h - 16.0 * s);
         pen.list
-            .rrect(track.x, y, track.w, size, 3.0 * s, PANEL_BORDER);
+            .rrect(track.x, track.y, w, track.h, w / 2.0, SURFACE_SOFT);
+        let ink = match pen.hovered == Some(Target::Bar) {
+            true => TEXT_DIM,
+            false if help.place.inside => ACCENT,
+            false => TEXT_MUTED,
+        };
+        let (y, h) = (track.y + start * track.h, length * track.h);
+        pen.list.rrect(track.x, y, w, h, w / 2.0, ink);
+        // Wider than it looks, so that it is easy to take.
+        let around = Rect::new(x - 8.0 * s, track.y, w + 16.0 * s, track.h);
+        pen.hit(around, 0.0, Target::Bar);
     }
     pictures
 }
@@ -363,17 +365,23 @@ fn contents(help: &mut Help, frame: &Frame, pen: &mut Pen) {
     let begin = y;
     let mut current = None;
     let language = language();
+    // Without the focus the current row has only a bar, as in the settings.
+    let inside_page = help.place.inside && !help.searching();
     let row = |pen: &mut Pen, r: Rect, target: Target, chosen: bool| -> Color {
         let ground = match (chosen, pen.hovered == Some(target)) {
-            (true, _) => Some(ACCENT),
-            (_, true) => Some(SURFACE_SOFT),
+            (true, _) if !inside_page => Some(ACCENT),
+            (true, _) | (_, true) => Some(SURFACE_SOFT),
             _ => None,
         };
         if let Some(ground) = ground {
             pen.list.rrect(r.x, r.y, r.w, r.h, 8.0 * s, ground);
         }
+        if chosen && inside_page {
+            let (y, h) = (r.y + r.h * 0.2, r.h * 0.6);
+            pen.list.rrect(r.x, y, 4.0 * s, h, 2.0 * s, ACCENT);
+        }
         pen.hit(r, 8.0 * s, target);
-        if chosen {
+        if chosen && !inside_page {
             SCRIM
         } else {
             TEXT
@@ -517,8 +525,10 @@ fn bars(help: &Help, frame: &Frame, pen: &mut Pen) {
         "Esc = back"
     } else if help.searching() {
         "Up/Down = choose   Enter = open   Esc = back"
+    } else if help.place.inside {
+        "Up/Down = scroll   Left = pages   Tab = link   Esc = back   F1 = close"
     } else {
-        "Up/Down = scroll   Left/Right = page   Tab = link   Esc = back   F1 = close"
+        "Up/Down = page   Right = read   Tab = link   Esc = back   F1 = close"
     });
     let foot = frame.foot;
     let line = Rect::new(20.0 * s, foot.y, foot.w - 40.0 * s, foot.h);

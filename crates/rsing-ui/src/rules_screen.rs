@@ -260,12 +260,12 @@ fn cells() -> Vec<(Result<usize, ModeGroup>, Rect)> {
     let mut cells = Vec::new();
     let (mut column, mut row) = (0, 0);
     let mut put = |cell, column: usize, row: &mut usize| {
-        let (x, y) = (80.0 + column as f32 * 380.0, 100.0 + *row as f32 * 33.0);
-        cells.push((cell, Rect::new(x, y, 360.0, 30.0)));
+        let (x, y) = (80.0 + column as f32 * 380.0, 98.0 + *row as f32 * 29.75);
+        cells.push((cell, Rect::new(x, y, 360.0, 27.0)));
         *row += 1;
     };
     for group in ModeGroup::ALL {
-        if matches!(group, ModeGroup::Lead | ModeGroup::Balance) {
+        if matches!(group, ModeGroup::Lead | ModeGroup::Special) {
             (column, row) = (column + 1, 0);
         }
         put(Err(group), column, &mut row);
@@ -310,14 +310,14 @@ pub fn draw_modes(
     let title = format!("{} · {}", tr("Game modes"), tr(contest));
     c.label(&title, 80.0, 30.0, 38.0, 740.0, TEXT);
     let count = [("n", selected.len().to_string())];
-    let count = message("{n} of 35 selected", &count);
+    let count = message("{n} of 39 selected", &count);
     c.label(&count, 850.0, 48.0, 20.0, 350.0, ACCENT);
     let s = c.scale;
     for (cell, place) in cells() {
         let i = match cell {
             Ok(i) => i,
             Err(group) => {
-                let y = place.y + 5.0;
+                let y = place.y + 3.0;
                 c.label(tr(group.label()), place.x + 4.0, y, 17.0, place.w, ACCENT);
                 continue;
             }
@@ -349,7 +349,7 @@ pub fn draw_modes(
         c.label(
             tr(mode.name()),
             place.x + 38.0,
-            place.y + 5.0,
+            place.y + 3.0,
             17.0,
             310.0,
             ink,
@@ -358,7 +358,7 @@ pub fn draw_modes(
     }
     let rule = match focus {
         ModeTarget::Mode(i) => tr(Mode::ALL[i].rule()),
-        ModeTarget::Standard => tr("The 15 modes of the standard selection."),
+        ModeTarget::Standard => tr("The 19 modes of the standard selection."),
         ModeTarget::All => tr("Every mode can be drawn."),
         ModeTarget::None => tr("Every round is a normal duel."),
         ModeTarget::Back => tr("Every selected mode comes once before one comes again."),

@@ -463,6 +463,30 @@ fn the_program_shows_the_help() {
     let own = |hit: &HitRegion| matches!(hit.action, Action::EditorHelp(_));
     assert!(hits.iter().all(own), "{hits:?}");
 
+    // The bar beside the list follows the mouse, also when it leaves the bar.
+    let sees = |app: &App, command| {
+        let action = Action::EditorHelp(HelpTarget::Command(command));
+        app.hit_regions.iter().any(|hit| hit.action == action)
+    };
+    let (first, last) = (Edit::ALL[0], *Edit::ALL.last().unwrap());
+    let bar = Action::EditorHelp(HelpTarget::Bar);
+    let mut bars = home.app.hit_regions.iter().filter(|hit| hit.action == bar);
+    let track = bars
+        .next()
+        .expect("the list is longer than the window")
+        .rect;
+    for (y, seen, hidden) in [(9_000.0, last, first), (0.0, first, last)] {
+        let app = &mut home.app;
+        app.mouse_move([track.centerx(), track.centery()]);
+        app.mouse_button(left, true);
+        app.mouse_move([5.0, y]);
+        app.mouse_button(left, false);
+        // Nothing holds it any more.
+        app.mouse_move([5.0, track.centery()]);
+        draw(app);
+        assert!(sees(app, seen) && !sees(app, hidden), "{y}");
+    }
+
     let undo = HelpTarget::Command(Edit::Undo);
     click(&mut home.app, undo, left);
     click(&mut home.app, undo, left);

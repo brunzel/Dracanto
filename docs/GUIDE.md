@@ -142,7 +142,7 @@ described in [SONG-FORMAT.md](SONG-FORMAT.md).
 | [Challenge](help/en/challenge.md) | a tournament for 2 to 9 people |
 | [Party](help/en/party.md) | two or three teams of one to four people |
 | [Open Mic](help/en/open-mic.md) | guests choose songs on their phones and sing with them |
-| [All modes](help/en/modes.md) | the rules of all 35 modes |
+| [All modes](help/en/modes.md) | the rules of all 39 modes |
 | [Medley](help/en/medley.md) | short parts of several songs in a row |
 | [Statistics](help/en/statistics.md) | records, history and players |
 

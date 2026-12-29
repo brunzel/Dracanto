@@ -1,4 +1,5 @@
 //! Challenge screens in the shared authored 1280×720 coordinate system.
+use crate::contest::ChooseBy;
 use crate::inks::ink;
 use crate::{
     challenge::{Challenge, RoundFocus, Setup},
@@ -166,7 +167,6 @@ pub fn draw(
     state: AppState,
     setup: &Setup,
     challenge: Option<&Challenge>,
-    categories: &[String],
     library: &[rsing_library::SongIndexEntry],
     error: Option<&str>,
     has_cover: bool,
@@ -199,7 +199,6 @@ pub fn draw(
         draw_round(
             &mut c,
             challenge,
-            categories,
             library,
             error,
             has_cover,
@@ -371,11 +370,52 @@ fn draw_setup(c: &mut Canvas<'_>, setup: &Setup) {
     );
 }
 
+/// Where the song of this round comes from: by what it is chosen, and which of them.
+fn draw_choice(c: &mut Canvas<'_>, challenge: &Challenge) {
+    let (Some(kind), Some(shelf)) = (challenge.kind(), challenge.shelf()) else {
+        // Decided for all rounds, or a medley with songs from everywhere.
+        let source = crate::party_screen::source_name(&challenge.options.source);
+        let bounds = [80.0, 306.0, 1120.0, 46.0];
+        let text = format!("{} · {source}", tr("Songs"));
+        c.content(&text, bounds, 23.0, TEXT, Some("disc"));
+        return;
+    };
+    let songs = crate::i18n::counted("1 song", "{n} songs", shelf.songs.len());
+    let value = match (kind.by, shelf.name.as_str()) {
+        (ChooseBy::All, _) => songs,
+        (_, "") => format!("{} · {songs}", tr("Unknown")),
+        (_, name) => format!("{name} · {songs}"),
+    };
+    let fields = [
+        (RoundFocus::Kind, tr(kind.by.label()).to_string(), true),
+        (RoundFocus::Value, value, kind.shelves.len() > 1),
+    ];
+    for (field, text, several) in fields {
+        let [x, y, w, h] = challenge.control_bounds(field);
+        let inner = [x + 60.0, y, w - 120.0, h];
+        if challenge.chooses() && several {
+            let r = c.rect(inner);
+            let round = 15.0 * c.scale;
+            for (icon, x, steps) in [("arrow_left", x, -1), ("arrow_right", x + w - 54.0, 1)] {
+                let action = Action::ChallengeChoice(field, steps);
+                c.button("", icon, [x, y, 54.0, h], action, false, false);
+            }
+            let action = Action::ChallengeChoice(field, 0);
+            c.hits.push(HitRegion::new(r, action).rounded(round));
+            if challenge.focus == field {
+                c.list
+                    .rrect_stroke(r.x, r.y, r.w, r.h, round, 2.0 * c.scale, ACCENT2);
+            }
+        }
+        let icon = (field == RoundFocus::Kind).then_some("disc");
+        c.content(&text, inner, 23.0, TEXT, icon);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_round(
     c: &mut Canvas<'_>,
     challenge: &Challenge,
-    categories: &[String],
     library: &[rsing_library::SongIndexEntry],
     error: Option<&str>,
     has_cover: bool,
@@ -443,49 +483,7 @@ fn draw_round(
         ink(GOLD, 3.0),
         None,
     );
-    let source = crate::party_screen::source_name(&challenge.options.source);
-    let category = if round.category == 0 {
-        source.as_str()
-    } else {
-        categories
-            .get(round.category - 1)
-            .map(String::as_str)
-            .unwrap_or("")
-    };
-    if challenge.chooses_category() {
-        c.button(
-            "",
-            "arrow_left",
-            [80.0, 306.0, 54.0, 46.0],
-            Action::Command(Command::PreviousCategory),
-            false,
-            false,
-        );
-        c.button(
-            "",
-            "arrow_right",
-            [1146.0, 306.0, 54.0, 46.0],
-            Action::Command(Command::NextCategory),
-            false,
-            false,
-        );
-        if challenge.focus == RoundFocus::Category {
-            let r = c.rect([145.0, 304.0, 990.0, 50.0]);
-            c.list
-                .rrect_stroke(r.x, r.y, r.w, r.h, 15.0 * c.scale, 2.0 * c.scale, ACCENT2);
-        }
-    }
-    c.content(
-        &if round.mode.medley().is_some() {
-            format!("{} · {category}", tr("Songs"))
-        } else {
-            format!("{} · {category}", tr("Category"))
-        },
-        challenge.control_bounds(RoundFocus::Category),
-        23.0,
-        TEXT,
-        Some("disc"),
-    );
+    draw_choice(c, challenge);
     c.panel([80.0, 379.0, 1120.0, 133.0], ACCENT2);
     // Only decoration moves: labels and click targets stay still during reveal.
     let age = if crate::motion::policy().reduced() {
@@ -633,11 +631,13 @@ fn draw_round(
             challenge.focus == RoundFocus::Primary,
         );
     }
-    let hint = crate::pad::hint(if challenge.focus == RoundFocus::Category {
-        "Left/Right: category · Up/Down: choose · Enter: done"
-    } else {
-        "Arrows / Tab: choose · Enter: select · Esc: standings"
-    });
+    let hint = crate::pad::hint(
+        if matches!(challenge.focus, RoundFocus::Kind | RoundFocus::Value) {
+            "Left/Right: change · Up/Down: choose · Enter: done"
+        } else {
+            "Arrows / Tab: choose · Enter: select · Esc: standings"
+        },
+    );
     c.content(
         match error {
             Some(error) => tr(error),

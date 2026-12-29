@@ -44,6 +44,10 @@ pub const APPLAUSE_VOLUME: i64 = 40;
 /// Step of [`Settings::duel_share`] in percent.
 pub const DUEL_SHARE_STEP: i64 = 10;
 
+/// Step and lower bound of [`Settings::music_off_share`] in percent. Without any
+/// silent line the mode would be a normal duel.
+pub const MUSIC_OFF_STEP: i64 = 5;
+
 /// Upper bound and standard of [`Settings::challenge_jokers`].
 pub const CHALLENGE_JOKERS_MAX: i64 = 5;
 
@@ -157,6 +161,8 @@ pub struct Settings {
     pub party_modes: Option<Vec<String>>,
     /// Share (0..100) of normal duels in a contest with modes.
     pub duel_share: i64,
+    /// Chance (5..100) of a line to be silent in the modes Music Off.
+    pub music_off_share: i64,
     /// Jokers of a Challenge round (0..5).
     pub challenge_jokers: i64,
     /// The better singer gets fewer points in a contest.
@@ -350,6 +356,7 @@ impl Default for Settings {
             challenge_modes: Vec::new(),
             party_modes: None,
             duel_share: 0,
+            music_off_share: 20,
             challenge_jokers: CHALLENGE_JOKERS_MAX,
             contest_handicap: false,
             drawn_pairs: false,
@@ -553,6 +560,9 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Pa
     settings.party_modes = modes("party_modes");
     if let Some(share) = int_field(data, "duel_share") {
         settings.duel_share = share.clamp(0, 100);
+    }
+    if let Some(share) = int_field(data, "music_off_share") {
+        settings.music_off_share = share.clamp(MUSIC_OFF_STEP, 100);
     }
     if let Some(jokers) = int_field(data, "challenge_jokers") {
         settings.challenge_jokers = jokers.clamp(0, CHALLENGE_JOKERS_MAX);
@@ -885,6 +895,7 @@ fn save_contest(settings: &Settings, data: &mut serde_json::Value) {
         "challenge_modes": settings.challenge_modes,
         "party_modes": settings.party_modes,
         "duel_share": settings.duel_share,
+        "music_off_share": settings.music_off_share,
         "challenge_jokers": settings.challenge_jokers,
         "contest_handicap": settings.contest_handicap,
         "drawn_pairs": settings.drawn_pairs,

@@ -387,16 +387,29 @@ const EN: Language = Language::English;
 fn back_leads_to_where_one_came_from() {
     let mut help = Help::new("songs", None);
     drawn(&mut help, EN);
+    help.key(Key::Right, EN);
     help.key(Key::Down, EN);
-    let scroll = help.place.scroll;
-    assert!(scroll > 0.0);
+    let place = help.place;
+    assert!(place.scroll > 0.0 && place.inside);
+    // A link leads into the text of another page.
+    let mut items = help.laid.items.iter();
+    let link = items
+        .position(|item| matches!(item.goal, Goal::Link(_)))
+        .unwrap();
+    help.click(Target::Item(link));
+    assert_ne!(help.page(), "songs");
+    assert_eq!((help.place.scroll, help.place.inside), (0.0, true));
     help.click(Target::Page(pages::index_of("editor").unwrap()));
     assert_eq!((help.page(), help.place.scroll), ("editor", 0.0));
-    help.key(Key::Right, EN);
-    assert_eq!(help.page(), "keys");
     help.key(Key::Esc, EN);
     help.key(Key::Backspace, EN);
-    assert_eq!((help.page(), help.place.scroll), ("songs", scroll));
+    assert_eq!((help.page(), help.place), ("songs", place));
+    // From the text to the list, and only then out of the help.
+    assert_eq!(help.key(Key::Esc, EN), Outcome::Stays);
+    assert_eq!(
+        (help.place.inside, help.place.scroll),
+        (false, place.scroll)
+    );
     // Backspace never closes, Esc does.
     assert_eq!(help.key(Key::Backspace, EN), Outcome::Stays);
     assert_eq!(help.key(Key::Esc, EN), Outcome::Closed);
@@ -405,14 +418,36 @@ fn back_leads_to_where_one_came_from() {
 }
 
 #[test]
-fn the_first_and_the_last_page_are_neighbors() {
+fn the_arrows_choose_a_page_and_then_move_in_it() {
     let mut help = Help::new("getting-started", None);
-    help.key(Key::Left, EN);
+    // The first and the last page are neighbors.
+    help.key(Key::Up, EN);
     assert_eq!(help.page(), "about");
-    help.key(Key::Right, EN);
+    help.key(Key::Down, EN);
     assert_eq!(help.page(), "getting-started");
-    for _ in 0..200 {
+    help.key(Key::End, EN);
+    assert_eq!(help.page(), "about");
+    help.key(Key::Home, EN);
+    help.key(Key::Left, EN);
+    help.key(Key::Down, EN);
+    assert_eq!(help.page(), "songs");
+    for enter in [Key::Right, Key::Enter, Key::Tab { back: false }] {
+        drawn(&mut help, EN);
+        help.key(enter, EN);
+        assert!(help.place.inside, "{enter:?}");
+        help.key(Key::Down, EN);
         help.key(Key::Right, EN);
+        assert_eq!(help.page(), "songs");
+        assert!(help.place.scroll > 0.0);
+        help.key(Key::Left, EN);
+        assert!(!help.place.inside && help.item.is_none());
+    }
+    // Pages that were only passed are no steps back.
+    help.key(Key::Down, EN);
+    assert_eq!((help.place.scroll, help.before.len()), (0.0, 0));
+    assert_eq!(help.key(Key::Esc, EN), Outcome::Closed);
+    for _ in 0..200 {
+        help.click(Target::Page(3));
     }
     assert_eq!(help.before.len(), HISTORY);
     assert_eq!(Help::new("nothing", None).page(), "getting-started");
@@ -423,6 +458,11 @@ fn scrolling_ends_at_both_ends() {
     let mut help = Help::new("editor", None);
     drawn(&mut help, EN);
     assert!(help.limit > 1000.0);
+    // The list may keep the focus while one reads.
+    help.key(Key::PageDown, EN);
+    assert_eq!((help.place.scroll, help.place.inside), (510.0, false));
+    help.key(Key::PageUp, EN);
+    help.key(Key::Enter, EN);
     help.key(Key::Up, EN);
     assert_eq!(help.place.scroll, 0.0);
     for key in [Key::PageDown, Key::Typed(' ')] {
@@ -437,6 +477,24 @@ fn scrolling_ends_at_both_ends() {
     help.key(Key::Home, EN);
     help.wheel(3, true);
     assert_eq!(help.place.scroll, 0.0, "the wheel over the contents");
+}
+
+#[test]
+fn the_bar_beside_a_page_can_be_dragged() {
+    let mut help = Help::new("editor", None);
+    assert!(help.grab(Rect::new(0.0, 0.0, 8.0, 500.0), 10.0).is_none());
+    drawn(&mut help, EN);
+    let track = Rect::new(1000.0, 100.0, 8.0, 500.0);
+    let grab = help.grab(track, 105.0).unwrap();
+    assert_eq!(help.place.scroll, 0.0, "it does not jump");
+    help.drag(grab, 9_000.0);
+    assert_eq!(help.place.scroll, help.limit);
+    help.drag(grab, -9_000.0);
+    assert_eq!(help.place.scroll, 0.0);
+    // A click beside the thumb brings it there.
+    help.grab(track, 350.0).unwrap();
+    assert!((help.place.scroll - help.limit / 2.0).abs() < 1.0);
+    assert_eq!(help.click(Target::Bar), Outcome::Stays);
 }
 
 #[test]

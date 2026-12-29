@@ -12,7 +12,9 @@ mod tests;
 
 use rsing_library::search::fold;
 use rsing_library::Language;
+use rsing_render::Rect;
 
+use crate::scroll_bar::{self, Grab};
 use crate::settings_page::Row;
 use crate::state::AppState;
 use layout::{Goal, Laid};
@@ -29,6 +31,8 @@ pub enum Target {
     Found(usize),
     /// A link or a picture of the page.
     Item(usize),
+    /// The bar beside the page.
+    Bar,
     /// Anywhere on an enlarged picture.
     Picture,
     Back,
@@ -67,6 +71,24 @@ pub enum Outcome {
 struct Place {
     page: usize,
     scroll: f32,
+    /// The page has the focus, not the contents list.
+    inside: bool,
+}
+
+impl Place {
+    fn top(page: usize) -> Self {
+        Self {
+            page,
+            ..Default::default()
+        }
+    }
+
+    fn inside(self) -> Self {
+        Self {
+            inside: true,
+            ..self
+        }
+    }
 }
 
 /// A part of a page, from one heading to the next.
@@ -164,7 +186,7 @@ impl Help {
     pub fn new(page: &str, heading: Option<&str>) -> Self {
         let page = pages::index_of(page).unwrap_or(0);
         Self {
-            place: Place { page, scroll: 0.0 },
+            place: Place::top(page),
             heading: heading.map(String::from),
             contents: Contents {
                 reveal: true,
@@ -215,14 +237,20 @@ impl Help {
     }
 
     /// Go to a page and remember where one was.
-    fn go(&mut self, page: usize, heading: Option<String>) {
+    fn go(&mut self, to: Place, heading: Option<String>) {
         let from = self.shown();
         self.before.push(from);
         if self.before.len() > HISTORY {
             self.before.remove(0);
         }
-        self.arrive(Place { page, scroll: 0.0 });
+        self.arrive(to);
         self.heading = heading;
+    }
+
+    /// Show another page while the contents list has the focus. Nobody wants to go
+    /// back through all pages that were passed on the way.
+    fn walk(&mut self, page: usize) {
+        self.arrive(Place::top(page));
     }
 
     fn arrive(&mut self, place: Place) {
@@ -250,8 +278,19 @@ impl Help {
                 self.arrive(place);
                 true
             }
+            // From the page to the list, as in the settings.
+            None if self.place.inside => {
+                self.leave_page();
+                true
+            }
             None => false,
         }
+    }
+
+    fn leave_page(&mut self) {
+        self.place.inside = false;
+        self.item = None;
+        self.contents.reveal = true;
     }
 
     pub fn key(&mut self, key: Key, language: Language) -> Outcome {
@@ -283,28 +322,33 @@ impl Help {
                 self.choose(if key == Key::Up { -1 } else { 1 });
             }
             Key::Enter if self.searching() => self.open_found(self.chosen),
-            Key::Enter => {
+            Key::PageUp => self.scroll(-self.view * 0.85),
+            Key::PageDown => self.scroll(self.view * 0.85),
+            Key::Tab { back } => {
+                self.place.inside |= !self.searching();
+                self.next_item(back);
+            }
+            // In the search they would leave it by surprise.
+            Key::Left | Key::Right if self.searching() => {}
+            Key::Home if self.searching() || self.place.inside => self.scroll(f32::NEG_INFINITY),
+            Key::End if self.searching() || self.place.inside => self.scroll(f32::INFINITY),
+            // The page has the focus.
+            Key::Enter if self.place.inside => {
                 if let Some(item) = self.item {
                     self.open(item);
                 }
             }
-            Key::Tab { back } => self.next_item(back),
-            Key::Up => self.scroll(-STEP),
-            Key::Down => self.scroll(STEP),
-            Key::PageUp => self.scroll(-self.view * 0.85),
-            Key::PageDown => self.scroll(self.view * 0.85),
-            Key::Home => self.scroll(f32::NEG_INFINITY),
-            Key::End => self.scroll(f32::INFINITY),
-            // In the search they would leave it by surprise.
-            Key::Left | Key::Right if self.searching() => {}
-            Key::Left | Key::Right => {
-                let step = if key == Key::Left {
-                    pages::count() - 1
-                } else {
-                    1
-                };
-                self.go((self.place.page + step) % pages::count(), None);
-            }
+            Key::Up if self.place.inside => self.scroll(-STEP),
+            Key::Down if self.place.inside => self.scroll(STEP),
+            Key::Left if self.place.inside => self.leave_page(),
+            Key::Right if self.place.inside => {}
+            // The contents list has it.
+            Key::Enter | Key::Right => self.place.inside = true,
+            Key::Left => {}
+            Key::Home => self.walk(0),
+            Key::End => self.walk(pages::count() - 1),
+            Key::Up => self.walk((self.place.page + pages::count() - 1) % pages::count()),
+            Key::Down => self.walk((self.place.page + 1) % pages::count()),
         }
         Outcome::Stays
     }
@@ -313,8 +357,9 @@ impl Help {
         match target {
             Target::Close => return Outcome::Closed,
             Target::Back if !self.back() => return Outcome::Closed,
-            Target::Back | Target::Open => {}
-            Target::Page(page) => self.go(page, None),
+            // The mouse takes the bar with `grab`.
+            Target::Back | Target::Open | Target::Bar => {}
+            Target::Page(page) => self.go(Place::top(page), None),
             Target::Found(found) => self.open_found(found),
             Target::Item(item) => self.open(item),
             Target::Picture => self.picture = None,
@@ -332,6 +377,32 @@ impl Help {
             list.scroll = (list.scroll + way).clamp(0.0, list.limit);
         } else {
             self.scroll(way);
+        }
+    }
+
+    /// Where the thumb begins and how long it is, as shares of its track. A page
+    /// that is seen as a whole has none.
+    fn thumb(&self) -> Option<[f32; 2]> {
+        let seen = self.view / (self.limit + self.view).max(1.0);
+        let way = self.shown().scroll / self.limit.max(1.0);
+        (self.limit > 0.0).then(|| scroll_bar::thumb(way, seen))
+    }
+
+    /// The mouse takes the thumb, or the track beside it.
+    pub fn grab(&mut self, track: Rect, y: f32) -> Option<Grab> {
+        let (grab, beside) = Grab::new(track, self.thumb()?, y);
+        if beside {
+            self.drag(grab, y);
+        }
+        Some(grab)
+    }
+
+    /// The mouse has moved with the thumb.
+    pub fn drag(&mut self, grab: Grab, y: f32) {
+        if let Some([_, length]) = self.thumb() {
+            let scroll = grab.way(y, length) * self.limit;
+            self.shown_mut().scroll = scroll;
+            self.item = None;
         }
     }
 
@@ -383,7 +454,7 @@ impl Help {
             Goal::Picture(name) => self.picture = Some(name),
             Goal::Link(link) => {
                 if let Some((page, heading)) = pages::goal(self.shown().page, &link) {
-                    self.go(page, heading.map(String::from));
+                    self.go(Place::top(page).inside(), heading.map(String::from));
                 }
             }
         }
@@ -395,7 +466,7 @@ impl Help {
             let (page, name) = (section.page, section.name.clone());
             // Back leads to where the search began, not to the last preview.
             self.preview = self.place;
-            self.go(page, Some(name));
+            self.go(Place::top(page).inside(), Some(name));
         }
     }
 
@@ -417,7 +488,7 @@ impl Help {
         self.contents.reveal = true;
         if let Some(section) = self.section(self.chosen) {
             let (page, name) = (section.page, section.name.clone());
-            self.preview = Place { page, scroll: 0.0 };
+            self.preview = Place::top(page);
             self.heading = Some(name);
         }
     }

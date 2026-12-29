@@ -6,6 +6,7 @@ use rsing_library::Language;
 use rsing_render::{ImageData, ImageTexture};
 use rsing_ui::help::{self, draw::Placed, pages, Help, Key, Outcome, Target};
 use rsing_ui::pointer::hit_test;
+use rsing_ui::scroll_bar::Grab;
 use std::sync::mpsc;
 
 /// The help while it is open.
@@ -196,6 +197,17 @@ impl App {
         true
     }
 
+    /// The mouse takes the bar beside the page.
+    pub(super) fn grab_page(&mut self, track: rsing_render::Rect, y: f32) -> Option<Grab> {
+        self.help.as_mut()?.help.grab(track, y)
+    }
+
+    pub(super) fn drag_page(&mut self, grab: Grab, y: f32) {
+        if let Some(open) = &mut self.help {
+            open.help.drag(grab, y);
+        }
+    }
+
     /// Keys that go on while they are held.
     pub(super) fn pages_repeat(&self, key: KeyCode) -> bool {
         use KeyCode::*;
@@ -299,15 +311,67 @@ mod tests {
     fn escape_goes_back_through_the_pages_and_then_to_the_screen() {
         let mut app = app(AppState::MainMenu);
         app.key_down(KeyCode::F1, None);
-        app.key_down(KeyCode::ArrowRight, None);
+        app.key_down(KeyCode::ArrowDown, None);
         assert_eq!(page(&app), Some("songs"));
+        app.pages_click(Target::Page(5));
+        assert_ne!(page(&app), Some("songs"));
         app.key_down(KeyCode::Escape, None);
-        assert_eq!(page(&app), Some("getting-started"));
+        assert_eq!(page(&app), Some("songs"));
+        // Into the text and back to the list.
+        app.key_down(KeyCode::ArrowRight, None);
+        app.key_down(KeyCode::Escape, None);
+        assert_eq!(page(&app), Some("songs"));
         app.mouse_button(winit::event::MouseButton::Right, true);
         assert_eq!((page(&app), app.game.state), (None, AppState::MainMenu));
         // The next one belongs to the menu again.
         app.key_down(KeyCode::Escape, None);
         assert_eq!(app.game.state, AppState::ConfirmQuit);
+    }
+
+    #[test]
+    fn the_bar_beside_a_page_follows_the_mouse() {
+        use winit::event::MouseButton::Left;
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut app = app(AppState::SongSelect);
+        app.key_down(KeyCode::F1, None);
+        let mut text = TextRenderer::new();
+        let mut draw = |app: &mut App| {
+            let help = &mut app.help.as_mut().unwrap().help;
+            let mut hits = Vec::new();
+            help::draw::draw(
+                help,
+                None,
+                &|_| true,
+                &gpu,
+                &mut text,
+                1280.0,
+                720.0,
+                &mut hits,
+            );
+            app.hit_regions = hits;
+            app.hit_screen = Some(AppState::SongSelect);
+            // The first thing on the page tells how far it is scrolled.
+            let item = |hit: &&HitRegion| matches!(hit.action, Action::Help(Target::Item(_)));
+            let items = app.hit_regions.iter().filter(item);
+            items.map(|hit| hit.action).collect::<Vec<_>>()
+        };
+        let above = draw(&mut app);
+        let bar = |hit: &&HitRegion| hit.action == Action::Help(Target::Bar);
+        let track = app.hit_regions.iter().find(bar).unwrap().rect;
+        // Take it at its upper end and pull it down, also beside the bar.
+        app.mouse_move([track.centerx(), track.y + 4.0]);
+        app.mouse_button(Left, true);
+        assert_eq!(draw(&mut app), above, "it does not jump");
+        app.mouse_move([300.0, 9_000.0]);
+        let below = draw(&mut app);
+        assert_ne!(below, above);
+        app.mouse_button(Left, false);
+        app.mouse_move([300.0, 0.0]);
+        assert_eq!(draw(&mut app), below, "nothing holds it any more");
+        assert_eq!(page(&app), Some("song-selection"));
     }
 
     #[test]

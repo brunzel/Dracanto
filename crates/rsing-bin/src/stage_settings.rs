@@ -186,7 +186,8 @@ impl App {
         let prefs = &self.settings.singing;
         audio.set_volume(prefs.song_volume as f32 / 100.0);
         apply_vocals(audio, prefs.vocal_level, self.stage_extras.without_voice);
-        let clicks = click_places(prefs.clicks, engine.sung(voices), length_ms);
+        let mut clicks = click_places(prefs.clicks, engine.sung(voices), length_ms);
+        self.contest.silence.quiet(&mut clicks);
         audio.set_clicks(clicks);
         show.set_options(StageOptions::from(prefs));
     }

@@ -22,8 +22,6 @@ pub(super) struct Statistics {
     pub profile_pending_delete: Option<String>,
     pub profile_has_next: bool,
     pub profile_target: String,
-    /// The mouse holds the bar beside the table.
-    pub grab: Option<rsing_ui::stats::Grab>,
     pub profile_page: usize,
     pub profile_cursor: usize,
     pub profile_generation: u64,
@@ -835,8 +833,9 @@ impl App {
             AppState::Stats => tr("Player").to_string(),
             AppState::OpenMic => self.assigned_guest(),
             _ => {
-                self.setup_players().adjusting = false;
-                numbered("Player {n}", self.setup_players().editing + 1)
+                let players = self.setup_players();
+                players.adjusting = false;
+                players.guest(players.editing)
             }
         };
         self.statistics.profile_search.clear();
@@ -1329,15 +1328,7 @@ impl App {
                         // The rounds before it that have a record.
                         number: c.rounds[..n].iter().filter(|r| recorded(r)).count(),
                         players: r.players,
-                        category: if r.category == 0 {
-                            String::new()
-                        } else {
-                            self.song_select
-                                .categories
-                                .get(r.category - 1)
-                                .cloned()
-                                .unwrap_or_default()
-                        },
+                        category: c.chosen_name(n).to_string(),
                         jokers: c.options.jokers.saturating_sub(r.jokers),
                         ranks: (!c.rounds[c.completed..].iter().any(recorded))
                             .then(|| (0..c.standings.len()).map(|i| c.rank(i)).collect()),

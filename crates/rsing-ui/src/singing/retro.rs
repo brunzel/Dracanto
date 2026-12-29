@@ -7,6 +7,7 @@ use crate::inks::good;
 use crate::lyrics::{current_line_index, takeover_progress};
 use crate::run_up::{draw_dial, Dial};
 use crate::song_model::LineSpan;
+use crate::stage_layout::lane;
 
 const MARGIN: f32 = 16.0;
 /// Ten lines, two semitones apart from each other.
@@ -15,6 +16,8 @@ const LINES: usize = 10;
 const HEADER: f32 = 72.0;
 const LYRICS_HEIGHT: f32 = 100.0;
 const TIME_HEIGHT: f32 = 18.0;
+/// From the ends of the time bar to the times in it.
+const TIME_INSET: f32 = 14.0;
 /// Largest height of a singer's field: one or two leave the picture free above.
 const FIELD_HEIGHT: f32 = 216.0;
 /// Most singers below each other.
@@ -89,6 +92,17 @@ impl Stage {
             lyrics,
             time: Rect::new(MARGIN * s, time_y, wide, TIME_HEIGHT * s),
         }
+    }
+
+    /// The bed of the time bar. The volume of the vocals needs the left of it.
+    fn footer(&self, vocals: bool) -> Rect {
+        let mut r = self.time;
+        if vocals {
+            let left = r.w * 0.36;
+            r.x += left;
+            r.w -= left;
+        }
+        r
     }
 
     fn score(&self, place: &Place) -> Rect {
@@ -294,6 +308,14 @@ pub(super) fn draw(
         draw_line_stars(list, &stage, sheets, view, feedback);
     }
     list.present_since(start_of_stars, [0.0, 0.0], full);
+    for place in &stage.places {
+        let amount = show.ink(place.player) * notes * presence * entered;
+        // Notes also lie above and below the lines.
+        let r = place.lines;
+        let grown = |by: f32| Rect::new(r.x, r.y - by * r.h, r.w, (1.0 + 2.0 * by) * r.h);
+        let (notes, room) = (grown(0.08), grown(0.5));
+        crate::ink_blots::draw(list, notes, room, amount, now_ms, place.player, s);
+    }
     if let Some(goal) = view.continues_at_ms.filter(|_| presence > 0.5) {
         for place in stage.places.iter().filter(|_| notes > 0.5) {
             draw_run_up(list, &sheets[place.storey], place, now_ms, goal, s);
@@ -360,7 +382,7 @@ pub(super) fn draw(
             view,
             rest,
             now_ms,
-            1.0 - presence,
+            (1.0 - presence) * entered,
         );
     }
     list.present_since(start, [0.0, 0.0], lyrics);
@@ -840,6 +862,7 @@ fn draw_marks(list: &mut DrawList, bar: Rect, singers: &[usize], s: f32) {
     }
 }
 
+/// The time bar tells the same as on the normal screen, between the times.
 fn draw_time(
     text: &mut TextRenderer,
     gpu: &Gpu,
@@ -849,46 +872,34 @@ fn draw_time(
     view: &GameplayView<'_>,
     show: &Show,
 ) {
-    let (s, mut r) = (stage.scale, stage.time);
-    if view.vocals.source != rsing_audio::VocalSource::Off {
-        // Leave the left of the footer to the persistent vocal control.
-        let left = r.w * 0.36;
-        r.x += left;
-        r.w -= left;
-    }
-    let now_ms = sheets[0].now_ms;
-    let origin = view.playback_start_ms.unwrap_or(0.0);
-    let last = sheets.iter().map(|sheet| sheet.model.end_ms());
-    let end = view
-        .audio_duration_ms
-        .unwrap_or_else(|| last.fold(0.0, f64::max));
-    let total = (end - origin).max(1.0);
-    let sung = (now_ms - origin).clamp(0.0, total);
+    let s = stage.scale;
+    // Leave the left of the footer to the persistent vocal control.
+    let r = stage.footer(view.vocals.source != rsing_audio::VocalSource::Off);
     list.rrect(r.x, r.y, r.w, r.h, r.h / 2.0, SCRIM.with_alpha(0.88));
-    let value = if show.options().time_remaining {
-        format!("-{}", mmss(total - sung))
-    } else {
-        mmss(sung)
-    };
     let font = FontSpec::body(15.0 * s);
-    let label_w = text.measure("-00:00", font, None).0;
-    let (inset, h) = (6.0 * s, 8.0 * s);
-    let track = Rect::new(
-        r.x + inset + 4.0 * s,
-        r.centery() - h / 2.0,
-        (r.w - label_w - 40.0 * s).max(1.0),
-        h,
-    );
-    let bed = ON_SCRIM.with_alpha(0.16);
-    list.rrect(track.x, track.y, track.w, track.h, h / 2.0, bed);
-    let w = track.w * (sung / total) as f32;
-    if w > 1.0 {
-        let (light, dark) = (ACCENT.lerp(Color::WHITE, 0.4), ACCENT);
-        list.gradient(track.x, track.y, w, h, h / 2.0, light, dark, false);
+    let track = time_track(r, text.measure("-00:00", font, None).0, s);
+    let span = SongSpan::new(sheets, view);
+    for sheet in sheets {
+        let lane = lane(track, sheets.len(), sheet.storey, s);
+        draw_lane(list, lane, sheet, show, span, s);
     }
-    let w = text.measure(&value, font, None).0;
-    let (x, y) = (r.right() - 14.0 * s - w, r.centery() - font.size * 0.64);
-    label(text, gpu, list, &value, x, y, font, ON_SCRIM, w + s);
+    draw_now(list, track, span, r.h, s);
+
+    let y = r.centery() - font.size * 0.64;
+    let [sung, end] = span.times(show.options().time_remaining);
+    let w = text.measure(&sung, font, None).0;
+    let x = r.x + TIME_INSET * s;
+    label(text, gpu, list, &sung, x, y, font, ON_SCRIM, w + s);
+    let w = text.measure(&end, font, None).0;
+    let x = r.right() - TIME_INSET * s - w;
+    label(text, gpu, list, &end, x, y, font, ON_SCRIM, w + s);
+}
+
+/// The bar itself: between the two times, which are up to `label` wide.
+fn time_track(footer: Rect, label: f32, s: f32) -> Rect {
+    let (side, h) = (label + (TIME_INSET + 10.0) * s, 8.0 * s);
+    let w = (footer.w - 2.0 * side).max(1.0);
+    Rect::new(footer.x + side, footer.centery() - h / 2.0, w, h)
 }
 
 #[cfg(test)]
@@ -957,6 +968,30 @@ mod tests {
                     for b in &taken[i + 1..] {
                         assert!(!overlap(*a, *b), "{singers:?} {w}x{h}: {a:?} {b:?}");
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_time_bar_lies_between_the_times_and_inside_its_bed() {
+        for (w, h) in [(1280.0, 720.0), (2560.0, 1440.0), (1024.0, 768.0)] {
+            for voices in [1, 2] {
+                let singers: Vec<_> = (0..voices).map(|voice| vec![voice]).collect();
+                let stage = Stage::new(&singers, w, h);
+                let s = stage.scale;
+                for vocals in [false, true] {
+                    let bed = stage.footer(vocals);
+                    let times = 44.0 * s;
+                    let track = time_track(bed, times, s);
+                    assert!(track.x >= bed.x + TIME_INSET * s + times);
+                    assert!(track.right() <= bed.right() - TIME_INSET * s - times);
+                    assert!(track.w > 0.4 * bed.w, "{w}x{h}, vocals {vocals}");
+                    let lanes: Vec<_> = (0..voices).map(|i| lane(track, voices, i, s)).collect();
+                    for lane in &lanes {
+                        assert!(lane.y >= bed.y && lane.bottom() <= bed.bottom());
+                    }
+                    assert!(voices == 1 || lanes[0].bottom() < lanes[1].y);
                 }
             }
         }

@@ -27,6 +27,10 @@ impl App {
                         options,
                         medley_songs.len(),
                     );
+                    let choices = self.song_choices();
+                    if let Some(c) = &mut self.challenge {
+                        c.choices = choices;
+                    }
                     // A medley leaves no record in the statistics.
                     let songs = self.challenge.iter().flat_map(|c| &c.rounds);
                     let rounds = songs.filter(|r| r.mode.medley().is_none()).count();
@@ -68,13 +72,11 @@ impl App {
                 | KeyCode::ArrowRight => {
                     use rsing_ui::navigation::Direction;
                     if let Some(c) = &mut self.challenge {
-                        if c.focus == RoundFocus::Category
+                        if matches!(c.focus, RoundFocus::Kind | RoundFocus::Value)
                             && matches!(key, KeyCode::ArrowLeft | KeyCode::ArrowRight)
                         {
-                            c.change_category(
-                                if key == KeyCode::ArrowLeft { -1 } else { 1 },
-                                self.song_select.categories.len() + 1,
-                            );
+                            let steps = if key == KeyCode::ArrowLeft { -1 } else { 1 };
+                            c.change_choice(c.focus, steps);
                         } else {
                             c.navigate_direction(match key {
                                 KeyCode::ArrowUp => Direction::Up,
@@ -96,9 +98,9 @@ impl App {
                             self.draw_challenge_song();
                             return;
                         }
-                        Some(RoundFocus::Category) => {
+                        Some(RoundFocus::Kind | RoundFocus::Value) => {
                             if let Some(c) = &mut self.challenge {
-                                c.focus = RoundFocus::Primary;
+                                c.accept_choice();
                             }
                             return;
                         }
@@ -139,6 +141,18 @@ impl App {
         }
     }
 
+    /// What the players of a round can choose their song by. Nothing if one source is
+    /// chosen for the whole tournament.
+    fn song_choices(&self) -> Vec<rsing_ui::contest::Choice> {
+        let source = self.challenge.as_ref().map(|c| &c.options.source);
+        match source {
+            Some(rsing_ui::contest::Source::All) => {
+                rsing_ui::contest::choices(&self.game.library, self.listed_songs())
+            }
+            _ => Vec::new(),
+        }
+    }
+
     fn start_challenge_round(&mut self) {
         let Some(c) = &mut self.challenge else {
             return;
@@ -151,9 +165,7 @@ impl App {
         }
         let names = round.players.map(|p| c.standings[p].name.clone());
         let songs = if round.mode.medley().is_some() {
-            let (options, library) = (&c.options, &self.game.library);
-            let tagged = options.medley_tagged;
-            let pool = options.source.medley_pool(library, None, tagged);
+            let pool = c.pool(&self.game.library);
             c.medley_songs(&pool)
         } else {
             round.songs.drawn
@@ -165,19 +177,7 @@ impl App {
         let Some(c) = &self.challenge else {
             return;
         };
-        let Some((category, mode)) = c.current().map(|r| (r.category, r.mode)) else {
-            return;
-        };
-        let selected_category = category
-            .checked_sub(1)
-            .and_then(|i| self.song_select.categories.get(i));
-        let folder = selected_category.map(String::as_str);
-        let source = &c.options.source;
-        let pool = if mode.medley().is_some() {
-            source.medley_pool(&self.game.library, None, c.options.medley_tagged)
-        } else {
-            source.pool(&self.game.library, folder)
-        };
+        let pool = c.pool(&self.game.library);
         let random = self.next_random();
         let refused = self
             .challenge
