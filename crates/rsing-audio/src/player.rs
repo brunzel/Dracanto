@@ -700,8 +700,8 @@ impl AudioPlayer {
     /// Returns whether a backing source or a two-channel recording is available.
     pub fn set_without_voice(&self, without: bool) -> bool {
         let mut core = self.core.lock().expect("audio core");
-        let stereo = core.extras.blend.track.is_some()
-            || core.audio.as_ref().is_some_and(|a| a.channels == 2);
+        let stereo =
+            core.extras.blend.backed() || core.audio.as_ref().is_some_and(|a| a.channels == 2);
         core.extras.without_voice = without && stereo;
         stereo
     }

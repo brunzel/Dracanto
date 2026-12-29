@@ -1543,7 +1543,7 @@ impl App {
                     song_audio::sing_out(&mut decoded, last_note_ms, LATEST_PITCH_MS);
                     audio.load_decoded(decoded);
                     self.accompaniment
-                        .attach(&audio, &entry, false, self.settings.demucs);
+                        .attach(&audio, &entry, None, self.settings.demucs);
                     if start_ms > 0.0 && start_ms < audio.duration_ms() {
                         audio.seek_softly(start_ms);
                     }

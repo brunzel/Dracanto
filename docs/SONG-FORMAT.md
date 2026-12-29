@@ -159,7 +159,8 @@ The FORMAT project is a collaboration effort within the open-source karaoke scen
   deprecated tags are skipped with a warning; `#ENCODING` only selects CP1250.
 - The stage accepts `#INSTRUMENTAL` alone or with `#VOCALS`. As an extension a lone vocal track
   can also be subtracted from the master. Tracks must share the same start, and their duration
-  must match within 1.5 seconds. `#AUDIO` takes priority over `#MP3` in either order. The
+  must match within 1.5 seconds. Use one file format for all of them: an MP3 starts with the short delay of its
+  encoder, other formats do not. `#AUDIO` takes priority over `#MP3` in either order. The
   original is still required. Automated separation never changes a song file.
 
 One thing is the same on purpose: `#GAP` counts from the zero of the audio file's own time stamps.

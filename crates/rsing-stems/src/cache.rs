@@ -68,8 +68,7 @@ pub struct Writer {
 impl Writer {
     pub fn new(path: PathBuf) -> Option<Self> {
         let dir = path.parent()?;
-        fs::create_dir_all(dir).ok()?;
-        let temp = NamedTempFile::new_in(dir).ok()?;
+        let temp = crate::unfinished_file(dir).ok()?;
         Some(Self {
             stream: BufWriter::new(temp),
             hash: Sha256::new(),

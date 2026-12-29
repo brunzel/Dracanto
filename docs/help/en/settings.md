@@ -353,6 +353,7 @@ position. Select the same version again to restart. **Stop** ends playback. The 
 uses preview volume and is available until you change songs or close the panel.
 
 When singing, existing tracks take priority. You hear the original until separation catches up.
+It begins at the start of a song, so in a [medley](medley.md) it often comes too late.
 The local cache uses up to 2 GiB. Switching off keeps the model and cache on disk.
 
 <!-- id: MatchLoudness -->

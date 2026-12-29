@@ -310,7 +310,8 @@ have no second copy. All functions here block, so they run on a worker.
 rounds have version 1. Version 2 belongs to rounds whose lyrics were scored too; they stay
 readable, but nothing writes them. The tolerance in time and for consonants kept version 1 on purpose:
 a new version would empty all best lists, and the scale is still 10,000 points. The same singing earns a
-little more since then, above all on Easy. Rules that change what is measured need version 3.
+little more since then, above all on Easy. The hybrid pitch detection and the echo filter of 1.4 kept it for
+the same reason: they hear better, but the rules stayed. Rules that change what is measured need version 3.
 
 ## Audio
 

@@ -351,7 +351,8 @@ die Wiedergabe. Die Hörprobe ist bis zum Songwechsel oder Schließen des Fenste
 Für die Lautstärke gilt die Vorschau.
 
 Beim Singen haben vorhandene Songspuren Vorrang. Bis die Trennung aufholt, hörst du den
-Originalmix. Der lokale Zwischenspeicher nutzt bis zu 2 GiB. Beim Ausschalten bleiben
+Originalmix. Sie beginnt am Anfang des Songs, in einem [Medley](medley.md) kommt sie deshalb oft zu spät.
+Der lokale Zwischenspeicher nutzt bis zu 2 GiB. Beim Ausschalten bleiben
 Modell und Zwischenspeicher erhalten.
 
 <!-- id: MatchLoudness -->

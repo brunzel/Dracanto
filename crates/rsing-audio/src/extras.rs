@@ -59,7 +59,7 @@ impl Extras {
     pub fn status(&self, frame: usize, stereo: bool, playing: bool) -> crate::VocalStatus {
         use crate::VocalSource::*;
         let mut status = self.blend.status(frame, self.without_voice);
-        if stereo && self.blend.track.is_none() {
+        if stereo && !self.blend.backed() {
             status.source = StereoCenter;
         }
         let applied = match status.source {
@@ -98,10 +98,10 @@ impl Extras {
         if channels == 0 || sample_rate == 0 {
             return;
         }
-        if self.blend.track.is_none()
-            && channels == 2
-            && (self.target() > 0.0 || self.removed > 0.0)
-        {
+        if self.blend.backed() {
+            // If it is lost later, the voice goes slowly.
+            self.removed = 0.0;
+        } else if channels == 2 && (self.target() > 0.0 || self.removed > 0.0) {
             self.remove_voice(out, sample_rate);
         }
         self.add_clicks(out, channels, sample_rate, first, loud);

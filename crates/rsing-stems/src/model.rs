@@ -37,11 +37,14 @@ pub fn download(url: &str, path: &Path, progress: impl Fn(u8) -> bool) -> Result
     if !valid_url(url) {
         return Err("invalid HTTPS URL".into());
     }
+    // No limit for the whole: a slow line may take its time as long as something arrives.
+    const PATIENCE: Option<Duration> = Some(Duration::from_secs(20));
     let agent = ureq::Agent::new_with_config(
         ureq::Agent::config_builder()
             .https_only(true)
-            .timeout_global(Some(Duration::from_secs(300)))
-            .timeout_per_read(Some(Duration::from_secs(20)))
+            .timeout_connect(PATIENCE)
+            .timeout_recv_response(PATIENCE)
+            .timeout_per_read(PATIENCE)
             .build(),
     );
     let mut response = agent.get(url).call().map_err(|_| "HTTPS download failed")?;
@@ -53,8 +56,7 @@ pub fn download(url: &str, path: &Path, progress: impl Fn(u8) -> bool) -> Result
 
 fn install(mut source: impl Read, path: &Path, progress: impl Fn(u8) -> bool) -> io::Result<()> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    std::fs::create_dir_all(dir)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    let mut tmp = crate::unfinished_file(dir)?;
     let mut buf = vec![0; 65536];
     let mut hash = Sha256::new();
     let mut n = 0;

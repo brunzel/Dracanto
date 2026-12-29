@@ -46,6 +46,8 @@ fn setting_of(row: usize) -> Option<rsing_ui::settings_page::Row> {
 pub(super) struct Prepared {
     pub(super) song: Song,
     audio: Arc<DecodedAudio>,
+    /// Length of the recording. The sound goes on in silence behind it.
+    length_ms: f64,
     video: Option<rsing_video::VideoPlayer>,
     /// The video of the song, whether it is shown or not.
     video_file: Option<PathBuf>,
@@ -320,6 +322,7 @@ fn prepare(
     if tail_samples > 256 * 1024 * 1024 / std::mem::size_of::<f32>() {
         return Err("Medley exceeds audio memory budget".into());
     }
+    let length_ms = audio.duration_ms();
     // The same clock measures the pause, which may still be changed while singing,
     // and the way into the next excerpt.
     audio.extend_to_ms(end_ms + MEDLEY_PAUSE_MAX as f64 * 1000.0 + CROSS_MS)?;
@@ -349,6 +352,7 @@ fn prepare(
     Ok(Prepared {
         song,
         audio,
+        length_ms,
         video,
         video_file,
         clock,
@@ -689,7 +693,7 @@ impl App {
             .and_then(|i| self.game.library.get(i))
         {
             self.accompaniment
-                .attach(&audio, entry, true, self.settings.demucs);
+                .attach(&audio, entry, Some(ready.length_ms), self.settings.demucs);
         }
         let [first_note_ms, last_note_ms] = ready.sung_ms;
         audio.set_swell(rsing_audio::Swell {
@@ -1786,6 +1790,7 @@ pub(super) mod tests {
                 channels: 1,
                 sample_rate: 1000,
             }),
+            length_ms: 10.0,
             video: None,
             video_file: None,
             clock: Arc::new(SongClock::new()),

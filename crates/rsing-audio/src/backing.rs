@@ -79,6 +79,11 @@ impl Backing {
         self.failed.store(true, Ordering::Release);
     }
 
+    /// Nothing came of it, and nothing will. The song is then treated as one without a backing.
+    pub(crate) fn is_lost(&self) -> bool {
+        self.failed.load(Ordering::Acquire) && self.ready_frames() == 0
+    }
+
     fn source_at(&self, frame: usize) -> VocalSource {
         if frame < self.ready_frames() {
             if self.supplied.load(Ordering::Acquire) {
@@ -126,6 +131,11 @@ pub(crate) struct Blend {
 }
 
 impl Blend {
+    /// Whether the song has a backing, or may still get one.
+    pub(crate) fn backed(&self) -> bool {
+        self.track.as_ref().is_some_and(|track| !track.is_lost())
+    }
+
     pub(crate) fn mixing(&self) -> bool {
         self.mix > 0.
     }
@@ -307,6 +317,52 @@ mod preview_tests {
         hidden();
         t.mark_failed();
         hidden();
+        assert_eq!(player.vocal_status().source, VocalSource::Unavailable);
+    }
+
+    /// Without a backing `K` and the level have to work as in a song that never asked for one.
+    #[test]
+    fn a_lost_backing_gives_the_song_back_to_the_stereo_filter() {
+        let mut player = crate::AudioPlayer::new(None);
+        // The voice is in the middle, the band on one side.
+        let frames = (0..48_000).flat_map(|i| {
+            let voice = (i as f32 * 0.13).sin() * 0.4;
+            [voice + 0.2, voice - 0.2]
+        });
+        player.load_decoded(Arc::new(crate::DecodedAudio {
+            sample_rate: 48_000,
+            channels: 2,
+            samples: frames.collect(),
+        }));
+        let track = player.attach_backing().unwrap();
+        assert!(player.set_without_voice(true));
+        let voice_left = || {
+            let mut out = vec![0.0; 9_600];
+            let core = player.core();
+            let mut core = core.lock().unwrap();
+            core.consume(&mut out, 48_000, 2, player.clock());
+            let late = out[7_200..].chunks_exact(2).map(|f| (f[0] - 0.2).abs());
+            late.fold(0.0, f32::max)
+        };
+        assert!(voice_left() > 0.3, "it may still come");
+        track.mark_failed();
+        assert!(voice_left() < 0.1, "the filter takes over");
+        let source = player.active_vocal_status().source;
+        assert_eq!(source, VocalSource::StereoCenter);
+    }
+
+    #[test]
+    fn a_song_in_mono_with_a_lost_backing_has_nothing_to_take_away() {
+        let mut player = crate::AudioPlayer::new(None);
+        player.load_decoded(Arc::new(crate::DecodedAudio {
+            sample_rate: 1000,
+            channels: 1,
+            samples: vec![0.5; 1000],
+        }));
+        let track = player.attach_backing().unwrap();
+        assert!(player.set_without_voice(true));
+        track.mark_failed();
+        assert!(!player.set_without_voice(true));
         assert_eq!(player.vocal_status().source, VocalSource::Unavailable);
     }
 

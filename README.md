@@ -10,7 +10,7 @@ With Dracanto, the developer of the CMD version of [UltraStar Deluxe](https://us
 (Challenge, Medley & Duet Mod) puts that version on a new technical level: as a new
 program, written in Rust.
 
-![Version](https://img.shields.io/badge/version-1.3.0-FF82BD)
+![Version](https://img.shields.io/badge/version-1.4.0-FF82BD)
 ![Platforms](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Languages](https://img.shields.io/badge/languages-21-71E9CF)
 ![License](https://img.shields.io/badge/license-MIT-FFC857)
@@ -84,12 +84,12 @@ install: unpack it and start the game.
 
 | Your computer | File |
 |---|---|
-| Mac with Apple Silicon, macOS 11 or later | `Dracanto-1.3.0-macos-arm64.zip` |
-| Mac with Intel processor, macOS 11 or later | `Dracanto-1.3.0-macos-x64.zip` |
-| PC with Intel or AMD processor, Windows 10 or later | `Dracanto-1.3.0-windows-x64.zip` |
-| Windows 11 on ARM | `Dracanto-1.3.0-windows-arm64.zip` |
-| Linux PC with Intel or AMD processor | `Dracanto-1.3.0-linux-x64.tar.gz` |
-| Linux on 64-bit ARM | `Dracanto-1.3.0-linux-arm64.tar.gz` |
+| Mac with Apple Silicon, macOS 11 or later | `Dracanto-1.4.0-macos-arm64.zip` |
+| Mac with Intel processor, macOS 11 or later | `Dracanto-1.4.0-macos-x64.zip` |
+| PC with Intel or AMD processor, Windows 10 or later | `Dracanto-1.4.0-windows-x64.zip` |
+| Windows 11 on ARM | `Dracanto-1.4.0-windows-arm64.zip` |
+| Linux PC with Intel or AMD processor | `Dracanto-1.4.0-linux-x64.tar.gz` |
+| Linux on 64-bit ARM | `Dracanto-1.4.0-linux-arm64.tar.gz` |
 
 Linux needs glibc 2.31 or later, for example Ubuntu 20.04.
 

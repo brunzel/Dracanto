@@ -1,19 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
-- Large song folders load in about half the time and need less than a quarter of the memory
+- Original vocals quieter or off (`U` `I` `K`): with a backing track of the song, a stereo filter or, on request, AI separation with HTDemucs. The model is a download of 84 MB
+- New pitch detection: fewer wrong octaves, and better with loud music or a second voice
+- The sound of the loudspeakers is filtered out of microphones and phones, and their delay is measured while you sing
 - Open Mic: a fair queue. Whoever has not sung for longest sings next, and nobody twice in a row while others are ready
-- Medley: the points stay for 3 seconds after each song, so that everybody sees who has won. The medley page
-  and the settings change the time or switch it off
+- Medley: the points stay for 3 seconds after each song, so that everybody sees who has won. The time can be changed or switched off
 - Medley: the music goes on after the last note, and one song fades over into the next
-- After the last note the crown is always on the card of the one who has won, also after a close race
-- With a picture offset, the sung notes no longer come too late or in jumps
-- The test of the picture offset shows the disc exactly as late as a song shows its notes
-- No more light that swings with the beat or by itself, and no flash on a note that was hit: a single star
-  on its corner instead
-- Golden notes: smaller stars that turn, sparks that take the stars with them while you hit a note, and
-  a small explosion when you hit all of it
+- After the last note the crown is always on the card of the one who has won
+- With a picture offset, the sung notes no longer come too late or in jumps, and its test fits the game
+- No more light that swings with the beat or by itself
+- A single star on a note that was hit in full instead of a flash. Golden notes: turning stars, sparks and a small explosion
+- Large song folders load in about half the time and need less than a quarter of the memory
+- `#AUDIO` comes before `#MP3` if a song has both
 
 ## 1.3.0
 

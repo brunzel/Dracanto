@@ -24,6 +24,7 @@ pub fn benchmark(
     let backing = Arc::new(Backing::new(&mix));
     let job = Request {
         mix: mix.clone(),
+        length_ms: mix.duration_ms(),
         output: Arc::downgrade(&backing),
         instrumental: None,
         vocals: None,

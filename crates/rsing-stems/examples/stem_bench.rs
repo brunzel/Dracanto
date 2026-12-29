@@ -86,6 +86,7 @@ fn main() -> Result<(), String> {
         player.set_vocal_level(0);
         let request = Request {
             mix: mix.clone(),
+            length_ms: mix.duration_ms(),
             output: Arc::downgrade(&track),
             instrumental: None,
             vocals: None,

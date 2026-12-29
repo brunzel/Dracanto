@@ -11,7 +11,15 @@ pub(super) struct Accompaniment {
 }
 
 impl Accompaniment {
-    pub fn attach(&self, audio: &AudioPlayer, entry: &SongIndexEntry, medley: bool, enabled: bool) {
+    /// `excerpt_of_ms`: length of the recording if this is an excerpt of a medley, which goes on
+    /// in silence behind it.
+    pub fn attach(
+        &self,
+        audio: &AudioPlayer,
+        entry: &SongIndexEntry,
+        excerpt_of_ms: Option<f64>,
+        enabled: bool,
+    ) {
         let Some(mix) = audio.decoded() else { return };
         let files = &entry.metadata;
         if !enabled && files.instrumental.is_none() && files.vocals.is_none() {
@@ -24,7 +32,8 @@ impl Accompaniment {
         };
         if !(1..=2).contains(&mix.channels)
             || mix.samples.is_empty()
-            || mix.samples.len() * 4 > 256 * 1024 * 1024 / if medley { tracks } else { 1 }
+            || mix.samples.len() * 4
+                > 256 * 1024 * 1024 / if excerpt_of_ms.is_some() { tracks } else { 1 }
         {
             return;
         }
@@ -41,6 +50,7 @@ impl Accompaniment {
             rsing_audio::loudness::song_gain(&entry.folder.join(name))
         });
         worker.submit(rsing_stems::Request {
+            length_ms: excerpt_of_ms.unwrap_or_else(|| mix.duration_ms()),
             mix,
             output: Arc::downgrade(&output),
             instrumental: files

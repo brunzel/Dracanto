@@ -16,9 +16,34 @@ use std::time::{Duration, Instant};
 
 const RATE: usize = 44_100;
 const MAX_PCM: usize = 256 * 1024 * 1024;
+/// Files that are not finished yet. A portable copy leaves out everything that ends like this.
+const UNFINISHED: [&str; 2] = [".dracanto-", ".tmp"];
+
+/// A new file that is not finished yet. If the game is closed meanwhile, nobody deletes it,
+/// so the next one does. Another game may still write to a young one.
+fn unfinished_file(folder: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+    const LEFT_BEHIND: Duration = Duration::from_secs(60 * 60);
+    let [start, end] = UNFINISHED;
+    std::fs::create_dir_all(folder)?;
+    for file in std::fs::read_dir(folder)?.flatten() {
+        let name = file.file_name();
+        let name = name.to_string_lossy();
+        let age = file.metadata().and_then(|about| about.modified());
+        let old = age.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > LEFT_BEHIND));
+        if old && name.starts_with(start) && name.ends_with(end) {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+    tempfile::Builder::new()
+        .prefix(start)
+        .suffix(end)
+        .tempfile_in(folder)
+}
 
 pub struct Request {
     pub mix: Arc<DecodedAudio>,
+    /// Length of the recording. The mix of a medley excerpt goes on in silence behind it.
+    pub length_ms: f64,
     pub output: Weak<Backing>,
     pub instrumental: Option<PathBuf>,
     pub vocals: Option<PathBuf>,
@@ -45,7 +70,7 @@ impl Request {
         // Never attach a different edit or a truncated recording to the song clock.
         if !(1..=2).contains(&audio.channels)
             || audio.frames() == 0
-            || (self.mix.duration_ms() - audio.duration_ms()).abs() > 1500.0
+            || (self.length_ms - audio.duration_ms()).abs() > 1500.0
         {
             return None;
         }
@@ -327,6 +352,24 @@ impl Worker {
 mod tests {
     use super::*;
     use rsing_audio::{AudioPlayer, WavWriter};
+
+    #[test]
+    fn what_a_closed_game_left_behind_goes_with_the_next_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let hours = |n: u64| std::time::SystemTime::now() - Duration::from_secs(n * 3600);
+        for (name, age) in [
+            (".dracanto-old.tmp", 2),
+            (".dracanto-young.tmp", 0),
+            ("song.tmp", 2),
+        ] {
+            let file = std::fs::File::create(dir.path().join(name)).unwrap();
+            file.set_modified(hours(age)).unwrap();
+        }
+        let new = unfinished_file(dir.path()).unwrap();
+        let there = |name: &str| dir.path().join(name).exists();
+        assert!(!there(".dracanto-old.tmp"));
+        assert!(there(".dracanto-young.tmp") && there("song.tmp") && new.path().exists());
+    }
     #[test]
     fn provided_tracks_share_the_clock_and_gain_without_a_model() {
         let dir = tempfile::tempdir().unwrap();
@@ -347,6 +390,7 @@ mod tests {
         player.load_decoded(mix.clone());
         let track = player.attach_backing().unwrap();
         let req = Request {
+            length_ms: mix.duration_ms(),
             mix,
             output: Arc::downgrade(&track),
             instrumental: make("a.wav", 0.2, 0.4),
@@ -377,6 +421,41 @@ mod tests {
         drop(player);
         assert!(engine.prepare(&req).is_err());
     }
+    /// The sound of a medley excerpt goes on in silence for the points and the way into the
+    /// next song. The tracks of the song are as long as its file and have to fit all the same.
+    #[test]
+    fn silence_behind_a_medley_excerpt_does_not_turn_its_tracks_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("band.wav");
+        let mut wav = WavWriter::create(&path, 8000).unwrap();
+        wav.write(&vec![0.2; 16000]).unwrap();
+        wav.finish().unwrap();
+        let mut mix = DecodedAudio {
+            sample_rate: 8000,
+            channels: 1,
+            samples: vec![0.9; 16000],
+        };
+        let length_ms = mix.duration_ms();
+        mix.extend_to_ms(length_ms + 15_000.0).unwrap();
+        let mix = Arc::new(mix);
+        let ready = |length_ms: f64| {
+            let track = Arc::new(Backing::new(&mix));
+            let request = Request {
+                mix: mix.clone(),
+                length_ms,
+                output: Arc::downgrade(&track),
+                instrumental: Some(path.clone()),
+                vocals: None,
+                gain: 1.0,
+                model: None,
+                cache: PathBuf::new(),
+            };
+            let _ = Engine::default().prepare(&request);
+            track.ready_frames()
+        };
+        assert_eq!(ready(length_ms), mix.frames());
+        assert_eq!(ready(length_ms + 2_000.0), 0, "another edit of the song");
+    }
     #[test]
     fn cache_rejects_changed_inputs_and_corrupt_samples_before_publication() {
         let dir = tempfile::tempdir().unwrap();
@@ -387,6 +466,7 @@ mod tests {
         });
         let track = Arc::new(Backing::new(&mix));
         let req = Request {
+            length_ms: mix.duration_ms(),
             mix,
             output: Arc::downgrade(&track),
             instrumental: None,
