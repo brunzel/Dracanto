@@ -212,11 +212,8 @@ audio processing, clock drift, Wi-Fi jitter, battery use and scoring during paus
 
 ## 8. Implementation and verification
 
-The local `hybrid-pitch-detection` branch contains the Rust implementation and the
-rebuilt phone module. The recorded workspace run passed 2,197 tests with 25 ignored
-and no failures. Targeted tests also passed after staggering the filter updates.
-Formatting, Clippy and the release build passed. The signal processing adds no external
-dependencies.
+The Rust implementation and the rebuilt phone module are part of Dracanto since version 1.4.0.
+The signal processing adds no external dependencies.
 
 | Area | Source and tests |
 |---|---|

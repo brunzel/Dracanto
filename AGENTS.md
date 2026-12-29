@@ -16,6 +16,7 @@ Crates, binary target and environment variables carry the short name `rsing`.
 | [docs/LOCALIZATION.md](docs/LOCALIZATION.md) | adding or changing text on the screen |
 | [docs/CANTI.md](docs/CANTI.md) | the 3D model and its animations |
 | [docs/PHONES.md](docs/PHONES.md) | phones as microphones; [the plan](docs/OPEN-MIC-PLAN.md) of the party mode Open Mic |
+| [docs/HYBRID-PITCH-DETECTION.md](docs/HYBRID-PITCH-DETECTION.md) | pitch detection, echo cancellation and the delay that is measured while singing |
 
 If a document and the code disagree, the code and its tests are right. Fix the
 document.
@@ -28,7 +29,8 @@ document.
 | `rsing-library` | song scanning, settings, profiles and statistics, saving charts |
 | `rsing-audio` | decoding, output, resampling, fades and the song clock |
 | `rsing-video` | FFmpeg decoding, hardware acceleration, frame scheduling, video rendering |
-| `rsing-pitch` | pitch detection (YIN) |
+| `rsing-pitch` | pitch detection, echo cancellation and delay estimation |
+| `rsing-stems` | optional separation of the vocals: model, worker and cache |
 | `rsing-scoring` | note matching and scores |
 | `rsing-render` | wgpu primitives, text, icons, images, themes and the 3D renderer |
 | `rsing-ui` | state, layout and draw lists of all screens |

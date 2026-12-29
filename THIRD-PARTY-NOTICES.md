@@ -17,9 +17,11 @@ following work of others.
 | [Distance functions](https://iquilezles.org/articles/distfunctions/) by Inigo Quilez | rounded boxes and ellipses in the shaders | short published formulas, credited here |
 
 [demucs-wgpu](https://github.com/eclipse005/demucs-wgpu/tree/96fd50f4138ae17c125b76d7731916cbafd62928)
-declares MIT in its manifest. Dracanto uses its Rust inference engine with ndarray and a
+declares MIT in its manifest and its README, but comes without the text of the license; the packages hold
+[the usual one](packaging/licenses/crates/demucs-core.txt). Dracanto uses its Rust inference engine with ndarray and a
 separate wgpu version. The optional [HTDemucs weights](https://huggingface.co/adefossez/HTDemucs)
-are downloaded by the player and excluded from packages. The installer uses ureq for HTTPS,
+are downloaded by the player and excluded from packages. Their page names no license; the MIT License of
+Dracanto does not cover them. The installer uses ureq for HTTPS,
 sha2 for integrity, tempfile for atomic installation and arboard to paste a mirror URL.
 The cache uses bytemuck to store floating-point samples.
 

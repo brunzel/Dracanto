@@ -16,11 +16,13 @@ ROOT = Path(__file__).resolve().parent.parent
 NAMES = ("license", "licence", "copying", "notice", "copyright", "unlicense")
 # These crates were published without the text of their only license. It comes
 # from their source repositories; for block and dispatch, which have none there
-# either, from the later crate of the same author.
+# either, from the later crate of the same author. demucs-core names MIT in its
+# manifest and README only, so its file is the usual text of that license.
 TEXTS = ROOT / "packaging" / "licenses" / "crates"
 SUPPLIED = {
     "block": "objc2",
     "block2": "objc2",
+    "demucs-core": "demucs-core",
     "dispatch": "objc2",
     "harfrust": "harfrust",
     "malloc_buf": "malloc_buf",

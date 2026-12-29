@@ -38,9 +38,11 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 - Party: 2 oder 3 Teams
 - Open Mic: Gäste suchen am Handy Songs aus
 - Handys als Mikrofone, ohne App
+- Filtert den Lautsprecherton aus den Mikrofonen und misst ihre Verzögerung beim Singen
 - 35 Spielmodi
 - Medley: bis zu 90 Songs
 - Playlists
+- Originalgesang leiser oder aus, auf Wunsch mit KI-Trennung (HTDemucs)
 - Song-Editor
 - Statistiken mit Diagrammen und Rekorden
 - Ergebnisse aus UltraStar Deluxe: Import und Export
@@ -243,7 +245,9 @@ getroffen und die Ergebnisse ausprobiert. Von den Übersetzungen ist nur die deu
 von jemandem mit Deutsch als Muttersprache überarbeitet.
 [Fehler bitte melden](https://github.com/brunzel/Dracanto/issues).
 
-Im Spiel selbst steckt keine KI, und es schickt nichts ins Internet. Die Schriften, der Applaus, die
+Das Spiel kommt ohne KI und schickt nichts ins Internet. Eine Ausnahme bestimmst du selbst: Für die
+[Gesangstrennung](docs/help/de/settings.md#gesangstrennung) lädt es das KI-Modell HTDemucs herunter, das
+dann auf deinem Computer arbeitet. Songs und Stimmen werden nicht verschickt. Die Schriften, der Applaus, die
 Klaviertöne im Song-Editor, FFmpeg und die Bibliotheken sind das Werk
 [anderer Menschen](THIRD-PARTY-NOTICES.md).
 

@@ -55,7 +55,7 @@ UltraStar Deluxe. Der Text hat einen festen Balken, und bei einem Duett hat jede
 | `N` | die Noten ausblenden; noch einmal: auch die Punkte, dann den Text, dann die Zeit, dann alles wieder zeigen |
 | `L` | nur den Text ausblenden oder zeigen |
 | `K` | den Gesang aus dem Song nehmen oder zurückholen |
-| `U` `I` | Originalgesang |
+| `U` `I` | den Originalgesang leiser oder lauter stellen |
 | `Bild ↑` `Bild ↓` | Lautstärke des Songs |
 | `W` | die [Kamera](camera-and-recording.md) ein- oder ausschalten |
 | `A` | das Video anders einpassen; das Spiel merkt es sich für diesen Song |

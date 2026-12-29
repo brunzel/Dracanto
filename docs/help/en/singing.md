@@ -56,7 +56,7 @@ UltraStar Deluxe. The lyrics have a fixed bar, and in a duet each part has its o
 | `N` | hide the notes; again: also the points, then the lyrics, then the time, then show everything |
 | `L` | hide or show only the lyrics |
 | `K` | take the voice out of the song, or bring it back |
-| `U` `I` | Original vocals |
+| `U` `I` | make the original vocals quieter or louder |
 | `Page Up` `Page Down` | volume of the song |
 | `W` | switch the [camera](camera-and-recording.md) on or off |
 | `A` | fit the video in another way; the game remembers it for this song |

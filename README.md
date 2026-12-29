@@ -38,9 +38,11 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
 - Party: 2 or 3 teams
 - Open Mic: guests choose songs on their phones
 - Phones as microphones, no app needed
+- Loudspeaker sound removed from the microphones, their delay measured while you sing
 - 35 game modes
 - Medley: up to 90 songs
 - Playlists
+- Original vocals quieter or off, on request with AI separation (HTDemucs)
 - Song editor
 - Statistics with charts and records
 - Results from UltraStar Deluxe: import and export
@@ -234,7 +236,9 @@ videos with their music and voices. The author gave the instructions, made the d
 tried the results. Of the translations, only the German one was revised in parts by a native
 speaker. [Please report mistakes](https://github.com/brunzel/Dracanto/issues).
 
-The game itself contains no AI and sends nothing to the internet. The fonts, the applause, the piano notes in the
+The game comes without AI and sends nothing to the internet. One exception is up to you: for
+[vocal separation](docs/help/en/settings.md#vocal-separation) it downloads the AI model HTDemucs, which
+then works on your computer. Your songs and voices are not sent. The fonts, the applause, the piano notes in the
 song editor, FFmpeg and the libraries are the work of [other people](THIRD-PARTY-NOTICES.md).
 
 ## License

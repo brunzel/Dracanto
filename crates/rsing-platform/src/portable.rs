@@ -140,8 +140,10 @@ fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
         let entry = entry?;
         let name = entry.file_name();
         let text = name.to_string_lossy();
-        // Locks, older copies and unfinished files belong to the other place.
+        // Locks, older copies and unfinished files belong to the other place. Backing
+        // tracks can take 2 GiB, and the game makes them again.
         let stays = text.contains(".owner.")
+            || text == crate::config::BACKING_CACHE
             || text.starts_with("statistics.before-")
             || text.ends_with("-shm")
             || text.ends_with(".tmp");
@@ -243,8 +245,13 @@ mod tests {
         prepare(&data, &usual).unwrap();
         assert!(!data.join(FIRST_START).exists());
 
-        std::fs::create_dir_all(usual.join("Themes/own")).unwrap();
+        for name in ["Themes/own", "models", crate::config::BACKING_CACHE] {
+            std::fs::create_dir_all(usual.join(name)).unwrap();
+        }
+        let track = format!("{}/song", crate::config::BACKING_CACHE);
         for file in [
+            &track,
+            "models/htdemucs.safetensors",
             SETTINGS,
             STATISTICS,
             "statistics.sqlite3-wal",
@@ -274,10 +281,12 @@ mod tests {
             STATISTICS,
             "statistics.sqlite3-wal",
             "Themes/own/theme.yaml",
+            "models/htdemucs.safetensors",
         ] {
             assert_eq!(read(file).as_deref(), Some("usual"), "{file}");
         }
         assert_eq!(read("statistics.owner.sqlite3"), None);
+        assert_eq!(read(&track), None);
         assert_eq!(read("statistics.before-parts-1.sqlite3"), None);
         assert!(!note.exists() && !data.join(".copy").exists());
         // What is written from now on is never overwritten.

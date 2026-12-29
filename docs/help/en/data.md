@@ -10,10 +10,12 @@ Dracanto keeps its data in one folder:
 | Windows | `%APPDATA%\rsing\` |
 | Linux | `~/.config/rsing/` |
 
-Everything stays on your computer. The game sends nothing to the internet. Only when you use
-[phones](open-mic.md), it opens a page in your own network: whoever has scanned the picture sees the
-list of songs and the names and wishes of the guests there, and can
-listen to songs and read their lyrics.
+Everything stays on your computer. The game sends nothing to the internet. It downloads one file, and
+only if you confirm it: the model for the [vocal separation](settings.md#vocal-separation).
+
+When you use [phones](open-mic.md), the game opens a page in your own network: whoever has scanned the
+picture sees the list of songs and the names and wishes of the guests there, and can listen to songs and
+read their lyrics.
 
 | File | Content |
 |---|---|
@@ -24,6 +26,8 @@ listen to songs and read their lyrics.
 | `song-files.json` | which songs your files held when the game read them the last time; with it, your results stay with a song that you change in another program |
 | `editor-shortcuts.json` | keys that you changed in the song editor |
 | `phones` | key and certificate for the page of the [phones](open-mic.md), and which phones are microphones; if you delete the folder while the game is closed, printed pictures are no longer valid |
+| `models` | the model for the [vocal separation](settings.md#vocal-separation), 84 MB, if you have downloaded it |
+| `backing-cache` | songs without their voice, made by the vocal separation, up to 2 GiB; close the game before you delete the folder; the game makes them again |
 | `Themes` | a folder for your own [themes](themes.md); you create it yourself |
 | `settings.json.bak` | a settings file that could not be read; the game then began with the usual settings |
 | `recovery` | a folder with unsaved work from the song editor; below its first line, each file is a complete song file; if you delete the folder, this work is lost |

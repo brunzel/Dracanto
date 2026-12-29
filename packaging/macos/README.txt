@@ -31,10 +31,13 @@ MORE
 
 MADE WITH AI
   The program, its texts and translations, its pictures and Canti were made
-  with artificial intelligence, as directed by the author. The game itself
-  contains no AI and sends nothing to the internet.
+  with artificial intelligence, as directed by the author. The game comes
+  without AI and sends nothing to the internet. Only if you want vocal
+  separation, it downloads an AI model that then works on your computer.
 
 MIT KI ERSTELLT
   Das Programm, seine Texte und Übersetzungen, seine Bilder und Canti wurden
-  mit künstlicher Intelligenz nach Vorgaben des Autors erstellt. Im Spiel
-  selbst steckt keine KI, und es schickt nichts ins Internet.
+  mit künstlicher Intelligenz nach Vorgaben des Autors erstellt. Das Spiel
+  kommt ohne KI und schickt nichts ins Internet. Nur wenn du die
+  Gesangstrennung willst, lädt es ein KI-Modell herunter, das dann auf deinem
+  Computer arbeitet.

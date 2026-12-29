@@ -17,8 +17,10 @@ Dracanto wurde mit künstlicher Intelligenz erstellt. KI-Werkzeuge haben erzeugt
 Der Autor hat die Ziele gesetzt, die Entscheidungen getroffen und die Ergebnisse ausprobiert. KI macht Fehler. Wenn
 du einen findest, melde ihn bitte.
 
-Im Spiel selbst steckt keine KI. Es misst deine Stimme mit gewöhnlicher Mathematik auf deinem Computer und schickt
-nichts ins Internet.
+Das Spiel kommt ohne KI. Es misst deine Stimme mit gewöhnlicher Mathematik auf deinem Computer und schickt
+nichts ins Internet. Eine Ausnahme bestimmst du selbst: Für die
+[Gesangstrennung](settings.md#gesangstrennung) lädt es das KI-Modell HTDemucs herunter, das dann auf deinem
+Computer arbeitet. Songs und Stimmen werden nicht verschickt.
 
 ## Die Arbeit anderer
 

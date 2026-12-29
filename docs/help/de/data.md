@@ -10,10 +10,12 @@ Dracanto bewahrt seine Daten in einem Ordner auf:
 | Windows | `%APPDATA%\rsing\` |
 | Linux | `~/.config/rsing/` |
 
-Alles bleibt auf deinem Computer. Das Spiel schickt nichts ins Internet. Nur wenn du
-[Handys](open-mic.md) benutzt, öffnet es eine Seite in deinem eigenen Netz: Wer das Bild gescannt hat,
-sieht dort die Songliste, die Namen und Wünsche der Gäste und kann Songs
-anhören und ihre Texte lesen.
+Alles bleibt auf deinem Computer. Das Spiel schickt nichts ins Internet. Es lädt eine einzige Datei
+herunter, und das nur, wenn du es bestätigst: das Modell für die [Gesangstrennung](settings.md#gesangstrennung).
+
+Wenn du [Handys](open-mic.md) benutzt, öffnet das Spiel eine Seite in deinem eigenen Netz: Wer das Bild
+gescannt hat, sieht dort die Songliste, die Namen und Wünsche der Gäste und kann Songs anhören und ihre
+Texte lesen.
 
 | Datei | Inhalt |
 |---|---|
@@ -24,6 +26,8 @@ anhören und ihre Texte lesen.
 | `song-files.json` | welche Songs in deinen Dateien standen, als das Spiel sie zuletzt gelesen hat; damit bleiben deine Ergebnisse bei einem Song, den du in einem anderen Programm änderst |
 | `editor-shortcuts.json` | Tasten, die du im Song-Editor geändert hast |
 | `phones` | Schlüssel und Zertifikat für die Seite der [Handys](open-mic.md) und welche Handys Mikrofone sind; löschst du den Ordner, während das Spiel geschlossen ist, gelten gedruckte Bilder nicht mehr |
+| `models` | das Modell für die [Gesangstrennung](settings.md#gesangstrennung), 84 MB, wenn du es heruntergeladen hast |
+| `backing-cache` | Songs ohne ihren Gesang, erzeugt von der Gesangstrennung, bis zu 2 GiB; schließe das Spiel, bevor du den Ordner löschst; das Spiel erzeugt sie neu |
 | `Themes` | ein Ordner für deine eigenen [Designs](themes.md); du legst ihn selbst an |
 | `settings.json.bak` | eine Einstellungsdatei, die sich nicht lesen ließ; das Spiel hat dann mit den üblichen Einstellungen begonnen |
 | `recovery` | ein Ordner mit nicht gespeicherter Arbeit aus dem Song-Editor; jede Datei ist ab ihrer zweiten Zeile eine vollständige Songdatei; löschst du den Ordner, ist die Arbeit verloren |

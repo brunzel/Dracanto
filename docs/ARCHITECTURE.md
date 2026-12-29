@@ -14,6 +14,8 @@ media files and devices stay at the edges.
 graph TD
     bin[rsing-bin<br/>uses every crate but rsing-phone-web] --> ui[rsing-ui]
     bin --> video[rsing-video]
+    bin --> stems[rsing-stems]
+    stems --> audio
     ui --> scoring[rsing-scoring]
     ui --> library[rsing-library]
     ui --> pitch[rsing-pitch]
@@ -43,6 +45,7 @@ graph TD
 | `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, removal of the voice and clicks, sound of the song editor, WAV files, visualizer |
 | `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader, pictures of the camera as frames |
 | `rsing-pitch` | Hybrid pitch detection, echo suppression and delay estimation in pure Rust |
+| `rsing-stems` | Optional separation of the vocals with HTDemucs: download and check of the model, worker, cache |
 | `rsing-scoring` | Matching of voice and notes, points, estimate and measurement of the microphone delay |
 | `rsing-render` | 2D renderer on wgpu, text, icons, signs of gamepads, images, themes, 3D scene of the mascot |
 | `rsing-ui` | State and layout of all screens, rules of Challenge and party, logic of the song editor, help, texts, motion; writes draw lists only |

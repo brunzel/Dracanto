@@ -14,6 +14,9 @@ pub fn set_data_dir(folder: PathBuf) {
     let _ = DATA_DIR.set(folder);
 }
 
+/// Folder of the backing tracks that the game has made from songs.
+pub const BACKING_CACHE: &str = "backing-cache";
+
 /// Optional weights belong to this profile only.
 pub fn demucs_model() -> PathBuf {
     user_config_dir().join("models/htdemucs.safetensors")

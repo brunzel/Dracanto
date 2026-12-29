@@ -50,7 +50,7 @@ impl Accompaniment {
             vocals: files.vocals.as_ref().map(|name| entry.folder.join(name)),
             gain,
             model: enabled.then(config::demucs_model),
-            cache: config::user_config_dir().join("backing-cache"),
+            cache: config::user_config_dir().join(config::BACKING_CACHE),
         });
     }
 }
