@@ -4,6 +4,10 @@
 
 - Large song folders load in about half the time and need less than a quarter of the memory
 - Open Mic: a fair queue. Whoever has not sung for longest sings next, and nobody twice in a row while others are ready
+- Medley: the points stay for 3 seconds after each song, so that everybody sees who has won. The medley page
+  and the settings change the time or switch it off
+- Medley: the music goes on after the last note, and one song fades over into the next
+- After the last note the crown is always on the card of the one who has won, also after a close race
 
 ## 1.3.0
 

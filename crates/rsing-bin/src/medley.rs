@@ -2,6 +2,7 @@
 use super::*;
 use rsing_audio::DecodedAudio;
 use rsing_format::{medley::Medley, Song};
+use rsing_library::{StageView, MEDLEY_PAUSE_MAX};
 use rsing_ui::song_list::suits_medley;
 use std::{collections::VecDeque, sync::mpsc};
 
@@ -10,7 +11,9 @@ use rsing_ui::medley_queue::{queue_window, QUEUE_LIMIT, QUEUE_ROWS};
 pub(super) const BROWSER_FRACTION: f32 = 0.72;
 
 /// The song fades away behind the last note of an excerpt, and people clap. The
-/// microphones, however late, have heard that note long before the end.
+/// microphones, however late, have heard that note long before the end. The
+/// points of the last line may still be on their way to the score, see
+/// [`App::medley_pause_ms`].
 const LEAVE_MS: f64 = 2_000.0;
 const _: () = assert!(LATEST_PITCH_MS + 300.0 <= LEAVE_MS);
 /// The output needs up to a second to wake up for the applause.
@@ -18,13 +21,16 @@ const WAKE_MS: f64 = 2_000.0;
 /// The applause is gone this long before somebody sings. A short intro leaves
 /// it less time than the setting.
 const QUIET_MS: f64 = 1_000.0;
+/// The song before fades out for so long under the beginning of the next one.
+const CROSS_MS: f64 = 3_000.0;
 /// Songs that F2 draws in the song selection.
 const QUICK_SONGS: usize = 5;
 
 /// Rows of the page below the four ways to start.
 const LEAD: usize = 4;
 const APPLAUSE: usize = 5;
-const BACK: usize = 6;
+const PAUSE: usize = 6;
+const BACK: usize = 7;
 
 /// The rows that change a setting.
 fn setting_of(row: usize) -> Option<rsing_ui::settings_page::Row> {
@@ -32,6 +38,7 @@ fn setting_of(row: usize) -> Option<rsing_ui::settings_page::Row> {
     match row {
         LEAD => Some(Row::MedleyLead),
         APPLAUSE => Some(Row::Applause),
+        PAUSE => Some(Row::MedleyPause),
         _ => None,
     }
 }
@@ -54,6 +61,42 @@ impl Prepared {
             start_ms: self.clock.position_ms(),
             end_ms: Some(self.end_ms),
         }
+    }
+}
+/// The song of the excerpt before, which fades out under the next one. Its own
+/// clock measures that.
+struct Parting {
+    audio: AudioPlayer,
+    /// Where the song was in the last frame, and where it is silent.
+    heard_ms: f64,
+    end_ms: f64,
+    /// Share of the volume that is left.
+    share: f64,
+}
+impl Parting {
+    fn new(audio: AudioPlayer) -> Self {
+        let heard_ms = audio.position_ms();
+        Self {
+            audio,
+            heard_ms,
+            end_ms: heard_ms + CROSS_MS,
+            share: 1.0,
+        }
+    }
+    /// Somebody sings soon: be silent after this time at the latest.
+    fn hurry(&mut self, ms: f64) {
+        self.end_ms = self.end_ms.min(self.heard_ms + ms.max(0.0));
+    }
+    /// Follow the song by one frame. Returns whether it is still heard.
+    fn fades(&mut self, volume: f64) -> bool {
+        let now_ms = self.audio.position_ms();
+        if now_ms >= self.end_ms || !self.audio.is_playing() {
+            return false;
+        }
+        self.share *= (self.end_ms - now_ms) / (self.end_ms - self.heard_ms);
+        self.heard_ms = now_ms;
+        self.audio.set_volume((volume * self.share) as f32);
+        true
     }
 }
 enum Job {
@@ -87,6 +130,7 @@ pub(super) struct MedleyMode {
     /// The songs so far, to leaf through at the end.
     songs: Vec<results_pages::SongPage>,
     pub error: Option<&'static str>,
+    /// Where the running excerpt is complete. The pause for the points follows.
     pub end_ms: Option<f64>,
     /// The first note of the running excerpt and the end of its last one, where
     /// people clap.
@@ -95,6 +139,7 @@ pub(super) struct MedleyMode {
     applauded: bool,
     /// They may still be heard, maybe into the next excerpt.
     clapping: bool,
+    parting: Option<Parting>,
     epoch: u64,
     pending: bool,
     pub(super) ready: Option<Prepared>,
@@ -148,6 +193,7 @@ impl MedleyMode {
             sung_ms: None,
             applauded: false,
             clapping: false,
+            parting: None,
             epoch: 0,
             pending: false,
             ready: None,
@@ -184,6 +230,15 @@ impl MedleyMode {
         if let Some(mut ready) = self.ready.take() {
             self.retire_video(ready.video.take());
         }
+    }
+    /// The last note of the running excerpt is over.
+    pub(super) fn is_sung(&self, now_ms: f64) -> bool {
+        self.sung_ms.is_some_and(|[_, last_ms]| now_ms >= last_ms)
+    }
+    /// The running excerpt is over, and so is the pause for its points.
+    pub(super) fn is_over(&self, now_ms: f64, pause_ms: f64) -> bool {
+        self.end_ms
+            .is_some_and(|end_ms| now_ms >= end_ms + pause_ms)
     }
     /// How long the title of the running excerpt stands at its start: half of the
     /// time to the first note. The first excerpt had a count-in with a title, and
@@ -265,7 +320,9 @@ fn prepare(
     if tail_samples > 256 * 1024 * 1024 / std::mem::size_of::<f32>() {
         return Err("Medley exceeds audio memory budget".into());
     }
-    audio.extend_to_ms(end_ms)?;
+    // The same clock measures the pause, which may still be changed while singing,
+    // and the way into the next excerpt.
+    audio.extend_to_ms(end_ms + MEDLEY_PAUSE_MAX as f64 * 1000.0 + CROSS_MS)?;
     let audio = Arc::new(audio);
     let clock = Arc::new(SongClock::new());
     clock.set_position_ms(start_ms);
@@ -414,7 +471,7 @@ impl App {
                 self.game.state = AppState::PlayerSelect;
             }
             KeyCode::ArrowLeft | KeyCode::ArrowRight
-                if matches!(self.medley.cursor, LEAD | APPLAUSE) =>
+                if setting_of(self.medley.cursor).is_some() =>
             {
                 let delta = if key == KeyCode::ArrowLeft { -1 } else { 1 };
                 self.change_medley_option(self.medley.cursor, delta);
@@ -584,6 +641,8 @@ impl App {
                 }
                 self.game.selected_song()
             }
+            // The song before is still in memory, and two are enough.
+            AppState::Gameplay if self.medley.parting.is_some() => return,
             // Prefetch the next excerpt while the current one plays, so it can
             // start without a count-in. Its failure surfaces when it is due and
             // is not worth another attempt in every frame until then.
@@ -631,6 +690,9 @@ impl App {
             end_ms: ready.end_ms,
         });
         audio.seek_softly(start);
+        if let Some(parting) = &mut self.medley.parting {
+            parting.hurry(first_note_ms - QUIET_MS - start);
+        }
         let num_players = self.game.session.num_players.max(1);
         let mut mic = self.take_mic(num_players);
         // Excerpts are not recorded.
@@ -692,8 +754,18 @@ impl App {
             },
         }));
     }
+    /// How long the points stay when an excerpt is complete, so that everybody
+    /// sees who has won. Where no points are shown there is nothing to wait for.
+    pub(super) fn medley_pause_ms(&self) -> f64 {
+        let shown = !self.hidden_parts().scores && self.stage_view() != StageView::Lyrics;
+        match shown {
+            true => self.settings.medley_pause as f64 * 1000.0,
+            false => 0.0,
+        }
+    }
     /// People clap where the last note ends, but never into a pause, into the
-    /// next singing or for somebody who leaves. Called once per frame.
+    /// next singing or for somebody who leaves. The same holds for the song that
+    /// fades out under the next one. Called once per frame.
     pub(super) fn applaud_medley(&mut self) {
         let sounding = match &self.screen {
             Screen::Gameplay(session) if session.runs() => Some(session.audio.position_ms()),
@@ -727,6 +799,12 @@ impl App {
         if medley.clapping && !may_go_on {
             medley.clapping = false;
             self.sounds.hush();
+        }
+        // The song before goes the same way. Letting go of it is a short fade.
+        let volume = self.settings.singing.song_volume as f64 / 100.0;
+        let fades = |parting: &mut Parting| may_go_on && parting.fades(volume);
+        if !medley.parting.as_mut().is_some_and(fades) {
+            medley.parting = None;
         }
     }
     pub(super) fn finish_medley(&mut self, mut session: Box<GameplaySession>) {
@@ -764,6 +842,7 @@ impl App {
             }
         }
         self.medley.played += 1;
+        self.medley.parting = Some(Parting::new(session.audio));
         if self.medley.remaining.is_empty() {
             self.results = std::mem::take(&mut self.medley.totals);
             for row in &mut self.results {
@@ -787,10 +866,11 @@ impl App {
 
 fn bounds(index: usize) -> [f32; 4] {
     match index {
-        0 => [80.0, 170.0, 1120.0, 158.0],
-        1..=3 => [80.0 + (index - 1) as f32 * 384.0, 350.0, 352.0, 196.0],
-        LEAD => [80.0, 570.0, 544.0, 44.0],
-        APPLAUSE => [656.0, 570.0, 544.0, 44.0],
+        0 => [80.0, 162.0, 1120.0, 146.0],
+        1..=3 => [80.0 + (index - 1) as f32 * 384.0, 324.0, 352.0, 188.0],
+        LEAD => [80.0, 528.0, 544.0, 44.0],
+        APPLAUSE => [656.0, 528.0, 544.0, 44.0],
+        PAUSE => [80.0, 582.0, 544.0, 44.0],
         _ => [80.0, 640.0, 180.0, 44.0],
     }
 }
@@ -857,7 +937,7 @@ pub(super) fn draw(
         if i == 0 {
             list.rrect(
                 r.x + 28.0 * scale,
-                r.y + 34.0 * scale,
+                r.y + 26.0 * scale,
                 94.0 * scale,
                 94.0 * scale,
                 24.0 * scale,
@@ -868,7 +948,7 @@ pub(super) fn draw(
                 "mic",
                 Rect::new(
                     r.x + 52.0 * scale,
-                    r.y + 58.0 * scale,
+                    r.y + 50.0 * scale,
                     46.0 * scale,
                     46.0 * scale,
                 ),
@@ -880,7 +960,7 @@ pub(super) fn draw(
                 list,
                 tr("Free choice"),
                 r.x + 150.0 * scale,
-                r.y + 31.0 * scale,
+                r.y + 25.0 * scale,
                 FontSpec::heading(35.0 * scale),
                 rsing_render::TEXT,
                 800.0 * scale,
@@ -891,7 +971,7 @@ pub(super) fn draw(
                 list,
                 tr("Build your own queue · up to 90 songs"),
                 r.x + 150.0 * scale,
-                r.y + 91.0 * scale,
+                r.y + 85.0 * scale,
                 FontSpec::body(23.0 * scale),
                 rsing_render::TEXT_DIM,
                 840.0 * scale,
@@ -901,7 +981,7 @@ pub(super) fn draw(
                 "arrow_right",
                 Rect::new(
                     r.right() - 66.0 * scale,
-                    r.y + 58.0 * scale,
+                    r.y + 55.0 * scale,
                     36.0 * scale,
                     36.0 * scale,
                 ),
@@ -951,15 +1031,12 @@ pub(super) fn draw(
         scale,
         left,
     };
-    let applause = rsing_ui::settings_page::volume(settings.applause_volume);
-    for (row, name, value) in [
-        (
-            LEAD,
-            "Time to the first note",
-            format!("{} s", settings.medley_lead),
-        ),
-        (APPLAUSE, "Applause between songs", applause),
+    for (row, name) in [
+        (LEAD, "Time to the first note"),
+        (APPLAUSE, "Applause between songs"),
+        (PAUSE, "Pause after each song"),
     ] {
+        let value = setting_of(row).map_or(String::new(), |setting| setting.value(settings));
         let [x, y, w, h] = bounds(row);
         let color = rsing_render::TEXT;
         c.label(tr(name), x, y + 10.0, 20.0, w - 224.0, color);
@@ -1434,6 +1511,163 @@ pub(super) mod tests {
         assert_eq!(app.game.state, AppState::Medley);
     }
     #[test]
+    fn the_points_stay_for_a_while_where_points_are_shown() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0, 1]);
+        app.game.state = AppState::Gameplay;
+        assert_eq!(app.medley_pause_ms(), 3_000.0, "out of the box");
+        app.medley.sung_ms = Some([2_000.0, 4_500.0]);
+        assert!(!app.medley.is_sung(4_499.0) && app.medley.is_sung(4_500.0));
+        app.medley.end_ms = Some(6_500.0);
+        for (now_ms, pause_ms, over) in [
+            (6_499.0, 0.0, false),
+            (6_500.0, 0.0, true),
+            (9_499.0, 3_000.0, false),
+            (9_500.0, 3_000.0, true),
+        ] {
+            assert_eq!(app.medley.is_over(now_ms, pause_ms), over, "{now_ms}");
+        }
+        app.settings.medley_pause = 0;
+        assert_eq!(app.medley_pause_ms(), 0.0);
+        app.settings.medley_pause = MEDLEY_PAUSE_MAX;
+        assert_eq!(app.medley_pause_ms(), 10_000.0);
+        // Nobody waits for points that are not there.
+        app.hidden.scores = true;
+        assert_eq!(app.medley_pause_ms(), 0.0);
+        app.hidden.scores = false;
+        app.settings.stage_view = StageView::Focus;
+        assert_eq!(app.medley_pause_ms(), 10_000.0);
+        app.settings.stage_view = StageView::Lyrics;
+        assert_eq!(app.medley_pause_ms(), 0.0);
+        app.medley.cancel();
+        assert!(!app.medley.is_over(60_000.0, 0.0), "no excerpt, no end");
+        assert!(!app.medley.is_sung(60_000.0));
+    }
+    #[test]
+    fn the_next_song_begins_after_the_pause() {
+        for (pause_s, over_ms) in [(0, 6_600.0), (1, 7_600.0)] {
+            let mut app = app();
+            app.settings.medley_pause = pause_s;
+            app.open_medley();
+            app.start_medley_round(vec![0, 1]);
+            let mut playing = session(true);
+            playing.audio.start();
+            if !playing.audio.is_playing() {
+                eprintln!("skipped: no audio device");
+                return;
+            }
+            let clock = playing.audio.clock().clone();
+            app.medley.end_ms = Some(6_600.0);
+            app.screen = Screen::Gameplay(playing);
+            app.game.state = AppState::Gameplay;
+            let deadline = Instant::now() + std::time::Duration::from_secs(10);
+            while matches!(app.screen, Screen::Gameplay(_)) {
+                assert!(Instant::now() < deadline, "the excerpt does not end");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                app.draw();
+            }
+            // The sound would last until 8,000.
+            let now_ms = clock.position_ms();
+            assert!((over_ms..over_ms + 300.0).contains(&now_ms), "{now_ms}");
+            assert_eq!(app.medley.played, 1);
+            assert_eq!(app.game.session.song_index, Some(1));
+        }
+    }
+    #[test]
+    fn the_song_before_is_silent_when_somebody_sings() {
+        let mut parting = Parting::new(session(true).audio);
+        assert_eq!((parting.heard_ms, parting.end_ms), (6_500.0, 9_500.0));
+        parting.hurry(8_000.0);
+        assert_eq!(parting.end_ms, 9_500.0, "a long intro changes nothing");
+        parting.hurry(1_200.0);
+        assert_eq!(parting.end_ms, 7_700.0);
+        // The next song begins with its first note.
+        parting.hurry(-1_000.0);
+        assert_eq!(parting.end_ms, 6_500.0);
+        assert!(!parting.fades(1.0));
+    }
+    #[test]
+    fn one_song_plays_on_until_the_next_has_taken_over() {
+        let folder =
+            std::env::temp_dir().join(format!("rsing-medley-cross-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let chart = "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n#AUDIO:audio.wav\n#MEDLEYSTARTBEAT:32\n#MEDLEYENDBEAT:48\n: 32 16 0 Chorus\nE\n";
+        std::fs::write(folder.join("song.txt"), chart).unwrap();
+        std::fs::write(folder.join("audio.wav"), crate::tests::silent_wav(30_000)).unwrap();
+        let mut app = app();
+        for song in &mut app.game.library {
+            song.folder = folder.clone();
+            song.txt_path = folder.join("song.txt");
+        }
+        (app.settings.medley_lead, app.settings.medley_pause) = (2, 1);
+        app.open_medley();
+        app.start_medley_round(vec![0, 1, 2]);
+        app.game.countdown_ms = 1.0;
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
+        let frame = |app: &mut App| {
+            assert!(Instant::now() < deadline, "{:?}", app.game.state);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.draw();
+            match &app.screen {
+                Screen::Gameplay(session) => Some(session.audio.position_ms()),
+                Screen::None => None,
+            }
+        };
+        while frame(&mut app).is_none() {
+            if app.medley.error.is_some() {
+                eprintln!("skipped: no audio device");
+                return;
+            }
+        }
+        // The first song: sung from 4 to 6 seconds, complete at 8.
+        if let Screen::Gameplay(session) = &app.screen {
+            session.audio.seek(7_800.0);
+        }
+        let mut last_ms = 0.0;
+        while app.medley.played == 0 {
+            last_ms = frame(&mut app).unwrap_or(last_ms);
+        }
+        assert!((8_900.0..9_300.0).contains(&last_ms), "{last_ms}");
+        // It goes on under the next one, which is ready already, and gets quieter.
+        let mut shares = Vec::new();
+        let mut now_ms = 0.0;
+        while let Some(parting) = &app.medley.parting {
+            assert!(parting.audio.is_playing());
+            shares.push(parting.share);
+            assert!(!app.medley.pending, "never three songs in memory");
+            now_ms = frame(&mut app).unwrap_or(now_ms);
+        }
+        assert!(shares.len() > 20, "{shares:?}");
+        assert!(shares.windows(2).all(|pair| pair[1] <= pair[0]));
+        assert!(*shares.last().unwrap() < 0.2, "{shares:?}");
+        // It has gone a second before the first note at 4,000, and not much earlier.
+        assert!((2_700.0..3_200.0).contains(&now_ms), "{now_ms}");
+        assert_eq!((app.game.state, app.medley.played), (AppState::Gameplay, 1));
+        frame(&mut app);
+        assert!(app.medley.pending || app.medley.ready.is_some());
+        // Whoever leaves hears nothing of it any more.
+        app.medley.parting = Some(Parting::new(session(true).audio));
+        app.abort_song();
+        app.applaud_medley();
+        assert!(app.medley.parting.is_none());
+        drop(app);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+    #[test]
+    fn an_excerpt_counts_when_the_sound_dies_in_the_pause_for_the_points() {
+        let mut app = app();
+        app.open_medley();
+        app.start_medley_round(vec![0, 1]);
+        app.medley.end_ms = Some(6_400.0);
+        // It has stopped at 6,500, long before the pause is over.
+        app.screen = Screen::Gameplay(session(true));
+        app.game.state = AppState::Gameplay;
+        app.draw();
+        assert_eq!((app.medley.played, app.medley.error), (1, None));
+        assert_eq!(app.results[0].score, 10_000);
+    }
+    #[test]
     fn only_the_first_excerpt_is_counted_in_and_the_next_is_prefetched_during_play() {
         let mut app = app();
         app.open_medley();
@@ -1670,7 +1904,7 @@ pub(super) mod tests {
         }
     }
     #[test]
-    fn keys_and_arrows_change_lead_time_and_applause() {
+    fn keys_and_arrows_change_lead_time_applause_and_pause() {
         let mut app = app();
         app.open_medley();
         app.medley.cursor = LEAD;
@@ -1692,6 +1926,14 @@ pub(super) mod tests {
         assert_eq!(app.settings.applause_volume, 0);
         app.medley_key(KeyCode::Enter);
         assert_eq!(app.settings.applause_volume, 40);
+        app.medley_key(KeyCode::ArrowDown);
+        assert_eq!((app.medley.cursor, app.settings.medley_pause), (PAUSE, 3));
+        app.medley_key(KeyCode::ArrowRight);
+        app.medley_key(KeyCode::Enter);
+        assert_eq!(app.settings.medley_pause, 5);
+        app.settings.medley_pause = 0;
+        app.medley_key(KeyCode::ArrowLeft);
+        assert_eq!(app.settings.medley_pause, 10);
         app.medley_key(KeyCode::ArrowDown);
         assert_eq!(app.medley.cursor, BACK);
         app.medley_key(KeyCode::Enter);
@@ -1778,8 +2020,8 @@ pub(super) mod tests {
         assert_eq!((ready.sung_ms, ready.end_ms), ([4000.0, 6000.0], 8000.0));
         assert_eq!(
             ready.audio.duration_ms(),
-            8000.0,
-            "EOF has an audio-clock-driven latency tail"
+            21_000.0,
+            "EOF has an audio-clock-driven tail, also for the longest pause"
         );
         // More time than the song has before that note: from the beginning.
         let early = prepare(&e, 9_000.0, Some(0.0)).unwrap();

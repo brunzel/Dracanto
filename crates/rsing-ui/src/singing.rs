@@ -73,6 +73,8 @@ pub struct GameplayView<'a> {
     /// A number over the notes counts this time: until a paused song goes on, or until
     /// the first note of a medley excerpt.
     pub counted_ms: Option<f64>,
+    /// Everything is sung, and the points stand there to be read.
+    pub points_stay: bool,
 }
 
 impl<'a> GameplayView<'a> {
@@ -106,6 +108,7 @@ impl<'a> GameplayView<'a> {
             count_in_ms: None,
             continues_at_ms: None,
             counted_ms: None,
+            points_stay: false,
         }
     }
 
@@ -491,8 +494,9 @@ pub fn draw_gameplay(
         let name = view.part_name(other).unwrap_or_default();
         draw_aside(text, gpu, list, &mut show.lyrics[other], &scene, &name);
     }
-    // Cards step back while nobody sings.
-    let resting = (0.6 + 0.4 * presence) * scores;
+    // Cards step back while nobody sings, but not when everybody looks at them.
+    let bright = if view.points_stay { 1.0 } else { presence };
+    let resting = (0.6 + 0.4 * bright) * scores;
     if full * scores > 0.0 {
         let start = list.items.len();
         for player in 0..layout.players {

@@ -544,6 +544,12 @@ wins.
 
 How many seconds each song of a [medley](medley.md) plays before you sing, 3–15, normally 8.
 
+<!-- id: MedleyPause -->
+### Pause after each song
+
+How many seconds the points stay after each song of a [medley](medley.md), so that everybody sees who has
+won. 1–10 or off, normally 3.
+
 <!-- id: MedleyTagged -->
 ### Only songs with medley tags
 

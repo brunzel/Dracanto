@@ -532,6 +532,12 @@ Punktzahl.
 
 Wie viele Sekunden jeder Song eines [Medleys](medley.md) spielt, bevor du singst, 3–15, normal 8.
 
+<!-- id: MedleyPause -->
+### Pause nach jedem Song
+
+Wie viele Sekunden die Punkte nach jedem Song eines [Medleys](medley.md) stehen bleiben, damit alle sehen, wer
+gewonnen hat. 1–10 oder aus, normal 3.
+
 <!-- id: MedleyTagged -->
 ### Nur Songs mit Medley-Angaben
 

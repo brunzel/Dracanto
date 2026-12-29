@@ -324,6 +324,55 @@ fn a_run_up_shows_only_where_somebody_sings() {
     }
 }
 
+#[test]
+fn the_points_of_a_medley_song_are_bright_when_everything_is_sung() {
+    let Some(gpu) = rsing_render::create_gpu() else {
+        eprintln!("skipped: no GPU");
+        return;
+    };
+    let mut text = TextRenderer::new();
+    let mut renderer = Renderer::new(Gpu {
+        instance: gpu.instance.clone(),
+        adapter: gpu.adapter.clone(),
+        device: gpu.device.clone(),
+        queue: gpu.queue.clone(),
+    });
+    let (width, height) = (1280, 720);
+    // How much the first score stands out from its card.
+    let mut score = |now: f64, points_stay: bool| {
+        let mut sim = Simulation::new(rsing_format::parse_song(CHART), 2);
+        sim.run_to(now, voice);
+        text.atlas.begin_frame(&gpu.device, &gpu.queue);
+        let mut list = DrawList::new();
+        let size = (width as f32, height as f32);
+        sim.draw(&mut text, &gpu, &mut list, &names(), size, |view| {
+            view.points_stay = points_stay;
+        });
+        let (texture, target) = rsing_render::offscreen_target(&gpu.device, width, height);
+        text.atlas.prepare(&gpu.device, &gpu.queue);
+        let target = Target {
+            view: &target,
+            width,
+            height,
+        };
+        renderer.render(&mut text.atlas, &target, Some(rsing_render::BG), &list);
+        let pixels = rsing_render::readback_rgba8(&gpu, &texture, width, height);
+        let green = |(x, y): (u32, u32)| pixels[((y * width + x) * 4 + 1) as usize];
+        let places = (108..136).flat_map(|y| (648..740).map(move |x| (x, y)));
+        let shades: Vec<u8> = places.map(green).collect();
+        shades.iter().max().unwrap() - shades.iter().min().unwrap()
+    };
+    let singing = score(21_600.0, false);
+    println!(
+        "VALUES {singing} {} {}",
+        score(63_500.0, false),
+        score(63_500.0, true)
+    );
+    // As in the middle of the pause that follows the song.
+    assert!(score(63_500.0, false) < singing - 40, "an outro is calm");
+    assert!(score(63_500.0, true).abs_diff(singing) <= 3);
+}
+
 /// `RSING_SING_OUTPUT=dir cargo test -p rsing-bin export_singing_scenes -- --ignored`
 /// Optional: RSING_SCENE_FILTER, RSING_SCENE_THEME, RSING_SCENE_LANGUAGE,
 /// RSING_SCENE_SIZES ("1280x720,1920x1080") and RSING_SCENE_SHEETS ("own").
@@ -464,6 +513,8 @@ fn export_singing_scenes() {
         ("long-solo", 1, 28_500.0, StageView::Full, true),
         ("break-solo", 1, 38_000.0, StageView::Full, true),
         ("outro-solo", 1, 60_500.0, StageView::Full, true),
+        ("points-duel", 2, 63_500.0, StageView::Full, false),
+        ("points-four", 4, 63_500.0, StageView::Full, true),
         ("verse-duel", 2, 15_300.0, StageView::Full, false),
         ("golden-duel", 2, 21_600.0, StageView::Full, true),
         ("line-duel", 2, 25_500.0, StageView::Full, false),
@@ -619,6 +670,7 @@ fn export_singing_scenes() {
                     _ if name.contains("notes-large") => NoteSize::Large,
                     _ => NoteSize::Normal,
                 };
+                view.points_stay = name.starts_with("points");
                 view.continues_at_ms = name.contains("run-up").then_some(now + 1_700.0);
                 view.counted_ms = name.contains("run-up").then_some(1_700.0);
             });
