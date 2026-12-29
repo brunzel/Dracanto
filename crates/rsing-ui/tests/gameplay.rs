@@ -215,10 +215,10 @@ fn gameplay_draw_produces_pixels() {
     assert!(lyric_pixels > 100, "visible lyric pixels: {lyric_pixels}");
 }
 
-/// Stars of a held golden note are left of the playhead, or on the note in the
-/// screen "Retro", and the setting switches all of them off.
+/// Stars lie on a golden note from the start. Whoever sings it throws sparks, and the voice
+/// takes the stars with it. The setting switches all of that off, on both screens.
 #[test]
-fn stars_spray_where_a_golden_note_is_sung() {
+fn a_sung_golden_note_throws_sparks_and_loses_its_stars() {
     use rsing_library::{SingScreen, StageView};
     let Some(gpu) = rsing_render::create_gpu() else {
         eprintln!("no GPU adapter — skipping");
@@ -235,7 +235,8 @@ fn stars_spray_where_a_golden_note_is_sung() {
         })
         .collect();
     for screen in [SingScreen::Normal, SingScreen::Retro] {
-        let mut stars = |samples: &[rsing_scoring::PitchSample], effects: bool| {
+        // Stars and sparks on the sheet, left of the playhead.
+        let mut drawn = |samples: &[rsing_scoring::PitchSample], effects: bool| {
             let mut show = Show::new(StageView::Full);
             let options = rsing_ui::stage_extras::StageOptions {
                 screen,
@@ -257,24 +258,31 @@ fn stars_spray_where_a_golden_note_is_sung() {
                 1280.0,
                 720.0,
             );
-            let stars = list.items.iter().filter(|item| {
-                let [x, y, d, _] = item.pos_size;
-                let sheet = (214.0..590.0).contains(&(y + d / 2.0));
-                // The dust of the background and the mark on the note have
-                // thicker rays.
-                let needles = item.params[1] < 0.12;
-                let star = item.params[0] == rsing_render::draw::KIND_STAR;
-                star && needles && sheet && x < 1_000.0
+            let count = |fits: &dyn Fn(&rsing_render::Instance) -> bool| {
+                let near = list.items.iter().filter(|item| {
+                    let [x, y, d, _] = item.pos_size;
+                    (214.0..590.0).contains(&(y + d / 2.0)) && x < 1_000.0
+                });
+                near.filter(|item| fits(item)).count()
+            };
+            // The dust of the background and the mark on the note have thicker rays.
+            let stars = count(&|item| {
+                item.params[0] == rsing_render::draw::KIND_STAR && item.params[1] < 0.12
             });
-            stars.count()
+            let lines = count(&|item| item.params[0] == rsing_render::draw::KIND_LINE);
+            (stars, lines)
         };
-        let (silent, held) = (stars(&[], true), stars(&sung, true));
+        let ((resting, still), (left, flying)) = (drawn(&[], true), drawn(&sung, true));
         assert!(
-            silent > 0,
-            "{screen:?}: golden notes glitter before they are sung"
+            resting > 0,
+            "{screen:?}: golden notes have stars before they are sung"
         );
-        assert!(held > silent + 30, "{screen:?}: {held} and {silent} stars");
-        assert_eq!(stars(&sung, false), 0, "{screen:?}: without effects");
+        assert!(left < resting, "{screen:?}: {left} of {resting} stars left");
+        assert!(
+            flying > still + 30,
+            "{screen:?}: {flying} and {still} lines"
+        );
+        assert_eq!(drawn(&sung, false), (0, still), "{screen:?}: no effects");
     }
 }
 

@@ -733,7 +733,6 @@ fn note_blocks(
     (first as usize..last as usize).map(move |i| (x + i as f32 * block, block - gap))
 }
 
-/// `note_hits`: per player, per note of the own voice. `lively`: with stars.
 /// Whether any of the singers who share the sheet has hit the note.
 fn result_of(sheet: &Sheet, note_hits: &[Vec<Option<bool>>], note: usize) -> Option<bool> {
     let hits = sheet.singers.iter().filter_map(|&p| note_hits.get(p));
@@ -744,6 +743,7 @@ fn result_of(sheet: &Sheet, note_hits: &[Vec<Option<bool>>], note: usize) -> Opt
     })
 }
 
+/// `note_hits`: per player, per note of the own voice. `lively`: with stars.
 fn draw_target_notes(
     list: &mut DrawList,
     sheet: &Sheet,
