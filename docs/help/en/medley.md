@@ -43,7 +43,7 @@ before the first one. Three values on the medley page change what happens in bet
 - **Applause between songs:** its volume, or off. `Enter` turns it off and on.
 - **Pause after each song:** 1–10 seconds or off, normally 3. So long the points stay when they have been
   counted. With several singers, the crown is then on the card of the one who has won the song. If the points are
-  hidden, there is no pause.
+  hidden, there is no pause. After the last song, `Esc` leads straight to the result.
 
 All three are in the [settings](settings.md) as well.
 

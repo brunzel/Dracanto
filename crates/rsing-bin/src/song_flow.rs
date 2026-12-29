@@ -115,6 +115,11 @@ impl App {
 
     pub(super) fn leave_song(&mut self) {
         match &mut self.screen {
+            // Only the pause for the points of the last song is left.
+            Screen::Gameplay(session) if self.medley.is_done(session.audio.position_ms()) => {
+                self.game.state = AppState::Gameplay;
+                self.finish_song();
+            }
             Screen::Gameplay(session)
                 if session.playback.skippable && session.engine.all_decided() =>
             {

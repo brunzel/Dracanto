@@ -43,7 +43,7 @@ es nur vor dem ersten. Drei Werte auf der Medley-Seite ändern, was dazwischen p
 - **Applaus zwischen den Songs:** seine Lautstärke, oder aus. `Enter` schaltet ihn aus und ein.
 - **Pause nach jedem Song:** 1–10 Sekunden oder aus, normal 3. So lange bleiben die Punkte stehen, wenn sie
   gezählt sind. Singen mehrere, ist die Krone dann auf der Karte dessen, der den Song gewonnen hat. Sind die Punkte
-  ausgeblendet, gibt es keine Pause.
+  ausgeblendet, gibt es keine Pause. Nach dem letzten Song führt `Esc` gleich zum Ergebnis.
 
 Alle drei stehen auch in den [Einstellungen](settings.md).
 

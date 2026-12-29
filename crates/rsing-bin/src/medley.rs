@@ -242,6 +242,10 @@ impl MedleyMode {
         self.end_ms
             .is_some_and(|end_ms| now_ms >= end_ms + pause_ms)
     }
+    /// Everything is sung and no other song follows.
+    pub(super) fn is_done(&self, now_ms: f64) -> bool {
+        self.enabled && self.remaining.is_empty() && self.is_over(now_ms, 0.0)
+    }
     /// How long the title of the running excerpt stands at its start: half of the
     /// time to the first note. The first excerpt had a count-in with a title, and
     /// after a pause in the singing nobody needs it again.
@@ -1979,6 +1983,25 @@ pub(super) mod tests {
         assert_eq!(app.game.state, AppState::Medley);
         assert!(app.medley.remaining.is_empty());
         assert!(matches!(app.screen, Screen::None));
+    }
+    #[test]
+    fn leaving_the_pause_after_the_last_song_keeps_the_results() {
+        for (songs, at_ms, left) in [
+            (vec![0], 6_500.0, AppState::Results),
+            (vec![0], 6_000.0, AppState::Medley),
+            (vec![0, 1], 6_500.0, AppState::Medley),
+        ] {
+            let mut app = app();
+            app.open_medley();
+            app.start_medley_round(songs.clone());
+            app.medley.end_ms = Some(6_500.0);
+            let playing = session(true);
+            playing.audio.clock().set_position_ms(at_ms);
+            app.screen = Screen::Gameplay(playing);
+            app.game.state = AppState::ConfirmExit;
+            app.leave_song();
+            assert_eq!(app.game.state, left, "{songs:?} at {at_ms} ms");
+        }
     }
     #[test]
     fn cancelled_worker_errors_cannot_contaminate_a_new_round() {
