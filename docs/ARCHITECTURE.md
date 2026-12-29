@@ -439,7 +439,8 @@ little more since then, above all on Easy. Rules that change what is measured ne
   game. The end moves evenly, one block behind the newest sample, and never goes back. The marker of the
   voice stands there as well.
 - **The picture offset** (−300 to +300 ms) is separate from the microphone delay. It moves notes,
-  lyrics, lights and video, because a television delays all of them. Scoring keeps the clock.
+  lyrics, lights and video, because a television delays all of them. Scoring keeps the clock. The voice
+  display has to know the offset, or its bar would jump or come too late.
 - **Linux** offers many entries for the same device and some that are no microphones. The list is
   reduced to one entry per real capture device; `RSING_MIC_FILTER=0` shows everything.
 
@@ -604,16 +605,22 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   anew. A line stands still over the whole width, every singer has own lines, and the picture
   stays free behind them. `retro_places` tells the count-in and the contest news where
   everybody stands.
-- **Stars say what was hit** (`star_effects.rs`): a flash for 95% of a note, an explosion when all
-  scored notes of the line had one. They are pure functions of age and seed, so a frame needs no
-  state from the one before.
+- **Stars say what was hit** (`star_effects.rs`): a single one on the corner of a note that was hit to
+  95%, with a small explosion if the note is golden, and a large explosion when that is true of all scored
+  notes of a line. Where a golden note is sung, arcs jump and sparks fly as on a spark plug. The arcs take
+  turns, so that their light together stays the same. The stars that lie on a golden note turn, but keep
+  their light until the voice comes to them; then they fly off. All are pure functions of age and seed,
+  so a frame needs no state from the one before. A note that was hit does not light up; that looked like
+  a flash.
 - **Feedback comes from decided notes only,** so nothing shown is ever taken back. Every singer has
   one reserved place for messages. A more important message replaces another, the rest is dropped:
   a queue would praise a line that is long over.
 - **Weak lines get no comment** below 30%. Nobody should be discouraged in front of others.
 - **Vibrato and long notes** get praise but no points; points would make scores incomparable.
-- **Light pulses at most 3 times per second,** for people with photosensitive epilepsy. Faster
-  charts are halved until they fit.
+- **No light swings by itself,** neither with the beat nor with a timer, on any page. Players felt it as
+  flashes, and it is a risk for people with photosensitive epilepsy. Light changes only when something
+  happens: a note, a line, a chorus, a key. Things may move. The one exception is the disc of the picture
+  offset, which has to flash with the click.
 - **Long rests** of 8 seconds or more belong to the stage. Sheet and lyrics come back 4 seconds
   before the entry.
 - **Lyrics have a smallest size.** Long lines break into two rows instead of shrinking. The next

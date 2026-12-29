@@ -1964,6 +1964,8 @@ impl App {
                         let hidden = self.model_test.occluded;
                         session.show.set_view(stage_view);
                         session.show.set_hidden(hidden_parts);
+                        let offset_ms = self.settings.picture_offset_ms;
+                        session.show.set_picture_offset(offset_ms);
                         session.show.streaks = self.settings.show_streaks;
                         session.present(dt_ms, &live, hidden);
                     }
@@ -1986,6 +1988,12 @@ impl App {
         let listening = self.editor.as_ref().is_some_and(|editor| editor.plays());
         self.display_awake.set(self.singing() || listening);
         self.update_microphones(dt_ms);
+        // The disc takes its time where a song does. Behind the wait for the next picture
+        // it would be up to a frame ahead, and the test would find another offset.
+        let test_disc = self
+            .pitch_test
+            .as_ref()
+            .and_then(|session| session.flash(&self.settings));
         self.update_camera(dt_ms);
         self.record_voices();
         self.update_stage_extras(dt_ms);
@@ -2123,40 +2131,25 @@ impl App {
             | AppState::ChartCheck => rsing_ui::stage::StageRole::Data,
             _ => rsing_ui::stage::StageRole::Menu,
         };
-        let phase = if motion_paused || self.game.state == AppState::ConfirmExit {
-            None
-        } else if let (Some(ms), Screen::Gameplay(session)) = (clock_ms, &self.screen) {
-            rsing_ui::stage::musical_phase(
-                ms,
-                session.song.metadata.bpm,
-                session.song.metadata.gap_ms as f64,
-            )
-        } else {
-            preview_entry.as_ref().and_then(|e| {
-                self.song_preview
-                    .audio_position_ms(&e.txt_path)
-                    .and_then(|ms| {
-                        rsing_ui::stage::musical_phase(ms, e.metadata.bpm, e.metadata.gap_ms as f64)
-                    })
-            })
+        let song = match (clock_ms, &self.screen) {
+            (Some(ms), Screen::Gameplay(session))
+                if !motion_paused && self.game.state != AppState::ConfirmExit =>
+            {
+                Some(rsing_ui::singing::stage_show(
+                    session.engine.sung(&session.voices),
+                    &session.show,
+                    session.num_players,
+                    ms,
+                ))
+            }
+            _ => None,
         };
         rsing_ui::stage::publish(rsing_ui::stage::StageFrame {
             time_ms: self.ui_motion.stage_time,
             opening_ms: self.ui_motion.countdown.opening_age_ms(),
-            beat: phase,
             role: stage_role,
             policy: motion_policy,
-            song: match (phase, clock_ms, &self.screen) {
-                (Some(_), Some(ms), Screen::Gameplay(session)) => {
-                    Some(rsing_ui::singing::stage_show(
-                        session.engine.sung(&session.voices),
-                        &session.show,
-                        session.num_players,
-                        ms,
-                    ))
-                }
-                _ => None,
-            },
+            song,
         });
         self.update_mascot(self.ui_motion.dt, preview_entry.as_ref());
 
@@ -2316,14 +2309,7 @@ impl App {
             }
             let mut rings = DrawList::new();
             for item in frames.iter().filter(|item| item.foreground) {
-                let pulse = if rsing_ui::motion::policy().reduced() {
-                    0.5
-                } else {
-                    0.5 + 0.3
-                        * ((self.ui_motion.stage_time / 2_000.0) * std::f64::consts::TAU).sin()
-                            as f32
-                };
-                rings.circle_glow(item.rect[0], item.rect[1], item.rect[2], ACCENT, pulse);
+                rings.circle_glow(item.rect[0], item.rect[1], item.rect[2], ACCENT, 0.5);
                 rings.circle_stroke(item.rect[0], item.rect[1], item.rect[2], 3.0, ACCENT);
             }
             renderer.render(&mut text.atlas, &target, None, &rings);
@@ -2583,7 +2569,7 @@ impl App {
                     microphones::draw_pitch_test(
                         &session.state,
                         &self.settings,
-                        session.flash(&self.settings),
+                        test_disc,
                         session.delay_card().as_ref(),
                         gpu,
                         text,

@@ -172,6 +172,8 @@ pub struct Show {
     views: [f32; StageView::ALL.len()],
     /// Share of the screen "Retro" in the picture.
     retro: f32,
+    /// How far the picture runs ahead of the song.
+    offset_ms: f64,
     /// Nothing has been seen yet, so nothing has to change slowly.
     fresh: bool,
     hidden: Hidden,
@@ -206,6 +208,7 @@ impl Default for Show {
             view: StageView::Full,
             views: [1.0, 0.0, 0.0],
             retro: 0.0,
+            offset_ms: 0.0,
             fresh: true,
             hidden: Hidden::default(),
             shown: [1.0; 4],
@@ -331,8 +334,14 @@ impl Show {
         self.singers[..players].iter().map(|s| s.heat).sum::<f32>() / players as f32
     }
 
-    /// Follow the engine by one frame. `now_ms` is the time that is drawn.
-    /// Everybody is shown on the notes of their own voice.
+    /// The scene is drawn for the time of the song plus this offset. The marker of a
+    /// voice has to know it, or it would stand before or behind what was heard.
+    pub fn set_picture_offset(&mut self, offset_ms: i64) {
+        self.offset_ms = offset_ms as f64;
+    }
+
+    /// Follow the engine by one frame. `now_ms` is the time of the song, without the
+    /// picture offset. Everybody is shown on the notes of their own voice.
     pub fn advance(
         &mut self,
         dt_ms: f64,
@@ -368,7 +377,7 @@ impl Show {
             let heard = Heard {
                 samples: if old { &[] } else { samples },
                 now_ms: now_ms - delay_ms,
-                delay_ms,
+                behind_ms: delay_ms + self.offset_ms,
                 tolerance,
                 level,
             };
@@ -488,16 +497,19 @@ struct Heard<'a> {
     samples: &'a [PitchSample],
     /// The moment whose voice arrives now.
     now_ms: f64,
-    delay_ms: f64,
+    /// From that moment to the one that is drawn: the delay of the microphone and the
+    /// picture offset.
+    behind_ms: f64,
     tolerance: f64,
     level: f32,
 }
 
 impl Voice {
     /// The voice is known and drawn up to this moment of the song; the marker stands
-    /// there. In the course of the song it never goes back.
-    pub fn heard_ms(&self, now_ms: f64) -> f64 {
-        now_ms - self.lag_ms
+    /// there. In the course of the song it never goes back. `drawn_ms` is the time that
+    /// the picture shows.
+    pub fn heard_ms(&self, drawn_ms: f64) -> f64 {
+        drawn_ms - self.lag_ms
     }
 
     /// Stay behind the newest sample, whether it has a pitch or not. The blocks arrive
@@ -509,10 +521,10 @@ impl Voice {
         /// After a longer gap there is nothing to smooth.
         const JUMP_MS: f64 = 300.0;
         let Some(newest) = heard.samples.last() else {
-            self.lag_ms = self.lag_ms.max(heard.delay_ms);
+            self.lag_ms = self.lag_ms.max(heard.behind_ms);
             return;
         };
-        let least = (heard.now_ms + heard.delay_ms - newest.time_ms).max(0.0);
+        let least = (heard.now_ms + heard.behind_ms - newest.time_ms).max(0.0);
         let spare = self.lag_ms - least;
         if (0.0..JUMP_MS).contains(&spare) {
             self.lag_ms -= (spare - BLOCK_MS).max(0.0) * (dt / 500.0).min(1.0);
@@ -945,7 +957,14 @@ mod tests {
             ..2_900.0 => Some(4.2),
             _ => Some(8.0),
         };
-        for (delay_ms, block_ms) in [(200.0, 46.4), (120.0, 11.6), (0.0, 46.4)] {
+        for (delay_ms, block_ms, offset_ms) in [
+            (200.0, 46.4, 0.0),
+            (120.0, 11.6, 0.0),
+            (0.0, 46.4, 0.0),
+            (200.0, 46.4, 130.0),
+            (200.0, 46.4, 300.0),
+            (200.0, 46.4, -130.0),
+        ] {
             let mut voice = Voice::default();
             let (mut samples, mut drawn) = (Vec::new(), Vec::<crate::sheet::SungRun>::new());
             let mut heard_ms = f64::NEG_INFINITY;
@@ -963,12 +982,12 @@ mod tests {
                 let heard = Heard {
                     samples: &samples,
                     now_ms: now_ms - delay_ms,
-                    delay_ms,
+                    behind_ms: delay_ms + offset_ms,
                     tolerance: 1.0,
                     level: 0.5,
                 };
                 voice.advance(16.0, &heard, &voices[0].model);
-                let until = voice.heard_ms(now_ms);
+                let until = voice.heard_ms(now_ms + offset_ms);
                 assert!(until >= heard_ms, "back from {heard_ms} to {until}");
                 let Some(newest) = samples.last() else {
                     continue;
@@ -995,6 +1014,60 @@ mod tests {
         }
     }
 
+    /// The bar grows evenly and the marker stands at its end, whatever the picture offset.
+    /// Without it in both places the bar would jump from block to block, or come too late.
+    #[test]
+    fn the_picture_offset_does_not_change_what_is_known_of_a_voice() {
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 400 0 a\nE");
+        let voices = SongVoice::all(&song);
+        const DELAY_MS: f64 = 200.0;
+        let ends = |offset_ms: i64| {
+            let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
+            let easy = rsing_scoring::Difficulty::Easy;
+            let mut engine = GameplayEngine::new(&song, 1, 44100, 2048, clock.clone(), easy);
+            engine.set_mic_delays(&[DELAY_MS; crate::MAX_PLAYERS]);
+            let mut show = Show::new(StageView::Full);
+            show.set_picture_offset(offset_ms);
+            let mut sent = 0;
+            let mut ends = Vec::new();
+            for frame in 0..600 {
+                let now_ms = f64::from(frame) * 16.0;
+                while f64::from(sent) * 46.4 <= now_ms {
+                    let time_ms = f64::from(sent) * 46.4 - DELAY_MS;
+                    let pitch = Some(0.0);
+                    engine.judged[0].push(PitchSample { time_ms, pitch });
+                    sent += 1;
+                }
+                clock.set_position_ms(now_ms);
+                show.advance(16.0, now_ms, &mut engine, &voices, &[]);
+                let voice = &show.singers[0].voice;
+                let end = voice.heard_ms(now_ms + offset_ms as f64);
+                let newest = engine.judged[0].last().unwrap().time_ms;
+                assert!(end <= newest + 1e-6, "{offset_ms}: a guess");
+                if frame > 300 {
+                    assert!(voice.pitch.is_some(), "{offset_ms}: the marker is gone");
+                    ends.push(end);
+                }
+            }
+            for pair in ends.windows(2) {
+                let step = pair[1] - pair[0];
+                assert!(
+                    (step - 16.0).abs() < 1.0,
+                    "{offset_ms}: a step of {step} ms"
+                );
+            }
+            *ends.last().unwrap()
+        };
+        let plain = ends(0);
+        for offset_ms in [-200, -130, 130, 300] {
+            let end = ends(offset_ms);
+            assert!(
+                (end - plain).abs() < 2.0,
+                "{offset_ms}: {end} and not {plain}"
+            );
+        }
+    }
+
     /// Pitch detection wobbles and misses single blocks. The bar must not
     /// flicker with it, but it goes out when the voice stops.
     #[test]
@@ -1007,7 +1080,7 @@ mod tests {
             let heard = Heard {
                 samples: &samples,
                 now_ms: at,
-                delay_ms: 0.0,
+                behind_ms: 0.0,
                 tolerance: 1.0,
                 level: 0.7,
             };

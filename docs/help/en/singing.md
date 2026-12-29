@@ -18,9 +18,10 @@ line.
 
 ## What else you see
 
-- **A flash** at the end of a note means that you hit all of it.
+- **A white star** at the upper right corner of a note means that you hit all of it.
 - **An explosion of stars** follows when you hit all of every note in the line.
-- **Golden notes** twinkle.
+- **Golden notes** carry turning stars. Hit such a note, and sparks fly and take the stars with
+  them. A small explosion follows when you hit all of it.
 - **Arrows** show whether you need to sing higher or lower.
 - **Praise** follows a line, from *Almost* to *Flawless*. You choose
   [which lines](settings.md#praise-for-lines) get it.

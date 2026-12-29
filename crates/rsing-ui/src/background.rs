@@ -60,14 +60,10 @@ impl BackgroundLayers {
         BackgroundLayers { big, dots }
     }
 
-    /// Positions/alphas at `t_ms`. The big circles drift on 0.05-fraction
-    /// sin/cos orbits, dots on 0.06 orbits with a gently pulsing alpha.
+    /// Positions at `t_ms`. The big circles drift on 0.05-fraction sin/cos orbits, dots
+    /// on 0.06 orbits. Their light stays the same.
     pub fn at(&self, t_ms: f64, w: f32, h: f32) -> (Vec<BgCircle>, Vec<BgCircle>) {
-        let paint = |shape: &(f64, f64, f64, f64, f64, u8, i64),
-                     orbit: f64,
-                     pulse: bool,
-                     w: f32,
-                     h: f32| {
+        let paint = |shape: &(f64, f64, f64, f64, f64, u8, i64), orbit: f64, w: f32, h: f32| {
             let (fx, fy, r, speed, phase, color, alpha) = *shape;
             let x = ((fx + orbit * (t_ms * speed + phase).sin()) * w as f64) as f32;
             let y = ((fy + orbit * (t_ms * speed * 0.8 + phase).cos()) * h as f64) as f32;
@@ -76,29 +72,16 @@ impl BackgroundLayers {
                 2 => rsing_render::GOLD,
                 _ => rsing_render::ACCENT,
             };
-            let a = if pulse {
-                (alpha as f64 + 4.0 * (t_ms * speed + phase * 1.3).sin()).clamp(14.0, 34.0)
-            } else {
-                alpha as f64
-            };
             BgCircle {
                 x,
                 y,
                 radius: r as f32,
                 color,
-                alpha: (a / 255.0) as f32,
+                alpha: alpha as f32 / 255.0,
             }
         };
-        let big: Vec<BgCircle> = self
-            .big
-            .iter()
-            .map(|s| paint(s, 0.05, false, w, h))
-            .collect();
-        let dots: Vec<BgCircle> = self
-            .dots
-            .iter()
-            .map(|s| paint(s, 0.06, true, w, h))
-            .collect();
+        let big: Vec<BgCircle> = self.big.iter().map(|s| paint(s, 0.05, w, h)).collect();
+        let dots: Vec<BgCircle> = self.dots.iter().map(|s| paint(s, 0.06, w, h)).collect();
         (big, dots)
     }
 }
@@ -218,11 +201,11 @@ pub fn draw_background(list: &mut rsing_render::DrawList, w: f32, h: f32, t_ms: 
         frame.time_ms
     };
     if rsing_render::active_palette().scenery == rsing_render::Scenery::StarBand {
-        star_band(list, w, h, t_ms);
+        star_band(list, w, h);
         crate::stage::draw_stage(list, frame, w, h);
         return;
     }
-    crate::starlight::atmosphere(list, w, h, t_ms);
+    crate::starlight::atmosphere(list, w, h);
     crate::stage::draw_stage(list, frame, w, h);
     // Reuse the retained motion model at the authored resolution. Sampling
     // positions at the live viewport and scaling radii preserves HiDPI size
@@ -259,12 +242,11 @@ const HINTS_HEIGHT: f32 = 72.0;
 const STARS_ABOVE: f32 = 54.0;
 
 /// The background of the blue theme: a gradient with a bright middle, light at two edges,
-/// two long curves and a band of stars that twinkle near the lower edge. Nothing
-/// moves from its place, so `t_ms` changes only how bright the stars are.
-fn star_band(list: &mut rsing_render::DrawList, w: f32, h: f32, t_ms: f64) {
+/// two long curves and a band of stars near the lower edge, some bright and some faint.
+/// Nothing moves or changes.
+fn star_band(list: &mut rsing_render::DrawList, w: f32, h: f32) {
     use rsing_render::{draw_icon, Rect, ACCENT, ACCENT2, ACCENT_HOT, BG, SCRIM};
     let s = crate::viewport_scale(w, h);
-    let t = (t_ms / 1000.0) as f32;
     let clear = |color: Color| color.with_alpha(0.0);
     // Darker at the top, bright from the left to the middle.
     list.gradient(0.0, 0.0, w, h, 0.0, BG.lerp(SCRIM, 0.35), BG, false);
@@ -302,8 +284,7 @@ fn star_band(list: &mut rsing_render::DrawList, w: f32, h: f32, t_ms: f64) {
         let up = (k * 0.381_966 + 0.27).fract().powi(2);
         let reach = BAND_HEIGHT * (0.45 + 0.55 * x) * h;
         let y = h - STARS_ABOVE * s - up * reach;
-        let twinkle = (t * (0.9 + 0.5 * (k * 0.37).fract()) + k * 2.399).sin();
-        let alpha = (0.18 + 0.62 * twinkle * twinkle) * (1.0 - 0.45 * up);
+        let alpha = (0.18 + 0.62 * (k * 2.399).sin().powi(2)) * (1.0 - 0.45 * up);
         let d = if i % 5 == 0 { 11.0 } else { 6.0 } * s * (0.8 + 0.4 * (k * 0.73).fract());
         let color = ACCENT2.lerp(Color::WHITE, 0.6).with_alpha(alpha);
         let (left, top) = (x * w - d / 2.0, y - d / 2.0);
@@ -351,9 +332,9 @@ mod tests {
         let (big0, _) = l.at(0.0, 1280.0, 720.0);
         let (big1, _) = l.at(4000.0, 1280.0, 720.0);
         assert_ne!(big0[0].x, big1[0].x, "circles drift");
-        // Alphas stay in range.
-        let (_, dots) = l.at(1000.0, 1280.0, 720.0);
-        assert!(dots.iter().all(|d| (0.0..=1.0).contains(&d.alpha)));
+        let light = |ms| l.at(ms, 1280.0, 720.0).1.into_iter().map(|dot| dot.alpha);
+        assert!(light(0.0).eq(light(4000.0)), "they do not flicker");
+        assert!(light(0.0).all(|alpha| (0.0..=1.0).contains(&alpha)));
     }
 
     #[test]
@@ -411,28 +392,16 @@ mod tests {
         let before = active_palette();
         set_active_palette(palette_for("retro_blue", "main_menu"));
         for (w, h) in [(1280.0, 720.0), (1024.0, 768.0), (3440.0, 1440.0)] {
-            let at = |ms: f64| {
-                let mut list = DrawList::new();
-                star_band(&mut list, w, h, ms);
-                list.items
-            };
-            let (now, later) = (at(1_250.0), at(2_250.0));
+            let mut list = DrawList::new();
+            star_band(&mut list, w, h);
+            let now = list.items;
             assert!(now.len() < 160, "{}", now.len());
-            assert_eq!(now.len(), later.len());
             let stars = now.len() - BAND_STARS;
-            let mut changed = 0;
-            for (i, (a, b)) in now.iter().zip(&later).enumerate() {
-                assert_eq!(a.pos_size, b.pos_size, "nothing moves from its place");
-                assert!((0.0..=1.0).contains(&a.color[3]));
-                if i >= stars {
-                    assert!(a.pos_size[1] > h * 0.6, "{:?}", a.pos_size);
-                    assert!(a.pos_size[1] + a.pos_size[3] < h);
-                    changed += usize::from((a.color[3] - b.color[3]).abs() > 0.02);
-                } else {
-                    assert_eq!(a.color, b.color, "only stars twinkle");
-                }
+            for item in &now[stars..] {
+                assert!((0.0..=1.0).contains(&item.color[3]));
+                assert!(item.pos_size[1] > h * 0.6, "{:?}", item.pos_size);
+                assert!(item.pos_size[1] + item.pos_size[3] < h);
             }
-            assert!(changed > BAND_STARS / 2, "{changed}");
             // No line crosses the hints: neither a thin bar nor a part of a curve.
             let s = crate::viewport_scale(w, h);
             let hints = h - HINTS_HEIGHT * s..h - 12.0 * s;

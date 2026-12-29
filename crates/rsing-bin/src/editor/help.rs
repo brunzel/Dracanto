@@ -172,7 +172,6 @@ pub(super) fn draw(
             mac: keys::has_command(),
         },
         now,
-        blink: caret(now),
     };
     help::draw(&view, gpu, text, list, w, h, hits);
 }

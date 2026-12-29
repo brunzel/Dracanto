@@ -744,7 +744,7 @@
     ("Bars", "黑边"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "得分卡在得分旁显示的内容：最近几个乐句的评分条、麦克风的信号，或仍可获得的分数。"),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "哪些乐句结束时会显示评语：好的乐句、所有乐句，或都不显示。"),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "演唱时的火花、光环、飞动的分数，以及随节拍变化的灯光。"),
+    ("Sparks, rings and flying points while you sing.", "演唱时的火花、光环和飞动的分数。"),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "时间条右端显示的内容：歌曲时长，或剩余时间。"),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "结果会为每个得分授予一个称号，从反向天才到 Ultrastar。"),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "如何显示正在演唱的音节：颜色滑动、立即变色、音节缩放，或小球跟着跳动。"),

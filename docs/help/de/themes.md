@@ -4,8 +4,8 @@ Ein Design ändert die Farben des Spiels, und Canti bekommt ein anderes Accessoi
 **Einstellungen → Bild und Video → Design**.
 
 Dracanto hat sieben Designs: **Starlight**, **Aurora**, **Afterglow**, **Warm Sand**, **Sage**, **Midnight**
-und **Retro Blue**. Retro Blue hat einen eigenen Hintergrund mit einem Band aus funkelnden Sternen am unteren
-Rand. Es verneigt sich vor den Karaokespielen der 2000er-Jahre.
+und **Retro Blue**. Retro Blue hat einen eigenen Hintergrund mit einem Band aus Sternen am unteren Rand. Es
+verneigt sich vor den Karaokespielen der 2000er-Jahre.
 
 ## Dein eigenes Design
 

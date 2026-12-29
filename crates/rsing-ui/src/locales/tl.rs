@@ -744,7 +744,7 @@
     ("Bars", "Itim na gilid"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "Kung ano ang ipinapakita ng score card sa tabi ng puntos: bar para sa mga huling linya, tunog ng mikropono, o mga puntos na maaari pang makuha."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "Kung aling mga linya ang may komento kapag natapos: ang magaganda, lahat, o wala."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "Mga kislap, singsing, lumilipad na puntos at ilaw na sumasabay sa kumpas habang kumakanta ka."),
+    ("Sparks, rings and flying points while you sing.", "Mga kislap, singsing at lumilipad na puntos habang kumakanta ka."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "Kung ano ang nasa kanang dulo ng time bar: haba ng kanta, o natitirang oras."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "May titulo ang bawat puntos sa resulta, mula Anti-talento hanggang Ultrastar."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "Kung paano ipinapakita ang pantig na kinakanta: dumudausdos ang kulay, agad itong nagbabago, lumalaki ang pantig, o may bolang tumatalon kasabay nito."),

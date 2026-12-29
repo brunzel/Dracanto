@@ -255,8 +255,7 @@ pub fn panel(list: &mut DrawList, rect: Rect, scale: f32, accent: Color) {
     );
 }
 
-pub fn atmosphere(list: &mut DrawList, w: f32, h: f32, t_ms: f64) {
-    let t = t_ms as f32 / 1000.0;
+pub fn atmosphere(list: &mut DrawList, w: f32, h: f32) {
     let s = viewport_scale(w, h);
     list.soft_light(
         w * 0.2,
@@ -276,7 +275,7 @@ pub fn atmosphere(list: &mut DrawList, w: f32, h: f32, t_ms: f64) {
     for i in 0..48 {
         let x = ((i as f32 * 0.618034 + 0.09).fract()) * w;
         let y = ((i as f32 * 0.381966 + 0.06).fract()) * h * 0.89;
-        let a = 0.12 + 0.22 * (t * 0.7 + i as f32 * 2.3).sin().powi(2);
+        let a = 0.12 + 0.22 * (i as f32 * 2.3).sin().powi(2);
         let d = if i % 9 == 0 { 9.0 } else { 2.0 } * s;
         if i % 9 == 0 {
             draw_icon(list, "sparkle", Rect::new(x, y, d, d), GOLD.with_alpha(a));
@@ -287,7 +286,8 @@ pub fn atmosphere(list: &mut DrawList, w: f32, h: f32, t_ms: f64) {
 }
 
 /// Mirror disco ball: foreshortened facets on a slowly turning sphere, shaded
-/// by one key light, with brief glints and reflections drifting around it.
+/// by one key light, with a few brighter mirrors and reflections drifting around it.
+/// Only the turning changes the picture; no light swings by itself.
 /// It is tinted with `CANTI_GLOW`, which every theme chooses to separate from
 /// Canti's ember fabric, so the mascot in front of it never blends in.
 /// `t_ms` is the stage clock; Reduced motion passes 0 and the ball stands still.
@@ -317,7 +317,7 @@ pub fn disco_ball(list: &mut DrawList, cx: f32, cy: f32, radius: f32, t_ms: f64)
             y - size,
             size * 2.0,
             size * 2.0,
-            mirror.with_alpha(0.16 + 0.1 * ((t * 0.8 + k).sin() * 0.5 + 0.5)),
+            mirror.with_alpha(0.16 + 0.1 * ((1.0 + k).sin() * 0.5 + 0.5)),
         );
     }
     // The sphere itself; facet gaps read as dark grout.
@@ -356,11 +356,11 @@ pub fn disco_ball(list: &mut DrawList, cx: f32, cy: f32, radius: f32, t_ms: f64)
             }
             let n = [phi.cos() * theta.sin(), phi.sin(), phi.cos() * theta.cos()];
             let shade = (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0);
-            // Per-tile tone (each mirror reflects something else) and an
-            // occasional, brief glint as it turns past the light.
+            // Per-tile tone, since each mirror reflects something else. A few of them
+            // are brighter where the light falls on them.
             let seed = (b * 97 + c * 31) as f32;
             let tone = ((seed * 12.9898).sin() * 43758.547).fract().abs();
-            let glint = ((t * 1.3 + seed * 0.618).sin() * 0.5 + 0.5).powi(28) * shade;
+            let glint = ((1.625 + seed * 0.618).sin() * 0.5 + 0.5).powi(28) * shade;
             let color = dark
                 .lerp(mirror, 0.1 + 0.62 * shade + 0.22 * tone)
                 .lerp(Color::WHITE, glint);

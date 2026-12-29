@@ -744,7 +744,7 @@
     ("Bars", "Black bars"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "Wetin score card dey show beside di points: one bar for di last lines, di sound of di microphone, or di points wey you fit still get."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "Which lines go get comment when dem finish: di good ones, all of dem, or none."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "Sparks, rings, points wey dey fly and light wey dey follow di beat as you dey sing."),
+    ("Sparks, rings and flying points while you sing.", "Sparks, rings and points wey dey fly as you dey sing."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "Wetin dey for di right end of di time bar: di length of di song, or di time wey remain."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "Di results dey give every score one title, from Anti-talent reach Ultrastar."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "How syllable dey show say you dey sing am: di colour dey slide, e change at once, di syllable dey zoom, or one ball dey jump follow am."),

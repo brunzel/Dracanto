@@ -1681,7 +1681,6 @@ fn draw_cards<'a>(
 }
 
 fn draw_selection(list: &mut DrawList, card: Rect, radius: f32, view: &SongSelectView, s: f32) {
-    let pulse = rsing_ui::stage::current().map_or(0.0, rsing_ui::stage::pulse);
     let arrival = view
         .motion
         .and_then(|(_, m)| m.arrival_age_ms())
@@ -1697,7 +1696,7 @@ fn draw_selection(list: &mut DrawList, card: Rect, radius: f32, view: &SongSelec
         )
     };
     let (x, y, w, h, r) = around(6.0);
-    let glow = (0.12 + 0.2 * pulse + 0.25 * arrival).min(0.55);
+    let glow = 0.16 + 0.25 * arrival;
     list.glow_rrect(x, y, w, h, r, ACCENT, glow);
     let (x, y, w, h, r) = around(5.0);
     list.rrect_stroke(x, y, w, h, r, 2.0 * s, ACCENT);

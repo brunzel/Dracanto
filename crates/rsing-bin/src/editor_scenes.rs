@@ -468,7 +468,6 @@ fn draw_help(
         } else {
             900
         }),
-        blink: true,
     };
     help::draw(&view, gpu, text, list, w, h, hits);
 }

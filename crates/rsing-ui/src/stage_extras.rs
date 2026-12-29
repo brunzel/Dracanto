@@ -14,7 +14,7 @@ use rsing_render::*;
 pub struct StageOptions {
     pub screen: SingScreen,
     pub extra: ExtraDisplay,
-    /// Sparks, rings, flying points and the pulse of the light.
+    /// Sparks, rings, flying points and the light of the chorus.
     pub effects: bool,
     /// The time bar counts down instead of naming the length of the song.
     pub time_remaining: bool,

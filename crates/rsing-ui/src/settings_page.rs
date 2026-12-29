@@ -583,7 +583,7 @@ impl Row {
             Self::StickSensitivity => "The higher the number, the less the stick has to be pushed.",
             Self::ExtraDisplay => "What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.",
             Self::LinePraise => "Which lines get a word when they are over: the good ones, all of them, or none.",
-            Self::Effects => "Sparks, rings, flying points and light that follows the beat while you sing.",
+            Self::Effects => "Sparks, rings and flying points while you sing.",
             Self::TimeDisplay => "What stands at the right end of the time bar: the length of the song, or the time that is left.",
             Self::OldTitles => "The results give every score a title, from Anti-talent to Ultrastar.",
             Self::LyricEffect => "How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.",

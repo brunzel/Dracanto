@@ -744,7 +744,7 @@
     ("Bars", "বার"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "স্কোর কার্ডে পয়েন্টের পাশে কী দেখা যায়: শেষ লাইনগুলোর জন্য একটি বার, মাইক্রোফোনের সিগন্যাল, অথবা যে পয়েন্ট এখনও পাওয়া সম্ভব।"),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "কোন লাইন শেষ হলে মন্তব্য আসে: ভালোগুলো, সবগুলো, নাকি কোনোটিই নয়।"),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "গাওয়ার সময় স্ফুলিঙ্গ, বলয়, উড়ন্ত পয়েন্ট আর তালে তালে আলো।"),
+    ("Sparks, rings and flying points while you sing.", "গাওয়ার সময় স্ফুলিঙ্গ, বলয় আর উড়ন্ত পয়েন্ট।"),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "সময়ের বারের ডান প্রান্তে কী থাকে: গানের দৈর্ঘ্য, নাকি বাকি সময়।"),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "ফলাফলে প্রতিটি স্কোর একটি খেতাব পায়, বেসুরো ওস্তাদ থেকে Ultrastar পর্যন্ত।"),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "যে শব্দাংশ গাওয়া হচ্ছে তা কীভাবে বোঝা যায়: রং ধীরে ধীরে এগোয়, রং সঙ্গে সঙ্গে বদলায়, শব্দাংশ বড় হয়, অথবা একটি বল সঙ্গে লাফিয়ে চলে।"),

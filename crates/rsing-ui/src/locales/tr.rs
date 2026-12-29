@@ -744,7 +744,7 @@
     ("Bars", "Şeritler"),
     ("What a score card shows beside the points: a bar for the last lines, the sound of the microphone, or the points that are still possible.", "Puan kartının puanın yanında ne gösterdiği: son dizeler için bir çubuk, mikrofonun sesi veya hâlâ alınabilecek puan."),
     ("Which lines get a word when they are over: the good ones, all of them, or none.", "Hangi dizelerin bitince bir yorum aldığı: iyi olanlar, hepsi veya hiçbiri."),
-    ("Sparks, rings, flying points and light that follows the beat while you sing.", "Sen şarkı söylerken kıvılcımlar, halkalar, uçan puanlar ve ritme uyan ışık."),
+    ("Sparks, rings and flying points while you sing.", "Sen şarkı söylerken kıvılcımlar, halkalar ve uçan puanlar."),
     ("What stands at the right end of the time bar: the length of the song, or the time that is left.", "Zaman çubuğunun sağ ucunda ne yazdığı: şarkının süresi veya kalan süre."),
     ("The results give every score a title, from Anti-talent to Ultrastar.", "Sonuçlarda her puana, Detone ustası ile Ultrastar arasında bir unvan verilir."),
     ("How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.", "Söylenen hecenin nasıl belli olduğu: renk kayar veya hemen değişir, hece büyür ya da bir top zıplayarak eşlik eder."),

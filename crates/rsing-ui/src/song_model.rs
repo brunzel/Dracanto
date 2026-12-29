@@ -24,8 +24,8 @@ const CAMERA_GLIDE_MS: f64 = 400.0;
 /// Shorter gaps between two lines leave no time to move.
 const CAMERA_MIN_GAP_MS: f64 = 160.0;
 
-/// Most visible pulses per second, for photosensitive players.
-pub const MAX_PULSES_PER_SECOND: f64 = 3.0;
+/// Most beats per second that the stage follows: Canti and the clicks.
+pub const MAX_BEATS_PER_SECOND: f64 = 3.0;
 
 /// One line of the chart in milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -223,39 +223,19 @@ impl SongModel {
         ))
     }
 
-    /// Light of the beat, 0 to 1: it swells for 80 ms, peaks on the beat and
-    /// falls until the next one. The first beat of a bar is stronger.
-    pub fn beat_light(&self, now_ms: f64) -> f32 {
-        const SWELL_MS: f64 = 80.0;
-        let Some((phase, index)) = self.beat(now_ms) else {
-            return 0.0;
-        };
-        let weight = |index: u8| {
-            if index.is_multiple_of(4) {
-                1.0
-            } else {
-                1.0 / 1.3
-            }
-        };
-        let swell = (SWELL_MS / self.beat_ms).min(0.3) as f32;
-        let falling = (1.0 - phase / (1.0 - swell)).max(0.0).powi(2) * weight(index);
-        let rising = ((phase - (1.0 - swell)) / swell).max(0.0) * weight((index + 1) % 4);
-        falling.max(rising)
-    }
-
     pub fn end_ms(&self) -> f64 {
         self.notes.iter().map(|n| n.end_ms).fold(0.0, f64::max)
     }
 }
 
 /// Length of the beat the stage shows. Charts often carry a multiple of the
-/// real tempo; halving it keeps the light calm and below the safety limit.
+/// real tempo; halving it keeps Canti and the clicks calm.
 fn visible_beat_ms(bpm: f64) -> f64 {
     let mut beat = 60_000.0 / bpm;
     if !beat.is_finite() || beat <= 0.0 {
         return 0.0;
     }
-    while 1000.0 / beat > MAX_PULSES_PER_SECOND {
+    while 1000.0 / beat > MAX_BEATS_PER_SECOND {
         beat *= 2.0;
     }
     beat
@@ -592,22 +572,15 @@ mod tests {
     }
 
     #[test]
-    fn the_beat_light_stays_below_three_pulses_per_second() {
+    fn the_stage_follows_at_most_three_beats_per_second() {
         for bpm in [60.0, 97.5, 120.0, 180.0, 240.0, 333.0, 480.0, 600.0, 960.0] {
             let mut song = parse_song("#BPM:100\n#GAP:0\n: 0 4 0 a\nE");
             song.metadata.bpm = bpm;
-            let model = SongModel::new(&song);
-            let values: Vec<f32> = (0..10_000).map(|ms| model.beat_light(ms as f64)).collect();
-            assert!(values.iter().all(|v| (0.0..=1.0).contains(v)));
-            let peaks = values
-                .windows(3)
-                .filter(|w| w[1] > 0.5 && w[1] >= w[0] && w[1] > w[2])
-                .count();
-            assert!(peaks <= 31, "{bpm} BPM: {peaks} pulses in 10 s");
-            assert!(peaks >= 9, "{bpm} BPM: {peaks} pulses in 10 s");
+            let beat_ms = SongModel::new(&song).visible_beat_ms();
+            assert!((333.0..=1_000.0).contains(&beat_ms), "{bpm}: {beat_ms}");
         }
         let mut broken = Song::default();
         broken.metadata.bpm = 0.0;
-        assert_eq!(SongModel::new(&broken).beat_light(100.0), 0.0);
+        assert_eq!(SongModel::new(&broken).beat(100.0), None);
     }
 }

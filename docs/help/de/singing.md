@@ -17,9 +17,10 @@ erreichen.
 
 ## Was du sonst noch siehst
 
-- **Ein Lichtblitz** am Ende einer Note heißt: ganz getroffen.
+- **Ein weißer Stern** oben rechts an einer Note heißt: ganz getroffen.
 - **Eine Sternenexplosion** folgt, wenn du jede Note der Zeile ganz getroffen hast.
-- **Goldene Noten** funkeln.
+- **Goldene Noten** tragen Sterne, die sich drehen. Triffst du eine, sprühen Funken und nehmen
+  die Sterne mit. Triffst du sie ganz, folgt eine kleine Explosion.
 - **Pfeile** zeigen, ob du höher oder tiefer singen musst.
 - **Lob** kommt nach einer Zeile, von *Fast* bis *Makellos*. Du bestimmst,
   [welche Zeilen](settings.md#zeilenlob) es bekommen.

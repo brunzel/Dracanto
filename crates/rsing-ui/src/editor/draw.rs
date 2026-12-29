@@ -35,8 +35,6 @@ pub struct EditorView<'a> {
     pub hint: &'a str,
     /// What is printed on the keys of the [`BUTTONS`].
     pub keys: &'a [String; BUTTONS.len()],
-    /// The blinking caret of typed text is visible now.
-    pub caret: bool,
     /// A line that is too long for its field shows the part around this note
     /// and not around the selected one. So nothing moves under the pointer
     /// between the two clicks of a double click.
@@ -218,7 +216,6 @@ fn draw_song(c: &mut Canvas, view: &EditorView, layout: &EditorLayout, hits: &mu
     ];
     for (i, ((name, value, steps), place)) in fields.iter().zip(layout.numbers()).enumerate() {
         let typed = i == 0 && matches!(editor.mode(), Mode::Bpm(_));
-        let caret = typed.then_some(view.caret);
         if i == 0 {
             let action = Action::EditorCommand(EditBpm);
             let Rect { x, y, w, h } = place.value;
@@ -228,7 +225,7 @@ fn draw_song(c: &mut Canvas, view: &EditorView, layout: &EditorLayout, hits: &mu
         // Fields keep a distance from the next one. The buttons have theirs.
         let w = place.value.w + 18.0 * s;
         let cell = Rect { w, ..place.value };
-        draw_field(c, cell, name, value, caret);
+        draw_field(c, cell, name, value, typed);
         let offered = steps.iter().all(|step| editor.offers(*step));
         draw_steps(c, &place, *steps, offered, hits);
     }
@@ -277,10 +274,10 @@ fn draw_steps(
     step_back(c.list, start, offered);
 }
 
-/// A small name above its value. `caret`: the value is being typed.
-fn draw_field(c: &mut Canvas, cell: Rect, name: &str, value: &str, caret: Option<bool>) {
+/// A small name above its value. `typed`: the value is being typed.
+fn draw_field(c: &mut Canvas, cell: Rect, name: &str, value: &str, typed: bool) {
     let s = c.s;
-    if caret.is_some() {
+    if typed {
         let (x, y) = (cell.x - 10.0 * s, cell.y - 2.0 * s);
         let (w, h) = (cell.w - 8.0 * s, cell.h + 4.0 * s);
         c.list.rrect(x, y, w, h, 9.0 * s, ACCENT.with_alpha(0.12));
@@ -292,7 +289,7 @@ fn draw_field(c: &mut Canvas, cell: Rect, name: &str, value: &str, caret: Option
     let (value, font) = fit(c.text, value, FontSpec::heading(20.0 * s), room, 0.65);
     let y = cell.y + 33.0 * s;
     let width = c.line(&value, cell.x, y, font, TEXT);
-    if caret == Some(true) {
+    if typed {
         draw_caret(c.list, cell.x + width + 2.0 * s, y, 24.0 * s, s, ACCENT);
     }
 }
@@ -336,7 +333,7 @@ fn draw_note(c: &mut Canvas, view: &EditorView, layout: &EditorLayout) {
         (tr("Text"), word.to_string()),
     ];
     for ((name, value), cell) in fields.iter().zip(layout.note_fields(view.video)) {
-        draw_field(c, cell, name, value, None);
+        draw_field(c, cell, name, value, false);
     }
 
     let mut badges: Vec<(&str, &str, Color)> = Vec::new();
@@ -1037,7 +1034,7 @@ fn draw_syllables(
                     .circle(x - d / 2.0, middle - d / 2.0, d, on_dark(ACCENT2));
             }
         }
-        if typing && here && view.caret {
+        if typing && here {
             // Behind everything, spaces included: there the typed text goes on.
             let end = x + width - 0.04 * font.size;
             let color = if after > 0 || word.is_empty() {
