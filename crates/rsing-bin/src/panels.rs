@@ -24,6 +24,8 @@ use rsing_ui::ultrastar_panel::{self, UltraStarPanel, Work};
 use rsing_ui::{song_reports, Group};
 
 use super::*;
+mod demucs;
+use rsing_ui::demucs_panel::DemucsPanel;
 
 /// A list of UltraStar has a few kilobytes. Nothing larger is one.
 const PLAYLIST_FILE_MAX: u64 = 4 * 1024 * 1024;
@@ -38,6 +40,7 @@ enum Panel {
     Folders(Cursor, Option<String>),
     Skipped(Cursor),
     UltraStar(UltraStarPanel),
+    Demucs(DemucsPanel),
 }
 
 /// What a worker has found out for the uppermost list.
@@ -54,6 +57,7 @@ enum Answer {
 pub(super) struct Panels {
     /// The last one can be seen, and Esc leads back to the one below.
     open: Vec<Panel>,
+    setup: demucs::Setup,
     /// The screen below them.
     screen: Option<AppState>,
     answer: Option<mpsc::Receiver<Answer>>,
@@ -126,7 +130,11 @@ impl Panels {
         let settings = |panel: &Panel| {
             matches!(
                 panel,
-                Panel::Folders(..) | Panel::Skipped(_) | Panel::Files(..) | Panel::UltraStar(_)
+                Panel::Folders(..)
+                    | Panel::Skipped(_)
+                    | Panel::Files(..)
+                    | Panel::UltraStar(_)
+                    | Panel::Demucs(_)
             )
         };
         if !self.open.iter().all(settings) {
@@ -141,6 +149,7 @@ impl Panels {
 
     pub fn close(&mut self) {
         self.open.clear();
+        self.setup = Default::default();
         self.answer = None;
     }
 
@@ -165,6 +174,7 @@ impl Panels {
             Panel::Folders(..) => Some(setting(Row::SongFolders)),
             Panel::Skipped(_) => Some(setting(Row::SkippedSongs)),
             Panel::UltraStar(_) => Some(setting(Row::UltraStar)),
+            Panel::Demucs(_) => Some(setting(Row::Demucs)),
             // A file is chosen for the list below.
             Panel::Files(..) => None,
         })
@@ -324,6 +334,8 @@ impl App {
         }
         if let Some(press) = press_of(key, self.modifiers.alt_key()) {
             self.press_panel(press);
+        } else if let (Some(Panel::Demucs(panel)), Some(c)) = (self.panels.open.last_mut(), typed) {
+            panel.edit(c.encode_utf8(&mut [0; 4]));
         } else if let (Some(Panel::Playlists(panel)), Some(c)) =
             (self.panels.open.last_mut(), typed)
         {
@@ -360,6 +372,7 @@ impl App {
             Some(Panel::Folders(cursor, _)) => again(cursor, folders),
             Some(Panel::Skipped(cursor)) => again(cursor, panels.skipped.len()),
             Some(Panel::UltraStar(panel)) => panel.go(row, imported),
+            Some(Panel::Demucs(panel)) => panel.go(row),
             None => false,
         };
         if enter {
@@ -434,6 +447,10 @@ impl App {
                 if !cursor.press(press, panels.skipped.len()) && press == Press::Back {
                     panels.back();
                 }
+            }
+            Some(Panel::Demucs(panel)) => {
+                let outcome = panel.press(press);
+                self.demucs_outcome(outcome);
             }
             Some(Panel::UltraStar(panel)) => {
                 let outcome = panel.press(press, self.statistics.imported);
@@ -1005,6 +1022,7 @@ impl Panels {
             Panel::Folders(cursor, notice) => folders_view(cursor, notice.as_deref(), around),
             Panel::Skipped(cursor) => self.skipped_view(cursor, around.reading),
             Panel::UltraStar(panel) => panel.view(around.imported),
+            Panel::Demucs(panel) => panel.view(),
         })
     }
 

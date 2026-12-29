@@ -93,6 +93,13 @@ pub const BACKGROUND_MODES: [&str; 2] = ["animation", "collage"];
 /// value against the discovered `Themes/` folders at startup.
 pub const DEFAULT_THEME: &str = "starlight";
 
+/// Last completed local separation benchmark. Speed excludes model loading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DemucsBenchmark {
+    pub speed: f64,
+    pub load_seconds: f64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub motion_mode: crate::MotionMode,
@@ -207,6 +214,10 @@ pub struct Settings {
     pub output_folder: String,
     /// Videos are decoded by the graphics hardware if it can.
     pub hardware_decoding: bool,
+    pub demucs: bool,
+    /// An empty address selects the bundled URL, never bundled weights.
+    pub demucs_url: String,
+    pub demucs_benchmark: Option<DemucsBenchmark>,
     /// Own difficulty per player position; a missing or empty entry uses
     /// [`Settings::difficulty`].
     pub player_difficulties: Vec<String>,
@@ -368,6 +379,9 @@ impl Default for Settings {
             session_log: false,
             output_folder: String::new(),
             hardware_decoding: true,
+            demucs: false,
+            demucs_url: String::new(),
+            demucs_benchmark: None,
             player_difficulties: Vec::new(),
             favourites: BTreeSet::new(),
             song_sort: crate::SongSort::default(),
@@ -577,6 +591,22 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Pa
     if let Some(view) = data.get("stage_view").and_then(|v| v.as_str()) {
         settings.stage_view = crate::StageView::from_code(view);
     }
+    if let Some(url) = data
+        .get("demucs_url")
+        .and_then(|v| v.as_str())
+        .filter(|s| s.len() <= 2048)
+    {
+        settings.demucs_url = url.to_owned();
+    }
+    settings.demucs_benchmark = data.get("demucs_benchmark").and_then(|b| {
+        let speed = b.get("speed")?.as_f64()?;
+        let load_seconds = b.get("load_seconds")?.as_f64()?;
+        (speed.is_finite() && speed > 0. && load_seconds.is_finite() && load_seconds >= 0.)
+            .then_some(DemucsBenchmark {
+                speed,
+                load_seconds,
+            })
+    });
     if let Some(mode) = data.get("sheet_mode").and_then(|v| v.as_str()) {
         settings.sheet_mode = crate::SheetMode::from_code(mode);
     }
@@ -593,6 +623,7 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Pa
         ("top_list", &mut settings.top_list),
         ("session_log", &mut settings.session_log),
         ("hardware_decoding", &mut settings.hardware_decoding),
+        ("demucs", &mut settings.demucs),
         ("contest_handicap", &mut settings.contest_handicap),
         ("drawn_pairs", &mut settings.drawn_pairs),
         ("aborted_counts", &mut settings.aborted_counts),
@@ -812,6 +843,11 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
         "session_log": settings.session_log,
         "output_folder": settings.output_folder,
         "hardware_decoding": settings.hardware_decoding,
+        "demucs": settings.demucs,
+        "demucs_url": settings.demucs_url,
+        "demucs_benchmark": settings.demucs_benchmark.map(|b| serde_json::json!({
+            "speed": b.speed, "load_seconds": b.load_seconds
+        })),
         "player_difficulties": settings.player_difficulties,
         "favourites": settings.favourites,
         "song_sort": settings.song_sort.code(),
@@ -906,5 +942,31 @@ mod tests {
         assert!(file.exists());
         std::fs::write(&file, r#"{"language": "de"}"#).unwrap();
         assert_eq!(language_in(&file), Some(crate::Language::German));
+    }
+    #[test]
+    fn demucs_is_opt_in_and_remembers_a_mirror() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, "{}").unwrap();
+        let mut settings = load_settings(Some(&path));
+        assert!(!settings.demucs && settings.demucs_url.is_empty());
+        assert_eq!(settings.demucs_benchmark, None);
+        settings.demucs_benchmark = Some(DemucsBenchmark {
+            speed: 1.75,
+            load_seconds: 0.35,
+        });
+        settings.demucs = true;
+        settings.demucs_url = "https://mirror.example.org/model".into();
+        save_settings(&settings, Some(&path)).unwrap();
+        let after = load_settings(Some(&path));
+        assert!(after.demucs);
+        assert_eq!(after.demucs_url, settings.demucs_url);
+        assert_eq!(after.demucs_benchmark, settings.demucs_benchmark);
+        std::fs::write(
+            &path,
+            r#"{"demucs_benchmark":{"speed":-1,"load_seconds":1}}"#,
+        )
+        .unwrap();
+        assert_eq!(load_settings(Some(&path)).demucs_benchmark, None);
     }
 }

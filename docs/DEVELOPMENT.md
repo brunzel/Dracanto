@@ -368,6 +368,31 @@ cargo run --release -p rsing-video --example bench_zc -- video.mp4 1000
 - `bench_zc`: decoding, transfer to the GPU and drawing together, and how many frames
   reached the GPU without a copy.
 
+### Vocal separation
+
+Use **Settings → Sound → Vocal separation** to install weights in
+`models/htdemucs.safetensors` under the profile directory. The default HTTPS URL and
+SHA-256 are in `rsing-stems/src/model.rs`. A profile can set `demucs_url` to a mirror.
+The switch `demucs` defaults to false. The model and `backing-cache/` are local data.
+The cache contains audible instrumental tracks. Close the game before deleting either.
+For isolated measurements without audio output, run
+
+```sh
+cargo run --release -p rsing-stems --example stem_bench -- MODEL.safetensors AUDIO
+```
+
+Append `trial` to exercise the settings benchmark and A/B switching without playback.
+Append `baseline`, `cold` or `cached` and a dedicated cache directory for separate processes.
+The reported lead measures block availability, including model startup. The in-game benchmark
+excludes model loading and bypasses the cache. Only the Benchmark action runs it. The profile
+stores the last completed `demucs_benchmark` with `speed` and `load_seconds`. Preview samples
+live only in the open panel. Use a release build for timings.
+The network test is opt-in and writes only to a temporary directory.
+
+```sh
+cargo test -p rsing-stems official_model -- --ignored
+```
+
 ## Hardware video decoding
 
 `rsing-platform/src/hwaccel.rs` lists the device types of each system in order of

@@ -321,6 +321,40 @@ applies to the song behind the results. `Page Up` and `Page Down` change it ther
 The volume of the song while you sing, 0–100%, normally 100%. During a song, `Page Up` and
 `Page Down` change it.
 
+<!-- id: VocalLevel -->
+### Original vocals
+
+100% plays the original mix. At 0% you hear the backing or, without separate tracks,
+the strongest stereo center reduction. The stereo filter can also reduce instruments.
+While singing or paused, press `U` to lower the vocal level by five percentage points
+or `I` to raise it by five. Press `K` to switch for this song.
+You can also use the [slider in the pause menu](singing.md#pause).
+
+<!-- id: Demucs -->
+### Vocal separation
+
+The **Sound** page shows **On** or **Off** beside vocal separation.
+Separation is off by default. Dracanto ships without a model. Select **Vocal separation**
+and confirm the prompt to download HTDemucs (84 MB). Processing can use several GB of RAM.
+Songs stay on this device. Paste an HTTPS mirror for the same file under **Download URL**.
+Clear and save the field to restore the default. Dracanto verifies the file before installation.
+
+Only **Benchmark** starts a test. You can enable separation without running one. Use **Song**
+to select the next track. The test separates up to 30 seconds. It shows elapsed time while
+loading and then the percentage of audio processed.
+
+Dracanto saves the last completed result in your profile. **Sound** shows the speed beside
+the switch. A result of 2× means two seconds of audio processed per second. The panel shows
+model loading time separately under **Start**. Below 1×, separation stays off until a new
+test reaches at least 1×.
+
+After the test, click **Play original** or **Play instrumental** to switch at the same
+position. Select the same version again to restart. **Stop** ends playback. The sample
+uses preview volume and is available until you change songs or close the panel.
+
+When singing, existing tracks take priority. You hear the original until separation catches up.
+The local cache uses up to 2 GiB. Switching off keeps the model and cache on disk.
+
 <!-- id: MatchLoudness -->
 ### Same loudness for all songs
 

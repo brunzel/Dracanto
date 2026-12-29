@@ -470,7 +470,7 @@ fn apply_tag(song: &mut Song, old_names: &mut [Option<String>; 2], name: &str, v
         "MP3" => {
             song.warnings
                 .push("deprecated tag honored: #MP3 (use #AUDIO)".to_string());
-            meta.audio = Some(value.to_string());
+            meta.audio.get_or_insert_with(|| value.to_string());
         }
         "CALCMEDLEY" => {
             meta.calc_medley = Some(matches!(
@@ -675,5 +675,12 @@ mod tests {
             parse_song_bytes(tagged.as_bytes()).metadata.recorded_as,
             None
         );
+    }
+
+    #[test]
+    fn explicit_audio_wins_over_the_deprecated_tag_in_either_order() {
+        for tags in ["#AUDIO:a.wav\n#MP3:b.mp3", "#MP3:b.mp3\n#AUDIO:a.wav"] {
+            assert_eq!(parse_song(tags).metadata.audio.as_deref(), Some("a.wav"));
+        }
     }
 }

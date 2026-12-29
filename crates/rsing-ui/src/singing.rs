@@ -75,6 +75,7 @@ pub struct GameplayView<'a> {
     pub counted_ms: Option<f64>,
     /// Everything is sung, and the points stand there to be read.
     pub points_stay: bool,
+    pub vocals: rsing_audio::VocalStatus,
 }
 
 impl<'a> GameplayView<'a> {
@@ -109,6 +110,7 @@ impl<'a> GameplayView<'a> {
             continues_at_ms: None,
             counted_ms: None,
             points_stay: false,
+            vocals: Default::default(),
         }
     }
 
@@ -522,6 +524,7 @@ pub fn draw_gameplay(
     if show.recording {
         draw_recording(text, gpu, list, width, height);
     }
+    crate::stage_extras::draw_vocals(view.vocals, text, gpu, list, width, height);
     let bar = list.items.len();
     draw_time_bar(text, gpu, list, &layout, &sheets, view, show);
     if time < 1.0 {

@@ -149,6 +149,8 @@ pub enum Row {
     Applause,
     CollageVolume,
     SongVolume,
+    VocalLevel,
+    Demucs,
     MatchLoudness,
     Clicks,
     EditorNotes,
@@ -265,6 +267,8 @@ fields! {
     LineBonus => singing.line_bonus,
     SingTogether => singing.sing_together,
     SongVolume => singing.song_volume,
+    VocalLevel => singing.vocal_level,
+    Demucs => demucs,
     MatchLoudness => singing.match_loudness,
     Clicks => singing.clicks,
     EditorNotes => singing.editor_piano,
@@ -290,7 +294,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 79] = [
+    pub const ALL: [Self; 81] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -332,6 +336,8 @@ impl Row {
         Self::Applause,
         Self::CollageVolume,
         Self::SongVolume,
+        Self::VocalLevel,
+        Self::Demucs,
         Self::MatchLoudness,
         Self::Clicks,
         Self::EditorNotes,
@@ -413,6 +419,8 @@ impl Row {
             | Self::Applause
             | Self::CollageVolume
             | Self::SongVolume
+            | Self::Demucs
+            | Self::VocalLevel
             | Self::MatchLoudness
             | Self::Clicks
             | Self::EditorNotes => Category::Sound,
@@ -508,6 +516,8 @@ impl Row {
             Self::LineBonus => "Line bonus",
             Self::SingTogether => "Sing together",
             Self::SongVolume => "Song volume",
+            Self::Demucs => "Vocal separation",
+            Self::VocalLevel => "Original vocals",
             Self::MatchLoudness => "Same loudness for all songs",
             Self::Clicks => "Clicks",
             Self::EditorNotes => "Notes in the editor",
@@ -592,6 +602,8 @@ impl Row {
             Self::Difficulty => "The level for everybody without a level of their own. The key D changes it during a song.",
             Self::LineBonus => "1000 of the 10,000 points are for well sung lines. Without them the notes alone count, and no score becomes a record.",
             Self::SingTogether => "All singers share the average of their points. No score becomes a record, and a challenge ignores it.",
+            Self::Demucs => "Download HTDemucs, benchmark and listen to a sample.",
+            Self::VocalLevel => "Adjust vocals with a backing track or the stereo filter.",
             Self::SongVolume => "Volume of the song while you sing. Page Up and Page Down change it during a song.",
             Self::MatchLoudness => "Bring quiet and loud recordings to a similar volume. It applies to the next song that is loaded.",
             Self::Clicks => "Clicks help with the rhythm. They come from the loudspeakers only; with loud ones the microphone may hear them.",
@@ -636,6 +648,7 @@ impl Row {
             Self::MicGate => return format!("{} dB", settings.mic_gate_db),
             Self::MicGain => return format!("{:+} dB", singing.mic_gain_db),
             Self::SongVolume => return volume(singing.song_volume),
+            Self::VocalLevel => return volume(singing.vocal_level),
             Self::Difficulty => return title_case(tr(&settings.difficulty)),
             Self::MedleyLead => return format!("{} s", settings.medley_lead),
             Self::MedleyPause if settings.medley_pause == 0 => "Off",
@@ -793,6 +806,7 @@ impl Row {
             | Self::PartyModes
             | Self::SongFolders
             | Self::SkippedSongs
+            | Self::Demucs
             | Self::UltraStar => "",
         };
         tr(text).into()
@@ -809,6 +823,7 @@ impl Row {
                 | Self::PartyModes
                 | Self::SongFolders
                 | Self::SkippedSongs
+                | Self::Demucs
                 | Self::UltraStar
         )
     }
@@ -830,6 +845,7 @@ impl Row {
                 | Self::PreviewVolume
                 | Self::PreviewFade
                 | Self::SongVolume
+                | Self::VocalLevel
                 | Self::MicGain
                 | Self::StickSensitivity
                 | Self::DuelShare
@@ -850,6 +866,7 @@ impl Row {
             | Self::PartyModes
             | Self::SongFolders
             | Self::SkippedSongs
+            | Self::Demucs
             | Self::UltraStar => {}
             Self::Shuffle => settings.shuffle = settings.shuffle.step(delta),
             Self::SearchLyrics => settings.search_lyrics ^= true,
@@ -969,6 +986,9 @@ impl Row {
             }
             Self::LineBonus => singing.line_bonus ^= true,
             Self::SingTogether => singing.sing_together ^= true,
+            Self::VocalLevel => {
+                singing.vocal_level = (singing.vocal_level + step * SONG_VOLUME_STEP).clamp(0, 100);
+            }
             Self::SongVolume => {
                 let volume = singing.song_volume + step * SONG_VOLUME_STEP;
                 singing.song_volume = volume.clamp(0, 100);
@@ -1421,7 +1441,32 @@ pub fn draw(
         let font = FontSpec::body(20.0 * s);
         if row.opens() {
             let room = r.right() - text_x - 60.0 * s;
-            pen.label(row.label(), text_x, cy, font, ink, room);
+            if row == Row::Demucs {
+                let state = tr(on_off(settings.demucs));
+                let measured = settings
+                    .demucs_benchmark
+                    .map(|b| format!("{state} · {:.2}×", b.speed));
+                let state = measured.as_deref().unwrap_or(state);
+                let state_width = pen.text.measure(state, font, None).0.min(room * 0.36);
+                let x = text_x + room - state_width;
+                let active = if settings.demucs && !filled {
+                    ACCENT
+                } else {
+                    ink
+                };
+                pen.label(
+                    row.label(),
+                    text_x,
+                    cy,
+                    font,
+                    ink,
+                    room - state_width - 42. * s,
+                );
+                pen.list.circle(x - 19. * s, cy - 5. * s, 10. * s, active);
+                pen.label(state, x, cy, font, active, state_width + 1.);
+            } else {
+                pen.label(row.label(), text_x, cy, font, ink, room);
+            }
             pen.icon("arrow_right", r.right() - 24.0 * s, cy, 18.0, accent);
         } else {
             let arrows = [(r.right() - 88.0 * s, -1), (r.right() - 40.0 * s, 1)];
@@ -1561,7 +1606,8 @@ mod tests {
                 // These stand at one end of their range out of the box.
                 if matches!(
                     (row, delta),
-                    (Row::SongVolume | Row::PreviewVolume, 1) | (Row::MicGain, -1)
+                    (Row::SongVolume | Row::VocalLevel | Row::PreviewVolume, 1)
+                        | (Row::MicGain, -1)
                 ) {
                     continue;
                 }

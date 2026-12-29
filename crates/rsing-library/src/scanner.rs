@@ -571,7 +571,10 @@ fn song_entry(
     let lyrics = crate::search::SearchText::from_song(&song);
     let medley = rsing_format::medley::select(&song);
     let facts = crate::SongFacts::new(&song, changed);
-    let meta = song.metadata;
+    let mut meta = song.metadata;
+    // Keep optional backing tracks out of the mandatory audio path.
+    meta.instrumental = find(meta.instrumental.as_ref());
+    meta.vocals = find(meta.vocals.as_ref());
     Ok(SongIndexEntry {
         medley: medley.filter(|_| audio.is_some()),
         title: meta.title.clone(),
@@ -695,6 +698,18 @@ mod tests {
         assert_eq!(done.iter().flatten().count(), 36);
         assert_eq!(most.into_inner(), 2);
         assert_eq!(*cores.free.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn optional_tracks_do_not_replace_the_master_or_block_a_scan() {
+        let notes = format!("#INSTRUMENTAL:band.wav\n#VOCALS:missing.wav\n{SOLO}");
+        let root = folder(&[("a.txt", "Song", &notes)]);
+        let folder = root.path().join("Pop/A - Song");
+        std::fs::write(folder.join("band.wav"), b"fixture").unwrap();
+        let entry = read_song_entry(&folder.join("a.txt"), "Pop").unwrap();
+        assert_eq!(entry.audio.as_deref(), Some("a.mp3"));
+        assert_eq!(entry.metadata.instrumental.as_deref(), Some("band.wav"));
+        assert!(entry.metadata.vocals.is_none());
     }
 
     /// Titles in list order and messages.

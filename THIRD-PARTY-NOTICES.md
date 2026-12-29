@@ -16,6 +16,13 @@ following work of others.
 | [Salamander Grand Piano](https://archive.org/details/SalamanderGrandPianoV3) V3 by Alexander Holm: 21 of its recordings as [piano.flac](crates/rsing-audio/assets/piano.flac), cut to five seconds, one channel, tuned, and brought to one loudness | piano notes in the song editor | CC BY 3.0, [text](packaging/licenses/Salamander-Grand-Piano-CC-BY-3.0.txt) |
 | [Distance functions](https://iquilezles.org/articles/distfunctions/) by Inigo Quilez | rounded boxes and ellipses in the shaders | short published formulas, credited here |
 
+[demucs-wgpu](https://github.com/eclipse005/demucs-wgpu/tree/96fd50f4138ae17c125b76d7731916cbafd62928)
+declares MIT in its manifest. Dracanto uses its Rust inference engine with ndarray and a
+separate wgpu version. The optional [HTDemucs weights](https://huggingface.co/adefossez/HTDemucs)
+are downloaded by the player and excluded from packages. The installer uses ureq for HTTPS,
+sha2 for integrity, tempfile for atomic installation and arboard to paste a mirror URL.
+The cache uses bytemuck to store floating-point samples.
+
 ## In the packages only
 
 | Work | Used for | License |

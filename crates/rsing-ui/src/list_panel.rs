@@ -147,6 +147,8 @@ pub struct View {
     pub selected: usize,
     /// Stands there instead of the rows if there are none.
     pub empty: String,
+    /// Completion of a background operation in the empty row.
+    pub progress: Option<u8>,
     pub buttons: Vec<Button>,
 }
 
@@ -272,7 +274,18 @@ pub fn draw(
 
     if view.count == 0 && has_rows {
         let font = FontSpec::body(18.0 * s);
-        let text_y = y + 9.0 * s;
+        let text_y = y + if let Some(percent) = view.progress {
+            let top = y + row_h - 6. * s;
+            let h = 5. * s;
+            list.rrect(x, top, inner, h, h / 2., SURFACE_SOFT);
+            let filled = inner * f32::from(percent.min(100)) / 100.;
+            if filled > 0. {
+                list.rrect(x, top, filled, h, (h / 2.).min(filled / 2.), ACCENT);
+            }
+            2. * s
+        } else {
+            9.0 * s
+        };
         label(
             text,
             gpu,

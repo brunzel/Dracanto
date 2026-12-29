@@ -202,6 +202,19 @@ static GAINS: Mutex<VecDeque<(PathBuf, SystemTime, f32)>> = Mutex::new(VecDeque:
 /// Many workers load songs, and none of them knows the settings.
 static MATCHING: AtomicBool = AtomicBool::new(true);
 
+/// Give companion files the gain already measured on the full recording.
+pub fn song_gain(path: &Path) -> f32 {
+    if !MATCHING.load(Ordering::Relaxed) {
+        return 1.0;
+    }
+    GAINS
+        .lock()
+        .expect("song gains")
+        .iter()
+        .find(|(p, _, _)| p == path)
+        .map_or(1.0, |x| x.2)
+}
+
 /// Bring songs that are loaded from now on to a similar loudness, or leave them
 /// as loud as their files are.
 pub fn match_loudness(on: bool) {

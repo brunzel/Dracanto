@@ -54,13 +54,14 @@ impl App {
             KeyCode::ArrowLeft if row != PauseRow::Buttons => self.change_pause_setting(row, -1),
             KeyCode::ArrowRight if row != PauseRow::Buttons => self.change_pause_setting(row, 1),
             // Goes on behind the last button and returns to the first one.
-            KeyCode::Tab if row == PauseRow::LyricsSize => self.reset_dialog_focus(),
+            KeyCode::Tab if row == PauseRow::Vocals => self.reset_dialog_focus(),
             KeyCode::Tab
                 if row != PauseRow::Buttons || self.dialog_focus == ConfirmChoice::Abort =>
             {
                 self.pause.row = row.step(1, singers);
             }
             KeyCode::KeyE => self.open_song_settings(),
+            KeyCode::KeyK => return self.stage_key(key),
             // There is nothing to confirm: values apply at once.
             KeyCode::Enter | KeyCode::NumpadEnter => return row != PauseRow::Buttons,
             _ => return false,
@@ -76,6 +77,9 @@ impl App {
         }
         match row {
             PauseRow::Buttons => return,
+            PauseRow::Vocals => {
+                return self.adjust_vocals(i64::from(delta) * rsing_library::SONG_VOLUME_STEP)
+            }
             PauseRow::MicDelay(player) => {
                 let Some(input) = self.player_inputs.of(player) else {
                     return;
@@ -136,6 +140,7 @@ impl App {
                 .map(|input| input.map(|input| phones::delay_of(&self.settings, Some(input))))
                 .collect(),
             lyrics_large: self.settings.lyrics_large,
+            vocals: session.audio.vocal_status(),
             row: self.pause.row,
         }
     }
@@ -212,8 +217,11 @@ mod tests {
         app.key_down(KeyCode::Enter, None);
         assert!(app.user_paused());
         app.key_down(KeyCode::ArrowDown, None);
-        app.key_down(KeyCode::ArrowDown, None);
         assert_eq!(app.pause.row, PauseRow::LyricsSize);
+        app.key_down(KeyCode::ArrowDown, None);
+        assert_eq!(app.pause.row, PauseRow::Vocals);
+        app.key_down(KeyCode::ArrowDown, None);
+        assert_eq!(app.pause.row, PauseRow::Vocals);
         app.key_down(KeyCode::ArrowUp, None);
         app.key_down(KeyCode::ArrowUp, None);
         app.key_down(KeyCode::ArrowUp, None);
@@ -225,7 +233,7 @@ mod tests {
         // Tab visits everything once.
         app.reset_dialog_focus();
         let mut seen = Vec::new();
-        for _ in 0..6 {
+        for _ in 0..7 {
             seen.push((app.pause.row, app.dialog_focus));
             app.key_down(KeyCode::Tab, None);
         }
@@ -235,6 +243,7 @@ mod tests {
         assert_eq!(seen[3], (PauseRow::Buttons, ConfirmChoice::Abort));
         assert_eq!(seen[4].0, PauseRow::MicDelay(0));
         assert_eq!(seen[5].0, PauseRow::LyricsSize);
+        assert_eq!(seen[6].0, PauseRow::Vocals);
 
         // Resuming works from every row, and the next pause starts afresh.
         app.key_down(KeyCode::ArrowDown, None);
@@ -243,6 +252,28 @@ mod tests {
         app.key_down(KeyCode::KeyP, None);
         assert_eq!(app.pause.row, PauseRow::Buttons);
         assert_eq!(app.dialog_focus, ConfirmChoice::Resume);
+    }
+
+    #[test]
+    fn vocal_row_shares_storage_and_live_state_with_shortcuts() {
+        let mut app = paused();
+        let master = app.settings.singing.song_volume;
+        let track = session(&app).audio.attach_backing().unwrap();
+        app.change_pause_setting(PauseRow::Vocals, -1);
+        let state = app.update_pause(16.).unwrap().0;
+        assert_eq!(state.vocals.source, rsing_audio::VocalSource::Preparing);
+        assert_eq!(state.vocals.level, 95);
+        assert_eq!(state.row, PauseRow::Vocals);
+        app.key_down(KeyCode::KeyK, None);
+        assert_eq!(app.update_pause(16.).unwrap().0.vocals.level, 0);
+        app.key_down(KeyCode::ArrowRight, None);
+        assert_eq!(app.settings.singing.vocal_level, 5);
+        assert_eq!(session(&app).audio.vocal_status().level, 5);
+        app.change_pause_setting(PauseRow::Vocals, 25);
+        assert_eq!(app.settings.singing.vocal_level, 100);
+        assert_eq!(app.settings.singing.song_volume, master);
+        assert!(app.user_paused());
+        drop(track);
     }
 
     #[test]

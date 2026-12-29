@@ -371,6 +371,7 @@ pub(super) fn draw(
     if show.recording {
         draw_recording(text, gpu, list, w, h);
     }
+    crate::stage_extras::draw_vocals(view.vocals, text, gpu, list, w, h);
     let bar = list.items.len();
     draw_time(text, gpu, list, &stage, sheets, view, show);
     list.present_since(bar, [0.0, 0.0], time);
@@ -848,7 +849,13 @@ fn draw_time(
     view: &GameplayView<'_>,
     show: &Show,
 ) {
-    let (s, r) = (stage.scale, stage.time);
+    let (s, mut r) = (stage.scale, stage.time);
+    if view.vocals.source != rsing_audio::VocalSource::Off {
+        // Leave the left of the footer to the persistent vocal control.
+        let left = r.w * 0.36;
+        r.x += left;
+        r.w -= left;
+    }
     let now_ms = sheets[0].now_ms;
     let origin = view.playback_start_ms.unwrap_or(0.0);
     let last = sheets.iter().map(|sheet| sheet.model.end_ms());

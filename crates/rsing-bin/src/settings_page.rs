@@ -108,6 +108,7 @@ impl App {
             }
             Some(Row::SongFolders) => self.open_song_folders(),
             Some(Row::SkippedSongs) => self.open_skipped_songs(),
+            Some(Row::Demucs) => self.open_demucs(),
             Some(Row::UltraStar) => self.open_ultrastar(),
             Some(Row::ResetAll) => self.open_confirmation(AppState::ConfirmReset),
             Some(Row::Canti) => self.change_setting(1),

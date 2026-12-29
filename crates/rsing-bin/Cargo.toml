@@ -12,7 +12,9 @@ name = "rsing"
 path = "src/main.rs"
 
 [dependencies]
+arboard = { version = "3.7", default-features = false }
 rsing-audio = { path = "../rsing-audio" }
+rsing-stems = { path = "../rsing-stems" }
 rsing-format = { path = "../rsing-format" }
 rsing-library = { path = "../rsing-library" }
 rsing-phone = { path = "../rsing-phone" }

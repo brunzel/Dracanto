@@ -342,10 +342,15 @@ little more since then, above all on Easy. Rules that change what is measured ne
 - **Loudness.** Songs, previews and videos are brought to −16 LUFS (BS.1770) with −12 to +6 dB and
   a peak of at most −1 dBFS. The gain is constant within a song and measured on the worker that
   decodes it. A setting switches this off for the songs that are decoded afterwards.
-- **The voice of the song can be removed** by taking out what is equal in both stereo channels. Below
-  120 Hz everything stays, because bass and drums are in the middle too. It is no separation: other
-  sound from the middle goes as well, and a mono file has nothing left to compare. The game says so
-  then. The change is a ramp of 60 ms.
+- **Backing tracks.** The stage prefers supplied instrumental and vocal files. The optional
+  `rsing-stems` worker separates vocals with a verified local model and subtracts them from the mix.
+  A replaceable queue holds one song. An idle engine expires after 90 seconds. The disk cache is
+  keyed by model, format and decoded recording. Only completed files are published. Playback
+  reads immutable one-second blocks at the master sample position and ramps over 60 ms.
+  Missing blocks fall back to the original. Without a backing source, the vocal slider and K
+  control the stereo center filter above 120 Hz. The stage shows the applied level for five
+  seconds after activation or a change. The pause menu shows the selected level throughout.
+  The manual benchmark bypasses the cache and compares the same local excerpt.
 - **Clicks on notes and beats** are placed in song time and mixed into the output only. The
   visualizer does not see them, and the clock does not move. Both extras (`extras.rs`) run in the
   output callback on data that was prepared before, without a lock or an allocation.

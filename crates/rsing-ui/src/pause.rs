@@ -24,11 +24,11 @@ const PADDING: f32 = 32.0;
 /// Four singers with five digits and five stars side by side need this much;
 /// more of them stand in two rows.
 const WIDTH: f32 = 868.0;
-const HEIGHT: f32 = 460.0;
+const HEIGHT: f32 = 490.0;
 /// Below the top of the panel: singers, buttons and quick settings.
 const SINGERS: (f32, f32) = (188.0, 72.0);
 const BUTTONS: (f32, f32) = (278.0, 44.0);
-const SETTINGS: (f32, f32) = (336.0, 44.0);
+const SETTINGS: (f32, f32) = (336.0, 39.0);
 const GAP: f32 = 8.0;
 /// The help for a muted microphone below the panel: distance and height.
 const HELP: (f32, f32) = (14.0, 98.0);
@@ -42,21 +42,24 @@ pub enum PauseRow {
     /// The delay of this player's microphone.
     MicDelay(usize),
     LyricsSize,
+    Vocals,
 }
 
 impl PauseRow {
     /// The next row in this direction; the first and last ones are the end.
     /// Each of the `singers` has a delay.
     pub fn step(self, delta: i32, singers: usize) -> Self {
-        let last = singers as i32 + 1;
+        let last = singers as i32 + 2;
         let place = match self {
             Self::Buttons => 0,
             Self::MicDelay(player) => player as i32 + 1,
-            Self::LyricsSize => last,
+            Self::LyricsSize => last - 1,
+            Self::Vocals => last,
         };
         match (place + delta).clamp(0, last) {
             0 => Self::Buttons,
-            place if place == last => Self::LyricsSize,
+            place if place == last => Self::Vocals,
+            place if place == last - 1 => Self::LyricsSize,
             place => Self::MicDelay(place as usize - 1),
         }
     }
@@ -79,6 +82,7 @@ pub struct PauseScene {
     /// nobody knows which one that is.
     pub mic_delays: Vec<Option<i64>>,
     pub lyrics_large: bool,
+    pub vocals: rsing_audio::VocalStatus,
     pub row: PauseRow,
 }
 
@@ -186,6 +190,41 @@ pub fn draw(
         list,
         hits,
     );
+    let row = PauseRow::Vocals;
+    let r = Rect::new(
+        first.x,
+        first.y + 2. * (first.h + GAP * s),
+        first.w,
+        first.h,
+    );
+    let status = crate::stage_extras::vocal_caption(scene.vocals.source);
+    let caption = if matches!(scene.vocals.source, rsing_audio::VocalSource::Off) {
+        format!("{} · {status}", tr("Original vocals"))
+    } else {
+        status
+    };
+    let caption = format!("{caption}    U −   I +");
+    draw_setting(
+        row,
+        &caption,
+        &format!("{} %", scene.vocals.level),
+        scene.row == row,
+        r,
+        s,
+        text,
+        gpu,
+        list,
+        hits,
+    );
+    let x = r.right() - 174. * s;
+    let y = r.bottom() - 7. * s;
+    let width = 110. * s;
+    let ink = if scene.row == row { SCRIM } else { ACCENT };
+    list.rrect(x, y, width, 3. * s, 1.5 * s, ink.with_alpha(0.3));
+    let filled = width * (scene.vocals.level as f32 / 100.).clamp(0., 1.);
+    if filled > 0. {
+        list.rrect(x, y, filled, 3. * s, 1.5 * s, ink);
+    }
 }
 
 fn delay_label(scene: &PauseScene, player: usize) -> String {
@@ -558,7 +597,7 @@ fn draw_setting(
     let font = FontSpec::body(18.0 * s);
     let arrow = 44.0 * s;
     let value_w = 150.0 * s;
-    let y = r.y + 10.0 * s;
+    let y = r.centery() - 12.0 * s;
     let room = r.w - 2.0 * arrow - value_w - 40.0 * s;
     label(text, gpu, list, name, r.x + 18.0 * s, y, font, ink, room);
     let values = r.right() - 2.0 * arrow - value_w;
@@ -599,12 +638,14 @@ mod tests {
 
     #[test]
     fn rows_are_walked_to_their_ends() {
-        use PauseRow::{Buttons, LyricsSize, MicDelay};
+        use PauseRow::{Buttons, LyricsSize, MicDelay, Vocals};
         assert_eq!(PauseRow::default(), Buttons);
         assert_eq!(Buttons.step(-1, 1), Buttons);
         assert_eq!(Buttons.step(1, 1), MicDelay(0));
         assert_eq!(MicDelay(0).step(1, 1), LyricsSize);
-        assert_eq!(LyricsSize.step(1, 1), LyricsSize);
+        assert_eq!(LyricsSize.step(1, 1), Vocals);
+        assert_eq!(Vocals.step(1, 1), Vocals);
+        assert_eq!(Vocals.step(-1, 1), LyricsSize);
         assert_eq!(LyricsSize.step(-1, 1), MicDelay(0));
         // Everybody has their own microphone.
         assert_eq!(MicDelay(0).step(1, 3), MicDelay(1));
@@ -778,7 +819,7 @@ mod tests {
             assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= w && r.bottom() <= h);
             let mut last = cover(w, h).bottom();
             let mut settings = band(SETTINGS, w, h);
-            settings.h = 2.0 * settings.h + GAP * s;
+            settings.h = 3.0 * settings.h + 2. * GAP * s;
             for place in [band(SINGERS, w, h), band(BUTTONS, w, h), settings] {
                 assert!(place.y >= last + 8.0 * s);
                 last = place.bottom();

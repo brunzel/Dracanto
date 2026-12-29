@@ -12,7 +12,14 @@ pub fn missing_files(chart: &Path) -> Vec<String> {
     };
     let folder = chart.parent().unwrap_or(Path::new(""));
     let data = song.metadata;
-    let names = [data.audio, data.video, data.cover, data.background];
+    let names = [
+        data.audio,
+        data.video,
+        data.cover,
+        data.background,
+        data.instrumental,
+        data.vocals,
+    ];
     let names = names.into_iter().flatten().filter(|name| !name.is_empty());
     names
         .filter(|name| resolve_name(folder, Some(name)).is_none())
@@ -32,8 +39,14 @@ mod tests {
         std::fs::write(&chart, good).unwrap();
         std::fs::write(folder.path().join("a.mp3"), "").unwrap();
         assert!(missing_files(&chart).is_empty());
-        let bad = good.replace("#BPM", "#COVER:gone.jpg\n#VIDEO:\n#BPM");
+        let bad = good.replace(
+            "#BPM",
+            "#INSTRUMENTAL:missing.flac\n#VOCALS:missing.ogg\n#COVER:gone.jpg\n#VIDEO:\n#BPM",
+        );
         std::fs::write(&chart, bad).unwrap();
-        assert_eq!(missing_files(&chart), ["gone.jpg"]);
+        assert_eq!(
+            missing_files(&chart),
+            ["gone.jpg", "missing.flac", "missing.ogg"]
+        );
     }
 }

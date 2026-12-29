@@ -79,6 +79,7 @@
 | `V` | Change the view |
 | `N` | Hide notes, points, lyrics and time, one after the other |
 | `L` | Hide or show the lyrics |
+| `U` `I` | Original vocals |
 | `K` | Remove the voice or bring it back |
 | `W` | Camera on or off |
 | `A` | Picture format |

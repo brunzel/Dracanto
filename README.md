@@ -70,6 +70,10 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
 <sub>The songs, artists and singers in the pictures and videos are invented and
 [made with AI](#made-with-ai).</sub>
 
+**Optional backing tracks.** Under **Settings → Sound → Vocal separation** you can download
+HTDemucs and test a local song. Separation is off by default. No model is included.
+See [Sound settings](docs/help/en/settings.md#vocal-separation).
+
 ## Download
 
 Get the file for your computer from the
