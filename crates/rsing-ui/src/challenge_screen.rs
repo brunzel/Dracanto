@@ -8,6 +8,7 @@ use crate::{
     rules::{Mode, Verdict},
     starlight, AppState,
 };
+use rsing_library::timed_lyrics::TimedLyrics;
 use rsing_render::*;
 
 /// Album artwork shares the disc's center and reveal motion in the song card.
@@ -170,6 +171,7 @@ pub fn draw(
     error: Option<&str>,
     has_cover: bool,
     audio_duration_ms: Option<f64>,
+    words: Option<&TimedLyrics>,
     gpu: &Gpu,
     text: &mut TextRenderer,
     list: &mut DrawList,
@@ -202,6 +204,7 @@ pub fn draw(
             error,
             has_cover,
             audio_duration_ms,
+            words,
         );
     } else {
         draw_table(&mut c, challenge);
@@ -377,6 +380,7 @@ fn draw_round(
     error: Option<&str>,
     has_cover: bool,
     audio_duration_ms: Option<f64>,
+    words: Option<&TimedLyrics>,
 ) {
     let Some(round) = challenge.current() else {
         return;
@@ -528,7 +532,7 @@ fn draw_round(
         c.label(&label, 1162.0 - width, 403.0, 22.0, width, TEXT_DIM);
         let lyric_window = challenge
             .preview_position_ms
-            .and_then(|ms| song.lyrics.timed.smooth_window(ms));
+            .and_then(|ms| words?.smooth_window(ms));
         if let Some((window, prefix, _through, fraction)) = lyric_window {
             let font = FontSpec::body(23.0 * c.scale);
             let artist_width =

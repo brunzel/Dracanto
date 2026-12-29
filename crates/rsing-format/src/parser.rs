@@ -74,8 +74,13 @@ pub fn read_song(path: impl AsRef<Path>) -> std::io::Result<Song> {
 /// Decode and parse a song file. The names of a CP1250 chart are also kept as
 /// the CP1252 fallback reads them, because its scores are stored under them.
 pub fn parse_song_bytes(data: &[u8]) -> Song {
-    let mut song = parse_song(&decode_song_bytes(data));
-    if names_cp1250(data) && std::str::from_utf8(data).is_err() {
+    let without_bom = data.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(data);
+    let mut song = match std::str::from_utf8(without_bom) {
+        Ok(text) => parse_song(text),
+        Err(_) => parse_song(&decode_song_bytes(data)),
+    };
+    // Nearly every chart is UTF-8, and that is known faster than the tag is found.
+    if std::str::from_utf8(data).is_err() && names_cp1250(data) {
         let before = parse_song(&decode_cp1252(data)).metadata;
         let names = (before.title, before.artist);
         let now = (&song.metadata.title, &song.metadata.artist);
@@ -185,17 +190,17 @@ pub fn parse_song(text: &str) -> Song {
             }
             Some(parts) => {
                 let mut warnings = Vec::new();
-                let (pitch, pitch_ok) = parse_pitch(&parts.pitch);
+                let (pitch, pitch_ok) = parse_pitch(parts.pitch);
                 if !pitch_ok {
                     warnings.push(format!(
                         "non-integer pitch {} coerced to 0: {}",
-                        py_repr(&parts.pitch),
+                        py_repr(parts.pitch),
                         py_repr(&py_trunc(line))
                     ));
                 }
                 // Garbage degrades to 0.0: one bad number must not cost the song.
-                let start = py_parse_f64(&parts.start).unwrap_or(0.0);
-                let length = py_parse_f64(&parts.length).unwrap_or(0.0);
+                let start = py_parse_f64(parts.start).unwrap_or(0.0);
+                let length = py_parse_f64(parts.length).unwrap_or(0.0);
                 if !valid_beat(start) || !valid_beat(length) {
                     song.warnings.push(format!(
                         "note with out-of-range beats ignored: {}",
@@ -221,12 +226,22 @@ pub fn parse_song(text: &str) -> Song {
                     text,
                     space_before: has_lyric && starts_word,
                 };
-                for track in &mut tracks[section.tracks()] {
-                    let mut note = note.clone();
+                let add = |track: &mut Track, mut note: Note| {
                     if song.metadata.relative {
                         note.start_beat += track.offset;
                     }
-                    track.open.get_or_insert_default().notes.push(note);
+                    let line = track.open.get_or_insert_default();
+                    if line.notes.is_empty() {
+                        line.notes.reserve(8);
+                    }
+                    line.notes.push(note);
+                };
+                // Only what both sing needs a second copy.
+                if let [first, others @ ..] = &mut tracks[section.tracks()] {
+                    for track in others {
+                        add(track, note.clone());
+                    }
+                    add(first, note);
                 }
                 in_parts |= section != Section::Common;
                 song.warnings.extend(warnings);
@@ -271,9 +286,9 @@ pub fn parse_song(text: &str) -> Song {
 
 /// Many charts put the end of a held word on its continuation note, as in
 /// `~n` or `~,`. The tilde only says that the vowel goes on.
-fn visible_text(text: String) -> String {
-    if !text.contains('~') {
-        return text;
+fn visible_text(text: &str) -> String {
+    if !text.as_bytes().contains(&b'~') {
+        return text.to_string();
     }
     let rest = text.replace('~', "");
     let rest = rest.trim();
@@ -369,7 +384,16 @@ fn list_values(value: &str) -> Vec<String> {
 
 /// A decimal number. Some files use a comma as the decimal separator.
 pub(crate) fn py_parse_f64(value: &str) -> Option<f64> {
-    value.replace(',', ".").trim().parse::<f64>().ok()
+    if value.contains(',') {
+        return value.replace(',', ".").trim().parse::<f64>().ok();
+    }
+    let value = value.trim();
+    // Beats are nearly always short whole numbers, which are exact in an `f64`.
+    if !value.is_empty() && value.len() <= 9 && value.bytes().all(|b| b.is_ascii_digit()) {
+        let digits = value.bytes().map(|b| u32::from(b - b'0'));
+        return Some(digits.fold(0, |sum, digit| sum * 10 + digit).into());
+    }
+    value.parse::<f64>().ok()
 }
 
 /// Like [`py_parse_f64`] for tags: infinities and NaN count as unparsable.
@@ -536,13 +560,13 @@ fn parse_beat(rest: &str) -> Option<f64> {
     rest.parse::<f64>().ok().filter(|v| valid_beat(*v))
 }
 
-struct NoteParts {
+struct NoteParts<'a> {
     kind: char,
-    start: String,
-    length: String,
-    pitch: String,
+    start: &'a str,
+    length: &'a str,
+    pitch: &'a str,
     /// Trimmed note text.
-    text: String,
+    text: &'a str,
     /// Number of leading whitespace chars in the raw remainder.
     leading: usize,
     /// Whitespace after a nonempty lyric or continuation marker.
@@ -550,7 +574,7 @@ struct NoteParts {
 }
 
 /// `^([:*FRG])\s+(\S+)\s+(\S+)\s+(\S+)(.*)$` without a regex dependency.
-fn parse_note_line(line: &str) -> Option<NoteParts> {
+fn parse_note_line(line: &str) -> Option<NoteParts<'_>> {
     let kind = line.chars().next()?;
     NoteType::from_symbol(kind)?;
     let rest = &line[1..]; // kind is one ASCII byte
@@ -559,8 +583,8 @@ fn parse_note_line(line: &str) -> Option<NoteParts> {
     }
 
     let mut pos = 0usize;
-    let mut tokens: Vec<&str> = Vec::with_capacity(4);
-    while tokens.len() < 3 {
+    let mut tokens = [""; 3];
+    for token in &mut tokens {
         // Whitespace separator (guaranteed before every token by construction,
         // but verify for the first).
         let mut any_ws = false;
@@ -586,21 +610,70 @@ fn parse_note_line(line: &str) -> Option<NoteParts> {
                 break;
             }
         }
-        tokens.push(&rest[start..pos]);
+        *token = &rest[start..pos];
     }
 
     let raw_text = &rest[pos..];
+    let text = raw_text.trim();
     let leading = raw_text
         .chars()
         .take_while(|c: &char| c.is_whitespace())
         .count();
     Some(NoteParts {
         kind,
-        start: tokens[0].to_string(),
-        length: tokens[1].to_string(),
-        pitch: tokens[2].to_string(),
-        text: raw_text.trim().to_string(),
+        start: tokens[0],
+        length: tokens[1],
+        pitch: tokens[2],
+        text,
         leading,
-        trailing: !raw_text.trim().is_empty() && raw_text.ends_with(char::is_whitespace),
+        trailing: !text.is_empty() && raw_text.ends_with(char::is_whitespace),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_whole_numbers_read_like_all_others() {
+        for text in [
+            "0",
+            "7",
+            "007",
+            " 42 ",
+            "123456789",
+            "999999999",
+            "1234567890",
+            "4294967296",
+            "1.5",
+            "-3",
+            "+3",
+            "1e3",
+            ".5",
+            "",
+            " ",
+            "x",
+            "1 2",
+            "\u{663}",
+        ] {
+            assert_eq!(py_parse_f64(text), text.trim().parse().ok(), "{text:?}");
+        }
+        assert_eq!(py_parse_f64("12,5"), Some(12.5));
+        assert_eq!(py_parse_f64("1,2,3"), None);
+    }
+
+    #[test]
+    fn a_mark_at_the_start_changes_nothing_in_any_encoding() {
+        let chart = "#TITLE:Žluť\n#ARTIST:A\n#BPM:120\n#AUDIO:a.mp3\n: 0 4 0 la\nE\n";
+        let plain = parse_song_bytes(chart.as_bytes());
+        assert_eq!(plain, parse_song(chart));
+        let marked = [&[0xEF, 0xBB, 0xBF], chart.as_bytes()].concat();
+        assert_eq!(parse_song_bytes(&marked), plain);
+        // The tag does not matter if the bytes are UTF-8.
+        let tagged = format!("#ENCODING:CP1250\n{chart}");
+        assert_eq!(
+            parse_song_bytes(tagged.as_bytes()).metadata.recorded_as,
+            None
+        );
+    }
 }

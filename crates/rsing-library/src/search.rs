@@ -8,7 +8,6 @@ use std::sync::Arc;
 pub struct SearchText {
     text: Arc<str>,
     folded: Arc<str>,
-    pub timed: Arc<crate::timed_lyrics::TimedLyrics>,
 }
 
 impl SearchText {
@@ -16,7 +15,6 @@ impl SearchText {
         Self {
             folded: fold(&text).into(),
             text: text.into(),
-            timed: Default::default(),
         }
     }
 
@@ -24,25 +22,25 @@ impl SearchText {
         // A phrase break is a word boundary. Keep the voices of a duet apart so a
         // query cannot accidentally join the end of one singer to another.
         let sections = [&song.lines, &song.p1_lines, &song.p2_lines];
-        let mut result = Self::new(
+        Self::new(
             sections
                 .into_iter()
                 .map(|lines| {
-                    lines
-                        .iter()
-                        .map(|line| line.lyric())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" ")
+                    let mut text = String::new();
+                    for line in lines {
+                        for word in line.lyric().split_whitespace() {
+                            if !text.is_empty() {
+                                text.push(' ');
+                            }
+                            text.push_str(word);
+                        }
+                    }
+                    text
                 })
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
                 .join("\n"),
-        );
-        result.timed = Arc::new(crate::timed_lyrics::TimedLyrics::from_song(song));
-        result
+        )
     }
 
     /// Whether the text contains `query`, which the caller has run through
@@ -173,7 +171,16 @@ pub fn name_ranges(name: &str, typed: &str, title: &str, artist: &str) -> Vec<Ra
 /// with the letters, quotes and dashes that every keyboard types. Charts mix ’,
 /// ´ and ', so nobody could guess the spelling that finds a song.
 pub fn fold(text: &str) -> String {
-    text.chars().flat_map(folded_letters).collect()
+    let mut folded = String::with_capacity(text.len());
+    for c in text.chars() {
+        // Nothing but the accent grave stands for another sign in ASCII.
+        if c.is_ascii() && c != '`' {
+            folded.push(c.to_ascii_lowercase());
+        } else {
+            folded.extend(folded_letters(c));
+        }
+    }
+    folded
 }
 
 fn folded_letters(c: char) -> impl Iterator<Item = char> {
@@ -288,6 +295,17 @@ pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_letters_take_a_short_way_to_the_same_result() {
+        for c in ('\0'..='\u{7f}')
+            .chain('\u{80}'..='\u{24f}')
+            .chain("’„–ʼ′\u{202f}".chars())
+        {
+            let long_way: String = folded_letters(c).collect();
+            assert_eq!(fold(&c.to_string()), long_way, "{c:?}");
+        }
+    }
 
     #[test]
     fn reconstructs_syllables_spaces_melismas_and_both_voices() {

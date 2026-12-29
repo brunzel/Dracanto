@@ -5,11 +5,16 @@
 //!
 //! Skips and logs invalid/unparseable song folders rather than failing.
 
-use std::collections::BTreeMap;
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
+use std::io::Read;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
 
-use rsing_format::{read_song, validate, Song, SongMetadata};
+use rsing_format::{parse_song_bytes, validate, Song, SongMetadata};
 
 use crate::files::real_path;
 
@@ -97,10 +102,6 @@ pub fn resolve_name(folder: &Path, name: Option<&String>) -> Option<String> {
     found.next().is_none().then_some(first)
 }
 
-fn resolve(folder: &Path, name: Option<&String>) -> Option<PathBuf> {
-    resolve_name(folder, name).map(|name| folder.join(name))
-}
-
 /// A file name without upper case and accents.
 fn comparable(name: &str) -> String {
     name.chars()
@@ -115,36 +116,142 @@ fn candidates(folder: &Path, mut txts: Vec<PathBuf>) -> Vec<PathBuf> {
     txts
 }
 
-/// Collect the txt files below `dir`. `open` holds the real paths of the
-/// folders from the library root down to `dir`. A folder that is already open
-/// is not entered again: a link to a parent folder would repeat it forever.
-fn collect_txts(dir: &Path, open: &mut Vec<PathBuf>, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+/// A folder that is still to be read. `open` holds the real paths of the folders from
+/// the library root down to it. A folder that is already open is not entered again: a
+/// link to a parent folder would repeat it forever.
+struct Unread {
+    path: PathBuf,
+    open: Vec<PathBuf>,
+}
+
+/// What stands in one folder.
+#[derive(Default)]
+struct Listing {
+    folder: PathBuf,
+    txts: Vec<PathBuf>,
+    files: Files,
+    below: Vec<Unread>,
+}
+
+/// The names of the files in a song folder. They are known from the search for charts,
+/// and asking the disk again for every cover takes long on a network share.
+#[derive(Default)]
+struct Files(HashSet<OsString>);
+
+impl Files {
+    /// Like [`resolve_name`].
+    fn resolve(&self, folder: &Path, name: Option<&String>) -> Option<String> {
+        let name = name?;
+        if self.0.contains(OsStr::new(name)) {
+            return Some(name.clone());
+        }
+        // A link, or a spelling that only the system understands.
+        if folder.join(name).is_file() {
+            return Some(name.clone());
+        }
+        let wanted = comparable(name);
+        let names = self.0.iter().filter_map(|file| file.to_str());
+        let mut same = names.filter(|file| comparable(file) == wanted);
+        let first = same.next()?;
+        same.next().is_none().then(|| first.to_string())
+    }
+}
+
+fn read_folder(dir: &Unread) -> Listing {
+    let mut listing = Listing {
+        folder: dir.path.clone(),
+        ..Default::default()
+    };
+    let Ok(entries) = std::fs::read_dir(&dir.path) else {
+        return listing;
     };
     for entry in entries.flatten() {
+        let name = entry.file_name();
         // macOS writes AppleDouble companions (`._song.txt`) when it copies
         // onto non-HFS media or through tar; they are metadata, not songs.
-        if entry.file_name().to_string_lossy().starts_with("._") {
+        if name.to_string_lossy().starts_with("._") {
             continue;
         }
         let path = entry.path();
+        let kind = entry.file_type();
         // Only a link has to be followed to know what and where it is.
-        let folder = match entry.file_type() {
-            Ok(kind) if kind.is_dir() => open.last().map(|parent| parent.join(entry.file_name())),
+        let folder = match &kind {
+            Ok(kind) if kind.is_dir() => dir.open.last().map(|parent| parent.join(&name)),
             Ok(kind) if kind.is_symlink() && path.is_dir() => Some(real_path(&path)),
             _ => None,
         };
         if let Some(real) = folder {
-            if !open.contains(&real) {
-                open.push(real);
-                collect_txts(&path, open, out);
-                open.pop();
+            if !dir.open.contains(&real) {
+                let open = dir.open.iter().cloned().chain([real]).collect();
+                listing.below.push(Unread { path, open });
             }
-        } else if is_txt(&path) {
-            out.push(path);
+            continue;
+        }
+        if is_txt(&path) {
+            listing.txts.push(path);
+        }
+        let is_file = match kind {
+            Ok(kind) if !kind.is_symlink() => kind.is_file(),
+            _ => entry.path().is_file(),
+        };
+        if is_file {
+            listing.files.0.insert(name);
         }
     }
+    listing.txts.sort();
+    listing
+}
+
+/// The folders with charts below `root`, in the order of their paths. All folders of one
+/// depth are read at the same time.
+fn song_folders(root: &Path) -> Vec<Listing> {
+    let mut unread = vec![Unread {
+        path: root.to_path_buf(),
+        open: vec![real_path(root)],
+    }];
+    let mut found = Vec::new();
+    while !unread.is_empty() {
+        let read = on_threads(&unread, read_folder);
+        unread = Vec::new();
+        for mut listing in read.into_iter().flatten() {
+            unread.append(&mut listing.below);
+            if !listing.txts.is_empty() {
+                found.push(listing);
+            }
+        }
+    }
+    found.sort_by(|a, b| a.folder.cmp(&b.folder));
+    found
+}
+
+/// Do the work for every item and keep their order. Every thread takes the next item when
+/// it is done with one, so a slow core or a slow folder holds nobody up. An item whose
+/// work panics is `None`.
+fn on_threads<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<Option<R>> {
+    let next = AtomicUsize::new(0);
+    let take = || {
+        let mut done = Vec::new();
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(at) else {
+                return done;
+            };
+            let result = catch_unwind(AssertUnwindSafe(|| work(item)));
+            done.push((at, result.ok()));
+        }
+    };
+    let mut results: Vec<Option<R>> = items.iter().map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..SCAN_THREADS.min(items.len()))
+            .map(|_| scope.spawn(take))
+            .collect();
+        for worker in workers {
+            for (at, result) in worker.join().unwrap_or_default() {
+                results[at] = result;
+            }
+        }
+    });
+    results
 }
 
 fn is_txt(path: &Path) -> bool {
@@ -161,11 +268,11 @@ pub fn scan_library(root: &Path) -> Library {
 /// nothing of the others. With `every_version`, a folder gives all its different
 /// charts instead of its first solo chart and its first duet.
 ///
-/// Reading and parsing charts is independent work, so the folders are divided
-/// among the processor cores. The result keeps the order of the folders.
+/// Reading and parsing charts is independent work, so several threads share the
+/// folders. The result keeps their order.
 pub fn scan_folders(roots: &[PathBuf], every_version: bool) -> Library {
     let mut lib = Library::default();
-    let mut folders: Vec<(&Path, PathBuf, Vec<PathBuf>)> = Vec::new();
+    let mut folders: Vec<(&Path, Listing)> = Vec::new();
     for root in separate(roots) {
         if !root.is_dir() {
             lib.errors
@@ -176,55 +283,69 @@ pub fn scan_folders(roots: &[PathBuf], every_version: bool) -> Library {
             });
             continue;
         }
-        let mut txts = Vec::new();
-        collect_txts(root, &mut vec![real_path(root)], &mut txts);
-        txts.sort();
-        let mut by_folder: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-        for txt in txts {
-            if let Some(parent) = txt.parent() {
-                by_folder.entry(parent.to_path_buf()).or_default().push(txt);
-            }
-        }
-        let songs = by_folder.into_iter();
-        folders.extend(songs.map(|(folder, txts)| (root, folder, txts)));
+        let found = song_folders(root);
+        folders.extend(found.into_iter().map(|listing| (root, listing)));
     }
 
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(MAX_SCAN_THREADS);
-    std::thread::scope(|scope| {
-        let parts: Vec<_> = folders
-            .chunks(folders.len().div_ceil(threads).max(1))
-            .map(|part| {
-                scope.spawn(move || {
-                    let mut found = Library::default();
-                    for (root, folder, txts) in part {
-                        for kind in scan_folder(root, folder, txts, every_version) {
-                            found.errors.extend(kind.message(folder));
-                            found.skipped.extend(kind.skipped());
-                            found.songs.extend(kind.used);
-                        }
-                    }
-                    found
-                })
-            })
-            .collect();
-        for part in parts {
-            // A chart that breaks the parser must not hide the whole library.
-            match part.join() {
-                Ok(found) => {
-                    lib.songs.extend(found.songs);
-                    lib.errors.extend(found.errors);
-                    lib.skipped.extend(found.skipped);
-                }
-                Err(_) => lib.errors.push("part of the library is unreadable".into()),
-            }
-        }
+    let cores = Cores::new(std::thread::available_parallelism().map_or(1, |n| n.get()));
+    let read = on_threads(&folders, |(root, listing)| {
+        scan_folder(root, listing, &cores, every_version)
     });
+    for ((_, listing), kinds) in folders.iter().zip(read) {
+        // A chart that breaks the parser must not hide the whole library.
+        let Some(kinds) = kinds else {
+            lib.errors
+                .push(format!("folder {} is unreadable", listing.folder.display()));
+            continue;
+        };
+        for kind in kinds {
+            lib.errors.extend(kind.message(&listing.folder));
+            lib.skipped.extend(kind.skipped());
+            lib.songs.extend(kind.used);
+        }
+    }
     lib
 }
 
-const MAX_SCAN_THREADS: usize = 8;
+/// So many files are read at the same time, also on a computer with two cores: on a
+/// network share the threads mostly wait.
+const SCAN_THREADS: usize = 8;
+
+/// Lets no more threads compute than there are cores, so that the menu stays smooth on a
+/// small computer while the others wait for the disk.
+struct Cores {
+    free: Mutex<usize>,
+    returned: Condvar,
+}
+
+impl Cores {
+    fn new(count: usize) -> Self {
+        Self {
+            free: Mutex::new(count),
+            returned: Condvar::new(),
+        }
+    }
+
+    /// Wait for a core. It is free again when the result is dropped, also by a panic.
+    fn take(&self) -> Core<'_> {
+        let free = self.free.lock().expect("no panic with this lock");
+        let mut free = self
+            .returned
+            .wait_while(free, |free| *free == 0)
+            .expect("no panic with this lock");
+        *free -= 1;
+        Core(self)
+    }
+}
+
+struct Core<'a>(&'a Cores);
+
+impl Drop for Core<'_> {
+    fn drop(&mut self) {
+        *self.0.free.lock().expect("no panic with this lock") += 1;
+        self.0.returned.notify_one();
+    }
+}
 
 /// The song folders that no other one contains, so that no song is there twice.
 /// One that is missing stays, wherever it would be: the player has to know it.
@@ -245,11 +366,12 @@ fn separate(roots: &[PathBuf]) -> Vec<&Path> {
 }
 
 /// The solo charts and the duets of one folder, in this order.
-fn scan_folder(root: &Path, folder: &Path, txts: &[PathBuf], every_version: bool) -> [Kind; 2] {
+fn scan_folder(root: &Path, listing: &Listing, cores: &Cores, every_version: bool) -> [Kind; 2] {
+    let folder = listing.folder.as_path();
     let category = category(root, folder);
     let mut kinds = [Kind::default(), Kind::default()];
-    for path in candidates(folder, txts.to_vec()) {
-        let (duet, chart) = read_chart(&path, &category);
+    for path in candidates(folder, listing.txts.clone()) {
+        let (duet, chart) = read_chart(&path, &category, Some((&listing.files, cores)));
         // The folder may still have a song, so the message names the file.
         let chart = chart.map_err(|reason| SkippedSong { path, reason });
         kinds[usize::from(duet)].add(chart, every_version);
@@ -363,7 +485,7 @@ fn category(root: &Path, folder: &Path) -> String {
 /// `category` depends on the place in the library, not on the chart. Whoever
 /// reads a chart again passes the category that it had.
 pub fn read_song_entry(txt_path: &Path, category: &str) -> Result<SongIndexEntry, String> {
-    let (_, chart) = read_chart(txt_path, category);
+    let (_, chart) = read_chart(txt_path, category, None);
     chart.map_err(|reason| reason.to_string())
 }
 
@@ -382,7 +504,7 @@ pub fn read_new_song(root: &Path, txt_path: &Path) -> Result<SongIndexEntry, Str
 /// the list, and that can be this one.
 pub fn chosen_of_its_kind(txt_path: &Path) -> Option<PathBuf> {
     let folder = txt_path.parent()?;
-    let (duet, _) = read_chart(txt_path, "");
+    let (duet, _) = read_chart(txt_path, "", None);
     let files = std::fs::read_dir(folder).ok()?.flatten();
     let hidden = |path: &PathBuf| {
         let name = path.file_name().unwrap_or_default();
@@ -393,7 +515,8 @@ pub fn chosen_of_its_kind(txt_path: &Path) -> Option<PathBuf> {
         .filter(|path| is_txt(path) && !hidden(path) && path.is_file())
         .collect();
     txts.sort();
-    let usable = |path: &PathBuf| matches!(read_chart(path, ""), (kind, Ok(_)) if kind == duet);
+    let usable =
+        |path: &PathBuf| matches!(read_chart(path, "", None), (kind, Ok(_)) if kind == duet);
     let mut charts = candidates(folder, txts).into_iter().filter(usable);
     let first = charts.next()?;
     charts.next().map(|_| first)
@@ -401,26 +524,53 @@ pub fn chosen_of_its_kind(txt_path: &Path) -> Option<PathBuf> {
 
 /// Whether a chart is a duet, which is also known of one with a problem, and
 /// its entry.
-fn read_chart(txt_path: &Path, category: &str) -> (bool, Result<SongIndexEntry, SkipReason>) {
-    match read_song(txt_path) {
-        Ok(song) => (song.is_duet(), song_entry(song, txt_path, category)),
-        Err(_) => (false, Err(SkipReason::Unreadable)),
-    }
+fn read_chart(
+    txt_path: &Path,
+    category: &str,
+    scan: Option<(&Files, &Cores)>,
+) -> (bool, Result<SongIndexEntry, SkipReason>) {
+    let Ok((data, changed)) = read_with_time(txt_path) else {
+        return (false, Err(SkipReason::Unreadable));
+    };
+    let _core = scan.map(|(_, cores)| cores.take());
+    let song = parse_song_bytes(&data);
+    let files = scan.map(|(files, _)| files);
+    let duet = song.is_duet();
+    (duet, song_entry(song, changed, txt_path, category, files))
 }
 
-fn song_entry(song: Song, txt_path: &Path, category: &str) -> Result<SongIndexEntry, SkipReason> {
+/// The bytes of a file and the time of its last change, without asking for it by name again.
+fn read_with_time(path: &Path) -> std::io::Result<(Vec<u8>, i64)> {
+    let mut file = std::fs::File::open(path)?;
+    let about = file.metadata()?;
+    let mut data = Vec::with_capacity(about.len() as usize + 1);
+    file.read_to_end(&mut data)?;
+    Ok((data, changed(&about)))
+}
+
+fn song_entry(
+    song: Song,
+    changed: i64,
+    txt_path: &Path,
+    category: &str,
+    files: Option<&Files>,
+) -> Result<SongIndexEntry, SkipReason> {
     let folder = txt_path.parent().unwrap_or(Path::new(""));
     let problems = validate(&song);
     if !problems.is_empty() {
         return Err(SkipReason::Invalid(problems));
     }
-    let audio = resolve_name(folder, song.metadata.audio.as_ref());
+    let find = |name: Option<&String>| match files {
+        Some(files) => files.resolve(folder, name),
+        None => resolve_name(folder, name),
+    };
+    let audio = find(song.metadata.audio.as_ref());
     if let (Some(name), None) = (&song.metadata.audio, &audio) {
         return Err(SkipReason::AudioMissing(name.clone()));
     }
     let lyrics = crate::search::SearchText::from_song(&song);
     let medley = rsing_format::medley::select(&song);
-    let facts = crate::SongFacts::new(&song, changed(txt_path));
+    let facts = crate::SongFacts::new(&song, changed);
     let meta = song.metadata;
     Ok(SongIndexEntry {
         medley: medley.filter(|_| audio.is_some()),
@@ -431,20 +581,18 @@ fn song_entry(song: Song, txt_path: &Path, category: &str) -> Result<SongIndexEn
         folder: folder.to_path_buf(),
         category: category.to_string(),
         audio,
-        video: resolve_name(folder, meta.video.as_ref()).or(meta.video.clone()),
-        cover: resolve(folder, meta.cover.as_ref()),
-        background: resolve(folder, meta.background.as_ref()),
+        video: find(meta.video.as_ref()).or(meta.video.clone()),
+        cover: find(meta.cover.as_ref()).map(|name| folder.join(name)),
+        background: find(meta.background.as_ref()).map(|name| folder.join(name)),
         metadata: meta,
         facts,
     })
 }
 
 /// Last change of a file in seconds since 1970; zero when unknown.
-fn changed(path: &Path) -> i64 {
-    std::fs::metadata(path)
-        .and_then(|data| data.modified())
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+fn changed(about: &std::fs::Metadata) -> i64 {
+    let time = about.modified().ok();
+    time.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |age| age.as_secs() as i64)
 }
 
@@ -467,6 +615,86 @@ mod tests {
             std::fs::write(folder.join(name), text).unwrap();
         }
         root
+    }
+
+    #[test]
+    fn a_file_name_is_found_in_the_listing_as_on_the_disk() {
+        let files = |names: &[&str]| Files(names.iter().map(OsString::from).collect());
+        // Nothing is there, so only the listing can answer.
+        let nowhere = Path::new("no-such-folder");
+        let find = |names: &[&str], tag: &str| files(names).resolve(nowhere, Some(&tag.into()));
+        let named = |name: &str| Some(name.to_string());
+        assert_eq!(find(&["a.mp3", "A.mp3"], "a.mp3"), named("a.mp3"));
+        assert_eq!(
+            find(&["Mu\u{308}de.MP3"], "m\u{fc}de.mp3"),
+            named("Mu\u{308}de.MP3")
+        );
+        assert_eq!(
+            find(&["A.mp3", "a.MP3"], "a.mp3"),
+            None,
+            "two could be meant"
+        );
+        assert_eq!(find(&["b.mp3"], "a.mp3"), None);
+        assert_eq!(files(&["a.mp3"]).resolve(nowhere, None), None);
+    }
+
+    #[test]
+    fn the_scan_finds_the_media_that_a_chart_read_alone_finds() {
+        let notes = SOLO.replace(": 0", "#COVER:Art/c.jpg\n#VIDEO:v.mp4\n: 0");
+        let root = folder(&[("a.txt", "Song", &notes)]);
+        let folder = root.path().join("Pop").join("A - Song");
+        std::fs::create_dir(folder.join("Art")).unwrap();
+        std::fs::write(folder.join("Art/c.jpg"), b"fake").unwrap();
+        #[cfg(unix)]
+        {
+            std::fs::write(root.path().join("shared.mp4"), b"fake").unwrap();
+            std::os::unix::fs::symlink(root.path().join("shared.mp4"), folder.join("v.mp4"))
+                .unwrap();
+            // A link counts as a file of the folder, whatever its spelling.
+            let listing = read_folder(&Unread {
+                path: folder.clone(),
+                open: vec![folder.clone()],
+            });
+            let nowhere = Path::new("no-such-folder");
+            let found = listing.files.resolve(nowhere, Some(&"V.MP4".into()));
+            assert_eq!(found.as_deref(), Some("v.mp4"));
+        }
+        let song = scan_library(root.path()).songs.remove(0);
+        assert_eq!(song.cover, Some(folder.join("Art/c.jpg")));
+        assert_eq!(song.video.is_some(), cfg!(unix));
+        assert_eq!(read_song_entry(&song.txt_path, "Pop"), Ok(song));
+    }
+
+    #[test]
+    fn work_on_many_threads_keeps_its_order_and_survives_a_panic() {
+        let items: Vec<usize> = (0..500).collect();
+        let done = on_threads(&items, |&item| {
+            assert_ne!(item, 77, "this one breaks on purpose");
+            item * 2
+        });
+        assert_eq!(done.len(), items.len());
+        for (item, result) in done.into_iter().enumerate() {
+            assert_eq!(result, (item != 77).then_some(item * 2));
+        }
+        assert!(on_threads(&[], |_: &usize| 0).is_empty());
+    }
+
+    #[test]
+    fn no_more_threads_compute_than_there_are_cores() {
+        let cores = Cores::new(2);
+        let (busy, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let items: Vec<usize> = (0..40).collect();
+        let done = on_threads(&items, |&item| {
+            let _core = cores.take();
+            most.fetch_max(busy.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            busy.fetch_sub(1, Ordering::SeqCst);
+            // A panic gives its core back, or the scan would wait forever.
+            assert!(item >= 4, "this one breaks on purpose");
+        });
+        assert_eq!(done.iter().flatten().count(), 36);
+        assert_eq!(most.into_inner(), 2);
+        assert_eq!(*cores.free.lock().unwrap(), 2);
     }
 
     /// Titles in list order and messages.

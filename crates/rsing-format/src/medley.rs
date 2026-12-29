@@ -121,6 +121,10 @@ pub fn select(song: &Song) -> Option<Medley> {
             *repeats.entry(&p.2).or_insert(0usize) += 1;
         }
     }
+    let sung_again: Vec<bool> = phrases
+        .iter()
+        .map(|p| repeats.get(&p.2).copied().unwrap_or(0) > 1)
+        .collect();
     let mut best: Option<(f64, Medley)> = None;
     for (i, first) in phrases.iter().enumerate() {
         let mut vocal = 0.0;
@@ -138,7 +142,7 @@ pub fn select(song: &Song) -> Option<Medley> {
                 break;
             }
             vocal += last.3;
-            repeated += usize::from(repeats.get(&last.2).copied().unwrap_or(0) > 1);
+            repeated += usize::from(sung_again[i + offset]);
             if duration < 20_000.0 || vocal <= 0.0 {
                 continue;
             }
