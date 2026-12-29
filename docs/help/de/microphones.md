@@ -56,6 +56,18 @@ Sind alle Mikrofone zu leise für das Spiel, erhöhe die
 [Verstärkung](settings.md#verstärkung). Nach einem Song schlägt das Spiel manchmal eine bessere
 [Mikrofonverzögerung](scoring.md#mikrofonverzögerung) vor.
 
+### Automatische Anpassung beim Singen
+
+Dracanto sucht in jedem Mikrofon nach dem laufenden Song. Bei einer eindeutigen Übereinstimmung
+dämpft es den Lautsprecherton vor der Tonhöhenerkennung. Stimmen mehrere Messungen überein,
+passt das Spiel die Zeit für die Wertung schrittweise an. Deine gespeicherte Verzögerung bleibt
+erhalten. Sie gilt zu Beginn und wenn der Song im Mikrofon nicht mehr erkennbar ist, etwa bei
+Kopfhörern.
+
+Jedes als Mikrofon eingesetzte Handy bekommt kurze Stereo-Ausschnitte des Songs über WLAN und
+filtert den Ton selbst. Die Mikrofonaufnahme bleibt auf dem Handy. Andere Sänger im Raum können
+weiterhin zu hören sein. Halte das Mikrofon deshalb nah an den Mund.
+
 ### Die Verzögerung messen
 
 1. Wähle mit `1`–`6` den Spieler, dessen Mikrofon du messen willst.
@@ -75,10 +87,9 @@ Auch ein Handy kann ein Mikrofon sein. `F10` zeigt auf jeder Seite ein Bild: Sca
 Handy, im selben WLAN, und wähle deinen Namen. Für einen ganzen Abend mit Handys gibt es das
 [Open Mic](open-mic.md).
 
-Handys desselben Modells sind gleich spät, deshalb gehört die Verzögerung zum Modell. Ein Modell,
-das nie gemessen wurde, bekommt 120 ms. Miss es hier einmal wie oben, mit dem Handy des gewählten
-Spielers, dann stimmt der Wert für alle Handys dieses Modells. Während einer Party misst das Spiel
-nicht.
+Handys desselben Modells teilen sich den gespeicherten Wert. Er beträgt anfangs 120 ms.
+Du kannst ihn mit den Testtönen oben ändern. Während des Songs misst jedes Handy seine
+Verzögerung selbst.
 
 Du kannst hier jemandem ein anderes Mikrofon geben, auch das Handy von jemand anderem. Das gilt, bis
 es jemand ändert. Alle Handys bleiben in der Liste, und auf jedem steht, wer hineinsingt. Wer das

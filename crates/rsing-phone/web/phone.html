@@ -254,7 +254,7 @@ const TEXTS = {
     online: "Connected", joining: "Connecting…", offline: "No connection",
     lost: "No connection to the computer. Trying again…",
     linked: "Connection to the game", way: "Way to the computer and back", delay: "Measured delay",
-    privacy: "Your voice stays on this phone. Only pitch, loudness, your name, your searches and wishes and the model of the phone go to the computer in your network.",
+    privacy: "Your voice stays on this phone. The computer sends the song for echo reduction while you sing. It receives pitch, loudness, timing, your name, searches, wishes and phone model.",
     ai: "Dracanto was made with AI.",
     pick: "What do you want to sing?", pickhelp: "Choose a song. Whoever wants to sing the same one sings with you.", find: "Choose a song",
     seeking: (song) => `“${song}” still needs somebody`, seekhelp: "You wait until somebody joins. You can also sing alone.",
@@ -303,7 +303,7 @@ const TEXTS = {
     online: "Verbunden", joining: "Verbinde…", offline: "Keine Verbindung",
     lost: "Keine Verbindung zum Computer. Neuer Versuch…",
     linked: "Verbindung zum Spiel", way: "Weg zum Computer und zurück", delay: "Gemessene Verzögerung",
-    privacy: "Deine Stimme bleibt auf dem Handy. Nur Tonhöhe, Lautstärke, dein Name, deine Suchen und Wünsche und das Handymodell gehen an den Computer in deinem Netz.",
+    privacy: "Deine Stimme bleibt auf dem Handy. Beim Singen sendet der Computer den Song zur Echokompensation. Er bekommt Tonhöhe, Lautstärke, Zeitangaben, deinen Namen, Suchen, Wünsche und das Handymodell.",
     ai: "Dracanto wurde mit KI erstellt.",
     pick: "Was willst du singen?", pickhelp: "Such dir einen Song aus. Wer denselben will, singt mit dir.", find: "Song aussuchen",
     seeking: (song) => `Für „${song}“ fehlt noch jemand`, seekhelp: "Du wartest, bis jemand mitsingt. Du kannst auch allein singen.",
@@ -625,6 +625,7 @@ let retry;
 function hangUp() {
   clearTimeout(retry);
   if (!socket) return;
+  wasm.playback(0, 0, 0, 0);
   socket.onclose = socket.onmessage = socket.onopen = null;
   socket.close();
   connected = false;
@@ -634,6 +635,7 @@ function connect() {
   if (ended) return;
   hangUp();
   socket = new WebSocket(`${location.origin.replace("http", "ws")}/mic?key=${encodeURIComponent(key)}`);
+  socket.binaryType = "arraybuffer";
   let opened = false;
   answered = performance.now();
   socket.onopen = () => {
@@ -645,6 +647,19 @@ function connect() {
   };
   socket.onmessage = ({ data }) => {
     const now = performance.now();
+    if (data instanceof ArrayBuffer) {
+      // LE epoch, song sample index and song minus host clock, then stereo PCM16.
+      const count = (data.byteLength - 16) / 4;
+      if (!stream || !Number.isInteger(count) || count <= 0 || count > 4096) {
+        wasm.playback(0, 0, 0, 0);
+        return;
+      }
+      const header = new DataView(data);
+      const ptr = wasm.stereo();
+      new Uint8Array(wasm.memory.buffer, ptr, count * 4).set(new Uint8Array(data, 16));
+      wasm.playback(header.getUint32(0, true), header.getUint32(4, true), header.getFloat64(8, true), count);
+      return;
+    }
     const message = JSON.parse(data);
     if (message.full) return stop(text.full_up);
     answered = now;
@@ -665,6 +680,7 @@ function connect() {
     showLink();
   };
   socket.onclose = () => {
+    wasm.playback(0, 0, 0, 0);
     if (ended) return;
     connected = false;
     // The browser does not say why it was refused. The usual reason is an old picture.
@@ -1174,7 +1190,7 @@ function hear({ block, end }) {
   waiting.push([wasm.reading_time(), sung, level]);
   // Two at a time: half the messages for 11 ms.
   if (waiting.length >= 2) {
-    if (connected) send({ type: "voice", readings: waiting });
+    if (connected) send({ type: "voice", readings: waiting, echo: true, epoch: wasm.epoch(), delay_ms: wasm.delay_ms() });
     waiting = [];
   }
   const heard = level > -45 ? sung : null;

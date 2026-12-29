@@ -4,7 +4,10 @@ use std::sync::Arc;
 
 use rsing_audio::{SongClock, SongTimeline};
 use rsing_format::{beat_to_ms, Part, Song};
-use rsing_pitch::PitchDetector;
+use rsing_pitch::{
+    echo::{Echo, Reference},
+    Hybrid,
+};
 use rsing_platform::mic::{Block, FakeMic, MicState, RemotePitch};
 use rsing_scoring::{
     rounded_score, Difficulty, LineProgress, PitchSample, PlayerResult, ScoringEngine,
@@ -39,7 +42,13 @@ pub struct GameplayEngine {
     pub uncounted: Vec<bool>,
     mic_gate_db: f64,
     levels: Vec<f32>,
-    detectors: Vec<PitchDetector>,
+    detectors: Vec<Hybrid>,
+    reference: Reference,
+    epoch: Option<u32>,
+    echoes: Vec<Echo>,
+    automatic: Vec<Option<f64>>,
+    delay_changed: bool,
+    cleaned: Vec<f32>,
     /// One per player, on the notes of their own voice.
     scoring: Vec<ScoringEngine>,
     /// Which voice of the song every player sings.
@@ -131,12 +140,7 @@ impl GameplayEngine {
         difficulty: Difficulty,
     ) -> Self {
         let num_players = voice_of.len();
-        let detectors = (0..num_players)
-            .map(|_| rsing_pitch::PitchDetector {
-                sample_rate,
-                ..rsing_pitch::PitchDetector::default()
-            })
-            .collect();
+        let detectors = (0..num_players).map(|_| Hybrid::new(sample_rate)).collect();
         let block_duration_ms = block_size as f64 / sample_rate as f64 * 1000.0;
         let scorer = |song: &&Song| {
             let mut scoring = ScoringEngine::new(song, difficulty);
@@ -159,6 +163,14 @@ impl GameplayEngine {
             mic_gate_db: 20.0 * rsing_pitch::DEFAULT_SILENCE.log10(),
             levels: vec![0.0; num_players],
             detectors,
+            reference: Reference::default(),
+            epoch: None,
+            echoes: (0..num_players)
+                .map(|i| Echo::staggered(i, num_players))
+                .collect(),
+            automatic: vec![None; num_players],
+            delay_changed: false,
+            cleaned: Vec::with_capacity(block_size),
             scoring: voice_of.iter().map(|&v| scorers[v].clone()).collect(),
             difficulties: vec![difficulty; num_players],
             samples: vec![Vec::new(); num_players],
@@ -211,8 +223,58 @@ impl GameplayEngine {
         }
     }
 
-    /// The delay of one player's microphone.
+    pub fn reference(&mut self, packet: &rsing_audio::PlaybackReference) {
+        if self.epoch != Some(packet.epoch) {
+            self.reset_reference();
+            self.epoch = Some(packet.epoch);
+        }
+        self.reference.push(packet.first, &packet.frames);
+    }
+
+    fn reset_reference(&mut self) {
+        self.reference.clear();
+        self.epoch = None;
+        for player in 0..self.num_players {
+            self.reset_input(player);
+        }
+    }
+
+    pub fn reset_input(&mut self, player: usize) {
+        self.echoes[player].reset();
+        self.delay_changed |= self.automatic[player].take().is_some();
+    }
+
+    /// Keep a new calibration from moving the scoring clock backwards.
+    /// Phone timestamps already account for network transit.
+    pub fn automatic_delay(&mut self, player: usize, measurement: Option<f64>) {
+        let saved = self.saved_delay_of(player);
+        let old = self.mic_delay_of(player);
+        let measured = measurement.filter(|x| (0.0..=500.0).contains(x));
+        let target = measured.unwrap_or(saved);
+        let step = if self.stamped[player] {
+            2.
+        } else {
+            self.block_duration_ms * 0.2
+        };
+        let next = old + (target - old).clamp(-step, step);
+        self.automatic[player] =
+            (measured.is_some() || (next - saved).abs() > 0.01).then_some(next);
+        self.delay_changed |= self.mic_delay_of(player) != old;
+    }
+
+    pub fn take_delay_changed(&mut self) -> bool {
+        std::mem::take(&mut self.delay_changed)
+    }
+
     pub fn mic_delay_of(&self, player: usize) -> f64 {
+        self.automatic
+            .get(player)
+            .copied()
+            .flatten()
+            .unwrap_or_else(|| self.saved_delay_of(player))
+    }
+
+    pub fn saved_delay_of(&self, player: usize) -> f64 {
         self.mic_delays_ms.get(player).copied().unwrap_or(0.0)
     }
 
@@ -237,6 +299,7 @@ impl GameplayEngine {
     /// The song pauses or jumps: what was recorded until it goes on does not count.
     pub fn interrupt(&mut self) {
         self.timeline.restart();
+        self.reset_reference();
     }
 
     /// How long before the time of a sample the middle of its sound was: a phone stamps
@@ -303,10 +366,20 @@ impl GameplayEngine {
             let blocks = sound.get(i).filter(|_| !self.stamped[i]);
             let blocks = blocks.map(Vec::as_slice).unwrap_or_default();
             for Block { sound, age_ms } in blocks.iter().filter(|block| !block.sound.is_empty()) {
-                let level = rsing_pitch::level_db(sound);
+                let end_ms = self.clock.position_ms() - age_ms;
+                self.cleaned.clone_from(sound);
+                self.echoes[i].process(
+                    &self.reference,
+                    self.sample_rate,
+                    end_ms,
+                    sound.len(),
+                    &mut self.cleaned,
+                );
+                let pitch = self.detectors[i].pitch(&self.cleaned);
+                let level = rsing_pitch::level_db(&self.cleaned);
+                self.automatic_delay(i, self.echoes[i].delay_ms());
                 self.hear(i, crate::mic_test::level_fraction(level, self.mic_gate_db));
-                let pitch = self.detectors[i].detect(sound);
-                let time_ms = self.clock.position_ms() - age_ms - self.mic_delay_of(i);
+                let time_ms = end_ms - self.mic_delay_of(i);
                 self.take_sample(i, time_ms, pitch);
             }
             if blocks.iter().all(|block| block.sound.is_empty()) {

@@ -37,12 +37,10 @@ pub(super) fn search_devices() {
 }
 
 /// Finds the pitch in the blocks of a microphone above the noise gate.
-pub(super) fn detector(settings: &rsing_library::Settings) -> rsing_pitch::PitchDetector {
-    rsing_pitch::PitchDetector {
-        sample_rate: SAMPLE_RATE,
-        silence_threshold: rsing_pitch::db_to_rms(settings.mic_gate_db as f64),
-        ..Default::default()
-    }
+fn detector(settings: &rsing_library::Settings) -> rsing_pitch::Hybrid {
+    let mut detector = rsing_pitch::Hybrid::new(SAMPLE_RATE);
+    detector.silence_threshold = rsing_pitch::db_to_rms(settings.mic_gate_db as f64);
+    detector
 }
 
 /// Which microphone everybody sings into. The delay belongs to the microphone,
@@ -96,6 +94,7 @@ pub(super) struct SetupMic {
     pub(super) traces: Vec<mic_test::Trace>,
     /// The newest sound of the microphones and the newest pitches of the phones.
     sound: Vec<Vec<f32>>,
+    detector: rsing_pitch::Hybrid,
     pitches: Vec<Vec<mic::RemotePitch>>,
     inputs: Vec<Option<(String, i64)>>,
 }
@@ -110,6 +109,7 @@ impl SetupMic {
             heard: vec![false; MAX_PLAYERS],
             traces: vec![Default::default(); MAX_PLAYERS],
             sound: Vec::new(),
+            detector: rsing_pitch::Hybrid::new(SAMPLE_RATE),
             pitches: Vec::new(),
             inputs: Vec::new(),
         }
@@ -168,7 +168,7 @@ impl SetupMic {
 
     /// Find out what everybody sings. Only a page that shows it needs that.
     fn trace(&mut self, settings: &rsing_library::Settings) {
-        let detector = detector(settings);
+        self.detector.silence_threshold = rsing_pitch::db_to_rms(settings.mic_gate_db as f64);
         let now_ms = mic::clock_ms();
         for (player, trace) in self.traces.iter_mut().enumerate() {
             for heard in self.pitches.get(player).into_iter().flatten() {
@@ -176,7 +176,7 @@ impl SetupMic {
                 trace.push(heard.recorded_ms, heard.pitch.filter(|_| loud));
             }
             if let Some(block) = self.sound.get(player).filter(|block| !block.is_empty()) {
-                trace.push(now_ms, detector.detect(block));
+                trace.push(now_ms, self.detector.pitch(block));
             }
         }
     }
@@ -187,7 +187,7 @@ impl SetupMic {
 pub(super) struct PitchTestSession {
     pub(super) state: rsing_ui::PitchTestState,
     mic: MicCapture,
-    detectors: Vec<rsing_pitch::PitchDetector>,
+    detectors: Vec<rsing_pitch::Hybrid>,
     /// The search result that `state` shows.
     devices: Option<Arc<InputDevices>>,
     next_search_ms: f64,
@@ -204,7 +204,7 @@ impl PitchTestSession {
         PitchTestSession {
             state: rsing_ui::PitchTestState::new(inputs, Vec::new(), None),
             mic: MicCapture::new(SAMPLE_RATE, BLOCK_SIZE, MAX_PLAYERS),
-            detectors: vec![detector(settings); MAX_PLAYERS],
+            detectors: (0..MAX_PLAYERS).map(|_| detector(settings)).collect(),
             devices: None,
             next_search_ms: 0.0,
             clicks: None,
@@ -325,7 +325,7 @@ impl PitchTestSession {
         self.mic.set_gain_db(settings.singing.mic_gain_db as f64);
         for (player, block) in self.mic.read_available().iter().enumerate() {
             if !block.is_empty() {
-                let pitch = self.detectors[player].detect(block);
+                let pitch = self.detectors[player].pitch(block);
                 let level = rsing_pitch::level_db(block);
                 self.state.observe(player, pitch, level);
             }
@@ -568,23 +568,35 @@ impl App {
         let Screen::Gameplay(session) = &mut self.screen else {
             return;
         };
-        self.player_inputs.note(session.mic.inputs());
+        let inputs = session.mic.inputs();
+        self.player_inputs.note(inputs.clone());
         let delays = self.player_inputs.delays_ms(&self.settings);
-        let players = 0..session.num_players;
         let engine = &mut session.engine;
         let slowest_ms = engine.mic_delay_ms();
-        engine.set_stamped(&session.mic.remote());
-        if players
-            .map(|p| engine.mic_delay_of(p))
-            .eq(delays.iter().copied().take(session.num_players))
-        {
-            // Everybody waits longer for the first phone.
-            if engine.mic_delay_ms() == slowest_ms {
-                return;
+        let remote = session.mic.remote();
+        engine.set_stamped(&remote);
+        for p in 0..session.num_players {
+            if inputs.get(p) != session.playback.echo_inputs.get(p) {
+                engine.reset_input(p);
             }
-        } else {
+            if remote.get(p) == Some(&true) {
+                let name = inputs.get(p).and_then(Option::as_ref);
+                let measured = self
+                    .phone_desk
+                    .room()
+                    .and_then(|room| room.automatic_delay(&name?.0));
+                engine.automatic_delay(p, measured);
+            }
+        }
+        session.playback.echo_inputs = inputs;
+        let changed = (0..session.num_players).any(|p| engine.saved_delay_of(p) != delays[p]);
+        if changed {
             engine.set_mic_delays(&delays);
+        }
+        if engine.take_delay_changed() || changed {
             session.playback.delay_changed = true;
+        } else if engine.mic_delay_ms() == slowest_ms {
+            return;
         }
         // The end of a Medley excerpt leaves room for every delay.
         if !self.medley.enabled {

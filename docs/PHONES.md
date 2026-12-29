@@ -35,7 +35,14 @@ apart is in the way.
 ## How it works
 
 - **The pitch is found on the phone.** `rsing-phone-web` is the detector of the game as WebAssembly.
-  The voice does not leave the phone; pitch, level and time do, about 50 messages a second.
+  The voice stays on the phone. About 50 messages a second carry pitch, level, time and delay.
+- **Echo suppression runs on the phone.** During gameplay only assigned microphones that opt in
+  receive stereo PCM16 at 16 kHz over the existing socket (64 kB/s per phone, plus framing).
+  A binary reply starts with a little-endian stream identifier and sample index (u32 each),
+  then the difference between song and host time in milliseconds (f64). An empty reply
+  ends the stream. Each socket catches up by at most 4096 frames. Gaps reset the estimate.
+  The phone retains the raw overlap and advances the filter only by new samples. The game
+  subtracts the reported delay once, after mapping the original timestamp into song time.
 - **Every pitch carries its time.** Wi-Fi is mostly fast, but single packets come 100 ms late. If the
   arrival counted, the notes would tremble. The page finds the time in two steps, from the frames of
   the recording to its own clock and from there to the clock of the computer. In both, the earliest
@@ -65,7 +72,7 @@ apart is in the way.
   counted result.
 - **The covers** (`/cover`) are squares of 192 pixels. The computer makes them one at a time when a row
   comes into view, and slower while somebody sings, because the pitches go first.
-- **The delay belongs to the model** (`Settings::phone_delays`). Android tells the model; an iPhone only
+- **The saved delay belongs to the model** (`Settings::phone_delays`). Android tells the model; an iPhone only
   says that it is one, but its screen narrows it down. Models without a measurement get 120 ms.
 - **The room holds everything that phones share** (`Room` in `rsing-phone`): who is there, the wishes,
   the queue and the organizers. A page gets it only when its number has changed. `Wishes` has the

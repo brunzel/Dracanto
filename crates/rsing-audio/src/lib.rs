@@ -10,6 +10,8 @@ mod extras;
 pub mod loudness;
 mod output;
 mod piano;
+mod reference;
+pub use reference::PlaybackReference;
 pub mod player;
 pub mod resample;
 mod timeline;
