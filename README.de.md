@@ -42,7 +42,7 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 - 35 Spielmodi
 - Medley: bis zu 90 Songs
 - Playlists
-- Originalgesang leiser oder aus, auf Wunsch mit KI-Trennung (HTDemucs)
+- Originalgesang leiser oder aus, optional mit KI, die nur lokal läuft, ohne Cloud (HTDemucs)
 - Song-Editor
 - Statistiken mit Diagrammen und Rekorden
 - Ergebnisse aus UltraStar Deluxe: Import und Export
@@ -73,8 +73,9 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 [mit KI erstellt](#mit-ki-erstellt).</sub>
 
 **Optionale Instrumentalspuren.** Unter **Einstellungen → Ton → Gesangstrennung** kannst du
-HTDemucs herunterladen und mit einem lokalen Song testen. Die Funktion ist anfangs aus.
-Es wird kein Modell mitgeliefert. Siehe [Toneinstellungen](docs/help/de/settings.md#gesangstrennung).
+HTDemucs herunterladen und mit einem lokalen Song testen. Diese KI läuft nur auf deinem
+Computer, nicht in einer Cloud. Die Funktion ist anfangs aus. Es wird kein Modell
+mitgeliefert. Siehe [Toneinstellungen](docs/help/de/settings.md#gesangstrennung).
 
 ## Download
 
@@ -245,9 +246,9 @@ getroffen und die Ergebnisse ausprobiert. Von den Übersetzungen ist nur die deu
 von jemandem mit Deutsch als Muttersprache überarbeitet.
 [Fehler bitte melden](https://github.com/brunzel/Dracanto/issues).
 
-Das Spiel kommt ohne KI und schickt nichts ins Internet. Eine Ausnahme bestimmst du selbst: Für die
-[Gesangstrennung](docs/help/de/settings.md#gesangstrennung) lädt es das KI-Modell HTDemucs herunter, das
-dann auf deinem Computer arbeitet. Songs und Stimmen werden nicht verschickt. Die Schriften, der Applaus, die
+KI im Spiel selbst ist optional und läuft nur lokal auf deinem Computer, nicht in einer Cloud. Sie ist
+aus, bis du die [Gesangstrennung](docs/help/de/settings.md#gesangstrennung) einschaltest; dann lädt das
+Spiel das KI-Modell HTDemucs herunter. Songs und Stimmen werden nirgendwohin geschickt. Die Schriften, der Applaus, die
 Klaviertöne im Song-Editor, FFmpeg und die Bibliotheken sind das Werk
 [anderer Menschen](THIRD-PARTY-NOTICES.md).
 

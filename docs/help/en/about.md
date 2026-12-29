@@ -19,10 +19,9 @@ Dracanto was made with artificial intelligence. AI tools generated:
 The author set the goals, made the decisions and tried the results. AI makes mistakes. If
 you find one, please report it.
 
-The game comes without AI. It measures your voice with ordinary mathematics on your
-computer and sends nothing to the internet. One exception is up to you: for
-[vocal separation](settings.md#vocal-separation) it downloads the AI model HTDemucs, which then works on your
-computer. Your songs and voices are not sent.
+AI in the game itself is optional and runs only on your computer, never in a cloud. It is off until you
+switch on [vocal separation](settings.md#vocal-separation); then the game downloads the AI model HTDemucs.
+Your voice is measured with ordinary mathematics. Your songs and voices are not sent to the internet.
 
 ## Work of others
 

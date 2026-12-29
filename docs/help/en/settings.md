@@ -334,7 +334,8 @@ You can also use the [slider in the pause menu](singing.md#pause).
 ### Vocal separation
 
 The **Sound** page shows **On** or **Off** beside vocal separation.
-Separation is off by default. Dracanto ships without a model. Select **Vocal separation**
+Separation is optional and off by default. Its AI runs only on your computer, never in a cloud.
+Dracanto ships without a model. Select **Vocal separation**
 and confirm the prompt to download HTDemucs (84 MB). Processing can use several GB of RAM.
 Songs stay on this device. Paste an HTTPS mirror for the same file under **Download URL**.
 Clear and save the field to restore the default. Dracanto verifies the file before installation.

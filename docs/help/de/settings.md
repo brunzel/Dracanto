@@ -329,8 +329,9 @@ in der Pause um fünf Prozentpunkte. `K` schaltet für diesen Song um. Du kannst
 ### Gesangstrennung
 
 In der Übersicht **Ton** steht rechts neben der Gesangstrennung **An** oder **Aus**.
-Ab Werk ist die Trennung aus. Dracanto enthält kein Modell. Wähle **Gesangstrennung** und
-bestätige den Hinweis zum Download von HTDemucs (84 MB). Die Berechnung läuft lokal und
+Die Trennung ist optional und ab Werk aus. Ihre KI läuft nur lokal auf deinem Computer, nicht
+in einer Cloud. Dracanto enthält kein Modell. Wähle **Gesangstrennung** und
+bestätige den Hinweis zum Download von HTDemucs (84 MB). Die Berechnung
 kann mehrere GB Arbeitsspeicher belegen. Die Songs bleiben auf deinem Gerät. Unter
 **Downloadadresse** kannst du eine HTTPS-Adresse für dieselbe Datei einfügen. Leere das Feld
 und speichere für die Standardadresse. Dracanto prüft die Datei vor der Installation.

@@ -2,7 +2,7 @@
 
 ## 1.4.0
 
-- Original vocals quieter or off (`U` `I` `K`): with a backing track of the song, a stereo filter or, on request, AI separation with HTDemucs. The model is a download of 84 MB
+- Original vocals quieter or off (`U` `I` `K`): with a backing track of the song, a stereo filter or optional AI (HTDemucs) that runs only on your computer, never in a cloud. Its model is a download of 84 MB
 - New pitch detection: fewer wrong octaves, and better with loud music or a second voice
 - The sound of the loudspeakers is filtered out of microphones and phones, and their delay is measured while you sing
 - Open Mic: a fair queue. Whoever has not sung for longest sings next, and nobody twice in a row while others are ready

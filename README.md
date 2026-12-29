@@ -42,7 +42,7 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
 - 35 game modes
 - Medley: up to 90 songs
 - Playlists
-- Original vocals quieter or off, on request with AI separation (HTDemucs)
+- Original vocals quieter or off, optionally with AI that runs only locally, no cloud (HTDemucs)
 - Song editor
 - Statistics with charts and records
 - Results from UltraStar Deluxe: import and export
@@ -73,7 +73,8 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
 [made with AI](#made-with-ai).</sub>
 
 **Optional backing tracks.** Under **Settings → Sound → Vocal separation** you can download
-HTDemucs and test a local song. Separation is off by default. No model is included.
+HTDemucs and test a local song. This AI runs only on your computer, never in a cloud. Separation is
+off by default. No model is included.
 See [Sound settings](docs/help/en/settings.md#vocal-separation).
 
 ## Download
@@ -236,9 +237,9 @@ videos with their music and voices. The author gave the instructions, made the d
 tried the results. Of the translations, only the German one was revised in parts by a native
 speaker. [Please report mistakes](https://github.com/brunzel/Dracanto/issues).
 
-The game comes without AI and sends nothing to the internet. One exception is up to you: for
-[vocal separation](docs/help/en/settings.md#vocal-separation) it downloads the AI model HTDemucs, which
-then works on your computer. Your songs and voices are not sent. The fonts, the applause, the piano notes in the
+AI in the game itself is optional and runs only on your computer, never in a cloud. It is off until you
+switch on [vocal separation](docs/help/en/settings.md#vocal-separation); then the game downloads the AI
+model HTDemucs. Your songs and voices are not sent anywhere. The fonts, the applause, the piano notes in the
 song editor, FFmpeg and the libraries are the work of [other people](THIRD-PARTY-NOTICES.md).
 
 ## License
