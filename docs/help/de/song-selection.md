@@ -7,7 +7,7 @@
 3. **Reihenfolge** der Songs in einer Gruppe. `F6` ändert sie.
 4. **Der gewählte Song.** `Enter` startet ihn, `F3` merkt ihn als Favorit, und `F5` nimmt ihn in eine
    [Playlist](playlists.md) auf.
-5. **Über den Song:** Jahr, Sprache, Genre und Länge. Wurde er schon gesungen, stehen rechts
+5. **Über den Song:** Jahr, Sprache, Genres und Länge. Wurde er schon gesungen, stehen rechts
    der Rekord mit seinem Halter und der Bestwert des ersten Spielers. Du kannst dort auch
    [andere Ergebnisse](settings.md#bestenliste-am-song) zeigen lassen.
 6. **Schwierigkeit** des Songs selbst, ein bis fünf Punkte. Das Spiel schätzt sie aus Umfang,

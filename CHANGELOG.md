@@ -2,7 +2,7 @@
 
 ## 1.4.0
 
-- Original vocals quieter or off (`U` `I` `K`): with a backing track of the song, a stereo filter or optional AI (HTDemucs) that separates the singing from the music. It runs only on your computer, never in a cloud. Its model is a download of 84 MB
+- Original vocals quieter or off (`U` `I` `K`): with a backing track of the song, a stereo filter or optional AI (HTDemucs) that separates the singing from the music. It runs only on your computer (graphics card or processor), never in a cloud. Its model is a download of 84 MB
 - New pitch detection: fewer wrong octaves, and better with loud music or a second voice
 - The sound of the loudspeakers is filtered out of microphones and phones, and their delay is measured while you sing
 - Open Mic: a fair queue. Whoever has not sung for longest sings next, and nobody twice in a row while others are ready
@@ -14,6 +14,7 @@
 - A single star on a note that was hit in full instead of a flash. Golden notes: turning stars, sparks and a small explosion
 - Large song folders load in about half the time and need less than a quarter of the memory
 - `#AUDIO` comes before `#MP3` if a song has both
+- Song selection: the line below the covers names all genres of a song, not only the first
 
 ## 1.3.0
 

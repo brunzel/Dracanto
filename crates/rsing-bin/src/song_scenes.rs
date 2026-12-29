@@ -313,7 +313,9 @@ pub(super) fn draw<'a>(
         song.title = "A remarkably long synthetic title that keeps going (Live)".into();
         song.artist = "The Extraordinarily Verbose Orchestra feat. Somebody Else".into();
         song.metadata.language = vec!["Portuguese".into(), "English".into()];
-        song.metadata.genre = vec!["Progressive Symphonic Folk Metal".into()];
+        song.metadata.genre = ["Progressive Symphonic Folk Metal", "Rock", "Musical"]
+            .map(String::from)
+            .into();
         let mut long = past(0);
         for (best, own) in long.best[0].iter_mut().zip(&mut long.own[0]) {
             best.as_mut().unwrap().name = "Maximiliane-Alexandra".into();

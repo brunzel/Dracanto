@@ -7,7 +7,7 @@
 3. **Order** of the songs in a group. `F6` changes it.
 4. **The selected song.** `Enter` starts it, `F3` marks it as a favorite, and `F5` puts it into a
    [playlist](playlists.md).
-5. **About the song:** year, language, genre and length. After it was sung, the record
+5. **About the song:** year, language, genres and length. After it was sung, the record
    with its holder and the best result of the first singer are on the right. You can have
    [other results](settings.md#best-results-of-a-song) there.
 6. **Difficulty** of the song itself, one to five marks. The game estimates it from the

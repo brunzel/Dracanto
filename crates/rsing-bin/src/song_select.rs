@@ -1150,6 +1150,9 @@ fn draw_caption(pen: &mut Pen, caption: &ui_motion::SongCaption) {
     }
 }
 
+/// How far a centered label shrinks before it is cut off.
+const SMALLEST_LABEL: f32 = 0.65;
+
 /// Fit a centered label and color the found characters in the same shaped line.
 /// Returns its width and height.
 #[allow(clippy::too_many_arguments)]
@@ -1163,7 +1166,7 @@ fn draw_search_label(
     color: Color,
     max_w: f32,
 ) -> (f32, f32) {
-    let (fitted, font) = pen.fit(content, font, max_w, 0.65);
+    let (fitted, font) = pen.fit(content, font, max_w, SMALLEST_LABEL);
     let ranges = found
         .into_iter()
         .filter_map(|r| {
@@ -1192,9 +1195,9 @@ fn draw_search_label(
     (width, height)
 }
 
-/// Year, language, genre and length, as far as the chart tells them. A duet says
-/// first that it is one.
-fn facts_line(song: &SongIndexEntry) -> String {
+/// Year, language, genres and length, as far as the chart tells them. A duet says
+/// first that it is one. If there is no room for all `genres`, a mark stands for the rest.
+fn facts_line(song: &SongIndexEntry, genres: usize) -> String {
     let meta = &song.metadata;
     let mut facts = Vec::new();
     facts.extend(song.facts.duet.then(|| duet_sign().to_string()));
@@ -1203,11 +1206,38 @@ fn facts_line(song: &SongIndexEntry) -> String {
         let shown = meta.language.len().min(2);
         facts.push(meta.language[..shown].join(" / "));
     }
-    facts.extend(meta.genre.first().cloned());
+    if !meta.genre.is_empty() {
+        let shown = meta.genre.len().min(genres);
+        let more = if shown < meta.genre.len() { " …" } else { "" };
+        facts.push(meta.genre[..shown].join(" / ") + more);
+    }
     if song.facts.length_ms > 0.0 {
         facts.push(clock(song.facts.length_ms));
     }
     facts.join("  ·  ")
+}
+
+/// The line about the song with as many genres as fit, so that the length and the version
+/// behind them are not cut off.
+fn fitting_facts(
+    pen: &mut Pen,
+    song: &SongIndexEntry,
+    version: Option<String>,
+    font: FontSpec,
+    max_w: f32,
+) -> String {
+    let mut genres = song.metadata.genre.len();
+    loop {
+        let facts = facts_line(song, genres);
+        let line = match &version {
+            Some(version) => [&facts, version.as_str()].join("  ·  "),
+            None => facts,
+        };
+        if genres < 2 || pen.fit(&line, font, max_w, SMALLEST_LABEL).0 == line {
+            return line;
+        }
+        genres -= 1;
+    }
 }
 
 /// The record of a solo song at the current difficulty, and the best result of
@@ -1235,20 +1265,16 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
     let (w, h, s) = (pen.w, pen.h, pen.scale);
     let start = pen.list.items.len();
     let font = FontSpec::body(20.0 * s);
-    let mut line = facts_line(song);
     // Only these settings bring the same song into the list more than once.
-    if view.settings.every_version || !view.settings.song_folders.is_empty() {
-        let selected = view.state.selected(view.library);
-        let version = selected.and_then(|at| rsing_library::version_name(view.library, at));
-        if let Some(version) = version {
-            line = [line, version].join("  ·  ");
-        }
-    }
+    let every = view.settings.every_version || !view.settings.song_folders.is_empty();
+    let selected = every.then(|| view.state.selected(view.library)).flatten();
+    let version = selected.and_then(|at| rsing_library::version_name(view.library, at));
     let y = h * 0.825;
     // The icon of a duet belongs to the line and moves its middle.
     let sign_w = if song.facts.duet { 28.0 * s } else { 0.0 };
     let middle = (w + sign_w) / 2.0;
     let max_w = w * 0.56 - sign_w;
+    let line = fitting_facts(pen, song, version, font, max_w);
     let (width, height) =
         draw_search_label(pen, &line, Vec::new(), middle, y, font, TEXT_DIM, max_w);
     if song.facts.duet {
@@ -2375,21 +2401,57 @@ mod tests {
     #[test]
     fn facts_name_what_the_chart_tells() {
         let mut song = library().remove(0);
-        assert_eq!(facts_line(&song), "");
+        assert_eq!(facts_line(&song, 9), "");
         song.metadata.year = Some(1984);
         song.metadata.language = ["English", "French", "German"].map(String::from).into();
         song.metadata.genre = ["Pop", "Rock"].map(String::from).into();
         song.facts.length_ms = 222_000.0;
         assert_eq!(
-            facts_line(&song),
-            "1984  ·  English / French  ·  Pop  ·  3:42"
+            facts_line(&song, 9),
+            "1984  ·  English / French  ·  Pop / Rock  ·  3:42"
         );
         song.metadata.year = None;
         song.metadata.genre.clear();
-        assert_eq!(facts_line(&song), "English / French  ·  3:42");
+        assert_eq!(facts_line(&song, 9), "English / French  ·  3:42");
         song.facts.duet = true;
         let expected = format!("{}  ·  English / French  ·  3:42", duet_sign());
-        assert_eq!(facts_line(&song), expected);
+        assert_eq!(facts_line(&song, 9), expected);
+    }
+
+    /// The groups name every genre of a song, so the line about it does, too. A very long list
+    /// must not push the length of the song out of the line.
+    #[test]
+    fn the_facts_name_as_many_genres_as_fit() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let mut song = library().remove(0);
+        song.facts.length_ms = 222_000.0;
+        let mut line = |genres: Vec<String>, version: Option<&str>| {
+            song.metadata.genre = genres;
+            let (mut list, mut hits) = (DrawList::new(), Vec::new());
+            let mut pen = Pen::new(&gpu, &mut text, &mut list, &mut hits, 1280.0, 720.0);
+            let (font, room) = (FontSpec::body(20.0 * pen.scale), 1280.0 * 0.56);
+            let line = fitting_facts(&mut pen, &song, version.map(Into::into), font, room);
+            let whole = pen.fit(&line, font, room, SMALLEST_LABEL).0 == line;
+            (line, whole)
+        };
+        let named = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+        let three = named(&["Pop", "Rock", "Musical"]);
+        let expected = "Pop / Rock / Musical  ·  3:42".to_owned();
+        assert_eq!(line(three, None), (expected, true));
+
+        let many = (0..40).map(|i| format!("Genre {i}")).collect();
+        let (long, whole) = line(many, Some("Live"));
+        assert!(whole, "{long}");
+        assert!(long.starts_with("Genre 0 / Genre 1 / Genre 2"), "{long}");
+        assert!(long.ends_with(" …  ·  3:42  ·  Live"), "{long}");
+
+        // A single one is never left out: it shrinks and is cut off as before.
+        let (single, _) = line(vec!["Folk ".repeat(60)], None);
+        assert!(single.contains("Folk") && !single.contains('…'));
     }
 
     /// Side cards show the icon alone, and the sign keeps clear of the heart, of
