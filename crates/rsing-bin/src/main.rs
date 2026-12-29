@@ -1909,6 +1909,7 @@ impl App {
             self.hidden = Default::default();
         }
         let hidden_parts = self.hidden_parts();
+        let medley_pause_ms = self.medley_pause_ms();
         self.follow_phones(dt_ms);
         self.follow_open_mic(dt_ms);
         self.follow_song_mics();
@@ -1954,7 +1955,7 @@ impl App {
                     } else if session.audio_started {
                         !session.audio.is_playing()
                             || session.reached_end()
-                            || self.medley.end_ms.is_some_and(|end| clock_ms >= end)
+                            || self.medley.is_over(clock_ms, medley_pause_ms)
                     } else {
                         true
                     };
@@ -2914,6 +2915,7 @@ impl App {
                         note_size: self.settings.note_size,
                         continues_at_ms: run_up,
                         counted_ms: count_ms.filter(|_| singing).or(lead_ms),
+                        points_stay: self.medley.is_sung(clock_ms.unwrap_or(0.0)),
                         ..rsing_ui::gameplay::GameplayView::new(voices)
                     };
                     rsing_ui::gameplay::draw_gameplay(

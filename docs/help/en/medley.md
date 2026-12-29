@@ -34,15 +34,18 @@ You can set the marks yourself in the [song editor](editor.md#song).
 
 ## From song to song
 
-A song fades out behind its last note, and the next one fades in. There is a 3-2-1 only
-before the first one. Two values on the medley page change what happens in between:
+After its last note a song goes on more quietly, and then it fades over into the next one. There is a 3-2-1 only
+before the first one. Three values on the medley page change what happens in between:
 
 - **Time to the first note:** 3–15 seconds, normally 8. So long the next song plays
   before you sing. You see its title, then the seconds that are left. If a song begins
   with singing, it may be less.
 - **Applause between songs:** its volume, or off. `Enter` turns it off and on.
+- **Pause after each song:** 1–10 seconds or off, normally 3. So long the points stay when they have been
+  counted. With several singers, the crown is then on the card of the one who has won the song. If the points are
+  hidden, there is no pause.
 
-Both are in the [settings](settings.md) as well.
+All three are in the [settings](settings.md) as well.
 
 ## The result
 

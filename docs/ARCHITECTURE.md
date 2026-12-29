@@ -847,10 +847,13 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
   a duet are ignored.
 - **Every excerpt has its own 0 to 10,000 points,** and the round shows the average. Notes are cut
   at the borders of the excerpt.
-- **The sound fades as in the mod.** From the end of the last note, the song falls to a tenth in
-  2 seconds while people clap, and then the next one begins. It rises from a tenth to its full
-  volume at its first note. `Swell` in `rsing-audio` computes the volume from the position in the
-  song, so a pause or a jump cannot shift it.
+- **The music never stops between two songs.** From the end of the last note, the song falls to about a
+  third in 2 seconds while people clap, and goes on like that during the pause for the points. The next one
+  rises from a tenth to its full volume at its first note, as in the mod. `Swell` in `rsing-audio` computes
+  the volume from the position in the song, so a pause or a jump cannot shift it.
+- **Two songs cross over.** The one before keeps its player and its clock (`Parting`) and fades out in
+  3 seconds under the next. It is silent one second before somebody sings, so a short intro makes that
+  faster. A pause and leaving end it at once, like the applause.
 - **The time to the first note** is a setting, 3 to 15 seconds. The mod always takes 8 and then
   moves to the beginning of a line. Here the seconds are exact, unless the song itself starts
   later. The applause ends at least one second before the shortest of them is over. If a song
@@ -868,11 +871,19 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
   memory.
 - **The end of an excerpt is fixed,** 2 seconds behind the last note. That is longer than any
   microphone delay, so the last note is always scored.
+- **A pause for the points** follows, 0 to 10 seconds, normally 3. The bonus of the last line reaches the
+  score about 2.2 seconds behind the last note, later with a slow microphone, so without the pause nobody
+  sees who has won. The song goes on quietly, and behind the end of its file there is
+  silence. So the clock of the song measures the pause, and a change in the settings counts at once. An
+  excerpt whose sound dies in the pause is complete. Where no points are shown there is no pause.
+  The cards stay bright in it, while they step back in every other rest.
+- **The crown** is slow while somebody sings: it needs a lead of 100 points and stays for 3 seconds. After
+  the last note it goes to the best at once, and with equal points nobody has it.
 - **Excerpts follow each other without a count-in,** except for the first. The title of the next
   song appears, and then the seconds to the first note. The note sheet stays away
   as in any break and comes back with its ring 4 seconds before the note. While one is sung, a
-  worker prepares the next, and only that one. This limits the memory to two excerpts: 256 MiB of
-  sound and 64 MiB of video for each.
+  worker prepares the next, and only that one, as soon as the one before is gone. This limits the
+  memory to two excerpts: 256 MiB of sound and 64 MiB of video for each.
 - **A failed excerpt** does not interrupt the singing. The message appears when it is due.
 - **Results are not stored.** Averages of random excerpts would not be comparable with songs. A medley
   round of a contest counts in the standings only.
@@ -1264,7 +1275,7 @@ other contributors too, so Dracanto took over rules and one sound, not code.
   [options](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenPartyOptionsM2.pas),
   [song choice](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenSong.pas).
   The schedule of the duels is a different one.
-- **Medley.** The fading between two excerpts follows the same mod, and the applause is its file.
+- **Medley.** The way an excerpt rises follows the same mod, and the applause is its file.
 - **Song editor.** Commands, keys and what they do to the notes follow the editor of the same mod:
   [edit screen](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenEditSub.pas).
 - **Scoring.** The distribution of the points, the curve of the line bonus and the tolerances

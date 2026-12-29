@@ -34,15 +34,18 @@ Die Marken kannst du im [Song-Editor](editor.md#song) selbst setzen.
 
 ## Von Song zu Song
 
-Ein Song wird hinter seiner letzten Note ausgeblendet, der nächste eingeblendet. Ein 3-2-1 gibt es nur
-vor dem ersten. Zwei Werte auf der Medley-Seite ändern, was dazwischen passiert:
+Nach seiner letzten Note läuft ein Song leiser weiter, dann wird er in den nächsten übergeblendet. Ein 3-2-1 gibt
+es nur vor dem ersten. Drei Werte auf der Medley-Seite ändern, was dazwischen passiert:
 
 - **Zeit bis zur ersten Note:** 3–15 Sekunden, normal 8. So lange spielt der nächste Song, bevor du
   singst. Du siehst seinen Titel, dann die Sekunden, die noch bleiben. Beginnt ein Song mit Gesang, kann
   es kürzer sein.
 - **Applaus zwischen den Songs:** seine Lautstärke, oder aus. `Enter` schaltet ihn aus und ein.
+- **Pause nach jedem Song:** 1–10 Sekunden oder aus, normal 3. So lange bleiben die Punkte stehen, wenn sie
+  gezählt sind. Singen mehrere, ist die Krone dann auf der Karte dessen, der den Song gewonnen hat. Sind die Punkte
+  ausgeblendet, gibt es keine Pause.
 
-Beides steht auch in den [Einstellungen](settings.md).
+Alle drei stehen auch in den [Einstellungen](settings.md).
 
 ## Das Ergebnis
 

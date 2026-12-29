@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Medley: the points stay for 3 seconds after each song, so that everybody sees who has won. The medley page
+  and the settings change the time or switch it off
+- Medley: the music goes on after the last note, and one song fades over into the next
+- After the last note the crown is always on the card of the one who has won, also after a close race
+
 ## 1.3.0
 
 - Phones as microphones, without an app (`F10`)

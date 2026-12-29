@@ -7,10 +7,10 @@
 
 use rsing_library::settings::{
     CHALLENGE_JOKERS_MAX, COLLAGE_COUNT_MAX, COLLAGE_TENURE_MAX, COLLAGE_TENURE_MIN,
-    COLLAGE_TENURE_STEP, DUEL_SHARE_STEP, MEDLEY_LEAD_MAX, MEDLEY_LEAD_MIN, MIC_GATE_MAX_DB,
-    MIC_GATE_MIN_DB, MIC_GATE_STEP_DB, PICTURE_OFFSET_MAX_MS, PICTURE_OFFSET_MIN_MS,
-    PICTURE_OFFSET_STEP_MS, PREVIEW_FADE_MAX_MS, PREVIEW_FADE_STEP_MS, STICK_SENSITIVITY_MAX,
-    STICK_SENSITIVITY_MIN,
+    COLLAGE_TENURE_STEP, DUEL_SHARE_STEP, MEDLEY_LEAD_MAX, MEDLEY_LEAD_MIN, MEDLEY_PAUSE_MAX,
+    MIC_GATE_MAX_DB, MIC_GATE_MIN_DB, MIC_GATE_STEP_DB, PICTURE_OFFSET_MAX_MS,
+    PICTURE_OFFSET_MIN_MS, PICTURE_OFFSET_STEP_MS, PREVIEW_FADE_MAX_MS, PREVIEW_FADE_STEP_MS,
+    STICK_SENSITIVITY_MAX, STICK_SENSITIVITY_MIN,
 };
 use rsing_library::{
     BestList, CantiPlace, Clicks, ExtraDisplay, GroupBy, LinePraise, LyricEffect, MotionMode,
@@ -182,6 +182,7 @@ pub enum Row {
     RecordVoices,
     StickSensitivity,
     MedleyLead,
+    MedleyPause,
     HardwareDecoding,
     MedleyTagged,
     OutputFolder,
@@ -281,6 +282,7 @@ fields! {
     AbortedDuel => aborted_counts,
     PointsBy => points_by_score,
     MedleyLead => medley_lead,
+    MedleyPause => medley_pause,
     MedleyTagged => medley_tagged,
     HardwareDecoding => hardware_decoding,
     OutputFolder => output_folder,
@@ -288,7 +290,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 78] = [
+    pub const ALL: [Self; 79] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -363,6 +365,7 @@ impl Row {
         Self::AbortedDuel,
         Self::PointsBy,
         Self::MedleyLead,
+        Self::MedleyPause,
         Self::MedleyTagged,
         Self::HardwareDecoding,
         Self::OutputFolder,
@@ -440,6 +443,7 @@ impl Row {
             | Self::AbortedDuel
             | Self::PointsBy
             | Self::MedleyLead
+            | Self::MedleyPause
             | Self::MedleyTagged => Category::Party,
             Self::HardwareDecoding | Self::OutputFolder | Self::SessionLog => Category::Advanced,
         }
@@ -521,6 +525,7 @@ impl Row {
             Self::AbortedDuel => "Round left early",
             Self::PointsBy => "Who wins a round",
             Self::MedleyLead => "Time to the first note",
+            Self::MedleyPause => "Pause after each song",
             Self::HardwareDecoding => "Hardware video decoding",
             Self::OutputFolder => "Folder for pictures and logs",
             Self::SessionLog => "Session log",
@@ -605,6 +610,7 @@ impl Row {
             Self::AbortedDuel => "Sing a round again that was left before its end, or count the points up to then.",
             Self::PointsBy => "The rule of the mode decides who wins, or always the higher score.",
             Self::MedleyLead => "How many seconds a medley plays before the first note of every song.",
+            Self::MedleyPause => "How long the points stay after every song of a medley, so that everybody sees who has won.",
             Self::HardwareDecoding => "The graphics chip decodes videos. Switch it off if videos flicker or stay black. It counts from the next video on.",
             Self::OutputFolder => "For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.",
             Self::SessionLog => "Write the songs, singers and points of this evening to a text file.",
@@ -632,6 +638,8 @@ impl Row {
             Self::SongVolume => return volume(singing.song_volume),
             Self::Difficulty => return title_case(tr(&settings.difficulty)),
             Self::MedleyLead => return format!("{} s", settings.medley_lead),
+            Self::MedleyPause if settings.medley_pause == 0 => "Off",
+            Self::MedleyPause => return format!("{} s", settings.medley_pause),
             // The name of a device is never translated.
             Self::Camera if !settings.camera.is_empty() => return settings.camera.clone(),
             Self::Camera => "First camera",
@@ -818,6 +826,7 @@ impl Row {
                 | Self::PictureOffset
                 | Self::MicGate
                 | Self::MedleyLead
+                | Self::MedleyPause
                 | Self::PreviewVolume
                 | Self::PreviewFade
                 | Self::SongVolume
@@ -941,6 +950,7 @@ impl Row {
                 let value = &mut settings.medley_lead;
                 turn(value, step, MEDLEY_LEAD_MIN, MEDLEY_LEAD_MAX);
             }
+            Self::MedleyPause => turn(&mut settings.medley_pause, step, 0, MEDLEY_PAUSE_MAX),
             Self::ExtraDisplay => singing.extra_display = singing.extra_display.step(step),
             Self::LinePraise => singing.line_praise = singing.line_praise.step(step),
             Self::Effects => singing.effects ^= true,
@@ -986,6 +996,7 @@ impl Row {
                 | Self::DuelShare
                 | Self::ChallengeJokers
                 | Self::MedleyLead
+                | Self::MedleyPause
         )
     }
 
@@ -1018,6 +1029,7 @@ impl Row {
             Self::DuelShare => settings.duel_share = 0,
             Self::ChallengeJokers => settings.challenge_jokers = 0,
             Self::MedleyLead => settings.medley_lead = MEDLEY_LEAD_MIN,
+            Self::MedleyPause => settings.medley_pause = 0,
             _ => {}
         }
     }
@@ -1631,6 +1643,7 @@ mod tests {
                 assert!((STICK_SENSITIVITY_MIN..=STICK_SENSITIVITY_MAX)
                     .contains(&settings.stick_sensitivity));
                 assert!((MEDLEY_LEAD_MIN..=MEDLEY_LEAD_MAX).contains(&settings.medley_lead));
+                assert!((0..=MEDLEY_PAUSE_MAX).contains(&settings.medley_pause));
                 assert!((MIC_GATE_MIN_DB..=MIC_GATE_MAX_DB).contains(&settings.mic_gate_db));
                 assert!((0..=100).contains(&settings.singing.song_volume));
                 assert!((0..=MIC_GAIN_MAX_DB).contains(&settings.singing.mic_gain_db));

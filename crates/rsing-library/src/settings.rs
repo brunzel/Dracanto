@@ -31,6 +31,9 @@ pub const COLLAGE_TENURE_STEP: i64 = 5;
 pub const MEDLEY_LEAD_MIN: i64 = 3;
 pub const MEDLEY_LEAD_MAX: i64 = 15;
 
+/// Upper bound of [`Settings::medley_pause`] in seconds.
+pub const MEDLEY_PAUSE_MAX: i64 = 10;
+
 /// Bounds and step of [`Settings::preview_fade_ms`].
 pub const PREVIEW_FADE_MAX_MS: i64 = 5000;
 pub const PREVIEW_FADE_STEP_MS: i64 = 250;
@@ -134,6 +137,9 @@ pub struct Settings {
     pub sound_volume: i64,
     /// Seconds from the beginning of a medley excerpt to its first note.
     pub medley_lead: i64,
+    /// Seconds that the points stay on the screen after every excerpt of a
+    /// medley, before the next one begins. 0 is no pause.
+    pub medley_pause: i64,
     /// Volume (0..100) of the people who clap after every excerpt of a medley.
     /// At 100 they are as loud as a song.
     pub applause_volume: i64,
@@ -328,6 +334,7 @@ impl Default for Settings {
             lyrics_large: false,
             sound_volume: 60,
             medley_lead: 8,
+            medley_pause: 3,
             applause_volume: APPLAUSE_VOLUME,
             challenge_modes: Vec::new(),
             party_modes: None,
@@ -511,6 +518,9 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Pa
     }
     if let Some(lead) = int_field(data, "medley_lead") {
         settings.medley_lead = lead.clamp(MEDLEY_LEAD_MIN, MEDLEY_LEAD_MAX);
+    }
+    if let Some(pause) = int_field(data, "medley_pause") {
+        settings.medley_pause = pause.clamp(0, MEDLEY_PAUSE_MAX);
     }
     if let Some(volume) = int_field(data, "applause_volume") {
         settings.applause_volume = volume.clamp(0, 100);
@@ -778,6 +788,7 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
         "lyrics_size": if settings.lyrics_large { "large" } else { "normal" },
         "sound_volume": settings.sound_volume,
         "medley_lead": settings.medley_lead,
+        "medley_pause": settings.medley_pause,
         "applause_volume": settings.applause_volume,
         // For version 1.1, if somebody goes back to it.
         "medley_applause": settings.applause_volume > 0,

@@ -447,7 +447,8 @@ impl Show {
     }
 
     /// The crown moves only between lines that everybody has finished, and
-    /// not back and forth in a close race. The parts of a duet are no contest.
+    /// not back and forth in a close race. After the last note it stands for who
+    /// has won, however close it was. The parts of a duet are no contest.
     fn advance_crown(&mut self, dt: f64, scores: &[i64], engine: &GameplayEngine) {
         const LEAD: i64 = 100;
         const KEEP_MS: f64 = 3_000.0;
@@ -464,10 +465,15 @@ impl Show {
             return;
         };
         let second = (0..players).filter(|&p| p != best).map(|p| scores[p]).max();
-        let clear = scores[best] - second.unwrap_or(0) >= LEAD;
+        let ahead = scores[best] - second.unwrap_or(0);
+        let over = engine.all_decided();
+        if over && ahead == 0 {
+            self.crown = None;
+        }
+        let clear = ahead >= if over { 1 } else { LEAD };
         let settled = self
             .crown
-            .is_none_or(|c| c.player != best && c.age_ms >= KEEP_MS);
+            .is_none_or(|c| c.player != best && (over || c.age_ms >= KEEP_MS));
         if clear && settled {
             self.crown = Some(Crown {
                 player: best,
@@ -1071,6 +1077,34 @@ mod tests {
         assert_eq!(leader(None), None);
         assert_eq!(leader(Some(vec![1_000, 3_000])), Some(1));
         assert_eq!(leader(Some(vec![3_000, 1_000])), Some(0));
+    }
+
+    #[test]
+    fn after_the_last_note_the_crown_stands_for_who_has_won() {
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 4 0 a\nE");
+        let voices = SongVoice::all(&song);
+        let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
+        let easy = rsing_scoring::Difficulty::Easy;
+        let mut engine = GameplayEngine::new(&song, 2, 44100, 2048, clock.clone(), easy);
+        let mut show = Show::default();
+        show.singers[0].lines = 1;
+        show.singers[1].lines = 1;
+        let mut leader = |engine: &mut GameplayEngine, points: [i64; 2]| {
+            show.points = Some(points.to_vec());
+            show.advance(10.0, 0.0, engine, &voices, &[]);
+            show.crown.map(|crown| crown.player)
+        };
+        assert_eq!(leader(&mut engine, [3_000, 1_000]), Some(0));
+        // While somebody sings it does not jump back and forth.
+        assert_eq!(leader(&mut engine, [3_000, 3_050]), Some(0));
+        assert_eq!(leader(&mut engine, [3_000, 5_000]), Some(0));
+        clock.set_position_ms(10_000.0);
+        for player in 0..2 {
+            engine.record_pitch(player, None);
+        }
+        assert!(engine.all_decided());
+        assert_eq!(leader(&mut engine, [3_000, 3_001]), Some(1));
+        assert_eq!(leader(&mut engine, [3_000, 3_000]), None, "nobody has won");
     }
 
     #[test]

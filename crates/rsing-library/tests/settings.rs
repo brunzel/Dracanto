@@ -245,6 +245,7 @@ fn stage_and_song_choices_round_trip() {
         sound_volume: 35,
         picture_offset_ms: 120,
         medley_lead: 5,
+        medley_pause: 0,
         applause_volume: 70,
         canti: CantiPlace::NotSinging,
         stage_view: StageView::Focus,
@@ -280,7 +281,7 @@ fn damaged_stage_and_song_choices_fall_back() {
             "lyrics_size": 7, "sound_volume": 900, "picture_offset_ms": -5000,
             "stage_view": "cinema", "group_by": 7, "show_streaks": "no", "player_difficulties": ["insane", 3, "hard"],
             "favourites": ["Demo/One", 4], "song_sort": "colour",
-            "medley_lead": 99, "medley_applause": "loud", "canti": "attic",
+            "medley_lead": 99, "medley_pause": 99, "medley_applause": "loud", "canti": "attic",
             "sheet_mode": 2, "note_size": "huge",
             "last_category": [], "last_song": null
         }"#,
@@ -290,6 +291,7 @@ fn damaged_stage_and_song_choices_fall_back() {
         sound_volume: 100,
         picture_offset_ms: -300,
         medley_lead: 15,
+        medley_pause: 10,
         player_difficulties: vec![String::new(), String::new(), "hard".into()],
         favourites: ["Demo/One".to_string()].into(),
         ..Default::default()

@@ -20,13 +20,17 @@ use crate::output::{Output, Source, Stream};
 /// to silence instead of cutting mid-waveform (which would click).
 pub const FADE_OUT_MS: f32 = 80.0;
 
-/// How loud an excerpt is where it begins and where it ends, as in the medley of
-/// the UltraStar Deluxe mod: never silent, so the change has no hole.
+/// How loud an excerpt is where it begins, as in the medley of the UltraStar
+/// Deluxe mod.
 const SWELL_FLOOR: f64 = 0.1;
+/// How loud it goes on after its end, about 9 dB down: music under the applause
+/// and the points, until the next excerpt takes over.
+const SWELL_REST: f64 = 0.35;
 
 /// An excerpt out of the middle of a song: it rises until `full_ms` and falls
-/// from `leave_ms`, both evenly. The loudness belongs to the place in the song,
-/// so a pause or a jump changes nothing about it.
+/// from `leave_ms` to `end_ms`, both evenly. Behind that it goes on quietly. The
+/// loudness belongs to the place in the song, so a pause or a jump changes
+/// nothing about it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Swell {
     pub start_ms: f64,
@@ -36,7 +40,7 @@ pub struct Swell {
 }
 
 impl Swell {
-    /// The gain at this place of the song, 0.1 to 1.
+    /// The gain at this place of the song, never 0.
     pub fn gain(&self, ms: f64) -> f32 {
         let share = |from: f64, to: f64| {
             let reached = if to > from {
@@ -52,7 +56,8 @@ impl Swell {
         } else {
             1.0
         };
-        (SWELL_FLOOR + (1.0 - SWELL_FLOOR) * up.min(down)) as f32
+        let between = |low: f64, share: f64| low + (1.0 - low) * share;
+        between(SWELL_FLOOR, up).min(between(SWELL_REST, down)) as f32
     }
 }
 
@@ -786,7 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn an_excerpt_rises_to_its_first_note_and_falls_after_its_last() {
+    fn an_excerpt_rises_to_its_first_note_and_goes_on_quietly_after_its_last() {
         let swell = Swell {
             start_ms: 1_000.0,
             full_ms: 9_000.0,
@@ -799,9 +804,9 @@ mod tests {
             (5_000.0, 0.55),
             (9_000.0, 1.0),
             (20_000.0, 1.0),
-            (21_000.0, 0.55),
-            (22_000.0, 0.1),
-            (30_000.0, 0.1),
+            (21_000.0, 0.675),
+            (22_000.0, 0.35),
+            (30_000.0, 0.35),
         ] {
             assert!((swell.gain(ms) - gain).abs() < 1e-6, "{ms}");
         }
