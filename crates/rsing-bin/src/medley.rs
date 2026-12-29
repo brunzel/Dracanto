@@ -1488,6 +1488,21 @@ pub(super) mod tests {
             playback: Default::default(),
         })
     }
+    /// Whether a song can be heard here. A missing device shows only after the start.
+    fn has_sound() -> bool {
+        let mut audio = session(true).audio;
+        let from_ms = audio.position_ms();
+        audio.start();
+        let deadline = Instant::now() + std::time::Duration::from_secs(3);
+        while audio.is_playing() && Instant::now() < deadline {
+            if audio.position_ms() > from_ms {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        eprintln!("skipped: no audio device");
+        false
+    }
     #[test]
     fn excerpts_normalize_and_rounds_advance_then_average() {
         let mut app = app();
@@ -1564,6 +1579,9 @@ pub(super) mod tests {
     }
     #[test]
     fn the_next_song_begins_after_the_pause() {
+        if !has_sound() {
+            return;
+        }
         for (pause_s, over_ms) in [(0, 6_600.0), (1, 7_600.0)] {
             let mut app = app();
             app.settings.medley_pause = pause_s;
@@ -1571,10 +1589,6 @@ pub(super) mod tests {
             app.start_medley_round(vec![0, 1]);
             let mut playing = session(true);
             playing.audio.start();
-            if !playing.audio.is_playing() {
-                eprintln!("skipped: no audio device");
-                return;
-            }
             let clock = playing.audio.clock().clone();
             app.medley.end_ms = Some(6_600.0);
             app.screen = Screen::Gameplay(playing);
@@ -1607,6 +1621,9 @@ pub(super) mod tests {
     }
     #[test]
     fn one_song_plays_on_until_the_next_has_taken_over() {
+        if !has_sound() {
+            return;
+        }
         let folder =
             std::env::temp_dir().join(format!("rsing-medley-cross-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
@@ -1632,12 +1649,7 @@ pub(super) mod tests {
                 Screen::None => None,
             }
         };
-        while frame(&mut app).is_none() {
-            if app.medley.error.is_some() {
-                eprintln!("skipped: no audio device");
-                return;
-            }
-        }
+        while frame(&mut app).is_none() {}
         // The first song: sung from 4 to 6 seconds, complete at 8.
         if let Screen::Gameplay(session) = &app.screen {
             session.audio.seek(7_800.0);
