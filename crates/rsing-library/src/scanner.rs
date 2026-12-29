@@ -664,7 +664,8 @@ mod tests {
         }
         let song = scan_library(root.path()).songs.remove(0);
         assert_eq!(song.cover, Some(folder.join("Art/c.jpg")));
-        assert_eq!(song.video.is_some(), cfg!(unix));
+        // The link on Unix; without a file the name of the tag stays.
+        assert_eq!(song.video.as_deref(), Some("v.mp4"));
         assert_eq!(read_song_entry(&song.txt_path, "Pop"), Ok(song));
     }
 
