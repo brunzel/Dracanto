@@ -42,7 +42,7 @@ graph TD
 | `rsing-library` | Song scan, search, song facts, settings, playlists, statistics database, files of the song editor |
 | `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, removal of the voice and clicks, sound of the song editor, WAV files, visualizer |
 | `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader, pictures of the camera as frames |
-| `rsing-pitch` | Pitch detection (YIN) in pure Rust |
+| `rsing-pitch` | Hybrid pitch detection, echo suppression and delay estimation in pure Rust |
 | `rsing-scoring` | Matching of voice and notes, points, estimate and measurement of the microphone delay |
 | `rsing-render` | 2D renderer on wgpu, text, icons, signs of gamepads, images, themes, 3D scene of the mascot |
 | `rsing-ui` | State and layout of all screens, rules of Challenge and party, logic of the song editor, help, texts, motion; writes draw lists only |
@@ -280,10 +280,17 @@ have no second copy. All functions here block, so they run on a worker.
   block. Each block waits in a queue of 32 with its age, and gets the time at which it ended
   (`MicCapture::read_blocks`, `GameplayEngine::process_sound`). The newest block alone would cost
   hundreds of points on a slow computer.
-- **Low voices.** The detector looks for tones from 80 Hz. Only if it finds none, it looks down to 62 Hz.
-  With the long range from the start, loud music would be taken for a deep voice more often.
-- **Voice detection** accepts tones with a YIN value up to 0.30. A strict limit loses a voice
-  that sings over music. The volume gate, not this limit, keeps the loudspeakers out.
+- **Voice detection.** A 2048-sample window at 32 to 48 kHz uses one padded FFT to derive
+  the YIN difference curve and normalized autocorrelation. Harmonic peaks refine the
+  candidates and help resolve octave errors. Other window sizes and rates use time-domain YIN.
+- **Loudspeaker sound.** During gameplay a bounded tap after mixing supplies stereo PCM at
+  16 kHz. Each microphone compares 256 ms of sound with the last part of the song using
+  phase-weighted cross-correlation over delays up to 500 ms. A regularized fit estimates
+  stereo gains for up to four paths. Only a prediction that reduces energy is subtracted.
+  The gate and detector see the result. Local recordings keep the original microphone signal.
+- **Automatic delay.** Two consistent matches start a gradual adjustment per input. The saved
+  value remains the fallback. A pause, jump or new input clears the fit. Two seconds without
+  a successful fit expire it. After a change, the post-song delay suggestion is skipped.
 - **A level for every singer.** A level is stored only if it differs from the common one. A
   change during a song applies to all singers and to the beats that follow, and marks the round
   as Mixed. Mixed rounds are no opponent for rounds at one level.
@@ -1280,7 +1287,7 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 | Practicing a passage | Needs its own scoring for every repetition |
 | Chinese characters on the keyboard for gamepads | Need a dictionary |
 | Vibration of gamepads | Costs a second thread that wakes up all the time |
-| Microphone delay that sets itself while singing | A late singer looks like a late microphone. The microphone page measures it with tones instead |
+| Saving a delay based on agreement with the chart | A late singer looks like a late microphone. Live compensation uses the loudspeaker signal and leaves the saved value intact |
 | Preventing display sleep on Linux | Needs another dependency, and every desktop has its own way |
 
 ## Credits

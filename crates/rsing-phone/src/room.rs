@@ -1,5 +1,6 @@
 //! Who is connected, and what their phones have reported.
 
+mod reference;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -82,6 +83,10 @@ pub enum FromPhone {
     },
     /// Time, pitch and level of each reading.
     Voice {
+        #[serde(default)]
+        echo: bool,
+        epoch: Option<u32>,
+        delay_ms: Option<f64>,
         readings: Vec<(f64, Option<f64>, f64)>,
     },
 }
@@ -617,6 +622,7 @@ impl Inside {
 }
 
 pub struct Room {
+    reference: Mutex<reference::Stream>,
     began: Instant,
     inside: Mutex<Inside>,
     /// Outside, so that nobody waits for a copy but who wants to listen.
@@ -655,6 +661,7 @@ impl Default for Room {
     fn default() -> Self {
         Self {
             began: Instant::now(),
+            reference: Mutex::default(),
             inside: Mutex::default(),
             sounds: Sounds::default(),
         }
@@ -758,6 +765,7 @@ impl Room {
             phone.connection = None;
             phone.entered_ms = now;
             phone.input.set_here(false);
+            self.forget_delay(phone.input.name());
         });
         self.inside().others_revision += u64::from(left.is_some());
     }
@@ -1113,6 +1121,7 @@ impl Room {
         let known = self.with(place, connection, |phone| {
             phone.sings = false;
             phone.input.rest();
+            self.forget_delay(phone.input.name());
         });
         known.is_some()
     }

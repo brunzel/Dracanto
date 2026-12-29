@@ -223,6 +223,7 @@ fn talk<S: Read + Write>(
     room: &Room,
     place: &mut Option<(usize, u64)>,
 ) -> io::Result<()> {
+    let mut cursor = None;
     loop {
         let text = match socket.read().map_err(io::Error::other)? {
             Message::Text(text) => text,
@@ -241,6 +242,7 @@ fn talk<S: Read + Write>(
                 // A phone that turns the microphone on says more about itself.
                 _,
             ) => {
+                cursor = None;
                 *place = room.enter(Hello {
                     id: &id,
                     name: &name,
@@ -273,8 +275,26 @@ fn talk<S: Read + Write>(
                 room.take_microphone(place, connection, choice)
             }
             (FromPhone::Rest, Some((place, connection))) => room.rest(place, connection),
-            (FromPhone::Voice { readings }, Some((place, connection))) => {
-                room.hear(place, connection, &readings)
+            (
+                FromPhone::Voice {
+                    readings,
+                    echo,
+                    epoch,
+                    delay_ms,
+                },
+                Some((place, connection)),
+            ) => {
+                let active = room.hear(place, connection, &readings);
+                if active && echo {
+                    if let Some(bytes) =
+                        room.reference_reply(place, connection, &mut cursor, epoch, delay_ms)
+                    {
+                        socket
+                            .send(Message::binary(bytes))
+                            .map_err(io::Error::other)?;
+                    }
+                }
+                active
             }
             (
                 FromPhone::Ping {
@@ -353,6 +373,45 @@ mod tests {
         let state = ask(&address, "GET /state HTTP/1.1");
         assert!(state.contains(r#""name":"Ada""#), "{state}");
         assert!(state.contains(r#""connected":true"#), "{state}");
+    }
+
+    #[test]
+    fn echo_capable_phone_receives_stereo_and_returns_delay_with_voice() {
+        let (address, shared) = start();
+        let mut phone = join(&address, "secret").unwrap();
+        phone
+            .get_mut()
+            .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .unwrap();
+        let song = rsing_audio::PlaybackReference {
+            epoch: 3,
+            first: 480,
+            frames: vec![[7, -5]; 8],
+        };
+        shared
+            .room
+            .publish_reference(&song, 30.5, std::iter::once("Ada"));
+        for message in [
+            r#"{"type":"hello","id":"a","name":"Ada","device":"test"}"#,
+            r#"{"type":"voice","echo":true,"epoch":0,"delay_ms":null,"readings":[[1.5,9.0,-20.0]]}"#,
+        ] {
+            phone.send(Message::text(message)).unwrap();
+        }
+        let Message::Binary(bytes) = phone.read().unwrap() else {
+            panic!("expected stereo");
+        };
+        assert_eq!(bytes.len(), 16 + 4 * 8);
+        assert_eq!(&bytes[..4], &3u32.to_le_bytes());
+        assert_eq!(&bytes[4..8], &480u32.to_le_bytes());
+        assert_eq!(&bytes[16..20], &[7, 0, 251, 255]);
+        for message in [
+            r#"{"type":"voice","echo":true,"epoch":3,"delay_ms":128.5,"readings":[[12.0,null,-80.0]]}"#,
+            r#"{"type":"ping","sent":7.25,"round_trip":null}"#,
+        ] {
+            phone.send(Message::text(message)).unwrap();
+        }
+        assert!(phone.read().unwrap().is_text());
+        assert_eq!(shared.room.automatic_delay("Ada"), Some(128.5));
     }
 
     #[test]

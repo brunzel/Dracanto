@@ -68,6 +68,7 @@ const VIZ_LEN: usize = 4096;
 /// of its stream. A stopped stream keeps its core for the fade-out while the
 /// player goes on with a new one, so two streams never move the same position.
 pub struct PlayerCore {
+    tap: Option<crate::reference::Tap>,
     audio: Option<Arc<DecodedAudio>>,
     frame_pos: usize,
     /// Invalidates callback read-ahead and interpolation phase on load/seek.
@@ -114,6 +115,7 @@ impl Default for PlayerCore {
             audio: None,
             frame_pos: 0,
             revision: 0,
+            tap: None,
             done: false,
             volume: 1.0,
             swell: None,
@@ -282,6 +284,17 @@ impl PlayerCore {
             let heard = &mut out[..chunk_frames * channels];
             self.extras
                 .apply(heard, channels, audio.sample_rate, self.frame_pos, loud);
+            if !self.ending {
+                if let Some(tap) = &mut self.tap {
+                    tap.push(
+                        self.revision,
+                        self.frame_pos,
+                        audio.sample_rate,
+                        channels,
+                        heard,
+                    );
+                }
+            }
             self.viz_push(chunk, chunk_frames, channels);
             self.frame_pos = end;
         }
@@ -505,6 +518,16 @@ pub struct AudioPlayer {
 }
 
 impl AudioPlayer {
+    /// Enable the reference tap for gameplay and drain what has played since the last call.
+    pub fn take_reference(&self) -> crate::PlaybackReference {
+        self.core
+            .lock()
+            .expect("audio core")
+            .tap
+            .get_or_insert_with(Default::default)
+            .take()
+    }
+
     pub fn new(clock: Option<Arc<SongClock>>) -> Self {
         Self::with_output(clock, Output::system())
     }
@@ -690,6 +713,7 @@ impl AudioPlayer {
         };
         let mut core = self.core.lock().expect("audio core");
         core.leave();
+        core.tap = None;
         core.held = true;
         drop(core);
         stream.pause();

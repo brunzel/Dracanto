@@ -1,5 +1,10 @@
-//! Real-time pitch detection (YIN), in pure Rust and `f64`. A golden fixture
+//! Real-time pitch detection (hybrid YIN and normalized autocorrelation), in pure Rust and `f64`. A golden fixture
 //! checks [`yin_frequency`] against a separate reference implementation.
+
+pub mod echo;
+mod fft;
+mod hybrid;
+pub use hybrid::Hybrid;
 
 /// C4 frequency in Hz (0 on the UltraStar pitch scale = MIDI note 60).
 pub const C4_HZ: f64 = 261.6255653005986;

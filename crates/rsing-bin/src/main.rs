@@ -319,6 +319,7 @@ struct GameplaySession {
 /// Which part of the song is played, and the video that goes with it.
 #[derive(Default)]
 struct Playback {
+    echo_inputs: Vec<Option<(String, i64)>>,
     start_ms: f64,
     /// `#END`; without it the song ends with its audio.
     end_ms: Option<f64>,
@@ -1913,6 +1914,13 @@ impl App {
         self.follow_phones(dt_ms);
         self.follow_open_mic(dt_ms);
         self.follow_song_mics();
+        if let Some(room) = self.phone_desk.room() {
+            if !gameplay_screen_active
+                || !matches!(&self.screen,Screen::Gameplay(s) if !s.paused && s.runs())
+            {
+                room.stop_reference();
+            }
+        }
         let (video_ms, live_scores, should_finish) =
             if matches!(self.game.state, AppState::Gameplay | AppState::ConfirmExit)
                 || self.song_rests()
@@ -1925,6 +1933,21 @@ impl App {
                     }
                     let gameplay_running = on_stage && session.runs();
                     if gameplay_running {
+                        let packet = session.audio.take_reference();
+                        session.engine.reference(&packet);
+                        if let Some(room) = self.phone_desk.room() {
+                            let remote = session.mic.remote();
+                            let assigned =
+                                session.playback.echo_inputs.iter().zip(remote).filter_map(
+                                    |(input, phone)| {
+                                        input
+                                            .as_ref()
+                                            .filter(|_| phone)
+                                            .map(|(name, _)| name.as_str())
+                                    },
+                                );
+                            room.publish_reference(&packet, session.audio.position_ms(), assigned);
+                        }
                         let sound = session.mic.read_blocks();
                         #[cfg(test)]
                         let sound = promo_film::sung(session).unwrap_or(sound);

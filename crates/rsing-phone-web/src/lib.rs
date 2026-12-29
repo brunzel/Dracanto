@@ -9,7 +9,10 @@
 
 pub mod timing;
 
-use rsing_pitch::{level_db, PitchDetector};
+use rsing_pitch::{
+    echo::{Echo, Reference},
+    level_db, Hybrid,
+};
 use timing::{FrameClock, HostClock};
 
 /// Samples behind one pitch: 43 ms at 48 kHz, like a block of the game.
@@ -30,7 +33,13 @@ pub struct Reading {
 }
 
 pub struct Phone {
-    detector: PitchDetector,
+    detector: Hybrid,
+    rate: u32,
+    echo: Echo,
+    reference: Reference,
+    epoch: u32,
+    anchor: f64,
+    reference_end_ms: f64,
     window: Vec<f32>,
     frames: FrameClock,
     pub host: HostClock,
@@ -38,16 +47,37 @@ pub struct Phone {
 
 impl Phone {
     pub fn new(sample_rate: u32) -> Self {
+        let mut detector = Hybrid::new(sample_rate);
+        detector.silence_threshold = FLOOR_RMS;
         Self {
-            detector: PitchDetector {
-                sample_rate,
-                silence_threshold: FLOOR_RMS,
-                ..PitchDetector::default()
-            },
+            detector,
+            rate: sample_rate,
+            echo: Echo::default(),
+            reference: Reference::default(),
+            epoch: 0,
+            anchor: 0.,
+            reference_end_ms: 0.,
             window: Vec::with_capacity(WINDOW + MAX_BLOCK),
             frames: FrameClock::default(),
             host: HostClock::default(),
         }
+    }
+
+    fn clear_reference(&mut self) {
+        self.epoch = 0;
+        self.echo.reset();
+        self.reference.clear();
+    }
+
+    /// The socket carries only the current slice of playback, in song time.
+    fn playback(&mut self, epoch: u32, first: u32, anchor: f64, frames: &[[i16; 2]]) {
+        if self.epoch != epoch {
+            self.clear_reference();
+        }
+        self.epoch = epoch;
+        self.anchor = anchor;
+        self.reference_end_ms = (first as f64 + frames.len() as f64) / 16.;
+        self.reference.push(first as i64, frames);
     }
 
     /// A block that ends at `frame_ms` of the recording has arrived at `page_ms`.
@@ -60,11 +90,28 @@ impl Phone {
         if self.window.len() < WINDOW {
             return None;
         }
-        let half_ms = WINDOW as f64 * 500.0 / f64::from(self.detector.sample_rate);
+        let half_ms = WINDOW as f64 * 500.0 / f64::from(self.rate);
+        let song_ms = self.host.host_ms(end_ms)? + self.anchor;
+        // Never feed the filtered overlap back into the estimator.
+        let mut cleaned = [0.; WINDOW];
+        cleaned.copy_from_slice(&self.window);
+        if self.epoch != 0 {
+            if song_ms > self.reference_end_ms + 350. {
+                self.clear_reference();
+            } else {
+                self.echo.process(
+                    &self.reference,
+                    self.rate,
+                    song_ms,
+                    block.len(),
+                    &mut cleaned,
+                );
+            }
+        }
         Some(Reading {
             time_ms: self.host.host_ms(end_ms - half_ms)?,
-            pitch: self.detector.detect(&self.window),
-            level_db: level_db(&self.window),
+            pitch: self.detector.pitch(&cleaned),
+            level_db: level_db(&cleaned),
         })
     }
 }
@@ -77,6 +124,7 @@ mod page {
     struct Page {
         phone: Phone,
         block: Vec<f32>,
+        stereo: Vec<[i16; 2]>,
         reading: Option<Reading>,
     }
 
@@ -84,6 +132,7 @@ mod page {
         static PAGE: RefCell<Page> = RefCell::new(Page {
             phone: Phone::new(48_000),
             block: vec![0.0; MAX_BLOCK],
+            stereo:vec![[0,0];4096],
             reading: None,
         });
     }
@@ -102,6 +151,33 @@ mod page {
     #[no_mangle]
     pub extern "C" fn block() -> *mut f32 {
         with(|page| page.block.as_mut_ptr())
+    }
+
+    #[no_mangle]
+    pub extern "C" fn stereo() -> *mut i16 {
+        with(|page| page.stereo.as_mut_ptr().cast())
+    }
+
+    #[no_mangle]
+    pub extern "C" fn playback(epoch: u32, first: u32, anchor: f64, length: usize) {
+        with(|page| {
+            if epoch == 0 || !anchor.is_finite() || length == 0 || length > page.stereo.len() {
+                page.phone.clear_reference();
+            } else {
+                page.phone
+                    .playback(epoch, first, anchor, &page.stereo[..length]);
+            }
+        });
+    }
+
+    #[no_mangle]
+    pub extern "C" fn epoch() -> u32 {
+        with(|page| page.phone.epoch)
+    }
+
+    #[no_mangle]
+    pub extern "C" fn delay_ms() -> f64 {
+        with(|page| page.phone.echo.delay_ms().unwrap_or(f64::NAN))
     }
 
     /// Take over a block. Returns 1 if there is a reading.
@@ -193,5 +269,62 @@ mod tests {
             let ms = f64::from(block) * 10.0;
             assert_eq!(phone.hear(&[0.1; 512], ms, ms), None);
         }
+    }
+}
+
+#[cfg(test)]
+mod echo_tests {
+    use super::*;
+    #[test]
+    fn phone_filters_overlapping_windows_and_stamps_the_original_middle() {
+        let mut phone = Phone::new(48000);
+        phone.host.answered(0., 100., 0.);
+        let mut seed = 42u32;
+        let mut smooth = 0.;
+        let song: Vec<_> = (0..48000)
+            .map(|i| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                smooth += 0.12 * ((seed >> 16) as i16 as f32 - smooth);
+                [(smooth + 4000. * (i as f32 * 0.12).sin()) as i16; 2]
+            })
+            .collect();
+        let mut sent = 0;
+        for start in (0..144000).step_by(512).take(281) {
+            let time = (start + 512) as f64 / 48.;
+            // 30 ms of network transit, independent of the acoustic delay.
+            let end = ((start + 512) / 3usize).saturating_sub(480);
+            if sent < end {
+                phone.playback(7, sent as u32, -100., &song[sent..end]);
+                sent = end;
+            }
+            let mic: Vec<_> = (start..start + 512)
+                .map(|i| {
+                    let leak = if i >= 5760 {
+                        song[(i - 5760) / 3][0] as f32 / 32768.
+                    } else {
+                        0.
+                    };
+                    let voice = if i > 96000 {
+                        0.12 * (i as f32 * 440. * std::f32::consts::TAU / 48000.).sin()
+                    } else {
+                        0.
+                    };
+                    voice + leak
+                })
+                .collect();
+            let Some(reading) = phone.hear(&mic, time, time) else {
+                continue;
+            };
+            assert!((reading.time_ms - (time + 100. - 1024. / 48.)).abs() < 0.001);
+            if (1500.0..1950.).contains(&time) {
+                assert!(reading.pitch.is_none() || reading.level_db < -40.);
+            }
+            if time > 2200. {
+                assert!((reading.pitch.unwrap() - 9.).abs() < 0.1);
+            }
+        }
+        assert!((phone.echo.delay_ms().unwrap() - 120.).abs() < 1.);
+        phone.clear_reference();
+        assert_eq!(phone.echo.delay_ms(), None);
     }
 }

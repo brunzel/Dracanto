@@ -156,13 +156,17 @@ Dracanto assigns microphones by itself, also when you plug them in after the sta
 change this, to measure their delay or to hide devices that nobody sings into: **Settings →
 Microphones → Assign and test microphones**.
 
+While you sing, Dracanto uses the playing song to estimate each microphone's delay and reduce
+sound from the loudspeakers before detecting pitch. If the song is hard to hear, the saved
+delay remains available.
+
 ### Phones as microphones
 
 1. Press `F10` and scan the QR code. Phone and computer must be in the same Wi-Fi.
 2. The browser warns once, because the computer signs its page itself. Go on anyway.
 3. Enter your name and turn the microphone on.
 
-Your voice stays on the phone. The computer gets only its pitch and loudness.
+Your voice stays on the phone. It sends pitch, loudness, timestamps and the measured delay to the computer.
 
 For an evening with guests there is **Open Mic** in the main menu: they choose songs on their phones,
 and whoever wants the same song sings together. [More about this](docs/help/en/open-mic.md)

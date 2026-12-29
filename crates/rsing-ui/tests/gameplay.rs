@@ -962,3 +962,66 @@ fn a_sung_song_with_consonants_and_a_hanging_picture_loses_nothing() {
         assert_eq!(silent.count(), 0, "{difficulty:?}");
     }
 }
+
+#[test]
+fn loudspeaker_delay_is_individual_and_never_overwrites_the_saved_values() {
+    let song = parse_song(SONG);
+    let clock = Arc::new(SongClock::new());
+    let mut engine = GameplayEngine::new(
+        &song,
+        2,
+        SAMPLE_RATE,
+        BLOCK,
+        clock.clone(),
+        rsing_scoring::Difficulty::Hard,
+    );
+    engine.set_mic_delays(&[240., 130.]);
+    let mut seed = 42u32;
+    let mut smooth = 0.;
+    let playback: Vec<_> = (0..48000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            smooth += 0.18 * ((seed >> 16) as i16 as f32 - smooth);
+            [smooth as i16; 2]
+        })
+        .collect();
+    let mut first = 0;
+    for block in 0..60 {
+        let start = block * BLOCK;
+        let end = (start + BLOCK) * 16000 / SAMPLE_RATE as usize;
+        clock.set_position_ms((start + BLOCK) as f64 * 1000. / SAMPLE_RATE as f64);
+        engine.reference(&rsing_audio::PlaybackReference {
+            epoch: 1,
+            first: first as i64,
+            frames: playback[first..end].to_vec(),
+        });
+        first = end;
+        let signals = [80, 265].map(|ms| {
+            (start..start + BLOCK)
+                .map(|i| {
+                    let x = i as f64 * 16000. / SAMPLE_RATE as f64 - (ms * 16) as f64;
+                    if x < 0. {
+                        return 0.;
+                    }
+                    let k = x as usize;
+                    let (a, b) = (playback[k][0] as f32, playback[k + 1][0] as f32);
+                    (a + (b - a) * x.fract() as f32) / 32768.
+                })
+                .collect()
+        });
+        engine.process_block(&signals);
+    }
+    for (p, expected) in [80., 265.].into_iter().enumerate() {
+        assert!(
+            (engine.mic_delay_of(p) - expected).abs() < 1.,
+            "{}",
+            engine.mic_delay_of(p)
+        );
+        assert_eq!(engine.samples[p].len(), 60);
+    }
+    engine.interrupt();
+    assert_eq!(
+        [engine.mic_delay_of(0), engine.mic_delay_of(1)],
+        [240., 130.]
+    );
+}

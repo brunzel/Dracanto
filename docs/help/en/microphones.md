@@ -55,6 +55,17 @@ offset moves notes, lyrics and video. It never changes the scoring.
 If all microphones are too quiet for the game, raise the
 [microphone gain](settings.md#microphone-gain). After a song, the game may suggest a better [mic delay](scoring.md#mic-delay).
 
+### Automatic adjustment while singing
+
+Dracanto listens for the playing song in each microphone. When it finds a clear match, it
+reduces the loudspeaker sound before detecting pitch. Consistent measurements gradually adjust
+the timing of the score. This leaves your saved delay intact. It applies at the start and
+when the game loses the match, for example with headphones.
+
+Each phone used as a microphone receives short stereo samples of the song over Wi-Fi and
+filters the sound on the phone. Your microphone audio stays there. Other singers in the room
+can still be heard, so hold the microphone close to your mouth.
+
 ### Measure the delay
 
 1. Choose the player whose microphone you want to measure, with `1`–`6`.
@@ -74,9 +85,8 @@ A phone can be a microphone, too. `F10` shows a picture on every screen: scan it
 the same Wi-Fi, and choose your name. For a whole evening with phones there is
 [Open Mic](open-mic.md).
 
-Phones of the same model are equally late, so the delay belongs to the model. A model that was
-never measured gets 120 ms. Measure it once here, as above, with the phone of the chosen player,
-and every phone of that model has the right value. During a party the game does not measure.
+The saved delay is shared by phones of the same model. It starts at 120 ms. Use the test
+tones above to change it. During a song each phone measures its own delay independently.
 
 You can give somebody another microphone here, also the phone of somebody else. This holds until
 somebody changes it. All phones stay in the list, and each of them says who sings into it. Whoever

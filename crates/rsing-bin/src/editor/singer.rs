@@ -2,7 +2,7 @@
 //! gives a note, and the track behind the notes.
 
 use super::*;
-use crate::microphones::{detector, search_devices, BLOCK_SIZE, SAMPLE_RATE, SEARCH_INTERVAL_MS};
+use crate::microphones::{search_devices, BLOCK_SIZE, SAMPLE_RATE, SEARCH_INTERVAL_MS};
 use rsing_library::Settings;
 #[cfg(not(test))]
 use rsing_platform::mic::MicCapture as Input;
@@ -15,6 +15,7 @@ pub(super) use stand_in::{Asked, StandIn as Input};
 pub(super) struct Singer {
     /// Tests have a stand-in here, so none of them opens a real one.
     pub mic: Input,
+    detector: rsing_pitch::Hybrid,
     /// When a microphone was looked for last.
     searched: Option<Duration>,
 }
@@ -24,6 +25,7 @@ impl Singer {
         Self {
             mic: Input::new(SAMPLE_RATE, BLOCK_SIZE, 1),
             searched: None,
+            detector: rsing_pitch::Hybrid::new(SAMPLE_RATE),
         }
     }
 
@@ -53,7 +55,8 @@ impl Singer {
         // Between two blocks nothing changes: the screen is drawn more often
         // than the microphone delivers.
         if !block.is_empty() {
-            editor.hear(detector(settings).detect(&block), position_ms);
+            self.detector.silence_threshold = rsing_pitch::db_to_rms(settings.mic_gate_db as f64);
+            editor.hear(self.detector.pitch(&block), position_ms);
         }
         // A phone says itself when it heard something.
         let clock_ms = mic::clock_ms();

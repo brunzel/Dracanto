@@ -157,13 +157,17 @@ Dracanto teilt Mikrofone selbst zu, auch wenn du sie erst nach dem Start ansteck
 die Verzögerung messen und Geräte ausblenden, in die niemand singt: **Einstellungen → Mikrofone →
 Mikrofone zuordnen und testen**.
 
+Während du singst, misst Dracanto mit dem laufenden Song die Verzögerung jedes Mikrofons und
+dämpft den Lautsprecherton vor der Tonhöhenerkennung. Ist der Song im Mikrofon kaum zu hören,
+greift Dracanto auf den gespeicherten Wert zurück.
+
 ### Handys als Mikrofone
 
 1. Drücke `F10` und scanne den QR-Code. Handy und Computer müssen im selben WLAN sein.
 2. Der Browser warnt einmal, weil der Computer seine Seite selbst signiert. Fahre trotzdem fort.
 3. Gib deinen Namen ein und schalte das Mikrofon ein.
 
-Deine Stimme bleibt auf dem Handy. Der Computer bekommt davon nur Tonhöhe und Lautstärke.
+Deine Stimme bleibt auf dem Handy. Es sendet Tonhöhe, Lautstärke, Zeitstempel und die gemessene Verzögerung an den Computer.
 
 Für einen Abend mit Gästen gibt es im Hauptmenü **Open Mic**: Sie suchen am Handy Songs aus, und wer
 denselben Song will, singt zusammen. [Mehr dazu](docs/help/de/open-mic.md)
