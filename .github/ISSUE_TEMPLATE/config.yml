@@ -1,0 +1,6 @@
+# Issues without the form stay possible, for example for corrected translations.
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas / Fragen und Ideen
+    url: https://discord.gg/M9FuYY3gCr
+    about: On Discord, in the UltraStar / Vocaluxe / Performous Community. / Auf Discord, in der UltraStar / Vocaluxe / Performous Community.

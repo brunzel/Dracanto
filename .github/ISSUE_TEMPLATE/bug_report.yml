@@ -1,0 +1,79 @@
+# This form was written with AI. See "Made with AI" in README.md.
+name: Bug report
+description: Something in Dracanto does not work as it should. / Etwas in Dracanto funktioniert nicht richtig.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or German. / Du kannst auf Deutsch oder Englisch schreiben.
+
+        The page [Troubleshooting](https://github.com/brunzel/Dracanto/blob/main/docs/help/en/troubleshooting.md) may already help.
+        Please report vulnerabilities [privately](https://github.com/brunzel/Dracanto/blob/main/SECURITY.md), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: And what did you expect instead? A picture of the screen helps (`F12` in the game).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. Open …
+        2. Press …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Dracanto
+      description: It is on the start screen.
+      placeholder: "1.4.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - macOS, Apple Silicon
+        - macOS, Intel
+        - Windows, Intel or AMD
+        - Windows on ARM
+        - Linux, Intel or AMD
+        - Linux on ARM
+    validations:
+      required: true
+  - type: input
+    id: details
+    attributes:
+      label: Version of the system and graphics card
+      placeholder: Windows 11, GeForce RTX 3060
+  - type: input
+    id: devices
+    attributes:
+      label: Microphones, phones or controllers
+      description: Only if the bug has to do with them. For phones, please name the browser too.
+      placeholder: USB microphone, or iPhone 15 with Safari
+  - type: textarea
+    id: messages
+    attributes:
+      label: Messages of the game
+      description: |
+        Start the game from a terminal and copy what it writes.
+        On a Mac: `/Applications/Dracanto.app/Contents/MacOS/Dracanto`.
+        On Windows, in the folder of the game: `Dracanto.exe 2> log.txt`, then open `log.txt`.
+        On Linux, in the folder of the game: `./dracanto`.
+        Names and folders can be in it. Remove what nobody should see.
+      render: text
+  - type: checkboxes
+    id: songs
+    attributes:
+      label: Songs
+      options:
+        - label: I have attached no protected songs, covers, lyrics or videos.
+          required: true
