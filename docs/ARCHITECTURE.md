@@ -293,7 +293,9 @@ have no second copy. All functions here block, so they run on a worker.
   The gate and detector see the result. Local recordings keep the original microphone signal.
 - **Automatic delay.** Two consistent matches start a gradual adjustment per input. The saved
   value remains the fallback. A pause, jump or new input clears the fit. Two seconds without
-  a successful fit expire it. After a change, the post-song delay suggestion is skipped.
+  a successful fit expire the filter, but not the delay: a loud voice hides the music, and the way
+  of the sound stays the same. A loop that fits at several places gives no delay. After a change,
+  the post-song delay suggestion is skipped.
 - **A level for every singer.** A level is stored only if it differs from the common one. A
   change during a song applies to all singers and to the beats that follow, and marks the round
   as Mixed. Mixed rounds are no opponent for rounds at one level.

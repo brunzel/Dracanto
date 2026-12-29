@@ -13,6 +13,21 @@ const PERIOD: usize = 6400;
 const PATHS: usize = 4;
 const WIDTH: usize = 5;
 const DIM: usize = PATHS * WIDTH * 2;
+/// Reflections are looked for from so many samples before the strongest path
+/// to so many behind it.
+const BEFORE: usize = 192;
+const BEHIND: usize = 1120;
+/// A second match of this share of the first may be the true one. The repeats of
+/// a loop reach a half or more; real songs lose hardly any measurement.
+const RIVAL: f64 = 0.4;
+
+/// Where the loudspeaker sound was found in the microphone.
+struct Paths {
+    lags: Vec<i64>,
+    /// Music that repeats within the search range fits at several places. All
+    /// of them predict the same sound, but only one of them is the delay.
+    ambiguous: bool,
+}
 
 #[derive(Default)]
 pub struct Reference {
@@ -64,7 +79,7 @@ impl Workspace {
     }
     /// Phase-weighted cross-correlation. The reference can end slightly
     /// earlier than the microphone on a slow network.
-    fn paths(&mut self, reference: &Reference, end: i64, mic: &VecDeque<f64>) -> Option<Vec<i64>> {
+    fn paths(&mut self, reference: &Reference, end: i64, mic: &VecDeque<f64>) -> Option<Paths> {
         let Self { plan, x, y } = self;
         x.fill(Complex::default());
         y.fill(Complex::default());
@@ -100,7 +115,8 @@ impl Workspace {
         plan.run(x);
         let peaks = &mut x[..SEARCH];
         let rms = (peaks.iter().map(|p| p.re * p.re).sum::<f64>() / SEARCH as f64).sqrt();
-        let mut paths = Vec::with_capacity(PATHS);
+        let mut lags = Vec::with_capacity(PATHS);
+        let mut ambiguous = false;
         let (mut lo, mut hi) = (0, SEARCH);
         for i in 0..PATHS {
             let peak = lo
@@ -113,13 +129,16 @@ impl Workspace {
                 break;
             }
             if i == 0 {
-                lo = peak.saturating_sub(192);
-                hi = (peak + 1120).min(SEARCH);
+                lo = peak.saturating_sub(BEFORE);
+                hi = (peak + BEHIND).min(SEARCH);
+                let rival = peaks[peak].re.abs() * RIVAL;
+                let mut others = peaks[..lo].iter().chain(&peaks[hi..]);
+                ambiguous = others.any(|p| p.re.abs() >= rival);
             }
-            paths.push(peak as i64);
+            lags.push(peak as i64);
             peaks[peak.saturating_sub(8)..(peak + 9).min(SEARCH)].fill(Complex::default());
         }
-        (!paths.is_empty()).then_some(paths)
+        (!lags.is_empty()).then_some(Paths { lags, ambiguous })
     }
 }
 
@@ -314,9 +333,10 @@ impl Echo {
         // and subtract it from the very same interval.
         if let Some(model) = &self.model {
             if self.tick - model.measured > REFERENCE_HZ as i64 * 2 {
+                // A loud voice hides the music for a while. The way of the
+                // sound stays the same, so the measured delay does too.
                 self.model = None;
                 self.previous = None;
-                self.delay = None;
             }
         }
         let prediction = self.model.as_ref().and_then(|model| {
@@ -374,11 +394,15 @@ impl Echo {
         else {
             return;
         };
-        let Some(model) = Filter::fit(reference, end, &self.mic, self.tick, &paths) else {
+        let Some(model) = Filter::fit(reference, end, &self.mic, self.tick, &paths.lags) else {
             return;
         };
-        let lag = paths[0] as f64 / PER_MS;
         self.model = Some(model);
+        if paths.ambiguous {
+            self.previous = None;
+            return;
+        }
+        let lag = paths.lags[0] as f64 / PER_MS;
         // Reject isolated peaks for scoring. Keep the estimate transient.
         if let Some(p) = self.previous.filter(|p| (lag - p).abs() < 32.) {
             let measured = (lag + p) * 0.5;
@@ -495,7 +519,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_reference_expires_without_muting_the_microphone() {
+    fn a_lost_reference_neither_mutes_the_microphone_nor_forgets_the_delay() {
         let data = stimulus(64000);
         let mut reference = Reference::default();
         let mut echo = Echo::default();
@@ -521,7 +545,61 @@ mod tests {
                 assert_eq!(mic, raw);
             }
         }
+        assert!((echo.delay_ms().unwrap() - 80.).abs() < 1.);
+        echo.reset();
         assert_eq!(echo.delay_ms(), None);
+    }
+
+    #[test]
+    fn a_loop_that_fits_at_several_places_gives_no_delay() {
+        // The same beat again and again, as in music from a computer.
+        let hit = stimulus(8000);
+        for (bpm, per_beat, delay) in [(120, 4, 120), (120, 2, 120), (128, 2, 120), (150, 1, 60)] {
+            let period = REFERENCE_HZ * 60 / bpm / per_beat;
+            let sound = |i: usize| {
+                let fade = (-((i % period) as f32) / 530.).exp();
+                hit[i % period].map(|x| (x as f32 * fade) as i16)
+            };
+            let data: Vec<_> = (0..160_000).map(sound).collect();
+            let mut reference = Reference::default();
+            let mut echo = Echo::default();
+            for start in (0..data.len() - 512).step_by(512) {
+                reference.push(start as i64, &data[start..start + 512]);
+                let heard = |i: usize| i.checked_sub(delay * 16).map_or(0, |i| data[i][0]);
+                let mut mic: Vec<_> = (start..start + 512)
+                    .map(|i| heard(i) as f32 / 32768. * 0.6)
+                    .collect();
+                echo.process(&reference, 16000, (start + 512) as f64 / 16., 512, &mut mic);
+                if let Some(found) = echo.delay_ms() {
+                    let loops = format!("{per_beat} at {bpm}");
+                    assert!((found - delay as f64).abs() < 5., "{loops}: {found} ms");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_loud_voice_that_hides_the_music_keeps_the_measured_delay() {
+        let data = stimulus(REFERENCE_HZ * 8);
+        let mut reference = Reference::default();
+        let mut echo = Echo::default();
+        for start in (0..data.len() - 512).step_by(512) {
+            reference.push(start as i64, &data[start..start + 512]);
+            let mut mic: Vec<_> = (start..start + 512)
+                .map(|i| {
+                    let music = i.checked_sub(960).map_or(0, |i| data[i][0]) as f32 / 32768.;
+                    // Somebody close to the microphone sings from second 2 on.
+                    let harmonics = (1..9).map(|k| (i as f32 * 0.0864 * k as f32).sin());
+                    let voice: f32 = harmonics.sum();
+                    music * 0.05 + if i > 32_000 { voice * 0.2 } else { 0. }
+                })
+                .collect();
+            echo.process(&reference, 16000, (start + 512) as f64 / 16., 512, &mut mic);
+            if start > 32_000 {
+                assert!((echo.delay_ms().unwrap() - 60.).abs() < 5.);
+            }
+        }
+        assert!(echo.model.is_none(), "the voice hid the music");
     }
     #[test]
     fn simultaneous_microphones_schedule_their_fits_on_separate_blocks() {

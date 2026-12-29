@@ -112,8 +112,19 @@ models up to four acoustic paths and updates roughly every 400 ms. No test tones
 needed during play.
 
 Two consistent matches let the scoring clock adjust gradually for that input. A pause,
-seek or microphone change resets the estimate. After two seconds without a successful
-fit, the game returns toward the saved delay. The saved calibration stays unchanged.
+seek or microphone change resets the estimate, and the game returns toward the saved delay.
+The saved calibration stays unchanged.
+
+After two seconds without a successful fit only the echo filter ends. The measured delay
+stays: a loud voice hides the music for whole phrases, but the way of the sound does not
+change. In a simulation with a singer 20 dB louder than the loudspeakers, the scoring clock
+otherwise swung between both values in most phrases.
+
+Music that repeats within 500 ms, such as a drum loop, fits at several places. If a second
+match outside the range of the reflections reaches 40 % of the best one, the filter is still
+used, but the delay is not measured. In a simulation with 10 instrumentals and 40 complete
+songs, no measured delay was more than 20 ms wrong. A synthetic loop without anything else
+in it gives no measurement, and the saved delay counts.
 
 ### Integrated Rust test with six simulated microphones
 

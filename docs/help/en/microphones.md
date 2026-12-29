@@ -59,8 +59,8 @@ If all microphones are too quiet for the game, raise the
 
 Dracanto listens for the playing song in each microphone. When it finds a clear match, it
 reduces the loudspeaker sound before detecting pitch. Consistent measurements gradually adjust
-the timing of the score. This leaves your saved delay intact. It applies at the start and
-when the game loses the match, for example with headphones.
+the timing of the score. This leaves your saved delay intact. It applies at the start, after a
+pause, and when the game does not find the song in the microphone, for example with headphones.
 
 Each phone used as a microphone receives short stereo samples of the song over Wi-Fi and
 filters the sound on the phone. Your microphone audio stays there. Other singers in the room

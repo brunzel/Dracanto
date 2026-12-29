@@ -61,8 +61,8 @@ Sind alle Mikrofone zu leise für das Spiel, erhöhe die
 Dracanto sucht in jedem Mikrofon nach dem laufenden Song. Bei einer eindeutigen Übereinstimmung
 dämpft es den Lautsprecherton vor der Tonhöhenerkennung. Stimmen mehrere Messungen überein,
 passt das Spiel die Zeit für die Wertung schrittweise an. Deine gespeicherte Verzögerung bleibt
-erhalten. Sie gilt zu Beginn und wenn der Song im Mikrofon nicht mehr erkennbar ist, etwa bei
-Kopfhörern.
+erhalten. Sie gilt zu Beginn, nach einer Pause und wenn der Song im Mikrofon nicht erkennbar ist,
+etwa bei Kopfhörern.
 
 Jedes als Mikrofon eingesetzte Handy bekommt kurze Stereo-Ausschnitte des Songs über WLAN und
 filtert den Ton selbst. Die Mikrofonaufnahme bleibt auf dem Handy. Andere Sänger im Raum können

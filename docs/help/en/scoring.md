@@ -93,7 +93,8 @@ With [Titles for scores](settings.md#titles-for-scores), the results give every 
 ## Mic delay
 
 If another mic delay fits the singing better, the results suggest it. With several microphones they
-say whose is meant, and only that one changes. `F7` accepts it.
+say whose is meant, and only that one changes. `F7` accepts it. There is no suggestion if the game
+already [adjusted the timing](microphones.md#automatic-adjustment-while-singing) during the song.
 What the delay is stands on the page
 [Microphones](microphones.md#three-values-below-the-channel).
 
