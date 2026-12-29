@@ -350,6 +350,10 @@ the same reason: they hear better, but the rules stayed. Rules that change what 
   decodes it. A setting switches this off for the songs that are decoded afterwards.
 - **Backing tracks.** The stage prefers supplied instrumental and vocal files. The optional
   `rsing-stems` worker separates vocals with a verified local model and subtracts them from the mix.
+  It computes on a graphics card through Vulkan or Metal, otherwise on the processor. Direct3D 12
+  is left out because Microsoft's compiler needs many minutes for the largest programs, and OpenGL
+  because the library builds its programs on several threads and an OpenGL context belongs to one.
+  If the card fails before the first block, the processor takes over.
   A replaceable queue holds one song. An idle engine expires after 90 seconds. The disk cache is
   keyed by model, format and decoded recording. Only completed files are published. Playback
   reads immutable one-second blocks at the master sample position and ramps over 60 ms.

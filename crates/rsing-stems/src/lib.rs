@@ -6,7 +6,9 @@ pub mod model;
 pub mod trial;
 
 use demucs_core::{
-    demucs::SeparateOptions, Backend, Demucs, LoadOptions, ModelVariant, StemId, StemSelection,
+    demucs::SeparateOptions,
+    gpu::{AdapterEntry, DeviceSelector, Gpu},
+    Backend, Demucs, LoadOptions, ModelVariant, StemId, StemSelection,
 };
 use rsing_audio::{resample::resample_into, Backing, DecodedAudio};
 use sha2::{Digest, Sha256};
@@ -38,6 +40,38 @@ fn unfinished_file(folder: &Path) -> std::io::Result<tempfile::NamedTempFile> {
         .prefix(start)
         .suffix(end)
         .tempfile_in(folder)
+}
+
+/// Whether a graphics card computes through Vulkan or Metal. The library would take two more:
+/// - Direct3D 12, where Microsoft's compiler needs many minutes for the largest programs.
+/// - OpenGL, for example in a virtual machine. The library builds its programs on several
+///   threads, but an OpenGL context belongs to one of them, and so it panics.
+fn has_card(adapters: &[AdapterEntry]) -> bool {
+    adapters
+        .iter()
+        .filter(|a| matches!(a.runtime.as_str(), "vulkan" | "metal"))
+        .any(|a| matches!(a.kind.as_str(), "dGPU" | "iGPU" | "vGPU"))
+}
+
+/// Runs on the graphics card (`true`) if there is one. Its driver may allow less than the
+/// model needs, or have no memory left. If `repeat` agrees, the processor (`false`) then does
+/// the work.
+fn card_or_processor(
+    card: bool,
+    repeat: impl Fn() -> bool,
+    mut run: impl FnMut(bool) -> Result<String, String>,
+) -> Result<String, String> {
+    if card {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(true)))
+            .unwrap_or_else(|_| Err("the driver failed".into()));
+        match result {
+            Err(why) if repeat() => {
+                eprintln!("[stems] the graphics card cannot do it, using the processor: {why}");
+            }
+            done => return done,
+        }
+    }
+    run(false)
 }
 
 pub struct Request {
@@ -122,10 +156,18 @@ impl Request {
     }
 }
 
+struct Loaded {
+    path: PathBuf,
+    signature: [u8; 32],
+    card: bool,
+    net: Demucs,
+}
+
 #[derive(Default)]
 pub struct Engine {
+    /// Time until the model could start, with a failed attempt on the graphics card.
     load_time: Duration,
-    loaded: Option<(PathBuf, [u8; 32], Demucs)>,
+    loaded: Option<Loaded>,
 }
 
 impl Engine {
@@ -183,27 +225,66 @@ impl Engine {
         if !live() {
             return Err("retired".into());
         }
-        if !self
-            .loaded
-            .as_ref()
-            .is_some_and(|(p, hash, _)| p == path && *hash == signature)
-        {
-            self.loaded = None;
-            let load = Instant::now();
-            let opts = LoadOptions {
-                variant: ModelVariant::FourStem,
-                stems: StemSelection::Some(vec![StemId::Vocals]),
-            };
-            let net = Demucs::load(path, opts, Backend::Auto).map_err(|e| e.to_string())?;
-            self.load_time = load.elapsed();
-            eprintln!(
-                "[stems] {} loaded in {:.2}s",
-                net.backend_tag(),
-                load.elapsed().as_secs_f32()
-            );
-            self.loaded = Some((path.clone(), signature, net));
+        let start = Instant::now();
+        // What works for one song is kept for the next ones.
+        let card = match &self.loaded {
+            Some(loaded) => loaded.card,
+            None => has_card(&Gpu::list_adapters()),
+        };
+        let nothing_yet = || live() && job.output.upgrade().is_some_and(|o| o.ready_frames() == 0);
+        card_or_processor(card, nothing_yet, |card| {
+            self.load(path, signature, card, start)?;
+            self.separate(job, &cached, &live, &mut progress)
+        })
+    }
+
+    fn load(
+        &mut self,
+        path: &Path,
+        signature: [u8; 32],
+        card: bool,
+        start: Instant,
+    ) -> Result<(), String> {
+        let fits = |l: &Loaded| l.path == path && l.signature == signature && l.card == card;
+        if self.loaded.as_ref().is_some_and(fits) {
+            return Ok(());
         }
-        let net = &self.loaded.as_ref().unwrap().2;
+        self.loaded = None;
+        let load = Instant::now();
+        let options = LoadOptions {
+            variant: ModelVariant::FourStem,
+            stems: StemSelection::Some(vec![StemId::Vocals]),
+        };
+        let backend = if card {
+            Backend::Gpu(DeviceSelector::Auto)
+        } else {
+            Backend::Cpu
+        };
+        let net = Demucs::load(path, options, backend).map_err(|e| e.to_string())?;
+        self.load_time = start.elapsed();
+        eprintln!(
+            "[stems] {} loaded in {:.2}s",
+            net.backend_tag(),
+            load.elapsed().as_secs_f32()
+        );
+        self.loaded = Some(Loaded {
+            path: path.to_owned(),
+            signature,
+            card,
+            net,
+        });
+        Ok(())
+    }
+
+    fn separate(
+        &self,
+        job: &Request,
+        cached: &Path,
+        live: &impl Fn() -> bool,
+        progress: &mut impl FnMut(u8),
+    ) -> Result<String, String> {
+        let mix = &job.mix;
+        let net = &self.loaded.as_ref().ok_or("no model")?.net;
         if !live() {
             return Err("retired".into());
         }
@@ -233,7 +314,7 @@ impl Engine {
         let mut writer = if job.cache.as_os_str().is_empty() {
             None
         } else {
-            cache::Writer::new(cached)
+            cache::Writer::new(cached.to_owned())
         };
         let mut block = Vec::with_capacity(RATE * 2);
         let mut offset = 0;
@@ -369,6 +450,58 @@ mod tests {
         let there = |name: &str| dir.path().join(name).exists();
         assert!(!there(".dracanto-old.tmp"));
         assert!(there(".dracanto-young.tmp") && there("song.tmp") && new.path().exists());
+    }
+    #[test]
+    fn only_a_graphics_card_that_can_compute_counts() {
+        let card = |list: &[(&str, &str)]| {
+            let entry = |&(runtime, kind): &(&str, &str)| AdapterEntry {
+                runtime: runtime.into(),
+                index: 0,
+                name: "a card".into(),
+                kind: kind.into(),
+            };
+            has_card(&list.iter().map(entry).collect::<Vec<_>>())
+        };
+        assert!(card(&[("vulkan", "dGPU")]));
+        assert!(card(&[("metal", "iGPU")]));
+        assert!(card(&[("vulkan", "CPU"), ("vulkan", "vGPU")]));
+        assert!(!card(&[("dx12", "dGPU")]), "it would start after minutes");
+        assert!(!card(&[("gl", "iGPU")]), "OpenGL cannot share its context");
+        assert!(!card(&[("vulkan", "CPU")]), "a slow imitation of a card");
+        assert!(!card(&[]));
+    }
+    #[test]
+    fn the_processor_takes_over_if_the_card_fails_before_the_first_sound() {
+        let run = |card, repeat, result: fn() -> Result<String, String>| {
+            let mut used = Vec::new();
+            let end = card_or_processor(
+                card,
+                || repeat,
+                |card| {
+                    used.push(card);
+                    if card {
+                        result()
+                    } else {
+                        Ok("cpu".into())
+                    }
+                },
+            );
+            (used, end.ok())
+        };
+        let cpu = Some("cpu".to_owned());
+        let small: fn() -> Result<String, String> = || Err("the buffer is too small".into());
+        assert_eq!(
+            run(true, true, || Ok("card".into())),
+            (vec![true], Some("card".into()))
+        );
+        assert_eq!(run(true, true, small), (vec![true, false], cpu.clone()));
+        assert_eq!(
+            run(true, true, || panic!("a driver")),
+            (vec![true, false], cpu.clone())
+        );
+        assert_eq!(run(false, true, small), (vec![false], cpu));
+        // The singer has left, or a part can be heard already.
+        assert_eq!(run(true, false, small), (vec![true], None));
     }
     #[test]
     fn provided_tracks_share_the_clock_and_gain_without_a_model() {
