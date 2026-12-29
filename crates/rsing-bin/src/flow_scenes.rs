@@ -362,6 +362,7 @@ impl Scene<'_> {
             },
             mic_delays: vec![Some(120), Some(200), Some(90), Some(200)],
             lyrics_large: medley,
+            vocals: Default::default(),
             row: if time < 1_000.0 {
                 PauseRow::Buttons
             } else if medley {

@@ -28,11 +28,39 @@ const FAILURE_MS: f64 = 5_000.0;
 #[derive(Default)]
 pub(super) struct StageExtras {
     hint: Option<(String, f64)>,
+    vocal_hint: Option<(rsing_audio::VocalStatus, std::time::Instant)>,
     rate: FrameRate,
     /// The song is heard without its voice until the stage is left.
-    without_voice: bool,
+    pub(super) without_voice: bool,
     pub(super) recording: Option<Recording>,
     pub voices: Voices,
+}
+
+impl StageExtras {
+    pub(super) fn reset_vocal_hint(&mut self) {
+        self.vocal_hint = None;
+    }
+
+    /// The five seconds start with the first rendered reduction. Silence,
+    /// pause and temporarily missing samples must not retrigger the hint.
+    pub(super) fn vocal_hint(
+        &mut self,
+        status: rsing_audio::VocalStatus,
+        now: std::time::Instant,
+    ) -> rsing_audio::VocalStatus {
+        if status.source == rsing_audio::VocalSource::Off {
+            return Default::default();
+        }
+        let (last, since) = self.vocal_hint.get_or_insert((status, now));
+        if *last != status {
+            (*last, *since) = (status, now);
+        }
+        if now.duration_since(*since) < std::time::Duration::from_secs(5) {
+            status
+        } else {
+            Default::default()
+        }
+    }
 }
 
 /// Pictures per second, counted over half a second.
@@ -102,6 +130,15 @@ impl VideoLook {
     }
 }
 
+/// K temporarily selects the backing, or the full mix when the slider is at zero.
+/// A new medley excerpt must use the same choice as the previous one.
+fn apply_vocals(audio: &AudioPlayer, chosen: i64, toggled: bool) -> bool {
+    let mute = toggled && chosen > 0;
+    let available = audio.set_without_voice(mute);
+    audio.set_vocal_level(if toggled && chosen == 0 { 100 } else { chosen });
+    available
+}
+
 impl App {
     /// The look of the video for the chosen song.
     pub(super) fn video_look(&self) -> VideoLook {
@@ -148,7 +185,7 @@ impl App {
     ) {
         let prefs = &self.settings.singing;
         audio.set_volume(prefs.song_volume as f32 / 100.0);
-        audio.set_without_voice(self.stage_extras.without_voice);
+        apply_vocals(audio, prefs.vocal_level, self.stage_extras.without_voice);
         let clicks = click_places(prefs.clicks, engine.sung(voices), length_ms);
         audio.set_clicks(clicks);
         show.set_options(StageOptions::from(prefs));
@@ -250,18 +287,33 @@ impl App {
     /// The page keys make the music of every screen louder or quieter. In a list or in
     /// the help, which lie over the screen, they turn pages.
     pub(super) fn volume_key(&mut self, key: KeyCode) -> bool {
-        let delta = match key {
-            KeyCode::PageUp => rsing_library::SONG_VOLUME_STEP,
-            KeyCode::PageDown => -rsing_library::SONG_VOLUME_STEP,
-            _ => return false,
-        };
-        let modified = self.modifiers.shift_key()
-            || self.modifiers.control_key()
-            || self.modifiers.alt_key()
-            || self.modifiers.super_key();
-        if modified || self.panel_open() || self.setting_list_open() {
+        use rsing_library::SONG_VOLUME_STEP as STEP;
+        if self.panel_open() || self.setting_list_open() {
             return false;
         }
+        // Only on stage, including the pause menu. Leave text entry and
+        // modified letters alone, and keep the original page shortcuts.
+        if self.game.state == AppState::Gameplay {
+            let delta = match key {
+                KeyCode::KeyU if self.modifiers.is_empty() => -STEP,
+                KeyCode::KeyI if self.modifiers.is_empty() => STEP,
+                KeyCode::PageDown if self.modifiers == ModifiersState::SHIFT => -STEP,
+                KeyCode::PageUp if self.modifiers == ModifiersState::SHIFT => STEP,
+                _ => 0,
+            };
+            if delta != 0 {
+                self.adjust_vocals(delta);
+                return true;
+            }
+        }
+        if !self.modifiers.is_empty() {
+            return false;
+        }
+        let delta = match key {
+            KeyCode::PageUp => STEP,
+            KeyCode::PageDown => -STEP,
+            _ => return false,
+        };
         let Some(music) = self.music() else {
             return false;
         };
@@ -284,22 +336,34 @@ impl App {
         true
     }
 
+    /// Pause arrows and vocal shortcuts adjust the level that is currently shown,
+    /// even if K temporarily replaced the saved value.
+    pub(super) fn adjust_vocals(&mut self, delta: i64) {
+        let Screen::Gameplay(session) = &self.screen else {
+            return;
+        };
+        let current = session.audio.vocal_status().level;
+        let level = (current + delta).clamp(0, 100);
+        if current != level {
+            self.stage_extras.reset_vocal_hint();
+        }
+        self.settings.singing.vocal_level = level;
+        self.stage_extras.without_voice = false;
+        apply_vocals(&session.audio, level, false);
+        self.save_settings();
+    }
+
     fn toggle_voice(&mut self) {
         let Screen::Gameplay(session) = &self.screen else {
             return;
         };
-        let without = !self.stage_extras.without_voice;
-        let hint = if !session.audio.set_without_voice(without) {
-            "The voice can only be removed from a stereo recording"
+        let toggle = !self.stage_extras.without_voice;
+        if apply_vocals(&session.audio, self.settings.singing.vocal_level, toggle) {
+            self.stage_extras.reset_vocal_hint();
+            self.stage_extras.without_voice = toggle;
         } else {
-            self.stage_extras.without_voice = without;
-            if without {
-                "Voice removed"
-            } else {
-                "With the voice"
-            }
-        };
-        self.hint(tr(hint).into());
+            self.hint(tr("The voice can only be removed from a stereo recording").into());
+        }
     }
 
     fn change_video_fit(&mut self) {
@@ -608,6 +672,129 @@ mod tests {
         assert_ne!(app.settings_page.category, category);
         app.game.state = AppState::Stats;
         assert_eq!(app.music(), None);
+    }
+
+    #[test]
+    fn vocal_hint_lasts_five_seconds_from_activation_or_change() {
+        use rsing_audio::{VocalSource, VocalStatus};
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut stage = StageExtras::default();
+        let off = VocalStatus::default();
+        let a = VocalStatus {
+            source: VocalSource::StereoCenter,
+            level: 60,
+        };
+        let b = VocalStatus { level: 55, ..a };
+        assert_eq!(stage.vocal_hint(off, start), off);
+        assert_eq!(stage.vocal_hint(a, at(7000)), a);
+        assert_eq!(stage.vocal_hint(a, at(11999)), a);
+        assert_eq!(stage.vocal_hint(a, at(12000)), off);
+        assert_eq!(stage.vocal_hint(off, at(12100)), off);
+        assert_eq!(stage.vocal_hint(a, at(12200)), off);
+        assert_eq!(stage.vocal_hint(b, at(13000)), b);
+        assert_eq!(stage.vocal_hint(a, at(17000)), a);
+        assert_eq!(stage.vocal_hint(a, at(21999)), a);
+        assert_eq!(stage.vocal_hint(a, at(22000)), off);
+        stage.reset_vocal_hint();
+        assert_eq!(stage.vocal_hint(a, at(23000)), a);
+    }
+    #[test]
+    fn vocal_letter_keys_are_free_outside_gameplay_and_with_modifiers() {
+        let mut app = singing();
+        app.game.state = AppState::SongSelect;
+        assert!(!app.volume_key(KeyCode::KeyU));
+        assert!(!app.volume_key(KeyCode::KeyI));
+        app.game.state = AppState::Gameplay;
+        for modifier in [
+            ModifiersState::CONTROL,
+            ModifiersState::ALT,
+            ModifiersState::SHIFT,
+            ModifiersState::SUPER,
+        ] {
+            app.modifiers = modifier;
+            assert!(!app.volume_key(KeyCode::KeyU));
+            assert!(!app.volume_key(KeyCode::KeyI));
+        }
+        assert_eq!(app.settings.singing.vocal_level, 100);
+    }
+
+    #[test]
+    fn vocal_letter_keys_work_on_stage_and_in_pause() {
+        let mut app = singing();
+        let master = app.settings.singing.song_volume;
+        for paused in [false, true] {
+            if paused {
+                app.key_down(KeyCode::KeyP, None);
+            }
+            app.key_down(KeyCode::KeyU, Some('u'));
+            assert_eq!(session(&mut app).audio.vocal_status().level, 95);
+            app.key_down(KeyCode::KeyI, Some('i'));
+            assert_eq!(session(&mut app).audio.vocal_status().level, 100);
+            assert_eq!(app.user_paused(), paused);
+            assert_eq!(app.settings.singing.song_volume, master);
+        }
+    }
+
+    #[test]
+    fn vocal_shortcuts_keep_the_master_level() {
+        let mut app = singing();
+        let backing = session(&mut app).audio.attach_backing().unwrap();
+        assert_eq!(backing.ready_frames(), 0);
+        let master = app.settings.singing.song_volume;
+        app.modifiers = ModifiersState::SHIFT;
+        app.key_down(KeyCode::PageDown, None);
+        assert_eq!(app.settings.singing.vocal_level, 95);
+        assert_eq!(app.settings.singing.song_volume, master);
+        app.modifiers = ModifiersState::empty();
+        app.key_down(KeyCode::KeyK, None);
+        assert!(app.stage_extras.without_voice);
+        app.key_down(KeyCode::KeyK, None);
+        assert!(!app.stage_extras.without_voice);
+        assert_eq!(app.settings.singing.vocal_level, 95);
+    }
+
+    #[test]
+    fn stereo_vocal_keys_and_toggle_follow_the_slider_without_extra_notices() {
+        let mut app = singing();
+        session(&mut app)
+            .audio
+            .load_decoded(Arc::new(rsing_audio::DecodedAudio {
+                samples: vec![0.2; 12000],
+                channels: 2,
+                sample_rate: 1000,
+            }));
+        let feed = |app: &mut App| {
+            let audio = &session(app).audio;
+            audio
+                .core()
+                .lock()
+                .unwrap()
+                .consume(&mut [0.; 200], 1000, 2, audio.clock());
+            audio.active_vocal_status()
+        };
+        assert_eq!(feed(&mut app).source, rsing_audio::VocalSource::Off);
+        for (key, level) in [
+            (KeyCode::KeyU, 95),
+            (KeyCode::KeyK, 0),
+            (KeyCode::KeyK, 95),
+            (KeyCode::KeyI, 100),
+        ] {
+            app.key_down(key, None);
+            let status = feed(&mut app);
+            assert_eq!(status.level, level);
+            assert_eq!(
+                status.source == rsing_audio::VocalSource::StereoCenter,
+                level < 100
+            );
+            assert!(app.stage_extras.hint.is_none());
+        }
+        app.adjust_vocals(-100);
+        app.key_down(KeyCode::KeyK, None);
+        assert_eq!(feed(&mut app).level, 100);
+        app.key_down(KeyCode::KeyK, None);
+        assert_eq!(feed(&mut app).level, 0);
     }
 
     #[test]

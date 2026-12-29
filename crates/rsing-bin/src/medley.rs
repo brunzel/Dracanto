@@ -623,6 +623,15 @@ impl App {
         let mut audio = AudioPlayer::new(Some(ready.clock.clone()));
         let start = ready.clock.position_ms();
         audio.load_decoded(ready.audio);
+        if let Some(entry) = self
+            .game
+            .session
+            .song_index
+            .and_then(|i| self.game.library.get(i))
+        {
+            self.accompaniment
+                .attach(&audio, entry, true, self.settings.demucs);
+        }
         let [first_note_ms, last_note_ms] = ready.sung_ms;
         audio.set_swell(rsing_audio::Swell {
             start_ms: start,
@@ -651,6 +660,7 @@ impl App {
             self.counting.take_stage(&ready.song, view)
         };
         show.start_hidden(self.hidden_parts());
+        self.stage_extras.reset_vocal_hint();
         self.set_the_stage(&audio, &engine, &voices, &mut show, ready.end_ms);
         audio.start();
         if !audio.is_playing() {

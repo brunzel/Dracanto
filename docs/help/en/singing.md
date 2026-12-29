@@ -55,6 +55,7 @@ UltraStar Deluxe. The lyrics have a fixed bar, and in a duet each part has its o
 | `N` | hide the notes; again: also the points, then the lyrics, then the time, then show everything |
 | `L` | hide or show only the lyrics |
 | `K` | take the voice out of the song, or bring it back |
+| `U` `I` | Original vocals |
 | `Page Up` `Page Down` | volume of the song |
 | `W` | switch the [camera](camera-and-recording.md) on or off |
 | `A` | fit the video in another way; the game remembers it for this song |
@@ -66,11 +67,24 @@ UltraStar Deluxe. The lyrics have a fixed bar, and in a duet each part has its o
 [Challenge](challenge.md) and a [party](party.md) they do nothing, and `V` leaves out the view with
 lyrics only.
 
-`K` lowers what both channels of the recording have in common. That is usually the voice, but other
-sounds from the middle go as well. It only works with a stereo recording. The volume that you
-set with `Page Up` and `Page Down` also holds for the next songs.
+When vocal reduction first takes effect, the lower left shows the source and **Original
+vocals** level for five seconds. Each change restarts the five seconds. The indicator
+stays hidden during loading and whenever the original mix plays at 100%.
+
+Press `U` for less singing or `I` for more. Each press changes the level by five percentage
+points. Song volume stays the same. `Shift+Page Down` and `Shift+Page Up` also work.
+`K` switches temporarily between 0% and your level. At 0%, `K` restores the original mix.
+
+With **HTDemucs** or a supplied **Backing track**, 0% plays the backing alone. Without
+separate tracks or enabled [vocal separation](settings.md#vocal-separation), the same slider lowers
+the center of a **Stereo** recording. The filter is strongest at 0% and can also reduce instruments.
 
 ## Pause
+
+The **Original vocals** row keeps the status, slider and percentage visible. Click its arrows
+or select the row with `↑` and `↓` and adjust with `←` and `→`. The shortcuts also work here.
+The song stays paused. Dracanto saves the slider level. The stereo filter has no effect
+on mono songs without separate tracks.
 
 In the pause you can change the mic delay of every singer and the size of the lyrics, go to the
 [settings](settings.md#in-the-middle-of-a-song), start again or leave. In a Challenge, a party and a medley you cannot start again. When you

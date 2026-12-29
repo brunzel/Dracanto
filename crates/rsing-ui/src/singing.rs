@@ -73,6 +73,7 @@ pub struct GameplayView<'a> {
     /// A number over the notes counts this time: until a paused song goes on, or until
     /// the first note of a medley excerpt.
     pub counted_ms: Option<f64>,
+    pub vocals: rsing_audio::VocalStatus,
 }
 
 impl<'a> GameplayView<'a> {
@@ -106,6 +107,7 @@ impl<'a> GameplayView<'a> {
             count_in_ms: None,
             continues_at_ms: None,
             counted_ms: None,
+            vocals: Default::default(),
         }
     }
 
@@ -521,6 +523,7 @@ pub fn draw_gameplay(
     if show.recording {
         draw_recording(text, gpu, list, width, height);
     }
+    crate::stage_extras::draw_vocals(view.vocals, text, gpu, list, width, height);
     let bar = list.items.len();
     draw_time_bar(text, gpu, list, &layout, &sheets, view, show);
     if time < 1.0 {

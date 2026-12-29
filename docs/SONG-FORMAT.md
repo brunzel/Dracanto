@@ -157,7 +157,10 @@ The FORMAT project is a collaboration effort within the open-source karaoke scen
   several genres is in each of these groups.
 - `#MP3`, `#RELATIVE` and `#DUETSINGERP1` / `#DUETSINGERP2` still work. The other
   deprecated tags are skipped with a warning; `#ENCODING` only selects CP1250.
-- `#VOCALS` and `#INSTRUMENTAL` are read, but the game plays only the full mix.
+- The stage accepts `#INSTRUMENTAL` alone or with `#VOCALS`. As an extension a lone vocal track
+  can also be subtracted from the master. Tracks must share the same start, and their duration
+  must match within 1.5 seconds. `#AUDIO` takes priority over `#MP3` in either order. The
+  original is still required. Automated separation never changes a song file.
 
 One thing is the same on purpose: `#GAP` counts from the zero of the audio file's own time stamps.
 An MP3 therefore starts with the short delay of its encoder, as in UltraStar Deluxe. The table in

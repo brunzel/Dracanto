@@ -1,0 +1,17 @@
+[package]
+name = "rsing-stems"
+description = "Local preparation of synchronized karaoke accompaniment"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rsing-audio = { path = "../rsing-audio" }
+demucs-core = { git = "https://github.com/eclipse005/demucs-wgpu.git", rev = "96fd50f4138ae17c125b76d7731916cbafd62928" }
+ndarray = "0.16"
+sha2 = "0.10"
+tempfile = "3.27"
+bytemuck = "1"
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }

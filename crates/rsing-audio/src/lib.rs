@@ -1,6 +1,8 @@
 //! Audio: master song clock, decoding (Symphonia), playback (cpal).
 
 mod applause;
+mod backing;
+pub use backing::{Backing, VocalSource, VocalStatus};
 mod audition;
 pub mod clock;
 pub mod decode;

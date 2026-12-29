@@ -70,6 +70,10 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 <sub>Songs, Interpreten und Stimmen in den Bildern und Videos sind erfunden und
 [mit KI erstellt](#mit-ki-erstellt).</sub>
 
+**Optionale Instrumentalspuren.** Unter **Einstellungen → Ton → Gesangstrennung** kannst du
+HTDemucs herunterladen und mit einem lokalen Song testen. Die Funktion ist anfangs aus.
+Es wird kein Modell mitgeliefert. Siehe [Toneinstellungen](docs/help/de/settings.md#gesangstrennung).
+
 ## Download
 
 Lade die Datei für deinen Computer bei den

@@ -178,6 +178,76 @@ fn draw_signal(list: &mut DrawList, signal: &[f32], color: Color, place: Rect) {
     }
 }
 
+/// The phase and the requested level are independent. While a block is missing
+/// the master can be audible even with the slider at zero.
+pub(crate) fn vocal_caption(source: rsing_audio::VocalSource) -> String {
+    use rsing_audio::VocalSource::*;
+    let name = tr("Original vocals");
+    match source {
+        Off => format!("{} · {}", tr("Vocal separation"), tr("Off")),
+        StereoCenter => format!("Stereo · {name}"),
+        Preparing => format!("{} · {}", name, tr("Loading…")),
+        Separated => format!("HTDemucs · {name}"),
+        Supplied => format!("{} · {name}", tr("Backing track")),
+        Unavailable => format!("{} · {}", name, tr("Playing the original mix")),
+    }
+}
+
+/// Temporary level indicator to the left of the recording indicator, below the timeline.
+pub(crate) fn draw_vocals(
+    status: rsing_audio::VocalStatus,
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+) {
+    use rsing_audio::VocalSource;
+    if status.source == VocalSource::Off {
+        return;
+    }
+    let s = crate::viewport_scale(w, h);
+    let font = FontSpec::body(15. * s);
+    let caption = vocal_caption(status.source);
+    let value = format!("{} %", status.level);
+    let width = text.measure(&value, font, None).0;
+    let x = 30. * s;
+    let y = h - 28. * s;
+    let room = (w * 0.33 - x - width - 56. * s).max(s);
+    let name_width = text.measure(&caption, font, None).0.min(room);
+    let value_x = x + name_width + 18. * s;
+    list.rrect(
+        x - 10. * s,
+        y,
+        value_x + width - x + 23. * s,
+        24. * s,
+        10. * s,
+        SCRIM.with_alpha(0.86),
+    );
+    label(
+        text,
+        gpu,
+        list,
+        &caption,
+        x,
+        y + 2. * s,
+        font,
+        ON_SCRIM,
+        room + s,
+    );
+    label(
+        text,
+        gpu,
+        list,
+        &value,
+        value_x,
+        y + 2. * s,
+        font,
+        ACCENT_HOT,
+        width + s,
+    );
+}
+
 /// Says at the lower edge that the voices are being kept.
 pub fn draw_recording(text: &mut TextRenderer, gpu: &Gpu, list: &mut DrawList, w: f32, h: f32) {
     let s = crate::viewport_scale(w, h);

@@ -14,6 +14,11 @@ pub fn set_data_dir(folder: PathBuf) {
     let _ = DATA_DIR.set(folder);
 }
 
+/// Optional weights belong to this profile only.
+pub fn demucs_model() -> PathBuf {
+    user_config_dir().join("models/htdemucs.safetensors")
+}
+
 /// Per-user directory for the data of the game (settings, statistics,
 /// files of the song editor), or the one that the command line names, or the one of
 /// the [portable game](crate::portable).

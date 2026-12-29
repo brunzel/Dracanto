@@ -10,6 +10,7 @@
 // writes the messages to a file.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accompaniment;
 #[cfg(test)]
 mod app_icon;
 mod camera;
@@ -585,6 +586,7 @@ struct App {
     frame_stats: frame_stats::FrameStats,
     /// Hints, clicks and recordings of the song that is sung.
     stage_extras: stage_settings::StageExtras,
+    accompaniment: accompaniment::Accompaniment,
     /// Decodes the selected song's audio while the countdown runs.
     song_audio: song_audio::SongAudio,
     /// Reads its chart and its pictures.
@@ -757,6 +759,7 @@ impl App {
             hit_screen: None,
             frame_stats: frame_stats::FrameStats::from_env(),
             stage_extras: Default::default(),
+            accompaniment: Default::default(),
             song_audio: song_audio::SongAudio::new(),
             song_files: song_start::SongFiles::new(),
             song_pictures: Default::default(),
@@ -937,6 +940,12 @@ impl App {
     /// A key press on the keyboard. Combinations with Command or the Windows
     /// key belong to the system, like minimizing the window.
     fn keyboard(&mut self, key: KeyCode, typed: Option<char>) {
+        if key == KeyCode::KeyV
+            && (self.modifiers.super_key() || self.modifiers.control_key())
+            && self.paste_demucs_url()
+        {
+            return;
+        }
         if !self.modifiers.super_key()
             || self.is_fullscreen_toggle(key)
             || self.editor_takes_command(key)
@@ -1532,6 +1541,8 @@ impl App {
                     // The delay may still be raised in the middle of the song.
                     song_audio::sing_out(&mut decoded, last_note_ms, LATEST_PITCH_MS);
                     audio.load_decoded(decoded);
+                    self.accompaniment
+                        .attach(&audio, &entry, false, self.settings.demucs);
                     if start_ms > 0.0 && start_ms < audio.duration_ms() {
                         audio.seek_softly(start_ms);
                     }
@@ -1584,6 +1595,7 @@ impl App {
         };
         let names = self.game.players.names.clone();
         let length_ms = audio.duration_ms();
+        self.stage_extras.reset_vocal_hint();
         self.set_the_stage(&audio, &engine, &voices, &mut show, length_ms);
 
         // Only start the master clock once all gameplay consumers are ready.
@@ -1998,6 +2010,7 @@ impl App {
         // increments its epoch, leaving the screen retires media immediately.
         let show_collage = self.shows_collage();
         self.poll_panels();
+        self.poll_demucs();
         self.update_song_select(dt_ms.min(100.0));
         self.song_preview.wish = self.preview_wish();
         let preview_entry = if self.browsing.held.flying() {
@@ -2167,7 +2180,11 @@ impl App {
                 &self.game.library,
                 self.settings.background_mode == "collage",
                 self.settings.collage_count as usize,
-                self.settings.collage_volume as f32 / 100.0,
+                if self.demucs_listening() {
+                    0.0
+                } else {
+                    self.settings.collage_volume as f32 / 100.0
+                },
                 self.settings.collage_tenure as f64 * 1_000.0,
                 show_collage,
                 now_ms,
@@ -2883,6 +2900,7 @@ impl App {
                         .filter(|_| session.playback.lead_in)
                         .map(|goal| goal - clock_ms.unwrap_or(0.0));
                     let GameplaySession {
+                        audio,
                         voices,
                         engine,
                         names,
@@ -2914,6 +2932,12 @@ impl App {
                         note_size: self.settings.note_size,
                         continues_at_ms: run_up,
                         counted_ms: count_ms.filter(|_| singing).or(lead_ms),
+                        vocals: if singing {
+                            self.stage_extras
+                                .vocal_hint(audio.active_vocal_status(), std::time::Instant::now())
+                        } else {
+                            Default::default()
+                        },
                         ..rsing_ui::gameplay::GameplayView::new(voices)
                     };
                     rsing_ui::gameplay::draw_gameplay(

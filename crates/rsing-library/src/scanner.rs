@@ -421,7 +421,10 @@ fn song_entry(song: Song, txt_path: &Path, category: &str) -> Result<SongIndexEn
     let lyrics = crate::search::SearchText::from_song(&song);
     let medley = rsing_format::medley::select(&song);
     let facts = crate::SongFacts::new(&song, changed(txt_path));
-    let meta = song.metadata;
+    let mut meta = song.metadata;
+    // Keep optional backing tracks out of the mandatory audio path.
+    meta.instrumental = resolve_name(folder, meta.instrumental.as_ref());
+    meta.vocals = resolve_name(folder, meta.vocals.as_ref());
     Ok(SongIndexEntry {
         medley: medley.filter(|_| audio.is_some()),
         title: meta.title.clone(),
@@ -469,6 +472,17 @@ mod tests {
         root
     }
 
+    #[test]
+    fn optional_tracks_do_not_replace_the_master_or_block_a_scan() {
+        let notes = format!("#INSTRUMENTAL:band.wav\n#VOCALS:missing.wav\n{SOLO}");
+        let root = folder(&[("a.txt", "Song", &notes)]);
+        let folder = root.path().join("Pop/A - Song");
+        std::fs::write(folder.join("band.wav"), b"fixture").unwrap();
+        let entry = read_song_entry(&folder.join("a.txt"), "Pop").unwrap();
+        assert_eq!(entry.audio.as_deref(), Some("a.mp3"));
+        assert_eq!(entry.metadata.instrumental.as_deref(), Some("band.wav"));
+        assert!(entry.metadata.vocals.is_none());
+    }
     /// Titles in list order and messages.
     type Found = (Vec<String>, Vec<String>);
 

@@ -316,6 +316,44 @@ Song hinter den Ergebnissen. `Bild ↑` und `Bild ↓` ändern sie dort.
 Die Lautstärke des Songs beim Singen, 0–100 %, normal 100 %. Während eines Songs ändern sie `Bild ↑` und
 `Bild ↓`.
 
+<!-- id: VocalLevel -->
+### Originalgesang
+
+100 % spielt den Originalmix. Bei 0 % hörst du die Instrumentalspur oder die stärkste
+Absenkung der Stereomitte, wenn keine getrennten Spuren verfügbar sind. Der Stereofilter
+kann auch Instrumente abschwächen. Mit `U` und `I` änderst du den Anteil beim Singen und
+in der Pause um fünf Prozentpunkte. `K` schaltet für diesen Song um. Du kannst den
+[Regler in der Pause](singing.md#pause) auch mit der Maus bedienen.
+
+<!-- id: Demucs -->
+### Gesangstrennung
+
+In der Übersicht **Ton** steht rechts neben der Gesangstrennung **An** oder **Aus**.
+Ab Werk ist die Trennung aus. Dracanto enthält kein Modell. Wähle **Gesangstrennung** und
+bestätige den Hinweis zum Download von HTDemucs (84 MB). Die Berechnung läuft lokal und
+kann mehrere GB Arbeitsspeicher belegen. Die Songs bleiben auf deinem Gerät. Unter
+**Downloadadresse** kannst du eine HTTPS-Adresse für dieselbe Datei einfügen. Leere das Feld
+und speichere für die Standardadresse. Dracanto prüft die Datei vor der Installation.
+
+Nur **Benchmark** startet eine Messung. Zum Einschalten ist kein Test nötig. Mit **Song**
+wählst du den nächsten Titel. Der Test trennt bis zu 30 Sekunden. Beim Laden siehst du die
+verstrichene Zeit, danach den Fortschritt in Prozent.
+
+Dracanto speichert das letzte abgeschlossene Ergebnis im Profil. Unter **Ton** steht der
+Faktor neben dem Schalter. 2× bedeutet, dass der Rechner zwei Sekunden Musik in einer
+Sekunde verarbeitet. Die Ladezeit des Modells steht im Detailfenster unter **Start** und
+zählt dabei nicht mit. Bei weniger als 1× bleibt die Trennung aus, bis eine neue Messung
+mindestens 1× erreicht.
+
+Nach dem Test kannst du mit **Original anhören** und **Instrumental anhören** an derselben
+Stelle wechseln. Erneutes Anklicken startet den Ausschnitt von vorn. **Stopp** beendet
+die Wiedergabe. Die Hörprobe ist bis zum Songwechsel oder Schließen des Fensters verfügbar.
+Für die Lautstärke gilt die Vorschau.
+
+Beim Singen haben vorhandene Songspuren Vorrang. Bis die Trennung aufholt, hörst du den
+Originalmix. Der lokale Zwischenspeicher nutzt bis zu 2 GiB. Beim Ausschalten bleiben
+Modell und Zwischenspeicher erhalten.
+
 <!-- id: MatchLoudness -->
 ### Songs angleichen
 

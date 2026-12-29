@@ -98,6 +98,7 @@ pub mod mascot;
 
 pub mod carousel_motion;
 pub mod countdown_motion;
+pub mod demucs_panel;
 pub mod motion;
 pub mod results_motion;
 pub mod stage;

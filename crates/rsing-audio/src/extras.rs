@@ -28,6 +28,7 @@ fn click(since_ms: f64) -> f64 {
 pub(crate) struct Extras {
     /// The voice is meant to be gone.
     pub without_voice: bool,
+    pub blend: crate::backing::Blend,
     /// How far it is gone, 0 to 1.
     removed: f32,
     /// Two filters in a row that keep the bass of the middle.
@@ -45,11 +46,39 @@ impl Extras {
         std::mem::replace(&mut self.clicks_ms, clicks_ms)
     }
 
+    fn target(&self) -> f32 {
+        if self.without_voice {
+            1.0
+        } else {
+            self.blend.reduction
+        }
+    }
+
+    /// The status in the pause menu includes the requested level even if a
+    /// backing is still loading. The stage shows only an audible reduction.
+    pub fn status(&self, frame: usize, stereo: bool, playing: bool) -> crate::VocalStatus {
+        use crate::VocalSource::*;
+        let mut status = self.blend.status(frame, self.without_voice);
+        if stereo && self.blend.track.is_none() {
+            status.source = StereoCenter;
+        }
+        let applied = match status.source {
+            StereoCenter => self.removed > 0.,
+            Separated | Supplied => self.blend.mixing(),
+            Off | Unavailable | Preparing => false,
+        };
+        if playing && (status.level == 100 || !applied) {
+            return crate::VocalStatus::default();
+        }
+        status
+    }
+
     /// The same choices for the next song or the next stream.
     pub fn renewed(&self) -> Self {
         Self {
             without_voice: self.without_voice,
-            removed: if self.without_voice { 1.0 } else { 0.0 },
+            blend: self.blend.clone(),
+            removed: self.target(),
             bass: [0.0; 2],
             clicks_ms: self.clicks_ms.clone(),
             click_gain: 0.0,
@@ -69,7 +98,10 @@ impl Extras {
         if channels == 0 || sample_rate == 0 {
             return;
         }
-        if channels == 2 && (self.without_voice || self.removed > 0.0) {
+        if self.blend.track.is_none()
+            && channels == 2
+            && (self.target() > 0.0 || self.removed > 0.0)
+        {
             self.remove_voice(out, sample_rate);
         }
         self.add_clicks(out, channels, sample_rate, first, loud);
@@ -80,7 +112,7 @@ impl Extras {
     fn remove_voice(&mut self, out: &mut [f32], sample_rate: u32) {
         let step = 1000.0 / (VOICE_FADE_MS * sample_rate as f32);
         let keep = 1.0 - (-std::f32::consts::TAU * BASS_HZ / sample_rate as f32).exp();
-        let target = if self.without_voice { 1.0 } else { 0.0 };
+        let target = self.target();
         for frame in out.chunks_exact_mut(2) {
             self.removed += (target - self.removed).clamp(-step, step);
             let (left, right) = (frame[0], frame[1]);
@@ -182,6 +214,34 @@ mod tests {
         assert!((peak(heard.iter().copied()) - 0.25).abs() < 0.01);
         // On a mono output the two loudspeakers must not cancel each other.
         assert!(heard.chunks(2).all(|frame| frame[0] == frame[1]));
+    }
+
+    #[test]
+    fn stereo_slider_reduces_the_center_in_steps_and_restores_the_original() {
+        let mut extras = Extras::default();
+        let original: Vec<_> = sine(12000, 1000.).flat_map(|x| [x, x]).collect();
+        for level in [100, 75, 50, 25, 0, 50, 100] {
+            extras.blend.reduction = 1. - level as f32 / 100.;
+            let mut heard = original.clone();
+            extras.apply(&mut heard, 2, RATE, 0, 1.);
+            let ratio = peak(heard[12000..].iter().copied()) / 0.5;
+            assert!(
+                (ratio - level as f32 / 100.).abs() < 0.02,
+                "{level}: {ratio}"
+            );
+            let status = extras.status(100, true, true);
+            assert_eq!(status.level, level);
+            assert_eq!(
+                status.source == crate::VocalSource::StereoCenter,
+                level < 100
+            );
+            if level == 100 {
+                assert_eq!(heard[12000..], original[12000..]);
+            }
+        }
+        extras.blend.reduction = 0.25;
+        assert_eq!(extras.renewed().removed, 0.25);
+        assert_eq!(extras.status(0, false, true), crate::VocalStatus::default());
     }
 
     #[test]

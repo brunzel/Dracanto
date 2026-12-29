@@ -79,6 +79,7 @@
 | `V` | Ansicht wechseln |
 | `N` | Noten, Punkte, Text und Zeit nacheinander ausblenden |
 | `L` | Text ausblenden oder zeigen |
+| `U` `I` | Originalgesang |
 | `K` | Den Gesang entfernen oder zurückholen |
 | `W` | Kamera ein oder aus |
 | `A` | Bildformat |

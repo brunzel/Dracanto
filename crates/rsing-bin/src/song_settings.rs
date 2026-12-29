@@ -64,6 +64,7 @@ impl App {
                 row,
                 // The songs, their records, the page of a party, and a screen of its own.
                 Row::SongFolders
+                    | Row::Demucs
                     | Row::UltraStar
                     | Row::ChallengeModes
                     | Row::PartyModes
@@ -137,6 +138,9 @@ impl App {
             show,
             ..
         } = &mut *session;
+        if before.singing.vocal_level != now.singing.vocal_level {
+            self.stage_extras.without_voice = false;
+        }
         self.set_the_stage(audio, engine, voices, show, length_ms);
 
         let camera = |s: &rsing_library::Settings| (s.camera.clone(), s.camera_size);

@@ -215,9 +215,19 @@ The keys that you need most often:
 | | `V` | view: everything, notes and lyrics, or lyrics only |
 | | `N` / `L` | hide more and more / hide the lyrics; not in a Challenge or party |
 | | `W` | camera on or off |
-| | `K` | remove the voice of the song |
+| | `K` | toggle the backing or reduce the stereo center |
+| | `U` / `I` | less / more original singing (5 percentage points) |
 | | `E` | settings; the song waits |
 | | `Esc` | leave |
+
+**Original vocals.** Open **Settings → Sound → Vocal separation** to enable the model
+or choose **Benchmark** to measure performance and compare two samples. Only an explicit
+test updates the saved speed and loading time. **Sound** shows the last speed beside the switch.
+
+Use the pause menu arrows or press `U` and `I` to adjust the vocal level in five-point
+steps. This works with a backing track and with the stereo center filter. `K` temporarily
+switches the level. The singing screen shows the source and percentage for five seconds
+when reduction starts or changes. The pause menu always shows the setting.
 
 ## Languages
 

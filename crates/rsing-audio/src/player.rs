@@ -241,6 +241,9 @@ impl PlayerCore {
                 swell.gain(end as f64 / audio.sample_rate as f64 * 1000.0)
             });
 
+        self.extras
+            .blend
+            .render(out, chunk, self.frame_pos, self.extras.without_voice);
         if self.fade_frames > 0.0 {
             // Ramp to silence across the fade window.
             let progress =
@@ -248,7 +251,6 @@ impl PlayerCore {
             let gain = (1.0 - progress).max(0.0);
             apply_gain(
                 out,
-                chunk,
                 chunk_frames,
                 channels,
                 volume * gain as f32,
@@ -271,7 +273,7 @@ impl PlayerCore {
                 return true;
             }
         } else {
-            apply_gain(out, chunk, chunk_frames, channels, volume, &mut self.gain);
+            apply_gain(out, chunk_frames, channels, volume, &mut self.gain);
             // The end of what was left by a jump or a pause is silence.
             let loud = if self.ending { 0.0 } else { 1.0 };
             let heard = &mut out[..chunk_frames * channels];
@@ -453,20 +455,13 @@ impl CallbackState {
 /// render tick, but a callback block spans up to ~93 ms — one gain per
 /// block would jump in audible staircase steps. At the block end the gain
 /// equals the target exactly, so consecutive blocks are seamless.
-fn apply_gain(
-    out: &mut [f32],
-    chunk: &[f32],
-    frames: usize,
-    channels: usize,
-    target: f32,
-    gain: &mut f32,
-) {
+fn apply_gain(out: &mut [f32], frames: usize, channels: usize, target: f32, gain: &mut f32) {
     let g0 = *gain;
     let g1 = target;
     let n = frames * channels;
     if (g1 - g0).abs() < 1e-6 {
-        for i in 0..n {
-            out[i] = chunk[i] * g1;
+        for value in &mut out[..n] {
+            *value *= g1;
         }
     } else {
         let denom = if frames > 1 { (frames - 1) as f32 } else { 1.0 };
@@ -474,7 +469,7 @@ fn apply_gain(
             let g = g0 + (g1 - g0) * (f as f32 / denom);
             for c in 0..channels {
                 let i = f * channels + c;
-                out[i] = chunk[i] * g;
+                out[i] *= g;
             }
         }
     }
@@ -617,12 +612,68 @@ impl AudioPlayer {
         self.core.lock().expect("audio core").swell = Some(swell);
     }
 
-    /// Take the voice out of the middle of the loaded stereo song, or bring it
-    /// back. Returns whether the song has two channels: with one, nothing can
-    /// be told apart, and more are not supported. The choice lasts until another song is loaded.
+    /// Bind one append-only backing to this loaded recording only.
+    pub fn attach_backing(&self) -> Option<Arc<crate::Backing>> {
+        let audio = self.decoded()?;
+        let track = Arc::new(crate::Backing::new(&audio));
+        let mut core = self.core.lock().expect("audio core");
+        if !core.audio.as_ref().is_some_and(|a| Arc::ptr_eq(a, &audio)) {
+            return None;
+        }
+        core.extras.blend.track = Some(track.clone());
+        Some(track)
+    }
+
+    /// Replay both versions of a completed benchmark on the same clock.
+    pub fn load_trial(&mut self, audio: Arc<DecodedAudio>, track: Arc<crate::Backing>) -> bool {
+        if !track.matches(&audio) || track.ready_frames() != audio.frames() {
+            return false;
+        }
+        self.load_decoded(audio);
+        self.core.lock().expect("audio core").extras.blend.track = Some(track);
+        true
+    }
+
+    pub fn set_vocal_level(&self, percent: i64) {
+        self.core.lock().expect("audio core").extras.blend.reduction =
+            1.0 - percent.clamp(0, 100) as f32 / 100.0;
+    }
+
+    /// The selected level, including a temporary override, for the pause menu.
+    pub fn vocal_status(&self) -> crate::VocalStatus {
+        self.vocal_state(false)
+    }
+
+    /// Omit the footer until the output is actually mixing a backing or filtering stereo.
+    pub fn active_vocal_status(&self) -> crate::VocalStatus {
+        self.vocal_state(true)
+    }
+
+    fn vocal_state(&self, only_applied: bool) -> crate::VocalStatus {
+        let core = self.core.lock().expect("audio core");
+        if only_applied && (core.done || core.held || core.volume == 0.) {
+            return crate::VocalStatus::default();
+        }
+        let stereo = core.audio.as_ref().is_some_and(|a| a.channels == 2);
+        core.extras.status(core.frame_pos, stereo, only_applied)
+    }
+
+    pub fn has_backing(&self) -> bool {
+        self.core
+            .lock()
+            .expect("audio core")
+            .extras
+            .blend
+            .track
+            .is_some()
+    }
+
+    /// Temporarily force maximum reduction or return to the slider level.
+    /// Returns whether a backing source or a two-channel recording is available.
     pub fn set_without_voice(&self, without: bool) -> bool {
         let mut core = self.core.lock().expect("audio core");
-        let stereo = core.audio.as_ref().is_some_and(|a| a.channels == 2);
+        let stereo = core.extras.blend.track.is_some()
+            || core.audio.as_ref().is_some_and(|a| a.channels == 2);
         core.extras.without_voice = without && stereo;
         stereo
     }
