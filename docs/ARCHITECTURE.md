@@ -834,8 +834,12 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
   count for its singer, as in the statistics.
 - **The organizer is named only at the computer.** The printed picture hangs where everybody can see it.
 - **Open wishes and groups are one list,** in the order of the first wishes. A group is ready with two
-  singers, or with one who also sings alone; the stage takes the first ready one. So a late match cannot
-  cost a place, and nothing has to be sorted.
+  singers, or with one who also sings alone.
+- **The queue is worked out, not kept.** `Wishes` knows the last turn of every guest and goes on song by
+  song, as if everybody sang to the end: groups that were put first, then without anybody from the song
+  before, then the first guest who has not sung for longest, then the older first wish. This happens once
+  for each change of the wishes, so pictures and phones only read the result. The turns belong to the ids
+  of the phones and last until the evening begins again.
 - **The computer searches the lyrics,** with the same rules as in the song selection. Titles and artists
   are found by the page itself, without a wait.
 - **Phones browse the shelves of the song list.** `SongSelectState` makes them, so the folders, groups and

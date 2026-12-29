@@ -1150,6 +1150,7 @@
     ("Print the picture", "打印图片"),
     ("Open end", "不限轮数"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "还没有人排队。请在手机上选歌：想唱同一首的人一起唱。"),
+    ("Whoever has not sung for longest sings next.", "最久没唱的人先唱。"),
     ("Looking for others", "寻找同伴"),
     ("Guests", "访客"),
     ("Organizer", "组织者"),

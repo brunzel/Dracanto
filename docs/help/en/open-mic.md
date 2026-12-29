@@ -50,8 +50,12 @@ The page **Party** tells you what comes next:
 - If somebody else wants the same song, you are a group and stand in the queue.
 - If nobody joins, tap **I also sing alone**. Your wish stands in the queue then, and others can still
   join. **Only with others** takes this back.
-- The first wish for a song decides its place in the queue. You lose nothing if somebody joins
-  only later.
+- Whoever has not sung for longest sings next, and somebody new comes before everybody who has sung.
+  So five wishes do not mean five songs in a row, and your place can change while you wait.
+- For a group, the turn of its first guest counts. If two have waited equally long, the older wish
+  goes first. You lose nothing if somebody joins only later, but whoever sings along has sung, too.
+- Nobody sings twice in a row while others are ready. A song that was stopped before its end does not
+  count.
 - Under **Looking for others** you see the wishes of others. Tap one and choose **Sing along** to join.
   A song has room for six singers.
 - Below every wish you see how long it has waited, in the game as well. Where you sing, the line is
@@ -109,7 +113,7 @@ tablet. There the organizer can
 - add singers to a group or to an open wish
 - give everybody a microphone
 - choose the profile to which the results of a singer belong
-- move groups to the front or remove them
+- move groups to the front, where they stay whoever comes, or remove them
 - call the next group to the stage, see whether its microphones work, and start the song.
 
 The picture alone makes nobody an organizer. Without one, everything also works at the computer.

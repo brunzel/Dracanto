@@ -1150,6 +1150,7 @@
     ("Print the picture", "Buga hoton"),
     ("Open end", "Babu iyaka"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Babu mai jira tukuna. Zaɓi waƙoƙi a wayoyi: masu son iri ɗaya za su yi tare."),
+    ("Whoever has not sung for longest sings next.", "Wanda ya fi daɗewa bai yi waƙa ba shi ne na gaba."),
     ("Looking for others", "Suna neman abokai"),
     ("Guests", "Baƙi"),
     ("Organizer", "Mai shirya"),

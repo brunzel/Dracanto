@@ -1150,6 +1150,7 @@
     ("Print the picture", "चित्र प्रिंट करें"),
     ("Open end", "कोई तय अंत नहीं"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "अभी कोई इंतज़ार में नहीं है। फ़ोन पर गाने चुनें: जो एक ही गाना चाहें, वे साथ गाते हैं।"),
+    ("Whoever has not sung for longest sings next.", "जिसे गाए सबसे ज़्यादा समय हो गया, अगली बारी उसकी।"),
     ("Looking for others", "साथी की तलाश"),
     ("Guests", "अतिथि"),
     ("Organizer", "आयोजक"),

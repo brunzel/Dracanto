@@ -1150,6 +1150,7 @@
     ("Print the picture", "Cetak gambar"),
     ("Open end", "Tanpa batas"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Belum ada yang menunggu. Pilih lagu di ponsel: yang memilih lagu sama bernyanyi bersama."),
+    ("Whoever has not sung for longest sings next.", "Yang paling lama belum bernyanyi mendapat giliran berikutnya."),
     ("Looking for others", "Mencari teman"),
     ("Guests", "Tamu"),
     ("Organizer", "Penyelenggara"),

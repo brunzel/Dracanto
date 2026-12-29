@@ -262,6 +262,7 @@ const TEXTS = {
     soon: "Get ready!", warm: "Try your microphone. The organizer starts the song.",
     singing: "You are singing!", test: "To the microphone",
     now: "On the stage", queue: "Next songs", open: "Looking for others", nobody: "Nobody waits yet.",
+    rule: "Whoever has not sung for longest sings next. That is why places can change.",
     waits: "waiting for", you: "you", with: "I sing with",
     search: "Title, artist or lyrics", all: "All songs", sort: "Sort",
     favourites: "Favorites", new: "New", "never-sung": "Never sung", "most-sung": "Most sung", lists: "Playlists",
@@ -311,6 +312,7 @@ const TEXTS = {
     soon: "Mach dich bereit!", warm: "Probier dein Mikrofon aus. Der Organisator startet den Song.",
     singing: "Du singst gerade!", test: "Zum Mikrofon",
     now: "Auf der Bühne", queue: "Nächste Songs", open: "Hier fehlt noch jemand", nobody: "Noch wartet niemand.",
+    rule: "Wer am längsten nicht gesungen hat, ist als Nächstes dran. Deshalb können sich Plätze ändern.",
     waits: "wartet seit", you: "du", with: "Ich singe mit",
     search: "Titel, Interpret oder Liedtext", all: "Alle Songs", sort: "Sortierung",
     favourites: "Favoriten", new: "Neu", "never-sung": "Nie gesungen", "most-sung": "Meistgesungen", lists: "Playlists",
@@ -766,6 +768,9 @@ function fill(name, title, rows) {
   $(name).replaceChildren(...(rows.length ? [make("h3", "", title), ...rows] : []));
 }
 
+// The queue under its title, with the rule for the order.
+const inOrder = (rows) => rows.length ? [make("p", "small", text.rule), ...rows] : [];
+
 function showHome() {
   const at = board.queue.findIndex((entry) => entry.mine), wish = board.open.find((entry) => entry.mine);
   const turn = board.now?.mine, queued = board.queue[at];
@@ -777,7 +782,7 @@ function showHome() {
   else if (wish) say(text.seeking(named(wish.song)), null, withPicture(wish, text.seekhelp), wait(wish), aloneButton(wish.song, true), button(text.find, () => open("songs")));
   else say(text.pick, text.pickhelp, button(text.find, () => open("songs"), "main"));
   fill("now", text.now, board.now && !turn ? [group({ ...board.now, waits_ms: undefined }, null)] : []);
-  fill("queue", text.queue, board.queue.map((entry, at) => group(entry, place(at))));
+  fill("queue", text.queue, inOrder(board.queue.map((entry, at) => group(entry, place(at)))));
   // The wishes of others come first: they wait for somebody.
   const open_ = [...board.open].sort((a, b) => a.mine - b.mine);
   fill("open", text.open, open_.map((entry) => group(entry)));
@@ -1237,7 +1242,7 @@ function showLead() {
   else say(text.nobody, text.noqueue);
   const line = (entry, at) => group(entry, at === undefined ? null : place(at), () => show(() => groupSheet(entry.id)));
   $("groups").replaceChildren(
-    ...(queue.length ? [make("h3", "", text.queue), ...queue.map(line)] : []),
+    ...(queue.length ? [make("h3", "", text.queue), ...inOrder(queue.map(line))] : []),
     ...(board.open.length ? [make("h3", "", text.open), ...board.open.map((entry) => line(entry))] : []));
   $("singers").replaceChildren(...singers.map((singer) => {
     const dot = singer.phone && make("i", singer.here ? "dot good" : "dot bad");

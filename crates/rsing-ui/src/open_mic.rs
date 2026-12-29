@@ -19,10 +19,12 @@ pub const CONNECTED: &str = "Phones connected: {n}";
 /// The numbers of rounds that can be chosen are multiples of this.
 const ROUNDS_STEP: usize = 5;
 const ROUNDS_MAX: usize = 100;
-/// Rows of the lists that fit on the page.
+/// Rows of the lists that fit on the page. Open wishes below the queue take one of its own.
 const QUEUE_ROWS: usize = 5;
 const GUEST_ROWS: usize = 9;
 const TABLE_ROWS: usize = 9;
+/// Why the queue changes its order, see `Wishes::queue` in `rsing-phone`.
+const RULE: &str = "Whoever has not sung for longest sings next.";
 const WARM_UP: &str = "All microphones work. Warm up, then start the song.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -451,9 +453,12 @@ fn draw_queue(scene: &Scene<'_>, c: &mut Canvas<'_>) {
             "Nobody waits yet. Choose songs on the phones: who wants the same one sings together.",
         );
         starlight::paragraph(c.text, c.gpu, c.list, text, r, font, TEXT_DIM);
+    } else {
+        c.label(tr(RULE), 444.0, 178.0, 14.0, 416.0, TEXT_DIM);
     }
-    let mut y = 182.0;
-    for (at, entry) in scene.party.queue.iter().take(QUEUE_ROWS).enumerate() {
+    let mut y = 204.0;
+    let rows = QUEUE_ROWS - usize::from(!scene.party.open.is_empty());
+    for (at, entry) in scene.party.queue.iter().take(rows).enumerate() {
         // The next ones are what everybody looks for.
         let size = if at == 0 { 22.0 } else { 17.0 };
         let ink = if at == 0 { ink(GOLD, 4.5) } else { TEXT };
@@ -464,7 +469,7 @@ fn draw_queue(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         draw_wait(entry, below, small, c);
         y += size * 2.8 + 6.0;
     }
-    if let Some(more) = scene.party.queue.len().checked_sub(QUEUE_ROWS + 1) {
+    if let Some(more) = scene.party.queue.len().checked_sub(rows + 1) {
         c.label(&format!("+ {}", more + 1), 480.0, y, 15.0, 380.0, TEXT_DIM);
     }
     if scene.party.open.is_empty() {

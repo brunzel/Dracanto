@@ -1174,6 +1174,7 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Print the picture", "Bild drucken", "Imprimir la imagen", "Imprimer l’image", "Stampa l’immagine"],
     ["Open end", "Offenes Ende", "Sin final fijo", "Fin ouverte", "Senza fine fissa"],
     ["Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Noch wartet niemand. Sucht am Handy Songs aus: Wer denselben will, singt zusammen.", "Aún no espera nadie. Elegid canciones en los móviles: quienes quieran la misma cantan juntos.", "Personne n’attend encore. Choisissez des chansons sur les téléphones : ceux qui veulent la même chantent ensemble.", "Non aspetta ancora nessuno. Scegliete i brani sui telefoni: chi vuole lo stesso canta insieme."],
+    ["Whoever has not sung for longest sings next.", "Wer am längsten nicht gesungen hat, ist als Nächstes dran.", "Canta primero quien lleva más tiempo sin cantar.", "Priorité à qui n’a pas chanté depuis le plus longtemps.", "Tocca a chi non canta da più tempo."],
     ["Looking for others", "Hier fehlt noch jemand", "Buscan compañía", "Cherchent quelqu’un", "Cercano compagnia"],
     ["Guests", "Gäste", "Invitados", "Invités", "Ospiti"],
     ["Organizer", "Organisator", "Organizador", "Organisateur", "Organizzatore"],

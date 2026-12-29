@@ -463,6 +463,19 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
     }
     match name {
         "open-mic-evening" => short_queue(&mut party),
+        "open-mic-full" => {
+            let entry = |at: usize| Entry {
+                song: format!("{} · Canti & the Embers", singers[at % 6]),
+                names: format!("{} & {}", singers[at % 6], singers[(at + 1) % 6]),
+                waits_ms: 60_000 * (70 - at as u64),
+            };
+            party.queue = (0..8).map(entry).collect();
+            party.open = (8..14).map(entry).collect();
+            // Whoever looks for others is alone.
+            for wish in &mut party.open {
+                wish.names.truncate(wish.names.find(" & ").unwrap());
+            }
+        }
         "open-mic-table" => {
             mode.table = true;
             mode.rounds = Some(10);

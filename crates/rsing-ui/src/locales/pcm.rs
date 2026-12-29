@@ -1150,6 +1150,7 @@
     ("Print the picture", "Print di picture"),
     ("Open end", "Open end"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Nobody dey wait yet. Choose songs for di phones: people wey want di same one go sing together."),
+    ("Whoever has not sung for longest sings next.", "Person wey never sing for longest time go sing next."),
     ("Looking for others", "Dem dey find others"),
     ("Guests", "Guests"),
     ("Organizer", "Organizer"),

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Large song folders load in about half the time and need less than a quarter of the memory
+- Open Mic: a fair queue. Whoever has not sung for longest sings next, and nobody twice in a row while others are ready
 
 ## 1.3.0
 

@@ -1150,6 +1150,7 @@
     ("Print the picture", "చిత్రాన్ని ముద్రించు"),
     ("Open end", "ముగింపు లేదు"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "ఇంకా ఎవరూ వేచి లేరు. ఫోన్లలో పాటలు ఎంచుకోండి: ఒకే పాట కోరినవారు కలిసి పాడతారు."),
+    ("Whoever has not sung for longest sings next.", "అందరికంటే ఎక్కువ సేపు పాడని వారు తర్వాత పాడతారు."),
     ("Looking for others", "తోడు కోసం చూస్తున్నారు"),
     ("Guests", "అతిథులు"),
     ("Organizer", "నిర్వాహకుడు"),

@@ -1150,6 +1150,7 @@
     ("Print the picture", "画像を印刷"),
     ("Open end", "終わりなし"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "まだ誰も待っていません。スマホで曲を選んでください。同じ曲を選んだ人が一緒に歌います。"),
+    ("Whoever has not sung for longest sings next.", "いちばん長く歌っていない人が次に歌います。"),
     ("Looking for others", "一緒に歌う人を募集"),
     ("Guests", "ゲスト"),
     ("Organizer", "進行役"),

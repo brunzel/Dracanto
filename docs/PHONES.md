@@ -69,7 +69,7 @@ apart is in the way.
   says that it is one, but its screen narrows it down. Models without a measurement get 120 ms.
 - **The room holds everything that phones share** (`Room` in `rsing-phone`): who is there, the wishes,
   the queue and the organizers. A page gets it only when its number has changed. `Wishes` has the
-  rules and knows nothing of phones or the network.
+  rules, also for the order of the queue, and knows nothing of phones or the network.
 - **The song on the phone** is loaded whole and then played. Safari plays no media over a certificate that
   was only accepted by hand. MP3 and M4A go as they are. Of everything else the computer makes a small
   AAC copy in MP4 (`small_sound` in `rsing-video`, kept for eight songs). A FLAC file has 40 MB, and most
