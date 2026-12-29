@@ -2492,6 +2492,11 @@ impl App {
             | AppState::ChallengeRound
             | AppState::ChallengeTable
             | AppState::ConfirmChallengeExit => {
+                let drawn = self
+                    .challenge
+                    .as_ref()
+                    .and_then(|challenge| challenge.current()?.song)
+                    .and_then(|index| game.library.get(index));
                 rsing_ui::challenge_screen::draw(
                     game.state,
                     &self.challenge_setup,
@@ -2500,12 +2505,8 @@ impl App {
                     &game.library,
                     self.challenge_error,
                     has_challenge_cover,
-                    self.challenge
-                        .as_ref()
-                        .and_then(|c| c.current())
-                        .and_then(|r| r.song)
-                        .and_then(|i| game.library.get(i))
-                        .and_then(|song| song_preview.audio_duration_ms(&song.txt_path)),
+                    drawn.and_then(|song| song_preview.audio_duration_ms(&song.txt_path)),
+                    drawn.and_then(|song| song_preview.words(&song.txt_path)),
                     gpu,
                     text,
                     &mut list,
@@ -4242,6 +4243,7 @@ mod starlight_visual_tests {
                     facts: Default::default(),
                 })
                 .collect();
+        let words = rsing_library::timed_lyrics::TimedLyrics::from_song(&song);
         let sizes = std::env::var("RSING_SCENE_SIZES").ok();
         for (w, h) in ACCEPTANCE_RESOLUTIONS {
             let size = format!("{w}x{h}");
@@ -4641,6 +4643,7 @@ mod starlight_visual_tests {
                             ),
                             name == "challenge-round-cover",
                             Some(201000.0),
+                            Some(&words),
                             &gpu,
                             &mut text,
                             &mut list,

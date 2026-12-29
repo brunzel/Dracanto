@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Large song folders load in about half the time and need less than a quarter of the memory
+
 ## 1.3.0
 
 - Phones as microphones, without an app (`F10`)

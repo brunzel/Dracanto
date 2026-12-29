@@ -953,7 +953,12 @@ impl SongSelectState {
                 if query.is_empty() || !self.offers(song) {
                     continue;
                 }
-                let lyrics = || query.in_lyrics(&song.lyrics).filter(|_| !self.names_only);
+                let lyrics = || {
+                    if self.names_only {
+                        return None;
+                    }
+                    query.in_lyrics(&song.lyrics)
+                };
                 let hit = query.in_names(&names.title, &names.artist);
                 match hit.or_else(lyrics) {
                     Some(Hit::Name) => found[0].push(index),

@@ -5,6 +5,7 @@
 //! retired on the video worker so their decode-thread join never blocks UI.
 
 use rsing_audio::{AudioPlayer, DecodedAudio, SongClock};
+use rsing_library::timed_lyrics::TimedLyrics;
 use rsing_library::SongIndexEntry;
 use rsing_ui::{compute_preview_window, PreviewTimeline};
 use rsing_video::{VideoDecoder, VideoFrame, VideoPlayer, WindowConfig};
@@ -17,12 +18,14 @@ const PREVIEW_BUFFER_BYTES: usize = 256 * 1024 * 1024;
 struct AudioJob {
     epoch: u64,
     path: PathBuf,
+    chart: PathBuf,
     preview_start: Option<f64>,
 }
 
 struct AudioReady {
     epoch: u64,
     result: Result<(Arc<DecodedAudio>, f64, f64), String>,
+    words: Option<TimedLyrics>,
 }
 
 struct VideoJob {
@@ -79,6 +82,9 @@ pub struct SongPreview {
     start_ms: f64,
     end_ms: f64,
     duration_hint_ms: Option<f64>,
+    /// The lyrics with their times, read together with the music. The library does not
+    /// keep them: for all songs they would need far more memory than everything else.
+    words: Option<TimedLyrics>,
     video_start_ms: Option<f64>,
     audio: Option<AudioPlayer>,
     video: Option<VideoPlayer>,
@@ -118,6 +124,7 @@ impl SongPreview {
             start_ms: 0.0,
             end_ms: 0.0,
             duration_hint_ms: None,
+            words: None,
             video_start_ms: None,
             audio: None,
             video: None,
@@ -167,6 +174,7 @@ impl SongPreview {
         self.start_ms = 0.0;
         self.end_ms = 0.0;
         self.duration_hint_ms = None;
+        self.words = None;
         self.video_start_ms = None;
         self.key = entry.as_ref().map(|e| e.txt_path.clone());
         self.entry = entry;
@@ -183,6 +191,7 @@ impl SongPreview {
         let _ = self.audio_tx.send(AudioJob {
             epoch: self.epoch.load(Ordering::Acquire),
             path,
+            chart: entry.txt_path.clone(),
             preview_start: entry.metadata.preview_start,
         });
     }
@@ -213,6 +222,7 @@ impl SongPreview {
             match ready.result {
                 Ok((decoded, start_ms, end_ms)) => {
                     self.duration_hint_ms = Some(end_ms);
+                    self.words = ready.words;
                     self.start_ms = start_ms;
                     self.end_ms = end_ms;
                     let mut audio =
@@ -334,6 +344,12 @@ impl SongPreview {
             .filter(|duration| duration.is_finite() && *duration > 0.0)
     }
 
+    /// The lyrics of this song with their times, once its music is there.
+    pub fn words(&self, txt_path: &std::path::Path) -> Option<&TimedLyrics> {
+        let words = self.words.as_ref();
+        words.filter(|_| self.key.as_deref() == Some(txt_path))
+    }
+
     pub fn visualizer(&self) -> Option<(Vec<f32>, u32)> {
         let audio = self.audio.as_ref()?;
         let samples = audio
@@ -389,9 +405,11 @@ fn audio_worker(
             (Arc::new(decoded), start_ms, end_ms)
         });
         if job.epoch == current_epoch.load(Ordering::Acquire) {
+            let song = rsing_format::read_song(&job.chart).ok();
             let _ = ready.send(AudioReady {
                 epoch: job.epoch,
                 result,
+                words: song.map(|song| TimedLyrics::from_song(&song)),
             });
         }
     }
@@ -539,7 +557,11 @@ mod tests {
             preview.begin(Some(song));
             preview.request_audio();
             let ready = preview.audio_rx.recv_timeout(Duration::from_secs(10));
-            let (_, start_ms, end_ms) = ready.unwrap().result.unwrap();
+            let ready = ready.unwrap();
+            // The first voice, which begins at 0 and lasts four beats of 62.5 ms.
+            let words = ready.words.unwrap();
+            assert_eq!(words.window(125.0), Some(("la", "l", "la", 0.0)));
+            let (_, start_ms, end_ms) = ready.result.unwrap();
             assert_eq!((start_ms, end_ms), (expected, 60_000.0));
         }
         std::fs::remove_dir_all(root).unwrap();

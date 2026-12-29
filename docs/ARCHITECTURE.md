@@ -127,9 +127,17 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
 - **What is left out is said.** `Library::skipped` holds every chart that is not in the list with a
   `SkipReason`: mistakes, missing music, an unreadable file, another chart of the folder, a missing
   song folder. The settings show this list, and the terminal gets the same reasons.
-- **The scan** uses up to 8 threads in the background, and all songs arrive at once. No index can
-  point to a wrong song that way. It takes several song folders. One that lies inside another counts
-  once.
+- **The scan** reads every chart at each start, on 8 threads in the background, and all songs arrive
+  at once. No index can point to a wrong song that way. It takes several song folders. One that lies
+  inside another counts once.
+- **The scan asks the disk as little as possible,** because each question takes long on a network
+  share. A folder is listed once, and the names of music, cover and video are looked up in that list.
+  `resolve_name` asks for them where only one chart is read. A chart costs one open file. Reading
+  takes 8 threads on every computer, since they mostly wait. `Cores` lets only as many of them parse
+  as there are cores, so the menu stays smooth.
+- **The library keeps no times of the lyrics.** For 28,000 songs they took 1.25 GB, and only the
+  lyrics that run in the round of a Challenge need them. The preview reads the chart of that song
+  again on its audio thread.
 - **A new library replaces the old one only where no index leads into a round**
   (`library_may_change`): not while a song, a Challenge or a party runs. Until then the old one
   stays. The queue of a medley and the setup of a Challenge are dropped with it, because they hold
