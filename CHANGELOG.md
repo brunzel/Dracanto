@@ -3,27 +3,27 @@
 ## 1.4.0
 
 - Original vocals quieter or off (`U` `I` `K`): with a backing track of the song, a stereo filter or optional AI (HTDemucs) that separates the singing from the music. It runs only on your computer (graphics card or processor), never in a cloud. Its model is a download of 84 MB
+- Four new modes for party and Challenge, 39 in all: **Blind in Lead**, where moving ink covers the notes of whoever leads, and **Music Off**, where the song is silent for a line now and then. Both also as a medley
+- Challenge: choose the song by genre, decade, year, language, edition or playlist, not only by folder. A joker draws again, also from somewhere else
 - New pitch detection: fewer wrong octaves, and better with loud music or a second voice
 - The sound of the loudspeakers is filtered out of microphones and phones, and their delay is measured while you sing
 - Open Mic: a fair queue. Whoever has not sung for longest sings next, and nobody twice in a row while others are ready
+- Skip automatically: long intros, long breaks and the ending, each with its own number of seconds (**Settings → Singing**). Normally all three are off
 - Medley: the points stay for 3 seconds after each song, so that everybody sees who has won. The time can be changed or switched off
 - Medley: the music goes on after the last note, and one song fades over into the next
-- After the last note the crown is always on the card of the one who has won
+- Song selection: the difficulty of a song is estimated anew. It fits better what singers really reach, and a single high or long note no longer decides
+- Large song folders load in about half the time and need less than a quarter of the memory
 - With a picture offset, the sung notes no longer come too late or in jumps, and its test fits the game
 - No more light that swings with the beat or by itself
 - A single star on a note that was hit in full instead of a flash. Golden notes: turning stars, sparks and a small explosion
-- Large song folders load in about half the time and need less than a quarter of the memory
-- `#AUDIO` comes before `#MP3` if a song has both
 - Retro: the bar at the bottom shows the sung parts, how well each line went and the length of the song, as on the normal screen
-- No notes in the count-in if a long intro follows. They stood there and vanished when the song started
-- Skip automatically: long intros, long breaks and the ending, each with its own number of seconds (**Settings → Singing**). Normally all three are off
 - Song selection: the line below the covers names all genres of a song, not only the first
-- Song selection: the difficulty of a song is estimated anew. It fits better what singers really reach, and a single high or long note no longer decides
+- No notes in the count-in if a long intro follows. They stood there and vanished when the song started
+- Party: **Shuffle teams** always deals other teams, also when nobody has a name
+- After the last note the crown is always on the card of the one who has won
 - Help: `↑` `↓` choose a page, `→` goes into it and `←` back to the list
 - The bar at the right edge of the help and of the commands in the editor can be dragged with the mouse
-- Four new modes for party and Challenge, 39 in all: **Blind in Lead**, where moving ink covers the notes of whoever leads, and **Music Off**, where the song is silent for a line now and then. Both also as a medley
-- Challenge: choose the song by genre, decade, year, language, edition or playlist, not only by folder. A joker draws again, also from somewhere else
-- Party: **Shuffle teams** always deals other teams, also when nobody has a name
+- `#AUDIO` comes before `#MP3` if a song has both
 
 ## 1.3.0
 
