@@ -1150,6 +1150,7 @@
     ("Print the picture", "Chapisha picha"),
     ("Open end", "Bila mwisho"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Bado hakuna anayesubiri. Chagueni nyimbo kwenye simu: wanaotaka wimbo mmoja wanaimba pamoja."),
+    ("Whoever has not sung for longest sings next.", "Anayefuata ni aliyekaa muda mrefu zaidi bila kuimba."),
     ("Looking for others", "Wanatafuta wenzao"),
     ("Guests", "Wageni"),
     ("Organizer", "Mwandaaji"),

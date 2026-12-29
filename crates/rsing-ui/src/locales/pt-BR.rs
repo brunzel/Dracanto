@@ -1150,6 +1150,7 @@
     ("Print the picture", "Imprimir a imagem"),
     ("Open end", "Sem fim definido"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Ninguém está esperando. Escolham músicas nos celulares: quem quer a mesma canta junto."),
+    ("Whoever has not sung for longest sings next.", "Canta primeiro quem está há mais tempo sem cantar."),
     ("Looking for others", "Procurando companhia"),
     ("Guests", "Convidados"),
     ("Organizer", "Organizador"),

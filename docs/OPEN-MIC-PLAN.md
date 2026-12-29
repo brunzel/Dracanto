@@ -19,7 +19,7 @@ one person stays the organizer.
 | Signing in | A name is enough. The microphone of the phone stays off until somebody sings. iPads work like phones. |
 | Songs | Search titles, artists and lyrics of the library on the phone, or browse it by the groups and playlists of the game in any order. Preview a song with video, notes and lyrics, wish for it. At most five open wishes for each guest. |
 | Matching | The same wish makes a group and puts it in the queue. Others can see open wishes and groups and join them, up to six singers. Both phones say so. |
-| Order | The first wish for a song decides the place of its group, even if others join much later. Whoever remains alone keeps the place. Only the organizer changes the order. |
+| Order | Whoever has not sung for longest sings next, and nobody twice in a row while others are ready. The first guest of a group counts, so joining does not move it. Between equals, the older first wish decides. Only the organizer changes the order by hand. Up to 1.3.0, the first wish alone decided, so a guest with five quick wishes sang five times in a row. |
 | Singing alone | Only if the guest says so at the own wish. The wish then stands in the queue at its place, and others can still join. Nobody decides this for others, except the organizer, who can assign a song to a single person. |
 | Medleys | Exactly five songs, chosen by a guest or filled up at random. Others join a medley like a song. |
 | Microphones | The phone, or a microphone at the computer. The singer decides on the phone, the organizer there or at the computer. |

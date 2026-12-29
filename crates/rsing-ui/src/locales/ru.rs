@@ -1150,6 +1150,7 @@
     ("Print the picture", "Распечатать картинку"),
     ("Open end", "Без ограничения"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Пока никто не ждёт. Выбирайте песни на телефонах: кто хочет одну и ту же, поёт вместе."),
+    ("Whoever has not sung for longest sings next.", "Следующим поёт тот, кто дольше всех не пел."),
     ("Looking for others", "Ищут компанию"),
     ("Guests", "Гости"),
     ("Organizer", "Ведущий"),

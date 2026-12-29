@@ -1150,6 +1150,7 @@
     ("Print the picture", "படத்தை அச்சிடு"),
     ("Open end", "முடிவு இல்லை"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "இன்னும் யாரும் காத்திருக்கவில்லை. ஃபோன்களில் பாடல்களைத் தேர்ந்தெடுக்கவும்: ஒரே பாடலை விரும்புவோர் சேர்ந்து பாடுவர்."),
+    ("Whoever has not sung for longest sings next.", "நீண்ட நேரமாகப் பாடாதவர் அடுத்து பாடுவார்."),
     ("Looking for others", "துணை தேடுகிறார்கள்"),
     ("Guests", "விருந்தினர்கள்"),
     ("Organizer", "ஒருங்கிணைப்பாளர்"),

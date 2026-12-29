@@ -1150,6 +1150,7 @@
     ("Print the picture", "In hình"),
     ("Open end", "Không giới hạn"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Chưa có ai chờ. Hãy chọn bài trên điện thoại: ai muốn cùng một bài thì hát chung."),
+    ("Whoever has not sung for longest sings next.", "Ai lâu chưa hát nhất sẽ hát tiếp theo."),
     ("Looking for others", "Đang tìm người hát cùng"),
     ("Guests", "Khách"),
     ("Organizer", "Người tổ chức"),

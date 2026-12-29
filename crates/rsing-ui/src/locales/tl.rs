@@ -1150,6 +1150,7 @@
     ("Print the picture", "I-print ang larawan"),
     ("Open end", "Walang takda"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Wala pang naghihintay. Pumili ng kanta sa telepono: magkasamang kakanta ang may parehong gusto."),
+    ("Whoever has not sung for longest sings next.", "Ang pinakamatagal nang hindi kumakanta ang susunod."),
     ("Looking for others", "Naghahanap ng kasama"),
     ("Guests", "Mga bisita"),
     ("Organizer", "Tagapag-ayos"),

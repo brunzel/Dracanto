@@ -1150,6 +1150,7 @@
     ("Print the picture", "Resmi yazdır"),
     ("Open end", "Açık uçlu"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "Henüz bekleyen yok. Telefonlardan şarkı seçin: aynı şarkıyı isteyenler birlikte söyler."),
+    ("Whoever has not sung for longest sings next.", "En uzun süredir söylemeyen sıradaki olur."),
     ("Looking for others", "Eş arayanlar"),
     ("Guests", "Misafirler"),
     ("Organizer", "Düzenleyen"),

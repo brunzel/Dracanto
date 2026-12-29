@@ -4272,6 +4272,7 @@ mod starlight_visual_tests {
                 "open-mic-table",
                 "open-mic-final",
                 "open-mic-evening",
+                "open-mic-full",
                 "challenge-setup",
                 "challenge-setup-collage",
                 "challenge-setup-small",

@@ -51,8 +51,14 @@ Die Seite **Party** sagt dir, was als Nächstes kommt:
 - Will jemand anderes denselben Song, seid ihr eine Gruppe und steht in der Warteschlange.
 - Meldet sich niemand, tippe auf **Ich singe auch allein**. Dann steht dein Wunsch in der
   Warteschlange, und andere können trotzdem noch mitsingen. **Nur mit anderen** nimmt das zurück.
-- Der erste Wunsch für einen Song bestimmt den Platz in der Warteschlange. Du verlierst nichts,
-  wenn erst später jemand dazukommt.
+- Wer am längsten nicht gesungen hat, ist als Nächstes dran, und wer neu ist, kommt vor allen, die
+  schon gesungen haben. Fünf Wünsche sind also nicht fünf Songs hintereinander, und dein Platz kann
+  sich ändern, während du wartest.
+- Bei einer Gruppe zählt, wann ihr erster Gast zuletzt dran war. Haben zwei gleich lange gewartet,
+  gilt der ältere Wunsch. Du verlierst nichts, wenn erst später jemand dazukommt. Wer mitsingt, hat
+  aber auch gesungen.
+- Niemand singt zweimal hintereinander, solange andere bereit sind. Ein Song, der vor dem Ende
+  abgebrochen wurde, zählt nicht.
 - Unter **Hier fehlt noch jemand** siehst du die Wünsche der anderen. Tippe auf einen und wähle
   **Mitsingen**. Ein Song hat Platz für sechs Sänger.
 - Unter jedem Wunsch steht, wie lange er schon wartet, auch im Spiel. Wo du mitsingst, ist die Zeile
@@ -112,7 +118,7 @@ Jemand sollte den Abend im Blick haben. Wähle rechts mit `↑` und `↓` einen 
 - Sänger zu einer Gruppe oder einem offenen Wunsch hinzufügen
 - allen ein Mikrofon geben
 - das Profil wählen, zu dem die Ergebnisse eines Sängers gehören
-- Gruppen nach vorn holen oder entfernen
+- Gruppen nach vorn holen, wo sie bleiben, egal wer noch kommt, oder entfernen
 - die nächste Gruppe auf die Bühne rufen, ihre Mikrofone sehen und den Song starten.
 
 Das Bild allein macht niemanden zum Organisator. Ohne ihn geht alles auch am Computer.

@@ -1150,6 +1150,7 @@
     ("Print the picture", "चित्र प्रिंट करा"),
     ("Open end", "ठरलेला शेवट नाही"),
     ("Nobody waits yet. Choose songs on the phones: who wants the same one sings together.", "अजून कोणी थांबलेले नाही. फोनवर गाणी निवडा: ज्यांना तेच गाणे हवे, ते एकत्र गातात."),
+    ("Whoever has not sung for longest sings next.", "सर्वात जास्त वेळ न गायलेल्यांची पाळी पुढे."),
     ("Looking for others", "सोबती शोधत आहेत"),
     ("Guests", "पाहुणे"),
     ("Organizer", "आयोजक"),
