@@ -4335,6 +4335,13 @@ mod starlight_visual_tests {
                 "settings-list",
                 "settings-list-long",
                 "settings-list-low-collage",
+                "settings-separation",
+                "settings-separation-download",
+                "settings-separation-loading",
+                "settings-separation-address",
+                "settings-separation-measuring",
+                "settings-separation-measured",
+                "settings-separation-slow",
                 "letters",
                 "settings-songs",
                 "settings-singing",
@@ -4789,6 +4796,9 @@ mod starlight_visual_tests {
                             "settings-list-low-collage" => {
                                 page.focus(rsing_ui::settings_page::Row::Applause)
                             }
+                            _ if name.starts_with("settings-separation") => {
+                                page.focus(rsing_ui::settings_page::Row::Demucs)
+                            }
                             _ => {}
                         }
                         if name.starts_with("settings-list") {
@@ -4803,7 +4813,19 @@ mod starlight_visual_tests {
                             wf,
                             hf,
                             &mut regions,
-                        )
+                        );
+                        if let Some(state) = name.strip_prefix("settings-separation") {
+                            let view = panels::tests::separation(state.trim_start_matches('-'));
+                            rsing_ui::list_panel::draw(
+                                &view,
+                                &gpu,
+                                &mut text,
+                                &mut list,
+                                wf,
+                                hf,
+                                &mut regions,
+                            );
+                        }
                     }
                     name if name.starts_with("players") => {
                         use rsing_scoring::Difficulty::{Easy, Hard, Medium};

@@ -1234,6 +1234,39 @@ pub(super) mod tests {
         panels.view(&around).unwrap()
     }
 
+    /// The window of the vocal separation in one of its states.
+    pub(in super::super) fn separation(state: &str) -> View {
+        use rsing_ui::demucs_panel::Page;
+        let mut panel = DemucsPanel {
+            installed: !matches!(state, "" | "download" | "loading"),
+            url: rsing_stems::model::DEFAULT_URL.into(),
+            song: "Canti & the Embers – Dragonlight".into(),
+            ..Default::default()
+        };
+        panel.show(match state {
+            "download" => Page::Confirm,
+            "loading" => Page::Download(42),
+            "address" => Page::Url(panel.url.clone()),
+            "measuring" => Page::Benchmark {
+                percent: 67,
+                seconds: 11,
+            },
+            _ => Page::Menu,
+        });
+        match state {
+            "measured" => {
+                panel.enabled = true;
+                panel.finished(3.4, 1.2);
+                panel.playing = Some(true);
+            }
+            "slow" => {
+                panel.finished(0.6, 4.8);
+            }
+            _ => {}
+        }
+        panel.view()
+    }
+
     /// Ten songs in two folders; every song but the first suits a medley, and
     /// the odd ones have their own tags.
     fn library() -> Vec<SongIndexEntry> {

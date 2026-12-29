@@ -573,6 +573,9 @@ fn export_singing_scenes() {
         ("retro-focus", 2, 21_600.0, StageView::Focus, false),
         ("retro-lyrics", 2, 21_600.0, StageView::Lyrics, true),
         ("retro-run-up", 2, 15_300.0, StageView::Full, false),
+        ("vocals-solo", 1, 10_900.0, StageView::Full, true),
+        ("vocals-late-six", 6, 15_300.0, StageView::Full, false),
+        ("retro-vocals", 2, 21_600.0, StageView::Full, true),
     ];
     let solos = scenes.map(|(name, players, ..)| (name, &"111111"[..players]));
     let solos = solos.into_iter().zip(scenes);
@@ -675,6 +678,17 @@ fn export_singing_scenes() {
                 view.points_stay = name.starts_with("points");
                 view.continues_at_ms = name.contains("run-up").then_some(now + 1_700.0);
                 view.counted_ms = name.contains("run-up").then_some(1_700.0);
+                if name.contains("vocals") {
+                    let late = name.contains("late");
+                    view.vocals = rsing_audio::VocalStatus {
+                        source: if late {
+                            rsing_audio::VocalSource::Preparing
+                        } else {
+                            rsing_audio::VocalSource::Separated
+                        },
+                        level: if late { 100 } else { 30 },
+                    };
+                }
             });
             let (texture, target) = rsing_render::offscreen_target(&gpu.device, width, height);
             text.atlas.prepare(&gpu.device, &gpu.queue);
