@@ -14,5 +14,10 @@ publish = false
 lto = "thin"
 codegen-units = 1
 
+# Part of the vocal separation. Without optimization it does not compile for
+# 64-bit ARM on Windows and Linux: "instruction requires: fullfp16".
+[profile.dev.package.gemm-f16]
+opt-level = 1
+
 [profile.bench]
 debug = true
