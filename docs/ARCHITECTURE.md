@@ -143,10 +143,11 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   lyrics that run in the round of a Challenge need them. The preview reads the chart of that song
   again on its audio thread.
 - **A new library waits for everything alive that knows a song by its place in the old one**
-  (`library_may_change`): a contest, a song from its count-in to its results, the group that is called to
-  the stage of Open Mic, the editor and the check of a chart. It asks for these things and not for the page
-  that is open. So the songs arrive on every menu and setup page, and a contest keeps its songs
-  whichever page somebody opens during it. The queue of a medley is dropped, because it holds places.
+  (`library_may_change`): a contest, a song from its count-in to its results, the queue of Karaoke, the
+  group that is called to the stage of Open Mic, the editor and the check of a chart. It asks for these
+  things and not for the page that is open. So the songs arrive on every menu and setup page, and a contest
+  keeps its songs whichever page somebody opens during it. The queue of a medley is dropped, because it holds
+  places.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
   title, artist, timing and notes. File names, category and lyrics are left out, so scores,
   favorites and the last song survive a moved or renamed folder. A chart with CP1250 letters
@@ -741,6 +742,27 @@ The camera takes the place of the song video. The rest of the game knows a `Came
 - **`#START` and `#END`** are honored unless they cut off a note or the count-in.
 - **Leaving after the last note** keeps the result, since everything has been sung.
 
+### Karaoke
+
+A mode without players, points and microphones (`karaoke.rs` in `rsing-bin` and `rsing-ui`, drawn by
+`singing/karaoke.rs`).
+
+- **It is a session with 0 players** (`Session::karaoke`). It uses the same song start, clock, pause, jumps and
+  videos as every other song. The engine gets both parts and no sound, so it only says what is sung when. Skipping
+  and the end of the song need nothing of their own.
+- **Nothing is opened or written.** The microphone capture has no players and is never started, no delay is added,
+  and there is no record, statistics entry or recording of the voices.
+- **A `Queue` holds the songs as the list showed them,** as places in the library. So `library_may_change` waits
+  while there is one. It ends when the song selection is shown again. Only a playlist without a search goes on by itself.
+- **Each song has its own title instead of the count-in.** It is the state `Countdown` with
+  `karaoke::TITLE_MS`, so chart, sound and video are loaded meanwhile. A restart does not show it again.
+- **A song that begins with words waits for them:** up to 3 seconds before its first note the song stands
+  still (`GameplaySession::play_with_lead`), and the clock of the picture runs up to it. The song clock stays true.
+- **A song that ends without having been heard is no end.** Without an audio device every song would be over at
+  once, and a playlist would rush through all its songs. The game goes back to the list and says why.
+- **The original vocals have a level of their own** (`karaoke_vocals`). `vocal_level_of` is the only place that
+  decides which level counts.
+
 ## Results
 
 - **The reveal** takes 4.2 seconds. The first key completes it and the next one acts. Keys are
@@ -828,7 +850,7 @@ mode (`mode_cards.rs` in `rsing-ui`, `entries.rs` in `rsing-bin`).
 - **`Entry` names everything that a menu opens.** The title is a text of the catalog, and a code that never
   changes stands in the settings. No code compares titles, so a text can change without breaking a menu.
 - **One function opens them all,** `App::open_entry`. The keyboard, the mouse and the gamepad end there.
-- **Every mode begins with `App::leave_modes`,** which ends the medley, Challenge, Teams and Open Mic. A new
+- **Every mode begins with `App::leave_modes`,** which ends the medley, Karaoke, Challenge, Teams and Open Mic. A new
   mode adds itself there, and no other has to know it.
 - **Only a mode that is built has a card.** The lists `SING` and `PARTY` say which these are. A page with all
   planned cards is drawn by the scenes `sing-menu-complete` and `party-menu-complete`, so the room is known
