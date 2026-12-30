@@ -845,7 +845,8 @@ impl App {
             }
             // It has its result already, and the table shows it.
             Err(NotRecorded::Round | NotRecorded::Over) => self.show_contest(Page::Table),
-            Err(NotRecorded::Songs | NotRecorded::Singers) => {
+            Err(why @ (NotRecorded::Songs | NotRecorded::Singers)) => {
+                debug_assert!(false, "round {}: {why:?}", self.contest.round);
                 self.contest_problem(NO_RESULT, true);
             }
         }

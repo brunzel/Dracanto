@@ -864,30 +864,32 @@ fn the_crown_after_the_last_note_goes_to_whoever_wins_the_round() {
 }
 
 #[test]
-fn a_result_counts_once_and_a_lost_one_is_sung_again() {
+fn a_result_counts_once() {
     let mut app = app();
     challenge(&mut app, Mode::Duel);
     begin(&mut app);
-    judge(&mut app, 100.0, &[4_000, 3_000]);
-    let song = app.game.session.song_index;
-    // Nobody knows how that can happen, but then the round is not lost with its result.
-    app.contest.challenge_mut().unwrap().rounds[0].seats[1].singer = None;
-    app.finish_song();
-    assert_eq!(app.game.state, AppState::ChallengeRound);
-    assert_eq!(app.contest.notice, Some(NO_RESULT));
-    let challenge = app.contest.challenge_mut().unwrap();
-    assert_eq!((challenge.completed, challenge.rounds[0].song()), (0, song));
-    let side = challenge.rounds[0].seats[1].side;
-    challenge.rounds[0].seats[1].singer = Some(side);
-
-    press(&mut app, &[KeyCode::Enter]);
-    app.game.tick_countdown(3_000.0);
     app.results = session(&app).result_rows();
     for _ in 0..2 {
         app.finish_contest_round();
         assert_eq!(app.game.state, AppState::ChallengeTable);
         assert_eq!(app.contest.challenge().unwrap().completed, 1);
     }
+}
+
+/// Nobody knows how that can happen, so a debug build stops.
+#[test]
+#[cfg_attr(debug_assertions, should_panic(expected = "round 0: Singers"))]
+fn a_result_that_is_lost_leaves_the_round_open() {
+    let mut app = app();
+    challenge(&mut app, Mode::Duel);
+    begin(&mut app);
+    let song = app.game.session.song_index;
+    app.contest.challenge_mut().unwrap().rounds[0].seats[1].singer = None;
+    app.finish_song();
+    assert_eq!(app.game.state, AppState::ChallengeRound);
+    assert_eq!(app.contest.notice, Some(NO_RESULT));
+    let challenge = app.contest.challenge().unwrap();
+    assert_eq!((challenge.completed, challenge.rounds[0].song()), (0, song));
 }
 
 #[test]
