@@ -819,6 +819,51 @@ fn challenge(app: &mut App, mode: Mode) {
 }
 
 #[test]
+fn the_crown_after_the_last_note_goes_to_whoever_wins_the_round() {
+    // Less than 50 points are a draw, but only in the Challenge.
+    for (teams, scores, winner) in [
+        (false, [5_000, 4_960], None),
+        (false, [5_000, 4_950], Some(0)),
+        (true, [5_000, 4_960], Some(0)),
+    ] {
+        let mut app = app();
+        if teams {
+            party(&mut app, Mode::Blind, &[1, 1]);
+        } else {
+            challenge(&mut app, Mode::Blind);
+        }
+        begin(&mut app);
+        for now_ms in [0.0, 60_000.0] {
+            let Screen::Gameplay(session) = &mut app.screen else {
+                panic!("nobody sings");
+            };
+            session.audio.clock().set_position_ms(now_ms);
+            for player in 0..2 {
+                session.engine.record_pitch(player, None);
+            }
+            judge(&mut app, now_ms, &scores);
+            let Screen::Gameplay(session) = &mut app.screen else {
+                panic!("nobody sings");
+            };
+            session.present(16.0, &scores, false);
+        }
+        let Screen::Gameplay(session) = &app.screen else {
+            panic!("nobody sings");
+        };
+        assert_eq!(session.show.crown.map(|crown| crown.player), winner);
+        app.results = session.result_rows();
+        for (row, score) in app.results.iter_mut().zip(scores) {
+            row.score = score;
+        }
+        app.finish_contest_round();
+        // The table says the same.
+        let round = &app.contest.game.as_ref().unwrap().core().rounds[0];
+        let alone = round.winners() == [true, false];
+        assert_eq!(alone, winner.is_some());
+    }
+}
+
+#[test]
 fn a_result_counts_once_and_a_lost_one_is_sung_again() {
     let mut app = app();
     challenge(&mut app, Mode::Duel);

@@ -163,6 +163,9 @@ pub struct Show {
     /// What the rules of the round make of the scores, for the next frame. The
     /// crown follows it; records compare what was sung.
     pub points: Option<Vec<i64>>,
+    /// Who has won by the rules of a contest, if anybody has alone, for the next frame. The
+    /// crown stands for that after the last note.
+    pub winner: Option<Option<usize>>,
     /// Per voice and line: sum and number of the coverages of its singers.
     lines: [Vec<(f32, u8)>; 2],
     /// The best score that each player can beat.
@@ -205,6 +208,7 @@ impl Default for Show {
             singers: [singer; MAX_PLAYERS],
             lyrics: Default::default(),
             crown: None,
+            winner: None,
             points: None,
             lines: Default::default(),
             records: Default::default(),
@@ -483,10 +487,12 @@ impl Show {
 
     /// The crown moves only between lines that everybody has finished, and
     /// not back and forth in a close race. After the last note it stands for who
-    /// has won, however close it was. The parts of a duet are no contest.
+    /// has won, however close it was, unless a contest calls it a draw. The parts
+    /// of a duet are no contest.
     fn advance_crown(&mut self, dt: f64, scores: &[i64], engine: &GameplayEngine) {
         const LEAD: i64 = 100;
         const KEEP_MS: f64 = 3_000.0;
+        let winner = self.winner.take();
         if let Some(crown) = &mut self.crown {
             crown.age_ms += dt;
         }
@@ -496,12 +502,23 @@ impl Show {
         if players < 2 || lines == 0 || !together || !engine.one_voice() {
             return;
         }
+        let over = engine.all_decided();
+        if let Some(winner) = winner.filter(|_| over) {
+            let from = self.crown.map(|crown| crown.player);
+            if from != winner {
+                self.crown = winner.map(|player| Crown {
+                    player,
+                    from,
+                    age_ms: 0.0,
+                });
+            }
+            return;
+        }
         let Some(best) = (0..players).max_by_key(|&p| scores[p]) else {
             return;
         };
         let second = (0..players).filter(|&p| p != best).map(|p| scores[p]).max();
         let ahead = scores[best] - second.unwrap_or(0);
-        let over = engine.all_decided();
         if over && ahead == 0 {
             self.crown = None;
         }
@@ -1204,6 +1221,41 @@ mod tests {
         assert!(engine.all_decided());
         assert_eq!(leader(&mut engine, [3_000, 3_001]), Some(1));
         assert_eq!(leader(&mut engine, [3_000, 3_000]), None, "nobody has won");
+    }
+
+    #[test]
+    fn a_contest_decides_who_wears_the_crown_after_the_last_note() {
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 4 0 a\nE");
+        let voices = SongVoice::all(&song);
+        let clock = std::sync::Arc::new(rsing_audio::SongClock::new());
+        let easy = rsing_scoring::Difficulty::Easy;
+        let mut engine = GameplayEngine::new(&song, 2, 44100, 2048, clock.clone(), easy);
+        let mut show = Show::default();
+        show.singers[0].lines = 1;
+        show.singers[1].lines = 1;
+        let mut leader = |engine: &mut GameplayEngine, points: [i64; 2], winner| {
+            show.points = Some(points.to_vec());
+            show.winner = winner;
+            show.advance(10.0, 0.0, engine, &voices, &[]);
+            show.crown.map(|crown| crown.player)
+        };
+        // While somebody sings the points say who is ahead.
+        assert_eq!(leader(&mut engine, [3_000, 1_000], Some(None)), Some(0));
+        clock.set_position_ms(10_000.0);
+        for player in 0..2 {
+            engine.record_pitch(player, None);
+        }
+        assert_eq!(
+            leader(&mut engine, [3_000, 2_960], Some(None)),
+            None,
+            "a draw"
+        );
+        assert_eq!(leader(&mut engine, [3_000, 2_960], Some(Some(1))), Some(1));
+        assert_eq!(
+            leader(&mut engine, [3_000, 2_960], None),
+            Some(0),
+            "no contest"
+        );
     }
 
     #[test]

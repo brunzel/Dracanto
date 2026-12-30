@@ -206,6 +206,12 @@ impl Contest {
                 }
             }
         }
+        // The excerpts of a medley are judged together at its end.
+        let judged = self
+            .game
+            .as_ref()
+            .filter(|_| referee.mode().medley().is_none());
+        session.show.winner = judged.map(|game| game.core().crown(&referee.verdict()));
         session.show.set_inked(referee.inked());
         *scores = referee.points();
         referee.ended()
