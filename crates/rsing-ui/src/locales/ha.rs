@@ -1255,4 +1255,9 @@
     ("hidden", "a ɓoye"),
     ("The results could not be saved.", "Ba a iya adana sakamakon ba."),
     ("Rows of the file that cannot be read as a result: {n}.", "Layukan fayil da ba a iya karanta su a matsayin sakamako ba: {n}."),
+    ("With marks", "Masu alama"),
+    ("Found automatically", "An samo ta atomatik"),
+    ("No medley part", "Babu ɓangaren haɗi"),
+    ("Sing shuffled", "Rera a gauraye"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: rera yanzu · Shift+F9: a gauraye"),
 ]

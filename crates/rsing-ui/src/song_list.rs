@@ -1009,10 +1009,23 @@ fn shared_groups(
     groups
 }
 
+/// The groups by medley part: their codes, which bring them into this order, and
+/// their names.
+const MEDLEY_PARTS: [(&str, &str); 3] = [
+    ("by-marks", "With marks"),
+    ("found", "Found automatically"),
+    ("none", "No medley part"),
+];
+
 /// A decade is known by its first year and shown with its last one, too.
 fn value_label(by: GroupBy, value: String) -> String {
     match (by, value.parse::<i64>()) {
         (GroupBy::Decade, Ok(first)) => format!("{first}–{}", first + 9),
+        (GroupBy::Medley, _) => {
+            let mut parts = MEDLEY_PARTS.iter();
+            let part = parts.find(|(code, _)| *code == value);
+            part.map_or(value, |(_, name)| tr(name).into())
+        }
         _ => value,
     }
 }
@@ -1075,6 +1088,10 @@ fn shared_values(by: GroupBy, song: &SongIndexEntry, artist: &str) -> Vec<String
             letter if is_han(&letter) => vec!["漢".into()],
             letter => vec![letter],
         },
+        GroupBy::Medley => {
+            let part = song.medley.map_or(2, |part| usize::from(part.automatic));
+            vec![MEDLEY_PARTS[part].0.into()]
+        }
     };
     if values.is_empty() {
         values.push(String::new());
@@ -1646,6 +1663,47 @@ mod tests {
         assert_eq!((folder(&ss), ss.selected(&lib)), ("/decade/1990", Some(1)));
         ss.set_grouping(GroupBy::Letter, &lib);
         assert_eq!((folder(&ss), ss.selected(&lib)), ("/letter/y", Some(1)));
+    }
+
+    #[test]
+    fn every_song_stands_in_one_group_by_its_medley_part() {
+        let mut lib: Vec<_> = ["A", "B", "C", "D", "E"]
+            .map(|title| keyed(title, title, "Pop"))
+            .into();
+        let part = |automatic| {
+            Some(rsing_format::medley::Medley {
+                start_beat: 0.0,
+                end_beat: 100.0,
+                automatic,
+            })
+        };
+        for (song, part) in lib
+            .iter_mut()
+            .zip([None, part(true), part(false), None, part(true)])
+        {
+            song.medley = part;
+        }
+        let mut ss = SongSelectState::new(&lib);
+        ss.set_grouping(GroupBy::Medley, &lib);
+        let shared = |ss: &SongSelectState| -> Vec<(String, Vec<usize>)> {
+            let tabs = ss.tabs.iter().filter(|tab| tab.group.shares_library());
+            tabs.map(|tab| (tab.group.label().into(), tab.songs.clone()))
+                .collect()
+        };
+        let named = |name: &str, songs: &[usize]| (tr(name).to_string(), songs.to_vec());
+        let expected = [
+            named("With marks", &[2]),
+            named("Found automatically", &[1, 4]),
+            named("No medley part", &[0, 3]),
+        ];
+        assert_eq!(shared(&ss), expected);
+        // The place is found again, whatever the language.
+        assert!(ss.show_group(&lib, "/medley/none"));
+        assert_eq!(ss.visible_indices(), [0, 3]);
+        // The list of a medley has no songs without a part.
+        let mut ss = SongSelectState::for_medley(&lib);
+        ss.set_grouping(GroupBy::Medley, &lib);
+        assert_eq!(shared(&ss), expected[..2]);
     }
 
     #[test]

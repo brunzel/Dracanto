@@ -1255,4 +1255,9 @@
     ("hidden", "已隐藏"),
     ("The results could not be saved.", "无法保存成绩。"),
     ("Rows of the file that cannot be read as a result: {n}.", "文件中无法作为成绩读取的行：{n}。"),
+    ("With marks", "有标记"),
+    ("Found automatically", "自动找到"),
+    ("No medley part", "没有串烧片段"),
+    ("Sing shuffled", "乱序演唱"),
+    ("F9: sing now · Shift+F9: shuffled", "F9：立即开唱 · Shift+F9：乱序"),
 ]

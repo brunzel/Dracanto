@@ -1255,4 +1255,9 @@
     ("hidden", "छिपा हुआ"),
     ("The results could not be saved.", "परिणाम सहेजे नहीं जा सके।"),
     ("Rows of the file that cannot be read as a result: {n}.", "फ़ाइल की पंक्तियाँ जिन्हें परिणाम के रूप में पढ़ा नहीं जा सका: {n}।"),
+    ("With marks", "चिह्न वाले"),
+    ("Found automatically", "अपने-आप मिला"),
+    ("No medley part", "मेडली भाग नहीं"),
+    ("Sing shuffled", "मिलाकर गाओ"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: अभी गाओ · Shift+F9: मिलाकर"),
 ]

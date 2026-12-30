@@ -1255,4 +1255,9 @@
     ("hidden", "దాచబడింది"),
     ("The results could not be saved.", "ఫలితాలను సేవ్ చేయడం సాధ్యం కాలేదు."),
     ("Rows of the file that cannot be read as a result: {n}.", "ఫలితంగా చదవలేని ఫైల్ వరుసలు: {n}."),
+    ("With marks", "గుర్తులు ఉన్నవి"),
+    ("Found automatically", "ఆటోమేటిక్‌గా దొరికినవి"),
+    ("No medley part", "మెడ్లీ భాగం లేదు"),
+    ("Sing shuffled", "కలిపి పాడు"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: ఇప్పుడే పాడు · Shift+F9: కలిపి"),
 ]

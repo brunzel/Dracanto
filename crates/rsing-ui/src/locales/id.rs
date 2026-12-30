@@ -1255,4 +1255,9 @@
     ("hidden", "disembunyikan"),
     ("The results could not be saved.", "Hasil tidak dapat disimpan."),
     ("Rows of the file that cannot be read as a result: {n}.", "Baris file yang tidak dapat dibaca sebagai hasil: {n}."),
+    ("With marks", "Dengan tanda"),
+    ("Found automatically", "Ditemukan otomatis"),
+    ("No medley part", "Tanpa bagian medley"),
+    ("Sing shuffled", "Nyanyi acak"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: nyanyi sekarang · Shift+F9: acak"),
 ]

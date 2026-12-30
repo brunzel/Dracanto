@@ -1255,4 +1255,9 @@
     ("hidden", "скрыт"),
     ("The results could not be saved.", "Не удалось сохранить результаты."),
     ("Rows of the file that cannot be read as a result: {n}.", "Строки файла, которые не удалось прочитать как результат: {n}."),
+    ("With marks", "С метками"),
+    ("Found automatically", "Найдено автоматически"),
+    ("No medley part", "Без отрывка для попурри"),
+    ("Sing shuffled", "Петь вперемешку"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: петь сейчас · Shift+F9: вперемешку"),
 ]

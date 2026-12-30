@@ -1,7 +1,9 @@
 //! The songs that somebody chose for a medley.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
+use rsing_library::search::fold;
 use rsing_library::SongIndexEntry;
 
 use crate::song_list::suits_medley;
@@ -43,6 +45,34 @@ pub fn add_to_queue(queue: &mut Vec<usize>, songs: &[usize]) -> usize {
         }
     }
     queue.len() - before
+}
+
+/// The same songs in this order as far as possible, but no two of one artist
+/// directly behind each other. If one artist has more than half of them, that
+/// happens as seldom as it can.
+pub fn artists_apart(mut songs: Vec<usize>, library: &[SongIndexEntry]) -> Vec<usize> {
+    let artist = |song: usize| fold(library.get(song).map_or("", |song| &song.artist));
+    let mut names: HashMap<usize, String> = HashMap::new();
+    let mut left: HashMap<String, usize> = HashMap::new();
+    for &song in &songs {
+        let name = names.entry(song).or_insert_with(|| artist(song));
+        *left.entry(name.clone()).or_default() += 1;
+    }
+    let mut ordered: Vec<usize> = Vec::with_capacity(songs.len());
+    while !songs.is_empty() {
+        let last = ordered.last().map(|song| &names[song]);
+        let others = |song: &usize| Some(&names[song]) != last;
+        // Whoever has more than half of the rest has to come at every turn.
+        let pressing = |song: &usize| others(song) && 2 * left[&names[song]] > songs.len();
+        let next = songs.iter().position(pressing);
+        let next = next.or_else(|| songs.iter().position(others));
+        let song = songs.remove(next.unwrap_or(0));
+        if let Some(count) = left.get_mut(&names[&song]) {
+            *count -= 1;
+        }
+        ordered.push(song);
+    }
+    ordered
 }
 
 /// The part of the queue that is in view. Without a chosen `top` it is the end,
@@ -111,6 +141,44 @@ mod tests {
         let many: Vec<usize> = (100..300).collect();
         assert_eq!(add_to_queue(&mut queue, &many), QUEUE_LIMIT - 3);
         assert_eq!(add_to_queue(&mut queue, &many), 0);
+    }
+
+    #[test]
+    fn artists_do_not_follow_themselves_and_no_song_is_lost() {
+        let mut rng = crate::rng::Lcg(7);
+        for round in 0..400 {
+            let count = 1 + round % 30;
+            let mut library = library(count);
+            for song in &mut library {
+                let name = ["Ann", "ann", "Ben", "Cleo", "Dan"][rng.below(1 + round % 5)];
+                song.artist = name.into();
+            }
+            let mut songs: Vec<usize> = (0..count).collect();
+            for at in (1..count).rev() {
+                songs.swap(at, rng.below(at + 1));
+            }
+            let ordered = artists_apart(songs.clone(), &library);
+            let artist = |song: &usize| library[*song].artist.to_lowercase();
+            let pairs = ordered.windows(2);
+            let together = pairs.filter(|p| artist(&p[0]) == artist(&p[1])).count();
+            let of = |name: &str| songs.iter().filter(|s| artist(s) == name).count();
+            let most = ["ann", "ben", "cleo", "dan"].map(of).into_iter().max();
+            // The others separate one song more than there are of them.
+            let needed = (2 * most.unwrap()).saturating_sub(count + 1);
+            assert_eq!(together, needed, "{ordered:?}");
+            let sorted = |mut songs: Vec<usize>| {
+                songs.sort_unstable();
+                songs
+            };
+            assert_eq!(sorted(ordered), sorted(songs));
+        }
+        assert!(artists_apart(Vec::new(), &[]).is_empty());
+        // Songs of different artists keep their order.
+        let mut library = library(4);
+        for (song, name) in library.iter_mut().zip(["A", "B", "C", "D"]) {
+            song.artist = name.into();
+        }
+        assert_eq!(artists_apart(vec![2, 0, 3, 1], &library), [2, 0, 3, 1]);
     }
 
     #[test]

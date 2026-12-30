@@ -1255,4 +1255,9 @@
     ("hidden", "gizli"),
     ("The results could not be saved.", "Sonuçlar kaydedilemedi."),
     ("Rows of the file that cannot be read as a result: {n}.", "Dosyada sonuç olarak okunamayan satırlar: {n}."),
+    ("With marks", "İşaretli"),
+    ("Found automatically", "Otomatik bulundu"),
+    ("No medley part", "Medley bölümü yok"),
+    ("Sing shuffled", "Karışık söyle"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: şimdi söyle · Shift+F9: karışık"),
 ]

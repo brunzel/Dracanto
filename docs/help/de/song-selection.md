@@ -92,6 +92,7 @@ Danach kommen deine [Playlists](playlists.md) und die Gruppen deiner Sammlung. `
 | **Genre**, **Sprache**, **Edition** | aus den Angaben im Song. Ein Song mit zwei Genres ist in beiden Gruppen. |
 | **Jahrzehnt** | aus seinem Jahr |
 | **Anfangsbuchstabe** | vom Interpreten |
+| **Medley** | woher der [Ausschnitt für ein Medley](medley.md#die-ausschnitte) kommt: **Mit Marken**, **Automatisch gefunden** oder **Ohne Medley-Teil** |
 
 Songs ohne diese Angabe stehen am Ende in der Gruppe **Unbekannt**.
 

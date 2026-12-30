@@ -1616,6 +1616,11 @@ const MESSAGES: &[[&str; 5]] = &[
     ["hidden", "ausgeblendet", "oculto", "masqué", "nascosto"],
     ["The results could not be saved.", "Die Ergebnisse konnten nicht gespeichert werden.", "No se pudieron guardar los resultados.", "Les résultats n’ont pas pu être enregistrés.", "Impossibile salvare i risultati."],
     ["Rows of the file that cannot be read as a result: {n}.", "Zeilen der Datei, die sich nicht als Ergebnis lesen lassen: {n}.", "Filas del archivo que no se pueden leer como resultado: {n}.", "Lignes du fichier illisibles comme résultat : {n}.", "Righe del file che non si possono leggere come risultato: {n}."],
+    ["With marks", "Mit Marken", "Con marcas", "Avec repères", "Con marcatori"],
+    ["Found automatically", "Automatisch gefunden", "Encontrado automáticamente", "Trouvé automatiquement", "Trovato automaticamente"],
+    ["No medley part", "Ohne Medley-Teil", "Sin parte para medley", "Sans extrait de medley", "Senza parte per medley"],
+    ["Sing shuffled", "Gemischt singen", "Cantar mezclado", "Chanter mélangé", "Canta mescolati"],
+    ["F9: sing now · Shift+F9: shuffled", "F9: jetzt lossingen · Umschalt+F9: gemischt", "F9: cantar · Mayús+F9: mezclado", "F9 : chanter · Maj+F9 : mélangé", "F9: canta · Maiusc+F9: mescolati"],
 ];
 
 /// Keys and translations of one language.

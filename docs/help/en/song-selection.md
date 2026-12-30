@@ -93,6 +93,7 @@ After them come your [playlists](playlists.md) and the groups of your library. `
 | **Genre**, **Language**, **Edition** | what the song says about itself. A song with two genres is in both groups. |
 | **Decade** | its year |
 | **Letter** | the first letter of the artist |
+| **Medley** | where the [excerpt for a medley](medley.md#the-excerpts) comes from: **With marks**, **Found automatically** or **No medley part** |
 
 Songs that do not say it are in the group **Unknown** at the end.
 

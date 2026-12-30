@@ -4,6 +4,8 @@
 
 - Canti bobs calmly beside the song list, also with songs whose `#BPM` is a multiple of the real tempo
 - Medley: songs that are short altogether, for example only a chorus, are taken in full
+- Medley: **Sing shuffled** (`Shift+F9`) mixes the order of your list and keeps the songs of an artist apart
+- Song selection: groups by medley (`F4`) show which songs have marks, an automatic part or none
 
 ## 1.4.1
 

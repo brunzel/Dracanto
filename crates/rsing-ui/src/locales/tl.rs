@@ -1255,4 +1255,9 @@
     ("hidden", "nakatago"),
     ("The results could not be saved.", "Hindi na-save ang mga resulta."),
     ("Rows of the file that cannot be read as a result: {n}.", "Mga hanay ng file na hindi mabasa bilang resulta: {n}."),
+    ("With marks", "May marka"),
+    ("Found automatically", "Awtomatikong nahanap"),
+    ("No medley part", "Walang bahaging pang-medley"),
+    ("Sing shuffled", "Kumanta nang halo-halo"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: kumanta na · Shift+F9: halo-halo"),
 ]

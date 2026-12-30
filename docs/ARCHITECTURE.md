@@ -761,9 +761,9 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   Challenge have no such hint, because they cannot open the editor.
 - **F6 changes the order.** While a statistics error is shown, the key means "continue without
   recording" instead; the button on the screen always changes the order.
-- **F4 changes what the last groups are:** folder, genre, decade, language, edition or first letter. The
-  groups before them stay. A group is known by its code, in which case and accents do not matter, so
-  `Pop` and `pop` are one group. A song with two genres stands in both.
+- **F4 changes what the last groups are:** folder, genre, decade, language, edition, first letter or
+  medley part. The groups before them stay. A group is known by its code, in which case and accents do
+  not matter, so `Pop` and `pop` are one group. A song with two genres stands in both.
 - **Only the groups around the selected one are measured** in a frame. A library can have thousands.
 - **Shuffle** (`shuffle.rs`) counts only the time in which something is heard, so a slow disk does not
   skip songs. A song that cannot be heard is left after 8 seconds. Every key and click begins the time
@@ -943,6 +943,10 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
 - **Only songs with medley tags** is a setting for groups that do not trust the automatic choice. It
   holds for random medleys, for the list, for whole groups and for the medley rounds of a contest,
   which keep the choice of their start.
+- **A mixed order** of the list (`artists_apart`) keeps the songs of one artist apart. Chance alone would
+  often put two of them behind each other. The visible list keeps its order.
+- **The groups by medley part** (`F4`) hold every song exactly once: with valid tags, with a part that was
+  found, or without one. So nobody has to guess why a song is in no medley. The phones do not have them.
 - **The queue holds up to 90 songs.** It costs only indices, because no more than two excerpts are in
   memory.
 - **The end of an excerpt is fixed,** 2 seconds behind the last note. That is longer than any

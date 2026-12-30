@@ -198,6 +198,7 @@ impl App {
                 self.medley.browser_focus = Some(i);
                 self.medley_queue_action(i);
             }
+            Action::MedleyShuffled => self.sing_shuffled(),
             Action::MedleyPage(pages) => self.medley.turn_queue(pages),
             Action::Panel(target) => self.click_panel(target),
             Action::SetupAdjust(focus) => {

@@ -1255,4 +1255,9 @@
     ("hidden", "e dey hide"),
     ("The results could not be saved.", "We no fit save di results."),
     ("Rows of the file that cannot be read as a result: {n}.", "Rows for di file wey we no fit read as result: {n}."),
+    ("With marks", "Get marks"),
+    ("Found automatically", "Game find am"),
+    ("No medley part", "No medley part"),
+    ("Sing shuffled", "Sing am mix-mix"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: sing now · Shift+F9: mix-mix"),
 ]

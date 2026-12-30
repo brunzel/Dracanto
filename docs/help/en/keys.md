@@ -135,6 +135,7 @@
 |---|---|
 | `Enter` | Add to the queue |
 | `F9` | Sing now |
+| `Shift+F9` | Sing shuffled |
 | `Shift+Page Up` `Shift+Page Down` | Turn the pages of the queue |
 | `Delete` | Take the last song out of the queue |
 

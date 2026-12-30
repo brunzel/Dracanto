@@ -575,6 +575,17 @@ impl App {
             *focus = (*focus).min(self.medley.queue.len() + 1);
         }
     }
+    /// Sing the queue in a mixed order. The visible list stays as it is.
+    pub(super) fn sing_shuffled(&mut self) {
+        let choosing = self.medley.enabled && self.game.state == AppState::SongSelect;
+        if !choosing || self.medley.queue.is_empty() {
+            return;
+        }
+        let mut songs = self.medley.queue.clone();
+        self.shuffle_songs(&mut songs);
+        let songs = rsing_ui::medley_queue::artists_apart(songs, &self.game.library);
+        self.start_medley_round(songs);
+    }
     pub(super) fn medley_browser_key(&mut self, key: KeyCode) -> bool {
         if !self.medley.enabled || self.game.state != AppState::SongSelect {
             return false;
@@ -582,7 +593,10 @@ impl App {
         self.medley.browser_focus = None;
         let pages = match key {
             KeyCode::F9 => {
-                self.medley_queue_action(0);
+                match self.modifiers.shift_key() {
+                    true => self.sing_shuffled(),
+                    false => self.medley_queue_action(0),
+                }
                 return true;
             }
             KeyCode::Delete => {
@@ -1244,14 +1258,28 @@ pub(super) fn draw_queue(
         c.hits
             .push(HitRegion::new(start, Action::MedleyQueue(0)).rounded(12.0 * scale));
     }
+    let half = (width - 54.0) / 2.0;
+    let several = mode.queue.len() > 1;
+    let clear = match several {
+        true => [32.0 + half, 646.0, half, 34.0],
+        false => [22.0, 646.0, width - 44.0, 34.0],
+    };
+    if several {
+        let mixed = [22.0, 646.0, half, 34.0];
+        c.button(tr("Sing shuffled"), mixed, Action::MedleyShuffled, false);
+    }
     c.button(
         tr("Clear queue"),
-        [22.0, 646.0, width - 44.0, 34.0],
+        clear,
         Action::MedleyQueue(1),
         mode.browser_focus == Some(1),
     );
     c.label(
-        &pad::hint("F9: sing now"),
+        &pad::hint(if several {
+            "F9: sing now · Shift+F9: shuffled"
+        } else {
+            "F9: sing now"
+        }),
         22.0,
         694.0,
         14.0,
@@ -1351,6 +1379,42 @@ pub(super) mod tests {
         app.start_sing();
         assert!(!app.song_select.medley_only);
         assert!(!app.medley.enabled);
+    }
+    #[test]
+    fn a_queue_is_sung_in_a_mixed_order_and_stays_as_it_is() {
+        let mut app = app();
+        app.open_medley();
+        app.game.state = AppState::Medley;
+        app.medley_key(KeyCode::Enter);
+        app.sing_shuffled();
+        assert_eq!(app.game.state, AppState::SongSelect, "nothing to sing yet");
+        let mut orders = std::collections::HashSet::new();
+        for index in 0..7 {
+            app.game.library[index].artist = if index < 4 { "Ann" } else { "Ben" }.into();
+        }
+        for round in 0..12 {
+            app.medley.queue = (0..7).collect();
+            if round % 2 == 0 {
+                app.modifiers = ModifiersState::SHIFT;
+                app.key_down(KeyCode::F9, None);
+                app.modifiers = ModifiersState::empty();
+            } else {
+                app.mouse_action(Action::MedleyShuffled);
+            }
+            assert_eq!(app.game.state, AppState::Countdown);
+            assert_eq!(app.medley.queue, (0..7).collect::<Vec<_>>());
+            let first = app.game.session.song_index.unwrap();
+            let songs: Vec<_> = std::iter::once(first)
+                .chain(app.medley.remaining.iter().copied())
+                .collect();
+            // Four songs of Ann and three of Ben leave only one order of names.
+            let of_ann: Vec<_> = songs.iter().map(|&song| song < 4).collect();
+            assert_eq!(of_ann, [true, false, true, false, true, false, true]);
+            assert_eq!(app.medley.total, 7);
+            orders.insert(songs);
+            app.game.state = AppState::SongSelect;
+        }
+        assert!(orders.len() > 1);
     }
     #[test]
     fn queued_songs_disappear_and_return_when_removed() {

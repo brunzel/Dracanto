@@ -149,6 +149,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         &[
             (&["Enter"], "Add to the queue"),
             (&["F9"], "Sing now"),
+            (&["Shift+F9"], "Sing shuffled"),
             (
                 &["Shift+PageUp", "Shift+PageDown"],
                 "Turn the pages of the queue",

@@ -1245,6 +1245,7 @@ pub fn group_name(by: GroupBy) -> &'static str {
         GroupBy::Language => "Language",
         GroupBy::Edition => "Edition",
         GroupBy::Letter => "Letter",
+        GroupBy::Medley => "Medley",
     }
 }
 

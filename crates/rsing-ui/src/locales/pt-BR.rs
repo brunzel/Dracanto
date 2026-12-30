@@ -1255,4 +1255,9 @@
     ("hidden", "oculto"),
     ("The results could not be saved.", "Não foi possível salvar os resultados."),
     ("Rows of the file that cannot be read as a result: {n}.", "Linhas do arquivo que não podem ser lidas como resultado: {n}."),
+    ("With marks", "Com marcações"),
+    ("Found automatically", "Encontrado automaticamente"),
+    ("No medley part", "Sem trecho para medley"),
+    ("Sing shuffled", "Cantar embaralhado"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: cantar agora · Shift+F9: embaralhado"),
 ]

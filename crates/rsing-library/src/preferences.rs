@@ -233,16 +233,19 @@ pub enum GroupBy {
     Edition,
     /// First letter of the artist.
     Letter,
+    /// Where the part for a medley comes from, if there is one.
+    Medley,
 }
 
 impl GroupBy {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Folder,
         Self::Genre,
         Self::Decade,
         Self::Language,
         Self::Edition,
         Self::Letter,
+        Self::Medley,
     ];
 
     pub fn code(self) -> &'static str {
@@ -253,6 +256,7 @@ impl GroupBy {
             Self::Language => "language",
             Self::Edition => "edition",
             Self::Letter => "letter",
+            Self::Medley => "medley",
         }
     }
 

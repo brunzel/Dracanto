@@ -1255,4 +1255,9 @@
     ("hidden", "লুকানো"),
     ("The results could not be saved.", "ফলাফল সংরক্ষণ করা যায়নি।"),
     ("Rows of the file that cannot be read as a result: {n}.", "ফাইলের যে সারিগুলো ফলাফল হিসেবে পড়া যায়নি: {n}।"),
+    ("With marks", "চিহ্ন দেওয়া"),
+    ("Found automatically", "নিজে থেকে পাওয়া"),
+    ("No medley part", "মেডলির অংশ নেই"),
+    ("Sing shuffled", "এলোমেলো করে গাও"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: এখনই গাও · Shift+F9: এলোমেলো"),
 ]

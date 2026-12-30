@@ -76,8 +76,8 @@ Songordner und Favoriten bleiben.
 <!-- id: GroupBy -->
 ### Songs gruppieren nach
 
-Wofür die Gruppen in der Songauswahl stehen: **Ordner**, **Genre**, **Jahrzehnt**, **Sprache**, **Edition**
-oder **Anfangsbuchstabe**. In der Songauswahl ändert es auch `F4`. Siehe
+Wofür die Gruppen in der Songauswahl stehen: **Ordner**, **Genre**, **Jahrzehnt**, **Sprache**, **Edition**,
+**Anfangsbuchstabe** oder **Medley**. In der Songauswahl ändert es auch `F4`. Siehe
 [Gruppen](song-selection.md#gruppen).
 
 <!-- id: SongSort -->

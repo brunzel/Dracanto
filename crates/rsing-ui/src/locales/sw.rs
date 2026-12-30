@@ -1255,4 +1255,9 @@
     ("hidden", "imefichwa"),
     ("The results could not be saved.", "Matokeo hayakuweza kuhifadhiwa."),
     ("Rows of the file that cannot be read as a result: {n}.", "Mistari ya faili isiyoweza kusomwa kama matokeo: {n}."),
+    ("With marks", "Zenye alama"),
+    ("Found automatically", "Imepatikana kiotomatiki"),
+    ("No medley part", "Bila sehemu ya mchanganyiko"),
+    ("Sing shuffled", "Imba kwa kuchanganya"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: imba sasa · Shift+F9: changanya"),
 ]

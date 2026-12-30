@@ -135,6 +135,7 @@
 |---|---|
 | `Enter` | Zur Medley-Liste hinzufügen |
 | `F9` | Jetzt lossingen |
+| `Umschalt+F9` | Gemischt singen |
 | `Umschalt+Bild ↑` `Umschalt+Bild ↓` | In der Medley-Liste blättern |
 | `Entf` | Den letzten Song aus der Medley-Liste nehmen |
 

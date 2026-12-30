@@ -80,7 +80,7 @@ language, players, microphones, song folders and favorites stay.
 ### Group songs by
 
 What the groups in the song selection stand for: **Folder**, **Genre**, **Decade**,
-**Language**, **Edition** or **Letter**. `F4` in the song selection changes it as well. See
+**Language**, **Edition**, **Letter** or **Medley**. `F4` in the song selection changes it as well. See
 [Groups](song-selection.md#groups).
 
 <!-- id: SongSort -->

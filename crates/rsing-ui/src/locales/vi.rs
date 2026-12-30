@@ -1255,4 +1255,9 @@
     ("hidden", "đã ẩn"),
     ("The results could not be saved.", "Không thể lưu kết quả."),
     ("Rows of the file that cannot be read as a result: {n}.", "Số dòng của tệp không đọc được thành kết quả: {n}."),
+    ("With marks", "Có đánh dấu"),
+    ("Found automatically", "Tự động tìm thấy"),
+    ("No medley part", "Không có đoạn liên khúc"),
+    ("Sing shuffled", "Hát trộn thứ tự"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: hát ngay · Shift+F9: trộn"),
 ]

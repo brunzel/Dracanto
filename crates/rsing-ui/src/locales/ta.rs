@@ -1255,4 +1255,9 @@
     ("hidden", "மறைக்கப்பட்டது"),
     ("The results could not be saved.", "முடிவுகளைச் சேமிக்க முடியவில்லை."),
     ("Rows of the file that cannot be read as a result: {n}.", "முடிவாகப் படிக்க முடியாத கோப்பு வரிசைகள்: {n}."),
+    ("With marks", "குறிகள் உள்ளவை"),
+    ("Found automatically", "தானாகக் கண்டறிந்தவை"),
+    ("No medley part", "மெட்லி பகுதி இல்லை"),
+    ("Sing shuffled", "கலந்து பாடு"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: இப்போதே பாடு · Shift+F9: கலந்து"),
 ]

@@ -1255,4 +1255,9 @@
     ("hidden", "लपवलेले"),
     ("The results could not be saved.", "निकाल जतन करता आले नाहीत."),
     ("Rows of the file that cannot be read as a result: {n}.", "निकाल म्हणून वाचता न आलेल्या फाइलमधील ओळी: {n}."),
+    ("With marks", "खुणा असलेली"),
+    ("Found automatically", "आपोआप सापडलेली"),
+    ("No medley part", "मेडलीचा भाग नाही"),
+    ("Sing shuffled", "मिसळून गा"),
+    ("F9: sing now · Shift+F9: shuffled", "F9: आता गा · Shift+F9: मिसळून"),
 ]

@@ -1255,4 +1255,9 @@
     ("hidden", "非表示"),
     ("The results could not be saved.", "結果を保存できませんでした。"),
     ("Rows of the file that cannot be read as a result: {n}.", "結果として読み取れなかったファイルの行：{n}"),
+    ("With marks", "マークあり"),
+    ("Found automatically", "自動で検出"),
+    ("No medley part", "メドレー部分なし"),
+    ("Sing shuffled", "シャッフルして歌う"),
+    ("F9: sing now · Shift+F9: shuffled", "F9：今すぐ歌う · Shift+F9：シャッフル"),
 ]
