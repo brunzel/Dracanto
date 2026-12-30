@@ -1056,7 +1056,8 @@ pub(crate) fn scene(
         let missing = Songs::wanted(mode).saturating_sub(party.rounds[round].songs.drawn.len());
         party.rounds[round].songs.drawn.extend(vec![0; missing]);
         let scores = [7_310, 6_880, 8_040].map(|score| (score * (round as i64 + 3)) % 9_000);
-        let verdict = Verdict::of_scores(mode, &scores);
+        let teams = party.sides.len();
+        let verdict = Verdict::of_scores(mode, &scores[..teams]);
         party.record(round, verdict).unwrap();
     }
     if name == "party-round" || name == "party-round-medley" {
