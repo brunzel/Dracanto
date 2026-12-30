@@ -209,6 +209,8 @@ pub struct SingingPrefs {
     pub song_volume: i64,
     /// Original vocals on the stage, in percent.
     pub vocal_level: i64,
+    /// The same in Karaoke, where the voice of the singer is not wanted at first.
+    pub karaoke_vocals: i64,
     /// Bring all songs to a similar loudness.
     pub match_loudness: bool,
     pub clicks: Clicks,
@@ -246,6 +248,7 @@ impl Default for SingingPrefs {
             sing_together: false,
             song_volume: 100,
             vocal_level: 100,
+            karaoke_vocals: 0,
             match_loudness: true,
             clicks: Clicks::default(),
             editor_piano: true,
@@ -323,6 +326,7 @@ impl SingingPrefs {
         switch("sing_together", &mut prefs.sing_together);
         number("song_volume", &mut prefs.song_volume, 100);
         number("vocal_level", &mut prefs.vocal_level, 100);
+        number("karaoke_vocals", &mut prefs.karaoke_vocals, 100);
         switch("match_loudness", &mut prefs.match_loudness);
         prefs.clicks = Clicks::from_code(code("clicks"));
         switch("editor_piano", &mut prefs.editor_piano);
@@ -347,7 +351,7 @@ impl SingingPrefs {
             .iter()
             .map(|(song, fit)| (song.clone(), fit.code().into()))
             .collect();
-        let values: [(&str, Value); 27] = [
+        let values: [(&str, Value); 28] = [
             ("sing_screen", self.screen.code().into()),
             ("extra_display", self.extra_display.code().into()),
             ("line_praise", self.line_praise.code().into()),
@@ -366,6 +370,7 @@ impl SingingPrefs {
             ("sing_together", self.sing_together.into()),
             ("song_volume", self.song_volume.into()),
             ("vocal_level", self.vocal_level.into()),
+            ("karaoke_vocals", self.karaoke_vocals.into()),
             ("match_loudness", self.match_loudness.into()),
             ("clicks", self.clicks.code().into()),
             ("editor_piano", self.editor_piano.into()),
@@ -404,6 +409,7 @@ mod tests {
             sing_together: true,
             song_volume: 35,
             vocal_level: 45,
+            karaoke_vocals: 15,
             match_loudness: false,
             clicks: Clicks::Both,
             editor_piano: false,
