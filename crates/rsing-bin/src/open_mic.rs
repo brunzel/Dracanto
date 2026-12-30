@@ -33,8 +33,6 @@ pub(super) struct OpenMic {
     songs: HashMap<String, usize>,
     /// The profiles of the statistics, for guests who have one.
     pub profiles: Vec<Person>,
-    /// The id of the guest who gets a profile now.
-    assigned: String,
     /// Without a network, since the last try.
     alone_ms: f64,
 }
@@ -78,17 +76,8 @@ impl App {
         self.open_mic.profiles = profiles;
     }
 
-    /// The guest whose profile is chosen on the page of the profiles.
-    pub(super) fn assigned_guest(&self) -> String {
-        let guests = self.phone_guests();
-        let guest = guests
-            .iter()
-            .find(|guest| guest.id == self.open_mic.assigned);
-        guest.map_or(String::new(), |guest| guest.name.clone())
-    }
-
     /// The results of the guest belong to this person from now on, or to the name.
-    pub(super) fn assign_profile(&mut self, person: Person) {
+    pub(super) fn assign_profile(&mut self, guest: &str, person: Person) {
         let new = |known: &&Person| known.id == person.id;
         if person.id.is_some() && !self.open_mic.profiles.iter().any(|p| new(&p)) {
             let mut profiles = self.open_mic.profiles.clone();
@@ -96,7 +85,7 @@ impl App {
             self.offer_profiles(profiles);
         }
         if let Some(room) = self.phone_desk.room() {
-            room.assign_profile(&self.open_mic.assigned, person.id);
+            room.assign_profile(guest, person.id);
         }
     }
 
@@ -282,8 +271,8 @@ impl App {
                 self.open_mic.page.guest = guest;
                 let guest = self.phone_guests().into_iter().nth(guest);
                 if let Some(guest) = guest.filter(|_| self.open_mic.check.is_none()) {
-                    self.open_mic.assigned = guest.id;
-                    self.open_profiles();
+                    let target = rsing_ui::ProfileTarget::Guest(guest.id);
+                    self.choose_profile_for(target, guest.name);
                 }
             }
             Target::Dissolve => {

@@ -673,7 +673,8 @@ fn the_setup_keeps_its_teams_and_opens_profiles() {
     assert_eq!(app.game.state, AppState::Party);
     assert_eq!(app.contest.setup.focus(), Control::Player(2));
     press(&mut app, &[KeyCode::F2]);
-    assert_eq!(app.statistics.profile_parent, Some(AppState::Party));
+    let target = rsing_ui::ProfileTarget::Setup(rsing_library::ContestKind::Teams, 2);
+    assert_eq!(app.statistics.profile_target, Some(target));
 }
 
 #[test]

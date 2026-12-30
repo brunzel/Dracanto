@@ -415,7 +415,7 @@ fn a_guest_sings_for_the_profile_that_was_chosen_at_the_computer() {
     app.key_down(KeyCode::ArrowUp, None);
     app.key_down(KeyCode::F2, None);
     assert_eq!(app.game.state, AppState::Profiles);
-    assert_eq!(app.statistics.profile_target, "Papa");
+    assert_eq!(app.statistics.profile_label, "Papa");
     app.key_down(KeyCode::Escape, None);
     assert_eq!(app.game.state, AppState::OpenMic);
     app.key_down(KeyCode::F2, None);

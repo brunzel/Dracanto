@@ -342,11 +342,7 @@ impl App {
                 }
             }
             Action::Player(i) => {
-                let players = if self.game.state == AppState::ChallengeSetup {
-                    &mut self.challenge_setup.players
-                } else {
-                    &mut self.player_select
-                };
+                let players = self.setup_players();
                 players.editing = i.min(players.num_players - 1);
                 players.focus = players.editing;
                 players.confirmed = false;

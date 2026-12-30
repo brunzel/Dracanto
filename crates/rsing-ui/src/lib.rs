@@ -44,6 +44,7 @@ pub mod performance;
 pub mod playlist_panel;
 pub mod pointer;
 pub mod preview;
+pub mod profile_target;
 pub mod ranking;
 pub mod results;
 mod rng;
@@ -83,6 +84,7 @@ pub use menu::{
 };
 pub use mic_test::{cents_bucket, MicField, PitchTestState};
 pub use preview::{compute_preview_window, PreviewRequests, PreviewTimeline};
+pub use profile_target::ProfileTarget;
 pub use screens::{
     carousel_items, carousel_metrics, carousel_wraps, category_window, duet_average,
     ease_out_cubic, is_contest, measured_category_window, new_records, result_winners,

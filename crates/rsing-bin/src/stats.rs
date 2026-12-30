@@ -5,14 +5,17 @@ use rsing_library::stats::{
     worker::{Read, Reply, Worker, Write},
     Person, Tournament,
 };
+use rsing_library::ContestKind;
 use rsing_render::{TEXT, TEXT_DIM};
+use rsing_ui::ProfileTarget;
 #[derive(Default)]
 pub(super) struct Statistics {
     pub worker: Option<Worker>,
     pub ui: rsing_ui::stats::StatsState,
     pub roster: Vec<Person>,
     pub tournament: Option<Tournament>,
-    pub profile_parent: Option<AppState>,
+    /// For whom the page of the profiles is open.
+    pub profile_target: Option<ProfileTarget>,
     pub profiles: Vec<Person>,
     pub profile_search: String,
     pub profile_name: String,
@@ -21,7 +24,8 @@ pub(super) struct Statistics {
     pub profile_delete_target: Option<Person>,
     pub profile_pending_delete: Option<String>,
     pub profile_has_next: bool,
-    pub profile_target: String,
+    /// The name of the target, as the page shows it.
+    pub profile_label: String,
     pub profile_page: usize,
     pub profile_cursor: usize,
     pub profile_generation: u64,
@@ -213,6 +217,10 @@ impl Statistics {
         let ready = self.suspended || self.worker.as_ref().is_none_or(Worker::can_start);
         self.notice = (!ready).then_some("F5: retry saving · F6: continue without recording");
         ready
+    }
+    /// The page of the profiles is open for the filter. Nobody gets a new profile there.
+    fn filters(&self) -> bool {
+        self.profile_target == Some(ProfileTarget::Filter)
     }
 }
 impl App {
@@ -758,18 +766,24 @@ impl App {
         }
         self.refresh_stats();
     }
-    pub(super) fn setup_players(&mut self) -> &mut rsing_ui::PlayerSelectState {
-        if self.statistics.profile_parent == Some(AppState::ChallengeSetup)
-            || self.game.state == AppState::ChallengeSetup
-        {
-            &mut self.challenge_setup.players
-        } else if self.statistics.profile_parent == Some(AppState::Party)
-            || self.game.state == AppState::Party
-        {
-            &mut self.contest.setup.players
-        } else {
-            &mut self.player_select
+    /// The contest whose setup is open. Without one, it is the setup of Sing.
+    fn open_setup(&self) -> Option<ContestKind> {
+        match self.game.state {
+            AppState::ChallengeSetup => Some(ContestKind::Single),
+            AppState::Party => Some(ContestKind::Teams),
+            _ => None,
         }
+    }
+    fn players_of(&mut self, setup: Option<ContestKind>) -> &mut rsing_ui::PlayerSelectState {
+        match setup {
+            None => &mut self.player_select,
+            Some(ContestKind::Teams) => &mut self.contest.setup.players,
+            Some(_) => &mut self.challenge_setup.players,
+        }
+    }
+    /// The people in the setup that is open.
+    pub(super) fn setup_players(&mut self) -> &mut rsing_ui::PlayerSelectState {
+        self.players_of(self.open_setup())
     }
     /// Returns false only when the focused Start action should submit setup.
     pub(super) fn setup_navigation(&mut self, key: KeyCode) -> bool {
@@ -855,26 +869,27 @@ impl App {
     }
     pub(super) fn open_profiles(&mut self) {
         self.statistics.ui.adjusting = false;
-        if !matches!(
-            self.game.state,
-            AppState::PlayerSelect
-                | AppState::ChallengeSetup
-                | AppState::Party
-                | AppState::Stats
-                | AppState::OpenMic
-        ) {
-            return;
-        }
-        self.statistics.profile_parent = Some(self.game.state);
-        self.statistics.profile_target = match self.game.state {
-            AppState::Stats => tr("Player").to_string(),
-            AppState::OpenMic => self.assigned_guest(),
+        let slot = self.setup_players().editing;
+        let target = match (self.game.state, self.open_setup()) {
+            (AppState::Stats, _) => ProfileTarget::Filter,
+            (AppState::PlayerSelect, _) => ProfileTarget::Sing(slot),
+            (_, Some(kind)) => ProfileTarget::Setup(kind, slot),
+            _ => return,
+        };
+        let label = match target {
+            ProfileTarget::Filter => tr("Player").to_string(),
             _ => {
                 let players = self.setup_players();
                 players.adjusting = false;
                 players.guest(players.editing)
             }
         };
+        self.choose_profile_for(target, label);
+    }
+    /// Open the page of the profiles. `label` tells for whom.
+    pub(super) fn choose_profile_for(&mut self, target: ProfileTarget, label: String) {
+        self.statistics.profile_target = Some(target);
+        self.statistics.profile_label = label;
         self.statistics.profile_search.clear();
         self.statistics.profile_name.clear();
         self.statistics.profile_creating = false;
@@ -891,13 +906,14 @@ impl App {
         self.statistics.profiles.clear();
         self.statistics.profile_error = None;
         self.statistics.profile_has_next = false;
+        let filters = self.statistics.filters();
         if let Some(w) = &mut self.statistics.worker {
             w.read(
                 self.statistics.profile_generation,
                 Read::Profiles(
                     self.statistics.profile_search.clone(),
                     self.statistics.profile_page * data::PROFILE_PAGE_SIZE,
-                    self.statistics.profile_parent == Some(AppState::Stats),
+                    filters,
                 ),
             );
         } else {
@@ -918,7 +934,7 @@ impl App {
         }
         let mut actions: Vec<_> = (0..self.statistics.profiles.len()).collect();
         if !self.statistics.profile_deleting {
-            if self.statistics.profile_parent != Some(AppState::Stats) {
+            if !self.statistics.filters() {
                 actions.push(50);
             }
             actions.push(51);
@@ -929,9 +945,7 @@ impl App {
         if self.statistics.profile_has_next {
             actions.push(53);
         }
-        if self.statistics.profile_parent != Some(AppState::Stats)
-            && self.statistics.profile_pending_delete.is_none()
-        {
+        if !self.statistics.filters() && self.statistics.profile_pending_delete.is_none() {
             actions.push(57);
         }
         actions.push(54);
@@ -958,12 +972,13 @@ impl App {
             self.statistics.profile_cursor = 0;
             self.refresh_profiles();
         } else {
-            self.game.state = self
-                .statistics
-                .profile_parent
-                .take()
-                .unwrap_or(AppState::PlayerSelect);
+            self.leave_profiles();
         }
+    }
+    /// Back to the page that has asked.
+    fn leave_profiles(&mut self) {
+        let target = self.statistics.profile_target.take();
+        self.game.state = target.map_or(AppState::PlayerSelect, |target| target.page());
     }
     /// Persist the selected identities immediately, including explicit guests.
     pub(super) fn save_setup_profiles(&mut self) {
@@ -1016,7 +1031,7 @@ impl App {
             return;
         }
         if index == 57
-            && self.statistics.profile_parent != Some(AppState::Stats)
+            && !self.statistics.filters()
             && self.statistics.profile_pending_delete.is_none()
         {
             self.statistics.profile_deleting = !self.statistics.profile_deleting;
@@ -1041,7 +1056,7 @@ impl App {
             return;
         }
         match index {
-            50 if self.statistics.profile_parent != Some(AppState::Stats) => {
+            50 if !self.statistics.filters() => {
                 self.statistics.profile_creating = true;
                 self.statistics.profile_name.clear();
                 self.statistics.profile_cursor = 56;
@@ -1091,7 +1106,7 @@ impl App {
             }
             _ => return,
         };
-        if self.statistics.profile_parent == Some(AppState::Stats) {
+        if self.statistics.filters() {
             let ui = &mut self.statistics.ui;
             if ui.player_detail() {
                 if p.id.is_none() {
@@ -1105,35 +1120,39 @@ impl App {
             }
             ui.query.player = p.id.unwrap_or_default();
             ui.rewind();
-            self.statistics.profile_parent = None;
-            self.game.state = AppState::Stats;
+            self.leave_profiles();
             self.refresh_stats();
             return;
         }
-        if self.statistics.profile_parent == Some(AppState::OpenMic) {
+        if let Some(ProfileTarget::Guest(guest)) = &self.statistics.profile_target {
+            let guest = guest.clone();
             if p.id.is_some() {
                 if p.id == self.statistics.profile_pending_delete {
                     return;
                 }
                 self.statistics.write(Write::Profile(p.clone()));
             }
-            self.assign_profile(p);
+            self.assign_profile(&guest, p);
             self.statistics.profile_creating = false;
-            self.statistics.profile_parent = None;
-            self.game.state = AppState::OpenMic;
+            self.leave_profiles();
             return;
         }
+        let (setup, slot) = match self.statistics.profile_target {
+            Some(ProfileTarget::Sing(slot)) => (None, slot),
+            Some(ProfileTarget::Setup(kind, slot)) => (Some(kind), slot),
+            _ => return,
+        };
         if p.id.is_some() {
             if p.id == self.statistics.profile_pending_delete {
                 return;
             }
-            let players = self.setup_players();
+            let players = self.players_of(setup);
             if players
                 .profile_ids
                 .iter()
                 .take(players.num_players)
                 .enumerate()
-                .any(|(i, id)| i != players.editing && *id == p.id)
+                .any(|(i, id)| i != slot && *id == p.id)
             {
                 self.statistics.profile_error = Some("This player is already in the roster.");
                 return;
@@ -1143,16 +1162,12 @@ impl App {
             }
             self.statistics.write(Write::Profile(p.clone()));
         }
-        let players = self.setup_players();
-        players.names[players.editing] = p.name;
-        players.profile_ids[players.editing] = p.id;
+        let players = self.players_of(setup);
+        players.names[slot] = p.name;
+        players.profile_ids[slot] = p.id;
         players.selected_profile();
         self.statistics.profile_creating = false;
-        self.game.state = self
-            .statistics
-            .profile_parent
-            .take()
-            .unwrap_or(AppState::PlayerSelect);
+        self.leave_profiles();
         self.save_setup_profiles();
         self.ui_motion
             .queue_profile(self.game.state, self.app_time_ms);
@@ -1429,7 +1444,7 @@ pub(super) fn draw_profiles(
         ACCENT,
     );
     c.label(
-        &stats.profile_target,
+        &stats.profile_label,
         80.0,
         95.0,
         22.0,
@@ -1529,7 +1544,7 @@ pub(super) fn draw_profiles(
                 );
             }
         }
-        let filter = stats.profile_parent == Some(AppState::Stats);
+        let filter = stats.filters();
         if !filter && stats.profile_pending_delete.is_none() {
             c.button(
                 tr(if stats.profile_deleting {
@@ -1552,9 +1567,9 @@ pub(super) fn draw_profiles(
         }
         if !stats.profile_deleting {
             c.button(
-                tr(match stats.profile_parent {
-                    Some(AppState::Stats) => "All players",
-                    Some(AppState::OpenMic) => rsing_ui::ultrastar_panel::KEEP_NAME,
+                tr(match stats.profile_target {
+                    Some(ProfileTarget::Filter) => "All players",
+                    Some(ProfileTarget::Guest(_)) => rsing_ui::ultrastar_panel::KEEP_NAME,
                     _ => "Guest",
                 }),
                 [380.0, 568.0, 240.0, 48.0],
@@ -1862,7 +1877,7 @@ mod tests {
         assert_eq!(app.settings.player_ids[0], None);
         assert_eq!(app.settings.challenge_player_ids[0], None);
         assert!(app.player_select.names[0].is_empty());
-        app.statistics.profile_parent = Some(AppState::Stats);
+        app.statistics.profile_target = Some(ProfileTarget::Filter);
         app.refresh_profiles();
         await_profiles(&mut app);
         assert_eq!(app.statistics.profiles[0].id, Some(id));
@@ -1976,7 +1991,7 @@ mod tests {
         app.statistics.ui.show(View::Players);
         app.statistics.ui.query.player = "synthetic-player".into();
         app.statistics.ui.query.view = View::PlayerScores;
-        app.statistics.profile_parent = Some(AppState::Stats);
+        app.statistics.profile_target = Some(ProfileTarget::Filter);
         app.choose_profile(51); // All players leaves an individual score summary.
         assert_eq!(app.statistics.ui.query.view, View::Players);
         assert!(app.statistics.ui.query.player.is_empty());
@@ -2228,6 +2243,53 @@ mod tests {
         assert!(app.player_select.profile_ids[0].is_none());
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::SongSelect);
+    }
+    #[test]
+    fn a_chosen_profile_reaches_only_its_target() {
+        let setup = |kind| ProfileTarget::Setup(kind, 1);
+        for (state, target) in [
+            (AppState::PlayerSelect, ProfileTarget::Sing(1)),
+            (AppState::ChallengeSetup, setup(ContestKind::Single)),
+            (AppState::Party, setup(ContestKind::Teams)),
+            // Nobody asks for a place of the running contest yet.
+            (AppState::Settings, ProfileTarget::Place(1)),
+        ] {
+            let mut app = app();
+            let alex = Person::named("Alex".into());
+            app.statistics.write(Write::Profile(alex.clone()));
+            drain(&mut app);
+            let setups = [None, Some(ContestKind::Single), Some(ContestKind::Teams)];
+            for setup in setups {
+                app.players_of(setup).num_players = 2;
+                app.players_of(setup).editing = 1;
+            }
+            app.game.state = state;
+            if state == AppState::Settings {
+                app.open_profiles();
+                assert_eq!(app.game.state, state, "nobody has asked");
+                app.choose_profile_for(target.clone(), "Player 2".into());
+            } else {
+                app.open_profiles();
+            }
+            assert_eq!(app.statistics.profile_target.as_ref(), Some(&target));
+            await_profiles(&mut app);
+            app.choose_profile(0);
+            let with_alex = setups.map(|setup| {
+                let ids = app.players_of(setup).profile_ids.clone();
+                ids.iter().position(|id| *id == alex.id)
+            });
+            let expected = match target {
+                ProfileTarget::Sing(_) => [Some(1), None, None],
+                ProfileTarget::Setup(ContestKind::Single, _) => [None, Some(1), None],
+                ProfileTarget::Setup(..) => [None, None, Some(1)],
+                _ => [None; 3],
+            };
+            assert_eq!(with_alex, expected, "{state:?}");
+            if expected != [None; 3] {
+                assert_eq!(app.game.state, state);
+                assert_eq!(app.statistics.profile_target, None);
+            }
+        }
     }
     #[test]
     fn challenge_profile_duplicates_and_all_setup_controls_are_keyboard_accessible() {
@@ -2935,7 +2997,7 @@ mod tests {
                     if scene.starts_with("profiles") {
                         let mut stats = Statistics {
                             profiles: db.profiles("", 0).unwrap(),
-                            profile_target: numbered("Player {n}", 1),
+                            profile_label: numbered("Player {n}", 1),
                             ..Default::default()
                         };
                         if scene == "profiles-full" {
@@ -2975,9 +3037,9 @@ mod tests {
                             stats.profile_error = Some(UNAVAILABLE);
                         }
                         if scene == "profiles-filter" {
-                            stats.profile_parent = Some(AppState::Stats);
+                            stats.profile_target = Some(ProfileTarget::Filter);
                             stats.profile_cursor = 51;
-                            stats.profile_target = tr("Player").into();
+                            stats.profile_label = tr("Player").into();
                         }
                         draw_profiles(&stats, &gpu, &mut text, &mut list, wf, hf, &mut hits);
                     } else if scene == "home" {
