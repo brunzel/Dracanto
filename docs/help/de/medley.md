@@ -26,7 +26,8 @@ Auch eine [Playlist](playlists.md) lässt sich als Medley singen.
 ## Die Ausschnitte
 
 Ein Ausschnitt ist etwa eine Minute lang. Das Spiel benutzt die Medley-Marken des Songs. Gibt es keine,
-sucht es einen Teil mit wiederholtem Text und ohne lange Gesangspausen. Songs ohne passenden Teil erscheinen
+sucht es einen Teil mit wiederholtem Text und ohne lange Gesangspausen. Ein sehr kurzer Song mit weniger als
+20 Sekunden Gesang, etwa nur ein Refrain, kommt ganz. Songs ohne passenden Teil erscheinen
 nicht, und Duette auch nicht. Mit
 [Nur Songs mit Medley-Angaben](settings.md#nur-songs-mit-medley-angaben) erscheinen nur Songs mit Marken.
 

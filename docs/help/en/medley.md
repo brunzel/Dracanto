@@ -26,7 +26,8 @@ The [song menu](song-selection.md#the-song-menu) can do the same, and it fills t
 ## The excerpts
 
 An excerpt is about a minute long. The game uses the medley marks of the song. If it has
-none, the game looks for a part with repeated lyrics and without long breaks. Songs
+none, the game looks for a part with repeated lyrics and without long breaks. A very short song with less
+than 20 seconds of singing, such as a single chorus, is sung in full. Songs
 without a suitable part do not appear, and neither do duets. With
 [Only songs with medley tags](settings.md#only-songs-with-medley-tags), only songs with marks appear.
 

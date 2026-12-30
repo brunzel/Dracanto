@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Canti bobs calmly beside the song list, also with songs whose `#BPM` is a multiple of the real tempo
+- Medley: songs that are short altogether, for example only a chorus, are taken in full
 
 ## 1.4.1
 

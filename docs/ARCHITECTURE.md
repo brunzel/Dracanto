@@ -917,7 +917,8 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
 
 - **The excerpt** is taken from the medley tags of the chart if they are valid. Otherwise it is
   chosen from the lyrics: 20 to 75 seconds of whole phrases, with repeated words, much singing and
-  a length near one minute. Song files are never changed.
+  a length near one minute. A song with less than 20 seconds from its first to its last note, for
+  example only a chorus, is sung in full. Song files are never changed.
 - **No duets,** as in the mod: one part may rest where the other has its chorus. The medley tags of
   a duet are ignored.
 - **Every excerpt has its own 0 to 10,000 points,** and the round shows the average. Notes are cut

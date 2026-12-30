@@ -43,6 +43,12 @@ impl Medley {
     }
 }
 
+/// A part that is cut out of a song lasts at least this long.
+const SHORTEST_MS: f64 = 20_000.0;
+
+/// Start and end in beats, normalized words, milliseconds that count.
+type Phrase = (f64, f64, String, f64);
+
 pub fn select(song: &Song) -> Option<Medley> {
     let m = &song.metadata;
     if song.is_duet() || !m.bpm.is_finite() || m.bpm <= 0.0 {
@@ -82,7 +88,7 @@ pub fn select(song: &Song) -> Option<Medley> {
     }
     // Index normalized phrase repetitions once. Repeated lyrics are a useful
     // chorus proxy, not an audio/content recognition claim.
-    let phrases: Vec<_> = song
+    let phrases: Vec<Phrase> = song
         .lines
         .iter()
         .filter_map(|line| {
@@ -143,7 +149,7 @@ pub fn select(song: &Song) -> Option<Medley> {
             }
             vocal += last.3;
             repeated += usize::from(sung_again[i + offset]);
-            if duration < 20_000.0 || vocal <= 0.0 {
+            if duration < SHORTEST_MS || vocal <= 0.0 {
                 continue;
             }
             let count = offset + 1;
@@ -162,6 +168,20 @@ pub fn select(song: &Song) -> Option<Medley> {
         }
     }
     best.map(|(_, section)| section)
+        .or_else(|| whole_short_song(&phrases, time))
+}
+
+/// A song that is short altogether, for example only a chorus, is sung in full.
+/// A longer one whose phrases stand too far apart has no part for a medley.
+fn whole_short_song(phrases: &[Phrase], time: impl Fn(f64) -> f64) -> Option<Medley> {
+    let start = phrases.iter().map(|p| p.0).reduce(f64::min)?;
+    let end = phrases.iter().map(|p| p.1).reduce(f64::max)?;
+    let sung = phrases.iter().any(|p| p.3 > 0.0);
+    (sung && time(end) - time(start) < SHORTEST_MS).then_some(Medley {
+        start_beat: start,
+        end_beat: end,
+        automatic: true,
+    })
 }
 
 #[cfg(test)]
@@ -250,5 +270,34 @@ mod boundary_tests {
         assert!(select(&song).unwrap().automatic);
         song.metadata.calc_medley = Some(false);
         assert!(select(&song).is_none());
+    }
+    #[test]
+    fn a_song_that_is_short_altogether_is_taken_in_full() {
+        // 120 BPM: 8 beats are a second. Two phrases with 9 seconds between them.
+        let text = |last: u32| {
+            let end = last + 16;
+            format!("#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n#GAP:500\n: 8 24 0 One\n- 32\n: {last} 16 0 Two\n- {end}\nE\n")
+        };
+        let mut song = crate::parse_song(&text(104));
+        let section = select(&song).unwrap();
+        assert!(section.automatic);
+        assert_eq!((section.start_beat, section.end_beat), (8.0, 120.0));
+        assert_eq!(section.excerpt(&song), song);
+        // One beat less than 20 seconds is short, 20 seconds are not: then only a
+        // part without a long rest counts, as in every other song.
+        assert!(select(&crate::parse_song(&text(151))).is_some());
+        assert!(select(&crate::parse_song(&text(152))).is_none());
+        // The rules for every other song hold here, too.
+        song.metadata.calc_medley = Some(false);
+        assert!(select(&song).is_none());
+        song.metadata.calc_medley = None;
+        song.metadata.start_sec = Some(3.0);
+        assert_eq!(select(&song).unwrap().start_beat, 104.0);
+        song.metadata.end_ms = Some(9_000);
+        assert!(select(&song).is_none());
+        let free = text(104).replace(": ", "F ");
+        assert!(select(&crate::parse_song(&free)).is_none());
+        let duet = "#TITLE:S\n#ARTIST:T\n#BPM:120\nP1\n: 8 24 0 One\nP2\n: 8 24 0 Two\nE\n";
+        assert!(select(&crate::parse_song(duet)).is_none());
     }
 }
