@@ -3,6 +3,8 @@
 
 use std::ops::RangeInclusive;
 
+use crate::settings::CHALLENGE_JOKERS_MAX;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ContestKind {
     /// The Challenge of single people: everybody against everybody.
@@ -52,6 +54,18 @@ impl ContestKind {
         Self::ALL.into_iter().find(|kind| kind.code() == code)
     }
 
+    /// Jokers for another song that can be chosen, and how many there are at first: for each
+    /// round of a Challenge, and otherwise for each team or person. None in Teams, where the
+    /// rounds decide the number.
+    pub fn jokers(self) -> Option<(RangeInclusive<usize>, usize)> {
+        match self {
+            Self::Single | Self::League => Some((0..=CHALLENGE_JOKERS_MAX as usize, 5)),
+            Self::Teams => None,
+            Self::TicTacToe => Some((0..=9, 5)),
+            Self::Tournament => Some((0..=5, 3)),
+        }
+    }
+
     pub fn limits(self) -> Limits {
         let limits = |people, teams, members, singers| Limits {
             people,
@@ -99,6 +113,16 @@ mod tests {
             // The largest team leaves somebody for the others.
             let others = (sides.start() - 1) * limits.members.start();
             assert!(limits.members.end() + others <= *limits.people.end());
+        }
+    }
+
+    #[test]
+    fn the_usual_jokers_can_be_chosen() {
+        for kind in ContestKind::ALL {
+            match kind.jokers() {
+                Some((all, usual)) => assert!(all.contains(&usual), "{kind:?}"),
+                None => assert_eq!(kind, ContestKind::Teams),
+            }
         }
     }
 

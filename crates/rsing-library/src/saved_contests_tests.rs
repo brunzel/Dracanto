@@ -169,6 +169,7 @@ fn bracket() -> SavedBracket {
         third_place: true,
         best_of_three: true,
         consolation: true,
+        bag: vec!["blind".into(), "from_a_later_version".into()],
     }
 }
 

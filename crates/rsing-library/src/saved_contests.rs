@@ -115,7 +115,8 @@ pub struct SavedRound {
     /// Raised when the round begins again, so that chance is another one.
     #[serde(default)]
     pub attempt: u64,
-    /// The field of the board or the duel of the bracket that it is about.
+    /// The field of the board or the duel of the bracket that it is about. None on a board
+    /// also for the duel that decides about all of it.
     #[serde(default)]
     pub decides: Option<usize>,
 }
@@ -294,6 +295,9 @@ pub struct SavedBracket {
     pub best_of_three: bool,
     #[serde(default)]
     pub consolation: bool,
+    /// Codes of the modes that the next duels get before one comes a second time.
+    #[serde(default)]
+    pub bag: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -316,8 +320,8 @@ pub struct SavedDuel {
 }
 
 impl SavedDuel {
-    /// Whether somebody still has to sing it.
-    fn open(&self) -> bool {
+    /// Whether nobody has won it yet, and somebody still can.
+    pub fn open(&self) -> bool {
         self.winner.is_none() && !self.deserted
     }
 }
