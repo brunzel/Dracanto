@@ -468,6 +468,7 @@ impl App {
         if self.library_reading.is_some() {
             // It may have passed the folder already.
             self.save_settings();
+            self.song_select.placed = false;
             return self.read_library_again();
         }
         self.game.library.push(song);

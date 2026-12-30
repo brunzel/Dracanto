@@ -64,6 +64,7 @@ impl App {
                 row,
                 // The songs, their records, the page of Teams, and a screen of its own.
                 Row::SongFolders
+                    | Row::ReadSongs
                     | Row::Demucs
                     | Row::UltraStar
                     | Row::ChallengeModes

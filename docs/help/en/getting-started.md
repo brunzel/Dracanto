@@ -6,7 +6,7 @@ up to six microphones and shows how well each of you hits the notes.
 ## Before the first song
 
 1. **Add songs.** Dracanto comes without music. Put your song folders into the
-   song library and start the game again. [Songs](songs.md) says where the library
+   song library and press `Ctrl+R` in the song selection. [Songs](songs.md) says where the library
    is and what belongs in a song folder.
 2. **Check the microphones.** Open **Settings → Microphones → Assign and test
    microphones** and speak into each microphone. The level of its player must move.

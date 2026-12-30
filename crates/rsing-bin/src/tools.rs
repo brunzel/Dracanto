@@ -60,6 +60,13 @@ impl Tools {
         });
     }
 
+    /// This text stays while it is true, unless something else was said meanwhile.
+    pub fn keep_saying(&mut self, text: &str) {
+        if let Some(toast) = self.toast.as_mut().filter(|toast| toast.text == text) {
+            toast.since = std::time::Instant::now();
+        }
+    }
+
     /// What this frame is drawn on, if it becomes a picture instead of being
     /// shown.
     pub fn picture(

@@ -274,7 +274,8 @@ pub fn scan_folders(roots: &[PathBuf], every_version: bool) -> Library {
     let mut lib = Library::default();
     let mut folders: Vec<(&Path, Listing)> = Vec::new();
     for root in separate(roots) {
-        if !root.is_dir() {
+        // It may also be there and closed to the game.
+        if std::fs::read_dir(root).is_err() {
             lib.errors
                 .push(format!("library root not found: {}", root.display()));
             lib.skipped.push(SkippedSong {
@@ -981,5 +982,25 @@ mod tests {
         let versions = [0, 1].map(|i| version_name(&library.songs, i).unwrap());
         assert_eq!(versions, ["Rock", "Pop"]);
         assert_eq!(scan_folders(&[], true), Library::default());
+    }
+
+    /// Otherwise its songs would vanish without a reason.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_is_closed_to_the_game_counts_as_missing() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let mode = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(root.path(), mode).unwrap();
+        };
+        mode(0o000);
+        let closed = std::fs::read_dir(root.path()).is_err();
+        let library = scan_folders(&[root.path().to_path_buf()], false);
+        mode(0o755);
+        // The administrator may read everything.
+        assert_eq!(library.skipped.len(), usize::from(closed));
+        let missing = |song: &SkippedSong| song.reason == SkipReason::FolderMissing;
+        assert!(library.skipped.iter().all(missing));
     }
 }

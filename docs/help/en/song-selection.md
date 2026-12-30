@@ -2,7 +2,7 @@
 
 ![The song selection with covers in the middle, groups at the top left and the search at the top right](pictures/song-selection.jpg)
 
-1. **Groups** of songs. `↑` and `↓` change the group.
+1. **Groups** of songs. `↑` and `↓` change the group. Hold the key to go faster.
 2. **Search.** Just type, no click is needed.
 3. **Order** of the songs in a group. `F6` changes it.
 4. **The selected song.** `Enter` starts it, `F3` marks it as a favorite, and `F5` puts it into a
@@ -19,7 +19,7 @@
 
 - `←` and `→` go through the covers. Hold the key to go faster.
 - `Shift+←` and `Shift+→` jump to the previous or next letter, `Home` and `End` to
-  the first or last song.
+  the first or last song. `Shift+↑` and `Shift+↓` do the same with the groups, which helps when they are artists.
 - `Tab` picks a random song of the group. Every song comes once before one repeats.
   `Shift+Tab` picks one from all groups.
 - A preview plays when you stay on a song. `Page Up` and `Page Down` change its volume.
@@ -28,13 +28,29 @@
 - `F7` only [plays songs](#playback-without-singing), without singing.
 - A sign with two people on the cover marks a [duet](duets.md). It shows the record of
   each part.
+- `Ctrl+R` [reads the songs again](songs.md#new-songs), on a Mac also `Cmd+R`.
 
 ## Search
 
-Type a part of a title, an artist or the lyrics. The search looks in all groups.
-Accents and apostrophes do not matter. You can also type several words from the title and the
-artist, in any order. The number of hits is beside your text. If a song was found by its
-lyrics, the line appears below the cover. `Esc` clears the search.
+Just type what you know about the song. The search looks in all groups. Several words can stand in
+any order, and every one of them can be something else:
+
+| Type | It finds |
+|---|---|
+| `queen 1984` | an artist and a year |
+| `deutsch 80er rock` | a language, a decade and a genre |
+| `pop 1990-1999` | a genre and a span of years |
+| `christmas english` | a word from a title, a tag or the lyrics, and a language |
+
+- **Decades** can be written as `80s`, `1980s` or `80er`.
+- **Languages** are found by their English name, their German name and their own.
+- Title, artist, edition, tags and lyrics count as well. Accents, capitals and apostrophes do not matter.
+- Songs with your text in the title or the artist come first, songs that have it only in the lyrics come last.
+- The number of hits is beside your text. What was found is colored. An edition, a tag or words of the lyrics
+  appear below the cover.
+- `Esc` clears the search.
+
+In the settings you can [leave out the lyrics](settings.md#search-the-lyrics-too).
 
 <!-- id: SongMenu -->
 ## The song menu
@@ -55,6 +71,7 @@ lyrics, the line appears below the cover. `Esc` clears the search.
 | **Ranking** | shows [everybody who sang the song](#the-ranking) |
 | **Random song from all groups** | goes to another song, like `Shift+Tab` |
 | **Playback without singing** | [plays songs at random](#playback-without-singing), like `F7` |
+| **Read the songs again** | looks for [new songs](songs.md#new-songs) in your folders, like `Ctrl+R` |
 | **Check song file** | [looks for mistakes](editor.md#check-a-song-file) in the notes |
 | **Edit song** | opens the [song editor](editor.md) |
 
@@ -103,6 +120,7 @@ After them come your [playlists](playlists.md) and the groups of your library. `
 | **Genre**, **Language**, **Edition** | what the song says about itself. A song with two genres is in both groups. |
 | **Decade** | its year |
 | **Letter** | the first letter of the artist |
+| **Artist** | the artist. Every artist has a group. |
 | **Medley** | where the [excerpt for a medley](medley.md#the-excerpts) comes from: **With marks**, **Found automatically** or **No medley part** |
 
 Songs that do not say it are in the group **Unknown** at the end.

@@ -31,8 +31,9 @@
 | `←` `→` | Durch die Songs blättern |
 | `↑` `↓` | Gruppe wechseln |
 | `Umschalt+←` `Umschalt+→` | Vorheriger oder nächster Buchstabe |
+| `Umschalt+↑` `Umschalt+↓` | Zum vorherigen oder nächsten Anfangsbuchstaben der Gruppen |
 | `Pos1` `Ende` | Erster oder letzter Song |
-| `A–Z` | In Titeln, Interpreten und Liedtexten suchen |
+| `A–Z` | Nach Titel, Interpret, Jahr, Genre, Sprache oder Liedtext suchen |
 | `Tab` | Zufälliger Song |
 | `Umschalt+Tab` | Zufälliger Song aus allen Gruppen |
 | `F2` | Medley aus 5 zufälligen Songs |
@@ -47,6 +48,7 @@
 | `Enter` | Singen |
 | `Strg+E` | Song bearbeiten |
 | `Strg+M` | Song aus einer MIDI-Datei |
+| `Strg+R` | Songs neu einlesen |
 
 ## Playlists
 

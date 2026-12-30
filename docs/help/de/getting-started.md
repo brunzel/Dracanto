@@ -6,7 +6,7 @@ Mikrofone und zeigt, wie gut jeder von euch die Töne trifft.
 ## Vor dem ersten Song
 
 1. **Songs hinzufügen.** Dracanto kommt ohne Musik. Lege deine Songordner in die
-   Songsammlung und starte das Spiel neu. Wo die Sammlung liegt und was in einen
+   Songsammlung und drücke in der Songauswahl `Strg+R`. Wo die Sammlung liegt und was in einen
    Songordner gehört, steht unter [Songs](songs.md).
 2. **Mikrofone prüfen.** Öffne **Einstellungen → Mikrofone → Mikrofone zuordnen und
    testen** und sprich in jedes Mikrofon. Der Pegel des Spielers muss sich bewegen. Mehr

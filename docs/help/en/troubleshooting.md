@@ -3,7 +3,7 @@
 ## The game shows no songs
 
 The song selection names the folder in which it looked. Check that your songs are there
-and restart the game, or add the right folder under **Settings → Song selection → Song folders**.
+and press `Ctrl+R`, or add the right folder under **Settings → Song selection → Song folders**.
 [Songs](songs.md#the-song-library) names the usual folders.
 
 ## One song is missing

@@ -23,12 +23,14 @@ pub enum Entry {
     RandomSong,
     /// Listen to random songs without singing.
     Playback,
+    /// Read all song folders again.
+    ReadSongs,
     CheckFile,
     Editor,
 }
 
 impl Entry {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::Sing,
         Self::Together,
         Self::Medley,
@@ -40,6 +42,7 @@ impl Entry {
         Self::Ranking,
         Self::RandomSong,
         Self::Playback,
+        Self::ReadSongs,
         Self::CheckFile,
         Self::Editor,
     ];
@@ -85,7 +88,7 @@ impl SongMenu {
             Entry::QuickMedley => offers.group_songs > 1 && !offers.queueing,
             Entry::GroupMedley => offers.group_songs > 1,
             Entry::Playlist | Entry::Favourite | Entry::Ranking => true,
-            Entry::RandomSong | Entry::CheckFile => true,
+            Entry::RandomSong | Entry::ReadSongs | Entry::CheckFile => true,
         };
         Self {
             entries: Entry::ALL.into_iter().filter(shown).collect(),
@@ -126,6 +129,7 @@ impl SongMenu {
                 Entry::Ranking => ("trophy", "Ranking"),
                 Entry::RandomSong => ("dice", "Random song from all groups"),
                 Entry::Playback => ("play", "Playback without singing"),
+                Entry::ReadSongs => ("reload", "Read the songs again"),
                 Entry::CheckFile => ("check", "Check song file"),
                 Entry::Editor => ("gear", "Edit song"),
             };
@@ -139,6 +143,7 @@ impl SongMenu {
                 Entry::Playlist => crate::pad::key_name("Shift+F5"),
                 Entry::RandomSong => crate::pad::key_name("Shift+Tab"),
                 Entry::Playback => "F7".into(),
+                Entry::ReadSongs => crate::pad::key_name("Ctrl+R"),
                 Entry::QuickMedley => "F2".into(),
                 Entry::Medley => "F9".into(),
                 _ => String::new(),

@@ -146,7 +146,12 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   (`library_may_change`): a contest, a song from its count-in to its results, the group that is called to
   the stage of Open Mic, the editor and the check of a chart. It asks for these things and not for the page
   that is open. So the songs arrive on every menu and setup page, and a contest keeps its songs
-  whichever page somebody opens during it. The queue of a medley is dropped, because it holds places.
+  whichever page somebody opens during it. A list over the screen that points at songs is waited for, too.
+- **Songs that are read again keep their place** (`read_again.rs`). `NewPlaces` finds every song of now in the
+  new library: by its file, otherwise by its chart in another file. The song list and the queue of a medley
+  follow, and the songs that nobody knew are counted for the message. If a root cannot be read, its songs of
+  now stay behind the new ones, and the game names the folder. The list then has everything that can be read
+  and nothing vanishes with a disk that sleeps.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
   title, artist, timing and notes. File names, category and lyrics are left out, so scores,
   favorites and the last song survive a moved or renamed folder. A chart with CP1250 letters
@@ -166,10 +171,17 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   results of singers. Long notes were part of it once, but the songs with long notes had the
   better results. The marks are an estimate that divides a normal library into useful groups. A
   duet has the marks of its harder part.
-- **Search** compares folded text: case, accents, quotes and dashes do not matter. The index is
-  built once during the scan and includes the lyrics. Three kinds of hits follow each other: title or
-  artist hold the text as it was typed, title and artist together hold all its words in any order,
-  the lyrics hold the text. The words of a song in any order would find half of the library.
+- **Search** (`search`) compares folded text: case, accents, quotes and dashes do not matter. The index is
+  built once during the scan and includes the lyrics. Five kinds of hits (`Hit`) follow each other: title or
+  artist hold the text as it was typed, both together hold all its words in any order, names and facts
+  together hold them, the lyrics hold the text, and all together hold every word. A word finds a name anywhere,
+  but a fact and a single word of the lyrics only from its beginning: `rock` is not in `Shamrock`, and otherwise
+  common syllables would find half of the library. A single letter looks at no facts.
+- **Years and languages are understood, not compared** (`years.rs`, `languages.rs`). `80er`, `80s`, `anni 80`
+  and `1990-1999` become spans of years, so a decade needs no field. A language is known by its English,
+  its German and its own name. `SongQuery::reasons` says afterwards which part of which fact was found, and
+  the screen colors exactly that. For 20,000 songs one typed letter takes less than 10 ms, because `memmem` goes
+  through the lyrics and only songs without a better hit are looked at there.
 - **Songs from MIDI files.** `midi` reads formats 0 and 1 without a dependency and never fails on the
   inside of a file: a damaged track ends where it is damaged. File, events and texts are bounded,
   whatever the file claims. A chart has one voice, so the highest note of a chord stays and a note
@@ -786,10 +798,12 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   Challenge have no such hint, because they cannot open the editor.
 - **F6 changes the order.** While a statistics error is shown, the key means "continue without
   recording" instead; the button on the screen always changes the order.
-- **F4 changes what the last groups are:** folder, genre, decade, language, edition, first letter or
+- **F4 changes what the last groups are:** folder, genre, decade, language, edition, first letter, artist or
   medley part. The groups before them stay. A group is known by its code, in which case and accents do
   not matter, so `Pop` and `pop` are one group. A song with two genres stands in both.
-- **Only the groups around the selected one are measured** in a frame. A library can have thousands.
+- **Only the groups around the selected one are measured** in a frame. A library can have thousands: with artists
+  it has. So a held `↑` or `↓` goes through them as fast as through songs, and with `Shift` they jump to the next
+  letter. On a controller the shoulder buttons do that as long as the groups are artists.
 - **Shuffle** (`shuffle.rs`) counts only the time in which something is heard, so a slow disk does not
   skip songs. A song that cannot be heard is left after 8 seconds. Every key and click begins the time
   anew.

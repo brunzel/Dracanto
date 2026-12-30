@@ -1,7 +1,16 @@
-//! In-memory lyric search and UTF-8-safe match excerpts.
+//! In-memory lyric search and UTF-8-safe match excerpts. What somebody types is a
+//! [`SongQuery`].
 
 use std::ops::Range;
 use std::sync::Arc;
+
+use memchr::memmem;
+
+mod languages;
+mod query;
+mod years;
+
+pub use query::{song_year, FactKind, FactWords, FoundFact, Hit, Reasons, SongQuery};
 
 /// Display text plus a folded index built once while scanning the library. Copies share it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -46,18 +55,30 @@ impl SearchText {
     /// Whether the text contains `query`, which the caller has run through
     /// [`fold`] once for all songs.
     pub fn contains_folded(&self, query: &str) -> bool {
-        !query.is_empty() && self.folded.contains(query)
+        !query.is_empty() && memmem::find(self.folded.as_bytes(), query.as_bytes()).is_some()
+    }
+
+    /// Whether a word of the text begins with the folded `query`.
+    fn has_word(&self, query: &str) -> bool {
+        word_starts(&self.folded, query).next().is_some()
     }
 
     /// First lyric hit with bounded context on either side. The complete hit
     /// is retained even for long queries; context never crosses duet sections.
     pub fn excerpt(&self, query: &str, context_chars: usize) -> Option<String> {
-        let folded_query = fold(query);
-        if folded_query.is_empty() {
-            return None;
-        }
-        let start = self.folded.find(&folded_query)?;
-        let hit = original_range(&self.text, start..start + folded_query.len());
+        let query = fold(query);
+        let start = self.folded.find(&query).filter(|_| !query.is_empty())?;
+        Some(self.around(start..start + query.len(), context_chars))
+    }
+
+    /// Like [`Self::excerpt`], where a word begins with the folded `query`.
+    fn excerpt_of_word(&self, query: &str, context_chars: usize) -> Option<String> {
+        let start = word_starts(&self.folded, query).next()?;
+        Some(self.around(start..start + query.len(), context_chars))
+    }
+
+    fn around(&self, folded: Range<usize>, context_chars: usize) -> String {
+        let hit = original_range(&self.text, folded);
         let before = &self.text[..hit.start];
         let after = &self.text[hit.end..];
         let left = before
@@ -89,82 +110,25 @@ impl SearchText {
             } else {
                 right
             };
-        Some(format!("... {} ...", self.text[left..right].trim()))
+        format!("... {} ...", self.text[left..right].trim())
     }
 }
 
-/// What somebody looks for among the songs, folded once for all of them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SongQuery {
-    /// As it was typed.
-    phrase: String,
-    words: Vec<String>,
+/// Where a word of the folded text begins with `query`. Some scripts have no spaces, so
+/// there every place counts.
+fn word_starts<'a>(text: &'a str, query: &'a str) -> impl Iterator<Item = usize> + use<'a> {
+    let first = query.chars().next();
+    let anywhere = first.is_none_or(|c| !c.is_alphanumeric() || without_spaces(c));
+    memmem::find_iter(text.as_bytes(), query.as_bytes())
+        // Both are UTF-8, so a hit begins and ends between two letters.
+        .filter(move |&at| anywhere || !text[..at].ends_with(char::is_alphanumeric))
 }
 
-/// How a song was found. The better hits come first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Hit {
-    /// The title or the artist contains the text as it was typed.
-    Name,
-    /// Title and artist together contain every word, in any order.
-    Words,
-    /// Only the lyrics contain the text.
-    Lyrics,
-}
-
-impl SongQuery {
-    pub fn new(typed: &str) -> Self {
-        let phrase = fold(typed);
-        let mut words: Vec<String> = phrase.split_whitespace().map(str::to_string).collect();
-        words.sort();
-        words.dedup();
-        Self { phrase, words }
-    }
-
-    /// Nothing that a text could contain.
-    pub fn is_empty(&self) -> bool {
-        self.phrase.is_empty()
-    }
-
-    /// Look at title and artist, both already folded.
-    pub fn in_names(&self, title: &str, artist: &str) -> Option<Hit> {
-        if self.is_empty() {
-            None
-        } else if title.contains(&self.phrase) || artist.contains(&self.phrase) {
-            Some(Hit::Name)
-        } else {
-            self.has_words(title, artist).then_some(Hit::Words)
-        }
-    }
-
-    pub fn in_lyrics(&self, lyrics: &SearchText) -> Option<Hit> {
-        lyrics.contains_folded(&self.phrase).then_some(Hit::Lyrics)
-    }
-
-    fn has_words(&self, title: &str, artist: &str) -> bool {
-        let found = |word: &String| title.contains(word) || artist.contains(word);
-        !self.words.is_empty() && self.words.iter().all(found)
-    }
-}
-
-/// What to highlight in one of the two names of a song: the text as it was
-/// typed, or the single words if only they led to this song.
-pub fn name_ranges(name: &str, typed: &str, title: &str, artist: &str) -> Vec<Range<usize>> {
-    let query = SongQuery::new(typed);
-    if query.in_names(&fold(title), &fold(artist)) != Some(Hit::Words) {
-        return match_ranges(name, typed);
-    }
-    let words = query.words.iter();
-    let mut ranges: Vec<_> = words.flat_map(|word| match_ranges(name, word)).collect();
-    ranges.sort_by_key(|range| range.start);
-    let mut joined: Vec<Range<usize>> = Vec::new();
-    for range in ranges {
-        match joined.last_mut().filter(|last| last.end >= range.start) {
-            Some(last) => last.end = last.end.max(range.end),
-            None => joined.push(range),
-        }
-    }
-    joined
+/// Chinese, Japanese, Thai, Lao, Burmese and Khmer.
+fn without_spaces(c: char) -> bool {
+    matches!(c, '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}'
+        | '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}')
 }
 
 /// The form in which texts are compared: without upper case and accents, and
@@ -292,6 +256,14 @@ pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
     ranges
 }
 
+/// The same for the beginnings of words, with a query that is folded already.
+fn word_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
+    let folded = fold(text);
+    word_starts(&folded, query)
+        .map(|at| original_range(text, at..at + query.len()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,47 +355,5 @@ mod tests {
         );
         assert!(lyrics.excerpt("missing", 12).is_none());
         assert!(lyrics.excerpt("", 12).is_none());
-    }
-
-    #[test]
-    fn words_are_found_in_any_order_over_title_and_artist() {
-        let hit = |typed: &str, title: &str, artist: &str| {
-            SongQuery::new(typed).in_names(&fold(title), &fold(artist))
-        };
-        let (title, artist) = ("Tänzende Königin", "The Synthetics");
-        for (typed, expected) in [
-            ("tanzende kon", Some(Hit::Name)),
-            ("the syn", Some(Hit::Name)),
-            ("synth konig", Some(Hit::Words)),
-            ("  KÖNIGIN   the ", Some(Hit::Words)),
-            ("königin tänzende", Some(Hit::Words)),
-            // A half word counts, as it does while it is typed.
-            ("the queen", None),
-            ("", None),
-            // A space is no word that every song has.
-            ("   ", None),
-        ] {
-            assert_eq!(hit(typed, title, artist), expected, "{typed:?}");
-        }
-        // The two names do not touch each other.
-        assert_eq!(hit("ab", "xa", "bx"), None);
-        assert_eq!(hit("a b", "xa", "bx"), Some(Hit::Words));
-        assert!(Hit::Name < Hit::Words && Hit::Words < Hit::Lyrics);
-    }
-
-    #[test]
-    fn single_words_are_highlighted_only_where_they_led_to_the_song() {
-        let (title, artist) = ("Song Banana", "Ana Son");
-        let marked = |name: &str, typed: &str| -> Vec<String> {
-            let ranges = name_ranges(name, typed, title, artist);
-            ranges.into_iter().map(|r| name[r].to_string()).collect()
-        };
-        assert_eq!(marked(title, "ana song"), ["Song", "anana"]);
-        assert_eq!(marked(artist, "son ban"), ["Son"]);
-        // The whole text is in one name, so the other one shows no parts of it.
-        assert_eq!(marked(title, "ana son"), Vec::<String>::new());
-        assert_eq!(marked(artist, "ana son"), ["Ana Son"]);
-        // Found in the lyrics: nothing to show in the names.
-        assert_eq!(marked(title, "song moon"), Vec::<String>::new());
     }
 }

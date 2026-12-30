@@ -11,6 +11,7 @@ mod contest_kind;
 pub mod facts;
 mod files;
 pub mod folders;
+mod new_places;
 pub mod playlists;
 pub mod saved_contests;
 pub mod saved_states;
@@ -28,6 +29,7 @@ pub use chart_files::{
 pub use contest_kind::{ContestKind, Limits};
 pub use facts::SongFacts;
 pub use files::real_path;
+pub use new_places::NewPlaces;
 pub use playlists::{playlist_songs, Playlist, Playlists};
 pub use scanner::{
     chosen_of_its_kind, read_new_song, read_song_entry, resolve_name, scan_folders, scan_library,

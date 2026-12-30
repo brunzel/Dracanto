@@ -12,9 +12,18 @@ Die Sammlung ist ein Ordner auf deiner Festplatte. Wo er liegt, hängt vom Syste
 | macOS, im Finder gestartet | `Dracanto` in deinem Ordner „Musik“; das Spiel legt ihn beim ersten Start an |
 | Windows, Linux | `Songs` in dem Ordner, in dem du das Spiel startest, sonst `Songs` neben dem Programm |
 
-Songs, die du in diesen Ordner legst, während das Spiel läuft, erscheinen nach einem Neustart. Alle
-Ordner liest das Spiel auch neu, wenn du die [Songordner](settings.md#songordner) änderst. Findet
-das Spiel keine Songs, zeigt die Songauswahl, in welchem Ordner es gesucht hat.
+Findet das Spiel keine Songs, zeigt die Songauswahl, in welchem Ordner es gesucht hat.
+
+## Neue Songs
+
+Songs, die du hinzufügst, während das Spiel läuft, erscheinen, wenn du in der Songauswahl `Strg+R` drückst.
+Dasselbe macht **Songs neu einlesen** im [Songmenü](song-selection.md#das-songmenü) und in den Einstellungen.
+Die alte Liste bleibt, bis die neue da ist. Dein Song bleibt gewählt, und eine Liste für ein Medley behält
+ihre Songs. Danach sagt das Spiel, wie viele Songs es gibt und wie viele davon neu sind.
+
+Lässt sich ein Ordner nicht lesen, zum Beispiel weil seine Festplatte nicht angeschlossen ist, bleiben seine Songs
+in der Liste, und das Spiel nennt den Ordner. Während eines Songs oder Wettkampfs wartet die neue Liste
+bis zum Ende.
 
 ## Ein anderer Ordner
 

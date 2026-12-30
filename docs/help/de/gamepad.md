@@ -48,7 +48,8 @@ ein, und ein Handy, das weg ist, entfernt er.
 
 ## In der Songauswahl
 
-- LB und RB wechseln die Gruppe, LT und RT den Buchstaben.
+- LB und RB wechseln die Gruppe, LT und RT den Buchstaben. Sind die Gruppen Interpreten, springen LB und RB zum
+  nächsten Buchstaben, und `↑` und `↓` gehen von einem Interpreten zum nächsten.
 - **Menü** öffnet das Songmenü. Während du ein Medley zusammenstellst, startet es das Medley.
   Mit einem Gamepad fehlt im Songmenü **Song bearbeiten**.
 - Drücke auf den **rechten Stick**, um den Song in die zuletzt benutzte [Playlist](playlists.md) aufzunehmen oder

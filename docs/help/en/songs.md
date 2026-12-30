@@ -12,9 +12,17 @@ The library is a folder on your disk. Where it is depends on your system:
 | macOS, started from the Finder | `Dracanto` in your Music folder; the game creates it at the first start |
 | Windows, Linux | `Songs` in the folder in which you start the game, otherwise `Songs` beside the program |
 
-Songs that you put into this folder while the game runs appear after a restart. The game also reads
-all folders again when you change the [song folders](settings.md#song-folders). If the game finds no
-songs, the song selection shows the folder in which it looked.
+If the game finds no songs, the song selection shows the folder in which it looked.
+
+## New songs
+
+Songs that you add while the game runs appear when you press `Ctrl+R` in the song selection. **Read the songs
+again** in the [song menu](song-selection.md#the-song-menu) and in the settings does the same.
+The list of now stays until the new one is there. Your song stays selected, and a list for a medley
+keeps its songs. Then the game says how many songs there are and how many are new.
+
+If a folder cannot be read, for example because its disk is not connected, its songs stay in the list and
+the game names the folder. During a song or a contest, the new list waits for the end.
 
 ## Another folder
 

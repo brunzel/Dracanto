@@ -33,6 +33,7 @@ mod frame_stats;
 mod gamepad;
 mod help;
 mod jukebox;
+mod marked;
 mod medley;
 mod microphones;
 mod model_test;
@@ -48,6 +49,7 @@ mod player_setup;
 mod preview;
 #[cfg(test)]
 mod promo_film;
+mod read_again;
 mod results;
 mod results_pages;
 mod saved_states;
@@ -558,6 +560,8 @@ struct App {
     /// The main song folder, and the worker until it has read all folders.
     library_root: PathBuf,
     library_reading: Option<std::sync::mpsc::Receiver<song_select::ReadLibrary>>,
+    /// Somebody waits for these songs, see [`read_again`].
+    library_asked: bool,
     chart_files: song_select::ChartFiles,
     saved_states: saved_states::SavedStates,
     /// Session-randomized stream shared by song selection and Challenge; advanced per use.
@@ -750,6 +754,7 @@ impl App {
             covers: covers::Covers::new(),
             library_root: PathBuf::new(),
             library_reading: None,
+            library_asked: false,
             // RandomState supplies fresh random keys without another RNG dependency.
             // A fixed startup seed would replay song proposals on every launch.
             rng_state: std::collections::hash_map::RandomState::new().hash_one("songs"),
@@ -969,6 +974,7 @@ impl App {
         if !self.modifiers.super_key()
             || self.is_fullscreen_toggle(key)
             || self.editor_takes_command(key)
+            || self.reads_songs(key)
         {
             self.key_down(key, typed);
             self.hold_editor_key();
@@ -1014,6 +1020,7 @@ impl App {
             AppState::SongSelect if key == KeyCode::KeyM && self.modifiers.control_key() => {
                 return self.open_midi_converter(None);
             }
+            _ if self.reads_songs(key) => return self.ask_for_songs(),
             _ => {}
         }
         let with_profiles = matches!(
@@ -2691,11 +2698,7 @@ impl App {
                 let selected = song_select.selected(&game.library);
                 self.browsing.rest(selected, self.ui_motion.dt);
                 let selected = selected.and_then(|i| game.library.get(i));
-                if self.ui_motion.captions.update(
-                    selected,
-                    &song_select.filter,
-                    song_select.medley_only,
-                ) {
+                if self.ui_motion.captions.update(selected, song_select) {
                     self.pointer.cancel();
                 }
                 self.ui_motion

@@ -5,7 +5,9 @@ use std::sync::mpsc;
 
 use super::*;
 use crate::covers::Covers;
+use crate::marked::{self, Marked, DOT};
 use rsing_format::Part;
+use rsing_library::search::{FactKind, FoundFact};
 use rsing_library::stats::ultrastar::SongNames;
 use rsing_library::stats::worker::Write;
 use rsing_library::stats::{BestResult, PartRecords, SongHistory, SongPast};
@@ -217,6 +219,8 @@ impl App {
             && self.open_mic.check.is_none()
             && self.editor.is_none()
             && self.tools.check.is_none()
+            // Nothing disappears under the hands of somebody who reads a list.
+            && (self.game.library.is_empty() || !self.panels.point_at_songs())
     }
 
     /// Take over the songs once they are read.
@@ -236,42 +240,39 @@ impl App {
         }
         let read = reading.try_recv();
         if matches!(read, Err(mpsc::TryRecvError::Empty)) {
-            return;
+            return self.still_reading();
         }
         self.library_reading = None;
         match read {
+            Err(_) => self.songs_unread(),
             Ok(ReadLibrary {
                 library,
                 files,
                 changed,
                 names,
             }) => {
-                self.game.library = library.songs;
+                // Somebody may have been faster than the disk.
+                let early = self.game.library.is_empty() && self.game.state == AppState::SongSelect;
+                let typed = early.then(|| std::mem::take(&mut self.song_select.filter));
+                self.exchange_songs(library);
                 self.follow_changed_charts(changed);
                 self.statistics.write(Write::ConnectImports(names));
                 if let Some(files) = files {
                     self.chart_files.list = files;
                     self.chart_files.unsaved = true;
                 }
-                self.panels.skipped = library.skipped;
-                // It knew the songs by their places.
-                self.medley.queue.clear();
                 self.background_collage.refresh();
                 self.panels.library_changed(&self.game.library);
                 self.renew_contest_source();
                 self.offer_songs();
+                if let Some(typed) = typed.filter(|typed| !typed.is_empty()) {
+                    self.open_song_select();
+                    self.song_select.set_filter(typed, &self.game.library);
+                    self.browsing.open = true;
+                }
             }
-            Err(_) => eprintln!("[rsing] the library could not be read"),
         }
         self.refresh_library_page();
-        let typed = std::mem::take(&mut self.song_select.filter);
-        self.song_select = self.song_select.for_library(&self.game.library);
-        self.browsing.open = false;
-        if self.game.state == AppState::SongSelect && !typed.is_empty() {
-            // Somebody was faster than the disk.
-            self.open_song_select();
-            self.song_select.set_filter(typed, &self.game.library);
-        }
     }
 
     /// Another program has changed these charts. Results, mark and place in the
@@ -328,7 +329,10 @@ impl App {
             return;
         }
         let steps = self.browsing.held.advance(dt_ms);
-        if steps != 0 {
+        if steps != 0 && self.browsing.held.groups() {
+            self.song_select
+                .browse_categories(steps, &self.game.library);
+        } else if steps != 0 {
             self.song_select.browse(steps);
         }
         self.update_shuffle(dt_ms);
@@ -430,7 +434,7 @@ impl App {
 
     pub(super) fn enter_song_list(&mut self) {
         self.song_select.playlists = self.listed_songs();
-        self.song_select.names_only = !self.settings.search_lyrics;
+        self.song_select.without_lyrics = !self.settings.search_lyrics;
         let context = ListContext {
             favourites: &self.settings.favourites,
             history: self.statistics.songs.as_ref(),
@@ -502,13 +506,20 @@ impl App {
                 let direction = if key == KeyCode::ArrowLeft { -1 } else { 1 };
                 if self.modifiers.shift_key() {
                     self.song_select.jump(direction, songs);
-                    self.browsing.held.show_heading();
+                    self.browsing.held.show_heading(false);
                 } else {
                     self.song_select.move_cursor(direction, songs);
                 }
             }
-            KeyCode::ArrowUp => self.song_select.move_category(-1, songs),
-            KeyCode::ArrowDown => self.song_select.move_category(1, songs),
+            KeyCode::ArrowUp | KeyCode::ArrowDown => {
+                let direction = if key == KeyCode::ArrowUp { -1 } else { 1 };
+                if self.modifiers.shift_key() {
+                    self.song_select.jump_category(direction, songs);
+                    self.browsing.held.show_heading(true);
+                } else {
+                    self.song_select.move_category(direction, songs);
+                }
+            }
             KeyCode::Home | KeyCode::End => self.song_select.go_to_end(key == KeyCode::End),
             KeyCode::F2 => self.quick_medley(),
             KeyCode::F3 => self.toggle_favourite(),
@@ -555,8 +566,10 @@ impl App {
         match key {
             // From letter to letter once per press.
             _ if self.modifiers.shift_key() => self.browsing.held.stop(),
-            KeyCode::ArrowLeft => self.browsing.held.press(-1),
-            KeyCode::ArrowRight => self.browsing.held.press(1),
+            KeyCode::ArrowLeft => self.browsing.held.press(-1, false),
+            KeyCode::ArrowRight => self.browsing.held.press(1, false),
+            KeyCode::ArrowUp => self.browsing.held.press(-1, true),
+            KeyCode::ArrowDown => self.browsing.held.press(1, true),
             // Any other key wants the song that is selected now.
             _ => self.browsing.held.stop(),
         }
@@ -565,8 +578,10 @@ impl App {
     pub(super) fn key_up(&mut self, key: KeyCode) {
         self.editor_key_up(key);
         match key {
-            KeyCode::ArrowLeft => self.browsing.held.release(-1),
-            KeyCode::ArrowRight => self.browsing.held.release(1),
+            KeyCode::ArrowLeft => self.browsing.held.release(-1, false),
+            KeyCode::ArrowRight => self.browsing.held.release(1, false),
+            KeyCode::ArrowUp => self.browsing.held.release(-1, true),
+            KeyCode::ArrowDown => self.browsing.held.release(1, true),
             _ => {}
         }
     }
@@ -596,6 +611,9 @@ impl App {
     }
 
     pub(super) fn choose_song(&mut self) {
+        if self.game.library.is_empty() {
+            return self.ask_for_songs();
+        }
         let Some(index) = self.song_select.selected(&self.game.library) else {
             return;
         };
@@ -805,14 +823,19 @@ pub(super) fn draw_song_select<'a>(
     draw_playlists(&mut pen, &view.browsing.listed.all);
     draw_keys(&mut pen, view);
     let mut layers = draw_cards(&mut pen, view, covers);
+    let heading = if view.browsing.held.groups() {
+        view.state.category_heading()
+    } else {
+        view.state.heading(view.library)
+    };
     let heading_alpha = view.browsing.held.heading_alpha();
-    if heading_alpha > 0.0 {
+    if heading_alpha > 0.0 && !heading.is_empty() {
         let mut bubble = DrawList::new();
         let mut pen = Pen {
             list: &mut bubble,
             ..pen
         };
-        draw_heading(&mut pen, &view.state.heading(view.library));
+        draw_heading(&mut pen, &heading);
         bubble.present_since(0, [0.0; 2], heading_alpha);
         layers.push(SongSelectCardLayer {
             image: None,
@@ -875,7 +898,10 @@ fn draw_header(pen: &mut Pen, state: &SongSelectState) {
         // With a controller, a button opens the letters.
         let sign = pad::sign(rsing_render::PadSign::Stick);
         let sign = sign.map_or(String::new(), |sign| sign + " ");
-        (sign + tr("Type to search"), TEXT_MUTED)
+        (
+            sign + tr("Type title, artist, year, genre, language …"),
+            TEXT_MUTED,
+        )
     } else {
         let typed = search_text(&state.filter, max_w, |part| {
             pen.text.measure(part, font, None).0
@@ -1074,14 +1100,12 @@ fn draw_empty(pen: &mut Pen, view: &SongSelectView) {
         let width = pen.width(content, font).min(max_w);
         pen.line(content, (w - width) / 2.0, y, font, color, max_w + 0.5);
     };
+    let missing = view.library.is_empty() && !view.reading;
     let (title, hint) = if view.reading {
         (tr("Loading songs…"), None)
-    } else if view.library.is_empty() {
+    } else if missing {
         let path = rsing_platform::config::display_path(view.root);
-        let hint = message(
-            "Add song folders to {path} and restart the game",
-            &[("path", path)],
-        );
+        let hint = message("Put song folders into {path}", &[("path", path)]);
         (tr("No songs found"), Some(hint))
     } else {
         let hint = pad::hint("Esc clears the search").to_string();
@@ -1094,23 +1118,31 @@ fn draw_empty(pen: &mut Pen, view: &SongSelectView) {
         FontSpec::heading(ui_height(w, h, 0.05)),
         TEXT_DIM,
     );
+    let font = FontSpec::body(ui_height(w, h, 0.028));
     if let Some(hint) = hint {
-        centered(
-            &hint,
-            h * 0.57,
-            FontSpec::body(ui_height(w, h, 0.028)),
-            TEXT_DIM,
-        );
+        centered(&hint, h * 0.57, font, TEXT_DIM);
+    }
+    if missing {
+        // Enter does it here, too: that is a button of a controller.
+        let key = if pad::active() { "Enter" } else { "Ctrl+R" };
+        let words = pad::caption(key, tr("Read the songs again"));
+        let room = w * 0.8;
+        let button_h = font.size * 2.2;
+        let button_w = (pen.width(&words, font) + button_h).min(room);
+        let button = Rect::new((w - button_w) / 2.0, h * 0.63, button_w, button_h);
+        let command = Action::Command(Command::ReadSongs);
+        pen.pill(button, SURFACE, Some(BORDER), command);
+        let text_w = pen.width(&words, font).min(room - button_h);
+        let x = (w - text_w) / 2.0;
+        pen.line(&words, x, button.centery(), font, TEXT, text_w + 0.5);
     }
 }
 
 fn draw_captions(pen: &mut Pen, view: &SongSelectView, selected: usize) {
     let Some((captions, motion)) = view.motion else {
-        let caption = ui_motion::SongCaption::new(
-            &view.library[selected],
-            &view.state.filter,
-            view.state.medley_only,
-        );
+        let song = &view.library[selected];
+        let reasons = view.state.reasons(song);
+        let caption = ui_motion::SongCaption::new(song, reasons, view.state.medley_only);
         draw_caption(pen, &caption);
         return;
     };
@@ -1127,19 +1159,15 @@ fn draw_captions(pen: &mut Pen, view: &SongSelectView, selected: usize) {
 
 fn draw_caption(pen: &mut Pen, caption: &ui_motion::SongCaption) {
     let (w, h, s) = (pen.w, pen.h, pen.scale);
-    let query = caption.filter.as_str();
-    let [lyrics, title, artist, _] = &caption.lines;
-    let names = |name: &str| rsing_library::search::name_ranges(name, query, title, artist);
-    let lyrics = rsing_library::search::match_ranges(lyrics, query);
-    for (line, y, font, color, found) in [
-        (0, 0.635, FontSpec::body(21.0 * s), TEXT_DIM, lyrics),
-        (1, 0.70, FontSpec::heading(38.0 * s), TEXT, names(title)),
-        (2, 0.773, FontSpec::body(23.0 * s), TEXT_DIM, names(artist)),
-        (3, 0.825, FontSpec::body(20.0 * s), TEXT_DIM, Vec::new()),
+    for (line, y, font, color) in [
+        (0, 0.641, FontSpec::body(21.0 * s), TEXT_DIM),
+        (1, 0.70, FontSpec::heading(38.0 * s), TEXT),
+        (2, 0.773, FontSpec::body(23.0 * s), TEXT_DIM),
+        (3, 0.825, FontSpec::body(20.0 * s), TEXT_DIM),
     ] {
-        let content = &caption.lines[line];
-        if !content.is_empty() {
-            draw_search_label(pen, content, found, w / 2.0, h * y, font, color, w * 0.56);
+        let line = &caption.lines[line];
+        if !line.text.is_empty() {
+            draw_search_label(pen, line, w / 2.0, h * y, font, color, w * 0.56);
         }
     }
 }
@@ -1149,22 +1177,21 @@ const SMALLEST_LABEL: f32 = 0.65;
 
 /// Fit a centered label and color the found characters in the same shaped line.
 /// Returns its width and height.
-#[allow(clippy::too_many_arguments)]
 fn draw_search_label(
     pen: &mut Pen,
-    content: &str,
-    found: Vec<std::ops::Range<usize>>,
+    line: &Marked,
     cx: f32,
     y: f32,
     font: FontSpec,
     color: Color,
     max_w: f32,
 ) -> (f32, f32) {
-    let (fitted, font) = pen.fit(content, font, max_w, SMALLEST_LABEL);
-    let ranges = found
-        .into_iter()
+    let (fitted, font) = pen.fit(&line.text, font, max_w, SMALLEST_LABEL);
+    let ranges = line
+        .found
+        .iter()
         .filter_map(|r| {
-            let end = r.end.min(if fitted == content {
+            let end = r.end.min(if fitted == line.text {
                 fitted.len()
             } else {
                 fitted.len() - '…'.len_utf8()
@@ -1191,24 +1218,27 @@ fn draw_search_label(
 
 /// Year, language, genres and length, as far as the chart tells them. A duet says
 /// first that it is one. If there is no room for all `genres`, a mark stands for the rest.
-fn facts_line(song: &SongIndexEntry, genres: usize) -> String {
+fn facts_line(song: &SongIndexEntry, genres: usize, found: &[FoundFact]) -> Marked {
     let meta = &song.metadata;
-    let mut facts = Vec::new();
-    facts.extend(song.facts.duet.then(|| duet_sign().to_string()));
-    facts.extend(meta.year.filter(|&y| y > 0).map(|year| year.to_string()));
-    if !meta.language.is_empty() {
-        let shown = meta.language.len().min(2);
-        facts.push(meta.language[..shown].join(" / "));
+    let mut line = Marked::default();
+    if song.facts.duet {
+        line.add_text(DOT, duet_sign());
     }
-    if !meta.genre.is_empty() {
-        let shown = meta.genre.len().min(genres);
-        let more = if shown < meta.genre.len() { " …" } else { "" };
-        facts.push(meta.genre[..shown].join(" / ") + more);
+    if let Some(year) = meta.year.filter(|&year| year > 0) {
+        let year = [year.to_string()];
+        line.add(DOT, &marked::values(&year, FactKind::Year, 1, found));
     }
+    let languages = marked::values(&meta.language, FactKind::Language, 2, found);
+    line.add(DOT, &languages);
+    let mut shown = marked::values(&meta.genre, FactKind::Genre, genres, found);
+    if genres < meta.genre.len() {
+        shown.add_text(" ", "…");
+    }
+    line.add(DOT, &shown);
     if song.facts.length_ms > 0.0 {
-        facts.push(clock(song.facts.length_ms));
+        line.add_text(DOT, &clock(song.facts.length_ms));
     }
-    facts.join("  ·  ")
+    line
 }
 
 /// The line about the song with as many genres as fit, so that the length and the version
@@ -1216,18 +1246,16 @@ fn facts_line(song: &SongIndexEntry, genres: usize) -> String {
 fn fitting_facts(
     pen: &mut Pen,
     song: &SongIndexEntry,
-    version: Option<String>,
+    version: Option<&str>,
+    found: &[FoundFact],
     font: FontSpec,
     max_w: f32,
-) -> String {
+) -> Marked {
     let mut genres = song.metadata.genre.len();
     loop {
-        let facts = facts_line(song, genres);
-        let line = match &version {
-            Some(version) => [&facts, version.as_str()].join("  ·  "),
-            None => facts,
-        };
-        if genres < 2 || pen.fit(&line, font, max_w, SMALLEST_LABEL).0 == line {
+        let mut line = facts_line(song, genres, found);
+        line.add_text(DOT, version.unwrap_or_default());
+        if genres < 2 || pen.fit(&line.text, font, max_w, SMALLEST_LABEL).0 == line.text {
             return line;
         }
         genres -= 1;
@@ -1268,9 +1296,9 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
     let sign_w = if song.facts.duet { 28.0 * s } else { 0.0 };
     let middle = (w + sign_w) / 2.0;
     let max_w = w * 0.56 - sign_w;
-    let line = fitting_facts(pen, song, version, font, max_w);
-    let (width, height) =
-        draw_search_label(pen, &line, Vec::new(), middle, y, font, TEXT_DIM, max_w);
+    let found = view.state.reasons(song).facts;
+    let line = fitting_facts(pen, song, version.as_deref(), &found, font, max_w);
+    let (width, height) = draw_search_label(pen, &line, middle, y, font, TEXT_DIM, max_w);
     if song.facts.duet {
         let left = middle - width / 2.0 - sign_w;
         let (x, y, size) = (left + 10.0 * s, y + height / 2.0, 20.0 * s);
@@ -1652,7 +1680,7 @@ fn draw_cards<'a>(
                 hits: &mut *pen.hits,
                 ..*pen
             };
-            draw_record_card(&mut pen, card, radius, song, &state.filter);
+            draw_record_card(&mut pen, card, radius, song, state.reasons(song).title);
             layers.push(SongSelectCardLayer {
                 image: None,
                 chrome,
@@ -1861,8 +1889,13 @@ fn draw_playlist_sign(pen: &mut Pen, card: Rect, listed: &Listed) -> Rect {
 }
 
 /// Stands for a cover that is missing or still loading.
-fn draw_record_card(pen: &mut Pen, card: Rect, radius: f32, song: &SongIndexEntry, query: &str) {
-    let (title, artist) = (&song.title, &song.artist);
+fn draw_record_card(
+    pen: &mut Pen,
+    card: Rect,
+    radius: f32,
+    song: &SongIndexEntry,
+    found: Vec<std::ops::Range<usize>>,
+) {
     let Rect { x, y, w, h } = card;
     let top = ACCENT.lerp(SURFACE, 0.15);
     pen.list.gradient(x, y, w, h, radius, top, SURFACE, false);
@@ -1876,8 +1909,7 @@ fn draw_record_card(pen: &mut Pen, card: Rect, radius: f32, song: &SongIndexEntr
     let font = FontSpec::heading(w * 0.10);
     draw_search_label(
         pen,
-        title,
-        rsing_library::search::name_ranges(title, query, title, artist),
+        &Marked::new(&song.title, found),
         x + w * 0.5,
         y + h * 0.70,
         font,
@@ -2080,6 +2112,41 @@ mod tests {
         assert_eq!(selected(&app), "Song 38");
         press(&mut app, KeyCode::Home);
         assert_eq!(selected(&app), "Song 00");
+    }
+
+    #[test]
+    fn up_and_down_lead_through_the_groups_like_the_other_arrows_through_the_songs() {
+        let mut app = app_with(Settings::default());
+        for (i, song) in app.game.library.iter_mut().enumerate() {
+            let letter = (b'A' + (i / 4) as u8) as char;
+            song.artist = format!("{letter}{}", i % 4);
+        }
+        app.settings.group_by = GroupBy::Artist;
+        app.browsing.open_again();
+        app.update_song_select(16.0);
+        let songs = &app.game.library;
+        assert!(app.song_select.show_group(songs, "/artist/a0"));
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(group(&app), "/artist/a1");
+        app.modifiers = ModifiersState::SHIFT;
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(group(&app), "/artist/b0");
+        assert_eq!(app.song_select.category_heading(), "B");
+        assert!(app.browsing.held.heading_alpha() > 0.0);
+        press(&mut app, KeyCode::ArrowUp);
+        assert_eq!(group(&app), "/artist/a0");
+
+        app.modifiers = ModifiersState::empty();
+        app.key_down(KeyCode::ArrowDown, None);
+        app.hold_key(KeyCode::ArrowDown);
+        // The release of a key that was pressed before means nothing.
+        app.key_up(KeyCode::ArrowRight);
+        for _ in 0..1000 {
+            app.update_song_select(10.0);
+        }
+        assert_eq!(group(&app), "/artist/j3", "the last one");
+        app.key_up(KeyCode::ArrowDown);
+        assert!(!app.browsing.held.flying());
     }
 
     #[test]
@@ -2486,21 +2553,21 @@ mod tests {
     #[test]
     fn facts_name_what_the_chart_tells() {
         let mut song = library().remove(0);
-        assert_eq!(facts_line(&song, 9), "");
+        assert_eq!(facts_line(&song, 9, &[]).text, "");
         song.metadata.year = Some(1984);
         song.metadata.language = ["English", "French", "German"].map(String::from).into();
         song.metadata.genre = ["Pop", "Rock"].map(String::from).into();
         song.facts.length_ms = 222_000.0;
         assert_eq!(
-            facts_line(&song, 9),
+            facts_line(&song, 9, &[]).text,
             "1984  ·  English / French  ·  Pop / Rock  ·  3:42"
         );
         song.metadata.year = None;
         song.metadata.genre.clear();
-        assert_eq!(facts_line(&song, 9), "English / French  ·  3:42");
+        assert_eq!(facts_line(&song, 9, &[]).text, "English / French  ·  3:42");
         song.facts.duet = true;
         let expected = format!("{}  ·  English / French  ·  3:42", duet_sign());
-        assert_eq!(facts_line(&song, 9), expected);
+        assert_eq!(facts_line(&song, 9, &[]).text, expected);
     }
 
     /// The groups name every genre of a song, so the line about it does, too. A very long list
@@ -2519,7 +2586,7 @@ mod tests {
             let (mut list, mut hits) = (DrawList::new(), Vec::new());
             let mut pen = Pen::new(&gpu, &mut text, &mut list, &mut hits, 1280.0, 720.0);
             let (font, room) = (FontSpec::body(20.0 * pen.scale), 1280.0 * 0.56);
-            let line = fitting_facts(&mut pen, &song, version.map(Into::into), font, room);
+            let line = fitting_facts(&mut pen, &song, version, &[], font, room).text;
             let whole = pen.fit(&line, font, room, SMALLEST_LABEL).0 == line;
             (line, whole)
         };
@@ -2994,18 +3061,23 @@ mod tests {
         let mut text = TextRenderer::new();
         for (i, song) in fixture.library.iter_mut().enumerate() {
             song.metadata.edition = vec![format!("Edition {:03}", i / 5)];
+            song.artist = format!("{} {}", song.artist, i / 2);
         }
         for (name, search) in [
             ("folder", ""),
             ("search", "la"),
             ("no hits", "qqq"),
             ("1000 groups", ""),
+            ("artists", ""),
         ] {
             let mut state = SongSelectState::new(&fixture.library);
             fixture.refresh(&mut state);
             if name == "1000 groups" {
                 state.set_grouping(GroupBy::Edition, &fixture.library);
                 assert!(state.show_group(&fixture.library, "/edition/edition 999"));
+            }
+            if name == "artists" {
+                state.set_grouping(GroupBy::Artist, &fixture.library);
             }
             state.set_filter(search.into(), &fixture.library);
             let browsing = Browsing {
@@ -3018,7 +3090,12 @@ mod tests {
                 fixture.covers.begin_frame(&gpu, 16.0);
                 let start = std::time::Instant::now();
                 // Every tenth frame shows a new song.
-                state.browse(i32::from(frame % 10 == 0));
+                if name == "artists" {
+                    // As fast as a held key ever goes.
+                    state.browse_categories(i32::from(frame % 3 == 0), &fixture.library);
+                } else {
+                    state.browse(i32::from(frame % 10 == 0));
+                }
                 state.carousel.scroll = state.cursor as f64;
                 let (mut list, mut hits) = (DrawList::new(), Vec::new());
                 let view = fixture.view(&state, &browsing);

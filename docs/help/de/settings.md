@@ -30,7 +30,7 @@ hast, bleiben.
 
 - Erst ab dem nächsten Song gelten **Zeilenbonus**, **Gemeinsam singen**, **Alle Songs gleich laut**,
   **Videos per Hardware dekodieren** und das Einschalten von **Stimmen aufnehmen**.
-- Songordner, die Spielmodi und die Seite von Canti öffnen sich erst nach dem Song.
+- Songordner, das neue Einlesen der Songs, die Spielmodi und die Seite von Canti warten auf das Ende des Songs.
 - Eine andere Schwierigkeit zählt ab der Stelle, an der du bist. Das Ergebnis ist dann kein Rekord.
 
 <!-- id: Category-General -->
@@ -77,7 +77,7 @@ Songordner und Favoriten bleiben.
 ### Songs gruppieren nach
 
 Wofür die Gruppen in der Songauswahl stehen: **Ordner**, **Genre**, **Jahrzehnt**, **Sprache**, **Edition**,
-**Anfangsbuchstabe** oder **Medley**. In der Songauswahl ändert es auch `F4`. Siehe
+**Anfangsbuchstabe**, **Interpret** oder **Medley**. In der Songauswahl ändert es auch `F4`. Siehe
 [Gruppen](song-selection.md#gruppen).
 
 <!-- id: SongSort -->
@@ -96,7 +96,8 @@ das aus.
 <!-- id: SearchLyrics -->
 ### Auch im Liedtext suchen
 
-**An:** Was du tippst, wird auch im Liedtext gesucht. **Aus:** nur in Titel und Interpret.
+**An:** Was du tippst, wird auch im Liedtext gesucht. **Aus:** Nur der Liedtext fällt weg. Titel, Interpret, Jahr,
+Sprache, Genre, Edition und Schlagwörter [zählen immer](song-selection.md#suche).
 
 <!-- id: BestList -->
 ### Bestenliste am Song
@@ -145,6 +146,12 @@ Zeigt das Video des gewählten Songs hinter der Songauswahl.
 Öffnet die Liste deiner Songordner. Der erste ist der Hauptordner. `Enter` auf der letzten Zeile oder `F3`
 fügt einen hinzu, und `Entf` nimmt einen aus der Liste. Du kannst auch einen Ordner auf das Fenster ziehen,
 während die Liste offen ist. Deine Dateien bleiben, wo sie sind. Das Spiel liest die Songs sofort neu ein.
+
+<!-- id: ReadSongs -->
+### Songs neu einlesen
+
+Sucht in allen Ordnern nach neuen, geänderten und gelöschten Songs, ohne dass du das Spiel neu startest. Siehe
+[Neue Songs](songs.md#neue-songs).
 
 <!-- id: EveryVersion -->
 ### Alle Fassungen eines Songs
