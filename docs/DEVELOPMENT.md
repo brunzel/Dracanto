@@ -200,10 +200,12 @@ files to `packaging/icons`.
 | 100 rounds through all languages, without changed pixels or growing caches | GPU | `-p rsing-ui localization_gpu_language_cycle_soak -- --ignored --nocapture` |
 | Time to draw the singing screen | GPU | `-p rsing-bin measure_gameplay_draw_time -- --ignored --nocapture` |
 | Time to draw the song selection with 5,000 songs | GPU | `-p rsing-bin measure_song_select -- --ignored --nocapture` |
-| Time to prepare the song list | | `-p rsing-ui --test song_list -- --ignored --nocapture` |
 | Time to scan 3,000 songs | | `-p rsing-library --test scanner -- --ignored --nocapture` |
 | Statistics with 400,000 results | | `-p rsing-library benchmark_statistics -- --ignored --nocapture` |
 | Loudness of a song of four minutes | | `-p rsing-audio loudness_cost -- --ignored --nocapture` |
+
+The times of the search, the groups and the list with 20,000 invented songs come from
+`cargo run --release -p rsing-ui --example song_list`.
 
 `RSING_TEST_SONGS` is the absolute path of a song folder. For the test of song start and
 end, the first song in it needs audio and video. The tests only read the folder.
