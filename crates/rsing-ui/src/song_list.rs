@@ -472,6 +472,41 @@ impl SongSelectState {
         self.enter(songs, group.as_ref(), song);
     }
 
+    /// The songs were read again, and `place` knows where each of them is now. Group,
+    /// search and selected song stay, and [`Self::refresh`] has to fill the groups. If the
+    /// selected song is gone, the next one takes its place.
+    pub fn follow(&mut self, songs: &[SongIndexEntry], place: impl Fn(usize) -> Option<usize>) {
+        let selected = (0..self.visible.len())
+            .map(|step| self.visible[(self.cursor + step) % self.visible.len()])
+            .find_map(&place);
+        let moved = |list: &[usize]| list.iter().filter_map(|&song| place(song)).collect();
+        self.visible = moved(&self.visible);
+        for list in [&mut self.excluded_indices, &mut self.unmarked] {
+            *list = moved(list);
+        }
+        for tab in &mut self.tabs {
+            tab.songs = moved(&tab.songs);
+        }
+        self.seen = self.seen.iter().filter_map(|&song| place(song)).collect();
+        self.before_search = self.before_search.and_then(&place);
+        self.cursor = selected.and_then(|song| self.position(song)).unwrap_or(0);
+
+        let random = std::mem::take(&mut self.shuffled);
+        if !random.is_empty() {
+            let mut new = Lcg::from_system();
+            self.shuffled = songs.iter().map(|_| new.next_u64()).collect();
+            for (song, random) in random.into_iter().enumerate() {
+                if let Some(song) = place(song) {
+                    self.shuffled[song] = random;
+                }
+            }
+        }
+        self.names = songs.iter().map(Names::new).collect();
+        self.best = vec![None; songs.len()];
+        self.plays = vec![0; songs.len()];
+        self.categories = folders(songs.iter().filter(|song| self.offers(song)));
+    }
+
     /// An edit changed this song. Groups and order follow when the list opens
     /// again.
     pub fn renew(&mut self, songs: &[SongIndexEntry], index: usize) {
@@ -1817,6 +1852,74 @@ mod tests {
         // The setting leaves out the lyrics and nothing else.
         assert_eq!(found("rock 80s", true), [3, 0]);
         assert_eq!(found("deutsch rock", true), [4]);
+    }
+
+    #[test]
+    fn songs_that_are_read_again_keep_group_search_and_selection() {
+        let lib: Vec<_> = ["A", "B", "C", "D", "E"]
+            .map(|title| keyed(title, title, if title < "C" { "Pop" } else { "Rock" }))
+            .into();
+        let none = BTreeSet::new();
+        let context = ListContext {
+            favourites: &none,
+            history: None,
+            level: 0,
+            now: 0,
+        };
+        // C is gone, and two new songs stand in front.
+        let mut now = vec![keyed("X", "X", "Pop"), keyed("Y", "Y", "Jazz")];
+        now.extend(lib.iter().filter(|song| song.title != "C").cloned());
+        let place = |song: usize| match song {
+            2 => None,
+            song => Some(song + if song < 2 { 2 } else { 1 }),
+        };
+        let mut ss = SongSelectState::new(&lib);
+        ss.refresh(&lib, &context);
+        ss.show_group(&lib, "Rock");
+        ss.move_cursor(1, &lib);
+        assert_eq!(ss.selected(&lib), Some(3), "D");
+        ss.follow(&now, place);
+        assert_eq!(ss.selected(&now), Some(4), "still D");
+        ss.refresh(&now, &context);
+        assert_eq!((folder(&ss), ss.selected(&now)), ("Rock", Some(4)));
+        assert_eq!(ss.visible_indices(), [4, 5]);
+
+        // The next song takes the place of one that is gone.
+        let mut ss = SongSelectState::new(&lib);
+        ss.refresh(&lib, &context);
+        ss.show_group(&lib, "Rock");
+        assert_eq!(ss.selected(&lib), Some(2), "C");
+        ss.follow(&now, place);
+        ss.refresh(&now, &context);
+        assert_eq!((folder(&ss), ss.selected(&now)), ("Rock", Some(4)));
+
+        // A search goes on and still knows the song before it.
+        let mut ss = SongSelectState::new(&lib);
+        ss.refresh(&lib, &context);
+        ss.show_group(&lib, "Pop");
+        ss.move_cursor(1, &lib);
+        assert_eq!(ss.selected(&lib), Some(1), "B");
+        ss.set_filter("d".into(), &lib);
+        ss.set_queued_songs(&lib, &[4]);
+        ss.follow(&now, place);
+        ss.refresh(&now, &context);
+        assert_eq!(ss.selected(&now), Some(4), "D");
+        ss.set_filter("e".into(), &now);
+        assert_eq!(ss.selected(&now), None, "E waits in the queue");
+        ss.set_filter(String::new(), &now);
+        assert_eq!((folder(&ss), ss.selected(&now)), ("Pop", Some(3)));
+
+        // A random order stays as it was, too.
+        let mut ss = SongSelectState::new(&lib);
+        ss.set_sort(SongSort::Random, &lib);
+        ss.refresh(&lib, &context);
+        let kept = |song: &usize| place(*song);
+        let before: Vec<_> = ss.visible_indices().iter().filter_map(kept).collect();
+        ss.follow(&now, place);
+        ss.refresh(&now, &context);
+        let after = ss.visible_indices().iter().copied();
+        assert_eq!(after.filter(|song| *song > 1).collect::<Vec<_>>(), before);
+        assert_eq!(ss.visible_indices().len(), now.len());
     }
 
     #[test]
