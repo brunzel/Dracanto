@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.1
 
 - Pitch detection hears much better beside loudspeakers, above all with phones and loud music. Fewer wrong octaves, also with headphones
 - Music from the loudspeakers hardly earns points any more when nobody sings

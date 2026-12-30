@@ -32,7 +32,7 @@ body:
     attributes:
       label: Version of Dracanto
       description: It is on the start screen.
-      placeholder: "1.4.0"
+      placeholder: "1.4.1"
     validations:
       required: true
   - type: dropdown

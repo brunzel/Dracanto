@@ -4,9 +4,9 @@ Dracanto uses the playing song to find out how late each microphone hears the lo
 It takes that sound away and then looks for the pitch of the singer. The same Rust code runs
 on the computer for local microphones and in the browser for phones.
 
-Version 1.4 introduced the method. It had been tested with synthetic tones and with rooms of
+Version 1.4.0 introduced the method. It had been tested with synthetic tones and with rooms of
 four reflections. A test with real singing in simulated living rooms showed how much was
-missing, so all three parts were rebuilt:
+missing, so all three parts were rebuilt for 1.4.1. The tables call the old version 1.4:
 
 | Real singing in simulated rooms, songs that were not used for tuning | 1.4 | Now |
 |---|---:|---:|
