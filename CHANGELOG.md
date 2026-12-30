@@ -13,6 +13,7 @@
 - While singing: the names of the tones (C, C#, D …) at the left edge of the note sheet, if you want (**Settings → Notes and lyrics**)
 - Statistics: delete results (`Delete`): only one, all of a day, a song or a singer, or all of them. The game asks first and keeps a copy
 - Song editor: every note has its name (C, C#, D …), and the bar with all lines shows the start of the preview and both ends of the medley clearly
+- The window gets every frame only when it is finished. Meant against a short veil over the whole picture, which was seen on Windows with an AMD graphics chip and a TV
 
 ## 1.4.1
 
