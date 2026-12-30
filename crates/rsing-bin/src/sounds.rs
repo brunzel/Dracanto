@@ -303,7 +303,9 @@ impl App {
             self.sounds.play(BELL);
         }
 
-        let number = (state == AppState::Countdown && self.game.countdown_ms > 0.0)
+        // The title of a song in Karaoke has no number.
+        let counts = state == AppState::Countdown && !self.game.session.karaoke;
+        let number = (counts && self.game.countdown_ms > 0.0)
             .then(|| (self.game.countdown_ms / 1000.0).ceil().clamp(1.0, 3.0) as u8);
         let before = std::mem::replace(&mut self.sounds.number, number);
         if audible && number.is_some() && number != before {

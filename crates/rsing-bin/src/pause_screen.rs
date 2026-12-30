@@ -62,6 +62,10 @@ impl App {
             }
             KeyCode::KeyE => self.open_song_settings(),
             KeyCode::KeyK => return self.stage_key(key),
+            // Behind the last song of a list there is none, and it does not mean "No".
+            KeyCode::KeyN if self.game.session.karaoke => {
+                return self.karaoke.queue.next().is_none();
+            }
             // There is nothing to confirm: values apply at once.
             KeyCode::Enter | KeyCode::NumpadEnter => return row != PauseRow::Buttons,
             _ => return false,
@@ -123,6 +127,8 @@ impl App {
             artist: session.song.metadata.artist.clone(),
             note: if let Some(note) = self.gamepad.pause_note() {
                 note.into()
+            } else if let Some(place) = self.karaoke.queue.place() {
+                rsing_ui::karaoke::place_label(place)
             } else if medley.enabled {
                 let year = session.song.metadata.year;
                 song_start::medley_place(medley.played, medley.total, year)
@@ -153,7 +159,7 @@ pub(super) fn draw(
     scene: &PauseScene,
     alpha: f32,
     focus: ConfirmChoice,
-    can_restart: bool,
+    controls: mouse::GameplayControls,
     gpu: &Gpu,
     text: &mut TextRenderer,
     list: &mut DrawList,
@@ -167,23 +173,41 @@ pub(super) fn draw(
     rsing_ui::motion::mark_dialog(list.items.len());
     pause::draw(scene, text, gpu, list, w, h, hits);
     let selected = (scene.row == PauseRow::Buttons).then_some(focus);
-    let mut buttons = vec![
-        (tr("Resume"), Command::Pause, ConfirmChoice::Resume),
-        (tr("Settings"), Command::Settings, ConfirmChoice::Settings),
-        (tr("Leave"), Command::Back, ConfirmChoice::Abort),
-    ];
-    if can_restart {
-        let restart = (tr("Restart"), Command::Restart, ConfirmChoice::Restart);
-        buttons.insert(1, restart);
-    }
-    let rects = pause::buttons(buttons.len(), w, h);
+    let buttons: Vec<_> = choices(controls)
+        .into_iter()
+        .map(|choice| match choice {
+            ConfirmChoice::Resume => (tr("Resume"), Command::Pause, choice),
+            ConfirmChoice::Restart => (tr("Restart"), Command::Restart, choice),
+            ConfirmChoice::NextSong => (tr("Next song"), Command::NextSong, choice),
+            ConfirmChoice::Settings => (tr("Settings"), Command::Settings, choice),
+            // There is no question behind it, so it says where it leads.
+            ConfirmChoice::Abort if controls.karaoke => {
+                (tr("Song selection"), Command::Back, choice)
+            }
+            ConfirmChoice::Abort => (tr("Leave"), Command::Back, choice),
+        })
+        .collect();
+    let singers = scene.singers.len();
+    let rects = pause::buttons(buttons.len(), singers, w, h);
     mouse::draw_buttons(rects, &buttons, selected, gpu, text, list, w, h, hits);
     if alpha < 1.0 {
         hits.truncate(targets);
         rsing_ui::motion::take_focus();
         list.present_since(start, [0.0; 2], alpha);
     }
-    (scene.has_cover).then(|| (pause::cover(w, h), alpha))
+    (scene.has_cover).then(|| (pause::cover(singers, w, h), alpha))
+}
+
+/// The buttons of the pause screen, from left to right.
+pub(super) fn choices(controls: mouse::GameplayControls) -> Vec<ConfirmChoice> {
+    use ConfirmChoice::{Abort, NextSong, Restart, Resume, Settings};
+    let mut choices = vec![Resume, Restart, NextSong, Settings, Abort];
+    choices.retain(|choice| match choice {
+        Restart => controls.restart,
+        NextSong => controls.next,
+        _ => true,
+    });
+    choices
 }
 
 #[cfg(test)]

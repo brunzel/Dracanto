@@ -33,6 +33,7 @@ mod frame_stats;
 mod gamepad;
 mod help;
 mod jukebox;
+mod karaoke;
 mod medley;
 mod microphones;
 mod model_test;
@@ -529,6 +530,7 @@ struct App {
     sing_menu: rsing_ui::mode_cards::CardPage,
     party_menu: rsing_ui::mode_cards::CardPage,
     medley: medley::MedleyMode,
+    karaoke: karaoke::Karaoke,
     challenge_setup: rsing_ui::challenge::Setup,
     /// The contest that is running, its people and its rules.
     contest: party::Contest,
@@ -726,6 +728,7 @@ impl App {
             sing_menu,
             party_menu,
             medley: medley::MedleyMode::new(),
+            karaoke: Default::default(),
             challenge_setup,
             contest,
             statistics: Default::default(),
@@ -1085,9 +1088,13 @@ impl App {
                     }
                 }
                 Some(rsing_ui::ConfirmChoice::Restart) => self.restart_song(),
+                Some(rsing_ui::ConfirmChoice::NextSong) => self.next_queued_song(),
                 Some(rsing_ui::ConfirmChoice::Settings) => self.open_song_settings(),
                 None => {}
             }
+            return;
+        }
+        if self.karaoke_key(key) {
             return;
         }
         match self.game.state {
@@ -1232,11 +1239,9 @@ impl App {
                 if let Some(choice) = self.confirm_choice(key) {
                     self.game.state = AppState::Settings;
                     self.settings.canti = match choice {
-                        rsing_ui::ConfirmChoice::Resume | rsing_ui::ConfirmChoice::Settings => {
-                            return self.mascot.rejoice();
-                        }
                         rsing_ui::ConfirmChoice::Restart => CantiPlace::NotSinging,
                         rsing_ui::ConfirmChoice::Abort => CantiPlace::Nowhere,
+                        _ => return self.mascot.rejoice(),
                     };
                     self.save_settings();
                 }
@@ -1362,17 +1367,14 @@ impl App {
             KeyCode::KeyR => rsing_ui::menu::KeyCode::KeyR,
             _ => return None,
         };
-        use rsing_ui::ConfirmChoice::{Abort, Restart, Resume, Settings};
-        let choices: &[_] = match self.game.state {
-            AppState::ConfirmCanti => &[Resume, Restart, Abort],
-            AppState::ConfirmCopy => &[Restart, Abort],
-            AppState::Gameplay if self.gameplay_controls().restart => {
-                &[Resume, Restart, Settings, Abort]
-            }
-            AppState::Gameplay => &[Resume, Settings, Abort],
-            _ => &[Resume, Abort],
+        use rsing_ui::ConfirmChoice::{Abort, Restart, Resume};
+        let choices = match self.game.state {
+            AppState::ConfirmCanti => vec![Resume, Restart, Abort],
+            AppState::ConfirmCopy => vec![Restart, Abort],
+            AppState::Gameplay => pause_screen::choices(self.gameplay_controls()),
+            _ => vec![Resume, Abort],
         };
-        self.dialog_focus.key_among(k, choices)
+        self.dialog_focus.key_among(k, &choices)
     }
 
     /// The buttons over a running song rest until somebody reaches for them.
@@ -1391,6 +1393,8 @@ impl App {
                     skip: session.skip_target().is_some(),
                     visible: session.show.controls_alpha() > 0.0,
                     restart: session.paused && session.playback.restartable,
+                    karaoke: self.game.session.karaoke,
+                    next: self.karaoke.queue.next().is_some(),
                 }
             }
             _ => Default::default(),
@@ -1400,6 +1404,10 @@ impl App {
     /// Apply the settings of the microphone page and the singers' own
     /// difficulties to a new song.
     fn configure_engine(&self, engine: &mut rsing_ui::GameplayEngine) {
+        if self.game.session.karaoke {
+            // Nobody is heard, so nothing arrives late.
+            return engine.set_mic_delays(&vec![0.0; engine.difficulties().len()]);
+        }
         engine.set_player_difficulties(&self.round_difficulties(engine.difficulties().len()));
         engine.set_mic_delays(&self.player_inputs.delays_ms(&self.settings));
         engine.set_mic_gate(self.settings.mic_gate_db as f64);
@@ -1502,7 +1510,9 @@ impl App {
             self.begin_medley();
             return;
         }
-        if !self.statistics.can_start() {
+        // In Karaoke nobody is a player: nobody is heard, and nothing is written down.
+        let karaoke = self.game.session.karaoke;
+        if !karaoke && !self.statistics.can_start() {
             self.game.state = self.song_selection_state();
             return;
         }
@@ -1571,7 +1581,7 @@ impl App {
         }
         phases.mark("audio");
 
-        if audio_failed || (self.in_contest() && !audio_started) {
+        if audio_failed || ((self.in_contest() || karaoke) && !audio_started) {
             self.refuse_song("This song's audio can't be played. Choose another song.");
             return;
         }
@@ -1583,13 +1593,20 @@ impl App {
             }),
         };
         phases.mark("video open");
-        let num_players = self.game.session.num_players.max(1);
-        let mut mic = self.take_mic(num_players);
+        let num_players = match karaoke {
+            true => 0,
+            false => self.game.session.num_players.max(1),
+        };
+        let mut mic = match karaoke {
+            // It never listens.
+            true => rsing_platform::mic::MicCapture::new(44100, 2048, 0),
+            false => self.take_mic(num_players),
+        };
         phases.mark("mic");
         let view = self.stage_view();
         let song_start::Stage { voices, mut show } = self.counting.take_stage(&song, view);
         show.start_hidden(self.hidden_parts());
-        let difficulties = self.round_difficulties(num_players);
+        let difficulties = self.round_difficulties(parts.len());
         let mut engine = rsing_ui::GameplayEngine::with_voices(
             &song,
             &voices,
@@ -1635,9 +1652,12 @@ impl App {
             return;
         }
         self.ui_motion.start_revision = self.ui_motion.start_revision.wrapping_add(1);
-        let recording = self.record_start(&song, &entry.category, &engine);
-        self.start_voice_recording(&mic, &song, &names);
-        self.screen = Screen::Gameplay(Box::new(GameplaySession {
+        let mut recording = None;
+        if !karaoke {
+            recording = self.record_start(&song, &entry.category, &engine);
+            self.start_voice_recording(&mic, &song, &names);
+        }
+        let mut session = Box::new(GameplaySession {
             song,
             voices,
             engine,
@@ -1663,7 +1683,13 @@ impl App {
                 video_gap_ms,
                 ..Default::default()
             },
-        }));
+        });
+        if karaoke {
+            self.karaoke.queue.arrive();
+            self.karaoke.shown_ms = 0.0;
+            session.play_with_lead();
+        }
+        self.screen = Screen::Gameplay(session);
     }
 
     /// Natural completion: compute results and show the results screen.
@@ -1672,6 +1698,9 @@ impl App {
         else {
             return;
         };
+        if self.game.session.karaoke {
+            return self.finish_karaoke_song(&session);
+        }
         session.engine.settle();
         if self.medley.enabled {
             self.finish_medley(session);
@@ -1855,12 +1884,18 @@ impl App {
             _ => return,
         };
         self.reset_dialog_focus();
+        let queue = std::mem::take(&mut self.karaoke.queue);
         self.abort_song();
+        self.karaoke.queue = queue;
         self.game.sing_again();
         if let (Some(path), Some(decoded)) = (self.selected_audio_path(), decoded) {
             self.reuse_audio(path, decoded);
         }
         self.song_files.provide(path, song);
+        if self.game.session.karaoke && self.song_audio.is_ready() {
+            // Everybody knows what is sung, so its title does not come again.
+            self.game.countdown_ms = 0.0;
+        }
     }
 
     /// Spare a song that starts again the decoding, unless it has to become
@@ -1874,6 +1909,9 @@ impl App {
     /// Confirmed abort (leave dialog): stop media and return to the screen
     /// where the song was chosen, without results.
     fn abort_song(&mut self) {
+        if self.game.session.karaoke {
+            return self.leave_karaoke_song();
+        }
         if let Screen::Gameplay(mut session) = std::mem::replace(&mut self.screen, Screen::None) {
             if self.medley.enabled {
                 session.mic.stop();
@@ -2745,6 +2783,7 @@ impl App {
                             reading: self.library_reading.is_some(),
                             edit_hint: self.editor_setup.song_list_hint(),
                             leaders: self.statistics.leaders_of(selected, &self.settings),
+                            karaoke: game.session.karaoke,
                             eq_levels: &equalizer.levels,
                             motion: Some((&self.ui_motion.captions, &self.ui_motion.carousel)),
                         },
@@ -2863,6 +2902,24 @@ impl App {
                 self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
                 frame.present(renderer.gpu());
                 return;
+            }
+            AppState::Countdown if game.session.karaoke => {
+                let song = game.selected_song();
+                let queue = &self.karaoke.queue;
+                let card = rsing_ui::karaoke::TitleCard {
+                    title: song.map_or("", |song| &song.title),
+                    artist: song.map_or("", |song| &song.artist),
+                    place: queue.place(),
+                    more: queue.next().is_some(),
+                    has_cover: song_pictures.has_cover(),
+                    remaining_ms: game.countdown_ms,
+                    waits: counting.waits(),
+                    held: counting.paused,
+                    age_ms: counting.age_ms(),
+                };
+                let hits = &mut self.hit_regions;
+                song_cover =
+                    karaoke::draw_title(&card, video_drawn, gpu, text, &mut list, wf, hf, hits);
             }
             AppState::Countdown => {
                 let medley = self.medley.enabled;
@@ -2994,16 +3051,29 @@ impl App {
                         },
                         ..rsing_ui::gameplay::GameplayView::new(voices)
                     };
-                    rsing_ui::gameplay::draw_gameplay(
-                        text,
-                        gpu,
-                        &mut list,
-                        clock_ms.unwrap_or(0.0),
-                        &view,
-                        show,
-                        wf,
-                        hf,
-                    );
+                    let clock_ms = clock_ms.unwrap_or(0.0);
+                    if gameplay_controls.karaoke {
+                        self.karaoke.shown_ms += self.ui_motion.dt;
+                        let mouse::GameplayControls { skip, next, .. } = gameplay_controls;
+                        let buttons = rsing_ui::singing::karaoke_controls(text, skip, next, wf, hf);
+                        rsing_ui::singing::draw_karaoke(
+                            text,
+                            gpu,
+                            &mut list,
+                            // The words are ahead of a song that waits for them.
+                            clock_ms - count_ms.unwrap_or(0.0),
+                            &view,
+                            buttons,
+                            self.karaoke.entered(),
+                            show,
+                            wf,
+                            hf,
+                        );
+                    } else {
+                        rsing_ui::gameplay::draw_gameplay(
+                            text, gpu, &mut list, clock_ms, &view, show, wf, hf,
+                        );
+                    }
                     if let Some(referee) = self.contest.referee() {
                         let overlay = rsing_ui::rules_screen::Overlay {
                             referee,
@@ -3043,7 +3113,7 @@ impl App {
                             scene,
                             *alpha,
                             self.dialog_focus,
-                            playback.restartable,
+                            gameplay_controls,
                             gpu,
                             text,
                             &mut list,
@@ -5165,7 +5235,10 @@ mod starlight_visual_tests {
                                 &paused,
                                 1.0,
                                 dialog_focus,
-                                true,
+                                mouse::GameplayControls {
+                                    restart: true,
+                                    ..Default::default()
+                                },
                                 &gpu,
                                 &mut text,
                                 &mut list,
@@ -5260,6 +5333,7 @@ mod starlight_visual_tests {
                             skip: scene == "play-cue",
                             visible: true,
                             restart: scene.starts_with("play-paused"),
+                            ..Default::default()
                         },
                         scene == "home-quit",
                         dialog_focus,

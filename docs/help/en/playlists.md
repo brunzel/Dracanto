@@ -2,7 +2,7 @@
 
 A playlist is a list of songs that you put together. You can sing it as a medley, browse it
 in the song selection, or let a [Challenge](challenge.md) or [Teams](party.md) draw their songs
-from it.
+from it. In [Karaoke](karaoke.md) its songs follow each other by themselves.
 
 ## Put songs into a playlist
 

@@ -157,6 +157,7 @@ pub enum Row {
     CollageVolume,
     SongVolume,
     VocalLevel,
+    KaraokeVocals,
     Demucs,
     MatchLoudness,
     Clicks,
@@ -282,6 +283,7 @@ fields! {
     SingTogether => singing.sing_together,
     SongVolume => singing.song_volume,
     VocalLevel => singing.vocal_level,
+    KaraokeVocals => singing.karaoke_vocals,
     Demucs => demucs,
     MatchLoudness => singing.match_loudness,
     Clicks => singing.clicks,
@@ -309,7 +311,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 88] = [
+    pub const ALL: [Self; 89] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -358,6 +360,7 @@ impl Row {
         Self::CollageVolume,
         Self::SongVolume,
         Self::VocalLevel,
+        Self::KaraokeVocals,
         Self::Demucs,
         Self::MatchLoudness,
         Self::Clicks,
@@ -449,6 +452,7 @@ impl Row {
             | Self::SongVolume
             | Self::Demucs
             | Self::VocalLevel
+            | Self::KaraokeVocals
             | Self::MatchLoudness
             | Self::Clicks
             | Self::EditorNotes => Category::Sound,
@@ -553,6 +557,7 @@ impl Row {
             Self::SongVolume => "Song volume",
             Self::Demucs => "Vocal separation",
             Self::VocalLevel => "Original vocals",
+            Self::KaraokeVocals => "Original vocals in Karaoke",
             Self::MatchLoudness => "Same loudness for all songs",
             Self::Clicks => "Clicks",
             Self::EditorNotes => "Notes in the editor",
@@ -646,6 +651,7 @@ impl Row {
             Self::SingTogether => "All singers share the average of their points. No score becomes a record, and a challenge ignores it.",
             Self::Demucs => "Download HTDemucs, benchmark and listen to a sample.",
             Self::VocalLevel => "Adjust vocals with a backing track or the stereo filter.",
+            Self::KaraokeVocals => "For Karaoke only. At 0% the original voice is left out as far as the song allows it.",
             Self::SongVolume => "Volume of the song while you sing. Page Up and Page Down change it during a song.",
             Self::MatchLoudness => "Bring quiet and loud recordings to a similar volume. It applies to the next song that is loaded.",
             Self::Clicks => "Clicks help with the rhythm. They come from the loudspeakers only; with loud ones the microphone may hear them.",
@@ -693,6 +699,7 @@ impl Row {
             Self::MicGain => return format!("{:+} dB", singing.mic_gain_db),
             Self::SongVolume => return volume(singing.song_volume),
             Self::VocalLevel => return volume(singing.vocal_level),
+            Self::KaraokeVocals => return volume(singing.karaoke_vocals),
             Self::Difficulty => return title_case(tr(&settings.difficulty)),
             Self::MedleyLead => return format!("{} s", settings.medley_lead),
             Self::MedleyPause if settings.medley_pause == 0 => "Off",
@@ -897,6 +904,7 @@ impl Row {
                 | Self::PreviewFade
                 | Self::SongVolume
                 | Self::VocalLevel
+                | Self::KaraokeVocals
                 | Self::MicGain
                 | Self::StickSensitivity
                 | Self::DuelShare
@@ -1055,6 +1063,10 @@ impl Row {
             Self::SingTogether => singing.sing_together ^= true,
             Self::VocalLevel => {
                 singing.vocal_level = (singing.vocal_level + step * SONG_VOLUME_STEP).clamp(0, 100);
+            }
+            Self::KaraokeVocals => {
+                let level = singing.karaoke_vocals + step * SONG_VOLUME_STEP;
+                singing.karaoke_vocals = level.clamp(0, 100);
             }
             Self::SongVolume => {
                 let volume = singing.song_volume + step * SONG_VOLUME_STEP;
@@ -1700,7 +1712,7 @@ mod tests {
                 if matches!(
                     (row, delta),
                     (Row::SongVolume | Row::VocalLevel | Row::PreviewVolume, 1)
-                        | (Row::MicGain, -1)
+                        | (Row::MicGain | Row::KaraokeVocals, -1)
                 ) {
                     continue;
                 }
@@ -1927,7 +1939,13 @@ mod tests {
             let value = row.value(&Settings::default());
             let number = value.contains(|ch: char| ch.is_ascii_digit());
             // These numbers are off out of the box.
-            let number = number || [Row::SkipIntro, Row::SkipBreaks, Row::SkipOutro].contains(&row);
+            let off = [
+                Row::SkipIntro,
+                Row::SkipBreaks,
+                Row::SkipOutro,
+                Row::KaraokeVocals,
+            ];
+            let number = number || off.contains(&row);
             // A choice of three picture sizes, not a number.
             let number = number && row != Row::CameraSize;
             assert_eq!(row.counts(), number, "{row:?} {value}");

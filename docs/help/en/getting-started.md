@@ -38,6 +38,7 @@ to the players. `Esc` always leads back one level, from a mode to its page and f
 |---|---|
 | **Normal** | one song for 1–6 [players](players.md), with points |
 | **Medley** | [excerpts](medley.md) of several songs in a row |
+| **Karaoke** | [large lyrics](karaoke.md) without points and microphones |
 
 <!-- id: Party -->
 ### Party

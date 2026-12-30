@@ -196,6 +196,7 @@ impl Fixture {
             // The key that most players have, wherever the picture is made.
             edit_hint: Some(editor::song_list_hint(open_key())),
             leaders: &[],
+            karaoke: false,
             eq_levels: &[0.3; 16],
             motion: None,
         }

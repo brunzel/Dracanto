@@ -321,6 +321,7 @@ impl App {
             favourite: self.settings.favourites.contains(&song.facts.key),
             medley: rsing_ui::song_list::suits_medley(song, tagged),
             queueing: self.medley.enabled,
+            karaoke: self.game.session.karaoke,
             group_songs: medley_songs(group, library, tagged).len(),
             gamepad: self.gamepad.in_use(),
         };
@@ -696,6 +697,7 @@ impl App {
         let (lists, library) = (&self.panels.lists, &self.game.library);
         let song = self.song_select.selected(library);
         let mut panel = PlaylistPanel::new(song, lists, library);
+        panel.no_medley = self.game.session.karaoke;
         if let Some(list) = self.playlist_at_hand() {
             panel.select(list, lists, library);
         }
@@ -1280,11 +1282,9 @@ pub(super) mod tests {
         let panel = match name {
             "menu" => Panel::Menu(SongMenu::new(Offers {
                 song: "Canti & the Embers – Dragonlight".into(),
-                favourite: false,
                 medley: true,
-                queueing: false,
                 group_songs: 42,
-                gamepad: false,
+                ..Default::default()
             })),
             "playlist" => {
                 lists.press(Press::Into, &mut panels.lists, library);

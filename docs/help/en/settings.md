@@ -372,6 +372,12 @@ While singing or paused, press `U` to lower the vocal level by five percentage p
 or `I` to raise it by five. Press `K` to switch for this song.
 You can also use the [slider in the pause menu](singing.md#pause).
 
+<!-- id: KaraokeVocals -->
+### Original vocals in Karaoke
+
+The same for [Karaoke](karaoke.md), which has a level of its own. Normally it is 0%, so that you sing alone. In
+Karaoke, `U`, `I` and `K` change this level and leave the one for normal singing as it is.
+
 <!-- id: Demucs -->
 ### Vocal separation
 

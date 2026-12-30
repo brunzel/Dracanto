@@ -403,7 +403,8 @@ pub(super) fn draw(
 
     let start = list.items.len();
     let song = &view.voices[sheets[0].voice].song;
-    draw_header(text, gpu, list, song, view, show, w, w, h);
+    let buttons = hud_controls(text, view.difficulty, view.can_skip, w, h);
+    draw_header(text, gpu, list, song, buttons, show, w, w, h);
     if show.recording {
         draw_recording(text, gpu, list, w, h);
     }

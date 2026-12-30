@@ -39,6 +39,8 @@ pub struct PlaylistPanel {
     marked: Vec<bool>,
     /// Something that went wrong or was just done.
     pub notice: Option<String>,
+    /// A medley cannot begin here.
+    pub no_medley: bool,
 }
 
 /// What the application has to do after a key.
@@ -70,6 +72,7 @@ impl PlaylistPanel {
             first: false,
             marked: Vec::new(),
             notice: None,
+            no_medley: false,
         };
         panel.mark(lists, library);
         panel
@@ -136,6 +139,9 @@ impl PlaylistPanel {
         library: &[SongIndexEntry],
     ) -> Outcome {
         self.notice = None;
+        if self.no_medley && press == Press::Medley {
+            return Outcome::Stay;
+        }
         let outcome = match self.page.clone() {
             Page::Lists => self.press_lists(press, lists, library),
             Page::Songs(list) => self.press_songs(list, press, lists, library),
@@ -378,6 +384,9 @@ impl PlaylistPanel {
         };
         if let Some(notice) = &self.notice {
             (view.note, view.alert) = (notice.clone(), true);
+        }
+        if self.no_medley {
+            view.buttons.retain(|button| button.press != Press::Medley);
         }
         view
     }

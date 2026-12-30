@@ -124,6 +124,11 @@ impl App {
                 return ("settings", Some(heading));
             }
             AppState::SongSelect if self.medley.enabled => ("medley", None),
+            AppState::SongSelect | AppState::Countdown | AppState::Gameplay
+                if self.game.session.karaoke =>
+            {
+                ("karaoke", None)
+            }
             AppState::Party => self.contest.help(),
             _ => help::page_for(state),
         };
@@ -500,6 +505,8 @@ mod tests {
         assert_eq!(app.page_here(), ("modes", None));
         app.open_party();
         assert_eq!(app.page_here(), ("party", None));
+        app.open_karaoke();
+        assert_eq!(app.page_here(), ("karaoke", None));
     }
 
     #[test]

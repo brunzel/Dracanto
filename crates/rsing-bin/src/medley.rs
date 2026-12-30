@@ -425,6 +425,7 @@ impl App {
         self.game.state == AppState::SongSelect
             && !self.medley.enabled
             && !self.in_contest()
+            && !self.game.session.karaoke
             && !self.song_select.challenge_only
     }
     fn no_medley_songs(&mut self) {

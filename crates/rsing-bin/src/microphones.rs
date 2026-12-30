@@ -548,7 +548,9 @@ impl App {
         }
         let players = match self.game.state {
             AppState::PlayerSelect => self.player_select.num_players,
-            AppState::Countdown => self.game.session.num_players.max(1),
+            AppState::Countdown if !self.game.session.karaoke => {
+                self.game.session.num_players.max(1)
+            }
             _ => match self.checked_players() {
                 Some(players) => players,
                 None => {
@@ -574,6 +576,9 @@ impl App {
         let Screen::Gameplay(session) = &mut self.screen else {
             return;
         };
+        if session.num_players == 0 {
+            return;
+        }
         let inputs = session.mic.inputs();
         self.player_inputs.note(inputs.clone());
         let delays = self.player_inputs.delays_ms(&self.settings);
@@ -612,6 +617,9 @@ impl App {
 
     /// The delay of the slowest microphone in this round.
     pub(super) fn slowest_mic_ms(&self) -> f64 {
+        if self.game.session.karaoke {
+            return 0.0;
+        }
         let players = self.game.session.num_players;
         self.player_inputs.slowest_ms(&self.settings, players)
     }

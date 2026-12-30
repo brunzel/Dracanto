@@ -62,7 +62,10 @@ impl GameplaySession {
         if start < self.audio.position_ms() && !self.engine.all_decided() {
             self.jump_to(start, videos);
         }
-        if self.waits_for_singers() {
+        if self.num_players == 0 {
+            // Karaoke: nobody loses points, so no number holds up the song.
+            self.play_with_lead();
+        } else if self.waits_for_singers() {
             self.playback.count_ms = Some(COUNT_MS);
         } else {
             self.audio.resume();
@@ -158,7 +161,8 @@ impl App {
     /// scored is sung in the outro, so the result stays.
     /// The question can be switched off, but a contest always asks.
     pub(super) fn ask_or_leave_song(&mut self) {
-        if self.settings.ask_to_leave || self.in_contest() {
+        // Karaoke has nothing to lose.
+        if (self.settings.ask_to_leave || self.in_contest()) && !self.game.session.karaoke {
             self.open_confirmation(AppState::ConfirmExit);
         } else {
             self.leave_song();
@@ -167,6 +171,7 @@ impl App {
 
     pub(super) fn leave_song(&mut self) {
         match &mut self.screen {
+            _ if self.game.session.karaoke => self.leave_karaoke_song(),
             // Only the pause for the points of the last song is left.
             Screen::Gameplay(session) if self.medley.is_done(session.audio.position_ms()) => {
                 self.game.state = AppState::Gameplay;

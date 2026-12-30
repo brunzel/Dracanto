@@ -1,7 +1,9 @@
 //! Drawing of the singing screen. All decisions come from the song model, the
 //! show state and the engine; this module only turns them into shapes.
 
+mod karaoke;
 mod retro;
+pub use karaoke::{controls as karaoke_controls, draw as draw_karaoke};
 pub use retro::{dial as retro_dial, places as retro_places, RetroPlace};
 
 use crate::feedback::{
@@ -10,7 +12,9 @@ use crate::feedback::{
 use crate::i18n::{numbered, tr};
 use crate::lyrics::{draw_aside, draw_lyrics, LyricsScene};
 use crate::mic_test::mic_notice;
+use crate::pad::caption;
 use crate::performance::grade_color;
+use crate::pointer::Command;
 use crate::shapes::player_mark;
 use crate::sheet::{self, NoteTiming, NoteVisual, SheetLayout, SungRun};
 use crate::show::{Show, Shown, Singer, SongRecord, LONG_NOTE_MS, STREAK_SHOWN};
@@ -550,7 +554,9 @@ pub fn draw_gameplay(
     // Two voices are no contest, so nobody gets the crown.
     let crowned = sung.len() == 1 && full * scores > 0.0;
     let artist_end = artist_end(&layout, crowned);
-    draw_header(text, gpu, list, song, view, show, artist_end, width, height);
+    let (w, h) = (width, height);
+    let buttons = hud_controls(text, view.difficulty, view.can_skip, w, h);
+    draw_header(text, gpu, list, song, buttons, show, artist_end, w, h);
     if show.recording {
         draw_recording(text, gpu, list, width, height);
     }
@@ -1532,6 +1538,9 @@ fn draw_bursts(list: &mut DrawList, sheets: &[Sheet], feedback: &PerformanceFeed
 
 // ------------------------------------------------------------------ HUD
 
+/// A button of the singing screen: its place, its words and what it does.
+pub type HudButton = (Rect, String, Command);
+
 /// Drawn HUD controls and their mouse targets share translated physical bounds.
 pub fn hud_controls(
     text: &mut TextRenderer,
@@ -1539,9 +1548,7 @@ pub fn hud_controls(
     can_skip: bool,
     w: f32,
     h: f32,
-) -> Vec<(Rect, String, crate::pointer::Command)> {
-    use crate::{pad::caption, pointer::Command, viewport_scale};
-    let s = viewport_scale(w, h);
+) -> Vec<HudButton> {
     let mut captions = vec![
         (
             caption("D", &capitalized(tr(difficulty))),
@@ -1554,6 +1561,17 @@ pub fn hud_controls(
     if can_skip {
         captions.insert(0, (caption("S", tr("Skip")), Command::Skip));
     }
+    hud_row(text, captions, w, h)
+}
+
+/// Buttons side by side, up to the right edge.
+fn hud_row(
+    text: &mut TextRenderer,
+    captions: Vec<(String, Command)>,
+    w: f32,
+    h: f32,
+) -> Vec<HudButton> {
+    let s = sheet::viewport_scale(w, h);
     let widths: Vec<_> = captions
         .iter()
         .map(|(caption, _)| text.measure(caption, FontSpec::body(18.0 * s), None).0 + 24.0 * s)
@@ -1593,7 +1611,7 @@ fn draw_header(
     gpu: &Gpu,
     list: &mut DrawList,
     song: &rsing_format::Song,
-    view: &GameplayView<'_>,
+    buttons: Vec<HudButton>,
     show: &Show,
     artist_end: f32,
     w: f32,
@@ -1601,7 +1619,6 @@ fn draw_header(
 ) {
     let s = sheet::viewport_scale(w, h);
     // The title ends before the buttons, whether they are visible or not.
-    let buttons = hud_controls(text, view.difficulty, view.can_skip, w, h);
     let title_w = (buttons[0].0.x - 60.0 * s).min(w * 0.5);
     let start = list.items.len();
     let artist_w = title_w.min(artist_end - 40.0 * s);
@@ -1614,7 +1631,7 @@ fn draw_header(
     line(list, &song.metadata.artist, 48.0, 18.0, 0.85, artist_w);
     list.outline_since(start, 1.4 * s, Color::BLACK.with_alpha(0.5));
     for (rect, caption, command) in buttons {
-        let skip = command == crate::pointer::Command::Skip;
+        let skip = command == Command::Skip;
         let alpha = if skip { 1.0 } else { show.controls_alpha() };
         if alpha <= 0.0 {
             continue;
@@ -3144,7 +3161,8 @@ mod tests {
                 let mut end = |crowned| {
                     let end = artist_end(&layout, crowned);
                     let mut list = DrawList::new();
-                    draw_header(&mut text, &gpu, &mut list, &song, &view, &show, end, w, h);
+                    let buttons = hud_controls(&mut text, view.difficulty, view.can_skip, w, h);
+                    draw_header(&mut text, &gpu, &mut list, &song, buttons, &show, end, w, h);
                     let row = list.items.iter().map(|item| item.pos_size);
                     let row = row.filter(|[x, y, ..]| *x < w * 0.5 && y + 1.0 > crown.y - 6.0);
                     row.map(|[x, _, w, _]| x + w).fold(0.0, f32::max)

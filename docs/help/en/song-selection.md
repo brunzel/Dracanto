@@ -26,6 +26,7 @@
 - With [Shuffle](settings.md#shuffle), the song selection goes on by itself.
 - `F2` sings a [medley of 5 random songs](medley.md#from-the-song-selection) of the group or the search.
 - `F7` only [plays songs](#playback-without-singing), without singing.
+- In [Karaoke](karaoke.md) you choose songs in the same way. Results and medleys are missing there.
 - A sign with two people on the cover marks a [duet](duets.md). It shows the record of
   each part.
 

@@ -170,6 +170,8 @@ pub enum ConfirmChoice {
     /// The button between the others: the pause menu of a single song has it,
     /// and Canti may go "only while singing".
     Restart,
+    /// The next song of Karaoke, without the way through the list.
+    NextSong,
     /// The settings, while the song waits.
     Settings,
 }
@@ -183,6 +185,8 @@ impl ConfirmChoice {
         match key {
             KeyCode::Enter | KeyCode::NumpadEnter => return Some(*self),
             KeyCode::KeyY => return Some(Self::Abort),
+            // There it is the key for the next song, not for "No".
+            KeyCode::KeyN if choices.contains(&Self::NextSong) => return Some(Self::NextSong),
             KeyCode::Escape | KeyCode::KeyN => return Some(Self::Resume),
             KeyCode::KeyR => return choices.contains(&Self::Restart).then_some(Self::Restart),
             KeyCode::ArrowLeft | KeyCode::ArrowUp => *self = choices[at.saturating_sub(1)],

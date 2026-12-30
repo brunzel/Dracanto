@@ -30,6 +30,9 @@ const SINGERS: (f32, f32) = (188.0, 72.0);
 const BUTTONS: (f32, f32) = (278.0, 44.0);
 const SETTINGS: (f32, f32) = (336.0, 39.0);
 const GAP: f32 = 8.0;
+/// In Karaoke nobody sings for points into a microphone, so the place for the singers
+/// and the row of their delays are not there.
+const WITHOUT_SINGERS: (f32, f32) = (BUTTONS.0 - SINGERS.0, SETTINGS.1 + GAP);
 /// The help for a muted microphone below the panel: distance and height.
 const HELP: (f32, f32) = (14.0, 98.0);
 const HELP_SIZE: f32 = 16.0;
@@ -86,18 +89,23 @@ pub struct PauseScene {
     pub row: PauseRow,
 }
 
-fn panel_rect(w: f32, h: f32) -> Rect {
+fn panel_rect(singers: usize, w: f32, h: f32) -> Rect {
     let s = crate::viewport_scale(w, h);
-    let (width, height) = ((WIDTH * s).min(w * 0.92), HEIGHT * s);
+    let missing = match singers {
+        0 => WITHOUT_SINGERS.0 + WITHOUT_SINGERS.1,
+        _ => 0.0,
+    };
+    let (width, height) = ((WIDTH * s).min(w * 0.92), (HEIGHT - missing) * s);
     Rect::new((w - width) / 2.0, (h - height) / 2.0, width, height)
 }
 
 /// Full-width part of the panel at `place`: distance from the top and height.
-fn band(place: (f32, f32), w: f32, h: f32) -> Rect {
-    let (s, r) = (crate::viewport_scale(w, h), panel_rect(w, h));
+fn band(place: (f32, f32), singers: usize, w: f32, h: f32) -> Rect {
+    let (s, r) = (crate::viewport_scale(w, h), panel_rect(singers, w, h));
+    let above = if singers == 0 { WITHOUT_SINGERS.0 } else { 0.0 };
     Rect::new(
         r.x + PADDING * s,
-        r.y + place.0 * s,
+        r.y + (place.0 - above) * s,
         r.w - 2.0 * PADDING * s,
         place.1 * s,
     )
@@ -110,13 +118,13 @@ fn parts(band: Rect, count: usize, gap: f32) -> impl Iterator<Item = Rect> {
 }
 
 /// Places of the buttons, which the caller draws like those of every dialog.
-pub fn buttons(count: usize, w: f32, h: f32) -> impl Iterator<Item = Rect> {
+pub fn buttons(count: usize, singers: usize, w: f32, h: f32) -> impl Iterator<Item = Rect> {
     let gap = 16.0 * crate::viewport_scale(w, h);
-    parts(band(BUTTONS, w, h), count, gap)
+    parts(band(BUTTONS, singers, w, h), count, gap)
 }
 
-pub fn cover(w: f32, h: f32) -> Rect {
-    let (s, r) = (crate::viewport_scale(w, h), panel_rect(w, h));
+pub fn cover(singers: usize, w: f32, h: f32) -> Rect {
+    let (s, r) = (crate::viewport_scale(w, h), panel_rect(singers, w, h));
     Rect::new(r.x + PADDING * s, r.y + 28.0 * s, COVER * s, COVER * s)
 }
 
@@ -126,7 +134,7 @@ const IN_ONE_ROW: usize = 4;
 /// Where a singer stands among the `count` of this song.
 fn singer_cell(index: usize, count: usize, w: f32, h: f32) -> Rect {
     let s = crate::viewport_scale(w, h);
-    let mut row = band(SINGERS, w, h);
+    let mut row = band(SINGERS, count, w, h);
     let (count, gap) = (count.clamp(1, MAX_PLAYERS), 10.0 * s);
     let columns = if count > IN_ONE_ROW {
         row.h = (row.h - GAP * s) / 2.0;
@@ -150,10 +158,10 @@ pub fn draw(
     hits: &mut Vec<HitRegion>,
 ) {
     let s = crate::viewport_scale(w, h);
-    panel(list, panel_rect(w, h), s, ACCENT);
+    let count = scene.singers.len();
+    panel(list, panel_rect(count, w, h), s, ACCENT);
     draw_song(scene, text, gpu, list, w, h);
     draw_missing(scene, text, gpu, list, w, h);
-    let count = scene.singers.len();
     for (i, (name, score)) in scene.singers.iter().take(MAX_PLAYERS).enumerate() {
         let cell = singer_cell(i, count, w, h);
         if count > IN_ONE_ROW {
@@ -162,15 +170,19 @@ pub fn draw(
             draw_singer(name, *score, i, count, cell, s, text, gpu, list);
         }
     }
-    let first = band(SETTINGS, w, h);
+    let first = band(SETTINGS, count, w, h);
+    let mut next = first;
     if count > 1 {
         draw_delays(scene, first, s, text, gpu, list, hits);
-    } else {
+    } else if count == 1 {
         let row = PauseRow::MicDelay(0);
         let value = delay_label(scene, 0);
         let selected = scene.row == row;
         let name = tr("Mic delay");
         draw_setting(row, name, &value, selected, first, s, text, gpu, list, hits);
+    }
+    if count > 0 {
+        next.y += first.h + GAP * s;
     }
     let size = if scene.lyrics_large {
         "Large"
@@ -183,7 +195,7 @@ pub fn draw(
         tr("Lyrics size"),
         tr(size),
         scene.row == row,
-        Rect::new(first.x, first.bottom() + GAP * s, first.w, first.h),
+        next,
         s,
         text,
         gpu,
@@ -191,12 +203,7 @@ pub fn draw(
         hits,
     );
     let row = PauseRow::Vocals;
-    let r = Rect::new(
-        first.x,
-        first.y + 2. * (first.h + GAP * s),
-        first.w,
-        first.h,
-    );
+    let r = Rect::new(next.x, next.bottom() + GAP * s, next.w, next.h);
     let status = crate::stage_extras::vocal_caption(scene.vocals.source);
     let caption = if matches!(scene.vocals.source, rsing_audio::VocalSource::Off) {
         format!("{} · {status}", tr("Original vocals"))
@@ -328,7 +335,7 @@ fn draw_delays(
 
 /// Where the help for a muted microphone stands, and its text within.
 fn help_rects(w: f32, h: f32) -> (Rect, Rect) {
-    let (s, r) = (crate::viewport_scale(w, h), panel_rect(w, h));
+    let (s, r) = (crate::viewport_scale(w, h), panel_rect(1, w, h));
     let all = Rect::new(r.x, r.bottom() + HELP.0 * s, r.w, HELP.1 * s);
     let left = PADDING * s + 58.0 * s;
     let text = Rect::new(
@@ -398,13 +405,14 @@ fn draw_song(
     h: f32,
 ) {
     let s = crate::viewport_scale(w, h);
-    let cover = cover(w, h);
+    let singers = scene.singers.len();
+    let cover = cover(singers, w, h);
     let left = if scene.has_cover {
         cover.right() + 24.0 * s
     } else {
         cover.x
     };
-    let room = band(BUTTONS, w, h).right() - left;
+    let room = band(BUTTONS, singers, w, h).right() - left;
     let small = FontSpec::body(16.0 * s);
     let state = tr("Paused");
     let state_w = text.measure(state, small, None).0.min(room * 0.6);
@@ -651,6 +659,10 @@ mod tests {
         assert_eq!(MicDelay(0).step(1, 3), MicDelay(1));
         assert_eq!(MicDelay(2).step(1, 3), LyricsSize);
         assert_eq!(LyricsSize.step(-1, 3), MicDelay(2));
+        // In Karaoke nobody has one.
+        assert_eq!(Buttons.step(1, 0), LyricsSize);
+        assert_eq!(LyricsSize.step(1, 0), Vocals);
+        assert_eq!(LyricsSize.step(-1, 0), Buttons);
     }
 
     #[test]
@@ -675,7 +687,7 @@ mod tests {
                         assert!(hits.iter().any(|hit| hit.action == action));
                     }
                 }
-                let (row, s) = (band(SETTINGS, w, h), crate::viewport_scale(w, h));
+                let (row, s) = (band(SETTINGS, count, w, h), crate::viewport_scale(w, h));
                 let (name, cells) = delay_places(row, count, s);
                 assert!(name.right() <= cells[0].x + 0.01);
                 assert!(cells[count - 1].right() <= row.right() + 0.01);
@@ -694,7 +706,7 @@ mod tests {
         let (w, h) = (1280.0, 720.0);
         let mut drawn = |score: i64| {
             let mut list = DrawList::new();
-            let cell = parts(band(SINGERS, w, h), 4, 10.0).next().unwrap();
+            let cell = parts(band(SINGERS, 4, w, h), 4, 10.0).next().unwrap();
             draw_singer("", Some(score), 0, 4, cell, 1.0, &mut text, &gpu, &mut list);
             list.items.len()
         };
@@ -728,7 +740,7 @@ mod tests {
     #[test]
     fn six_singers_stand_in_two_rows_and_keep_room_for_their_names() {
         for (w, h) in [(1280.0, 720.0), (2560.0, 1440.0), (640.0, 360.0)] {
-            let (s, all) = (crate::viewport_scale(w, h), band(SINGERS, w, h));
+            let (s, all) = (crate::viewport_scale(w, h), band(SINGERS, 1, w, h));
             for count in 1..=MAX_PLAYERS {
                 let cells: Vec<_> = (0..count).map(|i| singer_cell(i, count, w, h)).collect();
                 for (i, cell) in cells.iter().enumerate() {
@@ -815,12 +827,12 @@ mod tests {
             (1024.0, 1366.0),
         ] {
             let s = crate::viewport_scale(w, h);
-            let r = panel_rect(w, h);
+            let r = panel_rect(1, w, h);
             assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= w && r.bottom() <= h);
-            let mut last = cover(w, h).bottom();
-            let mut settings = band(SETTINGS, w, h);
+            let mut last = cover(1, w, h).bottom();
+            let mut settings = band(SETTINGS, 1, w, h);
             settings.h = 3.0 * settings.h + 2. * GAP * s;
-            for place in [band(SINGERS, w, h), band(BUTTONS, w, h), settings] {
+            for place in [band(SINGERS, 1, w, h), band(BUTTONS, 1, w, h), settings] {
                 assert!(place.y >= last + 8.0 * s);
                 last = place.bottom();
                 assert!(place.x > r.x && place.right() < r.right());
@@ -830,11 +842,47 @@ mod tests {
             assert!(help.y > r.bottom() && help.bottom() < h);
             assert!(text.y > help.y && text.bottom() < help.bottom());
             for count in 2..=3 {
-                let rects: Vec<_> = buttons(count, w, h).collect();
+                let rects: Vec<_> = buttons(count, 1, w, h).collect();
                 assert_eq!(rects.len(), count);
                 assert!(rects.windows(2).all(|p| p[1].x > p[0].right()));
-                assert!(rects[count - 1].right() <= band(BUTTONS, w, h).right() + 0.1);
+                assert!(rects[count - 1].right() <= band(BUTTONS, 1, w, h).right() + 0.1);
             }
         }
+    }
+    #[test]
+    fn without_singers_the_panel_is_shorter_and_has_no_gap() {
+        for (w, h) in [(1280.0, 720.0), (2560.0, 1440.0), (1024.0, 1366.0)] {
+            let s = crate::viewport_scale(w, h);
+            let (panel, cover) = (panel_rect(0, w, h), cover(0, w, h));
+            let (buttons, settings) = (band(BUTTONS, 0, w, h), band(SETTINGS, 0, w, h));
+            let end = settings.y + (2.0 * SETTINGS.1 + GAP) * s;
+            assert!(panel.h < panel_rect(1, w, h).h);
+            // The distances are those of the panel with singers.
+            let distance = |a: f32, b: f32| ((b - a) / s).round();
+            assert_eq!(
+                distance(cover.bottom(), buttons.y),
+                SINGERS.0 - 28.0 - COVER
+            );
+            assert_eq!(distance(buttons.y, settings.y), SETTINGS.0 - BUTTONS.0);
+            let below = HEIGHT - SETTINGS.0 - 3.0 * SETTINGS.1 - 2.0 * GAP;
+            assert_eq!(distance(end, panel.bottom()), below);
+        }
+    }
+
+    #[test]
+    fn karaoke_has_no_row_for_a_microphone() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let (mut text, mut list) = (TextRenderer::new(), DrawList::new());
+        let (scene, mut hits) = (PauseScene::default(), vec![]);
+        draw(&scene, &mut text, &gpu, &mut list, 1280.0, 720.0, &mut hits);
+        let row = |hit: &HitRegion| match hit.action {
+            Action::PauseSetting(row, 0) => Some(row),
+            _ => None,
+        };
+        let rows: Vec<_> = hits.iter().filter_map(row).collect();
+        assert_eq!(rows, [PauseRow::LyricsSize, PauseRow::Vocals]);
     }
 }
