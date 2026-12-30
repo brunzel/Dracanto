@@ -363,6 +363,13 @@ fn esc_puts_the_group_back_and_waits_until_somebody_goes_on() {
         assert!(app.open_mic.check.is_some(), "{go_on:?}");
         assert!(app.open_mic.page.automatic.runs());
     }
+    // Whoever comes back to the page begins with the saved choice.
+    app.key_down(KeyCode::Escape, None);
+    app.key_down(KeyCode::Escape, None);
+    assert_eq!(app.game.state, AppState::PartyMenu);
+    app.open_open_mic();
+    wait(&mut app, 11);
+    assert!(app.open_mic.check.is_some());
     // The same during the count before the song.
     hear(&mut app);
     wait(&mut app, 21);

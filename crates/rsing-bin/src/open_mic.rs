@@ -69,7 +69,7 @@ impl App {
         self.leave_modes();
         self.open_mic.page.running = true;
         self.open_mic.page.notice = None;
-        self.open_mic.page.automatic.on = self.settings.open_mic_autostart;
+        self.open_mic.page.automatic = page::Automatic::new(self.settings.open_mic_autostart);
         self.evening_lives();
         self.game.state = AppState::OpenMic;
         self.connect_phones();
