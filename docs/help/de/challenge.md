@@ -52,8 +52,8 @@ vorzeitig verlassene Runde zählen lassen und bestimmen, wer eine Runde gewinnt.
 - Lässt sich ein Song nicht abspielen, zieht ihr kostenlos neu.
 - Duette werden nie gezogen. Ihre zwei Stimmen wären kein fairer Wettkampf.
 
-Fertige Runden zählen in den [Statistiken](statistics.md), außer Medley-Runden. Eine Challenge, die ihr verlasst,
-lässt sich später nicht fortsetzen.
+Fertige Runden zählen in den [Statistiken](statistics.md). Von einer Medley-Runde wird nur der Ausgang gespeichert,
+nicht die Songs. Eine Challenge, die ihr verlasst, lässt sich später nicht fortsetzen.
 
 ---
 

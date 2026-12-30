@@ -152,7 +152,7 @@ fn back_button(state: &StatsState, c: &mut Canvas<'_>, bounds: [f32; 4]) {
 fn draw_title(state: &StatsState, c: &mut Canvas<'_>) {
     let title = if state.detail_label.is_empty() {
         tr(match state.query.view {
-            View::Tournaments => "Challenge history",
+            View::Contests => "Challenge history",
             View::Standings => "Standings",
             View::PlayerScores => "Personal score overview",
             view => match ENTRIES.iter().find(|entry| entry.view == view) {
@@ -266,7 +266,7 @@ pub(super) fn description(state: &StatsState) -> &'static str {
         View::NeverSung => "Songs that are still waiting for a voice.",
         View::Imported => "Results from UltraStar. They have other rules.",
         View::PlayerScores => "Personal bests by difficulty. Every voice can shine.",
-        View::Party | View::Tournaments | View::Standings => "Great rounds. Shared victories.",
+        View::Contestants | View::Contests | View::Standings => "Great rounds. Shared victories.",
         _ => "Every session has a story. Find yours here.",
     }
 }
@@ -330,7 +330,7 @@ fn draw_controls(state: &StatsState, c: &mut Canvas<'_>) {
             })
             .into(),
             9 => tr("Challenge history").into(),
-            10 => tr(if state.query.completed_only {
+            10 => tr(if state.query.status.is_some() {
                 "Finished only"
             } else {
                 "All Challenges"
@@ -405,6 +405,7 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
             "Song" => 1.9,
             "Artist" => 1.7,
             "Player" => 1.5,
+            "Players" => 2.4,
             "Performances" => 1.3,
             "Status" => 1.2,
             "Date" | "Last played" => 1.5,

@@ -161,6 +161,7 @@
     ("failed", "başarısız"),
     ("interrupted", "kesildi"),
     ("in_progress", "sürüyor"),
+    ("paused", "duraklatıldı"),
     ("Recording paused · F5: retry", "Kayıt duraklatıldı · F5: yeniden dene"),
     ("F5: retry saving · F6: continue without recording", "F5: kaydetmeyi dene · F6: kaydetmeden devam et"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "Tamamlanan turlar istatistiklerde kalır. Bu Challenge'a devam edilemez."),

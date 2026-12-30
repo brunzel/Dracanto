@@ -6,51 +6,255 @@
 
 use super::stats::{part_number, Recording};
 use super::*;
-use rsing_library::stats::{self as data, worker::Write, ModeResult, Person, RoundResult};
-use rsing_ui::challenge::Round;
+use rsing_library::stats::{self as data, worker::Write, Holder, Person};
+use rsing_library::stats::{ContestPlace, ContestRound, ContestSinger, ContestStart};
+use rsing_library::stats::{ContestState, ContestStatus};
+use rsing_library::ContestKind;
+use rsing_ui::contest::Game;
+use rsing_ui::rules::{Verdict, Versus};
 
-/// A medley leaves no scores, so its round is not in the statistics.
-fn recorded(round: &Round) -> bool {
-    round.mode.medley().is_none()
+/// The contest that is running, as the statistics know it.
+pub(super) struct RecordedContest {
+    /// Stays the same from its first round to its last one.
+    pub id: String,
+    pub started: i64,
+    /// The statistics have heard of it.
+    told: bool,
+    /// The number of the next round that they get.
+    next: usize,
+    /// They know how it has ended.
+    closed: bool,
+}
+
+impl RecordedContest {
+    fn new() -> Self {
+        Self {
+            id: data::new_id(),
+            started: data::now(),
+            told: false,
+            next: 0,
+            closed: false,
+        }
+    }
+}
+
+/// The round that has just got its result.
+struct Sung<'a> {
+    /// Its place in the list of all rounds that were started.
+    number: usize,
+    verdict: &'a Verdict,
+    /// Who has sung, by the place in the contest; one for each microphone.
+    singers: Vec<usize>,
+    /// What each of them got for the table.
+    awards: Vec<usize>,
+    category: String,
+    jokers: Option<usize>,
+}
+
+// What the statistics have to know of a contest. Only these functions ask its kind.
+
+/// Rounds altogether.
+fn planned(game: &Game) -> Option<usize> {
+    Some(match game {
+        Game::Challenge(challenge) => challenge.rounds.len(),
+        Game::Teams(party) => party.rounds.len(),
+    })
+}
+
+/// How many teams there are; none if everybody sings alone.
+fn team_count(game: &Game) -> usize {
+    match game {
+        Game::Challenge(_) => 0,
+        Game::Teams(party) => party.teams.len(),
+    }
+}
+
+/// The team that a place belongs to.
+fn team_of(game: &Game, place: usize) -> Option<usize> {
+    match game {
+        Game::Challenge(_) => None,
+        Game::Teams(party) => {
+            let mut teams = party.teams.iter();
+            teams.position(|team| team.members.contains(&place))
+        }
+    }
+}
+
+fn last_round(game: &Game) -> Option<Sung<'_>> {
+    match game {
+        Game::Challenge(challenge) => {
+            let number = challenge.completed.checked_sub(1)?;
+            let round = challenge.rounds.get(number)?;
+            let verdict = round.verdict.as_ref()?;
+            let duels = (0..2).map(|seat| duels(game, verdict, seat));
+            Some(Sung {
+                number,
+                verdict,
+                singers: round.players.to_vec(),
+                awards: duels.map(|[won, drawn, _]| 2 * won + drawn).collect(),
+                category: challenge.chosen_name(number).into(),
+                jokers: Some(round.jokers),
+            })
+        }
+        Game::Teams(party) => {
+            let number = party.completed.checked_sub(1)?;
+            let round = party.rounds.get(number)?;
+            Some(Sung {
+                number,
+                verdict: round.verdict.as_ref()?,
+                singers: round.singers.clone(),
+                awards: round.points.clone(),
+                category: String::new(),
+                jokers: None,
+            })
+        }
+    }
+}
+
+/// The final rank of every place and of every team.
+fn ranks(game: &Game) -> (Vec<usize>, Vec<usize>) {
+    match game {
+        Game::Challenge(challenge) => {
+            let places = 0..challenge.standings.len();
+            (places.map(|i| challenge.rank(i)).collect(), Vec::new())
+        }
+        Game::Teams(party) => {
+            let teams: Vec<_> = (0..party.teams.len()).map(|i| party.rank(i)).collect();
+            let places = 0..party.names.len();
+            let of = |place| teams[team_of(game, place).unwrap_or_default()];
+            (places.map(of).collect(), teams)
+        }
+    }
+}
+
+/// How many of the others a singer has beaten, how many drew, and to how many it was lost.
+fn duels(game: &Game, verdict: &Verdict, seat: usize) -> [usize; 3] {
+    let by_score = game.options().points_by_score;
+    let others = (0..verdict.scores.len()).filter(|other| *other != seat);
+    let mut found = [0; 3];
+    for other in others {
+        // A single point decides.
+        let at = match verdict.versus(seat, other, 0, by_score) {
+            Versus::Beats => 0,
+            Versus::Draw => 1,
+            Versus::Loses | Versus::Neither => 2,
+        };
+        found[at] += 1;
+    }
+    found
+}
+
+/// The round that has just ended, as it stands in the table.
+pub(super) fn contest_round(game: &Game, contest: &str) -> Option<ContestRound> {
+    let sung = last_round(game)?;
+    let verdict = sung.verdict;
+    let singer = |(seat, (&place, &award)): (usize, (&usize, &usize))| {
+        let [beaten, drawn, lost] = duels(game, verdict, seat);
+        let points = verdict.scores[seat];
+        ContestSinger {
+            place,
+            points,
+            marks: verdict.marks.as_ref().map(|marks| marks[seat]),
+            beaten,
+            drawn,
+            lost,
+            award,
+            difference: verdict.scores.iter().map(|other| points - other).sum(),
+        }
+    };
+    let singers = sung.singers.iter().zip(&sung.awards).enumerate();
+    Some(ContestRound {
+        contest: contest.into(),
+        number: sung.number,
+        mode: verdict.mode.code().into(),
+        category: sung.category,
+        stage: None,
+        jokers: sung.jokers,
+        ended: data::now(),
+        singers: singers.map(singer).collect(),
+    })
 }
 
 impl App {
-    /// The Challenge has begun. Teams leave only their rounds.
+    /// A contest has begun.
     pub(super) fn record_contest_start(&mut self) {
-        let Some(challenge) = self.contest.challenge() else {
-            return;
-        };
-        let rounds = challenge.rounds.iter().filter(|r| recorded(r)).count();
-        if self.statistics.worker.is_none() || self.statistics.suspended || rounds == 0 {
+        self.statistics.contest = Some(RecordedContest::new());
+        self.tell_contest();
+    }
+
+    /// Tell the statistics who takes part, if they do not know it yet: the contest may have
+    /// begun while nothing was recorded.
+    fn tell_contest(&mut self) {
+        if self.statistics.worker.is_none() || self.statistics.suspended {
             return;
         }
-        let tournament = data::Tournament {
-            id: data::new_id(),
-            started: data::now(),
-            rounds,
-            players: self.contest.people.clone(),
+        let (Some(game), Some(contest)) = (&self.contest.game, &mut self.statistics.contest) else {
+            return;
         };
-        self.statistics.write(Write::Tournament(tournament.clone()));
-        self.statistics.tournament = Some(tournament);
+        if std::mem::replace(&mut contest.told, true) {
+            return;
+        }
+        let place = |(place, person): (usize, &Person)| ContestPlace {
+            team: team_of(game, place),
+            holders: vec![Holder {
+                since: 0,
+                person: person.clone(),
+            }],
+        };
+        let start = ContestStart {
+            id: contest.id.clone(),
+            kind: game.kind(),
+            started: contest.started,
+            planned: planned(game),
+            teams: vec![String::new(); team_count(game)],
+            places: self.contest.people.iter().enumerate().map(place).collect(),
+        };
+        self.statistics.write(Write::Contest(Box::new(start)));
     }
 
     /// Somebody leaves the contest, or the program ends.
     pub(super) fn record_contest_end(&mut self) {
-        if let Some(tournament) = self.statistics.tournament.take() {
-            self.statistics
-                .write(Write::Leave(tournament.id, data::now()));
+        self.record_contest_winner();
+        self.close_contest(ContestStatus::Aborted);
+        self.statistics.contest = None;
+    }
+
+    /// The winner is known as soon as the last round has its result.
+    fn record_contest_winner(&mut self) {
+        if self.contest.game.as_ref().is_some_and(Game::finished) {
+            self.close_contest(ContestStatus::Completed);
         }
     }
 
-    /// A round without a record has ended. If it was the last one, the winner is known now.
-    pub(super) fn record_medley_round(&mut self) {
-        let challenge = self.contest.challenge().filter(|c| c.finished());
-        let (Some(challenge), Some(tournament)) = (challenge, &self.statistics.tournament) else {
+    fn close_contest(&mut self, status: ContestStatus) {
+        let (Some(game), Some(contest)) = (&self.contest.game, &mut self.statistics.contest) else {
             return;
         };
-        let ranks = (0..challenge.standings.len()).map(|i| challenge.rank(i));
-        let write = Write::Ranks(tournament.id.clone(), ranks.collect());
-        self.statistics.write(write);
+        if !contest.told || std::mem::replace(&mut contest.closed, true) {
+            return;
+        }
+        let (ranks, team_ranks) = match status {
+            ContestStatus::Completed => ranks(game),
+            _ => Default::default(),
+        };
+        let state = ContestState {
+            contest: contest.id.clone(),
+            status,
+            at: data::now(),
+            ranks,
+            team_ranks,
+        };
+        self.statistics.write(Write::ContestState(state));
+    }
+
+    /// A medley leaves no scores, only what the contest gets of it.
+    pub(super) fn record_medley_round(&mut self) {
+        self.tell_contest();
+        let recorded = self.statistics.worker.is_some() && !self.statistics.suspended;
+        if let Some(round) = self.sung_round().filter(|_| recorded) {
+            self.statistics.write(Write::ContestRound(Box::new(round)));
+        }
+        self.record_contest_winner();
     }
 
     /// Who sings the round, one for each microphone.
@@ -66,12 +270,11 @@ impl App {
         category: &str,
         engine: &rsing_ui::GameplayEngine,
     ) -> Option<Recording> {
-        let challenge = self.contest.challenge().is_some();
-        // A Challenge that began without the statistics goes on without them.
-        if self.statistics.suspended || (challenge && self.statistics.tournament.is_none()) {
+        if self.statistics.suspended {
             return None;
         }
         self.statistics.worker.as_ref()?;
+        self.tell_contest();
         let players = self.contest_singers();
         let players = players.unwrap_or_else(|| self.statistics.roster.clone());
         let id = data::new_id();
@@ -84,7 +287,7 @@ impl App {
             players,
             difficulties: level_names(difficulties),
             parts: (0..engine.num_players).map(part).collect(),
-            mode: if challenge { "challenge" } else { "sing" }.into(),
+            mode: attempt_mode(self.contest.game.as_ref().map(Game::kind)).into(),
             started: data::now(),
         })));
         Some(Recording {
@@ -127,11 +330,19 @@ impl App {
             difficulties: level_names(session.engine.difficulties()),
             changed,
             scores,
-            round: self.tournament_round().filter(|_| completed),
-            by_mode: self.result_by_mode().filter(|_| completed),
-            contest: None,
+            contest: if completed { self.sung_round() } else { None },
         };
         self.statistics.write(Write::Finish(Box::new(finish)));
+        self.record_contest_winner();
+    }
+
+    /// What the contest gets of the round that has just ended, once for each round.
+    fn sung_round(&mut self) -> Option<ContestRound> {
+        let contest = self.statistics.contest.as_mut().filter(|c| c.told)?;
+        let round = contest_round(self.contest.game.as_ref()?, &contest.id)?;
+        let new = round.number >= contest.next;
+        contest.next = round.number + 1;
+        new.then_some(round)
     }
 
     /// Whether the scores of the song that has just ended are those of a whole normal song.
@@ -140,53 +351,14 @@ impl App {
         let last = self.contest.last.as_ref().filter(|_| self.in_contest());
         last.is_none_or(|verdict| verdict.unchanged)
     }
+}
 
-    /// Who has won the round that has just ended by the rule of its mode. A normal duel of
-    /// the Challenge says it with its scores.
-    pub(super) fn result_by_mode(&self) -> Option<ModeResult> {
-        let game = self.contest.game.as_ref()?;
-        let verdict = self.contest.last.as_ref()?;
-        let teams = game.kind() == rsing_library::ContestKind::Teams;
-        if verdict.mode == rsing_ui::rules::Mode::Duel && verdict.unchanged && !teams {
-            return None;
-        }
-        // The same winners as in the table.
-        let won = if game.options().points_by_score {
-            let best = verdict.scores.iter().max();
-            let scores = verdict.scores.iter();
-            scores.map(|score| Some(score) == best).collect()
-        } else {
-            verdict.winners.clone()
-        };
-        Some(ModeResult {
-            contest: if teams { "party" } else { "challenge" }.into(),
-            mode: verdict.mode.code().into(),
-            points: verdict.scores.clone(),
-            won,
-            marks: verdict.marks.clone(),
-        })
-    }
-
-    /// The round of a Challenge that has just ended, with the final ranks after the last one.
-    fn tournament_round(&self) -> Option<RoundResult> {
-        let tournament = self.statistics.tournament.as_ref()?;
-        let challenge = self.contest.challenge()?;
-        let at = challenge.completed.checked_sub(1)?;
-        let round = challenge.rounds.get(at)?;
-        let ranks = || (0..challenge.standings.len()).map(|i| challenge.rank(i));
-        let last = !challenge.rounds[challenge.completed..].iter().any(recorded);
-        Some(RoundResult {
-            tournament: tournament.id.clone(),
-            // The rounds before it that have a record.
-            number: challenge.rounds[..at]
-                .iter()
-                .filter(|r| recorded(r))
-                .count(),
-            players: round.players,
-            category: challenge.chosen_name(at).to_string(),
-            jokers: challenge.options.jokers.saturating_sub(round.jokers),
-            ranks: last.then(|| ranks().collect()),
-        })
+/// All kinds but Teams are a Challenge for the list of the songs that were sung: older
+/// versions know no other names. The contest itself knows its kind.
+fn attempt_mode(kind: Option<ContestKind>) -> &'static str {
+    match kind {
+        None | Some(ContestKind::Teams) => "sing",
+        Some(_) => "challenge",
     }
 }
 
@@ -195,59 +367,5 @@ fn level_names(levels: &[rsing_scoring::Difficulty]) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rsing_ui::challenge::Challenge;
-    use rsing_ui::contest::{Game, Options};
-    use rsing_ui::party::Party;
-    use rsing_ui::rules::{Mode, Verdict};
-
-    #[test]
-    fn a_record_and_the_part_of_the_contest_are_two_questions() {
-        let names = || vec!["Ann".to_string(), "Ben".into()];
-        let options = |mode| Options {
-            modes: vec![mode],
-            ..Default::default()
-        };
-        let challenge = |mode| -> Game {
-            let challenge = Challenge::with_options(names(), 1, 0, options(mode), 9);
-            challenge.unwrap().into()
-        };
-        let teams = |mode| -> Game {
-            let teams = vec![vec![0], vec![1]];
-            let party = Party::new(names(), teams, 2, 0, options(mode), 9);
-            party.unwrap().into()
-        };
-        let mut app = App::from_library(
-            Vec::new(),
-            Default::default(),
-            rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/nonexistent")),
-        );
-        assert!(app.counts_as_record());
-        assert_eq!(app.result_by_mode(), None);
-        for (game, unchanged, by_mode) in [
-            (challenge(Mode::Duel), true, None),
-            // Cut short, a normal duel needs its result as well.
-            (challenge(Mode::Duel), false, Some("challenge")),
-            (challenge(Mode::Blind), true, Some("challenge")),
-            (challenge(Mode::FirstTo5000), false, Some("challenge")),
-            (teams(Mode::Duel), true, Some("party")),
-            (teams(Mode::FirstTo5000), false, Some("party")),
-        ] {
-            let mode = game.mode().unwrap();
-            let people = names().into_iter().map(Person::named).collect();
-            app.contest.begin(game, people);
-            app.contest.last = Some(Verdict {
-                unchanged,
-                ..Verdict::of_scores(mode, &[5_100, 4_000])
-            });
-            assert_eq!(app.counts_as_record(), unchanged, "{mode:?}");
-            let part = app.result_by_mode();
-            assert_eq!(part.as_ref().map(|p| p.contest.as_str()), by_mode);
-            if let Some(part) = part {
-                assert_eq!((part.mode.as_str(), part.won[0]), (mode.code(), true));
-            }
-            app.contest.end();
-        }
-    }
-}
+#[path = "contest_record_tests.rs"]
+mod tests;

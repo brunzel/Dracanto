@@ -38,12 +38,12 @@ fn all(db: &Store) -> Vec<String> {
     rows.collect::<rusqlite::Result<_>>().unwrap()
 }
 
-fn number(db: &Store, sql: &str) -> i64 {
+pub(super) fn number(db: &Store, sql: &str) -> i64 {
     db.db.query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
 /// Nothing points to something that is gone, and nothing is left over.
-fn assert_tidy(db: &Store) {
+pub(super) fn assert_tidy(db: &Store) {
     let broken = "SELECT count(*) FROM pragma_foreign_key_check";
     assert_eq!(number(db, broken), 0);
     let empty = "SELECT count(*) FROM attempts WHERE id NOT IN (SELECT attempt FROM performances
@@ -52,6 +52,17 @@ fn assert_tidy(db: &Store) {
     let lost = "SELECT count(*) FROM contest_results c WHERE NOT EXISTS(
         SELECT 1 FROM performances p WHERE p.attempt=c.attempt AND p.slot=c.slot)";
     assert_eq!(number(db, lost), 0);
+    // What a contest got of somebody goes with their result, and the round with the last one.
+    let lost = "SELECT count(*) FROM contest_singers s JOIN contest_rounds r USING(contest,number)
+        WHERE r.attempt IS NOT NULL AND (r.attempt,s.slot) NOT IN (
+         SELECT attempt,slot FROM performances UNION ALL SELECT attempt,slot FROM more_performances)";
+    assert_eq!(number(db, lost), 0);
+    let empty = "SELECT count(*) FROM contest_rounds
+        WHERE (contest,number) NOT IN (SELECT contest,number FROM contest_singers)";
+    assert_eq!(number(db, empty), 0);
+    let closed = "SELECT count(*) FROM contests WHERE status IN ('completed','aborted')
+        AND id NOT IN (SELECT contest FROM contest_rounds)";
+    assert_eq!(number(db, closed), 0);
 }
 
 fn round(id: &str, slot: usize) -> Erase {
@@ -278,16 +289,15 @@ fn a_round_forgets_only_the_deleted_singers() {
     }
     // The others still have their places.
     assert_eq!(all(&db)[1], "six/2 Singer 2 3333");
-    let mut contest = finish("rule", &[4100, 4200]);
-    contest.by_mode = Some(ModeResult {
-        contest: "party".into(),
-        mode: "duel".into(),
+    db.start(&start("rule", crowd[..2].to_vec())).unwrap();
+    let by_mode = ModeResult {
+        contest: "party",
+        mode: "duel",
         points: vec![77_001, 77_002],
         won: vec![false, true],
-        marks: None,
-    });
-    db.start(&start("rule", crowd[..2].to_vec())).unwrap();
-    db.finish(&contest).unwrap();
+    };
+    let scores = finish("rule", &[4100, 4200]).scores;
+    old(&mut db).finish("rule", &scores, 110, None, Some(by_mode));
     assert_eq!(db.erase(&round("rule", 1)), Ok(1));
     let kept = "SELECT finish_payload FROM attempts WHERE id='rule'";
     let kept: String = db.db.query_row(kept, [], |r| r.get(0)).unwrap();
@@ -296,87 +306,60 @@ fn a_round_forgets_only_the_deleted_singers() {
     assert_tidy(&db);
 }
 
-/// The first round of a duel of Alex and Sam, and the second one if it goes on.
-fn duel(db: &mut Store, tournament: &str, number: usize, last: bool) {
-    let players: Vec<_> = {
-        let sql = "SELECT player,name FROM tournament_players WHERE tournament=?1 ORDER BY slot";
-        let mut statement = db.db.prepare(sql).unwrap();
-        let person = |r: &rusqlite::Row| {
-            Ok(Person {
-                id: r.get(0)?,
-                name: r.get(1)?,
-            })
-        };
-        let rows = statement.query_map([tournament], person).unwrap();
-        rows.collect::<rusqlite::Result<_>>().unwrap()
-    };
-    let id = format!("{tournament}{number}");
-    let mut begin = start(&id, players);
-    begin.mode = "challenge".into();
-    db.start(&begin).unwrap();
-    let mut end = finish(&id, &[8000, 6000]);
-    end.round = Some(RoundResult {
-        tournament: tournament.into(),
-        number,
-        players: [0, 1],
-        category: "Pop".into(),
-        jokers: 1,
-        ranks: last.then(|| vec![1, 2]),
-    });
-    db.finish(&end).unwrap();
-}
-
 #[test]
-fn tournaments_go_with_their_last_round_but_never_while_they_run() {
+fn old_challenges_go_with_their_last_round_and_never_a_song_that_is_sung() {
     let mut db = Store::memory().unwrap();
     let players = vec![Person::named("Alex".into()), Person::named("Sam".into())];
-    for (id, rounds) in [("done", 2), ("runs", 2), ("left", 3)] {
-        let tournament = Tournament {
+    for id in ["done", "left"] {
+        old(&mut db).tournament(&Tournament {
             id: id.into(),
             started: 90,
-            rounds,
+            rounds: 2,
             players: players.clone(),
-        };
-        db.tournament(&tournament).unwrap();
+        });
     }
-    duel(&mut db, "done", 0, false);
-    duel(&mut db, "done", 1, true);
-    duel(&mut db, "runs", 0, false);
-    db.leave("left", 120).unwrap();
+    for number in 0..2 {
+        let id = format!("done{number}");
+        db.start(&start(&id, players.clone())).unwrap();
+        let round = RoundResult {
+            tournament: "done".into(),
+            number,
+            players: [0, 1],
+            ranks: (number == 1).then(|| vec![1, 2]),
+        };
+        let scores = finish(&id, &[8000, 6000]).scores;
+        old(&mut db).finish(&id, &scores, 110, Some(round), None);
+    }
+    old(&mut db).leave("left", 120);
     // A song is being sung.
     db.start(&start("now", vec![players[0].clone()])).unwrap();
 
     // Of the first round only one result goes; the round is still there.
     assert_eq!(db.erase(&round("done0", 0)), Ok(1));
-    assert_eq!(number(&db, "SELECT count(*) FROM tournament_rounds"), 3);
-    assert_eq!(db.erase(&round("done0", 1)), Ok(1));
     assert_eq!(number(&db, "SELECT count(*) FROM tournament_rounds"), 2);
-    assert_eq!(table(&db, View::Tournaments, "").len(), 3);
+    assert_eq!(db.erase(&round("done0", 1)), Ok(1));
+    assert_eq!(number(&db, "SELECT count(*) FROM tournament_rounds"), 1);
+    assert_eq!(table(&db, View::Contests, "").len(), 2);
     assert_tidy(&db);
 
-    // What still runs is not offered and not deleted.
-    for running in [round("runs0", 0), round("now", 0)] {
-        assert_eq!(db.erase(&running), Ok(0));
-        let Erase::Result(result) = running else {
-            unreachable!()
-        };
-        let about = Subject {
-            result: Some(result),
-            ..Default::default()
-        };
-        assert_eq!(db.erasable(&about).unwrap().choices, [(Erase::All, 2)]);
-    }
+    // What is being sung is not offered and not deleted.
+    let now = ResultId::Sung {
+        attempt: "now".into(),
+        slot: 0,
+    };
+    let about = Subject {
+        result: Some(now.clone()),
+        ..Default::default()
+    };
+    assert_eq!(db.erase(&Erase::Result(now)), Ok(0));
+    assert_eq!(db.erasable(&about).unwrap().choices, [(Erase::All, 2)]);
     assert_eq!(db.erase(&Erase::All), Ok(2));
-    let kept = "SELECT group_concat(id) FROM tournaments";
-    let kept: String = db.db.query_row(kept, [], |r| r.get(0)).unwrap();
-    assert_eq!(kept, "runs");
+    assert_eq!(number(&db, "SELECT count(*) FROM tournaments"), 0);
     assert_tidy(&db);
-    // Both go on as if nothing had happened.
+    // It goes on as if nothing had happened.
     db.finish(&finish("now", &[1000])).unwrap();
-    duel(&mut db, "runs", 1, true);
-    assert_eq!(table(&db, View::Standings, "").len(), 0);
-    assert_eq!(db.erase(&Erase::All), Ok(5));
-    for table in ["attempts", "tournaments", "tournament_players", "songs"] {
+    assert_eq!(db.erase(&Erase::All), Ok(1));
+    for table in ["attempts", "tournament_players", "songs"] {
         assert_eq!(
             number(&db, &format!("SELECT count(*) FROM {table}")),
             0,

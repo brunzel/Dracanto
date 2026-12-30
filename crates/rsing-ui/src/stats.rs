@@ -38,7 +38,7 @@ pub const ENTRIES: [Entry; 10] = [
     entry(View::NeverSung, "Never sung", "search", false),
     entry(View::Players, "Singing stars", "users", true),
     entry(View::Averages, "Best average", "sparkle", false),
-    entry(View::Party, "Challenge", "crown", true),
+    entry(View::Contestants, "Challenge", "crown", true),
     entry(View::History, "History", "playlist", false),
 ];
 /// Id of the button that deletes results.
@@ -162,7 +162,7 @@ impl StatsState {
             || self.history.iter().any(|left| {
                 matches!(
                     left.query.view,
-                    View::Players | View::Averages | View::Party
+                    View::Players | View::Averages | View::Contestants
                 )
             })
     }
@@ -189,7 +189,7 @@ impl StatsState {
         q.version = rsing_library::stats::SCORING_VERSION;
         q.since = 0;
         q.until = i64::MAX;
-        q.completed_only = false;
+        q.status = None;
         self.days = 0;
         self.rewind();
     }
@@ -245,8 +245,8 @@ impl StatsState {
             {
                 controls.push((19, [964.0, 28.0, 280.0, 38.0]));
             }
-            if matches!(self.query.view, View::Party | View::Tournaments) {
-                if self.query.view == View::Party {
+            if matches!(self.query.view, View::Contestants | View::Contests) {
+                if self.query.view == View::Contestants {
                     controls.push((9, [784.0, 28.0, 250.0, 38.0]));
                 }
                 controls.push((10, [1044.0, 28.0, 200.0, 38.0]));
@@ -394,7 +394,7 @@ impl StatsState {
         self.query.view = ENTRIES[self.tab].view;
         self.query.song.clear();
         self.query.player.clear();
-        self.query.tournament.clear();
+        self.query.contest.clear();
         self.query.attempt.clear();
         self.rewind();
         self.history.clear();
@@ -639,16 +639,16 @@ impl StatsState {
                 self.query.song = row.key.clone();
                 self.query.view = View::Highscores;
             }
-            View::Players | View::Averages | View::Party => {
+            View::Players | View::Averages | View::Contestants => {
                 self.query.player = row.key.clone();
-                self.query.view = if self.query.view == View::Party {
-                    View::Tournaments
+                self.query.view = if self.query.view == View::Contestants {
+                    View::Contests
                 } else {
                     View::History
                 };
             }
-            View::Tournaments => {
-                self.query.tournament = row.key.clone();
+            View::Contests => {
+                self.query.contest = row.key.clone();
                 self.query.view = View::Standings;
             }
             View::Standings => {
@@ -686,13 +686,13 @@ impl StatsState {
             false
         }
     }
-    pub fn tournaments(&mut self) {
-        if self.query.view == View::Tournaments {
+    pub fn contests(&mut self) {
+        if self.query.view == View::Contests {
             return;
         }
         self.leave();
         self.query.sort_column = None;
-        self.query.view = View::Tournaments;
+        self.query.view = View::Contests;
         self.rewind();
     }
 }

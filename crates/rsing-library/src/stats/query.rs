@@ -2,6 +2,7 @@ use super::charts::{activity, Charts, Date, Share, PROGRESS, TOP};
 use super::store::{both, has_profile};
 use super::ultrastar::{IMPORTED, ROUNDS};
 use super::*;
+use crate::ContestKind;
 use rusqlite::{params, types::ValueRef, OptionalExtension};
 use std::{
     collections::HashMap,
@@ -16,8 +17,10 @@ pub enum View {
     Songs,
     Players,
     PlayerScores,
-    Party,
-    Tournaments,
+    /// Singers by the contests that they have won.
+    Contestants,
+    Contests,
+    /// The table of one contest.
     Standings,
     History,
     Attempt,
@@ -35,7 +38,7 @@ pub struct Query {
     pub view: View,
     pub song: String,
     pub player: String,
-    pub tournament: String,
+    pub contest: String,
     pub attempt: String,
     pub search: String,
     pub category: String,
@@ -44,7 +47,9 @@ pub struct Query {
     pub since: i64,
     pub until: i64,
     pub version: i64,
-    pub completed_only: bool,
+    /// Only contests of this kind and in this state.
+    pub kind: Option<ContestKind>,
+    pub status: Option<ContestStatus>,
     /// The first row to read, out of all rows.
     pub first: usize,
     pub reverse: bool,
@@ -59,7 +64,7 @@ impl Default for Query {
             view: View::Overview,
             song: String::new(),
             player: String::new(),
-            tournament: String::new(),
+            contest: String::new(),
             attempt: String::new(),
             search: String::new(),
             category: String::new(),
@@ -68,7 +73,8 @@ impl Default for Query {
             since: 0,
             until: i64::MAX,
             version: SCORING_VERSION,
-            completed_only: false,
+            kind: None,
+            status: None,
             first: 0,
             reverse: false,
             sort_column: None,
@@ -216,6 +222,12 @@ const RESULTS: &str = "SELECT a.id,a.song,a.title,a.artist,a.category,a.mode,a.s
     AND (?5='' OR a.song=?5) AND (?6='' OR p.player=?6)
     AND (?7='' OR a.category=?7) AND (?8='' OR instr(lower(a.title||' '||a.artist||' '||p.name),lower(?8))>0)
     AND (?9=0 OR a.version=?9)";
+
+/// The mode of the attempts of a contest `c`. The column has only two of them since 1.0.
+const SUNG_AS: &str = "CASE c.kind WHEN 'teams' THEN 'sing' ELSE 'challenge' END";
+/// The name of a contest `c` on the pages: a text of the catalog.
+const KIND_NAME: &str = "CASE c.kind WHEN 'single' THEN 'Challenge' WHEN 'league' THEN 'League'
+ WHEN 'teams' THEN 'Teams' WHEN 'tic_tac_toe' THEN 'Tic Tac Toe' WHEN 'tournament' THEN 'Tournament' ELSE c.kind END";
 
 impl Store {
     /// The best score that anybody reached in the song of
@@ -455,25 +467,15 @@ impl Store {
         best_of_all AS (SELECT song,player,part,title,artist,name,score,difficulty,ended,id,slot,0 AS imported
           FROM records WHERE difficulty!='mixed' OR ?4='mixed'
           UNION ALL SELECT song,player,part,title,artist,name,score,difficulty,ended,'',slot,1 FROM imported),
-        -- A duel has two players, so the first table knows both.
-        round_scores AS (
-          SELECT r.tournament,r.number,r.attempt,t.status AS tournament_status,t.ended AS tournament_ended,
-          tp.slot AS roster,tp.player,tp.name,tp.rank, p.score,op.score AS opponent,(p.hit IS NOT NULL OR own.won IS NOT NULL) AS counted,
-          COALESCE(own.won,p.score>=op.score) AS won,COALESCE(rival.won,op.score>=p.score) AS rival,
-          a.ended, a.song,a.category,a.version,p.difficulty
-          FROM tournament_rounds r JOIN tournaments t ON t.id=r.tournament
-          JOIN attempts a ON a.id=r.attempt
-          JOIN performances p ON p.attempt=r.attempt
-          JOIN performances op ON op.attempt=r.attempt AND op.slot!=p.slot
-          JOIN known_tournament_players tp ON tp.tournament=r.tournament AND tp.slot=CASE p.slot WHEN 0 THEN r.first ELSE r.second END
-          LEFT JOIN contest_results own ON own.attempt=p.attempt AND own.slot=p.slot
-          LEFT JOIN contest_results rival ON rival.attempt=op.attempt AND rival.slot=op.slot
-        ), selected_rounds AS (
-          SELECT * FROM round_scores WHERE ended>=?1 AND ended<?2
-          AND (?3='' OR ?3='challenge') AND (?4='' OR difficulty=?4)
-          AND (?5='' OR song=?5) AND (?6='' OR player=?6)
-          AND (?7='' OR category=?7) AND (?8='' OR instr(lower(name),lower(?8))>0)
-          AND (?9=0 OR version=?9) AND (?12=0 OR tournament_status='completed')
+        -- What the rounds of the contests gave. A medley has neither a song nor rules. The
+        -- cross join keeps the order: otherwise all turns get an index first.
+        selected_turns AS MATERIALIZED (
+          SELECT t.*,c.status FROM every_turn t CROSS JOIN every_contest c ON c.id=t.contest
+          LEFT JOIN attempts a ON a.id=t.attempt
+          WHERE t.ended>=?1 AND t.ended<?2 AND (?3='' OR ?3={SUNG_AS}) AND (?4='' OR t.difficulty=?4)
+          AND (?5='' OR a.song=?5) AND (?6='' OR t.player=?6)
+          AND (?7='' OR a.category=?7) AND (?8='' OR instr(lower(t.name),lower(?8))>0)
+          AND (?9=0 OR coalesce(a.version,{SCORING_VERSION})=?9) AND (?12='' OR c.status=?12) AND (?13='' OR c.kind=?13)
         ) ", both(RESULTS));
         let (headers,body,order,date_columns,label_columns): (Vec<&'static str>,String,&str,Vec<usize>,Vec<usize>)=match q.view {
             View::Songs => (vec!["Rank","Song","Artist","Played","Performances","Last played"],
@@ -502,15 +504,32 @@ impl Store {
             View::PlayerScores => (vec!["Difficulty","Rules","Played","Songs","Best","Average"],
                 "SELECT '' AS key,difficulty,version,count(*),count(DISTINCT song),max(score),CAST(round(avg(score)) AS INTEGER) FROM eligible WHERE player=?6 AND ?6!='' GROUP BY player,difficulty,version
                 UNION ALL SELECT '',difficulty,'UltraStar',count(*),count(DISTINCT chart),max(score),CAST(round(avg(score)) AS INTEGER) FROM elsewhere WHERE player=?6 AND ?6!='' GROUP BY difficulty".into(),"2,1,key",vec![],vec![0]),
-            View::Party => (vec!["Player","Participations","Finished","Wins","Shared wins","W / D / L","Win rate"],
-                "SELECT player AS key,max(name),count(DISTINCT tournament),count(DISTINCT CASE WHEN tournament_status='completed' THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 THEN tournament END), count(DISTINCT CASE WHEN tournament_status='completed' AND rank=1 AND (SELECT count(*) FROM tournament_players tp WHERE tp.tournament=s.tournament AND tp.rank=1)>1 THEN tournament END),sum(counted AND won AND NOT rival)||' / '||sum(counted AND won AND rival)||' / '||sum(counted AND NOT won),printf('%.1f%% (%d)',100.0*sum(counted AND won AND NOT rival)/max(sum(counted),1),sum(counted)) FROM selected_rounds s GROUP BY player".into(),"4 DESC,2 DESC,1,key",vec![],vec![]),
-            View::Tournaments => (vec!["Date","Status","Rounds","Players"],
-                "SELECT t.id AS key,COALESCE(t.ended,t.started),t.status,(SELECT count(*) FROM tournament_rounds r WHERE r.tournament=t.id)||' / '||t.planned,(SELECT group_concat(name,', ') FROM tournament_players tp WHERE tp.tournament=t.id) FROM tournaments t WHERE COALESCE(t.ended,t.started)>=?1 AND COALESCE(t.ended,t.started)<?2 AND (?3='' OR ?3='challenge') AND (?12=0 OR t.status='completed') AND (?6='' OR EXISTS(SELECT 1 FROM known_tournament_players p WHERE p.tournament=t.id AND p.player=?6)) AND (?8='' OR EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament=t.id AND instr(lower(p.name),lower(?8))>0)) AND ((?4='' AND ?5='' AND ?7='' AND ?9 IN (0,1)) OR EXISTS(SELECT 1 FROM selected_rounds r WHERE r.tournament=t.id))".into(),"1 DESC,key",vec![0],vec![1]),
+            // Everybody who is left behind counts, so a round of three has two duels for each.
+            View::Contestants => (vec!["Player","Participations","Finished","Wins","Shared wins","W / D / L","Win rate"],
+                "SELECT o.player AS key,max(o.name),count(*),sum(o.status='completed'),count(w.player),coalesce(sum(w.shared),0),sum(o.beaten)||' / '||sum(o.drawn)||' / '||sum(o.lost),printf('%.1f%% (%d)',100.0*sum(o.beaten)/max(sum(o.beaten+o.drawn+o.lost),1),sum(o.beaten+o.drawn+o.lost))
+                FROM (SELECT player,contest,max(name) AS name,max(status) AS status,sum(counted*beaten) AS beaten,sum(counted*drawn) AS drawn,sum(counted*lost) AS lost FROM selected_turns GROUP BY player,contest) o
+                LEFT JOIN (SELECT contest,player,max(shared) AS shared FROM every_place WHERE rank=1 GROUP BY contest,player) w ON w.contest=o.contest AND w.player=o.player AND o.status='completed'
+                GROUP BY o.player".into(),"4 DESC,2 DESC,1,key",vec![],vec![]),
+            View::Contests => (vec!["Date","Mode","Status","Rounds","Players"],
+                format!("SELECT c.id AS key,COALESCE(c.ended,c.started),{KIND_NAME},c.status,
+                ((SELECT count(*) FROM contest_rounds r WHERE r.contest=c.id)+(SELECT count(*) FROM tournament_rounds r WHERE r.tournament=c.id))||coalesce(' / '||c.planned,''),
+                (SELECT group_concat(name,', ') FROM (SELECT p.name FROM contest_people p WHERE p.contest=c.id AND p.since=(SELECT max(since) FROM contest_people l WHERE l.contest=c.id AND l.place=p.place)
+                 UNION ALL SELECT name FROM tournament_players WHERE tournament=c.id))
+                FROM every_contest c WHERE COALESCE(c.ended,c.started)>=?1 AND COALESCE(c.ended,c.started)<?2 AND (?3='' OR ?3={SUNG_AS}) AND (?12='' OR c.status=?12) AND (?13='' OR c.kind=?13)
+                AND (?6='' OR c.id IN (SELECT contest FROM known_contest_people WHERE player=?6 UNION ALL SELECT tournament FROM known_tournament_players WHERE player=?6))
+                AND (?8='' OR c.id IN (SELECT contest FROM contest_people WHERE instr(lower(name),lower(?8))>0 UNION ALL SELECT tournament FROM tournament_players WHERE instr(lower(name),lower(?8))>0))
+                AND ((?4='' AND ?5='' AND ?7='' AND ?9 IN (0,1)) OR c.id IN (SELECT contest FROM selected_turns))"),"1 DESC,key",vec![0],vec![1,2]),
+            // In a contest of teams everybody has the points of the team, and else the own values.
             View::Standings => (vec!["Rank","Player","Played","W / D / L","Difference","Points"],
-                "SELECT p.player AS key,COALESCE(p.rank,RANK() OVER(ORDER BY COALESCE(sum(2*(r.won AND NOT r.rival)+(r.won AND r.rival)),0) DESC,COALESCE(sum(r.score-r.opponent),0) DESC)),p.name,count(r.number),COALESCE(sum(r.won AND NOT r.rival),0)||' / '||COALESCE(sum(r.won AND r.rival),0)||' / '||COALESCE(sum(NOT r.won),0),COALESCE(sum(r.score-r.opponent),0),COALESCE(sum(2*(r.won AND NOT r.rival)+(r.won AND r.rival)),0) FROM known_tournament_players p LEFT JOIN round_scores r ON r.tournament=p.tournament AND r.roster=p.slot WHERE p.tournament=?10 GROUP BY p.slot".into(),"1,2,key",vec![],vec![]),
+                "SELECT player AS key,COALESCE(rank,CASE WHEN team IS NULL THEN RANK() OVER best ELSE DENSE_RANK() OVER best END),name,played,beaten||' / '||drawn||' / '||lost,own,points
+                FROM (SELECT player,name,team,rank,count(number) AS played,coalesce(sum(beaten),0) AS beaten,coalesce(sum(drawn),0) AS drawn,coalesce(sum(lost),0) AS lost,coalesce(sum(difference),0) AS own,
+                 sum(coalesce(sum(difference),0)) OVER side AS difference,sum(coalesce(sum(award),0)) OVER side AS points
+                 FROM (SELECT p.*,t.number,t.beaten,t.drawn,t.lost,t.difference,t.award FROM every_place p LEFT JOIN every_turn t ON t.contest=?10 AND t.place=p.place WHERE p.contest=?10)
+                 GROUP BY place WINDOW side AS (PARTITION BY coalesce(team,-1-place)))
+                WINDOW best AS (ORDER BY points DESC,difference DESC)".into(),"1,2,key",vec![],vec![]),
             // The page about a singer or a song also lists what comes from UltraStar.
             _ => (vec!["Player","Song","Points","Difficulty","Mode","Status","Date",PART],
-                "SELECT json_array(id,player,id||' '||slot,song) AS key,name,title,CASE WHEN status='completed' AND hit IS NULL THEN NULL ELSE score END,difficulty,mode,status,COALESCE(ended,started),nullif(part,0) AS part FROM filtered WHERE (?11='' OR id=?11) AND (?10='' OR id IN (SELECT attempt FROM tournament_rounds WHERE tournament=?10))
+                "SELECT json_array(id,player,id||' '||slot,song) AS key,name,title,CASE WHEN status='completed' AND hit IS NULL THEN NULL ELSE score END,difficulty,mode,status,COALESCE(ended,started),nullif(part,0) AS part FROM filtered WHERE (?11='' OR id=?11) AND (?10='' OR id IN (SELECT attempt FROM contest_rounds WHERE contest=?10 AND attempt IS NOT NULL UNION ALL SELECT attempt FROM tournament_rounds WHERE tournament=?10))
                 UNION ALL SELECT json_array(NULL,player,'#'||line,chart),name,title,score,difficulty,'UltraStar','completed',nullif(ended,0),nullif(track,0) FROM elsewhere WHERE ?10='' AND ?11='' AND (?5!='' OR ?6!='')".into(),"7 DESC,key,1",vec![6],vec![3,4,5]),
         };
         page.headers = headers;
@@ -524,12 +543,13 @@ impl Store {
             q.category,
             q.search,
             q.version,
-            q.tournament,
+            q.contest,
             q.attempt,
-            q.completed_only
+            q.status.map_or("", ContestStatus::code),
+            q.kind.map_or("", ContestKind::code)
         ];
         // SQLite requires every numbered binding to exist, including unused detail filters.
-        let prefix = format!("{base}, bounds AS (SELECT ?10,?11,?12) ");
+        let prefix = format!("{base}, bounds AS (SELECT ?10,?11,?12,?13) ");
         let aliases = (0..page.headers.len())
             .map(|i| format!("c{i}"))
             .collect::<Vec<_>>()
@@ -541,19 +561,24 @@ impl Store {
             "0".into()
         };
         // The bars of all pages have one scale.
-        let most_played = match page.headers.iter().position(|h| *h == "Played") {
+        let played = page.headers.iter().position(|h| *h == "Played");
+        let most_played = match played {
             Some(i) => format!("coalesce(max(c{i}),0)"),
             None => "0".into(),
         };
         let data = format!("{prefix}, data(key,{aliases}) AS ({body})");
         let count_sql = format!("{data} SELECT count(*),{duets},{most_played} FROM data");
-        let (total, duets): (usize, bool);
-        (total, duets, page.charts.most_played) = self
-            .db
-            .query_row(&count_sql, args, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .map_err(|e| e.to_string())?;
-        page.total = total;
-        if parted && !duets {
+        let count = |page: &mut Page| -> Result<bool> {
+            let duets;
+            (page.total, duets, page.charts.most_played) = self
+                .db
+                .query_row(&count_sql, args, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map_err(|e| e.to_string())?;
+            Ok(duets)
+        };
+        // A list that is read as a whole counts itself. That saves half of the time.
+        let counted = parted || q.first > 0;
+        if counted && !count(&mut page)? && parted {
             // Whoever sings no duets reads no empty column.
             page.headers.pop();
         }
@@ -625,7 +650,7 @@ impl Store {
                 } else {
                     let profile = if matches!(
                         q.view,
-                        View::Players | View::Averages | View::Party | View::Standings
+                        View::Players | View::Averages | View::Contestants | View::Standings
                     ) && !key.is_empty()
                     {
                         Some(key.clone())
@@ -675,6 +700,15 @@ impl Store {
             }
             page.rows.push(row);
         }
+        if !counted && page.rows.len() == ROWS_READ {
+            self.next_statement();
+            count(&mut page)?;
+        } else if !counted {
+            page.total = page.rows.len();
+            let played = page.rows.iter().filter_map(|row| row.cells.get(played?));
+            let most = played.filter_map(|cell| cell.text().parse().ok()).max();
+            page.charts.most_played = most.unwrap_or(0);
+        }
         if q.view == View::Overview {
             self.next_statement();
             let summary_sql=format!("{prefix} SELECT count(DISTINCT round),coalesce(sum(counts),0),(SELECT count(DISTINCT player) FROM sung),count(DISTINCT chart) FROM rounds");
@@ -690,7 +724,7 @@ impl Store {
                 })
                 .map_err(|e| e.to_string())?;
             self.next_statement();
-            let completed_sql=format!("{prefix} SELECT count(DISTINCT t.id) FROM tournaments t WHERE t.status='completed' AND t.ended>=?1 AND t.ended<?2 AND (?3='' OR ?3='challenge') AND ((?4='' AND ?5='' AND ?6='' AND ?7='' AND ?8='' AND ?9 IN (0,1)) OR EXISTS(SELECT 1 FROM selected_rounds r WHERE r.tournament=t.id))");
+            let completed_sql=format!("{prefix} SELECT count(*) FROM every_contest c WHERE c.status='completed' AND c.ended>=?1 AND c.ended<?2 AND (?3='' OR ?3={SUNG_AS}) AND ((?4='' AND ?5='' AND ?6='' AND ?7='' AND ?8='' AND ?9 IN (0,1)) OR c.id IN (SELECT contest FROM selected_turns))");
             let completed = self
                 .db
                 .query_row(&completed_sql, args, |r| r.get(0))
@@ -734,7 +768,7 @@ impl Store {
             }
         }
         let of_singer = matches!(q.view, View::History | View::PlayerScores);
-        if of_singer && !q.player.is_empty() && q.tournament.is_empty() {
+        if of_singer && !q.player.is_empty() && q.contest.is_empty() {
             let sql = format!(
                 "{prefix} SELECT ended,score FROM sung WHERE ended>0 ORDER BY ended DESC,round DESC LIMIT {PROGRESS}"
             );

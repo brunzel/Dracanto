@@ -14,8 +14,19 @@ pub const CAPACITY: usize = 64;
 pub enum Write {
     Start(Box<Start>),
     Finish(Box<Finish>),
-    Tournament(Tournament),
-    Leave(String, i64),
+    /// A contest begins or goes on.
+    Contest(Box<ContestStart>),
+    /// People come, leave or take over a place.
+    ContestPeople(ContestPeople),
+    /// A round that leaves no scores: a medley. All others come with [`Write::Finish`].
+    ContestRound(Box<ContestRound>),
+    ContestState(ContestState),
+    /// What the saved states of the program name. Paused contests without one are over, and
+    /// [`Reply::DeletedProfiles`] tells which of the profiles do not exist any more.
+    SavedStates {
+        contests: Vec<String>,
+        profiles: Vec<String>,
+    },
     Profile(Person),
     DeleteProfile(String),
     /// The results follow an edited chart to its new key.
@@ -30,8 +41,6 @@ pub enum Write {
     /// Delete results. Answered by [`Reply::Erased`] and never tried again: nobody
     /// expects results to vanish later.
     Erase(Erase),
-    /// Final ranks of a tournament that ended with a round without a record.
-    Ranks(String, Vec<usize>),
 }
 enum Command {
     Write(Box<Write>),
@@ -44,9 +53,14 @@ pub enum Reply {
     Saved,
     /// The oldest record is invalid and was dropped; later ones continue.
     Rejected(String),
+    /// The scores of a song were saved, but its contest did not get the round.
+    ContestRefused(String),
     DeletedProfiles(Vec<String>),
     Error(String),
     Page(u64, Result<Page>),
+    /// None if there is no such contest.
+    Contest(u64, Result<Option<Box<ContestPast>>>),
+    KindsOf(u64, Result<Vec<KindPast>>),
     Profiles(u64, Result<Vec<Person>>),
     /// One per player of the attempt.
     Records(u64, Result<Vec<Option<i64>>>),
@@ -70,6 +84,10 @@ pub enum Reply {
 #[derive(Clone)]
 pub enum Read {
     Page(Box<Query>),
+    /// Everything about one contest, see [`Store::contest_past`].
+    Contest(String),
+    /// How a singer has done in each kind of contest, see [`Store::kinds_of`].
+    KindsOf(String),
     Profiles(String, usize, bool),
     /// Best earlier scores of the song of this attempt.
     Records(String),
@@ -189,27 +207,36 @@ impl Worker {
                                 .and_then(|db| match command.as_ref() {
                                     Write::Start(s) => db.start(s),
                                     Write::Finish(f) => db.finish(f),
-                                    Write::Tournament(t) => db.tournament(t),
-                                    Write::Leave(id, t) => db.leave(id, *t),
+                                    Write::Contest(contest) => db.contest(contest),
+                                    Write::ContestPeople(change) => db.contest_people(change),
+                                    Write::ContestRound(round) => db.contest_round(round),
+                                    Write::ContestState(state) => db.contest_state(state),
+                                    Write::SavedStates { contests, .. } => {
+                                        db.keep_contests(contests)
+                                    }
                                     Write::Profile(p) => db.profile(p),
                                     Write::DeleteProfile(id) => db.delete_profile(id),
                                     Write::MoveSong(song) => db.move_song(song),
                                     Write::MoveSongs(songs) => db.move_songs(songs),
-                                    Write::Ranks(id, ranks) => db.ranks(id, ranks),
                                     Write::Import(import) => db.import(import),
                                     Write::ConnectImports(names) => db.connect_imports(names),
                                     Write::RemoveImports => db.remove_imports(),
                                     Write::Erase(_) => Ok(()),
                                 });
-                            if result.is_ok() {
-                                if let Write::DeleteProfile(id) = command.as_ref() {
-                                    if reply_tx
-                                        .send(Reply::DeletedProfiles(vec![id.clone()]))
-                                        .is_err()
-                                    {
-                                        break;
-                                    }
+                            let db = store.as_mut().filter(|_| result.is_ok());
+                            let news = db.and_then(|db| match command.as_ref() {
+                                Write::DeleteProfile(id) => {
+                                    Some(Reply::DeletedProfiles(vec![id.clone()]))
                                 }
+                                Write::SavedStates { profiles, .. } => {
+                                    let deleted = db.deleted_selections(profiles);
+                                    deleted.ok().map(Reply::DeletedProfiles)
+                                }
+                                Write::Finish(_) => db.take_refused().map(Reply::ContestRefused),
+                                _ => None,
+                            });
+                            if news.is_some_and(|news| reply_tx.send(news).is_err()) {
+                                break;
                             }
                             if reply_tx
                                 .send(match result {
@@ -235,6 +262,25 @@ impl Worker {
                                         "Statistics unavailable. Retry saving.".to_string()
                                     })
                                     .and_then(|db| db.query(&q)),
+                            ),
+                            Read::Contest(contest) => Reply::Contest(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| db.contest_past(&contest))
+                                    .map(|contest| contest.map(Box::new)),
+                            ),
+                            Read::KindsOf(singer) => Reply::KindsOf(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| db.kinds_of(&singer)),
                             ),
                             Read::Profiles(s, p, include_deleted) => Reply::Profiles(
                                 id,
@@ -387,7 +433,8 @@ impl Worker {
     pub fn pending(&self) -> usize {
         self.pending.len()
     }
-    /// Reserve capacity for start, completion and tournament terminal records.
+    /// Leave room for the start and the end of the song, for its contest and for the end
+    /// of the contest.
     pub fn can_start(&self) -> bool {
         self.ready && self.error.is_none() && self.pending.len() <= CAPACITY - 4
     }

@@ -75,8 +75,8 @@ The **Standings** appear after every round. `Enter` goes on to the next one, and
 whether you want to leave. During a round, `Esc` opens them as well. At the end they show who
 has won.
 
-A contest that you leave cannot be continued later. The songs that you sang stay in the
-[statistics](statistics.md), except those of medley rounds.
+A contest that you leave cannot be continued later. Its finished rounds stay in the
+[statistics](statistics.md); of a medley round only the outcome, not the songs.
 
 ---
 

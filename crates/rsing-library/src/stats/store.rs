@@ -1,6 +1,8 @@
 use super::*;
 use rsing_platform::mic::MAX_PLAYERS;
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
+use rusqlite::{
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -16,13 +18,13 @@ pub struct Store {
     pub(super) path: Option<PathBuf>,
     /// Whether the file was copied before a deletion since the start of the program.
     pub(super) copied: bool,
+    /// Why the contest did not get the last round.
+    refused: Option<String>,
     // An independent SQLite transaction acts as an OS-backed process lock.
     // It releases on crash; history transactions remain short and atomic.
     _owner: Option<Connection>,
 }
-/// The singers of a round, nine participants of a Challenge and three teams of four.
-pub const MAX_SELECTIONS: usize = MAX_PLAYERS + 9 + 12;
-type Written = std::result::Result<(), WriteError>;
+pub(super) type Written = std::result::Result<(), WriteError>;
 
 const DELETED_PROFILES: &str = "CREATE TABLE deleted_profiles (player TEXT PRIMARY KEY REFERENCES players(id)); PRAGMA user_version=2;";
 /// The voices of duets. The version number stays 2, because Dracanto 1.0
@@ -39,6 +41,8 @@ const PARTS: &str = "ALTER TABLE performances ADD COLUMN part INTEGER NOT NULL D
 const MORE_PERFORMANCES: &str = include_str!("more_performances.sql");
 /// The singers of all results, see the file.
 const PEOPLE: &str = include_str!("people.sql");
+/// Contests of all versions, see the file.
+const CONTEST_VIEWS: &str = include_str!("contest_views.sql");
 /// How the singer of a result begins whom only the name tells.
 const BY_NAME: &str = "name ";
 /// Whether the singer of a result is known by a profile.
@@ -60,15 +64,15 @@ pub(super) fn both(query: &str) -> String {
     let others = query.replace("performances", "more_performances");
     format!("{query} UNION ALL {others}")
 }
-/// Rounds with a mode. Dracanto 1.0 never looks at this table, so it needs no
-/// other version number and no copy of the file.
+/// Rounds with a mode, as Dracanto up to 1.4.2 has written them. 1.0 never looks at this
+/// table, so it needed no other version number and no copy of the file.
 const CONTESTS: &str = "CREATE TABLE IF NOT EXISTS contest_results (
  attempt TEXT NOT NULL REFERENCES attempts(id), slot INTEGER NOT NULL CHECK(slot BETWEEN 0 AND 3),
  contest TEXT NOT NULL CHECK(contest IN ('challenge','party')), mode TEXT NOT NULL,
  points INTEGER NOT NULL, won INTEGER NOT NULL CHECK(won IN (0,1)), marks INTEGER,
  PRIMARY KEY(attempt,slot)
 );";
-fn sql<T>(r: rusqlite::Result<T>) -> std::result::Result<T, WriteError> {
+pub(super) fn sql<T>(r: rusqlite::Result<T>) -> std::result::Result<T, WriteError> {
     r.map_err(WriteError::from)
 }
 impl Store {
@@ -146,14 +150,23 @@ impl Store {
         sql(db.execute_batch(CONTESTS))?;
         // Dracanto 1.0 does not look at this one either.
         sql(db.execute_batch(super::ultrastar::TABLE))?;
+        sql(db.execute_batch(contest_store::TABLES))?;
         sql(db.execute_batch(PEOPLE))?;
-        sql(db.execute_batch("BEGIN IMMEDIATE; UPDATE attempts SET status='interrupted' WHERE status='in_progress'; UPDATE tournaments SET status='interrupted' WHERE status='in_progress'; COMMIT;"))?;
+        sql(db.execute_batch(CONTEST_VIEWS))?;
+        let tx = sql(Transaction::new_unchecked(
+            &db,
+            TransactionBehavior::Immediate,
+        ))?;
+        sql(tx.execute_batch("UPDATE attempts SET status='interrupted' WHERE status='in_progress'; UPDATE tournaments SET status='interrupted' WHERE status='in_progress';"))?;
+        sql(contest_store::open(&tx))?;
+        sql(tx.commit())?;
         Ok(Self {
             db,
             cache: Default::default(),
             came: HashMap::new(),
             path: path.map(Path::to_path_buf),
             copied: false,
+            refused: None,
             _owner: owner,
         })
     }
@@ -179,14 +192,15 @@ impl Store {
         offset: usize,
         include_deleted: bool,
     ) -> Result<Vec<Person>> {
-        // Recent use means entering a song or tournament, not merely viewing
+        // Recent use means entering a song or contest, not merely viewing
         // or selecting a profile. The indexed history tells it without a column.
         let mut stmt = sql(self.db.prepare("SELECT p.id,p.name FROM players p
             WHERE instr(lower(p.name),lower(?1))>0 AND (?4 OR NOT EXISTS(SELECT 1 FROM deleted_profiles d WHERE d.player=p.id))
             ORDER BY max(
                 coalesce((SELECT max(a.started) FROM performances f JOIN attempts a ON a.id=f.attempt WHERE f.player=p.id),0),
                 coalesce((SELECT max(a.started) FROM more_performances f JOIN attempts a ON a.id=f.attempt WHERE f.player=p.id),0),
-                coalesce((SELECT max(t.started) FROM tournament_players r JOIN tournaments t ON t.id=r.tournament WHERE r.player=p.id),0)
+                coalesce((SELECT max(t.started) FROM tournament_players r JOIN tournaments t ON t.id=r.tournament WHERE r.player=p.id),0),
+                coalesce((SELECT max(c.started) FROM contest_people r JOIN contests c ON c.id=r.contest WHERE r.player=p.id),0)
             ) DESC, p.created DESC, lower(p.name), p.id LIMIT ?3 OFFSET ?2"))?;
         let rows = sql(stmt.query_map(
             params![
@@ -213,20 +227,12 @@ impl Store {
         ))?;
         Ok(())
     }
-    /// Validate only the bounded saved rosters of Sing, Challenge and party on
-    /// worker startup.
+    /// Which of these profiles were deleted. The settings and the saved contests may still
+    /// name them.
     pub fn deleted_selections(&self, ids: &[String]) -> Result<Vec<String>> {
-        if ids.len() > MAX_SELECTIONS {
-            return Err("Too many saved profile selections".into());
-        }
         let mut deleted = Vec::new();
         for id in ids {
-            let exists: bool = sql(self.db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM deleted_profiles WHERE player=?1)",
-                [id],
-                |r| r.get(0),
-            ))?;
-            if exists {
+            if is_deleted(&self.db, id)? {
                 deleted.push(id.clone());
             }
         }
@@ -313,13 +319,14 @@ impl Store {
         }
         sql(tx.commit())
     }
+    /// The end of a song, and what its contest got of it.
     pub fn finish(&mut self, finish: &Finish) -> Written {
         self.cache.get_mut().clear();
         if !["completed", "aborted", "failed"].contains(&finish.status.as_str()) {
             return Err("Invalid completion status".into());
         }
         let payload = serde_json::to_string(finish).map_err(|e| e.to_string())?;
-        let tx = sql(self.db.transaction())?;
+        let mut tx = sql(self.db.transaction())?;
         let previous: Option<String> = sql(tx.query_row(
             "SELECT finish_payload FROM attempts WHERE id=?1",
             [&finish.id],
@@ -349,87 +356,22 @@ impl Store {
             let table = performances(slot);
             sql(tx.execute(&format!("UPDATE {table} SET final=?3,changed=?4,difficulty=CASE WHEN ?4 THEN 'mixed' ELSE initial END,score=?5,hit=?6,scored=?7,streak=?8 WHERE attempt=?1 AND slot=?2"),params![finish.id,slot as i64,finish.difficulties[slot],finish.changed,s.score,s.counted.then_some(s.hit as i64),s.scored as i64,s.streak as i64]))?;
         }
-        if let Some(contest) = &finish.by_mode {
-            let marks = contest.marks.as_ref();
-            if contest.points.len() != count
-                || contest.won.len() != count
-                || marks.is_some_and(|marks| marks.len() != count)
-            {
-                return Err("Incomplete contest result".into());
-            }
-            for slot in 0..count {
-                sql(tx.execute(
-                    "INSERT INTO contest_results VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                    params![
-                        finish.id,
-                        slot as i64,
-                        contest.contest,
-                        contest.mode,
-                        contest.points[slot],
-                        contest.won[slot],
-                        marks.map(|marks| marks[slot])
-                    ],
-                ))?;
-            }
-        }
-        if let Some(round) = &finish.round {
-            if finish.status != "completed" || count != 2 {
-                return Err("Invalid Challenge result".into());
-            }
-            let (planned, status): (usize, String) = sql(tx.query_row(
-                "SELECT planned,status FROM tournaments WHERE id=?1",
-                [&round.tournament],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            ))?;
-            let completed: usize = sql(tx.query_row(
-                "SELECT count(*) FROM tournament_rounds WHERE tournament=?1",
-                [&round.tournament],
-                |r| r.get(0),
-            ))?;
-            if status != "in_progress"
-                || round.number != completed
-                || completed >= planned
-                || round.ranks.is_some() != (completed + 1 == planned)
-            {
-                return Err("Unexpected Challenge round".into());
-            }
-            for (side, roster) in round.players.iter().enumerate() {
-                let matches:bool=sql(tx.query_row("SELECT p.player IS t.player AND p.name=t.name FROM performances p JOIN tournament_players t ON t.tournament=?1 AND t.slot=?2 WHERE p.attempt=?3 AND p.slot=?4",params![round.tournament,*roster as i64,finish.id,side as i64],|r|r.get(0)))?;
-                if !matches {
-                    return Err("Challenge roster mismatch".into());
+        // The scores are saved in every case.
+        self.refused = None;
+        if let Some(round) = &finish.contest {
+            let part = sql(tx.savepoint())?;
+            let added = if finish.status != "completed" || round.singers.len() != count {
+                Err("Invalid round of a contest".into())
+            } else {
+                contest_store::add_round(&part, round, Some(&finish.id))
+            };
+            match added {
+                Ok(()) => sql(part.commit())?,
+                Err(WriteError::Rejected(reason)) => {
+                    sql(part.finish())?;
+                    self.refused = Some(reason);
                 }
-            }
-            sql(tx.execute(
-                "INSERT INTO tournament_rounds VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![
-                    round.tournament,
-                    round.number as i64,
-                    finish.id,
-                    round.players[0] as i64,
-                    round.players[1] as i64,
-                    round.category,
-                    round.jokers as i64
-                ],
-            ))?;
-            if let Some(ranks) = &round.ranks {
-                let roster: usize = sql(tx.query_row(
-                    "SELECT count(*) FROM tournament_players WHERE tournament=?1",
-                    [&round.tournament],
-                    |r| r.get(0),
-                ))?;
-                if ranks.len() != roster {
-                    return Err("Incomplete final standings".into());
-                }
-                for (slot, rank) in ranks.iter().enumerate() {
-                    sql(tx.execute(
-                        "UPDATE tournament_players SET rank=?3 WHERE tournament=?1 AND slot=?2",
-                        params![round.tournament, slot as i64, *rank as i64],
-                    ))?;
-                }
-                sql(tx.execute(
-                    "UPDATE tournaments SET status='completed',ended=?2 WHERE id=?1",
-                    params![round.tournament, finish.ended],
-                ))?;
+                Err(error) => return Err(error),
             }
         }
         sql(tx.commit())
@@ -523,60 +465,9 @@ impl Store {
         }
         rejected
     }
-    pub fn tournament(&mut self, t: &Tournament) -> Written {
-        self.cache.get_mut().clear();
-        if !(2..=9).contains(&t.players.len()) {
-            return Err("Invalid tournament roster".into());
-        }
-        let payload = serde_json::to_string(t).map_err(|e| e.to_string())?;
-        let tx = sql(self.db.transaction())?;
-        let old: Option<String> = sql(tx
-            .query_row(
-                "SELECT payload FROM tournaments WHERE id=?1",
-                [&t.id],
-                |r| r.get(0),
-            )
-            .optional())?;
-        if let Some(old) = old {
-            return if old == payload {
-                Ok(())
-            } else {
-                Err("Conflicting tournament ID".into())
-            };
-        }
-        sql(tx.execute(
-            "INSERT INTO tournaments VALUES (?1,?2,NULL,?3,'in_progress',1,?4)",
-            params![t.id, t.started, t.rounds as i64, payload],
-        ))?;
-        for (slot, p) in t.players.iter().enumerate() {
-            ensure_person(&tx, p)?;
-            sql(tx.execute(
-                "INSERT INTO tournament_players VALUES (?1,?2,?3,?4,NULL)",
-                params![t.id, slot as i64, p.id, p.name],
-            ))?;
-        }
-        sql(tx.commit())
-    }
-    /// The last rounds of a tournament can be medleys, which leave no record.
-    /// They still change who has won.
-    pub fn ranks(&mut self, id: &str, ranks: &[usize]) -> Written {
-        self.cache.get_mut().clear();
-        let tx = sql(self.db.transaction())?;
-        let roster: usize = sql(tx.query_row(
-            "SELECT count(*) FROM tournament_players WHERE tournament=?1",
-            [id],
-            |r| r.get(0),
-        ))?;
-        if roster == 0 || ranks.len() != roster {
-            return Err("Incomplete final standings".into());
-        }
-        for (slot, rank) in ranks.iter().enumerate() {
-            sql(tx.execute(
-                "UPDATE tournament_players SET rank=?3 WHERE tournament=?1 AND slot=?2",
-                params![id, slot as i64, *rank as i64],
-            ))?;
-        }
-        sql(tx.commit())
+    /// Why the contest did not get the round that came with the last song.
+    pub fn take_refused(&mut self) -> Option<String> {
+        self.refused.take()
     }
     /// Average of the latest `window` results that count, if there are `least`.
     pub fn average(&self, player: &str, window: usize, least: usize) -> Result<Option<f64>> {
@@ -596,14 +487,6 @@ impl Store {
                     Ok((r.get(0)?, r.get(1)?))
                 }))?;
         Ok(average.filter(|_| count >= least.max(1)))
-    }
-    pub fn leave(&mut self, id: &str, ended: i64) -> Written {
-        self.cache.get_mut().clear();
-        sql(self.db.execute(
-            "UPDATE tournaments SET status='aborted',ended=?2 WHERE id=?1 AND status='in_progress'",
-            params![id, ended],
-        ))?;
-        Ok(())
     }
     pub fn checkpoint(&self) {
         let _ = self.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
@@ -647,14 +530,16 @@ pub(super) fn copy_file(path: &Path, copy: &Path) -> rusqlite::Result<()> {
             other => other,
         })
 }
-pub(super) fn ensure_person(tx: &Transaction<'_>, person: &Person) -> Written {
+pub(super) fn is_deleted(db: &Connection, profile: &str) -> std::result::Result<bool, WriteError> {
+    sql(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM deleted_profiles WHERE player=?1)",
+        [profile],
+        |r| r.get(0),
+    ))
+}
+pub(super) fn ensure_person(tx: &Connection, person: &Person) -> Written {
     if let Some(id) = &person.id {
-        let deleted: bool = sql(tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM deleted_profiles WHERE player=?1)",
-            [id],
-            |r| r.get(0),
-        ))?;
-        if deleted {
+        if is_deleted(tx, id)? {
             return Err("This profile was deleted. Choose another profile.".into());
         }
         if person.name.trim().is_empty() || person.name.chars().count() > 24 {

@@ -678,7 +678,6 @@ impl App {
             .chain(&app.settings.challenge_player_ids)
             .chain(&app.settings.party_player_ids)
             .flatten()
-            .take(rsing_library::stats::MAX_SELECTIONS)
             .cloned()
             .collect();
         app.statistics.worker = Some(rsing_library::stats::worker::Worker::open_with_selections(
@@ -1036,7 +1035,6 @@ impl App {
             // Once recording is off, the key is free for its other meaning.
             && !self.statistics.suspended
         {
-            self.record_contest_end();
             self.statistics.suspended = true;
             self.statistics.notice = None;
             return;

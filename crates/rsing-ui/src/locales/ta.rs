@@ -161,6 +161,7 @@
     ("failed", "தோல்வி"),
     ("interrupted", "குறுக்கிடப்பட்டது"),
     ("in_progress", "நடக்கிறது"),
+    ("paused", "இடைநிறுத்தப்பட்டது"),
     ("Recording paused · F5: retry", "பதிவு இடைநிறுத்தம் · F5: மீண்டும் முயல்"),
     ("F5: retry saving · F6: continue without recording", "F5: மீண்டும் சேமி · F6: பதிவின்றித் தொடரு"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "முடிந்த சுற்றுகள் புள்ளிவிவரங்களில் இருக்கும். இந்த Challenge-ஐ மீண்டும் தொடர முடியாது."),

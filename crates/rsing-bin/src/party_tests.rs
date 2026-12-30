@@ -1,4 +1,5 @@
 use super::*;
+use crate::contest_record::contest_round;
 use rsing_library::SongIndexEntry;
 use rsing_ui::contest::Songs;
 
@@ -215,18 +216,13 @@ fn the_mode_decides_what_is_visible_and_when_the_song_ends() {
     let verdict = app.contest.last.clone().unwrap();
     assert_eq!(verdict.winners, [true, false]);
     assert!(!verdict.unchanged, "half a song gives no record");
-    let record = app.result_by_mode();
+    let round = contest_round(app.contest.game.as_ref().unwrap(), "party").unwrap();
+    assert_eq!(round.mode, Mode::Lead1000.code());
+    assert_eq!(round.singers[0].points, 1_700);
     assert!(!app.counts_as_record());
     let running = app.contest.game.take();
-    assert_eq!(app.result_by_mode(), None, "a song after the party");
-    assert!(app.counts_as_record());
+    assert!(app.counts_as_record(), "a song after the party");
     app.contest.game = running;
-    let record = record.unwrap();
-    assert_eq!(
-        (record.contest.as_str(), record.mode.as_str()),
-        ("party", Mode::Lead1000.code())
-    );
-    assert_eq!(record.points[0], 1_700);
 
     party(&mut app, Mode::Blind, &[1, 1]);
     let hidden = app.hidden_parts();
@@ -254,8 +250,9 @@ fn a_challenge_with_normal_duels_is_recorded_as_ever() {
     judge(&mut app, 100.0, &[4_321, 1_234]);
     app.finish_song();
     assert_eq!(app.game.state, AppState::ChallengeTable);
-    assert_eq!(app.result_by_mode(), None);
     assert!(app.counts_as_record());
+    let round = contest_round(app.contest.game.as_ref().unwrap(), "challenge").unwrap();
+    assert_eq!((round.mode.as_str(), round.jokers), ("duel", Some(5)));
 }
 
 #[test]
@@ -770,7 +767,8 @@ fn the_statistics_have_the_winner_of_the_table() {
         let players = challenge.rounds[0].players;
         let table = players.map(|p| challenge.standings[p].wins == 1);
         assert_eq!(table, won);
-        assert_eq!(app.result_by_mode().unwrap().won, won);
+        let round = contest_round(app.contest.game.as_ref().unwrap(), "challenge").unwrap();
+        assert_eq!([0, 1].map(|side| round.singers[side].beaten == 1), won);
     }
 }
 

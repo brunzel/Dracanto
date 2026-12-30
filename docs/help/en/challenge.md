@@ -53,8 +53,8 @@ that was left early, and choose who wins a round.
 - If a song cannot be played, you draw again for free.
 - Duets are never drawn. Their two parts would not be a fair contest.
 
-Finished rounds count in the [statistics](statistics.md), except medley rounds. A Challenge that you leave
-cannot be continued later.
+Finished rounds count in the [statistics](statistics.md). Of a medley round only the outcome is saved, not the songs.
+A Challenge that you leave cannot be continued later.
 
 ---
 

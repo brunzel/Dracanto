@@ -161,6 +161,7 @@
     ("failed", "imeshindwa"),
     ("interrupted", "imekatizwa"),
     ("in_progress", "inaendelea"),
+    ("paused", "imesitishwa"),
     ("Recording paused · F5: retry", "Urekodi umesitishwa · F5: jaribu tena"),
     ("F5: retry saving · F6: continue without recording", "F5: jaribu kuhifadhi · F6: endelea bila kurekodi"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "Duru zilizokamilika zinabaki kwenye takwimu. Challenge hii haiwezi kuendelezwa."),

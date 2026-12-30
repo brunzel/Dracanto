@@ -17,7 +17,7 @@ Die Leiste links führt zu jeder Seite:
 | **Nie gesungen** | Songs, die noch niemand zu Ende gesungen hat |
 | **Aktivste Spieler** | Spieler, geordnet nach der Zahl ihrer Auftritte; öffne einen für die Einzelheiten |
 | **Bester Durchschnitt** | Spieler, geordnet nach ihrem Durchschnitt, für jede Schwierigkeit |
-| **Challenge** | Siege und beendete Challenges |
+| **Challenge** | Siege in Challenges und in [Teams](party.md), dazu jeder Wettkampf mit seiner Rangliste |
 | **Verlauf** | alles, was gesungen wurde |
 
 ## Die Diagramme
@@ -121,12 +121,11 @@ und wie viele Ergebnisse das sind:
 
 Danach fragt das Spiel noch einmal nach.
 
-- Wer mitgesungen hat, behält sein Ergebnis. Eine Runde ohne Ergebnisse verschwindet, und mit seiner letzten
-  Runde auch eine Challenge.
-- Gewonnene und verlorene Duelle zählen nur, solange beide Ergebnisse da sind. Der Endstand einer Challenge bleibt.
+- Wer mitgesungen hat, behält sein Ergebnis und auch, was er in einem Wettkampf gewonnen oder verloren hat. Eine
+  Runde ohne Ergebnisse verschwindet, und mit seiner letzten Runde auch ein Wettkampf. Bis dahin bleibt sein Endstand.
+- In Challenges, die ihr mit Version 1.4.2 oder älter gesungen habt, zählt ein Duell nur, solange beide Ergebnisse da sind.
 - Profile bleiben. Wie du sie löschst, steht unter [Profile](players.md#profile).
 - Ergebnisse aus UltraStar gehen mit. Ein neuer Import derselben Datei holt sie zurück.
-- Eine Challenge, die noch läuft, bleibt, bis sie beendet ist.
 
 Vor dem ersten Löschen nach jedem Start kopiert das Spiel alle Statistiken in die Datei
 `statistics.before-delete.sqlite3`. Sie ersetzt die Kopie vom letzten Mal. Lässt sich die Kopie nicht schreiben,

@@ -161,6 +161,7 @@
     ("failed", "thất bại"),
     ("interrupted", "gián đoạn"),
     ("in_progress", "đang diễn ra"),
+    ("paused", "đã tạm dừng"),
     ("Recording paused · F5: retry", "Tạm dừng ghi nhận · F5: thử lại"),
     ("F5: retry saving · F6: continue without recording", "F5: thử lưu lại · F6: tiếp tục không ghi nhận"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "Vòng đã hoàn thành vẫn được giữ trong thống kê. Không thể tiếp tục Challenge này."),

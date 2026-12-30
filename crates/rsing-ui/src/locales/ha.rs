@@ -161,6 +161,7 @@
     ("failed", "ya gaza"),
     ("interrupted", "an katse"),
     ("in_progress", "ana ci gaba"),
+    ("paused", "an dakatar"),
     ("Recording paused · F5: retry", "An dakatar da rubutawa · F5: sake gwadawa"),
     ("F5: retry saving · F6: continue without recording", "F5: sake adanawa · F6: ci gaba ba tare da rubutawa ba"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "Zagaye da aka gama za su kasance a ƙididdiga. Ba za a iya ci gaba da wannan Challenge ba."),

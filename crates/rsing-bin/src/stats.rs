@@ -3,7 +3,7 @@ use super::*;
 use rsing_library::stats::{
     self as data,
     worker::{Read, Reply, Worker, Write},
-    Person, Tournament,
+    Person,
 };
 use rsing_library::ContestKind;
 use rsing_render::{TEXT, TEXT_DIM};
@@ -13,7 +13,7 @@ pub(super) struct Statistics {
     pub worker: Option<Worker>,
     pub ui: rsing_ui::stats::StatsState,
     pub roster: Vec<Person>,
-    pub tournament: Option<Tournament>,
+    pub contest: Option<contest_record::RecordedContest>,
     /// For whom the page of the profiles is open.
     pub profile_target: Option<ProfileTarget>,
     pub profiles: Vec<Person>,
@@ -37,6 +37,8 @@ pub(super) struct Statistics {
     pub closing: Option<std::time::Instant>,
     /// When the last result was saved: this is news for a moment only.
     saved_at: Option<std::time::Instant>,
+    /// Something waits that somebody has done, not only the game itself.
+    unsaved_news: bool,
     /// Best score of the song before the round on the results screen.
     pub song_records: Vec<Option<i64>>,
     song_records_request: u64,
@@ -206,6 +208,7 @@ impl Statistics {
         self.profile_error = Some(UNAVAILABLE);
     }
     pub fn write(&mut self, command: Write) {
+        self.unsaved_news |= !matches!(command, Write::SavedStates { .. });
         if let Some(worker) = &mut self.worker {
             // Every gameplay start reserves enough room for its terminal write.
             if let Err(e) = worker.enqueue(command) {
@@ -229,7 +232,7 @@ impl App {
         let replies = stats.worker.as_mut().map(|worker| {
             let waited = worker.pending() > 0;
             let replies = worker.poll();
-            if waited && worker.saved() {
+            if waited && worker.saved() && std::mem::take(&mut stats.unsaved_news) {
                 stats.saved_at = Some(std::time::Instant::now());
             }
             replies
@@ -307,6 +310,7 @@ impl App {
                 }
                 Reply::DeletedProfiles(ids) => {
                     self.clear_deleted_selections(&ids);
+                    self.make_guests(&ids);
                     if self
                         .statistics
                         .profile_pending_delete
@@ -351,7 +355,7 @@ impl App {
                     refresh = true;
                 }
                 Reply::Ready => {
-                    self.saved_states.own();
+                    self.report_saved_states();
                     // The database opens right after the start-up notice.
                     self.statistics
                         .notice
@@ -362,6 +366,9 @@ impl App {
                     self.statistics.notice = Some(RESULT_REJECTED);
                     eprintln!("[rsing] statistics record dropped: {e}");
                     refresh = true;
+                }
+                Reply::ContestRefused(e) => {
+                    eprintln!("[rsing] a contest did not get its round: {e}");
                 }
                 Reply::Error(e) => {
                     if self.statistics.profile_pending_delete.is_some() {
@@ -598,9 +605,12 @@ impl App {
                 ui.query.reverse = !ui.query.reverse;
                 ui.rewind();
             }
-            9 => ui.tournaments(),
+            9 => ui.contests(),
             10 => {
-                ui.query.completed_only = !ui.query.completed_only;
+                ui.query.status = match ui.query.status {
+                    None => Some(data::ContestStatus::Completed),
+                    Some(_) => None,
+                };
                 ui.rewind();
             }
             11 => {
@@ -1022,6 +1032,7 @@ impl App {
                     .and_then(|w| w.enqueue(Write::DeleteProfile(id.clone())));
                 match result {
                     Ok(()) => {
+                        self.statistics.unsaved_news = true;
                         self.statistics.profile_pending_delete = Some(id);
                         self.statistics.profile_cursor = 54;
                     }
@@ -1110,7 +1121,7 @@ impl App {
             let ui = &mut self.statistics.ui;
             if ui.player_detail() {
                 if p.id.is_none() {
-                    let own = [data::View::Party, data::View::Averages];
+                    let own = [data::View::Contestants, data::View::Averages];
                     let page = rsing_ui::stats::ENTRIES[ui.tab].view;
                     let stays = own.contains(&page);
                     ui.show(if stays { page } else { data::View::Players });
@@ -1623,9 +1634,9 @@ pub(super) fn draw_profiles(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    use rsing_library::stats::{Finish, Query, RoundResult, Score, Start, Store, View};
+    use rsing_library::stats::{Finish, Query, Score, Start, Store, View};
     fn app() -> App {
         let mut app = App::from_library(
             Vec::new(),
@@ -1638,7 +1649,7 @@ mod tests {
         drain(&mut app);
         app
     }
-    fn drain(app: &mut App) {
+    pub(crate) fn drain(app: &mut App) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             app.poll_statistics();
@@ -1730,7 +1741,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
     }
-    fn session(app: &mut App, completed: bool) -> GameplaySession {
+    pub(crate) fn session(app: &mut App, completed: bool) -> GameplaySession {
         let song =
             rsing_format::parse_song("#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n: 0 4 0 Test\nE\n");
         let clock = Arc::new(SongClock::new());
@@ -2036,17 +2047,10 @@ mod tests {
     fn challenge_writes_rounds_and_final_ties_through_app() {
         let mut app = app();
         app.statistics.roster = vec![Person::named("A".into()), Person::named("B".into())];
-        let t = Tournament {
-            id: data::new_id(),
-            started: data::now(),
-            rounds: 2,
-            players: app.statistics.roster.clone(),
-        };
-        app.statistics.write(Write::Tournament(t.clone()));
-        app.statistics.tournament = Some(t);
         let challenge = rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0);
         let people = app.statistics.roster.clone();
         app.contest.begin(challenge.unwrap().into(), people);
+        app.record_contest_start();
         for _ in 0..2 {
             let c = app.contest.challenge_mut().unwrap();
             c.draw_song(&[0], 0.0);
@@ -2066,7 +2070,7 @@ mod tests {
         }
         assert_eq!(app.contest.challenge().unwrap().completed, 2);
         drain(&mut app);
-        app.statistics.ui.query.view = View::Party;
+        app.statistics.ui.query.view = View::Contestants;
         app.open_stats();
         await_page(&mut app);
         assert_eq!(app.statistics.ui.page.total, 2);
@@ -2647,60 +2651,128 @@ mod tests {
                         streak: (14 - n * 2 - (i + n) % 3) as usize,
                     })
                     .collect(),
-                round: None,
-                by_mode: None,
                 contest: None,
             })
             .unwrap();
         }
-        db.tournament(&Tournament {
-            id: "party".into(),
-            started: data::now() - 100,
-            rounds: 1,
-            players: people[..2].to_vec(),
-        })
-        .unwrap();
-        db.start(&Start {
-            id: "round".into(),
-            song: rsing_format::parse_song(
-                "#TITLE:Zero Gravity\n#ARTIST:The Sleepy Lampposts\n#BPM:120\n: 0 4 0 Test\nE\n",
-            ),
-            category: "Pop".into(),
-            players: people[..2].to_vec(),
-            difficulties: vec!["hard".into(); 2],
-            parts: vec![0; 2],
-            mode: "challenge".into(),
-            started: data::now() - 80,
-        })
-        .unwrap();
-        db.finish(&Finish {
-            id: "round".into(),
-            ended: data::now() - 20,
-            status: "completed".into(),
-            difficulties: vec!["hard".into(); 2],
-            changed: false,
-            scores: [(7_640, 14, 6), (6_980, 12, 5)]
-                .map(|(score, hit, streak)| Score {
-                    counted: true,
-                    score,
-                    hit,
-                    scored: 20,
-                    streak,
-                })
-                .to_vec(),
-            round: Some(RoundResult {
-                tournament: "party".into(),
-                number: 0,
-                players: [0, 1],
-                category: "Pop".into(),
-                jokers: 2,
-                ranks: Some(vec![1, 2]),
-            }),
-            by_mode: None,
-            contest: None,
-        })
-        .unwrap();
+        demo_contests(&mut db, &people);
         db
+    }
+    /// Three contests: one that is over, one that somebody has left, and one that waits for
+    /// another day.
+    fn demo_contests(db: &mut Store, people: &[Person]) {
+        let day = 86_400;
+        for (id, kind, days, status, planned, rounds) in [
+            (
+                "party",
+                ContestKind::Teams,
+                0,
+                data::ContestStatus::Completed,
+                3,
+                &[[7_640, 6_980], [5_410, 8_120], [8_830, 7_050]][..],
+            ),
+            (
+                "left",
+                ContestKind::Single,
+                9,
+                data::ContestStatus::Aborted,
+                6,
+                &[[5_020, 3_900]],
+            ),
+            (
+                "paused",
+                ContestKind::Single,
+                2,
+                data::ContestStatus::Paused,
+                12,
+                &[[4_310, 4_290], [6_100, 7_700]],
+            ),
+        ] {
+            let teams = kind == ContestKind::Teams;
+            let ended = data::now() - 20 - days * day;
+            let place = |(i, person): (usize, &Person)| data::ContestPlace {
+                team: teams.then_some(i % 2),
+                holders: vec![data::Holder {
+                    since: 0,
+                    person: person.clone(),
+                }],
+            };
+            db.contest(&data::ContestStart {
+                id: id.into(),
+                kind,
+                started: ended - 900,
+                planned: Some(planned),
+                teams: vec![String::new(); if teams { 2 } else { 0 }],
+                places: people.iter().enumerate().map(place).collect(),
+            })
+            .unwrap();
+            for (number, scores) in rounds.iter().enumerate() {
+                let places = [number * 2 % 4, (number * 2 + 1) % 4];
+                let attempt = format!("{id} {number}");
+                let ended = ended - 300 * (rounds.len() - 1 - number) as i64;
+                db.start(&Start {
+                    id: attempt.clone(),
+                    song: rsing_format::parse_song(
+                        "#TITLE:Zero Gravity\n#ARTIST:The Sleepy Lampposts\n#BPM:120\n: 0 4 0 Test\nE\n",
+                    ),
+                    category: "Pop".into(),
+                    players: places.map(|place| people[place].clone()).to_vec(),
+                    difficulties: vec!["hard".into(); 2],
+                    parts: vec![0; 2],
+                    mode: if teams { "sing" } else { "challenge" }.into(),
+                    started: ended - 200,
+                })
+                .unwrap();
+                let singer = |seat: usize| {
+                    let won = scores[seat] > scores[1 - seat];
+                    data::ContestSinger {
+                        place: places[seat],
+                        points: scores[seat],
+                        beaten: usize::from(won),
+                        lost: usize::from(!won),
+                        award: usize::from(won) * if teams { 1 } else { 2 },
+                        difference: scores[seat] - scores[1 - seat],
+                        ..Default::default()
+                    }
+                };
+                db.finish(&Finish {
+                    id: attempt,
+                    ended,
+                    status: "completed".into(),
+                    difficulties: vec!["hard".into(); 2],
+                    changed: false,
+                    scores: scores
+                        .map(|score| Score {
+                            counted: true,
+                            score,
+                            hit: (score / 540) as usize,
+                            scored: 20,
+                            streak: (score / 1_200) as usize,
+                        })
+                        .to_vec(),
+                    contest: Some(data::ContestRound {
+                        contest: id.into(),
+                        number,
+                        mode: "duel".into(),
+                        category: "Pop".into(),
+                        stage: None,
+                        jokers: (!teams).then_some(1),
+                        ended,
+                        singers: vec![singer(0), singer(1)],
+                    }),
+                })
+                .unwrap();
+            }
+            let over = status == data::ContestStatus::Completed;
+            db.contest_state(&data::ContestState {
+                contest: id.into(),
+                status,
+                at: ended,
+                ranks: if over { vec![1, 2, 1, 2] } else { Vec::new() },
+                team_ranks: if over { vec![1, 2] } else { Vec::new() },
+            })
+            .unwrap();
+        }
     }
     /// The same evening with two duets.
     /// The same with results of UltraStar.
@@ -2802,8 +2874,6 @@ mod tests {
                 difficulties: vec![level.into(); count],
                 changed: false,
                 scores: scores[..count].iter().map(score).collect(),
-                round: None,
-                by_mode: None,
                 contest: None,
             })
             .unwrap();
@@ -2848,7 +2918,7 @@ mod tests {
                     "players",
                     "player-scores",
                     "party",
-                    "tournaments",
+                    "contests",
                     "standings",
                     "empty",
                     "loading",
@@ -2925,8 +2995,8 @@ mod tests {
                         "history" | "history-scrolled" => View::History,
                         "players" => View::Players,
                         "player-scores" => View::PlayerScores,
-                        "party" => View::Party,
-                        "tournaments" => View::Tournaments,
+                        "party" => View::Contestants,
+                        "contests" => View::Contests,
                         "standings" => View::Standings,
                         "ultrastar" => View::Imported,
                         "ultrastar-highscores" => View::Highscores,
@@ -2951,11 +3021,11 @@ mod tests {
                         ui.query.view = View::PlayerScores;
                         ui.detail_label = db.profiles("", 0).unwrap()[0].name.clone();
                     }
-                    if matches!(scene, "tournaments" | "standings") {
-                        ui.tab = entry(View::Party);
+                    if matches!(scene, "contests" | "standings") {
+                        ui.tab = entry(View::Contestants);
                     }
                     if scene == "standings" {
-                        ui.query.tournament = "party".into();
+                        ui.query.contest = "party".into();
                     }
                     if scene == "time-focus" || scene == "time-edit" {
                         ui.focus = 5;

@@ -161,6 +161,7 @@
     ("failed", "ошибка"),
     ("interrupted", "прервано"),
     ("in_progress", "в процессе"),
+    ("paused", "на паузе"),
     ("Recording paused · F5: retry", "Учёт приостановлен · F5: повторить"),
     ("F5: retry saving · F6: continue without recording", "F5: повторить сохранение · F6: продолжить без учёта"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "Завершённые туры останутся в статистике. Этот Challenge нельзя будет продолжить."),

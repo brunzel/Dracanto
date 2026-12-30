@@ -603,7 +603,7 @@ fn quitting_is_silent_also_when_the_results_cannot_be_saved() {
     // A folder is no database: the record waits for ever.
     let folder = studio.dir.path().to_path_buf();
     studio.app.statistics.worker = Some(Database::open(Some(folder)));
-    studio.app.statistics.write(Write::Leave("one".into(), 0));
+    studio.app.statistics.write(Write::RemoveImports);
     studio.chord(&[ALT], KeyCode::KeyP);
     studio.hear(100.0);
     studio.app.request_statistics_quit();

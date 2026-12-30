@@ -1259,10 +1259,31 @@ SQLite, bundled with the program, in the folder of the settings.
   the points are those of a whole normal song. What the contest gets, such as the winner by the rule of
   the mode, is said in every case.
 - **What a contest tells is plain data** (`stats/contests.rs`): its start, changes of its people, the
-  result of each round and its state. So far a finished song only keeps its round in its payload, as
-  `contest_round`. No query reads it yet.
-- **`contest_results` holds what a mode adds:** the mode, the points and hits by its rule, and who won.
-  Older versions ignore it and judge a duel of a Challenge by its score.
+  result of each round and its state. Only a few functions at the top of `contest_record.rs` ask the kind of the
+  contest that runs. It is told late if it began while nothing was recorded, and the number of a round is its place
+  among all that were started, so a gap stays a gap.
+- **Contests have six tables of their own** (`contests.sql`), beside the ones that Dracanto 1.4.2 knows. The version
+  number stays 2, and `ON DELETE CASCADE` from the attempts keeps the deletion of that version working. It leaves
+  singers of a contest without a result behind; every opening clears them away. That version shows the songs of a
+  new contest in its history, but not the contest. A test runs the statements of 1.4.2 against a file of today
+  and opens it again.
+- **The outcome is stored as it stood in the table** and never worked out again, because the rules of the modes
+  change. A place of the table can have several people one after the other (`since`, `until`): the points
+  belong to the place, a song to whoever sang it, and the final rank to whoever holds the place at the end.
+- **Nothing in these tables uses `REPLACE`.** It would delete the old row, and with it by the cascade all
+  rounds. A contest that begins again under its old id is brought up to date, and a round whose number is
+  there already leaves the contest and stays in the history.
+- **The scores do not depend on the contest.** Both come in one record, but the part of the contest has a savepoint of
+  its own. If it is refused, the scores are saved, and the reason goes to the terminal (`Reply::ContestRefused`).
+- **Of each kind one contest can be open.** One that was cut off is paused at the next start. Then the game names the
+  contests whose [saved state](#saved-contests) it has, and all others count as aborted. The same message
+  names the profiles in them; whoever was deleted meanwhile stays as a guest of the same name.
+- **Old Challenges stay where they are** and appear as Everybody against everybody. `contest_views.sql` puts the
+  old and the new tables side by side for all queries. `tournaments`, its two tables and `contest_results` are
+  only read. Rounds of Teams from before do not say which of them belong together, so they are only in the history.
+- **50,000 songs and 2,000 contests** are measured by `benchmark_contests`. The list of the contests and
+  one of them with all rounds need some milliseconds, the page about the singers half a second, on the
+  thread of the database. A list that is read as a whole needs no second statement that counts its rows.
 - **One copy per start.** The steps of a file are a list, and a start copies the file once, before the
   first step that needs it (`before-v2`, `before-parts`, `before-six-players`). A new table that no
   older version reads needs no copy.
@@ -1274,9 +1295,9 @@ SQLite, bundled with the program, in the folder of the settings.
 - **Deleted results are gone, but only after a copy** (`stats/erase.rs`). Every row of the statistics
   carries what it is about: the place in a round or the line of an import, the song and the singer. The
   name of a singer would not be enough, because two guests of a round can have the same one. One
-  transaction removes the results, the rounds and Challenges with nothing left, and what the payloads of
-  a remaining round say about the deleted singer. The round that is being sung and the Challenge that is being
-  played are never touched, because their next result has to fit to what is stored. The first deletion
+  transaction removes the results, the rounds and contests with nothing left, and what the payloads of
+  a remaining round say about the deleted singer. Final standings keep their names. The round that is being sung is
+  never touched, because its result has to fit to what is stored. The first deletion
   after a start copies the file to `statistics.before-delete.sqlite3`; without the copy nothing is deleted.
   A deletion that fails is not tried again like other writes: results must not vanish later.
 - **Results follow an edited chart.** A change of notes or timing gives a chart a new key, and one

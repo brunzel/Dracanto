@@ -1,6 +1,8 @@
 //! Local statistics records and SQLite storage. No audio or renderer ownership.
 mod best;
 pub mod charts;
+mod contest_query;
+mod contest_store;
 pub mod contests;
 mod erase;
 mod library;
@@ -9,6 +11,9 @@ mod store;
 pub mod ultrastar;
 pub mod worker;
 pub use best::{TopList, TopRow, TOP_ROWS};
+pub use contest_query::{
+    ContestPast, HeldPlace, KindPast, PlacePast, RoundPast, SingerPast, SongPlayed, TeamPast,
+};
 pub use contests::{
     ContestPeople, ContestPlace, ContestRound, ContestSinger, ContestStart, ContestState,
     ContestStatus, Holder, PlaceChange,
@@ -24,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-pub use store::{Store, MAX_SELECTIONS};
+pub use store::Store;
 
 pub const SCORING_VERSION: i64 = 1;
 /// Version 2 rated the lyrics, too. Such rounds are read but never written.
@@ -167,49 +172,14 @@ pub struct Finish {
     pub difficulties: Vec<String>,
     pub changed: bool,
     pub scores: Vec<Score>,
-    pub round: Option<RoundResult>,
-    /// Only for a round whose mode decides who wins. The files know it as `contest`.
-    #[serde(default, rename = "contest", skip_serializing_if = "Option::is_none")]
-    pub by_mode: Option<ModeResult>,
-    /// The round of the contest that the song was sung in. So far only the payload of the
-    /// attempt keeps it.
+    /// The round of the contest that the song was sung in. The files know it by this name,
+    /// because `contest` was something else up to 1.4.2.
     #[serde(
         default,
         rename = "contest_round",
         skip_serializing_if = "Option::is_none"
     )]
     pub contest: Option<ContestRound>,
-}
-/// How a round of a Challenge or of Teams ended by the rule of its mode. The
-/// scores of the attempt itself stay what was sung.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ModeResult {
-    /// "challenge" or "party".
-    pub contest: String,
-    /// Code of the mode.
-    pub mode: String,
-    /// One per player: the points that counted, and who won.
-    pub points: Vec<i64>,
-    pub won: Vec<bool>,
-    /// Hits or marks, if the mode counts them.
-    pub marks: Option<Vec<u32>>,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Tournament {
-    pub id: String,
-    pub started: i64,
-    pub rounds: usize,
-    pub players: Vec<Person>,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RoundResult {
-    pub tournament: String,
-    pub number: usize,
-    pub players: [usize; 2],
-    pub category: String,
-    pub jokers: usize,
-    /// Final ranks from the authoritative pure Challenge state.
-    pub ranks: Option<Vec<usize>>,
 }
 
 /// What an edit made of a chart, as far as its stored results are concerned.

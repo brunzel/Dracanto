@@ -2,7 +2,8 @@
 //! `store.rs` and `query.rs`; its `schema.sql` is beside this file). That
 //! release has to go on reading and writing the file of later ones, so these
 //! texts never change.
-use super::{Person, Tournament};
+use super::released_1_4_2::Tournament;
+use super::Person;
 use rusqlite::{params, Connection, Params};
 use std::path::Path;
 

@@ -161,6 +161,7 @@
     ("failed", "falhou"),
     ("interrupted", "interrompido"),
     ("in_progress", "em andamento"),
+    ("paused", "pausado"),
     ("Recording paused · F5: retry", "Registro pausado · F5: tentar novamente"),
     ("F5: retry saving · F6: continue without recording", "F5: tentar salvar · F6: continuar sem registrar"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "Rodadas concluídas ficam nas estatísticas. Este Challenge não pode ser retomado."),

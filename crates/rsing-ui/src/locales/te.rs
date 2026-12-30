@@ -161,6 +161,7 @@
     ("failed", "విఫలమైంది"),
     ("interrupted", "అంతరాయం"),
     ("in_progress", "కొనసాగుతోంది"),
+    ("paused", "పాజ్ అయింది"),
     ("Recording paused · F5: retry", "నమోదు ఆగింది · F5: మళ్లీ ప్రయత్నించు"),
     ("F5: retry saving · F6: continue without recording", "F5: మళ్లీ సేవ్ · F6: నమోదు లేకుండా కొనసాగించు"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "పూర్తయిన రౌండ్లు గణాంకాల్లో ఉంటాయి. ఈ Challengeను తిరిగి కొనసాగించలేరు."),

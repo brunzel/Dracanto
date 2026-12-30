@@ -161,6 +161,7 @@
     ("failed", "失敗"),
     ("interrupted", "中断"),
     ("in_progress", "進行中"),
+    ("paused", "一時停止中"),
     ("Recording paused · F5: retry", "記録を一時停止 · F5：再試行"),
     ("F5: retry saving · F6: continue without recording", "F5：保存を再試行 · F6：記録せず続行"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "完了したラウンドは統計に残ります。このChallengeは再開できません。"),

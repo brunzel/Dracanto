@@ -2382,8 +2382,6 @@ mod tests {
                 scored: 1,
                 streak: 1,
             }],
-            round: None,
-            by_mode: None,
             contest: None,
         };
         store.finish(&finish).unwrap();

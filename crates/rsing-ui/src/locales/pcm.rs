@@ -161,6 +161,7 @@
     ("failed", "e fail"),
     ("interrupted", "e cut off"),
     ("in_progress", "e dey go on"),
+    ("paused", "e pause"),
     ("Recording paused · F5: retry", "Recording pause · F5: try again"),
     ("F5: retry saving · F6: continue without recording", "F5: try save again · F6: continue without recording"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "Rounds wey finish remain for statistics. You no fit continue this Challenge later."),
