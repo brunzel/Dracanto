@@ -49,6 +49,7 @@ mod preview;
 mod promo_film;
 mod results;
 mod results_pages;
+mod saved_states;
 mod settings_page;
 #[cfg(test)]
 mod sing_scenes;
@@ -559,6 +560,7 @@ struct App {
     library_root: PathBuf,
     library_reading: Option<std::sync::mpsc::Receiver<song_select::ReadLibrary>>,
     chart_files: song_select::ChartFiles,
+    saved_states: saved_states::SavedStates,
     /// Session-randomized stream shared by song selection and Challenge; advanced per use.
     rng_state: u64,
     screen: Screen,
@@ -665,6 +667,8 @@ impl App {
         app.editor_setup.labels.read_keyboard();
         app.library_root = root;
         app.chart_files.path = Some(rsing_platform::config::song_files_path());
+        app.saved_states =
+            saved_states::SavedStates::wait_in(rsing_platform::config::user_config_dir());
         app.tools.own_language = own_language;
         app.read_library_again();
         app.statistics.notice = settings_problem.map(|_| stats::SETTINGS_RESET);
@@ -746,6 +750,7 @@ impl App {
             jukebox: Default::default(),
             library_wish: Default::default(),
             chart_files: Default::default(),
+            saved_states: Default::default(),
             covers: covers::Covers::new(),
             library_root: PathBuf::new(),
             library_reading: None,

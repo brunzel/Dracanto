@@ -343,6 +343,7 @@ impl App {
                     refresh = true;
                 }
                 Reply::Ready => {
+                    self.saved_states.own();
                     // The database opens right after the start-up notice.
                     self.statistics
                         .notice
@@ -452,6 +453,9 @@ impl App {
             let pending = self.statistics.worker.as_ref().map_or(0, Worker::pending);
             self.quit_requested |= pending == 0;
         }
+        self.saved_states
+            .keeper
+            .wait(std::time::Duration::from_secs(2));
         super::voice_recording::wait_for_files(std::time::Duration::from_secs(2));
     }
 
