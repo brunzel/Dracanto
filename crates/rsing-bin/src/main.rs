@@ -34,6 +34,8 @@ mod gamepad;
 mod help;
 mod jukebox;
 mod karaoke;
+#[cfg(test)]
+mod karaoke_scenes;
 mod medley;
 mod microphones;
 mod model_test;

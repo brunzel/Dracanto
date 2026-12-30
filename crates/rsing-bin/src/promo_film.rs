@@ -181,7 +181,7 @@ pub(super) fn offscreen(app: &mut App, gpu: Gpu) -> (Gpu, wgpu::Texture) {
 }
 
 /// The same with a size. Large pictures stay sharp when the camera is near.
-fn offscreen_at(app: &mut App, gpu: Gpu, size: [u32; 2]) -> (Gpu, wgpu::Texture) {
+pub(super) fn offscreen_at(app: &mut App, gpu: Gpu, size: [u32; 2]) -> (Gpu, wgpu::Texture) {
     let format = wgpu::TextureFormat::Rgba8Unorm;
     app.surface_format = format;
     app.renderer = Some(Renderer::new_with_format(gpu, format));
