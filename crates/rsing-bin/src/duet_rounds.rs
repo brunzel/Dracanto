@@ -161,12 +161,25 @@ fn app_of_a_folder(name: &str, singers: &[&str]) -> (SongFolder, App) {
     (folder, app)
 }
 
-fn press_menu(app: &mut App, entry: &str) {
+/// Open a mode from the main menu with the arrow keys and Enter.
+pub(super) fn press_menu(app: &mut App, mode: Entry) {
     app.game.state = AppState::MainMenu;
-    while app.main_menu.selected().unwrap().0 != entry {
-        app.key_down(KeyCode::ArrowDown, None);
+    let sings = matches!(mode, Entry::Normal | Entry::Medley);
+    let page = if sings { Entry::Sing } else { Entry::Party };
+    let selected = |app: &mut App| match app.card_page() {
+        Some(page) => page.selected(),
+        None => app.main_menu.selected(),
+    };
+    for (entry, key) in [(page, KeyCode::ArrowDown), (mode, KeyCode::ArrowRight)] {
+        // Once around at most: an entry that is missing must not be looked for forever.
+        for _ in Entry::ALL {
+            if selected(app) != Some(entry) {
+                app.key_down(key, None);
+            }
+        }
+        assert_eq!(selected(app), Some(entry), "not in the menu");
+        app.key_down(KeyCode::Enter, None);
     }
-    app.key_down(KeyCode::Enter, None);
 }
 
 /// The group and the title that are selected in the song list.
@@ -633,7 +646,7 @@ fn the_count_in_of_a_solo_song_knows_none_of_these_keys() {
 #[test]
 fn a_duet_is_chosen_sung_and_sung_again() {
     let (_folder, mut app) = app_of_a_folder("sing", &["Ann", "Ben"]);
-    press_menu(&mut app, "Sing");
+    press_menu(&mut app, Entry::Normal);
     assert_eq!(app.game.state, AppState::PlayerSelect);
     app.game.confirm_players(vec!["Ann".into(), "Ben".into()]);
     app.update_song_select(16.0);
@@ -695,7 +708,7 @@ fn a_challenge_never_draws_a_duet() {
     let songs = std::mem::take(&mut app.game.library);
     let (sender, receiver) = std::sync::mpsc::channel();
     app.library_reading = Some(receiver);
-    press_menu(&mut app, "Challenge");
+    press_menu(&mut app, Entry::Challenge);
     let library = rsing_library::Library {
         songs,
         ..Default::default()
@@ -743,7 +756,7 @@ fn a_medley_never_plays_a_duet() {
         songs.map(|song| song.medley.is_some()).collect::<Vec<_>>()
     };
     assert_eq!(playable(&app), [false, true, false, true]);
-    press_menu(&mut app, "Medley");
+    press_menu(&mut app, Entry::Medley);
     app.game.confirm_players(vec!["Ann".into()]);
     for cursor in [1, 2, 3] {
         app.game.state = AppState::Medley;

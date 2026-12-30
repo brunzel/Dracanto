@@ -290,7 +290,7 @@ fn nobody_wishes_outside_of_the_mode_and_a_lost_song_is_reported() {
     app.key_down(KeyCode::Enter, None);
     assert_eq!(app.open_mic.page.notice, Some(GONE));
     app.key_down(KeyCode::Escape, None);
-    assert_eq!(app.game.state, AppState::MainMenu);
+    assert_eq!(app.game.state, AppState::PartyMenu);
     app.follow_open_mic(16.0);
     wish(&app, ada, "keyOne");
     assert!(app.phone_desk.room().unwrap().board().open.is_empty());

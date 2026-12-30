@@ -1,6 +1,6 @@
 # Spieler
 
-Nach **Singen** wählst du, wer singt. Ein bis sechs Spieler können gleichzeitig singen, jeder mit
+Nach **Singen → Normal** wählst du, wer singt. Ein bis sechs Spieler können gleichzeitig singen, jeder mit
 eigener Farbe, eigenem Mikrofon und eigener Schwierigkeit.
 
 ## Eine Runde einrichten

@@ -284,6 +284,8 @@ mod tests {
     fn f1_opens_the_page_of_the_screen_and_closes_it() {
         for (state, expected) in [
             (AppState::MainMenu, "getting-started"),
+            (AppState::SingMenu, "getting-started"),
+            (AppState::PartyMenu, "getting-started"),
             (AppState::PlayerSelect, "players"),
             (AppState::SongSelect, "song-selection"),
             (AppState::Settings, "settings"),
@@ -421,6 +423,8 @@ mod tests {
         for state in [
             Splash,
             MainMenu,
+            SingMenu,
+            PartyMenu,
             Medley,
             Stats,
             Profiles,

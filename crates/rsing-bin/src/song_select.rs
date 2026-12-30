@@ -187,6 +187,8 @@ fn library_may_change(state: AppState) -> bool {
         state,
         Splash
             | MainMenu
+            | SingMenu
+            | PartyMenu
             | Settings
             | ConfirmReset
             | ConfirmCanti
@@ -2233,6 +2235,10 @@ mod tests {
         app.game.state = AppState::SongSelect;
         app.update_song_select(16.0);
         assert_eq!(selected(&app), "Song 38");
+        // The pages behind the main menu hold no songs either.
+        for state in [AppState::MainMenu, AppState::SingMenu, AppState::PartyMenu] {
+            assert!(library_may_change(state), "{state:?}");
+        }
     }
 
     #[test]

@@ -77,6 +77,14 @@ impl Contest {
         }
     }
 
+    /// Nobody sings in teams any more.
+    pub fn end(&mut self) {
+        self.party = None;
+        self.referee = None;
+        self.notice = None;
+        self.page = Page::Setup;
+    }
+
     /// The song of the round on the page, if it is the only one.
     fn drawn_song(&self) -> Option<usize> {
         let round = self.party.as_ref().and_then(Party::current)?;
@@ -242,16 +250,12 @@ impl App {
         self.count_medley_songs();
     }
 
-    /// Main menu: who sings in which team.
+    /// The mode Teams: who sings in which team.
     pub(super) fn open_party(&mut self) {
-        self.medley.enabled = false;
-        self.medley.cancel();
-        self.challenge = None;
+        self.leave_modes();
         self.song_select = rsing_ui::SongSelectState::for_challenge(&self.game.library);
         self.contest.for_party = true;
         self.renew_contest_source();
-        self.contest.notice = None;
-        self.contest.page = Page::Setup;
         self.contest.setup.set_focus(Control::Start);
         self.game.state = AppState::Party;
     }
@@ -477,7 +481,7 @@ impl App {
         }
         setup.players.adjusting = false;
         match key {
-            KeyCode::Escape => self.game.state = AppState::MainMenu,
+            KeyCode::Escape => self.game.state = AppState::PartyMenu,
             KeyCode::Tab => setup.navigate(if backwards { -1 } else { 1 }),
             KeyCode::ArrowUp => setup.navigate_direction(Direction::Up),
             KeyCode::ArrowDown => setup.navigate_direction(Direction::Down),
@@ -502,7 +506,7 @@ impl App {
                 self.open_profiles();
             }
             Control::Options => self.open_contest_options(true),
-            Control::Back => self.game.state = AppState::MainMenu,
+            Control::Back => self.game.state = AppState::PartyMenu,
             Control::Start => self.start_party(),
         }
     }
@@ -880,13 +884,10 @@ impl App {
     }
 
     fn leave_party(&mut self) {
-        self.contest.party = None;
-        self.contest.referee = None;
-        self.contest.notice = None;
-        self.contest.page = Page::Setup;
+        self.contest.end();
         self.game.session = Default::default();
         self.game.players = Default::default();
-        self.game.state = AppState::MainMenu;
+        self.game.state = AppState::PartyMenu;
     }
 
     /// Who sings the round of Teams, for the statistics.

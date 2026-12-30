@@ -231,7 +231,7 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Arrows / Tab: choose · Enter: select · PgUp/PgDn: page · Esc: back", "Pfeile / Tab: wählen · Enter: bestätigen · Bild ↑/↓: Seite · Esc: zurück", "Flechas / Tab: elegir · Intro: seleccionar · RePág/AvPág: página · Esc: volver", "Flèches / Tab : choisir · Entrée : sélectionner · Page↑/↓ : page · Échap : retour", "Frecce / Tab: scegli · Invio: seleziona · Pag↑/↓: pagina · Esc: indietro"],
     ["Select a player to choose a profile. Unassigned players are guests.", "Wähle einen Spieler und sein Profil. Ohne Profil spielst du als Gast.", "Elige un jugador y su perfil. Sin perfil se juega como invitado.", "Choisis un joueur et son profil. Sans profil, tu joues en invité.", "Scegli un giocatore e il suo profilo. Senza profilo giochi come ospite."],
     ["No matching player profile.", "Kein passendes Spielerprofil.", "No hay perfil coincidente.", "Aucun profil correspondant.", "Nessun profilo corrispondente."],
-    ["Stats", "Statistiken", "Estadísticas", "Statistiques", "Statistiche"],
+    ["Statistics", "Statistiken", "Estadísticas", "Statistiques", "Statistiche"],
     ["Overview", "Übersicht", "Resumen", "Vue d’ensemble", "Panoramica"],
     ["Songs", "Songs", "Canciones", "Chansons", "Brani"],
     ["Players", "Spieler", "Jugadores", "Joueurs", "Giocatori"],
@@ -1645,6 +1645,22 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Nothing was deleted, because the copy of the statistics could not be written.", "Es wurde nichts gelöscht, weil sich die Kopie der Statistiken nicht schreiben ließ.", "No se eliminó nada porque no se pudo guardar la copia de las estadísticas.", "Rien n’a été supprimé, car la copie des statistiques n’a pas pu être enregistrée.", "Non è stato eliminato nulla perché non è stato possibile salvare la copia delle statistiche."],
     ["The results could not be deleted.", "Die Ergebnisse konnten nicht gelöscht werden.", "No se pudieron eliminar los resultados.", "Les résultats n’ont pas pu être supprimés.", "Impossibile eliminare i risultati."],
     ["There are no results to delete.", "Es gibt keine Ergebnisse zum Löschen.", "No hay resultados que eliminar.", "Il n’y a aucun résultat à supprimer.", "Non ci sono risultati da eliminare."],
+    ["Karaoke", "Karaoke", "Karaoke", "Karaoké", "Karaoke"],
+    ["Tic Tac Toe", "Tic Tac Toe", "Tres en raya", "Morpion", "Tris"],
+    ["Tournament", "Turnier", "Torneo", "Tournoi", "Torneo"],
+    ["Continue", "Fortsetzen", "Continuar", "Reprendre", "Riprendi"],
+    ["Phones", "Handys", "Móviles", "Téléphones", "Telefoni"],
+    ["How do you want to sing?", "Wie wollt ihr singen?", "¿Cómo queréis cantar?", "Comment voulez-vous chanter ?", "Come volete cantare?"],
+    ["What are we playing tonight?", "Was spielen wir heute?", "¿A qué jugamos esta noche?", "À quoi joue-t-on ce soir ?", "A cosa giochiamo stasera?"],
+    ["Pick a song and sing for points, alone or together", "Song aussuchen und um Punkte singen, allein oder zusammen", "Elige una canción y canta por puntos, a solas o en grupo", "Choisis une chanson et chante pour des points, seul ou à plusieurs", "Scegli un brano e canta per i punti, da solo o in compagnia"],
+    ["The best parts of several songs in a row", "Die besten Stellen mehrerer Songs hintereinander", "Lo mejor de varias canciones, una tras otra", "Les meilleurs passages de plusieurs chansons à la suite", "Le parti migliori di più brani, una dopo l’altra"],
+    ["Large lyrics and no points. Simply sing along", "Großer Text, keine Punkte. Einfach mitsingen", "Letra grande y sin puntos. Solo hay que cantar", "Des paroles en grand, pas de points. Il suffit de chanter", "Testo grande e niente punti. Basta cantare"],
+    ["Planned duels, everybody for themselves or in teams", "Duelle nach Plan, jeder für sich oder in Teams", "Duelos según un plan, cada cual por su cuenta o por equipos", "Des duels planifiés, chacun pour soi ou en équipes", "Duelli secondo un piano, ognuno per sé o a squadre"],
+    ["2 or 3 teams. Every team sings in every round", "2 oder 3 Teams. In jeder Runde singt jedes Team mit", "2 o 3 equipos. En cada ronda cantan todos los equipos", "2 ou 3 équipes. Chaque équipe chante à chaque manche", "2 o 3 squadre. In ogni turno cantano tutte"],
+    ["Two teams sing for fields. Whoever has a row first wins", "Zwei Teams singen um Felder. Wer zuerst eine Reihe hat, gewinnt", "Dos equipos cantan por las casillas. Gana quien complete antes una línea", "Deux équipes chantent pour des cases. La première à faire une ligne gagne", "Due squadre cantano per le caselle. Vince chi completa prima una fila"],
+    ["Knockout duels: whoever wins goes on, up to the final", "K.-o.-Duelle: Wer gewinnt, kommt weiter, bis zum Finale", "Duelos eliminatorios: quien gana sigue adelante, hasta la final", "Duels à élimination directe : qui gagne continue, jusqu’en finale", "Duelli a eliminazione: chi vince va avanti, fino alla finale"],
+    ["Guests pick songs on their phones and sing into them", "Gäste suchen am Handy Songs aus und singen direkt hinein", "Los invitados eligen canciones en el móvil y cantan por él", "Les invités choisissent des chansons sur leur téléphone et chantent dedans", "Gli ospiti scelgono i brani sul telefono e ci cantano dentro"],
+    ["Arrows / Tab: choose · Enter: select · Esc: back", "Pfeile / Tab: wählen · Enter: bestätigen · Esc: zurück", "Flechas / Tab: elegir · Intro: seleccionar · Esc: volver", "Flèches / Tab : choisir · Entrée : sélectionner · Échap : retour", "Frecce / Tab: scegli · Invio: seleziona · Esc: indietro"],
 ];
 
 /// Keys and translations of one language.
@@ -1769,6 +1785,33 @@ mod tests {
                     panic!("{language:?}: {previous:?} and {source:?} both read {translated:?}");
                 }
             }
+        }
+    }
+    /// A menu shows its texts from a list, so nothing else would find a missing row.
+    #[test]
+    fn the_menus_have_their_texts_in_the_catalog_and_never_two_of_the_same() {
+        use crate::{mode_cards, Entry};
+        let shown = |text: &&&str| !text.is_empty();
+        let titles = Entry::ALL.map(Entry::title);
+        let lines = Entry::ALL.map(mode_cards::line);
+        for texts in [titles, lines] {
+            for text in texts.iter().filter(shown) {
+                assert!(MESSAGES.iter().any(|row| row[0] == *text), "{text}");
+            }
+            for language in Language::ALL {
+                let mut seen = HashMap::new();
+                for source in texts.iter().filter(shown) {
+                    let read = translate(language, source);
+                    let twin = seen.insert(read, *source);
+                    assert_eq!(twin, None, "{language:?}: {source:?} reads {read:?}");
+                }
+            }
+        }
+        for text in ["Phones", "Continue"]
+            .into_iter()
+            .chain(mode_cards::QUESTIONS)
+        {
+            assert!(MESSAGES.iter().any(|row| row[0] == text), "{text}");
         }
     }
     /// Every silent microphone needs another remedy, so nobody may confuse the notices.
@@ -1928,7 +1971,7 @@ mod tests {
         for language in Language::ALL {
             set_language(language);
             assert_eq!(tr("Settings"), translate(language, "Settings"));
-            assert_eq!(menu.items[0].0, "Sing");
+            assert_eq!(menu.items[0].0, crate::Entry::Sing);
             let players = crate::PlayerSelectState::new(&["Settings".into(), "".into()]);
             assert_eq!(players.result()[0], "Settings");
             assert_eq!(players.result()[1], numbered("Player {n}", 2));

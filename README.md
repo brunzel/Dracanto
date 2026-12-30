@@ -157,7 +157,7 @@ for example from GEMA. Please share no protected files here.
 ### Results from UltraStar Deluxe
 
 Dracanto reads the file `Ultrastar.db`: drop it on the window of the statistics, or choose
-**Stats → Import / Export**. It can also write such a file.
+**Statistics → Import / Export**. It can also write such a file.
 [More about this](docs/help/en/statistics.md#results-from-ultrastar)
 
 ## Microphones
@@ -178,7 +178,7 @@ delay remains available.
 
 Your voice stays on the phone. It sends pitch, loudness, timestamps and the measured delay to the computer.
 
-For an evening with guests there is **Open Mic** in the main menu: they choose songs on their phones,
+For an evening with guests there is **Open Mic** under **Party**: they choose songs on their phones,
 and whoever wants the same song sings together. [More about this](docs/help/en/open-mic.md)
 
 ## Controls

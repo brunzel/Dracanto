@@ -246,6 +246,8 @@ impl App {
             (
                 self.main_menu.cursor,
                 self.main_menu.quits(),
+                (self.sing_menu.cursor, self.sing_menu.on_back()),
+                (self.party_menu.cursor, self.party_menu.on_back()),
                 &self.settings_page,
             ),
             (self.dialog_focus as u8, self.results_screen.focus as u8),
@@ -375,7 +377,7 @@ mod tests {
             .main_menu
             .items
             .iter()
-            .position(|(label, _)| label == "Settings")
+            .position(|(entry, _)| *entry == Entry::Settings)
             .unwrap();
         assert_eq!(press(&mut app, KeyCode::Enter), [Sound::Select]);
         assert_eq!(app.game.state, AppState::Settings);

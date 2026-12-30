@@ -194,6 +194,17 @@ impl App {
         self.challenge_error = Some("This song can't be played. Draw another one without a joker.");
     }
 
+    /// Everybody against everybody: who sings and how many rounds.
+    pub(super) fn open_challenge(&mut self) {
+        self.leave_modes();
+        // Medley leaves only its own songs and categories.
+        self.song_select = rsing_ui::SongSelectState::for_challenge(&self.game.library);
+        if self.settings.challenge_player_names.is_empty() {
+            self.challenge_setup = Self::saved_challenge_setup(&self.settings);
+        }
+        self.game.state = AppState::ChallengeSetup;
+    }
+
     fn leave_challenge(&mut self) {
         if let Some(t) = self.statistics.tournament.take() {
             self.statistics
@@ -206,7 +217,7 @@ impl App {
         self.challenge_error = None;
         self.game.session = Default::default();
         self.game.players = Default::default();
-        self.game.state = AppState::MainMenu;
+        self.game.state = AppState::PartyMenu;
     }
 
     pub(super) fn song_selection_state(&self) -> AppState {

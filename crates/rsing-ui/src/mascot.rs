@@ -161,17 +161,26 @@ pub fn greeting() -> &'static str {
 pub fn resident(screen: AppState) -> bool {
     matches!(
         screen,
-        AppState::MainMenu | AppState::ConfirmQuit | AppState::ConfirmCopy | AppState::SongSelect
+        AppState::MainMenu
+            | AppState::SingMenu
+            | AppState::PartyMenu
+            | AppState::ConfirmQuit
+            | AppState::ConfirmCopy
+            | AppState::SongSelect
     )
 }
 
-/// Free areas between the controls of the setup pages: his size, the floor
-/// under his feet and where he stands. He comes and goes at the right edge
-/// there, because every way across the page leads over a control.
+/// Free areas between the controls of the setup pages and above the cards of the
+/// modes: his size, the floor under his feet and where he stands. He comes and goes
+/// at the right edge there, because every way across the page leads over a control.
 fn setup_spot(screen: AppState, w: f32, h: f32) -> Option<[f32; 3]> {
     let s = crate::viewport_scale(w, h);
     let x = |x: f32| w / 2. + (x - 640.) * s;
     match screen {
+        // On the edge of the last card.
+        AppState::SingMenu | AppState::PartyMenu => {
+            Some([150. * s, crate::mode_cards::CARDS_TOP * s, x(1096.)])
+        }
         // Between the singers and the button row.
         AppState::PlayerSelect => Some([206. * s, 600. * s, x(1060.)]),
         AppState::ChallengeSetup => Some([138. * s, 611. * s, x(1100.)]),
@@ -317,7 +326,7 @@ impl Mascot {
                 self.start(Antic::Sad);
             } else if waking && screen != AppState::Gameplay {
                 self.start(Antic::Wake);
-            } else if screen == AppState::MainMenu {
+            } else if screen.is_menu() {
                 self.start(Antic::Peek);
             }
         }
@@ -423,6 +432,8 @@ impl Mascot {
         let quiet = matches!(
             screen,
             AppState::MainMenu
+                | AppState::SingMenu
+                | AppState::PartyMenu
                 | AppState::Settings
                 | AppState::PlayerSelect
                 | AppState::ChallengeSetup
@@ -1289,9 +1300,19 @@ mod tests {
             for (screen, challenge, players) in [
                 (AppState::PlayerSelect, false, 1..=MAX_PLAYERS),
                 (AppState::ChallengeSetup, true, 2..=9),
+                (AppState::SingMenu, false, 0..=0),
+                (AppState::PartyMenu, false, 0..=0),
                 (AppState::PitchTest, false, 0..=0),
             ] {
-                let controls: Vec<_> = if screen == AppState::PitchTest {
+                let controls: Vec<_> = if screen.is_menu() {
+                    use crate::menu::Entry;
+                    let page = crate::mode_cards::CardPage::complete(Entry::Party);
+                    // The question at the head, and the cards below it.
+                    let question = Rect::new(80., 28., 860., 90.);
+                    let mut controls = vec![on_page(&question)];
+                    controls.extend(page.places().iter().map(on_page));
+                    controls
+                } else if screen == AppState::PitchTest {
                     // Chips, then the cards and settings below them.
                     vec![
                         Rect::new(w * 0.29, h * 0.10, w * 0.42, h * 0.08),
@@ -1328,7 +1349,9 @@ mod tests {
                         assert!(!overlaps(body, *control), "{screen:?} {}: {body:?}", f.clip);
                     }
                 }
-                assert!(kinds.len() >= 6, "{screen:?}: {kinds:?}");
+                // Nobody makes a profile between the cards, so he never nods there.
+                let least = if screen.is_menu() { 5 } else { 6 };
+                assert!(kinds.len() >= least, "{screen:?}: {kinds:?}");
             }
         }
     }

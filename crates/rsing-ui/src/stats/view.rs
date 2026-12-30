@@ -75,7 +75,7 @@ fn draw_rail(state: &StatsState, c: &mut Canvas<'_>) {
     c.list.rrect(r.x, r.y, r.w, r.h, radius, SURFACE);
     c.list
         .rrect_stroke(r.x, r.y, r.w, r.h, radius, c.scale, PANEL_BORDER);
-    c.label(tr("Stats"), x + 20.0, y + 14.0, 28.0, w - 40.0, ACCENT);
+    c.label(tr("Statistics"), x + 20.0, y + 14.0, 28.0, w - 40.0, ACCENT);
     let line = |c: &mut Canvas<'_>, y: f32| {
         let r = c.rect(x + 20.0, y, w - 40.0, 1.0);
         c.list.rrect(r.x, r.y, r.w, r.h.max(1.0), 0.0, PANEL_BORDER);

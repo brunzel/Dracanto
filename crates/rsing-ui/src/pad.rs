@@ -203,7 +203,7 @@ mod tests {
     }
 
     /// Every hint that is shown with [`hint`], and how many signs it gets.
-    const HINTS: [(&str, usize); 24] = [
+    const HINTS: [(&str, usize); 25] = [
         (
             "Up/Down = choose   Left/Right = change   Enter = open   Del = reset   Esc = back",
             5,
@@ -244,6 +244,7 @@ mod tests {
             "Arrows / Tab: choose · Enter: select · PgUp/PgDn: page · Esc: back",
             5,
         ),
+        ("Arrows / Tab: choose · Enter: select · Esc: back", 3),
         ("F5: retry saving · F6: continue without recording", 2),
         ("Space = pause", 1),
     ];

@@ -455,27 +455,18 @@ pub fn screen_decoration(
     w: f32,
     h: f32,
 ) {
+    use crate::AppState::*;
     let s = viewport_scale(w, h);
-    match state {
-        crate::AppState::MainMenu | crate::AppState::ConfirmQuit | crate::AppState::ConfirmCopy => {
-            disco_ball(
-                list,
-                w * 0.76,
-                h * 0.45,
-                175.0 * s,
-                crate::stage::current()
-                    .map_or(0., |f| if f.policy.reduced() { 0. } else { f.time_ms }),
-            )
-        }
-        crate::AppState::PlayerSelect if players <= 2 => disco_ball(
-            list,
-            w * 0.78,
-            h * 0.57,
-            138.0 * s,
-            crate::stage::current().map_or(0., |f| if f.policy.reduced() { 0. } else { f.time_ms }),
-        ),
-        _ => {}
-    }
+    let (x, y, radius) = match state {
+        MainMenu | ConfirmQuit | ConfirmCopy => (w * 0.76, h * 0.45, 175.0),
+        // Behind Canti, who stands on the edge of the cards.
+        SingMenu | PartyMenu => (w / 2.0 + 500.0 * s, 72.0 * s, 46.0),
+        PlayerSelect if players <= 2 => (w * 0.78, h * 0.57, 138.0),
+        _ => return,
+    };
+    let frame = crate::stage::current().filter(|frame| !frame.policy.reduced());
+    let time = frame.map_or(0.0, |frame| frame.time_ms);
+    disco_ball(list, x, y, radius * s, time);
 }
 
 /// Who made the game must be easy to see, so the first pages say it.
@@ -572,7 +563,7 @@ pub fn menu(
     // The rows end above the hint, however many there are.
     let step = (276.0 / menu.items.len().max(1) as f32).min(56.0) * s;
     let row_h = step - (8.0 * s).min(step * 0.14);
-    for (i, (caption, icon)) in menu.items.iter().enumerate() {
+    for (i, (entry, icon)) in menu.items.iter().enumerate() {
         let group_start = list.items.len();
         let y = top + i as f32 * step;
         use crate::pointer::{Action, HitRegion};
@@ -611,7 +602,8 @@ pub fn menu(
         }
         let rect = Rect::new(x, y, row_w, row_h);
         let font = FontSpec::body(23.0 * s);
-        button_content(text, gpu, list, tr(caption), rect, font, ink, Some(icon));
+        let caption = tr(entry.title());
+        button_content(text, gpu, list, caption, rect, font, ink, Some(icon));
         crate::motion::mark_group(group_start, list.items.len(), i, rect, Action::Menu(i));
     }
     label(

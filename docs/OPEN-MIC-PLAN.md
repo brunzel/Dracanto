@@ -14,7 +14,7 @@ one person stays the organizer.
 
 | Topic | Decision |
 |---|---|
-| Place in the game | A party mode of its own in the main menu, **Open Mic**. It is a name like *Medley* and is not translated. Languages with another script may write it in their letters. |
+| Place in the game | A party mode of its own, **Open Mic**, on the page behind **Party** in the main menu. It is a name like *Medley* and is not translated. Languages with another script may write it in their letters. |
 | The picture | It can be printed. Key and port stay the same over restarts; the address of the computer has to stay the same, too. |
 | Signing in | A name is enough. The microphone of the phone stays off until somebody sings. iPads work like phones. |
 | Songs | Search titles, artists and lyrics of the library on the phone, or browse it by the groups and playlists of the game in any order. Preview a song with video, notes and lyrics, wish for it. At most five open wishes for each guest. |

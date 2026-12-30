@@ -9,7 +9,7 @@ nichts installiert werden. Mit iPads und anderen Tablets geht es genauso.
 ## Den Abend vorbereiten
 
 1. Verbinde den Computer und die Handys mit demselben WLAN.
-2. Wähle im Hauptmenü **Open Mic**. Links steht das Bild.
+2. Wähle im Hauptmenü **Party**, dann **Open Mic**. Links steht das Bild.
 3. Drucke es mit `P`. Es gilt auch nach einem Neustart des Spiels, solange der Computer seine
    Adresse im Netz behält.
 4. Wähle mit `←` und `→` die Zahl der Runden oder lass es bei **Offenes Ende**.

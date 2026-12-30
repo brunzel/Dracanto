@@ -2006,7 +2006,7 @@ pub(super) mod tests {
         press(&mut app, &[KeyCode::Escape]);
         assert_eq!(app.game.state, AppState::PlayerSelect);
         press(&mut app, &[KeyCode::Escape]);
-        assert_eq!(app.game.state, AppState::MainMenu);
+        assert_eq!(app.game.state, AppState::SingMenu);
     }
 
     #[test]
@@ -2100,9 +2100,14 @@ pub(super) mod tests {
         app.game.state = AppState::SongSelect;
         app.dropped(file.clone());
         assert!(!app.panel_open());
-        app.game.state = AppState::MainMenu;
-        app.dropped(file);
-        assert_eq!(app.game.state, AppState::Settings);
+        // The main menu takes it, and so do its pages.
+        for state in [AppState::MainMenu, AppState::SingMenu, AppState::PartyMenu] {
+            app.panels.open.clear();
+            app.game.state = state;
+            app.dropped(file.clone());
+            assert_eq!(app.game.state, AppState::Settings, "{state:?}");
+            assert!(app.panel_open(), "{state:?}");
+        }
         let plan = |app: &App| match app.panels.open.last() {
             Some(Panel::UltraStar(panel)) => panel.view(app.statistics.imported).count,
             _ => 0,

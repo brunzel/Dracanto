@@ -179,7 +179,7 @@ greift Dracanto auf den gespeicherten Wert zurück.
 
 Deine Stimme bleibt auf dem Handy. Es sendet Tonhöhe, Lautstärke, Zeitstempel und die gemessene Verzögerung an den Computer.
 
-Für einen Abend mit Gästen gibt es im Hauptmenü **Open Mic**: Sie suchen am Handy Songs aus, und wer
+Für einen Abend mit Gästen gibt es unter **Party** den Modus **Open Mic**: Sie suchen am Handy Songs aus, und wer
 denselben Song will, singt zusammen. [Mehr dazu](docs/help/de/open-mic.md)
 
 ## Steuerung

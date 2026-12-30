@@ -72,6 +72,21 @@ fn mic(l: &mut DrawList, r: Rect, color: Color) {
     l.line(cx, cr_cy, cx, r.bottom(), (r.w / 12.0).max(2.0), color);
 }
 
+/// A phone: the case around its screen, with a button below.
+fn phone(l: &mut DrawList, r: Rect, color: Color) {
+    let (w, h) = (r.w * 0.62, r.h * 0.96);
+    let (x, y) = (r.centerx() - w / 2.0, r.centery() - h / 2.0);
+    let line = (r.w * 0.09).max(1.5);
+    let half = line / 2.0;
+    let radius = r.w * 0.14;
+    l.rrect_stroke(x + half, y + half, w - line, h - line, radius, line, color);
+    // The lower end of the case is higher than the others.
+    let foot = h * 0.24;
+    let top = y + h - foot;
+    l.rrect(x, top, w, foot - radius, 0.0, color);
+    l.rrect(x, y + h - 2.0 * radius, w, 2.0 * radius, radius, color);
+}
+
 /// Eighth-note pair.
 fn music_note(l: &mut DrawList, r: Rect, color: Color) {
     let at = |x: f32, y: f32| (r.x + r.w * x, r.y + r.h * y);
@@ -860,6 +875,7 @@ fn gamepad(l: &mut DrawList, r: Rect, color: Color) {
 pub fn draw_icon(l: &mut DrawList, name: &str, rect: Rect, color: Color) {
     match name {
         "mic" => mic(l, rect, color),
+        "phone" => phone(l, rect, color),
         "music_note" => music_note(l, rect, color),
         "users" => users(l, rect, color),
         "search" => search(l, rect, color),
@@ -933,6 +949,7 @@ mod tests {
             "dice",
             "lock",
             "mic",
+            "phone",
             "music_note",
             "users",
             "search",

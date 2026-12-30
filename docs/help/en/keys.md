@@ -139,7 +139,7 @@
 | `Shift+Page Up` `Shift+Page Down` | Turn the pages of the queue |
 | `Delete` | Take the last song out of the queue |
 
-## Stats
+## Statistics
 
 | Key | Effect |
 |---|---|

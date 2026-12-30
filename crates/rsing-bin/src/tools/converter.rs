@@ -254,7 +254,7 @@ fn report(saved: &Saved) -> Notice {
 
 impl App {
     /// Open the page. Without a file it shows the folder of the selected song.
-    /// Only the main menu and the song list lead there.
+    /// Only the menus and the song list lead there.
     pub(crate) fn open_midi_converter(&mut self, file: Option<PathBuf>) {
         let from = self.game.state;
         let parent = match from {
@@ -266,7 +266,7 @@ impl App {
                 }
                 None => AppState::SongSelect,
             },
-            AppState::MainMenu => from,
+            state if state.is_menu() => from,
             AppState::SongSelect if !self.medley.enabled => from,
             _ => return,
         };
@@ -589,6 +589,13 @@ mod tests {
         app.key_down(KeyCode::Escape, None);
         assert_eq!(app.game.state, AppState::MainMenu);
         assert!(app.tools.converter.is_none());
+        // It leads back to the page that it was dropped on.
+        app.game.state = AppState::PartyMenu;
+        app.dropped(file);
+        assert_eq!(app.game.state, AppState::Converter);
+        app.key_down(KeyCode::Escape, None);
+        app.key_down(KeyCode::Escape, None);
+        assert_eq!(app.game.state, AppState::PartyMenu);
     }
 
     /// Save the chart on the page and wait for the answer.

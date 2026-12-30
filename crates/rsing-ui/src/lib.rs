@@ -32,6 +32,7 @@ pub mod lyrics;
 pub mod medley_queue;
 pub mod menu;
 pub mod mic_test;
+pub mod mode_cards;
 pub mod navigation;
 pub mod notice;
 pub mod open_mic;
@@ -78,7 +79,7 @@ pub use equalizer::{compute_bands, EqualizerBars};
 pub use gameplay::{note_spans, playback_range, GameplayEngine, Skip, MIC_DELAY_MS};
 pub use lyrics::{build_line_lyric, current_line_index, entry_cue};
 pub use menu::{
-    main_menu, ConfirmChoice, MenuList, SplashState, SPLASH_DURATION_MS, SPLASH_FADE_MS,
+    main_menu, ConfirmChoice, Entry, MenuList, SplashState, SPLASH_DURATION_MS, SPLASH_FADE_MS,
 };
 pub use mic_test::{cents_bucket, MicField, PitchTestState};
 pub use preview::{compute_preview_window, PreviewRequests, PreviewTimeline};

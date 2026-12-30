@@ -24,6 +24,7 @@ mod duet_rounds;
 mod editor;
 #[cfg(test)]
 mod editor_scenes;
+mod entries;
 #[cfg(test)]
 mod flow_scenes;
 mod frame_pacing;
@@ -71,6 +72,7 @@ mod voice_recording;
 mod whole_frame;
 
 use rsing_render::Rect;
+use rsing_ui::mode_cards::CardPage;
 use rsing_ui::pad;
 use rsing_ui::pointer::{Action, Command, HitRegion};
 
@@ -85,7 +87,7 @@ use rsing_render::{
     ACCENT_HOT, BG, PANEL_BORDER, PLAYER_COLORS, SCRIM,
 };
 use rsing_ui::trim::Range;
-use rsing_ui::{AppState, Game};
+use rsing_ui::{AppState, Entry, Game};
 use rsing_video::VideoRenderer;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, WindowEvent};
@@ -253,9 +255,12 @@ impl Canvas {
 fn theme_screen(state: AppState) -> &'static str {
     match state {
         AppState::Splash => "splash",
-        AppState::MainMenu | AppState::Medley | AppState::ConfirmQuit | AppState::ConfirmCopy => {
-            "main_menu"
-        }
+        AppState::MainMenu
+        | AppState::SingMenu
+        | AppState::PartyMenu
+        | AppState::Medley
+        | AppState::ConfirmQuit
+        | AppState::ConfirmCopy => "main_menu",
         AppState::Stats => "stats",
         AppState::Profiles => "player_select",
         AppState::Settings | AppState::ConfirmCanti | AppState::ConfirmReset => "settings",
@@ -280,6 +285,8 @@ fn collage_visible(state: AppState, challenge_song_selected: bool) -> bool {
     matches!(
         state,
         AppState::MainMenu
+            | AppState::SingMenu
+            | AppState::PartyMenu
             | AppState::Settings
             | AppState::ConfirmCanti
             | AppState::ConfirmReset
@@ -517,6 +524,8 @@ struct App {
     theme_catalog: rsing_render::ThemeCatalog,
     splash: rsing_ui::SplashState,
     main_menu: rsing_ui::MenuList,
+    sing_menu: rsing_ui::mode_cards::CardPage,
+    party_menu: rsing_ui::mode_cards::CardPage,
     medley: medley::MedleyMode,
     challenge_setup: rsing_ui::challenge::Setup,
     challenge: Option<rsing_ui::challenge::Challenge>,
@@ -692,6 +701,8 @@ impl App {
         let song_select = rsing_ui::SongSelectState::new(&library);
         let challenge_setup = Self::saved_challenge_setup(&settings);
         let contest = party::Contest::new(&settings);
+        let sing_menu = CardPage::new(Entry::Sing, &settings.last_sing_mode);
+        let party_menu = CardPage::new(Entry::Party, &settings.last_party_mode);
         App {
             window: None,
             renderer: None,
@@ -709,6 +720,8 @@ impl App {
             theme_catalog,
             splash: rsing_ui::SplashState::default(),
             main_menu: rsing_ui::main_menu(),
+            sing_menu,
+            party_menu,
             medley: medley::MedleyMode::new(),
             challenge_setup,
             challenge: None,
@@ -843,15 +856,11 @@ impl App {
         rsing_library::save_settings(&settings, None)
     }
 
-    /// Start a fresh player-select round ("Sing" in the main menu): the state
-    /// is rebuilt from the saved names each time.
+    /// Start a fresh player-select round (Normal): the state is rebuilt from the
+    /// saved names each time.
     fn start_sing(&mut self) {
-        self.medley.enabled = false;
-        self.medley.cancel();
-        self.panels.next_song = None;
+        self.leave_modes();
         self.song_select = rsing_ui::SongSelectState::new(&self.game.library);
-        self.challenge = None;
-        self.contest.party = None;
         self.player_select = rsing_ui::PlayerSelectState::new(&self.settings.player_names);
         for (slot, id) in self
             .player_select
@@ -1105,28 +1114,13 @@ impl App {
                     self.key_down(KeyCode::Escape, None);
                 }
                 KeyCode::Enter | KeyCode::NumpadEnter => {
-                    match self.main_menu.selected().map(|(l, _)| l.as_str()) {
-                        Some("Sing") => self.start_sing(),
-                        Some("Medley") => self.open_medley(),
-                        Some("Challenge") => {
-                            self.medley.enabled = false;
-                            // Medley leaves only its own songs and categories.
-                            self.song_select =
-                                rsing_ui::SongSelectState::for_challenge(&self.game.library);
-                            if self.settings.challenge_player_names.is_empty() {
-                                self.challenge_setup = Self::saved_challenge_setup(&self.settings);
-                            }
-                            self.game.state = AppState::ChallengeSetup;
-                        }
-                        Some("Party") => self.open_party(),
-                        Some("Open Mic") => self.open_open_mic(),
-                        Some("Stats") => self.open_stats(),
-                        Some("Settings") => self.game.state = AppState::Settings,
-                        _ => {}
+                    if let Some(entry) = self.main_menu.selected() {
+                        self.open_entry(entry);
                     }
                 }
                 _ => {}
             },
+            AppState::SingMenu | AppState::PartyMenu => self.card_key(key),
             AppState::ChallengeSetup
             | AppState::ChallengeRound
             | AppState::ChallengeTable
@@ -2557,6 +2551,22 @@ impl App {
                 let (right, y) = (wf * 0.93, 30.0 * s);
                 rsing_ui::help::draw::opener(right, y, gpu, text, &mut list, s, hits);
             }
+            AppState::SingMenu | AppState::PartyMenu => {
+                let page = if game.state == AppState::SingMenu {
+                    &self.sing_menu
+                } else {
+                    &self.party_menu
+                };
+                rsing_ui::mode_cards::draw(
+                    page,
+                    gpu,
+                    text,
+                    &mut list,
+                    wf,
+                    hf,
+                    &mut self.hit_regions,
+                );
+            }
             AppState::ChallengeSetup
             | AppState::ChallengeRound
             | AppState::ChallengeTable
@@ -3807,6 +3817,8 @@ mod tests {
 
     #[test]
     fn challenge_selection_screens_share_the_existing_collage_lifecycle() {
+        assert!(collage_visible(AppState::SingMenu, false));
+        assert!(collage_visible(AppState::PartyMenu, false));
         assert!(collage_visible(AppState::ChallengeSetup, false));
         assert!(collage_visible(AppState::ChallengeRound, false));
         assert!(!collage_visible(AppState::ChallengeRound, true));
@@ -4349,6 +4361,13 @@ mod starlight_visual_tests {
                 "medley-results",
                 "home-collage",
                 "home-quit",
+                "sing-menu",
+                "sing-menu-complete",
+                "sing-menu-collage",
+                "party-menu",
+                "party-menu-back",
+                "party-menu-saved",
+                "party-menu-complete",
                 "open-mic",
                 "open-mic-empty",
                 "open-mic-check",
@@ -4484,6 +4503,9 @@ mod starlight_visual_tests {
                             scene,
                             "splash"
                                 | "home"
+                                | "sing-menu-complete"
+                                | "party-menu-saved"
+                                | "party-menu-complete"
                                 | "settings"
                                 | "confirm-quit"
                                 | "mic-test"
@@ -4566,6 +4588,8 @@ mod starlight_visual_tests {
                 rsing_ui::background::draw_background(&mut list, wf, hf, 1250.0);
                 let decoration_state = match scene {
                     "home" | "home-collage" | "home-quit" => AppState::MainMenu,
+                    name if name.starts_with("sing-menu") => AppState::SingMenu,
+                    name if name.starts_with("party-menu") => AppState::PartyMenu,
                     name if name.starts_with("players") => AppState::PlayerSelect,
                     name if name.starts_with("party") => AppState::Party,
                     name if name.starts_with("open-mic") => AppState::OpenMic,
@@ -4792,6 +4816,39 @@ mod starlight_visual_tests {
                         );
                     }
 
+                    name if name.starts_with("sing-menu") || name.starts_with("party-menu") => {
+                        let parent = if name.starts_with("sing") {
+                            Entry::Sing
+                        } else {
+                            Entry::Party
+                        };
+                        let mut page = if name.ends_with("-complete") {
+                            CardPage::complete(parent)
+                        } else {
+                            CardPage::new(parent, "")
+                        };
+                        if name.ends_with("-saved") {
+                            // The second card has a saved game, and the last one too.
+                            let round = [("n", "7".into()), ("total", "16".into())];
+                            let round = message("Round {n} of {total}", &round);
+                            page.cards[1].saved = Some(round);
+                            let last = page.cards.len() - 1;
+                            page.cards[last].saved = Some(numbered("Songs: {n}", 12));
+                            page.focus(1);
+                        }
+                        if name.ends_with("-back") {
+                            page.focus_back();
+                        }
+                        rsing_ui::mode_cards::draw(
+                            &page,
+                            &gpu,
+                            &mut text,
+                            &mut list,
+                            wf,
+                            hf,
+                            &mut regions,
+                        );
+                    }
                     name if name.starts_with("party-") => party::tests::scene(
                         name,
                         &entries,
@@ -5187,6 +5244,8 @@ mod starlight_visual_tests {
                 let state = match scene {
                     "splash" => AppState::Splash,
                     "home" | "home-collage" | "home-quit" => AppState::MainMenu,
+                    name if name.starts_with("sing-menu") => AppState::SingMenu,
+                    name if name.starts_with("party-menu") => AppState::PartyMenu,
                     "settings" => AppState::Settings,
                     "medley-results" => AppState::Results,
                     name if name.starts_with("medley") => AppState::Medley,
@@ -5263,10 +5322,14 @@ mod starlight_visual_tests {
                     };
                     renderer.render(&mut text.atlas, &target, Some(BG), &list);
                     // The videos drift over the whole screen, so some stand
-                    // behind everything that the settings write.
-                    let (places, luma): (&[[f32; 2]], u8) = match scene.starts_with("settings") {
-                        true => (&[[0.02, 0.0], [0.05, 0.55], [0.4, 0.6]], 215),
-                        false => (&[[0.64, 0.25]], 126),
+                    // behind everything that the settings write, and behind the
+                    // edges of the cards.
+                    let (places, luma): (&[[f32; 2]], u8) = match scene {
+                        name if name.starts_with("settings") => {
+                            (&[[0.02, 0.0], [0.05, 0.55], [0.4, 0.6]], 215)
+                        }
+                        "sing-menu-collage" => (&[[0.02, -0.05], [0.62, 0.7]], 126),
+                        _ => (&[[0.64, 0.25]], 126),
                     };
                     let frame = rsing_video::VideoFrame {
                         ts_ms: 0.0,

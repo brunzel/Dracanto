@@ -1,6 +1,7 @@
 # Medley
 
-Ein Medley reiht die besten Teile mehrerer Songs aneinander, für 1–6 Spieler.
+Ein Medley reiht die besten Teile mehrerer Songs aneinander, für 1–6 Spieler. Du findest es im Hauptmenü unter
+**Singen**.
 
 ## Songs wählen
 

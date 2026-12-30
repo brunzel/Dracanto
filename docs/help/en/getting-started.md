@@ -12,22 +12,41 @@ up to six microphones and shows how well each of you hits the notes.
    microphones** and speak into each microphone. The level of its player must move.
    More about this is on the page [Microphones](microphones.md).
 3. **Choose your language** under **Settings → General → Language**.
-4. **Sing.** Choose **Sing** in the main menu, then the players, then a song.
+4. **Sing.** Choose **Sing** in the main menu, then **Normal**, the players and a song.
 
 ## The main menu
 
 | Entry | What it does |
 |---|---|
-| **Sing** | one song for 1–6 [players](players.md) |
-| **Challenge** | a [tournament](challenge.md) for 2–9 people |
-| **Party** | an evening with [two or three teams](party.md) |
-| **Open Mic** | guests [choose songs on their phones](open-mic.md) |
-| **Medley** | [excerpts](medley.md) of several songs in a row |
-| **Stats** | [records, history and players](statistics.md) |
+| **Sing** | [ways to sing](#sing) for 1–6 people |
+| **Party** | [games for a group](#party) |
+| **Statistics** | [records, history and players](statistics.md) |
 | **Settings** | [everything that can be changed](settings.md) |
 | **Quit** | closes the game. The button stands on the right: `→` goes to it, `←`, `↑` and `↓` lead back. `Esc` does the same. |
 
 The version stands beside the name of the game.
+
+**Sing** and **Party** open a page with cards, one for each mode. A card says what the mode is and how many
+people and microphones you need. `←`, `→` or `Tab` choose a card, `Enter` opens it. The game remembers the
+card that you opened last, also after a restart. If that was **Normal**, `Enter` twice in the main menu leads
+to the players. `Esc` always leads back one level, from a mode to its page and from there to the main menu.
+
+<!-- id: Sing -->
+### Sing
+
+| Card | What it is |
+|---|---|
+| **Normal** | one song for 1–6 [players](players.md), with points |
+| **Medley** | [excerpts](medley.md) of several songs in a row |
+
+<!-- id: Party -->
+### Party
+
+| Card | What it is |
+|---|---|
+| **Challenge** | [planned duels](challenge.md) for 2–9 people with two microphones |
+| **Teams** | [two or three teams](party.md), and every team sings in every round |
+| **Open Mic** | guests [choose songs on their phones](open-mic.md) and sing into them |
 
 ## Find your way
 

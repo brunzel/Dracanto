@@ -831,10 +831,13 @@ impl App {
         true
     }
     /// "Sing together" has asked for the singers of a song: back to that song.
+    /// Otherwise back to the page of the mode.
     fn leave_setup(&mut self) {
-        self.game.state = match self.panels.next_song.take() {
-            Some(_) if self.game.state == AppState::PlayerSelect => AppState::SongSelect,
-            _ => AppState::MainMenu,
+        let asked = self.panels.next_song.take().is_some();
+        self.game.state = match self.game.state {
+            AppState::PlayerSelect if asked => AppState::SongSelect,
+            AppState::PlayerSelect => AppState::SingMenu,
+            _ => AppState::PartyMenu,
         };
     }
     pub(super) fn change_setup_count(&mut self, delta: i32) {
@@ -1405,7 +1408,9 @@ pub(super) fn shows_save_status(state: AppState, medley: bool) -> bool {
         | AppState::PlayerSelect
         | AppState::ChallengeSetup
         | AppState::Party
-        | AppState::MainMenu => true,
+        | AppState::MainMenu
+        | AppState::SingMenu
+        | AppState::PartyMenu => true,
         _ => false,
     }
 }
@@ -2508,7 +2513,7 @@ mod tests {
         app.key_down(KeyCode::Tab, None);
         assert_eq!(app.player_select.focus, app.player_select.start_focus() + 1);
         app.key_down(KeyCode::Enter, None);
-        assert_eq!(app.game.state, AppState::MainMenu);
+        assert_eq!(app.game.state, AppState::SingMenu);
         app.modifiers = ModifiersState::empty();
         let p = Person::named("Filter player".into());
         app.statistics.write(Write::Profile(p.clone()));

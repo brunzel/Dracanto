@@ -32,28 +32,88 @@ impl SplashState {
     }
 }
 
-/// Cursor state of the main menu; `items` are `(label, icon)` rows. The button
+/// Everything that the menus open. The first four stand in the main menu, the
+/// others are cards of the pages behind Sing and Party.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Entry {
+    Sing,
+    Party,
+    Statistics,
+    Settings,
+    Normal,
+    Medley,
+    Karaoke,
+    Challenge,
+    Teams,
+    TicTacToe,
+    Tournament,
+    OpenMic,
+}
+
+impl Entry {
+    pub const ALL: [Self; 12] = [
+        Self::Sing,
+        Self::Party,
+        Self::Statistics,
+        Self::Settings,
+        Self::Normal,
+        Self::Medley,
+        Self::Karaoke,
+        Self::Challenge,
+        Self::Teams,
+        Self::TicTacToe,
+        Self::Tournament,
+        Self::OpenMic,
+    ];
+
+    /// The name in English, which is its key in the catalog.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Sing => "Sing",
+            Self::Party => "Party",
+            Self::Statistics => "Statistics",
+            Self::Settings => "Settings",
+            Self::Normal => "Normal",
+            Self::Medley => "Medley",
+            Self::Karaoke => "Karaoke",
+            Self::Challenge => "Challenge",
+            Self::Teams => "Teams",
+            Self::TicTacToe => "Tic Tac Toe",
+            Self::Tournament => "Tournament",
+            Self::OpenMic => "Open Mic",
+        }
+    }
+
+    /// What the settings remember. It stays the same when a title changes.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Sing => "sing",
+            Self::Party => "party",
+            Self::Statistics => "statistics",
+            Self::Settings => "settings",
+            Self::Normal => "normal",
+            Self::Medley => "medley",
+            Self::Karaoke => "karaoke",
+            Self::Challenge => "challenge",
+            Self::Teams => "teams",
+            Self::TicTacToe => "tic_tac_toe",
+            Self::Tournament => "tournament",
+            Self::OpenMic => "open_mic",
+        }
+    }
+}
+
+/// Cursor state of the main menu; `items` are rows with their icon. The button
 /// that quits stands apart on the right.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct MenuList {
-    pub items: Vec<(String, String)>,
+    pub items: Vec<(Entry, &'static str)>,
     /// The row that is selected, or was before the button.
     pub cursor: usize,
     quits: bool,
 }
 
 impl MenuList {
-    pub fn new(items: &[(&str, &str)]) -> Self {
-        MenuList {
-            items: items
-                .iter()
-                .map(|(l, i)| (l.to_string(), i.to_string()))
-                .collect(),
-            cursor: 0,
-            quits: false,
-        }
-    }
-
     /// Up and down go around the rows and never reach the button that quits.
     pub fn move_cursor(&mut self, delta: i32) {
         // From the button they lead back to the row that was selected before.
@@ -78,22 +138,24 @@ impl MenuList {
     }
 
     /// The selected row, unless the button is.
-    pub fn selected(&self) -> Option<&(String, String)> {
-        self.items.get(self.cursor).filter(|_| !self.quits)
+    pub fn selected(&self) -> Option<Entry> {
+        let row = self.items.get(self.cursor).filter(|_| !self.quits);
+        row.map(|(entry, _)| *entry)
     }
 }
 
-/// Main menu rows, with the contests next to the regular singing entry.
+/// The main menu. The ways to sing and the party modes are one level below.
 pub fn main_menu() -> MenuList {
-    MenuList::new(&[
-        ("Sing", "mic"),
-        ("Challenge", "users"),
-        ("Party", "star"),
-        ("Open Mic", "heart"),
-        ("Medley", "music_note"),
-        ("Stats", "trophy"),
-        ("Settings", "gear"),
-    ])
+    MenuList {
+        items: vec![
+            (Entry::Sing, "mic"),
+            (Entry::Party, "star"),
+            (Entry::Statistics, "trophy"),
+            (Entry::Settings, "gear"),
+        ],
+        cursor: 0,
+        quits: false,
+    }
 }
 
 /// Height of a dialog that has nothing but a title and buttons, at scale 1.
@@ -185,6 +247,15 @@ mod tests {
             .map(|(_, icon)| icon)
             .collect();
         assert_eq!(icons.len(), main_menu().items.len());
+    }
+
+    #[test]
+    fn every_entry_has_a_name_and_a_code_of_its_own() {
+        for name in [Entry::title, Entry::code] {
+            let names: std::collections::HashSet<_> = Entry::ALL.map(name).into();
+            assert_eq!(names.len(), Entry::ALL.len());
+        }
+        assert_eq!(main_menu().selected(), Some(Entry::Sing));
     }
 
     #[test]

@@ -651,6 +651,7 @@ mod tests {
 
         for (nth, state) in [
             AppState::MainMenu,
+            AppState::PartyMenu,
             AppState::PlayerSelect,
             AppState::Settings,
             AppState::OpenMic,

@@ -202,6 +202,9 @@ fn every_setting_and_every_screen_has_a_page() {
         for state in [
             Splash,
             MainMenu,
+            SingMenu,
+            PartyMenu,
+            OpenMic,
             Medley,
             Stats,
             Profiles,

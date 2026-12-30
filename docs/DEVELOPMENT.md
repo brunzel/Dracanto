@@ -215,7 +215,7 @@ songs, names and results. Use them to check layout, languages and themes after a
 of the interface. They need a GPU and fail without one.
 
 A new part of a screen needs a scene here. The settings have one scene per category
-(`settings-…`), the party has `party-…`, and note sheets per singer have `own-…`.
+(`settings-…`), the pages of cards have `sing-menu…` and `party-menu…`, Teams have the other `party-…`, and note sheets per singer have `own-…`.
 
 Give absolute output folders: Cargo runs tests in the folder of their crate.
 

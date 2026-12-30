@@ -95,7 +95,7 @@ and `render`.
 2. **Check the microphones.** Open **Settings → Microphones → Assign and test
    microphones** and sing into each of them. The level of its player must move.
 3. **Choose your language** under **Settings → General → Language**.
-4. **Sing.** Choose **Sing** in the main menu, then the players, then a song.
+4. **Sing.** Choose **Sing** in the main menu, then **Normal**, the players and a song.
 
 [First steps](help/en/getting-started.md) shows the main menu and how to find your way.
 

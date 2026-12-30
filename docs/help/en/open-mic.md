@@ -9,7 +9,7 @@ installed on the phones. iPads and other tablets work the same way.
 ## Set up the evening
 
 1. Connect the computer and the phones to the same Wi-Fi.
-2. Choose **Open Mic** in the main menu. The picture is on the left.
+2. Choose **Party** in the main menu, then **Open Mic**. The picture is on the left.
 3. Press `P` to print it. It stays valid when you restart the game, as long as the computer
    keeps its address in the network.
 4. Choose the number of rounds with `←` and `→`, or leave it at **Open end**.

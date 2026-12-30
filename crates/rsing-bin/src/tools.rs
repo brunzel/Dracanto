@@ -163,7 +163,7 @@ impl App {
             if self.song_rests() {
                 return self.say_after_the_song();
             }
-            if self.game.state == AppState::MainMenu {
+            if self.game.state.is_menu() {
                 self.game.state = AppState::Settings;
             }
             // A list that is open there keeps what it was asked.
@@ -263,6 +263,8 @@ mod tests {
     fn the_key_for_a_picture_works_on_every_screen_and_changes_nothing() {
         for state in [
             AppState::MainMenu,
+            AppState::SingMenu,
+            AppState::PartyMenu,
             AppState::SongSelect,
             AppState::Results,
             AppState::Settings,

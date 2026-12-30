@@ -119,18 +119,40 @@ fn sing_first_line(session: &mut GameplaySession) {
 }
 
 #[test]
+fn no_mode_leaves_something_for_the_next_one() {
+    let names = || vec!["A".to_string(), "B".to_string()];
+    for entry in [
+        Entry::Normal,
+        Entry::Medley,
+        Entry::Challenge,
+        Entry::Teams,
+        Entry::OpenMic,
+    ] {
+        let mut app = app();
+        party(&mut app, Mode::Duel, &[1, 1]);
+        app.medley.enabled = true;
+        app.challenge = rsing_ui::challenge::Challenge::new(names(), 2, 0);
+        app.open_mic.page.running = true;
+        app.panels.next_song = Some("song1.txt".into());
+        assert!(app.in_contest());
+        app.game.state = AppState::MainMenu;
+        app.open_entry(entry);
+        assert!(app.challenge.is_none(), "{entry:?}");
+        assert!(app.contest.party.is_none(), "{entry:?}");
+        assert!(!app.in_contest(), "{entry:?}");
+        assert_eq!(app.medley.enabled, entry == Entry::Medley);
+        assert_eq!(app.open_mic.page.running, entry == Entry::OpenMic);
+        assert!(app.panels.next_song.is_none(), "{entry:?}");
+    }
+}
+
+#[test]
 fn a_party_goes_from_the_menu_to_the_winners() {
     let mut app = app();
-    app.main_menu.cursor = app
-        .main_menu
-        .items
-        .iter()
-        .position(|(l, _)| l == "Party")
-        .unwrap();
-    press(&mut app, &[KeyCode::Enter]);
+    crate::duet_rounds::press_menu(&mut app, Entry::Teams);
     assert_eq!(app.game.state, AppState::Party);
     press(&mut app, &[KeyCode::Escape]);
-    assert_eq!(app.game.state, AppState::MainMenu);
+    assert_eq!(app.game.state, AppState::PartyMenu);
     party(&mut app, Mode::Duel, &[2, 1]);
     for round in 0..2 {
         begin(&mut app);
@@ -155,7 +177,7 @@ fn a_party_goes_from_the_menu_to_the_winners() {
     );
     app.contest.party.as_mut().unwrap().presentation_ms = FINALE_MS;
     press(&mut app, &[KeyCode::Enter]);
-    assert_eq!(app.game.state, AppState::MainMenu);
+    assert_eq!(app.game.state, AppState::PartyMenu);
     assert!(!app.in_contest());
 }
 

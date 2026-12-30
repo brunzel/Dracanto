@@ -51,7 +51,7 @@ fn check_of(state: MicState, heard: bool) -> Result<(), &'static str> {
 
 impl App {
     pub(super) fn open_open_mic(&mut self) {
-        self.medley.enabled = false;
+        self.leave_modes();
         self.open_mic.page.running = true;
         self.open_mic.page.notice = None;
         self.game.state = AppState::OpenMic;
@@ -299,7 +299,7 @@ impl App {
             Target::Back => {
                 // The standings stay for whoever comes back.
                 self.open_mic.page.running = false;
-                self.game.state = AppState::MainMenu;
+                self.game.state = AppState::PartyMenu;
             }
         }
     }

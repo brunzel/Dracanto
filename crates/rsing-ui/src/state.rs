@@ -1,6 +1,6 @@
 //! Game state machine:
-//! Splash -> MainMenu -> (Settings/PitchTest) / PlayerSelect -> SongSelect ->
-//! Countdown -> Gameplay -> (ConfirmExit) -> Results. Rendering is provided
+//! Splash -> MainMenu -> (Settings/PitchTest) / SingMenu -> PlayerSelect ->
+//! SongSelect -> Countdown -> Gameplay -> (ConfirmExit) -> Results. Rendering is provided
 //! by the draw functions; this module owns the flow and shared selection
 //! state.
 
@@ -12,6 +12,10 @@ use rsing_library::SongIndexEntry;
 pub enum AppState {
     Splash,
     MainMenu,
+    /// The ways to sing: Normal, Medley.
+    SingMenu,
+    /// The modes for an evening with friends.
+    PartyMenu,
     Medley,
     Stats,
     Profiles,
@@ -19,7 +23,7 @@ pub enum AppState {
     ChallengeRound,
     ChallengeTable,
     ConfirmChallengeExit,
-    /// Team party, and the options that it shares with a Challenge. Its pages
+    /// The mode Teams, and the options that it shares with a Challenge. Its pages
     /// are in [`crate::party_screen::Page`].
     Party,
     ConfirmPartyExit,
@@ -59,6 +63,11 @@ impl AppState {
     /// the song.
     pub fn is_editor(self) -> bool {
         matches!(self, Self::Editor | Self::ConfirmEditor)
+    }
+
+    /// The main menu and the pages of cards behind it.
+    pub fn is_menu(self) -> bool {
+        matches!(self, Self::MainMenu | Self::SingMenu | Self::PartyMenu)
     }
 }
 

@@ -92,6 +92,16 @@ impl App {
                 Some(Action::Command(Command::Back)) if self.game.state == AppState::MainMenu => {
                     self.main_menu.move_sideways(true);
                 }
+                Some(Action::Card(i)) => {
+                    if let Some(page) = self.card_page() {
+                        page.focus(i);
+                    }
+                }
+                Some(Action::Command(Command::Back)) if self.card_page().is_some() => {
+                    if let Some(page) = self.card_page() {
+                        page.focus_back();
+                    }
+                }
                 Some(Action::Menu(i) | Action::Setting(i, _))
                     if self.game.state == AppState::Settings =>
                 {
@@ -287,6 +297,12 @@ impl App {
                 }
                 _ => {}
             },
+            Action::Card(i) => {
+                if let Some(page) = self.card_page() {
+                    page.focus(i);
+                    self.card_key(KeyCode::Enter);
+                }
+            }
             Action::ModelTest(i) => {
                 if self.game.state == AppState::ModelTest {
                     self.model_test.activate(i);
@@ -465,6 +481,16 @@ impl App {
                 }
             }
             AppState::MainMenu => self.main_menu.move_cursor(steps),
+            AppState::SingMenu | AppState::PartyMenu => {
+                let key = if steps > 0 {
+                    KeyCode::ArrowRight
+                } else {
+                    KeyCode::ArrowLeft
+                };
+                for _ in 0..steps.abs() {
+                    self.card_key(key);
+                }
+            }
             AppState::Settings => self.settings_page.move_cursor(steps),
             AppState::PlayerSelect => self.player_select.navigate_setup(steps, false),
             AppState::ChallengeSetup => self.challenge_setup.players.navigate_setup(steps, false),
@@ -615,6 +641,7 @@ pub(super) fn draw_controls(
         }
         AppState::MainMenu => controls.push((tr("Quit"), Action::Command(Command::Back))),
         AppState::Medley | AppState::Stats | AppState::Profiles | AppState::ModelTest => return,
+        AppState::SingMenu | AppState::PartyMenu => return,
         AppState::ChallengeSetup | AppState::PlayerSelect => return,
         AppState::Settings
         | AppState::PitchTest
@@ -788,18 +815,18 @@ mod tests {
     fn only_the_right_arrow_reaches_the_button_that_quits() {
         let mut app = app();
         app.game.state = AppState::MainMenu;
-        for _ in 0..9 {
+        for _ in 0..5 {
             app.key_down(KeyCode::ArrowDown, None);
             assert!(!app.main_menu.quits());
         }
-        assert_eq!(app.main_menu.cursor, 2, "around the rows");
+        assert_eq!(app.main_menu.cursor, 1, "around the rows");
         app.key_down(KeyCode::ArrowRight, None);
         assert!(app.main_menu.quits() && app.main_menu.selected().is_none());
         app.key_down(KeyCode::ArrowRight, None);
         assert!(app.main_menu.quits());
         for key in [KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowLeft] {
             app.key_down(key, None);
-            assert_eq!(app.main_menu.selected().unwrap().0, "Party", "{key:?}");
+            assert_eq!(app.main_menu.selected(), Some(Entry::Party), "{key:?}");
             app.key_down(KeyCode::ArrowRight, None);
         }
         app.key_down(KeyCode::Enter, None);
@@ -807,13 +834,13 @@ mod tests {
         app.key_down(KeyCode::Escape, None);
         assert_eq!(app.game.state, AppState::MainMenu);
         app.key_down(KeyCode::ArrowLeft, None);
-        assert_eq!(app.main_menu.selected().unwrap().0, "Party", "as before");
+        assert_eq!(app.main_menu.selected(), Some(Entry::Party), "as before");
         // The pointer marks it, too, and then a row again.
         target(&mut app, Action::Command(Command::Back));
         assert!(app.main_menu.quits());
-        app.hit_regions[0].action = Action::Menu(1);
+        app.hit_regions[0].action = Action::Menu(2);
         app.mouse_move([21.0, 20.0]);
-        assert_eq!(app.main_menu.selected().unwrap().0, "Challenge");
+        assert_eq!(app.main_menu.selected(), Some(Entry::Statistics));
     }
 
     fn target(app: &mut App, action: Action) {
@@ -863,7 +890,7 @@ mod tests {
             match dialog {
                 AppState::ConfirmQuit => assert!(app.quit_requested),
                 AppState::ConfirmExit => assert_eq!(app.game.state, AppState::ChallengeRound),
-                _ => assert_eq!(app.game.state, AppState::MainMenu),
+                _ => assert_eq!(app.game.state, AppState::PartyMenu),
             }
         }
     }
@@ -1000,8 +1027,8 @@ mod tests {
         let categories = app.song_select.categories.clone();
         app.song_select = rsing_ui::SongSelectState::for_medley(&app.game.library);
         assert!(app.song_select.categories.len() < categories.len());
-        app.game.state = AppState::MainMenu;
-        target(&mut app, Action::Menu(1));
+        app.game.state = AppState::PartyMenu;
+        target(&mut app, Action::Card(0));
         click(&mut app);
         assert_eq!(app.game.state, AppState::ChallengeSetup);
         assert_eq!(app.song_select.categories, categories);
@@ -1011,8 +1038,8 @@ mod tests {
     #[test]
     fn challenge_mouse_keyboard_retry_and_confirmed_exit() {
         let mut app = app();
-        app.game.state = AppState::MainMenu;
-        target(&mut app, Action::Menu(1));
+        app.game.state = AppState::PartyMenu;
+        target(&mut app, Action::Card(0));
         click(&mut app);
         assert_eq!(app.game.state, AppState::ChallengeSetup);
         app.mouse_action(Action::ChallengeCount(1));
@@ -1089,7 +1116,7 @@ mod tests {
         app.key_down(KeyCode::Escape, None);
         app.key_down(KeyCode::ArrowRight, None);
         app.key_down(KeyCode::Enter, None);
-        assert_eq!(app.game.state, AppState::MainMenu);
+        assert_eq!(app.game.state, AppState::PartyMenu);
         assert!(app.challenge.is_none());
         app.start_sing();
         assert_eq!(app.game.state, AppState::PlayerSelect);
@@ -1153,7 +1180,7 @@ mod tests {
             }
             app.key_down(KeyCode::Enter, None);
         }
-        assert_eq!(app.game.state, AppState::MainMenu);
+        assert_eq!(app.game.state, AppState::PartyMenu);
         assert!(app.challenge.is_none());
     }
 
@@ -1164,7 +1191,12 @@ mod tests {
             (AppState::Splash, AppState::MainMenu),
             (AppState::MainMenu, AppState::ConfirmQuit),
             (AppState::Settings, AppState::MainMenu),
-            (AppState::PlayerSelect, AppState::MainMenu),
+            (AppState::SingMenu, AppState::MainMenu),
+            (AppState::PartyMenu, AppState::MainMenu),
+            (AppState::PlayerSelect, AppState::SingMenu),
+            (AppState::ChallengeSetup, AppState::PartyMenu),
+            (AppState::Party, AppState::PartyMenu),
+            (AppState::OpenMic, AppState::PartyMenu),
             (AppState::SongSelect, AppState::PlayerSelect),
             (AppState::Countdown, AppState::SongSelect),
             (AppState::Gameplay, AppState::ConfirmExit),
@@ -1202,7 +1234,7 @@ mod tests {
     fn click_navigates_and_keyboard_invalidates_pending_click() {
         let mut app = app();
         app.game.state = AppState::MainMenu;
-        target(&mut app, Action::Menu(6));
+        target(&mut app, Action::Menu(3));
         click(&mut app);
         assert_eq!(app.game.state, AppState::Settings);
         target(&mut app, Action::Menu(0));

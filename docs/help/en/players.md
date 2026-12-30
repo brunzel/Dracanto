@@ -1,6 +1,6 @@
 # Players
 
-After **Sing** you choose who sings. One to six players can sing at once, each
+After **Sing → Normal** you choose who sings. One to six players can sing at once, each
 with their own color, microphone and difficulty.
 
 ## Set up a round

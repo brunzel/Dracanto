@@ -147,6 +147,8 @@ pub fn page_for(state: AppState) -> (&'static str, Option<&'static str>) {
     use AppState::*;
     match state {
         Splash | MainMenu | ConfirmQuit => ("getting-started", None),
+        SingMenu => ("getting-started", Some("Sing")),
+        PartyMenu => ("getting-started", Some("Party")),
         ConfirmCopy => ("data", Some("Portable")),
         Medley => ("medley", None),
         Stats => ("statistics", None),

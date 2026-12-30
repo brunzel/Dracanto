@@ -819,6 +819,25 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   since a sleeping disk takes seconds. An answer for a list that was closed is dropped.
 - **The menu shows only what is possible now,** instead of dimmed entries that need an explanation.
 
+## Menus
+
+The main menu has Sing, Party, Statistics and Settings. Sing and Party open a page of cards, one for each
+mode (`mode_cards.rs` in `rsing-ui`, `entries.rs` in `rsing-bin`).
+
+- **`Entry` names everything that a menu opens.** The title is a text of the catalog, and a code that never
+  changes stands in the settings. No code compares titles, so a text can change without breaking a menu.
+- **One function opens them all,** `App::open_entry`. The keyboard, the mouse and the gamepad end there.
+- **Every mode begins with `App::leave_modes`,** which ends the medley, Challenge, Teams and Open Mic. A new
+  mode adds itself there, and no other has to know it.
+- **Only a mode that is built has a card.** The lists `SING` and `PARTY` say which these are. A page with all
+  planned cards is drawn by the scenes `sing-menu-complete` and `party-menu-complete`, so the room is known
+  before a mode comes.
+- **The last card of each page is in the settings.** An unknown code, as from a later version, means the
+  first card.
+- **`Esc` leads back one level.** A setup goes to the page of its mode, and the page to the main menu.
+- **A saved game shows on its card** (`Card::saved`), in the words of the mode. The strip for it lifts the
+  texts of all cards of the page, so they stay in one line.
+
 ## Challenge
 
 Planned duels for 2 to 9 people and 1 to 99 rounds. The rules follow the Challenge mode of

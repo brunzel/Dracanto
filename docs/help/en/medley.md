@@ -1,6 +1,7 @@
 # Medley
 
-A medley strings together the best parts of several songs, for 1–6 players.
+A medley strings together the best parts of several songs, for 1–6 players. You find it under **Sing** in
+the main menu.
 
 ## Choose the songs
 

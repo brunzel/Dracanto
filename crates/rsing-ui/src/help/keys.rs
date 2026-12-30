@@ -158,7 +158,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         ],
     ),
     (
-        "Stats",
+        "Statistics",
         &[
             (&["Enter"], "Open, or sort by this column"),
             (&["A–Z"], "Search"),

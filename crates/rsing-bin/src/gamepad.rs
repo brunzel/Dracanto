@@ -552,6 +552,8 @@ mod tests {
     fn screens_without_an_entry_are_walked_and_left_as_usual() {
         for state in [
             AppState::MainMenu,
+            AppState::SingMenu,
+            AppState::PartyMenu,
             AppState::Medley,
             AppState::Settings,
             AppState::PlayerSelect,

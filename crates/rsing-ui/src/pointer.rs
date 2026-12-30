@@ -38,6 +38,8 @@ pub enum Command {
 pub enum Action {
     Command(Command),
     Menu(usize),
+    /// A mode on the page behind Sing or Party.
+    Card(usize),
     Setting(usize, i32),
     SettingCategory(usize),
     /// One value of the open list of a setting.
