@@ -35,13 +35,6 @@ pub fn publish(frame: StageFrame) {
 pub fn current() -> Option<StageFrame> {
     FRAME.with(|f| f.get())
 }
-pub fn musical_phase(audio_ms: f64, bpm: f64, gap_ms: f64) -> Option<f32> {
-    if !audio_ms.is_finite() || !bpm.is_finite() || bpm <= 0. || !gap_ms.is_finite() {
-        return None;
-    }
-    let phase = rsing_format::timing::ms_to_beat(audio_ms, bpm, gap_ms) / 4.;
-    phase.is_finite().then(|| phase.rem_euclid(1.) as f32)
-}
 /// Common limit of all lights that change with the music.
 pub const MAX_LIGHT: f32 = 0.18;
 /// The beams wander, but their strength follows the song and the singers only: a light

@@ -26,6 +26,10 @@ const CAMERA_MIN_GAP_MS: f64 = 160.0;
 
 /// Most beats per second that the stage follows: Canti and the clicks.
 pub const MAX_BEATS_PER_SECOND: f64 = 3.0;
+/// The same for Canti beside the song list, where he bobs all the time.
+pub const PREVIEW_BEATS_PER_SECOND: f64 = 1.6;
+/// The clip `bob` bounces twice before it begins again.
+const BOUNCES_PER_LOOP: f64 = 2.0;
 
 /// One line of the chart in milliseconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,7 +143,7 @@ impl SongModel {
             rests,
             glides,
             first_range,
-            beat_ms: visible_beat_ms(song.metadata.bpm),
+            beat_ms: calm_beat_ms(song.metadata.bpm, MAX_BEATS_PER_SECOND),
             gap_ms: song.metadata.gap_ms as f64,
             notes,
             lines,
@@ -228,17 +232,27 @@ impl SongModel {
     }
 }
 
-/// Length of the beat the stage shows. Charts often carry a multiple of the
-/// real tempo; halving it keeps Canti and the clicks calm.
-fn visible_beat_ms(bpm: f64) -> f64 {
+/// Length of the beat that is shown; zero without a usable tempo. Charts often
+/// carry a multiple of the real tempo; halving it keeps Canti and the clicks calm.
+fn calm_beat_ms(bpm: f64, most_per_second: f64) -> f64 {
     let mut beat = 60_000.0 / bpm;
     if !beat.is_finite() || beat <= 0.0 {
         return 0.0;
     }
-    while 1000.0 / beat > MAX_BEATS_PER_SECOND {
+    while 1000.0 / beat > most_per_second {
         beat *= 2.0;
     }
     beat
+}
+
+/// Position in the clip `bob` beside the song list, 0 to 1: one bounce per beat.
+pub fn preview_bob_phase(audio_ms: f64, bpm: f64, gap_ms: f64) -> Option<f32> {
+    let beat_ms = calm_beat_ms(bpm, PREVIEW_BEATS_PER_SECOND);
+    if beat_ms <= 0.0 {
+        return None;
+    }
+    let phase = (audio_ms - gap_ms) / (BOUNCES_PER_LOOP * beat_ms);
+    phase.is_finite().then(|| phase.rem_euclid(1.0) as f32)
 }
 
 fn sections(notes: &[NoteTiming]) -> Vec<(f64, f64)> {
@@ -582,5 +596,39 @@ mod tests {
         let mut broken = Song::default();
         broken.metadata.bpm = 0.0;
         assert_eq!(SongModel::new(&broken).beat(100.0), None);
+    }
+
+    #[test]
+    fn canti_bobs_calmly_beside_the_song_list_and_in_time() {
+        for bpm in [40.0, 60.0, 96.0, 107.0, 143.0, 220.0, 286.0, 396.0, 960.0] {
+            let beat_ms = calm_beat_ms(bpm, PREVIEW_BEATS_PER_SECOND);
+            assert!(1_000.0 / beat_ms <= PREVIEW_BEATS_PER_SECOND, "{bpm}");
+            // Every second, fourth or eighth beat of the song, never one between.
+            let beats = beat_ms * bpm / 60_000.0;
+            assert!((beats.log2() - beats.log2().round()).abs() < 1e-9, "{bpm}");
+            // A bounce begins with each of these beats: at 0 and in the middle.
+            for k in 0..5 {
+                let phase = preview_bob_phase(250.0 + f64::from(k) * beat_ms, bpm, 250.0);
+                let bounce = (2.0 * phase.expect("a phase")).rem_euclid(1.0);
+                assert!(bounce.min(1.0 - bounce) < 1e-4, "{bpm}: {bounce}");
+            }
+        }
+        // 60 BPM is calm enough as it is, 120 is halved.
+        for (ms, bpm, expected) in [
+            (250.0, 60.0, 0.0),
+            (750.0, 60.0, 0.25),
+            (1_250.0, 60.0, 0.5),
+            (2_250.0, 60.0, 0.0),
+            (0.0, 60.0, 0.875),
+            (1_250.0, 120.0, 0.5),
+            (2_250.0, 120.0, 0.0),
+        ] {
+            assert_eq!(preview_bob_phase(ms, bpm, 250.0), Some(expected), "{bpm}");
+        }
+        for bpm in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(preview_bob_phase(250.0, bpm, 0.0), None);
+        }
+        assert_eq!(preview_bob_phase(f64::NAN, 120.0, 0.0), None);
+        assert_eq!(preview_bob_phase(250.0, 120.0, f64::INFINITY), None);
     }
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Canti bobs calmly beside the song list, also with songs whose `#BPM` is a multiple of the real tempo
+
 ## 1.4.1
 
 - Pitch detection hears much better beside loudspeakers, above all with phones and loud music. Fewer wrong octaves, also with headphones

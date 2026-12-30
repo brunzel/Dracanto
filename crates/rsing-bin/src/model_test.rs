@@ -391,10 +391,6 @@ impl ModelTest {
         );
     }
 }
-/// One musical pulse per four UltraStar chart beats, aligned to the chart GAP.
-fn preview_beat_phase(audio_ms: f64, bpm: f64, gap: f64) -> Option<f32> {
-    rsing_ui::stage::musical_phase(audio_ms, bpm, gap)
-}
 
 impl App {
     pub(super) fn update_mascot(
@@ -404,7 +400,8 @@ impl App {
     ) {
         let phase = preview.and_then(|entry| {
             let audio_ms = self.song_preview.audio_position_ms(&entry.txt_path)?;
-            preview_beat_phase(audio_ms, entry.metadata.bpm, entry.metadata.gap_ms as f64)
+            let (bpm, gap_ms) = (entry.metadata.bpm, entry.metadata.gap_ms as f64);
+            rsing_ui::song_model::preview_bob_phase(audio_ms, bpm, gap_ms)
         });
         let paused =
             (self.user_paused() && !self.song_rests()) || self.game.state == AppState::ConfirmExit;
@@ -556,20 +553,6 @@ mod tests {
         assert!(figures.starts_with(name) && figures.contains("triangles"));
         test.error = Some("Synthetic model load failure".into());
         assert_eq!(test.subtitle(true), tr("Model could not be loaded"));
-    }
-
-    #[test]
-    fn preview_pulse_uses_audio_position_chart_gap_and_quarter_beats() {
-        // 120 BPM: a musical pulse every 500 ms, starting at the 250 ms GAP.
-        for (ms, expected) in [(250., 0.), (375., 0.25), (750., 0.), (0., 0.5)] {
-            assert_eq!(preview_beat_phase(ms, 120., 250.), Some(expected));
-        }
-        assert_eq!(preview_beat_phase(1250., 60., 250.), Some(0.));
-        for bpm in [0., -1., f64::NAN, f64::INFINITY] {
-            assert_eq!(preview_beat_phase(250., bpm, 0.), None);
-        }
-        assert_eq!(preview_beat_phase(f64::NAN, 120., 0.), None);
-        assert_eq!(preview_beat_phase(250., 120., f64::INFINITY), None);
     }
 
     #[test]
