@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "Ninguém tem um resultado aqui ainda."),
     ("Note letters on the note sheet", "Letras das notas na partitura"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D etc. ficam na borda esquerda da partitura, cada uma na altura das suas notas."),
+    ("Show tildes in the lyrics", "Mostrar tis na letra"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "Depois de uma sílaba há um til (~) para cada nota a mais em que a vogal é sustentada."),
 ]

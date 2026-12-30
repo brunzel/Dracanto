@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "Har yanzu babu wanda yake da sakamako a nan."),
     ("Note letters on the note sheet", "Haruffan notoci a kan takardar notoci"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D da sauransu suna gefen hagu na takardar notoci, kowanne a tsayin notocinsa."),
+    ("Show tildes in the lyrics", "Nuna ~ a cikin kalmomi"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "Bayan gaɓa akwai ~ ga kowace ƙarin nota da ake riƙe wasalinta."),
 ]

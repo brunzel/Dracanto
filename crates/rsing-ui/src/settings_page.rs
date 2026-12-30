@@ -146,6 +146,7 @@ pub enum Row {
     LyricsSize,
     LyricEffect,
     GoldenSyllables,
+    Tildes,
     NoteNames,
     PitchLetters,
     Difficulty,
@@ -273,6 +274,7 @@ fields! {
     SkipOutro => singing.outro_s,
     LyricEffect => singing.lyric_effect,
     GoldenSyllables => singing.golden_syllables,
+    Tildes => singing.tildes,
     NoteNames => singing.note_names,
     PitchLetters => singing.pitch_letters,
     Difficulty => difficulty,
@@ -307,7 +309,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 87] = [
+    pub const ALL: [Self; 88] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -346,6 +348,7 @@ impl Row {
         Self::LyricsSize,
         Self::LyricEffect,
         Self::GoldenSyllables,
+        Self::Tildes,
         Self::NoteNames,
         Self::Difficulty,
         Self::LineBonus,
@@ -436,6 +439,7 @@ impl Row {
             | Self::LyricsSize
             | Self::LyricEffect
             | Self::GoldenSyllables
+            | Self::Tildes
             | Self::NoteNames
             | Self::PitchLetters => Category::Text,
             Self::Difficulty | Self::LineBonus | Self::SingTogether => Category::Scoring,
@@ -540,6 +544,7 @@ impl Row {
             Self::SkipOutro => "Skip the ending",
             Self::LyricEffect => "Lyric effect",
             Self::GoldenSyllables => "Golden syllables",
+            Self::Tildes => "Show tildes in the lyrics",
             Self::NoteNames => "Note names instead of words",
             Self::PitchLetters => "Note letters on the note sheet",
             Self::Difficulty => "Difficulty",
@@ -632,6 +637,7 @@ impl Row {
             Self::SkipBreaks => "In a long break, the song jumps to this many seconds before the next note.",
             Self::SkipOutro => "The song fades out this many seconds after the last note, and the results follow.",
             Self::LyricEffect => "How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.",
+            Self::Tildes => "A tilde (~) stands behind a syllable for every further note on which its vowel is held.",
             Self::GoldenSyllables => "Mark the syllables whose notes count twice.",
             Self::PitchLetters => "C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.",
             Self::NoteNames => "Sing do re mi: the lyrics name the notes. European ends with si, American with ti, Japanese with shi.",
@@ -805,6 +811,7 @@ impl Row {
                 LyricEffect::Ball => "Ball",
             },
             Self::GoldenSyllables => on_off(singing.golden_syllables),
+            Self::Tildes => on_off(singing.tildes),
             Self::PitchLetters => on_off(singing.pitch_letters),
             Self::NoteNames => match singing.note_names {
                 NoteNames::Off => "Off",
@@ -1033,6 +1040,7 @@ impl Row {
             Self::SkipOutro => trim(&mut singing.outro_s, step),
             Self::LyricEffect => singing.lyric_effect = singing.lyric_effect.step(step),
             Self::GoldenSyllables => singing.golden_syllables ^= true,
+            Self::Tildes => singing.tildes ^= true,
             Self::PitchLetters => singing.pitch_letters ^= true,
             Self::NoteNames => singing.note_names = singing.note_names.step(step),
             Self::Difficulty => {

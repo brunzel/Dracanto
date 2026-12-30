@@ -631,6 +631,8 @@ fn export_singing_scenes() {
         ("notes-small", 2, 21_600.0, StageView::Full, false),
         ("notes-large", 2, 21_600.0, StageView::Full, false),
         ("notes-large-six", 6, 21_600.0, StageView::Full, false),
+        ("tildes-solo", 1, 17_600.0, StageView::Full, false),
+        ("retro-tildes", 2, 17_600.0, StageView::Full, true),
         ("letters-solo", 1, 10_900.0, StageView::Full, false),
         ("letters-three", 3, 15_300.0, StageView::Full, true),
         ("own-letters-four", 4, 21_600.0, StageView::Full, false),
@@ -674,6 +676,10 @@ fn export_singing_scenes() {
         let long = "#ARTIST:The Extraordinarily Verbose Orchestra feat. Somebody Else";
         let chart = match name {
             "artist-six" => CHART.replace("#ARTIST:Canti & the Embers", long),
+            _ if name.contains("tildes") => CHART.replace(
+                "on \n: 126 20 7 through\n: 146 12 5 ~",
+                "on \n: 126 6 7 through\n: 132 6 9 ~\n: 138 8 7 ~ \n: 146 4 5 oh\n: 150 8 4 ~h",
+            ),
             _ => CHART.to_string(),
         };
         (name, chart, parts, now, view, bright)

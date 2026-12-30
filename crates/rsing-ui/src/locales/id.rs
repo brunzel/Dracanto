@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "Belum ada yang punya hasil di sini."),
     ("Note letters on the note sheet", "Huruf nada di area nada"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D, dan seterusnya ada di tepi kiri area nada, masing-masing setinggi nadanya."),
+    ("Show tildes in the lyrics", "Tampilkan tilde di lirik"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "Di belakang suku kata ada tilde (~) untuk setiap nada berikutnya saat vokalnya ditahan."),
 ]

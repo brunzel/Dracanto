@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "இங்கே இன்னும் யாருக்கும் முடிவு இல்லை."),
     ("Note letters on the note sheet", "சுரத்தாளில் சுர எழுத்துகள்"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D முதலியவை சுரத்தாளின் இடது ஓரத்தில், ஒவ்வொன்றும் தன் சுரங்களின் உயரத்தில் இருக்கும்."),
+    ("Show tildes in the lyrics", "பாடல் வரிகளில் ~ காட்டு"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "உயிரொலி அடுத்த சுரங்களிலும் நீளும்போது, ஒவ்வொரு கூடுதல் சுரத்துக்கும் அசைக்குப் பின் ஒரு ~ இருக்கும்."),
 ]

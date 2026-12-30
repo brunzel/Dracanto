@@ -108,8 +108,9 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   Other values of that tag are ignored, because the tag is often wrong.
 - **`#MP3` and `#RELATIVE`** are deprecated but frequent, so both work. In relative charts only
   the end of a phrase moves the offset, as in UltraStar Deluxe.
-- **Continuation notes** (`~`) are drawn and scored; only their text is suppressed. Word
-  boundaries survive them.
+- **Continuation notes** (`~`) are drawn and scored, and word boundaries survive them. `Note::text`
+  has no tildes beside letters, so search, preview and phones need no rule of their own.
+  `Note::written` keeps them for the lyrics while singing, where a setting decides.
 - **File names** that differ from the tag in case or accents only are accepted if exactly one
   file matches. Libraries move between systems with different rules for names.
 - **A song is either solo or a duet.** The parser fills the common lines or both parts, never a
@@ -176,7 +177,7 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
 - **The value of a chart** (`quality`) follows the mod named in the [credits](#credits): five
   values from 0 to 100, weighted. It is a pure function of the bytes and the best results.
 - **Editing needs a second representation.** `Song` normalizes on purpose: spaces become word
-  boundaries, `~` beside letters disappears, `#GAP` loses its fraction, unknown lines are dropped.
+  boundaries, `~` beside letters leaves the text, `#GAP` loses its fraction, unknown lines are dropped.
   That is right for scoring, lyrics and search, but a file written from it would lose all of
   this. The scan also reads every chart, and raw text would cost memory for nothing. So the editor
   works on `ChartDoc`, which keeps the lines of the file, whole beats and literal lyrics.

@@ -66,4 +66,7 @@ fn a_tilde_beside_text_is_a_held_vowel_and_not_a_character() {
     let held: Vec<bool> = line.notes.iter().map(|n| n.is_melisma()).collect();
     assert_eq!(held, [false, false, false, true, true, false]);
     assert!(line.notes[2].space_before);
+    // What the file says is kept beside the visible text.
+    let written: Vec<&str> = line.notes.iter().map(|n| n.with_tildes()).collect();
+    assert_eq!(written, ["Sho", "~w", "me", "~", "~~", "~,"]);
 }

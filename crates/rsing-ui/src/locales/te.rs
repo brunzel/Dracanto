@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "ఇక్కడ ఇంకా ఎవరికీ ఫలితం లేదు."),
     ("Note letters on the note sheet", "స్వర పత్రంపై స్వరాల అక్షరాలు"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D మొదలైనవి స్వర పత్రం ఎడమ అంచున ఉంటాయి, ప్రతి ఒక్కటి దాని స్వరాల ఎత్తులో."),
+    ("Show tildes in the lyrics", "పదాలలో ~ చూపించు"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "అచ్చును తర్వాతి స్వరాలపై సాగదీసినప్పుడు, ప్రతి అదనపు స్వరానికి అక్షరం వెనుక ఒక ~ ఉంటుంది."),
 ]

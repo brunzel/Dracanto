@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "इथे अजून कोणाचाही निकाल नाही."),
     ("Note letters on the note sheet", "सुरांच्या शीटवर सुरांची अक्षरे"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D इत्यादी सुरांच्या शीटच्या डाव्या कडेला असतात, प्रत्येक आपल्या सुरांच्या उंचीवर."),
+    ("Show tildes in the lyrics", "शब्दांमध्ये ~ दाखवा"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "स्वर पुढच्या सुरांवर लांबवला जातो, तेव्हा प्रत्येक पुढच्या सुरासाठी शब्दांशामागे एक ~ येतो."),
 ]

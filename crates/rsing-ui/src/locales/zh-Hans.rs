@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "这里还没有人有成绩。"),
     ("Note letters on the note sheet", "音符谱面上的音名"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C、C#、D 等音名显示在音符谱面左侧，与对应音符同高。"),
+    ("Show tildes in the lyrics", "在歌词中显示波浪号"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "元音延续到后面的音符时，每多一个音符，音节后就显示一个波浪号（~）。"),
 ]

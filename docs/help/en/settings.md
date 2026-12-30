@@ -300,6 +300,13 @@ How a syllable shows that it is sung now:
 
 Marks the syllables whose notes count twice.
 
+<!-- id: Tildes -->
+### Show tildes in the lyrics
+
+When a vowel is held over several notes, a tilde stands behind the syllable for every further
+note: `my~~ heart`. It takes its color while its note is sung. When this is off, the syllable
+keeps its color for as long as it is held, and no tilde is shown. Normally this is on.
+
 <!-- id: NoteNames -->
 ### Note names instead of words
 

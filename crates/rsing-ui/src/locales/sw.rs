@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "Hakuna mwenye matokeo hapa bado."),
     ("Note letters on the note sheet", "Herufi za noti kwenye laha ya noti"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D na kadhalika huwa ukingoni kushoto mwa laha ya noti, kila moja kwenye kimo cha noti zake."),
+    ("Show tildes in the lyrics", "Onyesha ~ kwenye maneno"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "Nyuma ya silabi kuna ~ kwa kila noti ya ziada ambayo irabu yake inashikiliwa."),
 ]

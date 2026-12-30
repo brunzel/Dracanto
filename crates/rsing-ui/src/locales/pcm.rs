@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "Nobody get result for here yet."),
     ("Note letters on the note sheet", "Note letters for di note sheet"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D and di rest dey for left side of di note sheet, each one for di height of im notes."),
+    ("Show tildes in the lyrics", "Show ~ for di lyrics"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "One ~ dey behind syllable for every extra note wey dem hold im vowel."),
 ]

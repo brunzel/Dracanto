@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "ここにはまだ誰の結果もありません。"),
     ("Note letters on the note sheet", "譜面に音名を表示"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C、C#、Dなどを譜面の左端に、それぞれの音の高さで表示します。"),
+    ("Show tildes in the lyrics", "歌詞に「~」を表示"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "母音を次の音符にも伸ばすとき、音符1つごとに音節の後ろへ「~」を表示します。"),
 ]

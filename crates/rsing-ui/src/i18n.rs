@@ -1629,6 +1629,8 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Nobody has a result here yet.", "Hier hat noch niemand ein Ergebnis.", "Aquí todavía nadie tiene un resultado.", "Personne n’a encore de résultat ici.", "Qui nessuno ha ancora un risultato."],
     ["Note letters on the note sheet", "Tonnamen am Notenblatt", "Letras de las notas en la partitura", "Lettres des notes sur la partition", "Lettere delle note sullo spartito"],
     ["C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D und so weiter stehen am linken Rand des Notenblatts, jeder auf der Höhe seiner Noten.", "C, C#, D, etc. aparecen en el borde izquierdo de la partitura, cada una a la altura de sus notas.", "C, C#, D, etc. s’affichent au bord gauche de la partition, chacune à la hauteur de ses notes.", "C, C#, D e così via stanno sul bordo sinistro dello spartito, ciascuna all’altezza delle sue note."],
+    ["Show tildes in the lyrics", "Tilden im Text zeigen", "Mostrar tildes en la letra", "Afficher les tildes dans les paroles", "Mostra le tildi nel testo"],
+    ["A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "Hinter einer Silbe steht für jede weitere Note, auf der ihr Vokal gehalten wird, eine Tilde (~).", "Detrás de una sílaba hay una tilde (~) por cada nota más en la que se mantiene su vocal.", "Derrière une syllabe, un tilde (~) apparaît pour chaque note de plus sur laquelle sa voyelle est tenue.", "Dietro una sillaba c’è una tilde (~) per ogni altra nota su cui si tiene la vocale."],
 ];
 
 /// Keys and translations of one language.

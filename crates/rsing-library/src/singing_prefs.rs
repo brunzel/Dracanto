@@ -195,6 +195,8 @@ pub struct SingingPrefs {
     pub lyric_effect: LyricEffect,
     /// Mark the syllables that count twice.
     pub golden_syllables: bool,
+    /// The lyrics show the tildes of the file, one for every held note.
+    pub tildes: bool,
     pub note_names: NoteNames,
     /// C, C#, D … stand beside the notes, each at its own height.
     pub pitch_letters: bool,
@@ -237,6 +239,7 @@ impl Default for SingingPrefs {
             outro_s: 0,
             lyric_effect: LyricEffect::default(),
             golden_syllables: true,
+            tildes: true,
             note_names: NoteNames::default(),
             pitch_letters: false,
             line_bonus: true,
@@ -313,6 +316,7 @@ impl SingingPrefs {
         }
         prefs.lyric_effect = LyricEffect::from_code(code("lyric_effect"));
         switch("golden_syllables", &mut prefs.golden_syllables);
+        switch("lyric_tildes", &mut prefs.tildes);
         prefs.note_names = NoteNames::from_code(code("note_names"));
         switch("pitch_letters", &mut prefs.pitch_letters);
         switch("line_bonus", &mut prefs.line_bonus);
@@ -343,7 +347,7 @@ impl SingingPrefs {
             .iter()
             .map(|(song, fit)| (song.clone(), fit.code().into()))
             .collect();
-        let values: [(&str, Value); 26] = [
+        let values: [(&str, Value); 27] = [
             ("sing_screen", self.screen.code().into()),
             ("extra_display", self.extra_display.code().into()),
             ("line_praise", self.line_praise.code().into()),
@@ -355,6 +359,7 @@ impl SingingPrefs {
             ("outro_s", self.outro_s.into()),
             ("lyric_effect", self.lyric_effect.code().into()),
             ("golden_syllables", self.golden_syllables.into()),
+            ("lyric_tildes", self.tildes.into()),
             ("note_names", self.note_names.code().into()),
             ("pitch_letters", self.pitch_letters.into()),
             ("line_bonus", self.line_bonus.into()),
@@ -392,6 +397,7 @@ mod tests {
             outro_s: 12,
             lyric_effect: LyricEffect::Ball,
             golden_syllables: false,
+            tildes: false,
             note_names: NoteNames::Japanese,
             pitch_letters: true,
             line_bonus: false,

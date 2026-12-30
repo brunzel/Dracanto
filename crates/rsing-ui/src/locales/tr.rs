@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "Burada henüz kimsenin sonucu yok."),
     ("Note letters on the note sheet", "Nota alanında nota harfleri"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D ve diğerleri nota alanının sol kenarında, her biri kendi notalarının yüksekliğinde durur."),
+    ("Show tildes in the lyrics", "Sözlerde ~ göster"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "Ünlü sonraki notalarda da uzatılırsa, her ek nota için hecenin arkasında bir ~ durur."),
 ]

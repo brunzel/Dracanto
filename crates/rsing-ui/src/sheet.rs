@@ -545,6 +545,7 @@ mod tests {
                     length: 1.0,
                     pitch: p,
                     text: "la".into(),
+                    written: None,
                     space_before: false,
                 }],
                 end_beat: beat + 1.0,

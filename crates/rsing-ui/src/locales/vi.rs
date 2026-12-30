@@ -1268,4 +1268,6 @@
     ("Nobody has a result here yet.", "Ở đây chưa ai có kết quả."),
     ("Note letters on the note sheet", "Chữ cái nốt trên khung nốt"),
     ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D, v.v. nằm ở mép trái khung nốt, mỗi chữ ngang độ cao các nốt của nó."),
+    ("Show tildes in the lyrics", "Hiện dấu ngã trong lời"),
+    ("A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "Sau âm tiết có một dấu ngã (~) cho mỗi nốt tiếp theo mà nguyên âm còn ngân."),
 ]

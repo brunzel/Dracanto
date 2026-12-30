@@ -296,6 +296,13 @@ Woran du die Silbe erkennst, die gerade gesungen wird:
 
 Markiert die Silben, deren Noten doppelt zählen.
 
+<!-- id: Tildes -->
+### Tilden im Text zeigen
+
+Wird ein Vokal über mehrere Noten gehalten, steht hinter der Silbe für jede weitere Note eine Tilde:
+`my~~ heart`. Sie färbt sich, während ihre Note gesungen wird. Ist das aus, färbt sich die Silbe so lange, wie
+sie gehalten wird, und es steht keine Tilde da. Normalerweise ist das an.
+
 <!-- id: NoteNames -->
 ### Notennamen statt Silben
 
