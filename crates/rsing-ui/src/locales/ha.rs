@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "Yana nuna a gefen waƙa yadda take da wahala, da ɗigo ɗaya zuwa biyar."),
     ("Ranking", "Jerin matsayi"),
     ("Nobody has a result here yet.", "Har yanzu babu wanda yake da sakamako a nan."),
+    ("Note letters on the note sheet", "Haruffan notoci a kan takardar notoci"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D da sauransu suna gefen hagu na takardar notoci, kowanne a tsayin notocinsa."),
 ]

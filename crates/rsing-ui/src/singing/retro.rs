@@ -220,6 +220,17 @@ impl<'a> Frame<'a> {
         y.clamp(self.lines.y, self.lines.bottom())
     }
 
+    /// The names of the pitches between the lowest and the topmost line.
+    fn letters(&self) -> Vec<PlacedLetter> {
+        let r = self.lines;
+        let space = f64::from(r.h / (LINES - 1) as f32);
+        let semitone = f64::from(self.semitone.max(f32::MIN_POSITIVE));
+        let pitch = |spaces: f64| self.base + spaces * space / semitone;
+        let range = (pitch(-2.0), pitch((LINES - 3) as f64));
+        let edges = [r.y - 8.0 * self.s, r.bottom() + 8.0 * self.s];
+        place_letters(range, self.semitone, |pitch| self.y(pitch), edges, self.s)
+    }
+
     /// A bar between two moments; `share`: of the full height.
     fn bar(&self, from_ms: f64, to_ms: f64, pitch: f64, share: f32) -> Rect {
         let h = self.note_height * share;
@@ -297,7 +308,9 @@ pub(super) fn draw(
         draw_lines(list, place.lines, s);
         let sheet = &sheets[place.storey];
         let alpha = presence * sheet.lit;
-        draw_field(list, &stage, place, sheet, view, show, alpha, lively);
+        draw_field(
+            text, gpu, list, &stage, place, sheet, view, show, alpha, lively,
+        );
         // Title and singers of the count-in stand here before.
         if place.lines.y < covered {
             list.present_since(start, [0.0, 0.0], entered);
@@ -450,6 +463,8 @@ fn frame<'a>(
 /// The running line, and for a moment the one before it.
 #[allow(clippy::too_many_arguments)]
 fn draw_field(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
     list: &mut DrawList,
     stage: &Stage,
     place: &Place,
@@ -482,6 +497,12 @@ fn draw_field(
         };
         let start = list.items.len();
         draw_line(list, &frame, place.player, sheet, view, show, lively);
+        if view.pitch_letters {
+            let x = place.lines.x + 2.0 * frame.s;
+            let words = list.items.len();
+            draw_letters(text, gpu, list, &frame.letters(), x, frame.s);
+            list.outline_since(words, 1.4 * frame.s, Color::BLACK.with_alpha(0.65));
+        }
         list.present_since(start, [0.0, 0.0], own * alpha);
     }
     let Some(feedback) = view.feedback else {
@@ -1032,6 +1053,28 @@ mod tests {
         };
         assert!(b.lines.y > a.lines.y && b.lines.x == a.lines.x);
         assert!(c.lines.y == a.lines.y && c.lines.x > a.lines.x);
+    }
+
+    /// The lines have another pitch for every line of the song. The letters follow.
+    #[test]
+    fn letters_name_the_notes_of_their_own_line() {
+        let song = rsing_format::parse_song(
+            "#BPM:120\n#GAP:0\n: 0 4 0 a\n: 4 4 4 b\n: 8 4 11 c\n- 14\n: 20 4 21 d\n: 24 4 26 e\nE",
+        );
+        let model = SongModel::new(&song);
+        let lines = Rect::new(20.0, 400.0, 1_240.0, 160.0);
+        let mut lowest = Vec::new();
+        for line in 0..2 {
+            let frame = Frame::new(&model, line, lines, 20.0, 1.0).expect("a line");
+            let letters = frame.letters();
+            lowest.push(letters[0].0.pitch);
+            for note in frame.notes {
+                let of = |(letter, _): &&PlacedLetter| f64::from(letter.pitch) == note.pitch;
+                let (_, y) = letters.iter().find(of).expect("a tone without #");
+                assert!((y - frame.note(note).centery()).abs() < 0.01, "{line}");
+            }
+        }
+        assert!(lowest[0] < 0 && lowest[1] > 12, "{lowest:?}");
     }
 
     #[test]

@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "Show beside song how e hard reach, with one to five dots."),
     ("Ranking", "Ranking"),
     ("Nobody has a result here yet.", "Nobody get result for here yet."),
+    ("Note letters on the note sheet", "Note letters for di note sheet"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D and di rest dey for left side of di note sheet, each one for di height of im notes."),
 ]

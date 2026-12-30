@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "曲の横に、難しさを1〜5個の点で表示します。"),
     ("Ranking", "ランキング"),
     ("Nobody has a result here yet.", "ここにはまだ誰の結果もありません。"),
+    ("Note letters on the note sheet", "譜面に音名を表示"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C、C#、Dなどを譜面の左端に、それぞれの音の高さで表示します。"),
 ]

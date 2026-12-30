@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "పాట ఎంత కఠినమో దాని పక్కన ఒకటి నుండి ఐదు చుక్కలతో చూపిస్తుంది."),
     ("Ranking", "ర్యాంకింగ్"),
     ("Nobody has a result here yet.", "ఇక్కడ ఇంకా ఎవరికీ ఫలితం లేదు."),
+    ("Note letters on the note sheet", "స్వర పత్రంపై స్వరాల అక్షరాలు"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D మొదలైనవి స్వర పత్రం ఎడమ అంచున ఉంటాయి, ప్రతి ఒక్కటి దాని స్వరాల ఎత్తులో."),
 ]

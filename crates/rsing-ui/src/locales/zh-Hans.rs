@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "在歌曲旁用一到五个圆点显示它有多难。"),
     ("Ranking", "排行榜"),
     ("Nobody has a result here yet.", "这里还没有人有成绩。"),
+    ("Note letters on the note sheet", "音符谱面上的音名"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C、C#、D 等音名显示在音符谱面左侧，与对应音符同高。"),
 ]

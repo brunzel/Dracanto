@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "Hiện bên cạnh bài hát độ khó của nó, bằng một đến năm chấm."),
     ("Ranking", "Bảng xếp hạng"),
     ("Nobody has a result here yet.", "Ở đây chưa ai có kết quả."),
+    ("Note letters on the note sheet", "Chữ cái nốt trên khung nốt"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D, v.v. nằm ở mép trái khung nốt, mỗi chữ ngang độ cao các nốt của nó."),
 ]

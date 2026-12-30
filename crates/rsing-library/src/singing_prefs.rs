@@ -196,6 +196,8 @@ pub struct SingingPrefs {
     /// Mark the syllables that count twice.
     pub golden_syllables: bool,
     pub note_names: NoteNames,
+    /// C, C#, D … stand beside the notes, each at its own height.
+    pub pitch_letters: bool,
     /// Without it the notes alone make the 10,000 points, and nothing becomes
     /// a record.
     pub line_bonus: bool,
@@ -236,6 +238,7 @@ impl Default for SingingPrefs {
             lyric_effect: LyricEffect::default(),
             golden_syllables: true,
             note_names: NoteNames::default(),
+            pitch_letters: false,
             line_bonus: true,
             sing_together: false,
             song_volume: 100,
@@ -311,6 +314,7 @@ impl SingingPrefs {
         prefs.lyric_effect = LyricEffect::from_code(code("lyric_effect"));
         switch("golden_syllables", &mut prefs.golden_syllables);
         prefs.note_names = NoteNames::from_code(code("note_names"));
+        switch("pitch_letters", &mut prefs.pitch_letters);
         switch("line_bonus", &mut prefs.line_bonus);
         switch("sing_together", &mut prefs.sing_together);
         number("song_volume", &mut prefs.song_volume, 100);
@@ -339,7 +343,7 @@ impl SingingPrefs {
             .iter()
             .map(|(song, fit)| (song.clone(), fit.code().into()))
             .collect();
-        let values: [(&str, Value); 25] = [
+        let values: [(&str, Value); 26] = [
             ("sing_screen", self.screen.code().into()),
             ("extra_display", self.extra_display.code().into()),
             ("line_praise", self.line_praise.code().into()),
@@ -352,6 +356,7 @@ impl SingingPrefs {
             ("lyric_effect", self.lyric_effect.code().into()),
             ("golden_syllables", self.golden_syllables.into()),
             ("note_names", self.note_names.code().into()),
+            ("pitch_letters", self.pitch_letters.into()),
             ("line_bonus", self.line_bonus.into()),
             ("sing_together", self.sing_together.into()),
             ("song_volume", self.song_volume.into()),
@@ -388,6 +393,7 @@ mod tests {
             lyric_effect: LyricEffect::Ball,
             golden_syllables: false,
             note_names: NoteNames::Japanese,
+            pitch_letters: true,
             line_bonus: false,
             sing_together: true,
             song_volume: 35,

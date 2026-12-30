@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "গানের পাশে এক থেকে পাঁচটি বিন্দু দিয়ে দেখায় এটি কত কঠিন।"),
     ("Ranking", "র‍্যাঙ্কিং"),
     ("Nobody has a result here yet.", "এখানে এখনও কারও ফলাফল নেই।"),
+    ("Note letters on the note sheet", "সুরের শিটে সুরের অক্ষর"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D ইত্যাদি সুরের শিটের বাম ধারে থাকে, প্রতিটি তার সুরের উচ্চতায়।"),
 ]

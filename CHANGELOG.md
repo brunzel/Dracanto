@@ -9,6 +9,7 @@
 - Song selection: groups by medley (`F4`) show which songs have marks, an automatic part or none
 - Song selection: a click on the results beside a song, or **Ranking** in the song menu, shows everybody who sang it
 - Song selection: **Top 5** beside a song, and the difficulty can be hidden (**Settings → Songs**)
+- While singing: the names of the tones (C, C#, D …) at the left edge of the note sheet, if you want (**Settings → Notes and lyrics**)
 - Song editor: every note has its name (C, C#, D …), and the bar with all lines shows the start of the preview and both ends of the medley clearly
 
 ## 1.4.1

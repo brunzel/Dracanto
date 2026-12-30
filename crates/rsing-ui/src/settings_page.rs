@@ -147,6 +147,7 @@ pub enum Row {
     LyricEffect,
     GoldenSyllables,
     NoteNames,
+    PitchLetters,
     Difficulty,
     LineBonus,
     SingTogether,
@@ -273,6 +274,7 @@ fields! {
     LyricEffect => singing.lyric_effect,
     GoldenSyllables => singing.golden_syllables,
     NoteNames => singing.note_names,
+    PitchLetters => singing.pitch_letters,
     Difficulty => difficulty,
     LineBonus => singing.line_bonus,
     SingTogether => singing.sing_together,
@@ -305,7 +307,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 86] = [
+    pub const ALL: [Self; 87] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -340,6 +342,7 @@ impl Row {
         Self::SkipOutro,
         Self::NoteSheets,
         Self::NoteSize,
+        Self::PitchLetters,
         Self::LyricsSize,
         Self::LyricEffect,
         Self::GoldenSyllables,
@@ -433,7 +436,8 @@ impl Row {
             | Self::LyricsSize
             | Self::LyricEffect
             | Self::GoldenSyllables
-            | Self::NoteNames => Category::Text,
+            | Self::NoteNames
+            | Self::PitchLetters => Category::Text,
             Self::Difficulty | Self::LineBonus | Self::SingTogether => Category::Scoring,
             Self::Sounds
             | Self::Applause
@@ -537,6 +541,7 @@ impl Row {
             Self::LyricEffect => "Lyric effect",
             Self::GoldenSyllables => "Golden syllables",
             Self::NoteNames => "Note names instead of words",
+            Self::PitchLetters => "Note letters on the note sheet",
             Self::Difficulty => "Difficulty",
             Self::LineBonus => "Line bonus",
             Self::SingTogether => "Sing together",
@@ -628,6 +633,7 @@ impl Row {
             Self::SkipOutro => "The song fades out this many seconds after the last note, and the results follow.",
             Self::LyricEffect => "How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.",
             Self::GoldenSyllables => "Mark the syllables whose notes count twice.",
+            Self::PitchLetters => "C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.",
             Self::NoteNames => "Sing do re mi: the lyrics name the notes. European ends with si, American with ti, Japanese with shi.",
             Self::Difficulty => "The level for everybody without a level of their own. The key D changes it during a song.",
             Self::LineBonus => "1000 of the 10,000 points are for well sung lines. Without them the notes alone count, and no score becomes a record.",
@@ -799,6 +805,7 @@ impl Row {
                 LyricEffect::Ball => "Ball",
             },
             Self::GoldenSyllables => on_off(singing.golden_syllables),
+            Self::PitchLetters => on_off(singing.pitch_letters),
             Self::NoteNames => match singing.note_names {
                 NoteNames::Off => "Off",
                 NoteNames::European => "European",
@@ -1026,6 +1033,7 @@ impl Row {
             Self::SkipOutro => trim(&mut singing.outro_s, step),
             Self::LyricEffect => singing.lyric_effect = singing.lyric_effect.step(step),
             Self::GoldenSyllables => singing.golden_syllables ^= true,
+            Self::PitchLetters => singing.pitch_letters ^= true,
             Self::NoteNames => singing.note_names = singing.note_names.step(step),
             Self::Difficulty => {
                 use rsing_scoring::Difficulty;

@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "பாடல் எவ்வளவு கடினம் என்பதை அதன் அருகில் ஒன்று முதல் ஐந்து புள்ளிகளால் காட்டும்."),
     ("Ranking", "தரவரிசை"),
     ("Nobody has a result here yet.", "இங்கே இன்னும் யாருக்கும் முடிவு இல்லை."),
+    ("Note letters on the note sheet", "சுரத்தாளில் சுர எழுத்துகள்"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D முதலியவை சுரத்தாளின் இடது ஓரத்தில், ஒவ்வொன்றும் தன் சுரங்களின் உயரத்தில் இருக்கும்."),
 ]

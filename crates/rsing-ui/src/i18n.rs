@@ -1627,6 +1627,8 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Show beside a song how hard it is, with one to five dots.", "Zeigt neben dem Song mit einem bis fünf Punkten, wie schwer er ist.", "Muestra junto a la canción lo difícil que es, con uno a cinco puntos.", "Indique à côté de la chanson sa difficulté, avec un à cinq points.", "Mostra accanto al brano quanto è difficile, con uno a cinque punti."],
     ["Ranking", "Rangliste", "Clasificación", "Classement", "Classifica"],
     ["Nobody has a result here yet.", "Hier hat noch niemand ein Ergebnis.", "Aquí todavía nadie tiene un resultado.", "Personne n’a encore de résultat ici.", "Qui nessuno ha ancora un risultato."],
+    ["Note letters on the note sheet", "Tonnamen am Notenblatt", "Letras de las notas en la partitura", "Lettres des notes sur la partition", "Lettere delle note sullo spartito"],
+    ["C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D und so weiter stehen am linken Rand des Notenblatts, jeder auf der Höhe seiner Noten.", "C, C#, D, etc. aparecen en el borde izquierdo de la partitura, cada una a la altura de sus notas.", "C, C#, D, etc. s’affichent au bord gauche de la partition, chacune à la hauteur de ses notes.", "C, C#, D e così via stanno sul bordo sinistro dello spartito, ciascuna all’altezza delle sue note."],
 ];
 
 /// Keys and translations of one language.

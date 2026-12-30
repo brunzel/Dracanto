@@ -272,6 +272,13 @@ one of their own. In a duet, each part keeps its half of the screen.
 How high the notes and the voices are drawn: **Small**, **Normal** or **Large**. What counts
 as a hit does not change.
 
+<!-- id: PitchLetters -->
+### Note letters on the note sheet
+
+The names of the tones stand at the left edge of the note sheet: C, C#, D and so on, each at
+the height of its notes. Where it is narrow, the tones with a # go first, then all but C. On the
+screen Retro, the names fit every line anew. Normally this is off.
+
 <!-- id: LyricsSize -->
 ### Lyrics size
 

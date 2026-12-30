@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "Показывает рядом с песней, насколько она сложная: от одной до пяти точек."),
     ("Ranking", "Рейтинг"),
     ("Nobody has a result here yet.", "Здесь пока ни у кого нет результата."),
+    ("Note letters on the note sheet", "Буквы нот на нотном поле"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D и так далее стоят у левого края нотного поля, каждая на высоте своих нот."),
 ]

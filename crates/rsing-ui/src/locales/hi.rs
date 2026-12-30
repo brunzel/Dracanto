@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "गाने के पास एक से पाँच बिंदुओं में दिखाता है कि वह कितना कठिन है।"),
     ("Ranking", "रैंकिंग"),
     ("Nobody has a result here yet.", "यहाँ अभी तक किसी का परिणाम नहीं है।"),
+    ("Note letters on the note sheet", "सुरों की शीट पर सुरों के अक्षर"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D आदि सुरों की शीट के बाएँ किनारे पर दिखते हैं, हर एक अपने सुरों की ऊँचाई पर।"),
 ]

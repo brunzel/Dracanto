@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "Huonyesha kando ya wimbo ugumu wake, kwa nukta moja hadi tano."),
     ("Ranking", "Orodha ya washindi"),
     ("Nobody has a result here yet.", "Hakuna mwenye matokeo hapa bado."),
+    ("Note letters on the note sheet", "Herufi za noti kwenye laha ya noti"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D na kadhalika huwa ukingoni kushoto mwa laha ya noti, kila moja kwenye kimo cha noti zake."),
 ]

@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "Menampilkan di samping lagu seberapa sulit lagunya, dengan satu sampai lima titik."),
     ("Ranking", "Peringkat"),
     ("Nobody has a result here yet.", "Belum ada yang punya hasil di sini."),
+    ("Note letters on the note sheet", "Huruf nada di area nada"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D, dan seterusnya ada di tepi kiri area nada, masing-masing setinggi nadanya."),
 ]

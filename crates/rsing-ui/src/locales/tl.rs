@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "Ipinapakita sa tabi ng kanta kung gaano ito kahirap, gamit ang isa hanggang limang tuldok."),
     ("Ranking", "Ranggo"),
     ("Nobody has a result here yet.", "Wala pang may resulta rito."),
+    ("Note letters on the note sheet", "Mga letra ng nota sa sheet ng nota"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "Ang C, C#, D at iba pa ay nasa kaliwang gilid ng sheet ng nota, bawat isa sa taas ng mga nota nito."),
 ]

@@ -116,6 +116,40 @@ pub fn y_for(pitch: f64, lo: f64, hi: f64, r: &SheetLayout) -> f32 {
     y.clamp(r.top, bottom)
 }
 
+/// A letter beside the notes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PitchLetter {
+    pub pitch: i32,
+    /// In the second column, because the tone below has its letter close by.
+    pub aside: bool,
+}
+
+/// Which of the pitches `lo` to `hi` get a letter so that no two of them touch.
+/// `semitone` and `letter` are heights. Where it is narrow, the tones with a # go
+/// first and then all but C. Between E and F and between B and C is only one
+/// semitone, so F and B step aside.
+pub fn pitch_letters(lo: f64, hi: f64, semitone: f32, letter: f32) -> Vec<PitchLetter> {
+    let fits = |semitones: f32| semitones * semitone >= letter;
+    if !fits(12.0) || hi < lo {
+        return Vec::new();
+    }
+    let (all, natural) = (fits(1.0), fits(2.0));
+    let shown = |pitch: i32| match pitch.rem_euclid(12) {
+        0 => true,
+        1 | 3 | 6 | 8 | 10 => all,
+        _ => natural,
+    };
+    let aside = |pitch: i32| !all && matches!(pitch.rem_euclid(12), 5 | 11);
+    // A range of more pitches than fit was ruled out above.
+    (lo.ceil() as i32..=hi.floor() as i32)
+        .filter(|pitch| shown(*pitch))
+        .map(|pitch| PitchLetter {
+            pitch,
+            aside: aside(pitch),
+        })
+        .collect()
+}
+
 /// Map a timestamp to an x coordinate on the sheet.
 pub fn x_for(t_ms: f64, now_ms: f64, r: &SheetLayout) -> f32 {
     r.playhead_x + ((t_ms - now_ms) / WINDOW_MS) as f32 * r.width
@@ -461,6 +495,41 @@ pub fn sung_runs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letters_of_pitches_never_touch_and_keep_every_c() {
+        const HIGH: f32 = 12.0;
+        for lo in [-31.4, -7.0, 0.0, 2.5] {
+            for range in [12.0, 17.3, 40.0] {
+                for semitone in [0.9, 1.0, 5.9, 6.0, 11.9, 12.0, 30.0] {
+                    let letters = pitch_letters(lo, lo + range, semitone, HIGH);
+                    let inside = |p: i32| f64::from(p) >= lo && f64::from(p) <= lo + range;
+                    assert!(letters.iter().all(|letter| inside(letter.pitch)));
+                    for aside in [false, true] {
+                        let column = letters.iter().filter(|letter| letter.aside == aside);
+                        let column: Vec<_> = column.map(|letter| letter.pitch).collect();
+                        let near = column.windows(2).map(|two| (two[1] - two[0]) as f32);
+                        assert!(near.into_iter().all(|n| n * semitone >= HIGH), "{column:?}");
+                    }
+                    let cs = |p: &i32| p.rem_euclid(12) == 0;
+                    let shown = letters.iter().map(|letter| letter.pitch).filter(cs).count();
+                    let there = (-60..60).filter(|p| inside(*p)).filter(cs).count();
+                    assert_eq!(shown, if semitone < 1.0 { 0 } else { there });
+                }
+            }
+        }
+        let names = |semitone| -> Vec<i32> {
+            let letters = pitch_letters(0.0, 12.0, semitone, HIGH);
+            letters.iter().map(|letter| letter.pitch).collect()
+        };
+        assert_eq!(names(12.0), (0..=12).collect::<Vec<_>>());
+        // The tones with a # go first, then all but C.
+        assert_eq!(names(6.0), [0, 2, 4, 5, 7, 9, 11, 12]);
+        assert_eq!(names(3.0), [0, 12]);
+        // A damaged chart.
+        assert!(pitch_letters(-2e9, 2e9, 1e-7, HIGH).is_empty());
+        assert!(pitch_letters(f64::NAN, f64::NAN, f32::NAN, HIGH).is_empty());
+    }
     use rsing_format::{Note, NoteType, Song};
 
     fn song_with(pitches: &[i32]) -> Song {

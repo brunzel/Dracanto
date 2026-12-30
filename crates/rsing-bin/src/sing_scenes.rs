@@ -487,6 +487,7 @@ fn export_singing_scenes() {
     let duets = [
         ("duet-intro", "12", 6_400.0, StageView::Full, true),
         ("duet-verse", "12", 13_400.0, StageView::Full, false),
+        ("duet-letters", "12", 13_400.0, StageView::Full, false),
         ("duet-verse-three", "121", 13_400.0, StageView::Full, true),
         ("duet-verse-four", "1212", 15_300.0, StageView::Full, false),
         (
@@ -630,6 +631,12 @@ fn export_singing_scenes() {
         ("notes-small", 2, 21_600.0, StageView::Full, false),
         ("notes-large", 2, 21_600.0, StageView::Full, false),
         ("notes-large-six", 6, 21_600.0, StageView::Full, false),
+        ("letters-solo", 1, 10_900.0, StageView::Full, false),
+        ("letters-three", 3, 15_300.0, StageView::Full, true),
+        ("own-letters-four", 4, 21_600.0, StageView::Full, false),
+        ("own-letters-six", 6, 21_600.0, StageView::Full, true),
+        ("retro-letters", 1, 10_900.0, StageView::Full, false),
+        ("retro-letters-six", 6, 15_300.0, StageView::Full, true),
         ("stars-pop", 1, 17_130.0, StageView::Full, false),
         ("stars-hit", 1, 10_900.0, StageView::Full, false),
         ("stars-golden", 1, 16_300.0, StageView::Full, true),
@@ -762,6 +769,7 @@ fn export_singing_scenes() {
                     _ if name.contains("notes-large") => NoteSize::Large,
                     _ => NoteSize::Normal,
                 };
+                view.pitch_letters = name.contains("letters");
                 view.points_stay = name.starts_with("points");
                 view.continues_at_ms = name.contains("run-up").then_some(now + 1_700.0);
                 view.counted_ms = name.contains("run-up").then_some(1_700.0);

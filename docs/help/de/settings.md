@@ -268,6 +268,13 @@ behält jede Stimme ihre Hälfte des Bildschirms.
 Wie hoch die Noten und Stimmen gezeichnet werden: **Klein**, **Normal** oder **Groß**. Was als Treffer
 zählt, ändert sich nicht.
 
+<!-- id: PitchLetters -->
+### Tonnamen am Notenblatt
+
+Am linken Rand des Notenblatts stehen die Namen der Töne: C, C#, D und so weiter, jeder auf der Höhe seiner
+Noten. Wird es eng, fallen zuerst die Töne mit # weg, dann alle außer C. In der Ansicht Retro passen sich die Namen
+jeder Zeile an. Normalerweise ist das aus.
+
 <!-- id: LyricsSize -->
 ### Liedtextgröße
 

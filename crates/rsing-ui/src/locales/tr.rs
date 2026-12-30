@@ -1266,4 +1266,6 @@
     ("Show beside a song how hard it is, with one to five dots.", "Şarkının yanında ne kadar zor olduğunu bir ile beş nokta arasında gösterir."),
     ("Ranking", "Sıralama"),
     ("Nobody has a result here yet.", "Burada henüz kimsenin sonucu yok."),
+    ("Note letters on the note sheet", "Nota alanında nota harfleri"),
+    ("C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D ve diğerleri nota alanının sol kenarında, her biri kendi notalarının yüksekliğinde durur."),
 ]
