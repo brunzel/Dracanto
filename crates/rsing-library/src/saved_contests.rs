@@ -89,7 +89,8 @@ pub struct SavedSide {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedRound {
-    /// Code of the mode.
+    /// Code of the mode. Empty until it is known: on a board the singers are drawn before
+    /// somebody chooses the field.
     pub mode: String,
     /// One for each microphone.
     pub seats: Vec<SavedSeat>,
@@ -280,7 +281,9 @@ pub struct SavedBracket {
     /// The same for the consolation round, as soon as it is drawn.
     #[serde(default)]
     pub consolation_slots: Vec<Option<usize>>,
-    /// All duels in the order in which they are sung.
+    /// All duels: the stages in the order in which they are sung, and each of them from top to
+    /// bottom, so that the place tells where the winner goes. Inside a stage another duel can
+    /// come first, which only the rounds know.
     pub duels: Vec<SavedDuel>,
     #[serde(default)]
     pub third_place: bool,
@@ -304,6 +307,16 @@ pub struct SavedDuel {
     /// The side that goes on. It can be known without a song.
     #[serde(default)]
     pub winner: Option<usize>,
+    /// Both have left. Nobody goes on, and the place in the next stage is like a bye.
+    #[serde(default)]
+    pub deserted: bool,
+}
+
+impl SavedDuel {
+    /// Whether somebody still has to sing it.
+    fn open(&self) -> bool {
+        self.winner.is_none() && !self.deserted
+    }
 }
 
 /// The stages of a bracket. The consolation round has the same names.
@@ -404,7 +417,7 @@ impl SavedContest {
             SavedPlan::Tournament(bracket) => {
                 let open = self.rounds.get(self.completed);
                 let open = open.and_then(|round| bracket.duels.get(round.decides?));
-                let next = || bracket.duels.iter().find(|duel| duel.winner.is_none());
+                let next = || bracket.duels.iter().find(|duel| duel.open());
                 open.or_else(next).map(|duel| SummaryState::Stage {
                     stage: duel.stage,
                     consolation: duel.consolation,
@@ -448,6 +461,7 @@ impl SavedContest {
                 holds(number >= self.completed, "a round without its result")?;
                 continue;
             };
+            holds(number < self.completed, "a result that does not count")?;
             let lengths = [
                 verdict.winners.len(),
                 verdict.ranks.len(),

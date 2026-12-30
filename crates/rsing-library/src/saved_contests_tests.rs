@@ -155,6 +155,7 @@ fn bracket() -> SavedBracket {
         sides: [Some(0), None],
         wins: [1, 0],
         winner,
+        deserted: false,
     };
     SavedBracket {
         slots: vec![Some(0), None, Some(1), None],
@@ -239,6 +240,17 @@ fn a_card_says_how_far_a_contest_has_got() {
         consolation: false,
     };
     assert_eq!(cup.summary().state, last);
+    // Nobody is left who could sing it.
+    let SavedPlan::Tournament(bracket) = &mut cup.plan else {
+        unreachable!()
+    };
+    bracket.duels[1].winner = None;
+    assert_ne!(cup.summary().state, last);
+    let SavedPlan::Tournament(bracket) = &mut cup.plan else {
+        unreachable!()
+    };
+    bracket.duels[1].deserted = true;
+    assert_eq!(cup.summary().state, last);
     cup.end = Some(SavedEnd::Complete);
     assert_eq!(cup.summary().state, Finished);
     single.end = Some(SavedEnd::Early);
@@ -306,11 +318,12 @@ fn what_a_file_does_not_say_has_the_standard_value() {
 
 #[test]
 fn a_file_that_points_beside_its_lists_is_broken() {
-    let wrong: [(usize, &str, Value); 17] = [
+    let wrong: [(usize, &str, Value); 18] = [
         (0, "/people/3/holders", json!([])),
         (0, "/sides/1/members/0", json!(4)),
         (0, "/completed", json!(4)),
         (0, "/completed", json!(2)),
+        (0, "/completed", json!(0)),
         (0, "/rounds/1/seats/0/side", json!(2)),
         (0, "/rounds/1/seats/0/singer", json!(9)),
         (0, "/rounds/0/points", json!([1])),
