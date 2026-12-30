@@ -264,6 +264,17 @@ pub struct Flag {
     pub x: f32,
 }
 
+/// Where the pitch of a note is named.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoteName {
+    pub rect: Rect,
+    /// On the bar of the note.
+    pub inside: bool,
+}
+
+/// From this width on a golden bar has a star.
+pub(super) const STAR_FROM: f32 = 26.0;
+
 /// The notes of one line over the full width: beats and pitches to pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Staff {
@@ -505,6 +516,72 @@ impl Staff {
         placed
     }
 
+    /// Where the names of the pitches stand, each with its size at the normal
+    /// size of the letters: in the bar if there is room, else close above or below
+    /// it. A name covers no other bar, no name and nothing of `taken`; where that
+    /// is impossible it is left out. Only the `selected` note always has one.
+    pub fn names(
+        &self,
+        line: &EditLine,
+        sizes: &[[f32; 2]],
+        taken: &[Rect],
+        selected: usize,
+    ) -> Vec<Option<NoteName>> {
+        let s = self.scale;
+        let bars: Vec<Rect> = line.notes.iter().map(|note| self.note(note)).collect();
+        let field = grown(self.rect, -2.0 * s);
+        let mut names: Vec<Option<NoteName>> = vec![None; bars.len()];
+        // The selected one chooses first.
+        let others = (0..bars.len()).filter(|i| *i != selected);
+        for i in std::iter::once(selected).chain(others) {
+            let (Some(bar), Some([w, h])) = (bars.get(i), sizes.get(i)) else {
+                continue;
+            };
+            let kind = line.notes[i].kind;
+            // The star of a golden note, see `draw_bar`.
+            let star = if kind.golden() && bar.w > STAR_FROM * s {
+                20.0 * s
+            } else {
+                0.0
+            };
+            let solid = kind.scored() && !kind.rap() && line.notes[i].length > 0;
+            let room = bar.w - star - 8.0 * s;
+            if solid && *w <= room && bar.h >= 0.8 * h {
+                let x = bar.x + star + (bar.w - star - w) / 2.0;
+                let rect = Rect::new(x, bar.centery() - h / 2.0, *w, *h);
+                names[i] = Some(NoteName { rect, inside: true });
+                continue;
+            }
+            // The frame of the selected note and its pointer need some room.
+            let (above, below) = if i == selected {
+                (15.0, 6.0)
+            } else {
+                (2.0, 2.0)
+            };
+            let x = bar.centerx() - w / 2.0;
+            let x = x.min(field.right() - w).max(field.x);
+            let up = Rect::new(x, bar.y - above * s - h, *w, *h);
+            let down = Rect::new(x, bar.bottom() + below * s, *w, *h);
+            let free = |rect: &Rect| {
+                let inside = rect.y >= field.y && rect.bottom() <= field.bottom();
+                let placed = names.iter().flatten().map(|name| &name.rect);
+                let bars = bars.iter().enumerate();
+                let bars = bars.filter(|(k, _)| *k != i).map(|(_, bar)| bar);
+                inside && !bars.chain(taken).chain(placed).any(|r| touch(*r, *rect))
+            };
+            let mut rect = [up, down].into_iter().find(free);
+            if i == selected && rect.is_none() {
+                let shown = |r: &Rect| r.y >= field.y && r.bottom() <= field.bottom();
+                rect = Some(if shown(&up) { up } else { down });
+            }
+            names[i] = rect.map(|rect| NoteName {
+                rect,
+                inside: false,
+            });
+        }
+        names
+    }
+
     /// The lines between the beats of the shown line and whether they are
     /// strong ones. `resolution` beats lie between two strong ones. Where they
     /// would be too close, only the strong ones or some of them stay.
@@ -611,6 +688,12 @@ impl Overview {
 
     pub fn x(&self, beat: i64) -> f32 {
         self.rect.x + (beat - self.start) as f32 / self.beats * self.rect.w
+    }
+
+    /// Where a mark of the song stands. One beyond the notes stands at the end.
+    pub fn mark(&self, beat: f64) -> f32 {
+        let share = (beat - self.start as f64) as f32 / self.beats;
+        self.rect.x + share.clamp(0.0, 1.0) * self.rect.w
     }
 
     /// From the first to the last note of a line; `None` if it has none.
@@ -1311,6 +1394,97 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn names_of_pitches_hide_nothing_and_the_selected_note_always_has_one() {
+        let mut rng = crate::rng::Lcg(11);
+        let kinds = [
+            NoteType::Normal,
+            NoteType::Golden,
+            NoteType::Rap,
+            NoteType::Freestyle,
+        ];
+        let (mut inside_bars, mut beside, mut without) = (0, 0, 0);
+        for round in 0..400 {
+            let mut start = 0;
+            let count = 1 + rng.below(40);
+            let mut notes = Vec::new();
+            for _ in 0..count {
+                let length = rng.below(12) as i64;
+                notes.push((start, length, rng.below(25) as i32 - 12));
+                start += length + rng.below(3) as i64;
+            }
+            let mut line = line(&notes);
+            for note in &mut line.notes {
+                note.kind = kinds[rng.below(4)];
+            }
+            let (w, h) = SIZES[round % SIZES.len()];
+            let layout = EditorLayout::new(w, h, round % 2 == 0);
+            let s = layout.scale;
+            let rect = layout.voices().next().unwrap().staff;
+            let staff = Staff::new(&line, rect, s);
+            let bars: Vec<Rect> = line.notes.iter().map(|n| staff.note(n)).collect();
+            let sizes: Vec<_> = (0..count)
+                .map(|i| [[9.0 * s, 15.0 * s], [17.0 * s, 15.0 * s]][i % 2])
+                .collect();
+            let selected = rng.below(count);
+            let wanted = [(bars[0].x, false, 80.0 * s)];
+            let flags: Vec<Rect> = staff.flags(&bars, &wanted).iter().map(|f| f.rect).collect();
+            let names = staff.names(&line, &sizes, &flags, selected);
+            assert_eq!(names.len(), count);
+            assert!(names[selected].is_some());
+            for (i, name) in names.iter().enumerate() {
+                let Some(name) = name else {
+                    without += 1;
+                    continue;
+                };
+                if name.inside {
+                    inside_bars += 1;
+                    let bar = bars[i];
+                    let kind = line.notes[i].kind;
+                    assert!(name.rect.x >= bar.x && name.rect.right() <= bar.right());
+                    assert!(kind.scored() && !kind.rap());
+                    if kind.golden() && bar.w > STAR_FROM * s {
+                        assert!(name.rect.x >= bar.x + 20.0 * s, "beside the star");
+                    }
+                    continue;
+                }
+                beside += 1;
+                assert!(inside(rect, name.rect), "{name:?} {rect:?}");
+                if i == selected {
+                    continue;
+                }
+                let covers = |other: &Rect| touch(*other, name.rect);
+                assert!(!bars.iter().chain(&flags).any(covers), "{name:?}");
+                let others = names.iter().enumerate().filter(|(k, _)| *k != i);
+                let mut others = others.filter_map(|(_, other)| other.as_ref());
+                assert!(!others.any(|other| covers(&other.rect)), "{name:?}");
+            }
+        }
+        let seen = (inside_bars, beside, without);
+        assert!(
+            inside_bars > 100 && beside > 100 && without > 10,
+            "{seen:?}"
+        );
+    }
+
+    #[test]
+    fn a_mark_stands_at_its_beat_and_never_outside_of_the_bar() {
+        let song = doc(vec![vec![line(&[(10, 10, 0)]), line(&[(90, 20, 0)])]]);
+        let overview = Overview::new(&song, Rect::new(100.0, 0.0, 1000.0, 18.0), 1.0);
+        // From beat 10 to beat 110: ten pixels for each beat.
+        for (beat, x) in [
+            (10.0, 100.0),
+            (10.5, 105.0),
+            // Between two lines, where no note is.
+            (50.0, 500.0),
+            (110.0, 1100.0),
+            (-400.0, 100.0),
+            (9_999.0, 1100.0),
+        ] {
+            assert!((overview.mark(beat) - x).abs() < 0.01, "{beat}");
         }
     }
 

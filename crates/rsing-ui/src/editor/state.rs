@@ -50,6 +50,14 @@ pub enum Effect {
     SongVolume(f32),
 }
 
+/// What the timeline marks, in beats.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Marks {
+    pub preview: Option<f64>,
+    /// Its start and its end. A single one is not finished.
+    pub medley: [Option<f64>; 2],
+}
+
 /// A save on its way.
 #[derive(Clone, Debug)]
 struct Saving {
@@ -170,6 +178,20 @@ impl Editor {
             return (None, None);
         }
         (Edge::Start.place(self.doc()), Edge::End.place(self.doc()))
+    }
+
+    /// The beats where the preview starts and where the medley begins and ends, as
+    /// the file says. They may lie beside every note.
+    pub fn marks(&self) -> Marks {
+        let doc = self.doc();
+        let has_medley = !self.relative && !doc.is_duet();
+        let beat = |beat: Option<i64>| beat.filter(|_| has_medley).map(|beat| beat as f64);
+        let preview = doc.preview_start().filter(|start| *start > 0.0);
+        let preview = preview.map(|start| ms_to_beat(start * 1000.0, doc.bpm(), doc.gap_ms()));
+        Marks {
+            preview: preview.filter(|beat| beat.is_finite()),
+            medley: [beat(doc.medley_start_beat()), beat(doc.medley_end_beat())],
+        }
     }
 
     /// The last pitch that was sung, in semitones from C4. It stays in silence,

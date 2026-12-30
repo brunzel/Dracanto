@@ -3,11 +3,12 @@
 
 use crate::inks::good;
 use rsing_format::{EditLine, EditNote, NoteType, Part};
-use rsing_pitch::pitch_to_note;
+use rsing_pitch::{note_name, pitch_to_note};
 use rsing_render::*;
 
 use super::layout::{
-    EditorLayout, Flag, NumberLayout, Overview, PitchBar, Staff, Syllables, Target, VoiceLayout,
+    EditorLayout, Flag, NoteName, NumberLayout, Overview, PitchBar, Staff, Syllables, Target,
+    VoiceLayout, STAR_FROM,
 };
 use super::state::number;
 use super::{Command, Cursor, Editor, Grip, Level, Mode, Place};
@@ -627,7 +628,7 @@ fn draw_staff(
     let light = on_dark(ACCENT).with_alpha(if on { 0.16 } else { 0.08 });
     c.list.rrect(band.x, band.y, band.w, band.h, 0.0, light);
     // The notes come later, so no flag can hide one.
-    draw_flags(c, view, voice, &staff, &bars);
+    let flags = draw_flags(c, view, voice, &staff, &bars);
     let normal = tint.unwrap_or(INFO).lerp(BORDER, 0.25);
     for i in Staff::order(line) {
         let (note, bar) = (&line.notes[i], bars[i]);
@@ -656,6 +657,7 @@ fn draw_staff(
     if let Some((place, grip)) = taken {
         draw_grip(c, bars[place.cursor.note], grip);
     }
+    draw_names(c, &staff, line, &flags, cursor.note);
     if let Some(x) = editor.heard_beat().and_then(|beat| staff.now(beat)) {
         draw_now(c, x, rect);
     }
@@ -670,6 +672,32 @@ fn draw_staff(
     for i in Staff::order(line) {
         let action = Action::Editor(Target::Note(place(i)));
         hits.push(HitRegion::new(targets[i], action).rounded(8.0 * s));
+    }
+}
+
+/// Which pitch each note has. The octave stands at the left edge.
+fn draw_names(c: &mut Canvas, staff: &Staff, line: &EditLine, taken: &[Rect], selected: usize) {
+    let s = c.s;
+    let font = FontSpec::body(12.5 * s);
+    let named = |note: &EditNote| note_name(i64::from(note.pitch));
+    let sizes: Vec<[f32; 2]> = line
+        .notes
+        .iter()
+        .map(|note| [c.text.measure(named(note), font, None).0, 15.0 * s])
+        .collect();
+    let names = staff.names(line, &sizes, taken, selected);
+    for (i, (note, name)) in line.notes.iter().zip(names).enumerate() {
+        let Some(NoteName { rect, inside }) = name else {
+            continue;
+        };
+        if !inside {
+            // What is sung may lie there, and the lines of the pitches do.
+            let plate = SCRIM.with_alpha(if i == selected { 0.9 } else { 0.6 });
+            let (x, w) = (rect.x - 2.0 * s, rect.w + 4.0 * s);
+            c.list.rrect(x, rect.y, w, rect.h, 4.0 * s, plate);
+        }
+        let ink = if inside { SCRIM } else { ON_SCRIM };
+        c.line(named(note), rect.x, rect.centery(), font, ink);
     }
 }
 
@@ -697,7 +725,7 @@ fn draw_bar(list: &mut DrawList, kind: NoteType, bar: Rect, normal: Color, s: f3
         let x = bar.x + i as f32 * block;
         list.gradient(x, bar.y, block - gap, bar.h, radius, base, end, false);
     }
-    if kind.golden() && bar.w > 26.0 * s {
+    if kind.golden() && bar.w > STAR_FROM * s {
         let d = (bar.h * 0.62).min(14.0 * s);
         // Rap shows through between its blocks, so the star gets a plate there.
         let x = bar.x + 6.0 * s;
@@ -747,8 +775,14 @@ fn draw_grip(c: &mut Canvas, bar: Rect, grip: Grip) {
     c.list.rrect(x, y, w, h, w / 2.0, ON_SCRIM);
 }
 
-/// Where the preview and the medley begin and end, as flags.
-fn draw_flags(c: &mut Canvas, view: &EditorView, voice: usize, staff: &Staff, bars: &[Rect]) {
+/// Where the preview and the medley begin and end, as flags. Returns their places.
+fn draw_flags(
+    c: &mut Canvas,
+    view: &EditorView,
+    voice: usize,
+    staff: &Staff,
+    bars: &[Rect],
+) -> Vec<Rect> {
     let (editor, s) = (view.editor, c.s);
     let (from, to) = editor.medley();
     let flags = [
@@ -768,8 +802,9 @@ fn draw_flags(c: &mut Canvas, view: &EditorView, voice: usize, staff: &Staff, ba
     let flags: Vec<_> = flags.collect();
     let wanted: Vec<_> = flags.iter().map(|flag| flag.3).collect();
     let color = on_dark(ACCENT2);
-    for ((name, end, bar, _), flag) in flags.iter().zip(staff.flags(bars, &wanted)) {
-        let Flag { rect, x } = flag;
+    let places = staff.flags(bars, &wanted);
+    for ((name, end, bar, _), flag) in flags.iter().zip(&places) {
+        let Flag { rect, x } = *flag;
         let from = bar.y.min(rect.y);
         let to = bar.bottom().max(rect.bottom());
         c.list.line(x, from, x, to, 2.0 * s, color);
@@ -780,6 +815,64 @@ fn draw_flags(c: &mut Canvas, view: &EditorView, voice: usize, staff: &Staff, ba
         let y = rect.centery();
         c.icon(icon, rect.x + 6.0 * s, y, 11.0 * s, SCRIM);
         c.line(name, rect.x + 21.0 * s, y, font, SCRIM);
+    }
+    places.into_iter().map(|flag| flag.rect).collect()
+}
+
+/// The marks of the song on the timeline: a pin where the preview starts, and
+/// brackets around the medley. One that is missing is not set.
+fn draw_marks(c: &mut Canvas, overview: &Overview, preview: Option<f64>, medley: [Option<f64>; 2]) {
+    let (s, rect) = (c.s, overview.rect);
+    let color = on_dark(ACCENT2);
+    // A dark edge keeps them apart from the lines of the song and the current one.
+    let edge = 1.5 * s;
+    for (beat, inwards) in medley.into_iter().zip([1.0, -1.0]) {
+        let Some(x) = beat.map(|beat| overview.mark(beat)) else {
+            continue;
+        };
+        let (width, arm) = (3.0 * s, 8.0 * s);
+        let (y, h) = (rect.y - 4.0 * s, rect.h + 8.0 * s);
+        // The pole stands inside of the part, the arms point into it.
+        let bar = |from: f32, y: f32, w: f32, h: f32| {
+            let x = if inwards > 0.0 {
+                x + from
+            } else {
+                x - from - w
+            };
+            Rect::new(x, y, w, h)
+        };
+        let parts = [
+            bar(0.0, y, width, h),
+            bar(0.0, y, arm, width),
+            bar(0.0, y + h - width, arm, width),
+        ];
+        for r in parts {
+            let (w, h) = (r.w + 2.0 * edge, r.h + 2.0 * edge);
+            c.list.rrect(r.x - edge, r.y - edge, w, h, 0.0, SCRIM);
+        }
+        for r in parts {
+            c.list.rrect(r.x, r.y, r.w, r.h, 0.0, color);
+        }
+    }
+    if let Some(x) = preview.map(|beat| overview.mark(beat)) {
+        let (top, size) = (rect.y - 9.0 * s, 7.0 * s);
+        let pin = |c: &mut Canvas, more: f32, color: Color| {
+            let (y, half) = (top - more, size + 1.5 * more);
+            let tip = top + 1.5 * size + 1.5 * more;
+            c.list.tri((x - half, y), (x + half, y), (x, tip), color);
+            let width = 2.0 * s + 2.0 * more;
+            let h = rect.bottom() + more - tip;
+            c.list.rrect(
+                x - width / 2.0,
+                tip - 2.0 * s,
+                width,
+                h + 2.0 * s,
+                0.0,
+                color,
+            );
+        };
+        pin(c, edge, SCRIM);
+        pin(c, 0.0, color);
     }
 }
 
@@ -811,16 +904,14 @@ fn draw_overview(
         h: bar.h - 6.0 * s,
         ..bar
     };
-    if let (Some(from), Some(to)) = editor.medley() {
+    let marks = editor.marks();
+    if let [Some(from), Some(to)] = marks.medley {
         // The part that a medley plays, under all lines.
-        let note = |place: Place| {
-            let line = &doc.voices[place.voice].lines[place.cursor.line];
-            &line.notes[place.cursor.note]
-        };
-        let (from, to) = (overview.x(note(from).start), overview.x(note(to).end()));
+        let (from, to) = (overview.mark(from), overview.mark(to));
         let color = on_dark(ACCENT2).with_alpha(0.35);
-        c.list
-            .rrect(from, rect.y, (to - from).max(s), rect.h, 0.0, color);
+        if from < to {
+            c.list.rrect(from, rect.y, to - from, rect.h, 0.0, color);
+        }
     }
     let color = voice_color(editor, voice).unwrap_or(ON_SCRIM);
     let dim = if active { 0.42 } else { 0.35 };
@@ -853,14 +944,8 @@ fn draw_overview(
         let (y, h) = (note.y + 3.0 * s, note.h - 6.0 * s);
         c.list.rrect(note.x, y, note.w, h, 0.0, SCRIM);
     }
-    if let Some(place) = editor.preview().filter(|place| place.voice == voice) {
-        let line = &doc.voices[voice].lines[place.cursor.line];
-        let x = overview.x(line.notes[place.cursor.note].start);
-        let (y, size) = (rect.y - s, 5.0 * s);
-        let (left, right) = ((x - size, y), (x + size, y));
-        c.list
-            .tri(left, right, (x, y + 1.4 * size), on_dark(ACCENT2));
-    }
+    let here = editor.preview().is_some_and(|place| place.voice == voice);
+    draw_marks(c, &overview, marks.preview.filter(|_| here), marks.medley);
     if let Some(x) = editor.heard_beat().and_then(|beat| overview.now(beat)) {
         let (y, h) = (rect.y - 2.0 * s, rect.h + 4.0 * s);
         draw_now(c, x, Rect { y, h, ..rect });

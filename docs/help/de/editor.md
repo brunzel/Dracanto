@@ -16,9 +16,11 @@ lädt, und auch, wenn sie sich nicht abspielen lässt.
   dem ihre Zeile erscheint. Ein Balken zeigt, was du singst. Das Schild **Ungespeichert** steht für Änderungen, die
   noch nicht gespeichert sind.
 - **In der Mitte:** die Noten der aktuellen Zeile. Goldene Noten haben einen Stern, Freestyle-Noten sind ein schmaler
-  Umriss, und Rap-Noten sind in Blöcke geteilt. Eine Note ohne Länge ist ein schmaler, hoher Strich. Fahnen zeigen den
-  Anfang der Vorschau und das Medley.
-- **Darunter:** eine Leiste mit allen Zeilen des Songs und die Silben der Zeile.
+  Umriss, und Rap-Noten sind in Blöcke geteilt. Eine Note ohne Länge ist ein schmaler, hoher Strich. Auf oder über
+  jeder Note steht ihr Name (C, C#, D …), die Oktave steht am linken Rand. Fahnen zeigen den Anfang der Vorschau und das
+  Medley.
+- **Darunter:** eine Leiste mit allen Zeilen des Songs und die Silben der Zeile. Auf der Leiste zeigt ein Pfeil, wo die
+  Vorschau anfängt, und zwei eckige Klammern zeigen Anfang und Ende des Medleys. Fehlt eine Marke, ist sie nicht gesetzt.
 - **Ganz unten:** Knöpfe mit ihren Tasten und Meldungen.
 
 ![Der Song-Editor mit den Noten einer Zeile und den Werkzeugen darum herum](pictures/editor.jpg)

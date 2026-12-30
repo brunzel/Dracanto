@@ -7,6 +7,7 @@
 - Medley: **Sing shuffled** (`Shift+F9`) mixes the order of your list and keeps the songs of an artist apart
 - Challenge and party: the medley modes are locked while fewer than 5 suitable songs are there, and the list says so
 - Song selection: groups by medley (`F4`) show which songs have marks, an automatic part or none
+- Song editor: every note has its name (C, C#, D …), and the bar with all lines shows the start of the preview and both ends of the medley clearly
 
 ## 1.4.1
 
