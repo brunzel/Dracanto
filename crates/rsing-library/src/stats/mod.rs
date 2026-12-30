@@ -1,6 +1,7 @@
 //! Local statistics records and SQLite storage. No audio or renderer ownership.
 mod best;
 pub mod charts;
+pub mod contests;
 mod erase;
 mod library;
 mod query;
@@ -8,6 +9,10 @@ mod store;
 pub mod ultrastar;
 pub mod worker;
 pub use best::{TopList, TopRow, TOP_ROWS};
+pub use contests::{
+    ContestPeople, ContestPlace, ContestRound, ContestSinger, ContestStart, ContestState,
+    ContestStatus, Holder, PlaceChange,
+};
 pub use erase::{Erasable, Erase, EraseError, ResultId, Subject};
 pub use library::library_page;
 pub use query::{
@@ -163,14 +168,22 @@ pub struct Finish {
     pub changed: bool,
     pub scores: Vec<Score>,
     pub round: Option<RoundResult>,
-    /// Only for a round whose mode decides who wins.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Only for a round whose mode decides who wins. The files know it as `contest`.
+    #[serde(default, rename = "contest", skip_serializing_if = "Option::is_none")]
+    pub by_mode: Option<ModeResult>,
+    /// The round of the contest that the song was sung in. So far only the payload of the
+    /// attempt keeps it.
+    #[serde(
+        default,
+        rename = "contest_round",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub contest: Option<ContestRound>,
 }
 /// How a round of a Challenge or of Teams ended by the rule of its mode. The
 /// scores of the attempt itself stay what was sung.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ContestRound {
+pub struct ModeResult {
     /// "challenge" or "party".
     pub contest: String,
     /// Code of the mode.

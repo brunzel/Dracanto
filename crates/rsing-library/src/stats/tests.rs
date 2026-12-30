@@ -62,6 +62,7 @@ fn finish(id: &str, scores: &[i64]) -> Finish {
             })
             .collect(),
         round: None,
+        by_mode: None,
         contest: None,
     }
 }
@@ -2045,8 +2046,8 @@ fn reads_of_different_kinds_do_not_drop_each_other() {
 }
 
 /// A round of a tournament of three with the mode `Mindestens 7500`.
-fn contest(points: [i64; 2], won: [bool; 2]) -> Option<ContestRound> {
-    Some(ContestRound {
+fn contest(points: [i64; 2], won: [bool; 2]) -> Option<ModeResult> {
+    Some(ModeResult {
         contest: "challenge".into(),
         mode: "at-least-7500".into(),
         points: points.to_vec(),
@@ -2075,7 +2076,7 @@ fn the_rule_of_a_mode_decides_a_round_and_never_gives_a_record() {
         a.mode = "challenge".into();
         db.start(&a).unwrap();
         let mut f = finish(&id, &[9_000, 5_000]);
-        f.contest = contest([9_000, 5_000], won);
+        f.by_mode = contest([9_000, 5_000], won);
         for score in &mut f.scores {
             score.counted = false;
         }
@@ -2138,13 +2139,53 @@ fn an_incomplete_contest_result_is_refused() {
     let people = vec![Person::guest("A".into()), Person::guest("B".into())];
     db.start(&start("a", people)).unwrap();
     let mut f = finish("a", &[1, 2]);
-    f.contest = contest([1, 2], [true, false]);
-    f.contest.as_mut().unwrap().won.pop();
+    f.by_mode = contest([1, 2], [true, false]);
+    f.by_mode.as_mut().unwrap().won.pop();
     assert!(db.finish(&f).is_err());
-    f.contest.as_mut().unwrap().won.push(false);
-    f.contest.as_mut().unwrap().contest = "party".into();
-    f.contest.as_mut().unwrap().marks = Some(vec![3, 0]);
+    f.by_mode.as_mut().unwrap().won.push(false);
+    f.by_mode.as_mut().unwrap().contest = "party".into();
+    f.by_mode.as_mut().unwrap().marks = Some(vec![3, 0]);
     db.finish(&f).unwrap();
+}
+/// What a contest tells the statistics is known before the tables for it are there.
+#[test]
+fn the_round_of_a_contest_comes_with_the_scores() {
+    let singer = |place, beaten| ContestSinger {
+        place,
+        beaten,
+        lost: 1 - beaten,
+        award: 2 * beaten,
+        ..Default::default()
+    };
+    let mut f = finish("a", &[9_000, 5_000]);
+    f.by_mode = contest([9_000, 5_000], [true, false]);
+    f.contest = Some(ContestRound {
+        contest: "t".into(),
+        number: 3,
+        mode: "duel".into(),
+        category: "1984".into(),
+        stage: None,
+        jokers: Some(2),
+        ended: 120,
+        singers: vec![singer(4, 1), singer(1, 0)],
+    });
+    let text = serde_json::to_string(&f).unwrap();
+    assert_eq!(serde_json::from_str::<Finish>(&text).unwrap(), f);
+    // The result by the mode has its old name, which all files know.
+    let written: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(written["contest"]["won"][0], true);
+    assert_eq!(written["contest_round"]["singers"][0]["place"], 4);
+    let mut db = Store::memory().unwrap();
+    let people = vec![Person::guest("A".into()), Person::guest("B".into())];
+    db.start(&start("a", people)).unwrap();
+    db.finish(&f).unwrap();
+}
+#[test]
+fn the_state_of_a_contest_is_found_by_its_code() {
+    for status in ContestStatus::ALL {
+        assert_eq!(ContestStatus::from_code(status.code()), Some(status));
+    }
+    assert_eq!(ContestStatus::from_code("interrupted"), None);
 }
 #[test]
 fn a_normal_round_is_written_as_before() {

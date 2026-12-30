@@ -279,7 +279,7 @@ fn a_round_forgets_only_the_deleted_singers() {
     // The others still have their places.
     assert_eq!(all(&db)[1], "six/2 Singer 2 3333");
     let mut contest = finish("rule", &[4100, 4200]);
-    contest.contest = Some(ContestRound {
+    contest.by_mode = Some(ModeResult {
         contest: "party".into(),
         mode: "duel".into(),
         points: vec![77_001, 77_002],

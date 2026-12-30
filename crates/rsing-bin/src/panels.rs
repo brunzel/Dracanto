@@ -2086,6 +2086,7 @@ pub(super) mod tests {
                 streak: 1,
             }],
             round: None,
+            by_mode: None,
             contest: None,
         };
         store.finish(&finish).unwrap();
@@ -2374,6 +2375,7 @@ pub(super) mod tests {
                 changed: false,
                 scores: points.map(score).to_vec(),
                 round: None,
+                by_mode: None,
                 contest: None,
             };
             app.statistics.write(Write::Start(Box::new(start)));

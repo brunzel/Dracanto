@@ -1338,7 +1338,7 @@ impl App {
             self.request_top_list(&recording.id);
         }
         // A mode that changes the scoring gives no record.
-        let (contest, normal) = match status {
+        let (by_mode, normal) = match status {
             "completed" => self.contest_record(),
             _ => (None, true),
         };
@@ -1384,7 +1384,8 @@ impl App {
             changed,
             scores,
             round,
-            contest,
+            by_mode,
+            contest: None,
         })));
     }
 }
@@ -2694,6 +2695,7 @@ mod tests {
                     })
                     .collect(),
                 round: None,
+                by_mode: None,
                 contest: None,
             })
             .unwrap();
@@ -2741,6 +2743,7 @@ mod tests {
                 jokers: 2,
                 ranks: Some(vec![1, 2]),
             }),
+            by_mode: None,
             contest: None,
         })
         .unwrap();
@@ -2847,6 +2850,7 @@ mod tests {
                 changed: false,
                 scores: scores[..count].iter().map(score).collect(),
                 round: None,
+                by_mode: None,
                 contest: None,
             })
             .unwrap();

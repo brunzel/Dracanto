@@ -349,7 +349,7 @@ impl Store {
             let table = performances(slot);
             sql(tx.execute(&format!("UPDATE {table} SET final=?3,changed=?4,difficulty=CASE WHEN ?4 THEN 'mixed' ELSE initial END,score=?5,hit=?6,scored=?7,streak=?8 WHERE attempt=?1 AND slot=?2"),params![finish.id,slot as i64,finish.difficulties[slot],finish.changed,s.score,s.counted.then_some(s.hit as i64),s.scored as i64,s.streak as i64]))?;
         }
-        if let Some(contest) = &finish.contest {
+        if let Some(contest) = &finish.by_mode {
             let marks = contest.marks.as_ref();
             if contest.points.len() != count
                 || contest.won.len() != count

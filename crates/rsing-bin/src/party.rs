@@ -1,7 +1,7 @@
 //! Team party, and what it shares with a Challenge: options, the choice of
 //! modes, and the rules of a round while it is sung.
 use super::*;
-use rsing_library::stats::{worker::Read, worker::Write, ContestRound, Person};
+use rsing_library::stats::{worker::Read, worker::Write, ModeResult, Person};
 use rsing_ui::contest::{self, Options, Source};
 use rsing_ui::party::{Control, Party, RoundFocus, Setup};
 use rsing_ui::party_screen::{self, OptionRow, Page, Target};
@@ -899,7 +899,7 @@ impl App {
 
     /// The round that has just ended, for the statistics, and whether its
     /// scores are those of a whole normal song.
-    pub(super) fn contest_record(&self) -> (Option<ContestRound>, bool) {
+    pub(super) fn contest_record(&self) -> (Option<ModeResult>, bool) {
         let last = self.contest.last.as_ref();
         let Some(verdict) = last.filter(|_| self.in_contest()) else {
             return (None, true);
@@ -918,7 +918,7 @@ impl App {
         } else {
             verdict.winners.clone()
         };
-        let round = ContestRound {
+        let round = ModeResult {
             contest: if party { "party" } else { "challenge" }.into(),
             mode: verdict.mode.code().into(),
             points: verdict.scores.clone(),
