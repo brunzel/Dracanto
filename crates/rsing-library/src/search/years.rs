@@ -161,8 +161,8 @@ pub(super) fn decade(word: &str, complete: bool) -> Option<Years> {
         false => known.starts_with(ending),
     };
     // "1990-" is the beginning of a span.
-    let named = !ending.is_empty() && !(ending == "-" && digits.len() == 4);
-    let named = named && ENDINGS.iter().any(known);
+    let span = ending == "-" && digits.len() == 4;
+    let named = !ending.is_empty() && !span && ENDINGS.iter().any(known);
     (named || (short.is_some() && ending.is_empty()))
         .then(|| ten_years(digits))
         .flatten()
