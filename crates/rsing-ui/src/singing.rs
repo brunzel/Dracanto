@@ -413,6 +413,7 @@ pub fn draw_gameplay(
         alone: alone > 0.5,
         over_video: view.has_video,
         rest: 1.0 - sheet.lit,
+        accent: ACCENT,
         alpha,
     };
     let moved = (1.0 - 2.0 * alone).abs();

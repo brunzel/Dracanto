@@ -200,6 +200,7 @@ fn unsung_current_lyrics_are_bright_on_midnight_scrim() {
             alone: false,
             over_video: false,
             rest: 0.0,
+            accent: rsing_render::ACCENT,
             alpha: 1.0,
         },
     );
@@ -247,6 +248,7 @@ fn drawn(look: rsing_ui::lyric_look::LyricLook) -> Option<Vec<rsing_render::Inst
         alone: false,
         over_video: false,
         rest: 0.0,
+        accent: rsing_render::ACCENT,
         alpha: 1.0,
     };
     let mut text = rsing_render::TextRenderer::new();

@@ -374,6 +374,7 @@ pub(super) fn draw(
             alone: false,
             over_video: view.has_video,
             rest: 1.0 - sheet.lit,
+            accent: ACCENT,
             alpha: presence,
         };
         draw_lyrics(text, gpu, list, &mut show.lyrics[sheet.voice], &scene);
