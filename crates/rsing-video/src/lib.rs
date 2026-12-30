@@ -9,6 +9,7 @@ pub mod window;
 
 pub mod decoder;
 pub mod hwaccel;
+mod jetson;
 pub mod render;
 mod sound;
 

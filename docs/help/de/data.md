@@ -112,6 +112,11 @@ Sie haben Vorrang vor den Einstellungen, und eine Option hat Vorrang vor ihnen.
 | macOS | `videotoolbox` |
 | Windows | `d3d11va`, `dxva2`, `qsv`, `cuda`, `vulkan` |
 | Linux | `cuda`, `vaapi`, `vdpau`, `drm`, `vulkan` |
+| NVIDIA Jetson | `jetson` |
+
+Die Pakete von der Download-Seite kennen unter Windows `d3d11va` und `dxva2`, unter Linux `cuda` (NVIDIA)
+und `vulkan`. Auf einem Jetson kennt jedes Paket für ARM `jetson`. Die anderen Methoden brauchen ein
+selbst gebautes Spiel.
 
 Ein Beispiel für Linux:
 

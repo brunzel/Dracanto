@@ -2,11 +2,12 @@
 //! `get_format` negotiation callback, and hw->CPU frame download.
 //!
 //! The OS preference/env override/session failure cache lives in
-//! `rsing-platform::hwaccel`; this module maps device-type names onto
-//! FFmpeg types and pixel formats.
+//! `rsing-platform::hwaccel`; this module finds the FFmpeg decoder and pixel
+//! format for a device-type name.
 
 use std::ffi::{CStr, CString};
 use std::ptr;
+use std::sync::Mutex;
 
 use ffmpeg_sys_next as sys;
 
@@ -27,25 +28,55 @@ pub fn available_types() -> Vec<String> {
     out
 }
 
-/// The hw pixel format for a device type, or `None` for a type without one.
-/// Those are never used.
-fn hw_pix_fmt(device_type: &str) -> Option<sys::AVPixelFormat> {
-    let fmt = match device_type {
-        "videotoolbox" => sys::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX,
-        "cuda" => sys::AVPixelFormat::AV_PIX_FMT_CUDA,
-        "vaapi" => sys::AVPixelFormat::AV_PIX_FMT_VAAPI,
-        "d3d11va" => sys::AVPixelFormat::AV_PIX_FMT_D3D11,
-        "dxva2" => sys::AVPixelFormat::AV_PIX_FMT_DXVA2_VLD,
-        "qsv" => sys::AVPixelFormat::AV_PIX_FMT_QSV,
-        "vulkan" => sys::AVPixelFormat::AV_PIX_FMT_VULKAN,
-        "vdpau" => sys::AVPixelFormat::AV_PIX_FMT_VDPAU,
-        "drm" => sys::AVPixelFormat::AV_PIX_FMT_DRM_PRIME,
-        "mediacodec" => sys::AVPixelFormat::AV_PIX_FMT_MEDIACODEC,
-        "opencl" => sys::AVPixelFormat::AV_PIX_FMT_OPENCL,
-        _ => return None,
-    };
-    Some(fmt)
+/// The decoder for a codec that works with a device type, and the pixel format
+/// of its surfaces. `None` if this FFmpeg has none. Whether the driver can do it
+/// shows only in the first picture.
+pub fn decoder_for(
+    device_type: &str,
+    codec_id: sys::AVCodecID,
+) -> Option<(*const sys::AVCodec, sys::AVPixelFormat)> {
+    if !codec_enabled(device_type, codec_id) {
+        return None;
+    }
+    let name = CString::new(device_type).ok()?;
+    let device_type = unsafe { sys::av_hwdevice_find_type_by_name(name.as_ptr()) };
+    if device_type == sys::AVHWDeviceType::AV_HWDEVICE_TYPE_NONE {
+        return None;
+    }
+    let mut position = ptr::null_mut();
+    loop {
+        let codec = unsafe { sys::av_codec_iterate(&mut position) };
+        if codec.is_null() {
+            return None;
+        }
+        if unsafe { (*codec).id != codec_id || sys::av_codec_is_decoder(codec) == 0 } {
+            continue;
+        }
+        for i in 0.. {
+            let config = unsafe { sys::avcodec_get_hw_config(codec, i) };
+            if config.is_null() {
+                break;
+            }
+            let (kind, methods, format) =
+                unsafe { ((*config).device_type, (*config).methods, (*config).pix_fmt) };
+            if kind == device_type
+                && methods & sys::AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as i32 != 0
+            {
+                return Some((codec, format));
+            }
+        }
+    }
 }
+
+/// Creating these takes 0.1 s (CUDA) and 0.8 s (Vulkan), measured with a GeForce
+/// RTX 4070, and the song selection opens one video after the other. So the first
+/// video leaves its device open for the others until the program ends.
+const KEPT_OPEN: [&str; 2] = ["cuda", "vulkan"];
+static OPEN: Mutex<Vec<HwDevice>> = Mutex::new(Vec::new());
+/// Held while the device of the same place in [`KEPT_OPEN`] is created. When six
+/// videos created a Vulkan device at the same moment, one failed every time and
+/// the driver often hung.
+static CREATING: [Mutex<()>; KEPT_OPEN.len()] = [const { Mutex::new(()) }; KEPT_OPEN.len()];
 
 /// An opened FFmpeg hardware device.
 pub struct HwDevice {
@@ -53,11 +84,53 @@ pub struct HwDevice {
     pub type_name: String,
 }
 
+// A counted reference; FFmpeg locks the device itself.
+unsafe impl Send for HwDevice {}
+
 impl HwDevice {
+    /// The device that is open already, or a new one.
+    pub fn open(type_name: &str) -> Option<Self> {
+        let Some(place) = KEPT_OPEN.iter().position(|t| *t == type_name) else {
+            return Self::create(type_name);
+        };
+        let _alone = CREATING[place].lock().expect("creating a device");
+        let open = || OPEN.lock().expect("open devices");
+        let known = open()
+            .iter()
+            .find(|d| d.type_name == type_name)
+            .and_then(HwDevice::share);
+        if known.is_some() {
+            return known;
+        }
+        // Without the lock of the list: a driver can hang here.
+        let device = Self::create(type_name)?;
+        open().extend(device.share());
+        Some(device)
+    }
+
+    /// Do not hand out this device again, for example after a driver failed. The
+    /// videos that use it keep it.
+    pub fn forget(type_name: &str) {
+        let mut open = OPEN.lock().expect("open devices");
+        let forgotten = open.extract_if(.., |d| d.type_name == type_name);
+        let forgotten: Vec<_> = forgotten.collect();
+        // Closing can take as long as opening.
+        drop(open);
+        drop(forgotten);
+    }
+
+    fn share(&self) -> Option<Self> {
+        let ctx = unsafe { sys::av_buffer_ref(self.ctx) };
+        (!ctx.is_null()).then(|| HwDevice {
+            ctx,
+            type_name: self.type_name.clone(),
+        })
+    }
+
     /// Create the device; `None` when the type is unknown to this FFmpeg
     /// build or the device/driver is unavailable (counts as a failed
     /// attempt for the session cache).
-    pub fn create(type_name: &str) -> Option<Self> {
+    fn create(type_name: &str) -> Option<Self> {
         let name = CString::new(type_name).ok()?;
         let t = unsafe { sys::av_hwdevice_find_type_by_name(name.as_ptr()) };
         if t == sys::AVHWDeviceType::AV_HWDEVICE_TYPE_NONE {
@@ -82,7 +155,8 @@ impl Drop for HwDevice {
     }
 }
 
-/// Install the device + `get_format` negotiation on a codec context.
+/// Install the device + `get_format` negotiation on a codec context. `format` is
+/// the one from [`decoder_for`].
 ///
 /// # Safety
 /// `codec_ctx` must be a valid, not-yet-opened decoder context.
@@ -90,12 +164,10 @@ impl Drop for HwDevice {
 pub unsafe fn install_on_codec(
     codec_ctx: *mut sys::AVCodecContext,
     device: &HwDevice,
+    format: sys::AVPixelFormat,
     target: &std::cell::Cell<i32>,
 ) -> Result<(), String> {
-    let Some(fmt) = hw_pix_fmt(&device.type_name) else {
-        return Err(format!("no hw pixel format for {}", device.type_name));
-    };
-    target.set(fmt as i32);
+    target.set(format as i32);
     (*codec_ctx).opaque = target.as_ptr() as *mut std::ffi::c_void;
     (*codec_ctx).get_format = Some(pick_hw_format);
     (*codec_ctx).hw_device_ctx = sys::av_buffer_ref(device.ctx);
@@ -145,14 +217,22 @@ pub fn is_hw_format(fmt: sys::AVPixelFormat) -> bool {
     }
 }
 
-/// Whether a device type is enabled for a codec. `videotoolbox` is
-/// restricted to H.264: its HEVC session creation can deadlock in XPC
-/// (VTDecompressionSessionCreateWithOptions, seen with 4K HEVC on macOS 15 /
+/// Whether a device type is enabled for a codec. Only codecs whose pictures are
+/// defined to the bit, so that every chip shows the same. For the older ones,
+/// such as MPEG-4 in AVI files, copying the picture back takes longer than
+/// decoding it here.
+///
+/// `videotoolbox` is restricted to H.264: its HEVC session creation can deadlock
+/// in XPC (VTDecompressionSessionCreateWithOptions, seen with 4K HEVC on macOS 15 /
 /// FFmpeg 7.1) — software HEVC stays realtime anyway.
-pub fn codec_supported(device_type: &str, codec_id: sys::AVCodecID) -> bool {
-    match device_type {
-        "videotoolbox" => codec_id == sys::AVCodecID::AV_CODEC_ID_H264,
-        _ => true,
+fn codec_enabled(device_type: &str, codec_id: sys::AVCodecID) -> bool {
+    use sys::AVCodecID::*;
+    match codec_id {
+        AV_CODEC_ID_H264 => true,
+        AV_CODEC_ID_HEVC | AV_CODEC_ID_VP8 | AV_CODEC_ID_VP9 | AV_CODEC_ID_AV1 => {
+            device_type != "videotoolbox"
+        }
+        _ => false,
     }
 }
 
@@ -177,4 +257,75 @@ pub unsafe fn download_hw_frame(hw_frame: *mut sys::AVFrame) -> Option<*mut sys:
         return None;
     }
     Some(sw)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use sys::AVCodecID::*;
+
+    /// For tests that open videos on a device: a failed one forgets the device of
+    /// all others.
+    pub(crate) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn only_exact_codecs_go_to_a_device() {
+        for device in ["cuda", "vulkan", "vaapi", "d3d11va"] {
+            assert!(codec_enabled(device, AV_CODEC_ID_H264));
+            assert!(codec_enabled(device, AV_CODEC_ID_HEVC));
+            for old in [
+                AV_CODEC_ID_MPEG1VIDEO,
+                AV_CODEC_ID_MPEG2VIDEO,
+                AV_CODEC_ID_MPEG4,
+            ] {
+                assert!(!codec_enabled(device, old));
+            }
+        }
+        assert!(codec_enabled("videotoolbox", AV_CODEC_ID_H264));
+        assert!(!codec_enabled("videotoolbox", AV_CODEC_ID_HEVC));
+        assert!(decoder_for("no such device", AV_CODEC_ID_H264).is_none());
+    }
+
+    #[test]
+    fn one_device_serves_all_videos_until_it_is_forgotten() {
+        let _alone = ONE_AT_A_TIME.lock();
+        for name in KEPT_OPEN {
+            let Some(first) = HwDevice::open(name) else {
+                eprintln!("no {name} here - skipping");
+                continue;
+            };
+            let inside = |device: &HwDevice| unsafe { (*device.ctx).data };
+            let second = HwDevice::open(name).unwrap();
+            assert_eq!(inside(&first), inside(&second), "{name}");
+            HwDevice::forget(name);
+            let third = HwDevice::open(name).unwrap();
+            assert_ne!(inside(&first), inside(&third), "{name}");
+            HwDevice::forget(name);
+        }
+    }
+
+    #[test]
+    fn videos_that_start_together_share_one_device() {
+        let _alone = ONE_AT_A_TIME.lock();
+        for name in KEPT_OPEN {
+            if HwDevice::open(name).is_none() {
+                eprintln!("no {name} here - skipping");
+                continue;
+            }
+            HwDevice::forget(name);
+            let together = std::sync::Barrier::new(6);
+            let devices: Vec<HwDevice> = std::thread::scope(|scope| {
+                let open = || {
+                    together.wait();
+                    HwDevice::open(name).expect("a device for each video")
+                };
+                let threads: Vec<_> = (0..6).map(|_| scope.spawn(open)).collect();
+                threads.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            let inside = |device: &HwDevice| unsafe { (*device.ctx).data };
+            let first = inside(&devices[0]);
+            assert!(devices.iter().all(|d| inside(d) == first), "{name}");
+            HwDevice::forget(name);
+        }
+    }
 }

@@ -174,6 +174,9 @@ as passed. This shows them:
 cargo test --workspace -- --nocapture 2>&1 | grep -E 'skipping|skipped:|SKIP|no GPU'
 ```
 
+On Linux with an NVIDIA card, run the tests that draw with `-- --test-threads=1`. The driver can
+hang or crash when several of them create a Vulkan device at the same time. The game has one.
+
 An `ffmpeg` command without the encoders `libx264`, `libmp3lame` and `aac` is worse than
 none: the clips cannot be created and the tests fail.
 
@@ -361,12 +364,18 @@ frames is optional and 240 by default.
 ```sh
 cargo run --release -p rsing-video --example bench -- video.mp4 1000
 cargo run --release -p rsing-video --example bench_zc -- video.mp4 1000
+cargo run --release -p rsing-video --example bench_many -- 6 240 one.mp4 two.webm
 ```
 
-- `bench`: milliseconds per frame, first with hardware decoding if possible, then in
-  software. Each line names the decoder.
+- `bench`: how long opening takes and milliseconds per frame, first with hardware decoding if
+  possible, then in software. Each line names the decoder. Then it opens the video once more
+  and compares the pictures of both, except on macOS, where they stay on the graphics card.
 - `bench_zc`: decoding, transfer to the GPU and drawing together, and how many frames
   reached the GPU without a copy.
+- `bench_many`: opens as many videos at once as the first number says, going round the named
+  files, and decodes the second number of frames from each. It names the decoder, the opening
+  time and the speed of every video, then compares the pictures with software. Some drivers
+  only fail when several videos start together.
 
 ### Vocal separation
 
@@ -404,10 +413,30 @@ software if none works.
 | macOS | `videotoolbox`, for H.264 only | shared with Metal, no copy |
 | Windows | `d3d11va`, `dxva2`, `qsv`, `cuda`, `vulkan` | copy through main memory |
 | Linux | `cuda`, `vaapi`, `vdpau`, `drm`, `vulkan` | copy through main memory |
+| NVIDIA Jetson | `jetson` | copy through main memory |
 
 The shader converts the colors on every system; the CPU only repacks rare pixel formats.
 The FFmpeg of the macOS package contains `videotoolbox`, that of the Windows packages
-`d3d11va` and `dxva2`.
+`d3d11va` and `dxva2`, and that of the Linux packages `cuda` and `vulkan`. FFmpeg opens these two
+drivers at run time, so the package starts without them as well. `vaapi` is not in it, because
+FFmpeg links its library directly and would not start without it.
+
+`jetson` is no device type of FFmpeg. The driver of the Xavier NX (L4T R35) and the Orin NX (R39)
+has neither the decoder interface of CUDA nor that of Vulkan. NVIDIA's element for GStreamer,
+`nvv4l2decoder`, does reach the video chip, so `crates/rsing-video/src/jetson.rs` sends the packets
+through a GStreamer pipeline. The game opens GStreamer at run time, on a Jetson only. It needs the
+packages `nvidia-l4t-gstreamer` and `gstreamer1.0-plugins-base`; without them software decodes.
+The chip gets H.264, HEVC, VP8 and VP9 with 8 bits. AV1 is not connected yet, although the Orin NX
+could decode it. These videos go to software:
+
+- **Interlaced ones, and AVI files**, whose packets do not say when a picture is shown.
+- **Widths that are no multiple of 4**, such as 854. JetPack 5 cannot copy these pictures and hands
+  over old memory without an error.
+- **H.264 that starts at a key picture other than IDR**, which only happens after a jump in a file
+  with open groups of pictures or in a cut one. The chip would show nothing until the next IDR.
+
+Six videos in 1080p at once run at 99 frames per second each on the Xavier NX, where software
+manages 19, and at 79 on the Orin NX.
 
 `RSING_VIDEO_HWACCEL` replaces the list with your own, separated by commas, such as
 `vaapi` or `dxva2,cuda`. `none` turns hardware decoding off, `auto` is the default. The
@@ -418,13 +447,23 @@ Rules that the code follows:
 - **A device has to prove itself.** Creating it can succeed although decoding fails, and
   some drivers hang. So the first 30 frames are decoded on a separate thread with a limit
   of five seconds. The game keeps these frames, so nothing is decoded twice.
+- **The pictures must come from the device.** If a driver cannot decode a file, FFmpeg goes on in
+  software and reports no error, and with a device it has only one thread. The first picture
+  shows this. Then the next device type is tried, and at last software with several threads.
+- **CUDA and Vulkan stay open.** Creating them takes 0.1 and 0.8 seconds, too long for the
+  previews of the song selection. The first video opens the device, and the others share it
+  until the program ends or a video fails with it.
 - **A broken device is tried once.** If the device itself fails or hangs, it stays off until
   the game ends. If a file may be the reason, the device stays in use until three different
-  files in a row have failed. An unsuitable codec does not count at all.
+  files in a row have failed. An unsuitable codec does not count at all. After three files of
+  a codec that came from software, the device is no longer asked for this codec.
+- **Only H.264, HEVC, VP8, VP9 and AV1 go to the graphics card.** Their pictures are defined
+  to the bit. With MPEG-1, MPEG-2 and MPEG-4 every chip rounds in its own way, and the
+  processor decodes such small videos in less time than copying the pictures back takes.
 - **VideoToolbox decodes H.264 only.** Its HEVC session can hang inside the system, where
   the game cannot stop it. The software decoder handles HEVC.
 - **Hardware decoders run with one thread**, because frame threads and VideoToolbox can
-  block each other.
+  block each other. Software takes half of the processor cores, at most four.
 - **macOS shares pictures without a copy** if they are 8-bit NV12. Others, such as 10-bit
   video, are copied. If Metal refuses a picture, the game says so once and copies from
   then on.
@@ -434,13 +473,14 @@ Rules that the code follows:
 ### Adding a device type
 
 1. Add its FFmpeg name to `preferred_by_os` in `crates/rsing-platform/src/hwaccel.rs`.
-2. Add its pixel format to `hw_pix_fmt` in `crates/rsing-video/src/hwaccel.rs`. Decoders
-   that FFmpeg offers as a codec of its own, such as V4L2 M2M on ARM boards, have no
-   device type and need another way through `VideoDecoder::open_inner`.
-3. Restrict it to certain codecs in `codec_supported` if necessary.
-4. Enable it in the FFmpeg that you link. The scripts for the packages switch off
+   FFmpeg says which codecs it decodes and in which pixel format, see `decoder_for` in
+   `crates/rsing-video/src/hwaccel.rs`. Decoders that FFmpeg offers as a codec of its own,
+   such as V4L2 M2M on ARM boards, have no device type and need another way through
+   `VideoDecoder::open_inner`.
+2. Restrict it to certain codecs in `codec_enabled` if necessary.
+3. Enable it in the FFmpeg that you link. The scripts for the packages switch off
    everything they do not name (`--disable-autodetect`).
-5. Compare it with the software decoder: `RSING_VIDEO_HWACCEL=<type>` with `bench`. Then
+4. Compare it with the software decoder: `RSING_VIDEO_HWACCEL=<type>` with `bench`. Then
    play in the game: quick changes in the song selection, the end of a video, a damaged
    file, several songs in a row.
 
@@ -464,9 +504,11 @@ its official source archive, checks the checksum and writes to `target/packages/
 | `tools/build-windows.sh arm64` | `Dracanto-<version>-windows-arm64.zip` | macOS, Linux | the same |
 | `tools/build-linux.sh x64` | `Dracanto-<version>-linux-x64.tar.gz` | everywhere | Docker |
 | `tools/build-linux.sh arm64` | `Dracanto-<version>-linux-arm64.tar.gz` | everywhere | Docker |
+| `tools/build-linux.sh jetson-r35` | `Dracanto-<version>-linux-jetson-r35.tar.gz` for Xavier NX, JetPack 5 | everywhere | Docker |
+| `tools/build-linux.sh jetson-r39` | `Dracanto-<version>-linux-jetson-r39.tar.gz` for Orin NX, JetPack 7 | everywhere | Docker |
 
-`tools/build-linux.sh` also knows `jetson-r35` (Xavier NX, JetPack 5) and `jetson-r39`
-(Orin NX, JetPack 7), and `--test` runs the tests in the container.
+All of them belong to every release. `tools/build-linux.sh` without a name builds the four Linux
+packages one after the other, and `--test` runs the tests in each container.
 
 The Intel package for the Mac needs `rustup target add x86_64-apple-darwin`. Rosetta runs
 it on Apple Silicon, but shows neither the graphics nor the speed of an Intel Mac.

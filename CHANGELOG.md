@@ -14,6 +14,10 @@
 - Statistics: delete results (`Delete`): only one, all of a day, a song or a singer, or all of them. The game asks first and keeps a copy
 - Song editor: every note has its name (C, C#, D …), and the bar with all lines shows the start of the preview and both ends of the medley clearly
 - The window gets every frame only when it is finished. Meant against a short veil over the whole picture, which was seen on Windows with an AMD graphics chip and a TV
+- Linux: the graphics card decodes videos, on NVIDIA through its own driver and on other cards through Vulkan. The packages could only use the processor until now. AV1 videos play for the first time if the card can decode them
+- NVIDIA Jetson: the video chip decodes videos, through NVIDIA's GStreamer packages. There are packages for the Xavier NX (JetPack 5) and the Orin NX (JetPack 7) with every release from now on
+- Videos that the processor decodes use several cores and need about half the time
+- The game no longer mistakes a video for one from the graphics card that the processor has decoded with a single core
 
 ## 1.4.1
 

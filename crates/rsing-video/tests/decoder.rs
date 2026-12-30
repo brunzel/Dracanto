@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rsing_audio::SongClock;
-use rsing_video::{ColorMatrix, Reach, VideoDecoder, VideoPlayer, WindowConfig};
+use rsing_video::{ColorMatrix, Reach, VideoDecoder, VideoFrame, VideoPlayer, WindowConfig};
 
 fn tmp_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rsing-video-{}", std::process::id()));
@@ -440,7 +440,12 @@ fn wait_for(mut cond: impl FnMut() -> bool, timeout_ms: u64) {
 
 #[test]
 fn hwaccel_selection_and_fallback() {
-    let Some(path) = gen_video() else {
+    // Large enough for a video chip: VideoToolbox refuses 64x48.
+    let Some(path) = gen_clip(
+        "hwaccel.mp4",
+        "testsrc2=size=320x240:rate=10:duration=4",
+        &["-c:v", "libx264", "-pix_fmt", "yuv420p"],
+    ) else {
         eprintln!("ffmpeg CLI not available — skipping");
         return;
     };
@@ -500,6 +505,133 @@ fn hwaccel_selection_and_fallback() {
     assert_eq!(n, 40);
     assert!((last_ts.unwrap() - 3900.0).abs() < 0.01);
     assert!(dec.next_frame().is_none());
+}
+
+/// The time of a picture in microseconds and, if it is in memory, its samples.
+type Picture = (i64, Option<Vec<u8>>);
+
+fn next_pictures(dec: &mut VideoDecoder, count: usize) -> Vec<Picture> {
+    let samples = |frame: &VideoFrame| {
+        let mut all = frame.planes[0].clone();
+        if frame.nv12 {
+            all.extend(frame.planes[1].iter().step_by(2));
+            all.extend(frame.planes[1].iter().skip(1).step_by(2));
+        } else {
+            all.extend(frame.planes[1..].iter().flatten());
+        }
+        all
+    };
+    (0..count)
+        .map_while(|_| dec.next_frame())
+        .map(|frame| {
+            let all = (!frame.is_zero_copy()).then(|| samples(&frame));
+            ((frame.ts_ms * 1000.0).round() as i64, all)
+        })
+        .collect()
+}
+
+/// Whatever decodes here, videotoolbox, cuda, vulkan or the chip of a Jetson.
+#[test]
+fn a_device_shows_the_same_pictures_as_software() {
+    const X264: [&str; 6] = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-x264-params", ""];
+    let with = |params: &'static str| {
+        let mut codec = X264;
+        codec[5] = params;
+        codec
+    };
+    let grouped = with("bframes=3:b-adapt=0:keyint=12:min-keyint=12:scenecut=0");
+    let open_groups = with("bframes=3:open-gop=1:keyint=15:min-keyint=15:scenecut=0");
+    let plain = "testsrc2=size=640x360:rate=25:duration=4";
+    let odd = "testsrc2=size=426x238:rate=25:duration=4";
+    let hevc = [
+        "-c:v",
+        "libx265",
+        "-pix_fmt",
+        "yuv420p",
+        "-x265-params",
+        "keyint=15:min-keyint=15:open-gop=1:log-level=error",
+    ];
+    let vp9 = [
+        "-c:v",
+        "libvpx-vp9",
+        "-pix_fmt",
+        "yuv420p",
+        "-cpu-used",
+        "8",
+    ];
+    let vp8 = ["-c:v", "libvpx", "-pix_fmt", "yuv420p", "-cpu-used", "8"];
+    let clips = [
+        gen_clip("same.mp4", plain, &grouped),
+        gen_clip("same.mkv", plain, &open_groups),
+        // Begins at 1.4 seconds instead of zero.
+        gen_clip("same.ts", plain, &grouped),
+        gen_clip("same.avi", plain, &grouped),
+        // Widths like this one come out of some chips as garbage.
+        gen_clip("same-odd.mp4", odd, &grouped),
+        gen_clip("same-hevc.mp4", plain, &hevc),
+        gen_clip("same-vp9.webm", plain, &vp9),
+        gen_clip("same-vp8.webm", plain, &vp8),
+    ];
+    let mut paths: Vec<PathBuf> = clips.into_iter().flatten().collect();
+    let Some(whole) = paths.first().cloned() else {
+        eprintln!("ffmpeg CLI not available - skipping");
+        return;
+    };
+    // Cut without encoding: the file holds pictures that must not be shown.
+    let cut = tmp_dir().join("same-cut.mp4");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-ss", "1.3", "-i"])
+        .arg(&whole)
+        .args(["-c", "copy"])
+        .arg(&cut)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    paths.push(cut);
+
+    let mut on_device = 0;
+    let mut wrong = Vec::new();
+    for path in &paths {
+        let name = path.file_name().unwrap().to_string_lossy();
+        // First from the beginning to the end, then from other places.
+        for place in [None, Some(1500.0), Some(300.0), Some(3700.0), Some(0.0)] {
+            let mut dec = VideoDecoder::open(path).unwrap();
+            let Some(device) = dec.hwaccel_type.clone() else {
+                eprintln!("{name}: software");
+                break;
+            };
+            let mut reference = VideoDecoder::open_software(path).unwrap();
+            let mut count = 1000;
+            if let Some(ms) = place {
+                dec.seek_to_ms(ms).unwrap();
+                reference.seek_to_ms(ms).unwrap();
+                count = 30;
+            } else {
+                on_device += 1;
+            }
+            let got = next_pictures(&mut dec, count);
+            let expected = next_pictures(&mut reference, count);
+            let times = |all: &[Picture]| -> Vec<i64> {
+                all.iter().map(|(time, _)| *time / 1000).collect()
+            };
+            // The device may leave the rest to the software, but not claim it.
+            let device = dec
+                .hwaccel_type
+                .clone()
+                .unwrap_or(format!("{device}, then software"));
+            let differ = |(a, b): &(&Picture, &Picture)| a.1.is_some() && a.1 != b.1;
+            let differing = got.iter().zip(&expected).filter(differ).count();
+            if got.is_empty() || times(&got) != times(&expected) || differing > 0 {
+                wrong.push(format!(
+                    "{name} on {device} from {place:?}: {differing} pictures differ, times {:?} instead of {:?}",
+                    times(&got),
+                    times(&expected)
+                ));
+            }
+        }
+    }
+    eprintln!("{on_device} of {} videos on a device", paths.len());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Encode a short synthetic clip; `None` without the ffmpeg CLI.

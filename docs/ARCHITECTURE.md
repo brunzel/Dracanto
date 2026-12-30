@@ -514,7 +514,10 @@ Off by default. While it runs, the stage shows it.
 ## Video
 
 FFmpeg decodes, not GStreamer: it hands out the native frames that a zero-copy path needs, and it
-is small enough to ship. There are three ways from the file to the screen.
+is small enough to ship. The exception is the video chip of NVIDIA Jetson modules, which FFmpeg
+cannot reach. There FFmpeg reads the file, GStreamer of the system takes the packets to the chip,
+and the picture comes back in the same `AVFrame`. So jumps, times and colors need no second way.
+There are three ways from the file to the screen.
 
 | Way | Decoding | Transport |
 |---|---|---|
@@ -524,12 +527,21 @@ is small enough to ship. There are three ways from the file to the screen.
 
 - **Order of attempts.** `rsing-platform` lists the hardware decoders of each system, and
   `RSING_VIDEO_HWACCEL` overrides the list (`none` forces software). A chosen decoder must
-  deliver 30 frames within 5 seconds on a separate thread, since a driver can hang.
+  deliver 30 frames within 5 seconds on a separate thread, since a driver can hang. The frames
+  must come from the device: FFmpeg changes to software without an error.
 - **Failures.** A failing device type is switched off for the session, so it costs one attempt
   and not one per song. A damaged or unsuitable file falls back alone. Three suspect files in a
   row switch the device type off as well.
 - **VideoToolbox decodes H.264 only.** Opening an HEVC session can block forever. Software decodes
   HEVC fast enough.
+- **Other devices get H.264, HEVC, VP8, VP9 and AV1.** Older codecs do not define their pictures to
+  the bit, and the processor is faster with such small videos. Videos with a side under 128 pixels
+  do not go to a device either. CUDA and Vulkan devices stay open between videos, because creating one
+  takes up to a second. Videos that start together, as in the collage, wait for the first and share
+  its device: some drivers hang when several are created at once.
+- **The chip of a Jetson can hand over to software.** It only starts at an IDR picture. If a jump
+  leads to another key picture, the decoder goes on in software from there, before anything was
+  shown.
 - **Zero-copy** accepts 8-bit 4:2:0 surfaces in the exact size of the frame. Everything else is
   copied. A surface stays referenced until the GPU has finished with it, so the decoder cannot
   overwrite a frame that is being drawn. Surfaces count towards the memory limit of the window.
