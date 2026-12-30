@@ -429,7 +429,11 @@ impl GameplaySession {
     /// window takes over the results without the effects nobody saw.
     fn present(&mut self, dt_ms: f64, scores: &[i64], hidden: bool) {
         let policy = rsing_ui::motion::policy();
-        let finished = self.engine.update(&self.voices);
+        let mut finished = self.engine.update(&self.voices);
+        if self.num_players == 0 {
+            // Karaoke: the lines are over, but nobody has missed them.
+            finished.clear();
+        }
         if hidden {
             self.engine.feedback.settle(scores);
         } else {

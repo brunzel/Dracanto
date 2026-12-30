@@ -444,6 +444,20 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_is_over_was_not_missed() {
+        let mut app = app();
+        press(&mut app, KeyCode::Enter);
+        play(&mut app);
+        let session = song(&mut app);
+        session.audio.seek(45_000.0);
+        session.engine.process_sound(&[]);
+        session.present(16.0, &[], false);
+        assert!(session.engine.all_decided());
+        // The time bar would show it in red.
+        assert_eq!(session.show.line_result(0, 0), None);
+    }
+
+    #[test]
     fn keys_of_the_stage_do_nothing_and_the_others_stay() {
         let mut app = app();
         press(&mut app, KeyCode::Enter);
