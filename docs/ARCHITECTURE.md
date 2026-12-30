@@ -41,7 +41,7 @@ graph TD
 | Crate | Owns |
 |---|---|
 | `rsing-format` | UltraStar model, parser, validation, lossless document for editing, beat and time conversion, medley excerpts, reader for MIDI files, value of a chart |
-| `rsing-library` | Song scan, search, song facts, settings, playlists, statistics database, files of the song editor |
+| `rsing-library` | Song scan, search, song facts, settings, playlists, statistics database, saved contests, files of the song editor |
 | `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, removal of the voice and clicks, sound of the song editor, WAV files, visualizer |
 | `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader, pictures of the camera as frames |
 | `rsing-pitch` | Pitch detection, echo suppression and delay estimation in pure Rust |
@@ -142,10 +142,11 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
 - **The library keeps no times of the lyrics.** For 28,000 songs they took 1.25 GB, and only the
   lyrics that run in the round of a Challenge need them. The preview reads the chart of that song
   again on its audio thread.
-- **A new library replaces the old one only where no index leads into a round**
-  (`library_may_change`): not while a song, a Challenge or Teams run. Until then the old one
-  stays. The queue of a medley and the setup of a Challenge are dropped with it, because they hold
-  indices.
+- **A new library waits for everything alive that knows a song by its place in the old one**
+  (`library_may_change`): a contest, a song from its count-in to its results, the group that is called to
+  the stage of Open Mic, the editor and the check of a chart. It asks for these things and not for the page
+  that is open. So the songs arrive on every menu and setup page, and a contest keeps its songs
+  whichever page somebody opens during it. The queue of a medley is dropped, because it holds places.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
   title, artist, timing and notes. File names, category and lyrics are left out, so scores,
   favorites and the last song survive a moved or renamed folder. A chart with CP1250 letters
@@ -879,6 +880,11 @@ selection. Most follow the party modes of the mod, as its descriptions state the
   a normal song. Standings, statistics and results read it. If nobody reaches the goal, nobody wins.
 - **Everything on the screen shows the points of the referee,** also the crown and the pause. The points
   that are still possible are left out where a rule changes the points, because nobody knows them.
+- **Two singers are compared by one function,** `Verdict::versus`, also in a round of more than two. A mode
+  with a goal asks who has reached it. If only one has, that one wins, and if nobody has, nobody does. All
+  other modes compare their points, and where the points of the song decide
+  (`Mode::decided_by_points`), the caller may ask for a distance below which it is a draw. Win by 500 has
+  its own distance for each pair.
 - **A record is promised only if it can be kept.** `promises_records` is false for modes that change
   points or can stop the song. A song in such a mode that nobody stopped still counts as before.
 - **The bell of Pitch Perfect** is the only short sound during a song. It rings when a line has just
@@ -916,14 +922,41 @@ Two or three teams of one to four singers, 2 to 32 rounds.
 - **Points** are those of the place: 1 and 0 with two teams, 2, 1 and 0 with three. Equal teams share
   the better place, and without a winner nobody gets any. A setting takes the places from the score
   instead of the rule of the mode.
-- **One field of the program holds what a contest needs** (`Contest` in `rsing-bin/src/party.rs`): the
-  pages, the running teams, and the referee, for a Challenge too. `in_contest()` answers for both, so
-  no screen asks for one and forgets the other.
+- **One field of the program holds the contest that runs** (`Contest::game` in `rsing-bin/src/party.rs`).
+  `contest::Game` is an enum of all kinds and answers what they have in common: options, names, singers,
+  mode, the draw and the end of a round. So no screen asks for one kind and forgets the other. Only the
+  pages of a kind ask for it (`challenge()`, `party()`). The people, the referee and the message beside it are
+  the same for all.
+- **`ContestKind` names the five kinds of a contest** (`rsing-library`), with a code that never changes and the
+  limits for people, teams and members in one place. Two of them can be played so far.
+- **The page of the profiles knows for whom it is open** (`ProfileTarget`): a slot of a setup, a place in
+  the running contest, a guest of Open Mic or the filter of the statistics. The choice reaches only this
+  target, and the page leads back to where it was opened.
 - **A guest without a name has a number that goes along** when the teams are mixed (`numbers` in
   `PlayerSelectState`). With the number of the place, mixing guests would change nothing that anybody
   sees. Mixing always puts somebody into another team.
 - **The contest cannot be resumed,** like a Challenge. Teams and rounds are in the settings. The code and the
   settings call this mode `party`, its name up to 1.4.
+
+### Saved contests
+
+The files for contests that another day goes on with. No contest is saved or resumed yet; the types and the
+rules of the files are there.
+
+- **`SavedContest` is plain data** (`saved_contests.rs` in `rsing-library`): people, sides, started rounds with
+  their results, options, the deck, the chance and the plan of the kind. Everything points to the place of
+  somebody and never to a person, because one place can have several persons one after the other. Songs are
+  saved like those of a playlist, with key, file and names, so they are found after a move.
+- **Codes and not types** stand for modes, options and sources. A name that this version does not know is left
+  out alone, and the rest of the contest stays.
+- **Each kind has one file,** `contests/<kind>.json` in the folder of the settings, with a version. It is
+  replaced in one step. A state that contradicts itself is not written and not taken over (`Keep::check`).
+- **One thread owns these files** (`Keeper` in `saved_states.rs`). For each file only the last order counts, so
+  a slow disk never writes an old state over a new one. A write that is refused is tried again. The end
+  of the program waits up to 2 seconds for it.
+- **A file that this version cannot read is never lost.** It stays until a new state of its kind is saved. Then
+  it is renamed once, to `<kind>.newer.json` or `<kind>.broken.json`.
+- **Only the program that has the statistics has these files.** A second one keeps nothing.
 
 ### Open Mic
 
@@ -1222,6 +1255,12 @@ SQLite, bundled with the program, in the folder of the settings.
   same columns for the slots from 4 on. Every query of results goes through `store::both`, which asks
   both with `UNION ALL`. The versions 1.0 and 1.1 do not see it: they show the first four singers of
   such a round and go on reading and writing the file.
+- **A song and its contest are two questions** (`rsing-bin/src/contest_record.rs`). `counts_as_record` tells whether
+  the points are those of a whole normal song. What the contest gets, such as the winner by the rule of
+  the mode, is said in every case.
+- **What a contest tells is plain data** (`stats/contests.rs`): its start, changes of its people, the
+  result of each round and its state. So far a finished song only keeps its round in its payload, as
+  `contest_round`. No query reads it yet.
 - **`contest_results` holds what a mode adds:** the mode, the points and hits by its rule, and who won.
   Older versions ignore it and judge a duel of a Challenge by its score.
 - **One copy per start.** The steps of a file are a list, and a start copies the file once, before the
