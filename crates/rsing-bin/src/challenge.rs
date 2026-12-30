@@ -31,25 +31,9 @@ impl App {
                         return;
                     };
                     challenge.choices = choices;
-                    // A medley leaves no record in the statistics.
-                    let songs = challenge.rounds.iter();
-                    let rounds = songs.filter(|r| r.mode.medley().is_none()).count();
                     let people = self.statistics.roster.clone();
-                    self.contest.begin(challenge.into(), people.clone());
-                    let tournament = rsing_library::stats::Tournament {
-                        id: rsing_library::stats::new_id(),
-                        started: rsing_library::stats::now(),
-                        rounds,
-                        players: people,
-                    };
-                    if self.statistics.worker.is_some() && !self.statistics.suspended && rounds > 0
-                    {
-                        self.statistics
-                            .write(rsing_library::stats::worker::Write::Tournament(
-                                tournament.clone(),
-                            ));
-                        self.statistics.tournament = Some(tournament);
-                    }
+                    self.contest.begin(challenge.into(), people);
+                    self.record_contest_start();
                     self.request_averages();
                     self.game.state = AppState::ChallengeRound;
                 }

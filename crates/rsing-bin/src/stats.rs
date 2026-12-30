@@ -1,9 +1,9 @@
-//! Statistics worker ownership, the recording of a round and UI dispatch.
+//! Statistics worker ownership, profiles and UI dispatch.
 use super::*;
 use rsing_library::stats::{
     self as data,
     worker::{Read, Reply, Worker, Write},
-    Finish, Person, Score, Start, Tournament,
+    Person, Tournament,
 };
 use rsing_render::{TEXT, TEXT_DIM};
 #[derive(Default)]
@@ -92,7 +92,7 @@ impl Statistics {
         }
     }
     /// Forget the last song's records and look up the ones of this round.
-    fn request_records(&mut self, recording: &Recording) {
+    pub fn request_records(&mut self, recording: &Recording) {
         self.song_records_request += 1;
         self.song_records.clear();
         if let Some(worker) = &mut self.worker {
@@ -473,10 +473,7 @@ impl App {
             self.stop_results_media();
             self.forget_song_settings();
         }
-        if let Some(t) = self.statistics.tournament.take() {
-            self.statistics
-                .write(Write::Leave(t.id.clone(), data::now()));
-        }
+        self.record_contest_end();
         if self
             .statistics
             .worker
@@ -1283,123 +1280,10 @@ impl App {
             .collect();
         true
     }
-    pub(super) fn record_start(
-        &mut self,
-        song: &rsing_format::Song,
-        category: &str,
-        engine: &rsing_ui::GameplayEngine,
-    ) -> Option<Recording> {
-        if self.statistics.suspended
-            || (self.contest.challenge().is_some() && self.statistics.tournament.is_none())
-        {
-            return None;
-        }
-        self.statistics.worker.as_ref()?;
-        let players =
-            if let (Some(t), Some(c)) = (&self.statistics.tournament, self.contest.challenge()) {
-                c.current()?
-                    .players
-                    .iter()
-                    .map(|&p| t.players[p].clone())
-                    .collect()
-            } else if let Some(singers) = self.party_singers() {
-                singers
-            } else {
-                self.statistics.roster.clone()
-            };
-        let id = data::new_id();
-        let difficulties = engine.difficulties();
-        let part = |player| part_number(engine.part(player));
-        self.statistics.write(Write::Start(Box::new(Start {
-            id: id.clone(),
-            song: song.clone(),
-            category: category.into(),
-            players,
-            difficulties: level_names(difficulties),
-            parts: (0..engine.num_players).map(part).collect(),
-            mode: if self.contest.challenge().is_some() {
-                "challenge"
-            } else {
-                "sing"
-            }
-            .into(),
-            started: data::now(),
-        })));
-        Some(Recording {
-            id,
-            // Other rules than the usual ones: no record and no ranking.
-            changed: !engine.ranked(),
-            initial: difficulties.to_vec(),
-        })
-    }
-    pub(super) fn record_finish(&mut self, session: &GameplaySession, status: &str) {
-        self.statistics.song_records.clear();
-        let Some(recording) = &session.recording else {
-            return;
-        };
-        let changed = recording.changed || recording.initial != session.engine.difficulties();
-        if status == "completed" && !self.in_contest() && !changed {
-            self.statistics.request_records(recording);
-            self.request_top_list(&recording.id);
-        }
-        // A mode that changes the scoring gives no record.
-        let (by_mode, normal) = match status {
-            "completed" => self.contest_record(),
-            _ => (None, true),
-        };
-        let scores = session
-            .engine
-            .results(&session.voices)
-            .iter()
-            .zip(&session.engine.uncounted)
-            .map(|(r, &uncounted)| Score {
-                counted: !uncounted && normal,
-                score: r.score,
-                hit: r.hit_count,
-                scored: r.scored_count,
-                streak: r.longest_streak,
-            })
-            .collect();
-        let recorded = |round: &rsing_ui::challenge::Round| round.mode.medley().is_none();
-        let round = if status == "completed" {
-            if let (Some(t), Some(c)) = (&self.statistics.tournament, self.contest.challenge()) {
-                c.completed.checked_sub(1).and_then(|n| {
-                    c.rounds.get(n).map(|r| data::RoundResult {
-                        tournament: t.id.clone(),
-                        // The rounds before it that have a record.
-                        number: c.rounds[..n].iter().filter(|r| recorded(r)).count(),
-                        players: r.players,
-                        category: c.chosen_name(n).to_string(),
-                        jokers: c.options.jokers.saturating_sub(r.jokers),
-                        ranks: (!c.rounds[c.completed..].iter().any(recorded))
-                            .then(|| (0..c.standings.len()).map(|i| c.rank(i)).collect()),
-                    })
-                })
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        self.statistics.write(Write::Finish(Box::new(Finish {
-            id: recording.id.clone(),
-            ended: data::now(),
-            status: status.into(),
-            difficulties: level_names(session.engine.difficulties()),
-            changed,
-            scores,
-            round,
-            by_mode,
-            contest: None,
-        })));
-    }
 }
 /// How the statistics number the parts: 0 is a solo song.
 pub(super) fn part_number(part: Option<rsing_format::Part>) -> u8 {
     part.map_or(0, |part| part.index() as u8 + 1)
-}
-fn level_names(levels: &[rsing_scoring::Difficulty]) -> Vec<String> {
-    levels.iter().map(|level| level.as_str().into()).collect()
 }
 /// Whether the screen shows [`Statistics::status`]. The song selection has the
 /// queue of a `medley` in its place.
@@ -1726,7 +1610,7 @@ pub(super) fn draw_profiles(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsing_library::stats::{Query, RoundResult, Store, View};
+    use rsing_library::stats::{Finish, Query, RoundResult, Score, Start, Store, View};
     fn app() -> App {
         let mut app = App::from_library(
             Vec::new(),
@@ -2145,8 +2029,9 @@ mod tests {
         };
         app.statistics.write(Write::Tournament(t.clone()));
         app.statistics.tournament = Some(t);
-        app.contest.game =
-            rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0).map(Into::into);
+        let challenge = rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0);
+        let people = app.statistics.roster.clone();
+        app.contest.begin(challenge.unwrap().into(), people);
         for _ in 0..2 {
             let c = app.contest.challenge_mut().unwrap();
             c.draw_song(&[0], 0.0);

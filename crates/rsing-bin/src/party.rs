@@ -1,7 +1,7 @@
 //! The pages of Teams, and what all contests share: options, the choice of
 //! modes, and the rules of a round while it is sung.
 use super::*;
-use rsing_library::stats::{worker::Read, worker::Write, ModeResult, Person};
+use rsing_library::stats::{worker::Read, Person};
 use rsing_ui::challenge::Challenge;
 use rsing_ui::contest::{self, Options, Source};
 use rsing_ui::party::{Control, Party, RoundFocus, Setup};
@@ -26,7 +26,7 @@ pub(super) struct Contest {
     /// The contest that is running. There is never more than one.
     pub game: Option<contest::Game>,
     /// Who takes part in it, by their place.
-    people: Vec<Person>,
+    pub people: Vec<Person>,
     /// Songs of the next contest; the other options are in the settings.
     source: Source,
     /// The options and the modes belong to Teams and not to a Challenge.
@@ -47,7 +47,7 @@ pub(super) struct Contest {
     /// A bar was full in Pitch Perfect, and nobody has heard it yet.
     rings: bool,
     /// The round that has just ended, for the statistics.
-    last: Option<Verdict>,
+    pub last: Option<Verdict>,
     averages_request: u64,
 }
 
@@ -819,16 +819,7 @@ impl App {
     pub(super) fn finish_contest_medley(&mut self) {
         self.finish_contest_round();
         self.medley.enabled = false;
-        let Some(challenge) = self.contest.challenge().filter(|c| c.finished()) else {
-            return;
-        };
-        // The statistics keep only the other rounds. The winner is known now.
-        let ranks = (0..challenge.standings.len()).map(|i| challenge.rank(i));
-        let ranks = ranks.collect();
-        if let Some(tournament) = &self.statistics.tournament {
-            let id = tournament.id.clone();
-            self.statistics.write(Write::Ranks(id, ranks));
-        }
+        self.record_medley_round();
     }
 
     /// A medley cannot go on: back to the page where it was started. In a
@@ -874,51 +865,11 @@ impl App {
     }
 
     pub(super) fn leave_contest(&mut self) {
-        if let Some(t) = self.statistics.tournament.take() {
-            self.statistics
-                .write(Write::Leave(t.id, rsing_library::stats::now()));
-        }
+        self.record_contest_end();
         self.contest.end();
         self.game.session = Default::default();
         self.game.players = Default::default();
         self.game.state = AppState::PartyMenu;
-    }
-
-    /// Who sings the round of Teams, for the statistics.
-    pub(super) fn party_singers(&self) -> Option<Vec<Person>> {
-        let party = self.contest.party()?;
-        let singers = party.current()?.singers.iter();
-        Some(singers.map(|&m| self.contest.people[m].clone()).collect())
-    }
-
-    /// The round that has just ended, for the statistics, and whether its
-    /// scores are those of a whole normal song.
-    pub(super) fn contest_record(&self) -> (Option<ModeResult>, bool) {
-        let last = self.contest.last.as_ref();
-        let Some(verdict) = last.filter(|_| self.in_contest()) else {
-            return (None, true);
-        };
-        let party = self.contest.party().is_some();
-        if verdict.mode == Mode::Duel && verdict.unchanged && !party {
-            return (None, true);
-        }
-        // The same winners as in the table.
-        let options = self.contest.game.as_ref().map(|game| game.options());
-        let won = if options.is_some_and(|options| options.points_by_score) {
-            let best = verdict.scores.iter().max();
-            let scores = verdict.scores.iter();
-            scores.map(|score| Some(score) == best).collect()
-        } else {
-            verdict.winners.clone()
-        };
-        let round = ModeResult {
-            contest: if party { "party" } else { "challenge" }.into(),
-            mode: verdict.mode.code().into(),
-            points: verdict.scores.clone(),
-            won,
-            marks: verdict.marks.clone(),
-        };
-        (Some(round), verdict.unchanged)
     }
 
     /// Ask for the latest results of everybody, for the handicap.

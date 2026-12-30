@@ -17,6 +17,7 @@ mod camera;
 mod challenge;
 mod collage;
 mod command_line;
+mod contest_record;
 mod covers;
 mod delay_test;
 #[cfg(test)]
@@ -1035,13 +1036,7 @@ impl App {
             // Once recording is off, the key is free for its other meaning.
             && !self.statistics.suspended
         {
-            if let Some(t) = self.statistics.tournament.take() {
-                self.statistics
-                    .write(rsing_library::stats::worker::Write::Leave(
-                        t.id,
-                        rsing_library::stats::now(),
-                    ));
-            }
+            self.record_contest_end();
             self.statistics.suspended = true;
             self.statistics.notice = None;
             return;
