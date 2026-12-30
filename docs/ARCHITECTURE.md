@@ -921,16 +921,17 @@ selection. Most follow the party modes of the mod, as its descriptions state the
 
 ### What all contests share
 
-`Challenge` and `Party` (Teams) each hold a `Core` (`contest/core.rs`) and look like one through `Deref`. They add only
-what belongs to them: who sings in which round, what is planned anew when people come and go, when it is over, and
-the focus of their pages.
+`Challenge`, `Party` (Teams), `Board` (Tic Tac Toe) and `Bracket` (Tournament) each hold a `Core` (`contest/core.rs`) and
+look like one through `Deref`. They add only what belongs to them: who sings in which round, what is planned anew when
+people come and go, when it is over, and the focus of their pages.
 
 - **People and sides are two lists.** A place in `Core::people` belongs to one person at a time, with all who had it
   before (`Member::holders`). A `Side` is what competes: a team, or somebody who sings alone. In a contest of
   single people both numbers are the same. A `Seat` is a microphone of a round.
+- **A round knows what it decides** (`Stake`): points for the standings, a field, the whole board or a duel.
 - **The standings are never stored.** `Core::standings` adds up what the rounds gave (`Round::outcomes`), so
   a table cannot contradict its rounds.
-- **One function decides the points of a round** (`contest/points.rs`). In a Challenge it compares pairs, in Teams places. The
+- **One function decides the points of a round** (`contest/points.rs`). In a Challenge it compares pairs, in all other kinds places. The
   table, the winner of the round, the crown after the last note and the statistics read its answer. If several share
   the victory, nobody wears the crown.
 - **A result needs the number of its round** and counts once. `record` returns this number or the reason why the result
@@ -952,6 +953,25 @@ the focus of their pages.
   other. Only the pages of a kind ask for it (`challenge()`, `party()`). The referee and the message beside it are the
   same for all.
 
+### Tic Tac Toe and Tournament
+
+Both are finished as models, with tests for every rule. They have no pages yet, so nobody can start them. Every point
+counts here, without the 50 points of the Challenge, and a round without exactly one winner decides nothing.
+
+- **A board plans no rounds** (`contest/board.rs`). There is the open round and the one behind it, so that everybody can see who
+  sings next. The open one has no mode and no song until the team whose turn it is has chosen a field (`Board::chooses`).
+- **The winner of a board is computed from its fields,** like the standings from the rounds. A full board without a row and
+  with equal numbers gets one more round about all of it, until somebody wins that.
+- **A bracket is one list of duels** (`contest/bracket.rs`) in the order in which they are sung. Who comes to a duel follows from
+  its place in the list, so nothing can lead into a wrong one.
+- **Only the open duels of one stage are rounds.** If somebody of them pauses, another duel of the same stage comes first, never
+  one of a later stage. A duel without a winner stands at the front again at once, as a normal duel.
+- **Whoever has left loses without a song.** That is found out when the opponent is known. So nobody joins a bracket,
+  and nobody comes back to it (`Refusal::Drawn`), but somebody else can take over a place.
+- **The consolation round is drawn when it is known who sings in it.** That is after the quarterfinals, and with 16 people
+  after the first stage. If somebody went on there without a song, it waits for the quarterfinals too: whoever loses
+  there has lost the first duel.
+
 ### Teams
 
 Two or three teams of one to four singers, 2 to 32 rounds.
@@ -962,7 +982,7 @@ Two or three teams of one to four singers, 2 to 32 rounds.
   the better place, and without a winner nobody gets any. A setting takes the places from the score
   instead of the rule of the mode.
 - **`ContestKind` names the five kinds of a contest** (`rsing-library`), with a code that never changes and the
-  limits for people, teams and members in one place. Two of them can be played so far.
+  limits for people, teams, members and jokers in one place. Two of them can be played so far.
 - **The page of the profiles knows for whom it is open** (`ProfileTarget`): a slot of a setup, a place in
   the running contest, a guest of Open Mic or the filter of the statistics. The choice reaches only this
   target, and the page leads back to where it was opened.
