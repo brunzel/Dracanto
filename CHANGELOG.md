@@ -11,6 +11,7 @@
 - Song selection: **Top 5** beside a song, and the difficulty can be hidden (**Settings → Songs**)
 - While singing: a tilde in the lyrics for every further note on which a syllable is held, as in the file. **Settings → Notes and lyrics** turns this off
 - While singing: the names of the tones (C, C#, D …) at the left edge of the note sheet, if you want (**Settings → Notes and lyrics**)
+- Statistics: delete results (`Delete`): only one, all of a day, a song or a singer, or all of them. The game asks first and keeps a copy
 - Song editor: every note has its name (C, C#, D …), and the bar with all lines shows the start of the preview and both ends of the medley clearly
 
 ## 1.4.1

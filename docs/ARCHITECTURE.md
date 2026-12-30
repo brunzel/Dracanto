@@ -1189,6 +1189,14 @@ SQLite, bundled with the program, in the folder of the settings.
   Mixed, everything else without a number of hits (`hit` is NULL), and every version leaves both out of
   records and averages. The song was sung all the same, so such a round counts as a play, in the
   list of the songs as in the statistics (`rounds` in `query.rs`).
+- **Deleted results are gone, but only after a copy** (`stats/erase.rs`). Every row of the statistics
+  carries what it is about: the place in a round or the line of an import, the song and the singer. The
+  name of a singer would not be enough, because two guests of a round can have the same one. One
+  transaction removes the results, the rounds and tournaments with nothing left, and what the payloads of
+  a remaining round say about the deleted singer. The round that is being sung and the tournament that is being
+  played are never touched, because their next result has to fit to what is stored. The first deletion
+  after a start copies the file to `statistics.before-delete.sqlite3`; without the copy nothing is deleted.
+  A deletion that fails is not tried again like other writes: results must not vanish later.
 - **Results follow an edited chart.** A change of notes or timing gives a chart a new key, and one
   transaction moves all results to it. If a solo song becomes a duet, they belong to part 1. If a
   duet becomes a solo song, the results of part 1 go along. Those of part 2 stay in the history and

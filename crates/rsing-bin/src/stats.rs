@@ -46,6 +46,7 @@ pub(super) struct Statistics {
     leaders: Option<data::Leaders>,
     leaders_request: u64,
     ranking_request: u64,
+    erasable_request: u64,
     /// Results from UltraStar.
     pub imported: data::ultrastar::Imported,
     /// Who a name of UltraStar can be, once it was asked.
@@ -155,6 +156,16 @@ impl Statistics {
         }
     }
 
+    /// Look up what can be deleted from a row. Returns whether there is an answer.
+    pub fn request_erasable(&mut self, about: data::Subject) -> bool {
+        self.erasable_request += 1;
+        let Some(worker) = &mut self.worker else {
+            return false;
+        };
+        worker.read(self.erasable_request, Read::Erasable(about));
+        true
+    }
+
     /// New results may have come, or the answer is not wanted any more.
     pub fn forget_leaders(&mut self) {
         self.leaders_request += 1;
@@ -216,7 +227,7 @@ impl App {
             replies
         });
         let replies = replies.unwrap_or_default();
-        let mut refresh = false;
+        let (mut refresh, mut refresh_page) = (false, false);
         for reply in replies {
             match reply {
                 Reply::Page(id, page) => {
@@ -229,6 +240,14 @@ impl App {
                         self.pointer.cancel();
                         self.hit_screen = None;
                     }
+                    refresh_page |= self.statistics.ui.leave_empty();
+                }
+                Reply::Erasable(id, found) if id == self.statistics.erasable_request => {
+                    self.show_erasable(found);
+                }
+                Reply::Erased(erased) => {
+                    self.statistics.ui.erased |= erased.is_ok();
+                    self.results_erased(erased);
                 }
                 Reply::Profiles(id, result) if id == self.statistics.profile_generation => {
                     self.pointer.cancel();
@@ -359,7 +378,7 @@ impl App {
                 worker.read(0, Read::Imported);
             }
         }
-        if refresh && self.game.state == AppState::Stats {
+        if (refresh || refresh_page) && self.game.state == AppState::Stats {
             self.refresh_stats();
         }
         if let Some(since) = self.statistics.closing {
@@ -619,6 +638,7 @@ impl App {
                 }
                 ui.rewind();
             }
+            rsing_ui::stats::ERASE => return self.open_erase(),
             rsing_ui::stats::ULTRASTAR => return self.open_ultrastar(),
             rsing_ui::stats::BACK => {
                 ui.back();
@@ -722,6 +742,7 @@ impl App {
                 return;
             }
             KeyCode::Backspace => self.statistics.ui.backspace(),
+            KeyCode::Delete => return self.open_erase(),
             KeyCode::F5 => {
                 self.stats_action(11, 0);
                 return;

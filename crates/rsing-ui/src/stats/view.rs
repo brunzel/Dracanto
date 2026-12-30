@@ -97,12 +97,18 @@ fn draw_rail(state: &StatsState, c: &mut Canvas<'_>) {
             [open, open && state.focus == 0],
         );
     }
-    let last = state.controls().into_iter().find(|c| c.0 == ULTRASTAR);
-    if let Some((_, bounds)) = last {
-        line(c, bounds[1] - 10.0);
-        let action = Action::Stats(ULTRASTAR, 0);
-        let marks = [false, state.focus == ULTRASTAR];
-        rail_button(c, tr("Import / Export"), "save", bounds, action, marks);
+    let controls = state.controls();
+    let bounds = |id| controls.iter().find(|c| c.0 == id).map(|c| c.1);
+    for (id, name, icon) in [
+        (ERASE, "Delete results", "cross"),
+        (ULTRASTAR, "Import / Export", "save"),
+    ] {
+        let Some(bounds) = bounds(id) else { continue };
+        if id == ERASE {
+            line(c, bounds[1] - 7.0);
+        }
+        let marks = [false, state.focus == id];
+        rail_button(c, tr(name), icon, bounds, Action::Stats(id, 0), marks);
     }
 }
 fn rail_button(
@@ -450,8 +456,11 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
             };
             let y = top + 39.0 + place as f32 * row_h;
             let r = c.rect(LEFT - 2.0, y, RIGHT - LEFT + 4.0, row_h);
-            if ri == state.selected && state.focus == 7 {
-                crate::motion::mark_focus(Action::Stats(7, ri as i32), r, 6.0 * c.scale);
+            // The button that deletes is about this row, too.
+            if ri == state.selected && matches!(state.focus, 7 | ERASE) {
+                if state.focus == 7 {
+                    crate::motion::mark_focus(Action::Stats(7, ri as i32), r, 6.0 * c.scale);
+                }
                 c.list.rrect(r.x, r.y, r.w, r.h, 6.0 * c.scale, PANEL);
                 c.list
                     .rrect_stroke(r.x, r.y, r.w, r.h, 6.0 * c.scale, 2.0 * c.scale, ACCENT2);

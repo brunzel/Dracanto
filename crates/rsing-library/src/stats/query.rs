@@ -93,6 +93,7 @@ impl Cell {
 pub struct Row {
     pub key: String,
     pub cells: Vec<Cell>,
+    pub about: Subject,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Spotlight {
@@ -476,16 +477,16 @@ impl Store {
         ) ", both(RESULTS));
         let (headers,body,order,date_columns,label_columns): (Vec<&'static str>,String,&str,Vec<usize>,Vec<usize>)=match q.view {
             View::Songs => (vec!["Rank","Song","Artist","Played","Performances","Last played"],
-                "SELECT max(song) AS key, RANK() OVER(ORDER BY count(DISTINCT round) DESC),coalesce(max(CASE imported WHEN 0 THEN title END),max(title)),coalesce(max(CASE imported WHEN 0 THEN artist END),max(artist)),count(DISTINCT round),sum(counts),nullif(max(ended),0) FROM rounds GROUP BY chart".into(),"4 DESC,2, key",vec![5],vec![]),
+                "SELECT json_array(max(song),NULL,NULL,chart) AS key, RANK() OVER(ORDER BY count(DISTINCT round) DESC),coalesce(max(CASE imported WHEN 0 THEN title END),max(title)),coalesce(max(CASE imported WHEN 0 THEN artist END),max(artist)),count(DISTINCT round),sum(counts),nullif(max(ended),0) FROM rounds GROUP BY chart".into(),"4 DESC,2, key",vec![5],vec![]),
             View::Highscores if q.song.is_empty() => (
                 vec!["Song","Artist","Player","Points","Difficulty","Date",PART],
-                "SELECT json_array(song,player,CAST(part AS TEXT)) AS key,title,artist,name,score,difficulty,ended,nullif(part,0) AS part FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY song,part ORDER BY score DESC,imported,ended,id,slot) AS winner FROM best_of_all) WHERE winner=1".into(),
+                "SELECT json_array(song,player,CASE imported WHEN 0 THEN id||' '||slot ELSE '#'||slot END,song) AS key,title,artist,name,score,difficulty,ended,nullif(part,0) AS part FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY song,part ORDER BY score DESC,imported,ended,id,slot) AS winner FROM best_of_all) WHERE winner=1".into(),
                 "lower(c0),lower(c1),7,key",vec![5],vec![4]),
             View::Highscores => {
                 // A separate group for each part/difficulty/rules version. UltraStar has its own rules.
                 (vec!["Rank","Player","Points","Difficulty","Rules","Date","Mode",PART],
-                "WITH best_scores AS (SELECT player,part,difficulty,version,max(score) AS best FROM records GROUP BY player,part,difficulty,version) SELECT json_array(id,player) AS key,RANK() OVER(PARTITION BY part,difficulty,version ORDER BY score DESC),name,score,difficulty,version,ended,mode,nullif(part,0) AS part FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY e.player,e.part,e.difficulty,e.version ORDER BY e.ended,e.id) AS first FROM records e JOIN best_scores b ON b.player=e.player AND b.part=e.part AND b.difficulty=e.difficulty AND b.version=e.version AND b.best=e.score) WHERE first=1
-                UNION ALL SELECT json_array(NULL,player),RANK() OVER(PARTITION BY part,difficulty ORDER BY score DESC),name,score,difficulty,'UltraStar',ended,NULL,nullif(part,0) FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY player,part,difficulty ORDER BY score DESC,ended,slot) AS first FROM imported) WHERE first=1".into(),"8,5,4,3 DESC,6,key",vec![5],vec![3,6])
+                "WITH best_scores AS (SELECT player,part,difficulty,version,max(score) AS best FROM records GROUP BY player,part,difficulty,version) SELECT json_array(id,player,id||' '||slot,song) AS key,RANK() OVER(PARTITION BY part,difficulty,version ORDER BY score DESC),name,score,difficulty,version,ended,mode,nullif(part,0) AS part FROM (SELECT e.*,ROW_NUMBER() OVER(PARTITION BY e.player,e.part,e.difficulty,e.version ORDER BY e.ended,e.id) AS first FROM records e JOIN best_scores b ON b.player=e.player AND b.part=e.part AND b.difficulty=e.difficulty AND b.version=e.version AND b.best=e.score) WHERE first=1
+                UNION ALL SELECT json_array(NULL,player,'#'||slot,song),RANK() OVER(PARTITION BY part,difficulty ORDER BY score DESC),name,score,difficulty,'UltraStar',ended,NULL,nullif(part,0) FROM (SELECT *,ROW_NUMBER() OVER(PARTITION BY player,part,difficulty ORDER BY score DESC,ended,slot) AS first FROM imported) WHERE first=1".into(),"8,5,4,3 DESC,6,key",vec![5],vec![3,6])
             }
             View::Players => (vec!["Rank","Player","Played","Songs","Last played"],
                 "SELECT player AS key,RANK() OVER(ORDER BY count(*) DESC),max(name),count(*),count(DISTINCT chart),nullif(max(ended),0) FROM sung GROUP BY player".into(),"3 DESC,2,key",vec![4],vec![]),
@@ -495,7 +496,7 @@ impl Store {
             View::Averages => (vec!["Rank","Player","Difficulty","Average","Best","Played","Songs"],
                 "SELECT player AS key,RANK() OVER(PARTITION BY difficulty ORDER BY round(avg(score)) DESC),max(name),difficulty,CAST(round(avg(score)) AS INTEGER),max(score),count(*),count(DISTINCT chart) FROM sung WHERE difficulty!='mixed' OR ?4='mixed' GROUP BY player,difficulty".into(),"3,4 DESC,6 DESC,key",vec![],vec![2]),
             View::Imported => (vec!["Song","Artist","Player","Points","Difficulty","Date",PART],
-                "SELECT json_array(song,player) AS key,title,artist,name,score,difficulty,ended,nullif(track,0) AS part FROM elsewhere".into(),
+                "SELECT json_array(song,player,'#'||line,chart) AS key,title,artist,name,score,difficulty,ended,nullif(track,0) AS part FROM elsewhere".into(),
                 "c0,c1,c4,7,c3 DESC,c5,key",vec![5],vec![4]),
             View::NeverSung => return Err("this page is made from the library".into()),
             View::PlayerScores => (vec!["Difficulty","Rules","Played","Songs","Best","Average"],
@@ -509,8 +510,8 @@ impl Store {
                 "SELECT p.player AS key,COALESCE(p.rank,RANK() OVER(ORDER BY COALESCE(sum(2*(r.won AND NOT r.rival)+(r.won AND r.rival)),0) DESC,COALESCE(sum(r.score-r.opponent),0) DESC)),p.name,count(r.number),COALESCE(sum(r.won AND NOT r.rival),0)||' / '||COALESCE(sum(r.won AND r.rival),0)||' / '||COALESCE(sum(NOT r.won),0),COALESCE(sum(r.score-r.opponent),0),COALESCE(sum(2*(r.won AND NOT r.rival)+(r.won AND r.rival)),0) FROM known_tournament_players p LEFT JOIN round_scores r ON r.tournament=p.tournament AND r.roster=p.slot WHERE p.tournament=?10 GROUP BY p.slot".into(),"1,2,key",vec![],vec![]),
             // The page about a singer or a song also lists what comes from UltraStar.
             _ => (vec!["Player","Song","Points","Difficulty","Mode","Status","Date",PART],
-                "SELECT json_array(id,player) AS key,name,title,CASE WHEN status='completed' AND hit IS NULL THEN NULL ELSE score END,difficulty,mode,status,COALESCE(ended,started),nullif(part,0) AS part FROM filtered WHERE (?11='' OR id=?11) AND (?10='' OR id IN (SELECT attempt FROM tournament_rounds WHERE tournament=?10))
-                UNION ALL SELECT json_array(NULL,player),name,title,score,difficulty,'UltraStar','completed',nullif(ended,0),nullif(track,0) FROM elsewhere WHERE ?10='' AND ?11='' AND (?5!='' OR ?6!='')".into(),"7 DESC,key,1",vec![6],vec![3,4,5]),
+                "SELECT json_array(id,player,id||' '||slot,song) AS key,name,title,CASE WHEN status='completed' AND hit IS NULL THEN NULL ELSE score END,difficulty,mode,status,COALESCE(ended,started),nullif(part,0) AS part FROM filtered WHERE (?11='' OR id=?11) AND (?10='' OR id IN (SELECT attempt FROM tournament_rounds WHERE tournament=?10))
+                UNION ALL SELECT json_array(NULL,player,'#'||line,chart),name,title,score,difficulty,'UltraStar','completed',nullif(ended,0),nullif(track,0) FROM elsewhere WHERE ?10='' AND ?11='' AND (?5!='' OR ?6!='')".into(),"7 DESC,key,1",vec![6],vec![3,4,5]),
         };
         page.headers = headers;
         let args = params![
@@ -613,12 +614,14 @@ impl Store {
         let rows = stmt
             .query_map(args, |r| {
                 let key = r.get::<_, Option<String>>(0)?.unwrap_or_default();
+                let mut about = Subject::default();
                 let (key, profile) = if key.starts_with('[') {
+                    // What Enter opens, the singer, the result and the song.
                     let ids: Vec<Option<String>> = serde_json::from_str(&key).unwrap_or_default();
-                    (
-                        ids.first().cloned().flatten().unwrap_or_default(),
-                        ids.get(1).cloned().flatten(),
-                    )
+                    let id = |at: usize| ids.get(at).cloned().flatten();
+                    about.result = id(2).as_deref().and_then(ResultId::parse);
+                    about.song = id(3).unwrap_or_default();
+                    (id(0).unwrap_or_default(), id(1))
                 } else {
                     let profile = if matches!(
                         q.view,
@@ -631,6 +634,7 @@ impl Store {
                     };
                     (key, profile)
                 };
+                about.singer = profile.clone().unwrap_or_default();
                 let mut cells = Vec::with_capacity(columns);
                 for i in 0..columns {
                     let cell = if date_columns.contains(&i) {
@@ -655,7 +659,7 @@ impl Store {
                     };
                     cells.push(cell);
                 }
-                Ok((Row { key, cells }, profile))
+                Ok((Row { key, cells, about }, profile))
             })
             .map_err(|e| e.to_string())?;
         let identified = rows

@@ -19,6 +19,7 @@ pub mod count_in;
 pub mod difficulty;
 pub mod editor;
 pub mod equalizer;
+pub mod erase_panel;
 pub mod feedback;
 pub mod file_browser;
 pub mod gameplay;

@@ -13,6 +13,9 @@ pub struct Store {
     /// The attempts that an edit has moved since the start of the program, and
     /// the chart with which they came. Undo in the editor goes back no further.
     came: HashMap<String, PathBuf>,
+    pub(super) path: Option<PathBuf>,
+    /// Whether the file was copied before a deletion since the start of the program.
+    pub(super) copied: bool,
     // An independent SQLite transaction acts as an OS-backed process lock.
     // It releases on crash; history transactions remain short and atomic.
     _owner: Option<Connection>,
@@ -149,6 +152,8 @@ impl Store {
             db,
             cache: Default::default(),
             came: HashMap::new(),
+            path: path.map(Path::to_path_buf),
+            copied: false,
             _owner: owner,
         })
     }
@@ -632,7 +637,7 @@ fn migrate(db: &Connection, path: Option<&Path>, copy: &str, steps: &[&str]) -> 
 }
 /// SQLite makes no copy through a connection that holds the write lock. Another
 /// one still reads the unchanged file.
-fn copy_file(path: &Path, copy: &Path) -> rusqlite::Result<()> {
+pub(super) fn copy_file(path: &Path, copy: &Path) -> rusqlite::Result<()> {
     use rusqlite::{DatabaseName, Error::SqliteFailure};
     Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?
         .backup(DatabaseName::Main, copy, None)

@@ -1,12 +1,14 @@
 //! Local statistics records and SQLite storage. No audio or renderer ownership.
 mod best;
 pub mod charts;
+mod erase;
 mod library;
 mod query;
 mod store;
 pub mod ultrastar;
 pub mod worker;
 pub use best::{TopList, TopRow, TOP_ROWS};
+pub use erase::{Erasable, Erase, EraseError, ResultId, Subject};
 pub use library::library_page;
 pub use query::{
     BestResult, Cell, Leaders, Page, PartRecords, Query, Ranked, Ranking, Row, SongHistory,

@@ -45,6 +45,8 @@ pub(super) const SCENES: &[&str] = &[
     "songs-panel-ranking",
     "songs-panel-ranking-duet",
     "songs-panel-ranking-empty",
+    "songs-panel-erase",
+    "songs-panel-erase-question",
     "songs-panel-playlists",
     "songs-panel-playlist",
     "songs-panel-name",

@@ -12,10 +12,11 @@ use rsing_library::folders::Listing;
 use rsing_library::playlists::SongFinder;
 use rsing_library::stats::ultrastar::{self, Imported, Preview, ReadError, SongNames};
 use rsing_library::stats::worker::{Read as Ask, Write};
-use rsing_library::stats::Ranking;
+use rsing_library::stats::{Erasable, Erase, EraseError, Ranking};
 use rsing_library::{Playlists, SkipReason, SkippedSong};
 use rsing_platform::config::display_path;
 use rsing_platform::places::Place;
+use rsing_ui::erase_panel::{self, ErasePanel};
 use rsing_ui::file_browser::{self, FileBrowser, Wanted};
 use rsing_ui::list_panel::{Cursor, Line, Press, Target, View};
 use rsing_ui::medley_queue::{add_to_queue, medley_songs};
@@ -44,6 +45,7 @@ enum Panel {
     UltraStar(UltraStarPanel),
     Demucs(DemucsPanel),
     Ranking(RankingPanel),
+    Erase(ErasePanel),
 }
 
 /// What a worker has found out for the uppermost list.
@@ -138,6 +140,7 @@ impl Panels {
                     | Panel::Files(..)
                     | Panel::UltraStar(_)
                     | Panel::Demucs(_)
+                    | Panel::Erase(_)
             )
         };
         if !self.open.iter().all(settings) {
@@ -174,6 +177,7 @@ impl Panels {
         open.find_map(|panel| match panel {
             Panel::Menu(_) => Some(("song-selection", Some("SongMenu".into()))),
             Panel::Ranking(_) => Some(("song-selection", Some("Ranking".into()))),
+            Panel::Erase(_) => Some(("statistics", Some("DeleteResults".into()))),
             Panel::Playlists(_) => Some(("playlists", None)),
             Panel::Folders(..) => Some(setting(Row::SongFolders)),
             Panel::Skipped(_) => Some(setting(Row::SkippedSongs)),
@@ -407,6 +411,7 @@ impl App {
             Some(Panel::Skipped(cursor)) => again(cursor, panels.skipped.len()),
             Some(Panel::UltraStar(panel)) => panel.go(row, imported),
             Some(Panel::Demucs(panel)) => panel.go(row),
+            Some(Panel::Erase(panel)) => panel.go(row),
             Some(Panel::Ranking(panel)) => {
                 panel.cursor.go(row, panel.rows().len());
                 false
@@ -495,6 +500,11 @@ impl App {
                     panels.back();
                 }
             }
+            Some(Panel::Erase(panel)) => match panel.press(press) {
+                erase_panel::Outcome::Stay => {}
+                erase_panel::Outcome::Close => panels.back(),
+                erase_panel::Outcome::Erase(what) => self.erase_results(what),
+            },
             Some(Panel::UltraStar(panel)) => {
                 let outcome = panel.press(press, self.statistics.imported);
                 self.ultrastar_outcome(outcome);
@@ -799,6 +809,64 @@ impl App {
         }
     }
 
+    /// What can be deleted from the selected row of the statistics.
+    pub(super) fn open_erase(&mut self) {
+        if self.panel_open() {
+            return;
+        }
+        let about = self.statistics.ui.about();
+        self.open_panel(Panel::Erase(ErasePanel::default()));
+        if !self.statistics.request_erasable(about) {
+            self.show_erasable(Err("no database".into()));
+        }
+    }
+
+    pub(super) fn show_erasable(&mut self, found: Result<Erasable, String>) {
+        if let Err(e) = &found {
+            eprintln!("[rsing] results to delete: {e}");
+        }
+        if let Some(Panel::Erase(panel)) = self.panels.open.last_mut() {
+            panel.answer(found);
+            self.pointer.cancel();
+            self.hit_screen = None;
+        }
+    }
+
+    fn erase_results(&mut self, what: Erase) {
+        // Behind a record that cannot be saved it would come much later.
+        let worker = self.statistics.worker.as_ref();
+        if worker.is_none_or(|worker| worker.error.is_some()) {
+            return self.results_erased(Err(EraseError::Failed("not saved yet".into())));
+        }
+        self.statistics.write(Write::Erase(what));
+    }
+
+    pub(super) fn results_erased(&mut self, erased: Result<usize, EraseError>) {
+        let open = match self.panels.open.last_mut() {
+            Some(Panel::Erase(panel)) => Some(panel),
+            _ => None,
+        };
+        match (erased, open) {
+            (Ok(count), open) => {
+                if open.is_some() {
+                    self.panels.back();
+                }
+                let (one, many) = ("1 result was deleted.", "{n} results were deleted.");
+                let text = rsing_ui::i18n::counted(one, many, count);
+                self.tools.say(text, false);
+            }
+            (Err(e), open) => {
+                eprintln!("[rsing] deleting results: {e}");
+                match open {
+                    Some(panel) => panel.failed(&e),
+                    None => self.tools.say(tr(erase_panel::trouble(&e)).into(), true),
+                }
+            }
+        }
+        self.pointer.cancel();
+        self.hit_screen = None;
+    }
+
     pub(super) fn open_ultrastar(&mut self) {
         self.open_panel(Panel::UltraStar(UltraStarPanel::default()));
     }
@@ -1068,6 +1136,7 @@ impl Panels {
             Panel::UltraStar(panel) => panel.view(around.imported),
             Panel::Demucs(panel) => panel.view(),
             Panel::Ranking(panel) => panel.view(),
+            Panel::Erase(panel) => panel.view(),
         })
     }
 
@@ -1244,6 +1313,29 @@ pub(super) mod tests {
                 let mut panel = RankingPanel::new(song, parts, 0);
                 panel.answer(Ok::<_, ()>(Box::new(lists)));
                 Panel::Ranking(panel)
+            }
+            "erase" | "erase-question" => {
+                let mut panel = ErasePanel::default();
+                panel.answer(Ok::<_, ()>(Erasable {
+                    singer: "Alexandra".into(),
+                    song: "Dragonlight".into(),
+                    sung: 1_790_000_000,
+                    choices: vec![
+                        (
+                            Erase::Result(rsing_library::stats::ResultId::Imported(1)),
+                            1,
+                        ),
+                        (Erase::Day("2026-09-21".into()), 14),
+                        (Erase::Song("song".into()), 23),
+                        (Erase::Singer("singer".into()), 112),
+                        (Erase::All, 408),
+                    ],
+                }));
+                if name == "erase-question" {
+                    panel.go(3);
+                    panel.press(Press::Enter);
+                }
+                Panel::Erase(panel)
             }
             "folders" => Panel::Folders(Cursor::default(), None),
             "skipped" => Panel::Skipped(Cursor::default()),
@@ -2227,6 +2319,147 @@ pub(super) mod tests {
         assert!(!app.panel_open());
     }
 
+    /// Wait until the statistics have written and answered everything.
+    fn answered(app: &mut App) {
+        for _ in 0..500 {
+            app.poll_statistics();
+            let written = app.statistics.worker.as_ref().is_some_and(|w| w.saved());
+            let waits =
+                app.statistics.ui.loading || app.panel_open() && view(app).empty == tr("Loading…");
+            if written && !waits {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        panic!("the statistics do not answer");
+    }
+
+    #[test]
+    fn results_are_deleted_from_the_statistics_after_a_question() {
+        use rsing_library::stats::{Finish, Person, Score, Start, View as Page};
+        let mut app = app();
+        app.statistics.worker = Some(rsing_library::stats::worker::Worker::open(None));
+        for (id, points) in [("a", [5000, 6000]), ("b", [7000, 8000])] {
+            let start = Start {
+                id: id.into(),
+                song: rsing_format::parse_song(
+                    "#TITLE:Synthetic\n#ARTIST:Test\n#BPM:120\n: 0 4 0 One\nE\n",
+                ),
+                category: "Pop".into(),
+                difficulties: vec!["easy".into(); 2],
+                parts: vec![0; 2],
+                players: ["Kim", "Sam"]
+                    .map(|name| Person::guest(name.into()))
+                    .to_vec(),
+                mode: "sing".into(),
+                started: 100,
+            };
+            let score = |score| Score {
+                counted: true,
+                score,
+                hit: 1,
+                scored: 1,
+                streak: 1,
+            };
+            let finish = Finish {
+                id: id.into(),
+                ended: 1_700_000_000,
+                status: "completed".into(),
+                difficulties: vec!["easy".into(); 2],
+                changed: false,
+                scores: points.map(score).to_vec(),
+                round: None,
+                contest: None,
+            };
+            app.statistics.write(Write::Start(Box::new(start)));
+            app.statistics.write(Write::Finish(Box::new(finish)));
+        }
+        app.open_stats();
+        app.statistics.ui.show(Page::History);
+        answered(&mut app);
+        app.refresh_stats();
+        answered(&mut app);
+        assert_eq!(app.statistics.ui.page.total, 4);
+
+        // Into one round, and there with the mouse to the second singer.
+        app.mouse_action(Action::Stats(7, 0));
+        answered(&mut app);
+        assert_eq!(app.statistics.ui.query.view, Page::Attempt);
+        app.mouse_action(Action::Stats(7, 1));
+        let name = app.statistics.ui.page.rows[1].cells[0].text();
+        app.mouse_action(Action::Stats(rsing_ui::stats::ERASE, 0));
+        answered(&mut app);
+        assert!(view(&app).note.starts_with(&name), "{}", view(&app).note);
+        assert_eq!(view(&app).count, 5);
+        assert_eq!(app.panels.help(AppState::Stats).unwrap().0, "statistics");
+        // Two clicks select and open the question, two more delete.
+        for row in [0, 1, 1] {
+            app.mouse_action(Action::Panel(Target::Row(row)));
+        }
+        assert!(app.panel_open());
+        answered(&mut app);
+        assert!(!app.panel_open());
+        assert_eq!(
+            app.tools.toast.take().unwrap().text,
+            tr("1 result was deleted.")
+        );
+        assert_eq!(app.statistics.ui.page.total, 1);
+
+        // The last singer of the round: its page has nothing left and closes.
+        let confirmed = [KeyCode::Enter, KeyCode::ArrowDown, KeyCode::Enter];
+        app.stats_key(KeyCode::Delete, None);
+        answered(&mut app);
+        press(&mut app, &confirmed);
+        answered(&mut app);
+        app.poll_statistics();
+        answered(&mut app);
+        assert_eq!(app.statistics.ui.query.view, Page::History);
+        assert_eq!(app.statistics.ui.page.total, 2);
+
+        // All that is left. Cancel is chosen first, and Escape leaves everything.
+        app.stats_key(KeyCode::Delete, None);
+        answered(&mut app);
+        press(&mut app, &[KeyCode::End, KeyCode::Enter, KeyCode::Enter]);
+        assert_eq!(view(&app).count, 5);
+        press(&mut app, &confirmed);
+        answered(&mut app);
+        assert_eq!(app.statistics.ui.page.total, 0);
+        app.stats_key(KeyCode::Delete, None);
+        answered(&mut app);
+        assert_eq!(view(&app).count, 0);
+        press(&mut app, &[KeyCode::Escape]);
+        assert!(!app.panel_open() && app.game.state == AppState::Stats);
+    }
+
+    #[test]
+    fn results_stay_while_the_statistics_cannot_be_written() {
+        let mut app = app();
+        app.statistics.worker = None;
+        app.open_stats();
+        app.stats_key(KeyCode::Delete, None);
+        assert_eq!(
+            view(&app).empty,
+            tr("Statistics unavailable. Retry saving.")
+        );
+        app.show_erasable(Ok(Erasable {
+            choices: vec![(Erase::All, 3)],
+            ..Default::default()
+        }));
+        press(
+            &mut app,
+            &[KeyCode::Enter, KeyCode::ArrowDown, KeyCode::Enter],
+        );
+        assert!(view(&app).alert);
+        assert_eq!(view(&app).note, tr("The results could not be deleted."));
+        // Somebody has left the dialog before the answer came.
+        press(&mut app, &[KeyCode::Escape]);
+        app.results_erased(Err(EraseError::NoCopy("full".into())));
+        let said = app.tools.toast.take().unwrap().text;
+        assert!(said.starts_with(tr(
+            "Nothing was deleted, because the copy of the statistics could not be written."
+        )));
+    }
+
     #[test]
     fn the_page_about_a_song_file_leads_back_to_the_list() {
         let mut app = app();
@@ -2287,7 +2520,10 @@ pub(super) mod tests {
         wait(&mut app, "the import", |app| {
             app.statistics.imported.all == 1 && rows_of_dialog(app) == 2
         });
-        assert_eq!(app.statistics.imported.without_song, 0);
+        // The song is found right after the import, and the numbers follow.
+        wait(&mut app, "its song", |app| {
+            app.statistics.imported.without_song == 0
+        });
     }
 
     #[test]

@@ -27,6 +27,9 @@ pub enum Write {
     /// The library has these songs, and results may wait for one of them.
     ConnectImports(Arc<SongNames>),
     RemoveImports,
+    /// Delete results. Answered by [`Reply::Erased`] and never tried again: nobody
+    /// expects results to vanish later.
+    Erase(Erase),
     /// Final ranks of a tournament that ended with a round without a record.
     Ranks(String, Vec<usize>),
 }
@@ -57,7 +60,10 @@ pub enum Reply {
     Ranking(u64, Result<Box<Ranking>>),
     Imported(u64, Result<Imported>),
     Singers(u64, Result<Singers>),
-    /// The file of an export.
+    /// What can be deleted from a row.
+    Erasable(u64, Result<Erasable>),
+    /// How many results were deleted.
+    Erased(std::result::Result<usize, EraseError>),
     /// The new file, and how many results are in it.
     Exported(u64, Result<(PathBuf, usize)>),
 }
@@ -91,6 +97,8 @@ pub enum Read {
     },
     /// All singers of one song, see [`Store::ranking`].
     Ranking(String),
+    /// What can be deleted from a row, see [`Store::erasable`].
+    Erasable(Subject),
     /// How many results of UltraStar there are.
     Imported,
     /// All profiles, and which of them the names of UltraStar are.
@@ -159,6 +167,18 @@ impl Worker {
                             }
                         }
                         Ok(Command::Write(command)) => {
+                            if let Write::Erase(what) = command.as_ref() {
+                                let unavailable = || EraseError::Failed("no database".into());
+                                let erased = store
+                                    .as_mut()
+                                    .ok_or_else(unavailable)
+                                    .and_then(|db| db.erase(what));
+                                let _ = reply_tx.send(Reply::Erased(erased));
+                                if reply_tx.send(Reply::Saved).is_err() {
+                                    break;
+                                }
+                                continue;
+                            }
                             let result = store
                                 .as_mut()
                                 .ok_or_else(|| {
@@ -179,6 +199,7 @@ impl Worker {
                                     Write::Import(import) => db.import(import),
                                     Write::ConnectImports(names) => db.connect_imports(names),
                                     Write::RemoveImports => db.remove_imports(),
+                                    Write::Erase(_) => Ok(()),
                                 });
                             if result.is_ok() {
                                 if let Write::DeleteProfile(id) = command.as_ref() {
@@ -276,6 +297,15 @@ impl Worker {
                                     })
                                     .and_then(|db| db.ranking(&song))
                                     .map(Box::new),
+                            ),
+                            Read::Erasable(about) => Reply::Erasable(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| db.erasable(&about)),
                             ),
                             Read::Averages {
                                 players,
@@ -407,6 +437,12 @@ impl Worker {
                 Reply::Error(e) => {
                     self.error = Some(e.clone());
                     self.inflight = false;
+                    // What waits is written later. Results must not vanish then.
+                    let waiting = self.pending.len();
+                    self.pending.retain(|w| !matches!(w, Write::Erase(_)));
+                    if self.pending.len() < waiting {
+                        out.push(Reply::Erased(Err(EraseError::Failed(e.clone()))));
+                    }
                 }
                 _ => {}
             }

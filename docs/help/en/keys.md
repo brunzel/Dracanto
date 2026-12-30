@@ -146,6 +146,7 @@
 | `Enter` | Open, or sort by this column |
 | `A–Z` | Search |
 | `F2` | Show one player only |
+| `Delete` | Delete results |
 | `Page Up` `Page Down` | Previous or next page |
 | `F5` | Retry saving |
 | `F6` | Continue without recording |

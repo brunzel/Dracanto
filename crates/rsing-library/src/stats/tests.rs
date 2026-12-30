@@ -1,4 +1,5 @@
 use super::*;
+mod erase;
 mod lists;
 mod people;
 mod released;
@@ -482,6 +483,20 @@ fn writer_queue_retains_failed_commands_and_retries_in_order() {
     }
     assert_eq!(w.pending(), 2);
     assert!(!w.can_start());
+    // Results that were to be deleted meanwhile stay, now and later.
+    w.enqueue(Write::Erase(Erase::All)).unwrap();
+    assert_eq!(w.pending(), 3);
+    w.retry();
+    let mut refused = false;
+    while !refused {
+        let replies = w.poll();
+        refused = replies
+            .iter()
+            .any(|r| matches!(r, worker::Reply::Erased(Err(_))));
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(w.pending(), 2);
     lock.execute_batch("ROLLBACK").unwrap();
     w.retry();
     while !w.saved() {

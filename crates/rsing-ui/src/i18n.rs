@@ -1631,6 +1631,22 @@ const MESSAGES: &[[&str; 5]] = &[
     ["C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.", "C, C#, D und so weiter stehen am linken Rand des Notenblatts, jeder auf der Höhe seiner Noten.", "C, C#, D, etc. aparecen en el borde izquierdo de la partitura, cada una a la altura de sus notas.", "C, C#, D, etc. s’affichent au bord gauche de la partition, chacune à la hauteur de ses notes.", "C, C#, D e così via stanno sul bordo sinistro dello spartito, ciascuna all’altezza delle sue note."],
     ["Show tildes in the lyrics", "Tilden im Text zeigen", "Mostrar tildes en la letra", "Afficher les tildes dans les paroles", "Mostra le tildi nel testo"],
     ["A tilde (~) stands behind a syllable for every further note on which its vowel is held.", "Hinter einer Silbe steht für jede weitere Note, auf der ihr Vokal gehalten wird, eine Tilde (~).", "Detrás de una sílaba hay una tilde (~) por cada nota más en la que se mantiene su vocal.", "Derrière une syllabe, un tilde (~) apparaît pour chaque note de plus sur laquelle sa voyelle est tenue.", "Dietro una sillaba c’è una tilde (~) per ogni altra nota su cui si tiene la vocale."],
+    ["Delete results", "Ergebnisse löschen", "Eliminar resultados", "Supprimer des résultats", "Elimina risultati"],
+    ["Only this result", "Nur dieses Ergebnis", "Solo este resultado", "Seulement ce résultat", "Solo questo risultato"],
+    ["All from {date}", "Alle vom {date}", "Todos los del {date}", "Tous ceux du {date}", "Tutti quelli del {date}"],
+    ["All of the song {song}", "Alle des Songs {song}", "Todos los de la canción {song}", "Tous ceux de la chanson {song}", "Tutti quelli del brano {song}"],
+    ["All of the singer {name}", "Alle von {name}", "Todos los de {name}", "Tous ceux de {name}", "Tutti quelli di {name}"],
+    ["All results", "Alle Ergebnisse", "Todos los resultados", "Tous les résultats", "Tutti i risultati"],
+    ["1 result", "1 Ergebnis", "1 resultado", "1 résultat", "1 risultato"],
+    ["{n} results", "{n} Ergebnisse", "{n} resultados", "{n} résultats", "{n} risultati"],
+    ["Delete 1 result?", "1 Ergebnis löschen?", "¿Eliminar 1 resultado?", "Supprimer 1 résultat ?", "Eliminare 1 risultato?"],
+    ["Delete {n} results?", "{n} Ergebnisse löschen?", "¿Eliminar {n} resultados?", "Supprimer {n} résultats ?", "Eliminare {n} risultati?"],
+    ["The game copies all statistics first. It cannot bring back by itself what was deleted.", "Vorher kopiert das Spiel alle Statistiken. Gelöschtes kann es nicht selbst zurückholen.", "Antes, el juego copia todas las estadísticas. No puede recuperar por sí mismo lo eliminado.", "Le jeu copie d’abord toutes les statistiques. Il ne peut pas rétablir lui-même ce qui a été supprimé.", "Prima il gioco copia tutte le statistiche. Non può recuperare da solo ciò che è stato eliminato."],
+    ["1 result was deleted.", "1 Ergebnis wurde gelöscht.", "Se eliminó 1 resultado.", "1 résultat a été supprimé.", "1 risultato è stato eliminato."],
+    ["{n} results were deleted.", "{n} Ergebnisse wurden gelöscht.", "Se eliminaron {n} resultados.", "{n} résultats ont été supprimés.", "{n} risultati sono stati eliminati."],
+    ["Nothing was deleted, because the copy of the statistics could not be written.", "Es wurde nichts gelöscht, weil sich die Kopie der Statistiken nicht schreiben ließ.", "No se eliminó nada porque no se pudo guardar la copia de las estadísticas.", "Rien n’a été supprimé, car la copie des statistiques n’a pas pu être enregistrée.", "Non è stato eliminato nulla perché non è stato possibile salvare la copia delle statistiche."],
+    ["The results could not be deleted.", "Die Ergebnisse konnten nicht gelöscht werden.", "No se pudieron eliminar los resultados.", "Les résultats n’ont pas pu être supprimés.", "Impossibile eliminare i risultati."],
+    ["There are no results to delete.", "Es gibt keine Ergebnisse zum Löschen.", "No hay resultados que eliminar.", "Il n’y a aucun résultat à supprimer.", "Non ci sono risultati da eliminare."],
 ];
 
 /// Keys and translations of one language.

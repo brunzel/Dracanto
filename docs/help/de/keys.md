@@ -146,6 +146,7 @@
 | `Enter` | Öffnen, oder nach dieser Spalte sortieren |
 | `A–Z` | Suche |
 | `F2` | Nur einen Spieler zeigen |
+| `Entf` | Ergebnisse löschen |
 | `Bild ↑` `Bild ↓` | Vorherige oder nächste Seite |
 | `F5` | Erneut speichern |
 | `F6` | Ohne Aufzeichnung weitermachen |

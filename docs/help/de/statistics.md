@@ -106,6 +106,35 @@ seiner eigenen Datei auf und lege die neue mit dem Namen `Ultrastar.db` an ihre 
 aus UltraStar vorher nicht importiert, fehlen sie in der neuen Datei. Bewertungen von Songs stehen auch nicht
 darin, und wie oft ein Song lief, steht dort so, wie es die Ergebnisse ergeben.
 
+<!-- id: DeleteResults -->
+## Ergebnisse löschen
+
+Wähle eine Zeile aus und drücke `Entf`, oder öffne in der Leiste links **Ergebnisse löschen**. Mit der Maus
+klickst du dich bis zu der Runde durch und dort auf den Sänger. Du siehst, was sich zu dieser Zeile löschen lässt
+und wie viele Ergebnisse das sind:
+
+- nur dieses Ergebnis
+- alle dieses Tages
+- alle dieses Songs; ein Duett und die Fassung für einen Sänger sind zwei Songs
+- alle dieses Sängers
+- alle Ergebnisse
+
+Danach fragt das Spiel noch einmal nach.
+
+- Wer mitgesungen hat, behält sein Ergebnis. Eine Runde ohne Ergebnisse verschwindet, und mit seiner letzten
+  Runde auch ein Turnier.
+- Gewonnene und verlorene Duelle zählen nur, solange beide Ergebnisse da sind. Der Endstand eines Turniers bleibt.
+- Profile bleiben. Wie du sie löschst, steht unter [Profile](players.md#profile).
+- Ergebnisse aus UltraStar gehen mit. Ein neuer Import derselben Datei holt sie zurück.
+- Ein Turnier, das noch läuft, bleibt, bis es beendet ist.
+
+Vor dem ersten Löschen nach jedem Start kopiert das Spiel alle Statistiken in die Datei
+`statistics.before-delete.sqlite3`. Sie ersetzt die Kopie vom letzten Mal. Lässt sich die Kopie nicht schreiben,
+wird nichts gelöscht. So holst du alles zurück: Beende das Spiel, lösche in seinem
+[Datenordner](data.md#wo-sie-liegen) die Datei `statistics.sqlite3` und, falls vorhanden, die beiden
+Dateien mit `-wal` und `-shm` am Ende. Gib dann der Kopie den Namen `statistics.sqlite3`. Was seit der Kopie
+gesungen wurde, fehlt danach.
+
 ## Wenn sich ein Ergebnis nicht speichern lässt
 
 Das Spiel sagt es dir. `F5` versucht es noch einmal, `F6` macht ohne Aufzeichnung weiter. Willst du das Spiel

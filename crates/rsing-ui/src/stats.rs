@@ -3,7 +3,7 @@ use crate::{
     pointer::{Action, HitRegion},
     starlight,
 };
-use rsing_library::stats::{Cell, Page, Query, Row, View, PAGE_SIZE, ROWS_READ};
+use rsing_library::stats::{Cell, Page, Query, Row, Subject, View, PAGE_SIZE, ROWS_READ};
 use rsing_render::*;
 
 use crate::scroll_bar::Grab;
@@ -41,6 +41,8 @@ pub const ENTRIES: [Entry; 10] = [
     entry(View::Party, "Challenge", "crown", true),
     entry(View::History, "History", "playlist", false),
 ];
+/// Id of the button that deletes results.
+pub const ERASE: usize = 43;
 /// Id of the button that opens the results from UltraStar.
 pub const ULTRASTAR: usize = 40;
 /// Id of the button that leaves the details of a row.
@@ -89,6 +91,8 @@ pub struct StatsState {
     pub sort_focus: usize,
     pub history: Vec<Left>,
     pub detail_label: String,
+    /// Results were deleted, and the page was not read since.
+    pub erased: bool,
     /// How long the page has been loading.
     pub waited_ms: f64,
     /// What was shown when the last page had arrived.
@@ -259,7 +263,9 @@ impl StatsState {
         if self.error.is_some() {
             controls.push((11, [643.0, 440.0, 250.0, 42.0]));
         }
-        controls.push((ULTRASTAR, [RAIL[0] + 10.0, 614.0, RAIL[2] - 20.0, 40.0]));
+        for (id, y) in [(ERASE, 571.0), (ULTRASTAR, 614.0)] {
+            controls.push((id, [RAIL[0] + 10.0, y, RAIL[2] - 20.0, 40.0]));
+        }
         controls
     }
     pub fn table_top(&self) -> f32 {
@@ -288,23 +294,27 @@ impl StatsState {
             (0, Up | Down) => {
                 let last = self.entries().last() == Some(self.tab);
                 if last && matches!(direction, Down) {
-                    self.focus = ULTRASTAR;
+                    self.focus = ERASE;
                     return false;
                 }
                 let old = self.tab;
                 self.step(if matches!(direction, Up) { -1 } else { 1 });
                 return self.tab != old;
             }
-            (ULTRASTAR, Up) => self.focus = 0,
-            (0 | ULTRASTAR, Right) => {
+            (ERASE, Up) => self.focus = 0,
+            (ERASE, Down) => self.focus = ULTRASTAR,
+            (ULTRASTAR, Up) => self.focus = ERASE,
+            (0 | ERASE | ULTRASTAR, Right) => {
                 let target = [7, 23, 11, 1, 5].into_iter().find(|id| there(*id));
                 self.focus = target.unwrap_or(self.focus);
             }
-            (0 | ULTRASTAR, _) => {}
+            (0 | ERASE | ULTRASTAR, _) => {}
             (7, Down) if self.selected + 1 < self.count() => self.move_row(1),
             (7, Up) if self.selected > 0 => self.move_row(-1),
             _ => {
-                let content = controls.iter().filter(|c| !matches!(c.0, 0 | ULTRASTAR));
+                let content = controls
+                    .iter()
+                    .filter(|c| !matches!(c.0, 0 | ERASE | ULTRASTAR));
                 let (ids, rects): (Vec<_>, Vec<_>) = content
                     .map(|(id, r)| (*id, Rect::new(r[0], r[1], r[2], r[3])))
                     .unzip();
@@ -457,6 +467,30 @@ impl StatsState {
     /// A row by its place in the list. While it is being read there is none.
     pub(super) fn row(&self, at: usize) -> Option<&Row> {
         self.page.rows.get(at.checked_sub(self.page.first)?)
+    }
+    /// What the selected row is about, or else the page.
+    pub fn about(&self) -> Subject {
+        let row = self.row(self.selected).filter(|_| self.has_rows());
+        let mut about = row.map(|row| row.about.clone()).unwrap_or_default();
+        for (of_row, of_page) in [
+            (&mut about.song, &self.query.song),
+            (&mut about.singer, &self.query.player),
+        ] {
+            if of_row.is_empty() {
+                of_row.clone_from(of_page);
+            }
+        }
+        about
+    }
+    /// Results were deleted. Details of something that is gone lead back; returns
+    /// whether another page has to be read.
+    pub fn leave_empty(&mut self) -> bool {
+        if !self.erased || self.loading {
+            return false;
+        }
+        let empty = self.error.is_none() && self.page.rows.is_empty();
+        self.erased = empty && !self.filters_active() && self.back();
+        self.erased
     }
     /// Another list begins at its first row.
     pub fn rewind(&mut self) {
@@ -823,6 +857,7 @@ mod tests {
             rows: vec![rsing_library::stats::Row {
                 key: "key".into(),
                 cells: vec![Cell::Text(name.into())],
+                ..Default::default()
             }],
             total: 1,
             ..Default::default()
@@ -886,8 +921,8 @@ mod tests {
             // The tabs can be clicked, the old rows and buttons can not.
             assert!(hits
                 .iter()
-                .all(|hit| matches!(hit.action, Action::Stats(0 | ULTRASTAR, _))));
-            assert_eq!(hits.len(), ui.entries().count() + 1);
+                .all(|hit| matches!(hit.action, Action::Stats(0 | ERASE | ULTRASTAR, _))));
+            assert_eq!(hits.len(), ui.entries().count() + 2);
             ui.accept(id, Ok(arrived("song")));
         }
     }
@@ -900,6 +935,7 @@ mod tests {
             rows: vec![rsing_library::stats::Row {
                 key: "player-id".into(),
                 cells: vec![Cell::Text("Singer".into())],
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -918,6 +954,7 @@ mod tests {
         let row = |key: &str| rsing_library::stats::Row {
             key: key.into(),
             cells: vec![Cell::Text("1".into()), Cell::Text("Name".into())],
+            ..Default::default()
         };
         let mut ui = StatsState::default();
         assert!(ui.entries().all(|i| ENTRIES[i].view != View::Imported));
@@ -1000,11 +1037,55 @@ mod tests {
         assert_eq!(ui.focus, 0);
         ui.show(View::History);
         assert!(!ui.navigate(Down));
-        assert_eq!((ui.focus, ui.query.view), (ULTRASTAR, View::History));
-        ui.navigate(Down);
-        assert_eq!(ui.focus, ULTRASTAR);
+        assert_eq!((ui.focus, ui.query.view), (ERASE, View::History));
+        for _ in 0..2 {
+            ui.navigate(Down);
+            assert_eq!(ui.focus, ULTRASTAR);
+        }
+        ui.navigate(Up);
+        assert_eq!(ui.focus, ERASE);
         ui.navigate(Up);
         assert_eq!((ui.focus, ui.query.view), (0, View::History));
+    }
+    #[test]
+    fn deleting_is_about_the_row_or_else_the_page() {
+        let mut ui = StatsState::default();
+        assert_eq!(ui.about(), Subject::default());
+        ui.show(View::History);
+        ui.query.player = "kim".into();
+        ui.page = arrived("one");
+        ui.page.rows[0].about.song = "song".into();
+        let about = ui.about();
+        assert_eq!(
+            (about.song.as_str(), about.singer.as_str()),
+            ("song", "kim")
+        );
+        ui.page.rows[0].about.singer = "sam".into();
+        assert_eq!(ui.about().singer, "sam");
+        // Rows that are still being read are not meant.
+        ui.loading = true;
+        assert_eq!(
+            (ui.about().song.as_str(), ui.about().singer.as_str()),
+            ("", "kim")
+        );
+    }
+    #[test]
+    fn details_of_deleted_results_lead_back() {
+        let mut ui = StatsState::default();
+        ui.show(View::History);
+        ui.page = arrived("one");
+        ui.page.rows[0].key = "round".into();
+        assert!(ui.open());
+        ui.page = Page::default();
+        assert!(!ui.leave_empty(), "only after a deletion");
+        ui.erased = true;
+        ui.loading = true;
+        assert!(!ui.leave_empty() && ui.erased);
+        ui.loading = false;
+        assert!(ui.leave_empty());
+        assert_eq!(ui.query.view, View::History);
+        // This page has no way back.
+        assert!(!ui.leave_empty() && !ui.erased);
     }
     #[test]
     fn what_was_removed_is_no_longer_shown() {
@@ -1131,6 +1212,7 @@ mod tests {
         let row = |part: &&str| rsing_library::stats::Row {
             key: String::new(),
             cells: vec![Cell::Text("1".into()), Cell::Text(part.to_string())],
+            ..Default::default()
         };
         Page {
             headers: vec!["Rank", "Part"],
@@ -1224,6 +1306,7 @@ mod tests {
             rows: vec![rsing_library::stats::Row {
                 key: "chart".into(),
                 cells: vec![Cell::Text("Song title".into())],
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -1239,6 +1322,7 @@ mod tests {
                     Cell::Text("Visitor".into()),
                     Cell::Text("Song title".into()),
                 ],
+                ..Default::default()
             }],
             ..Default::default()
         };
@@ -1270,6 +1354,7 @@ mod tests {
                 rows: vec![rsing_library::stats::Row {
                     key: "song-id".into(),
                     cells: vec![Cell::Text("A song".into())],
+                    ..Default::default()
                 }],
                 total: 1,
                 ..Default::default()
@@ -1289,6 +1374,7 @@ mod tests {
         let row = |i: usize| Row {
             key: i.to_string(),
             cells: vec![Cell::Text(i.to_string())],
+            ..Default::default()
         };
         let page = Page {
             headers: vec!["Song"],
