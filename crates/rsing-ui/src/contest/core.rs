@@ -5,9 +5,9 @@
 //! competes: a team, or somebody who sings alone. In a contest of single people both numbers
 //! are the same. A *seat* is a microphone of a round.
 //!
-//! The kinds ([`crate::challenge::Challenge`], [`crate::party::Party`]) hold a core and know the
-//! rest: who sings in which round, what is planned anew when people come and go, and when it
-//! is over.
+//! The kinds ([`crate::challenge::Challenge`], [`crate::party::Party`], [`super::Board`] and
+//! [`super::Bracket`]) hold a core and know the rest: who sings in which round, what is planned
+//! anew when people come and go, and when it is over.
 
 use rsing_library::saved_contests::{Presence, SavedEnd};
 use rsing_library::stats::{self, Holder, Person};
@@ -88,8 +88,25 @@ pub struct Seat {
     pub singer: Option<usize>,
 }
 
+/// What a round decides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stake {
+    /// It gives points for the standings.
+    #[default]
+    Points,
+    /// A field of the board that the team whose turn it is has still to choose. Before that
+    /// the round has neither a mode nor a song.
+    AnyField,
+    Field(usize),
+    /// The whole board: it is full, and both teams have the same number of fields.
+    Board,
+    /// A duel of the bracket.
+    Duel(usize),
+}
+
 #[derive(Clone, Debug)]
 pub struct Round {
+    pub stake: Stake,
     pub mode: Mode,
     /// One for each microphone. The first side of a Challenge chooses where the song comes
     /// from.
@@ -112,6 +129,7 @@ pub struct Round {
 impl Round {
     pub(crate) fn new(mode: Mode, seats: Vec<Seat>, jokers: usize) -> Self {
         Self {
+            stake: Stake::Points,
             mode,
             seats,
             songs: Songs::default(),
@@ -200,7 +218,8 @@ pub struct Core {
     pub people: Vec<Member>,
     pub sides: Vec<Side>,
     /// The rounds that were sung, the open one and the planned ones. The number of a round is
-    /// its place in this list, and a round that was sung keeps it.
+    /// its place in this list, and a round that was sung keeps it. Only a Challenge and Teams
+    /// know all rounds from the start on.
     pub rounds: Vec<Round>,
     /// How many of them have a result.
     pub completed: usize,
@@ -260,22 +279,24 @@ impl Core {
 
     /// The round that is sung or comes next. None if the contest is over.
     pub fn current(&self) -> Option<&Round> {
-        self.rounds.get(self.completed).filter(|_| !self.over())
+        self.rounds.get(self.completed).filter(|_| !self.finished())
     }
 
     pub(super) fn open_round(&mut self) -> Option<&mut Round> {
-        let over = self.over();
-        self.rounds.get_mut(self.completed).filter(|_| !over)
+        let open = !self.finished();
+        self.rounds.get_mut(self.completed).filter(|_| open)
     }
 
-    pub(super) fn over(&self) -> bool {
+    /// All of it was sung, somebody has ended it, or nobody is left to sing against. Only the
+    /// kinds know when that is.
+    pub fn finished(&self) -> bool {
         self.end.is_some()
     }
 
     /// Somebody ends the contest before its last round. The rounds that nobody has sung stay,
     /// so that the last page can say how many there were to be.
     pub fn end_now(&mut self) {
-        if !self.over() {
+        if !self.finished() {
             self.end = Some(SavedEnd::Early);
             self.presentation_ms = 0.0;
             self.changed();
@@ -288,7 +309,8 @@ impl Core {
         self.end = Some(SavedEnd::Complete);
     }
 
-    /// How much of it was sung, for the bar above the pages.
+    /// How much of it was sung, for the bar above the pages. A board and a bracket count what is
+    /// decided, see [`super::Game::progress`].
     pub fn progress(&self) -> f32 {
         self.completed as f32 / self.rounds.len().max(1) as f32
     }
@@ -471,7 +493,8 @@ impl Core {
 
     /// Whether a song can be asked for: the first one is free, and another one needs a joker.
     pub fn may_draw(&self, payer: Option<usize>) -> bool {
-        self.current().is_some() && (!self.ready() || self.jokers(payer) > 0)
+        let known = |round: &Round| round.stake != Stake::AnyField;
+        self.current().is_some_and(known) && (!self.ready() || self.jokers(payer) > 0)
     }
 
     /// Songs that wait in other rounds for somebody who pauses.
@@ -691,7 +714,8 @@ impl Core {
         }
     }
 
-    /// The rank of every side, from 1 on. Equal sides share one, and can share the victory.
+    /// The rank of every side in the standings, from 1 on. Equal sides share one, and can share
+    /// the victory. A board and a bracket have other ranks, see [`super::Game::ranks`].
     pub fn ranks(&self) -> Vec<usize> {
         let standings = self.standings();
         let merits: Vec<_> = standings.iter().map(|row| self.merit(row)).collect();

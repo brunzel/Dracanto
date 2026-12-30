@@ -176,11 +176,6 @@ impl Challenge {
         self.at_once
     }
 
-    /// All rounds were sung, somebody has ended it, or nobody is left to sing against.
-    pub fn finished(&self) -> bool {
-        self.core.end.is_some()
-    }
-
     /// A round that nobody has touched yet.
     fn planned(&self, mode: Mode, sides: Vec<usize>) -> Round {
         let seats = sides.into_iter().map(|side| self.seat(side));

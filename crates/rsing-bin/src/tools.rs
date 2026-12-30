@@ -200,6 +200,8 @@ impl App {
             _ if self.medley.enabled => "Medley",
             Some(contest::Game::Teams(_)) => "Teams",
             Some(contest::Game::Challenge(_)) => "Challenge",
+            Some(contest::Game::TicTacToe(_)) => "Tic Tac Toe",
+            Some(contest::Game::Tournament(_)) => "Tournament",
             None => "Sing",
         };
         let singers = self.logged_singers(session);

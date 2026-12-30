@@ -5,13 +5,15 @@ use std::collections::HashSet;
 
 use rsing_library::playlists::SongFinder;
 use rsing_library::saved_contests::{
-    SavedChoice, SavedContest, SavedDeck, SavedMember, SavedOptions, SavedPlan, SavedRound,
-    SavedSeat, SavedSide, SavedSong, SavedSongs, SavedSource, SavedTable, SavedVerdict,
+    SavedBoard, SavedBracket, SavedChoice, SavedContest, SavedDeck, SavedField, SavedMember,
+    SavedOptions, SavedPlan, SavedRound, SavedSeat, SavedSide, SavedSong, SavedSongs, SavedSource,
+    SavedTable, SavedVerdict,
 };
 use rsing_library::{ContestKind, SongIndexEntry};
 
 use super::{
-    Choice, ChooseBy, Core, Deck, Game, Member, Options, Round, Seat, Side, Songs, Source,
+    Board, BoardRules, Bracket, BracketRules, Choice, ChooseBy, Core, Deck, Field, Game, Member,
+    Options, Round, Seat, Side, Songs, Source, Stake,
 };
 use crate::challenge::Challenge;
 use crate::party::Party;
@@ -132,7 +134,10 @@ impl Core {
             unchanged: verdict.unchanged,
         };
         SavedRound {
-            mode: round.mode.code().to_string(),
+            mode: match round.stake {
+                Stake::AnyField => String::new(),
+                _ => round.mode.code().to_string(),
+            },
             seats: round.seats.iter().map(seat).collect(),
             songs: SavedSongs {
                 drawn: named(&round.songs.drawn, library),
@@ -149,7 +154,10 @@ impl Core {
                 .map(|outcome| outcome.points)
                 .collect(),
             attempt: round.attempt,
-            decides: None,
+            decides: match round.stake {
+                Stake::Field(at) | Stake::Duel(at) => Some(at),
+                Stake::Points | Stake::AnyField | Stake::Board => None,
+            },
         }
     }
 
@@ -229,6 +237,13 @@ impl Core {
         let mode = Mode::from_code(&saved.mode).unwrap_or_default();
         let seats = saved.seats.into_iter().map(seat).collect();
         let mut round = Round::new(mode, seats, saved.jokers);
+        round.stake = match (self.kind, saved.decides) {
+            (ContestKind::TicTacToe, Some(at)) => Stake::Field(at),
+            (ContestKind::TicTacToe, None) if saved.mode.is_empty() => Stake::AnyField,
+            (ContestKind::TicTacToe, None) => Stake::Board,
+            (ContestKind::Tournament, Some(at)) => Stake::Duel(at),
+            _ => Stake::Points,
+        };
         round.choice = find_choice(&saved.choice, &self.choices);
         round.drawn_from = find_choice(&saved.drawn_from, &self.choices);
         round.attempt = saved.attempt;
@@ -289,6 +304,7 @@ fn find_options(
         choose_singers: saved.choose_singers,
         difficulty: saved.difficulty,
         source: source.unwrap_or_default(),
+        ..Options::default()
     }
 }
 
@@ -307,30 +323,75 @@ impl Game {
                 }
             }
             Self::Teams(_) => SavedPlan::Teams,
+            Self::TicTacToe(board) => {
+                let rules = board.options.board;
+                let field = |field: &Field| SavedField {
+                    mode: field.mode.code().to_string(),
+                    owner: field.owner,
+                    plain: field.plain,
+                };
+                SavedPlan::TicTacToe(SavedBoard {
+                    size: rules.size,
+                    fields: board.fields().iter().map(field).collect(),
+                    turn: board.turn(),
+                    hidden_modes: rules.hidden_modes,
+                })
+            }
+            Self::Tournament(bracket) => {
+                let rules = bracket.options.bracket;
+                SavedPlan::Tournament(SavedBracket {
+                    slots: bracket.slots().to_vec(),
+                    consolation_slots: bracket.consolation_slots().to_vec(),
+                    duels: bracket.duels().to_vec(),
+                    third_place: rules.third_place,
+                    best_of_three: rules.best_of_three,
+                    consolation: rules.consolation,
+                    bag: codes(bracket.bag()),
+                })
+            }
         };
         self.core().to_saved(plan, library, now)
     }
 
     /// The contest of a file, with the songs of now. A drawn song that is gone can be drawn
     /// again for nothing, and a source that is gone gives way to all songs. The averages for
-    /// the handicap are not known yet. None for a kind that is not built yet.
+    /// the handicap are not known yet. None if its board or bracket makes no sense.
     pub fn from_saved(
         saved: SavedContest,
         library: &[SongIndexEntry],
         finder: &SongFinder<'_>,
         playlists: Vec<(String, Vec<usize>)>,
     ) -> Option<Self> {
-        let table = match &saved.plan {
-            SavedPlan::Single(table) | SavedPlan::League(table) => Some(table.clone()),
-            SavedPlan::Teams => None,
-            SavedPlan::TicTacToe(_) | SavedPlan::Tournament(_) => return None,
-        };
-        let core = Core::from_saved(saved, library, finder, playlists);
-        Some(match table {
-            Some(table) => {
+        let plan = saved.plan.clone();
+        let mut core = Core::from_saved(saved, library, finder, playlists);
+        Some(match plan {
+            SavedPlan::Single(table) | SavedPlan::League(table) => {
                 Challenge::with_core(core, table.at_once, known_modes(&table.bag)).into()
             }
-            None => Party::with_core(core).into(),
+            SavedPlan::Teams => Party::with_core(core).into(),
+            SavedPlan::TicTacToe(board) => {
+                core.options.board = BoardRules {
+                    size: board.size,
+                    hidden_modes: board.hidden_modes,
+                };
+                let field = |field: SavedField| Field {
+                    mode: Mode::from_code(&field.mode).unwrap_or_default(),
+                    owner: field.owner,
+                    plain: field.plain,
+                };
+                let fields = board.fields.into_iter().map(field).collect();
+                Board::with_core(core, fields, board.turn)?.into()
+            }
+            SavedPlan::Tournament(bracket) => {
+                core.options.bracket = BracketRules {
+                    third_place: bracket.third_place,
+                    best_of_three: bracket.best_of_three,
+                    consolation: bracket.consolation,
+                };
+                let slots = [bracket.slots, bracket.consolation_slots];
+                let bag = known_modes(&bracket.bag);
+                Bracket::with_core(core, slots, bracket.duels, bag)?.into()
+            }
         })
     }
 }

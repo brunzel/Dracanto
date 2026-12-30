@@ -7,7 +7,7 @@ use rsing_library::saved_contests::{Presence, SavedContest};
 use rsing_library::stats::Person;
 use rsing_library::{ContestKind, SongIndexEntry};
 
-use super::{Core, Game, Options, Round, Standing, Start};
+use super::{BoardRules, BracketRules, Core, Game, Options, Round, Standing, Start};
 use crate::challenge::RoundFocus;
 use crate::rng::Lcg;
 use crate::rules::{Mode, Verdict};
@@ -57,7 +57,14 @@ fn start(kind: ContestKind, rng: &mut Lcg, library: &[SongIndexEntry]) -> Game {
             }
             (count + more, teams)
         }
-        None => (2 + rng.below(7), Vec::new()),
+        None => {
+            let more = if kind == ContestKind::Tournament {
+                14
+            } else {
+                7
+            };
+            (limits.people.start() + rng.below(more), Vec::new())
+        }
     };
     let sides = if teams.is_empty() {
         people
@@ -66,6 +73,7 @@ fn start(kind: ContestKind, rng: &mut Lcg, library: &[SongIndexEntry]) -> Game {
     };
     let at_once = match kind {
         ContestKind::Teams => sides,
+        ContestKind::TicTacToe | ContestKind::Tournament => 2,
         _ => 2 + rng.below(sides.min(6) - 1),
     };
     let modes = Mode::ALL.into_iter().filter(|_| rng.below(3) == 0);
@@ -75,6 +83,15 @@ fn start(kind: ContestKind, rng: &mut Lcg, library: &[SongIndexEntry]) -> Game {
         choose_singers: rng.below(2) == 0,
         points_by_score: rng.below(3) == 0,
         drawn_pairs: rng.below(3) == 0,
+        board: BoardRules {
+            size: 3 + rng.below(3),
+            hidden_modes: rng.below(2) == 0,
+        },
+        bracket: BracketRules {
+            third_place: rng.below(2) == 0,
+            best_of_three: rng.below(2) == 0,
+            consolation: rng.below(3) > 0,
+        },
         ..Options::default()
     };
     let person = |i| Person::guest(format!("P{i}"));
@@ -83,6 +100,7 @@ fn start(kind: ContestKind, rng: &mut Lcg, library: &[SongIndexEntry]) -> Game {
         people: (0..people).map(person).collect(),
         teams,
         at_once,
+        // A board and a bracket do not ask for it.
         rounds: 4 + rng.below(12),
         options,
         medley_songs: library.len(),
@@ -148,12 +166,28 @@ fn act(game: &mut Game, rng: &mut Lcg, library: &[SongIndexEntry]) {
             }
         }
         16..=22 => sing(game, rng, library),
+        _ if chooses_field(game) => choose_field(game, rng),
         _ if core.chooser().is_some() => choose(game, rng),
         _ => {
             let pool = game.pool(library);
             game.draw(&pool, rng.uniform(0.0, 1.0), payer);
         }
     }
+}
+
+fn chooses_field(game: &Game) -> bool {
+    matches!(game, Game::TicTacToe(board) if board.chooses())
+}
+
+fn choose_field(game: &mut Game, rng: &mut Lcg) {
+    let Game::TicTacToe(board) = game else {
+        panic!("only a board has fields");
+    };
+    let fields = 0..board.fields().len();
+    let free: Vec<_> = fields
+        .filter(|&at| board.fields()[at].owner.is_none())
+        .collect();
+    assert!(board.choose_field(one(rng, &free).unwrap()));
 }
 
 fn choose(game: &mut Game, rng: &mut Lcg) {
@@ -230,6 +264,7 @@ fn check(game: &Game) {
     let seats = match game {
         Game::Challenge(challenge) => challenge.at_once().min(active.len()),
         Game::Teams(_) => active.len(),
+        Game::TicTacToe(_) | Game::Tournament(_) => 2,
     };
     for (number, round) in core.rounds.iter().enumerate().skip(core.completed) {
         let mut sides = round.sides();
@@ -298,7 +333,9 @@ fn finish(game: &mut Game, rng: &mut Lcg, library: &[SongIndexEntry]) {
             return;
         }
         assert!(game.core().waits_for().is_empty());
-        if !game.core().ready() {
+        if chooses_field(game) {
+            choose_field(game, rng);
+        } else if !game.core().ready() {
             let pool = game.pool(library);
             assert!(!game.draw(&pool, rng.uniform(0.0, 1.0), None), "no song");
         } else if game.core().chooser().is_some() {
@@ -322,7 +359,7 @@ fn stored(game: &Game, library: &[SongIndexEntry]) -> SavedContest {
 fn an_evening_of_chance_ends_as_it_should() {
     let library = library();
     for seed in 0..40 {
-        for kind in super::core::tests::KINDS {
+        for kind in ContestKind::ALL {
             let mut rng = crate::rules::seeded(seed);
             let mut game = start(kind, &mut rng, &library);
             check(&game);
@@ -341,9 +378,10 @@ fn an_evening_of_chance_ends_as_it_should() {
                         .iter()
                         .all(|row| row.played == 0));
                     assert_eq!((rows, singers), before, "{kind:?}, seed {seed}");
-                    if !game.finished() {
+                    if !game.finished() && kind != ContestKind::Tournament {
                         // Nobody loses a song. Whoever has fewer of them than others can get
-                        // some more, so that the rounds are full.
+                        // some more, so that the rounds are full. Only in a bracket somebody
+                        // can go on without one.
                         let most = numbers.iter().max().copied().unwrap_or(0);
                         for (side, songs) in numbers.into_iter().enumerate() {
                             let now = to_come(core, side);
@@ -357,6 +395,7 @@ fn an_evening_of_chance_ends_as_it_should() {
             }
             finish(&mut game, &mut rng, &library);
             check(&game);
+            assert!(game.ranks().contains(&1), "{kind:?}, seed {seed}");
         }
     }
 }
@@ -366,7 +405,7 @@ fn a_contest_that_is_loaded_after_every_step_ends_like_one_that_never_stops() {
     let library = library();
     let finder = SongFinder::new(&library);
     for seed in 0..12 {
-        for kind in super::core::tests::KINDS {
+        for kind in ContestKind::ALL {
             let mut chance = [0; 2].map(|_| crate::rules::seeded(1_000 + seed));
             let [mut on, mut off] = [0, 1].map(|i| start(kind, &mut chance[i], &library));
             off.core_mut().id = on.core().id.clone();
@@ -400,6 +439,12 @@ fn a_contest_that_is_loaded_after_every_step_ends_like_one_that_never_stops() {
                             game.entrants(),
                             game.round_seed(),
                             game.pool(&library),
+                        ),
+                        (
+                            game.finished(),
+                            game.ranks(),
+                            game.next_singers(),
+                            game.progress(),
                         ),
                         core.neighbors(&library),
                     )

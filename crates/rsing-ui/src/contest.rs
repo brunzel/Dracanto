@@ -1,5 +1,4 @@
-//! What a Challenge and a team party share: the choices before the start and
-//! the drawing of songs.
+//! What all contests share: the choices before the start and the drawing of songs.
 
 use std::collections::HashSet;
 
@@ -8,6 +7,8 @@ use rsing_library::{ContestKind, GroupBy, Settings, SongIndexEntry};
 use crate::rng::Lcg;
 use crate::rules::{Conditions, Mode};
 
+mod board;
+mod bracket;
 mod core;
 mod game;
 mod neighbors;
@@ -16,7 +17,9 @@ pub(crate) mod plan;
 pub mod points;
 mod saved;
 mod singers;
-pub use core::{Core, Member, NotRecorded, Round, Seat, Side, Standing};
+pub use board::{Board, BoardRules, Field};
+pub use bracket::{Bracket, BracketRules, Duel, Stage};
+pub use core::{Core, Member, NotRecorded, Round, Seat, Side, Stake, Standing};
 pub use game::{Call, Game, Start};
 pub use neighbors::Neighbors;
 pub use people::{Exchange, Refusal};
@@ -218,6 +221,9 @@ pub struct Options {
     pub medley_tagged: bool,
     /// The teams choose who of them sings. Otherwise it is whoever has sung least.
     pub choose_singers: bool,
+    /// Only for Tic Tac Toe, and only for the Tournament.
+    pub board: BoardRules,
+    pub bracket: BracketRules,
     /// Code of the difficulty, the same for everybody.
     pub difficulty: String,
     pub source: Source,
@@ -235,6 +241,8 @@ impl Default for Options {
             points_by_score: false,
             medley_tagged: false,
             choose_singers: false,
+            board: BoardRules::default(),
+            bracket: BracketRules::default(),
             difficulty: rsing_library::DEFAULT_DIFFICULTY.to_string(),
             source: Source::All,
         }
@@ -254,6 +262,8 @@ impl Options {
             points_by_score: settings.points_by_score,
             medley_tagged: settings.medley_tagged,
             choose_singers: false,
+            board: BoardRules::default(),
+            bracket: BracketRules::default(),
             difficulty: settings.difficulty.clone(),
             source: Source::All,
         }

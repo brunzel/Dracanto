@@ -1,8 +1,9 @@
-//! Results, standings and chance of every kind that has standings.
+//! Results, standings and chance. The board and the bracket have more tests of their own.
 
 use super::*;
 use crate::contest::Game;
 
+/// The kinds with standings.
 pub(crate) const KINDS: [ContestKind; 3] =
     [ContestKind::Single, ContestKind::League, ContestKind::Teams];
 
@@ -72,8 +73,12 @@ fn numbers_that_a_kind_does_not_allow_are_refused() {
         !start(League, 2, vec![vec![0, 1], vec![]], 2, 9),
         "an empty team"
     );
-    // Nobody can begin what is not built yet.
-    assert!(!start(TicTacToe, 4, dealt(4, 2), 2, 9) && !start(Tournament, 4, vec![], 2, 3));
+    assert!(start(TicTacToe, 20, dealt(20, 2), 2, 0));
+    assert!(!start(TicTacToe, 6, dealt(6, 3), 2, 0), "a third team");
+    assert!(!start(TicTacToe, 4, dealt(4, 2), 3, 0));
+    assert!(start(Tournament, 3, vec![], 2, 0) && start(Tournament, 16, vec![], 2, 0));
+    assert!(!start(Tournament, 2, vec![], 2, 0) && !start(Tournament, 17, vec![], 2, 0));
+    assert!(!start(Tournament, 4, vec![], 3, 0));
 }
 
 #[test]
@@ -255,14 +260,18 @@ fn the_end_before_the_last_round_keeps_what_was_planned() {
 /// Every mode that is offered can be sung and recorded with as many singers as it says.
 #[test]
 fn every_offered_mode_can_be_sung_by_two_to_six() {
-    for kind in KINDS {
+    for kind in ContestKind::ALL {
         let limits = kind.limits();
         for at_once in limits.singers.clone() {
             for mode in Mode::ALL {
                 let teams = limits.teams.is_some();
                 let start = Start {
                     kind,
-                    people: people(if teams { 2 * at_once } else { at_once }),
+                    people: people(if teams {
+                        2 * at_once
+                    } else {
+                        at_once.max(*limits.people.start())
+                    }),
                     teams: if teams {
                         dealt(2 * at_once, at_once)
                     } else {
@@ -282,7 +291,12 @@ fn every_offered_mode_can_be_sung_by_two_to_six() {
                 let offered = mode.obstacle(with).is_none();
                 let mut game = Game::start(start).unwrap();
                 let expected = if offered { mode } else { Mode::Duel };
-                while !game.finished() {
+                if let Game::TicTacToe(board) = &mut game {
+                    assert!(board.choose_field(0));
+                }
+                // A field and a duel that nobody has won are normal ones the next time.
+                let rounds = if KINDS.contains(&kind) { 2 } else { 1 };
+                while game.core().completed < rounds {
                     assert_eq!(game.mode(), Some(expected), "{kind:?} with {at_once}");
                     for _ in 0..5 {
                         if !game.core().ready() {

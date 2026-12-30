@@ -6,7 +6,7 @@
 use rsing_library::stats::Person;
 use rsing_library::{ContestKind, SongIndexEntry};
 
-use super::{Core, NotRecorded, Options};
+use super::{Board, Bracket, Core, NotRecorded, Options, Stake};
 use crate::challenge::Challenge;
 use crate::party::Party;
 use crate::rules::{Conditions, Entrant, Mode, Verdict};
@@ -15,6 +15,8 @@ pub enum Game {
     /// Everybody against everybody, single people or the teams of a League.
     Challenge(Challenge),
     Teams(Party),
+    TicTacToe(Board),
+    Tournament(Bracket),
 }
 
 /// All that a contest needs to begin.
@@ -27,6 +29,7 @@ pub struct Start {
     pub teams: Vec<Vec<usize>>,
     /// Singers in each round. In Teams all teams sing in every round.
     pub at_once: usize,
+    /// Only a Challenge and Teams have a number of rounds.
     pub rounds: usize,
     pub options: Options,
     /// Songs of the source that have a section for a medley.
@@ -56,9 +59,7 @@ impl Start {
             && members.into_iter().eq(everybody);
         fits.then_some(sides)
     }
-}
 
-impl Start {
     /// What decides which modes can be played.
     pub fn conditions(&self) -> Conditions {
         Conditions {
@@ -101,13 +102,26 @@ impl From<Party> for Game {
     }
 }
 
+impl From<Board> for Game {
+    fn from(board: Board) -> Self {
+        Self::TicTacToe(board)
+    }
+}
+
+impl From<Bracket> for Game {
+    fn from(bracket: Bracket) -> Self {
+        Self::Tournament(bracket)
+    }
+}
+
 impl Game {
-    /// None if the kind does not allow these numbers, or if it is not built yet.
+    /// None if the kind does not allow these numbers.
     pub fn start(start: Start) -> Option<Self> {
         match start.kind {
             ContestKind::Single | ContestKind::League => Challenge::start(start).map(Self::from),
             ContestKind::Teams => Party::start(start).map(Self::from),
-            ContestKind::TicTacToe | ContestKind::Tournament => None,
+            ContestKind::TicTacToe => Board::start(start).map(Self::from),
+            ContestKind::Tournament => Bracket::start(start).map(Self::from),
         }
     }
 
@@ -116,6 +130,8 @@ impl Game {
         match self {
             Self::Challenge(challenge) => challenge,
             Self::Teams(party) => party,
+            Self::TicTacToe(board) => board,
+            Self::Tournament(bracket) => bracket,
         }
     }
 
@@ -123,6 +139,8 @@ impl Game {
         match self {
             Self::Challenge(challenge) => challenge,
             Self::Teams(party) => party,
+            Self::TicTacToe(board) => board,
+            Self::Tournament(bracket) => bracket,
         }
     }
 
@@ -146,15 +164,48 @@ impl Game {
         round.map(super::Round::singers).unwrap_or_default()
     }
 
-    /// The mode of the round that is sung or comes next.
+    /// The places of those who sing after them, as far as they are known.
+    pub fn next_singers(&self) -> Vec<usize> {
+        if let Self::Tournament(bracket) = self {
+            // It can be one of the next stage, for which there is no round yet.
+            let duel = bracket.next_duel().map(|at| &bracket.duels()[at]);
+            return duel.map_or(Vec::new(), |duel| {
+                duel.sides.into_iter().flatten().collect()
+            });
+        }
+        let core = self.core();
+        let round = core.current().and(core.rounds.get(core.completed + 1));
+        round.map(super::Round::singers).unwrap_or_default()
+    }
+
+    /// The mode of the round that is sung or comes next. None if somebody has to choose a field
+    /// first.
     pub fn mode(&self) -> Option<Mode> {
-        self.core().current().map(|round| round.mode)
+        let round = self.core().current();
+        let round = round.filter(|round| round.stake != Stake::AnyField);
+        round.map(|round| round.mode)
     }
 
     pub fn finished(&self) -> bool {
+        self.core().finished()
+    }
+
+    /// The rank of every side, from 1 on. On a board and in a bracket nobody has one before
+    /// somebody has won.
+    pub fn ranks(&self) -> Vec<usize> {
         match self {
-            Self::Challenge(challenge) => challenge.finished(),
-            Self::Teams(party) => party.finished(),
+            Self::Challenge(_) | Self::Teams(_) => self.core().ranks(),
+            Self::TicTacToe(board) => board.ranks(),
+            Self::Tournament(bracket) => bracket.ranks(),
+        }
+    }
+
+    /// How far it has got, from 0 to 1.
+    pub fn progress(&self) -> f32 {
+        match self {
+            Self::Challenge(_) | Self::Teams(_) => self.core().progress(),
+            Self::TicTacToe(board) => board.progress(),
+            Self::Tournament(bracket) => bracket.progress(),
         }
     }
 
@@ -190,6 +241,9 @@ impl Game {
             && !match self {
                 Self::Challenge(challenge) => challenge.draw_song(pool, random),
                 Self::Teams(party) => party.draw_song(pool, random, side),
+                Self::TicTacToe(_) | Self::Tournament(_) => {
+                    self.core_mut().draw(pool, random, side)
+                }
             }
     }
 
@@ -198,6 +252,7 @@ impl Game {
         match self {
             Self::Challenge(challenge) => challenge.discard_song(song),
             Self::Teams(party) => party.discard_song(song),
+            Self::TicTacToe(_) | Self::Tournament(_) => self.core_mut().discard(song),
         }
     }
 
@@ -224,6 +279,8 @@ impl Game {
         match self {
             Self::Challenge(challenge) => challenge.record(round, verdict),
             Self::Teams(party) => party.record(round, verdict),
+            Self::TicTacToe(board) => board.record(round, verdict),
+            Self::Tournament(bracket) => bracket.record(round, verdict),
         }
     }
 

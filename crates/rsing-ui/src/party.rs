@@ -341,11 +341,6 @@ impl Party {
         }
     }
 
-    /// All rounds were sung, somebody has ended it, or only one team is left.
-    pub fn finished(&self) -> bool {
-        self.core.end.is_some()
-    }
-
     /// A seat for every team that still takes part. Singers who are known stay.
     fn seats(&self, round: Option<&Round>) -> Vec<Seat> {
         let known = |side| round?.seats.iter().find(|seat| seat.side == side).copied();

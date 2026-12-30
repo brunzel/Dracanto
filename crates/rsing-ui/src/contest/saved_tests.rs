@@ -1,10 +1,10 @@
 //! What a contest does with a file from another day. That nothing is lost on the way is tested
 //! by whole evenings.
 
-use rsing_library::saved_contests::{SavedBoard, SavedEnd};
+use rsing_library::saved_contests::SavedEnd;
 
 use super::*;
-use crate::contest::core::tests::{game, sing};
+use crate::contest::core::tests::{dealt, game, people, sing};
 use crate::contest::tests::song;
 
 /// Songs of three folders, each with its own key.
@@ -174,15 +174,36 @@ fn a_contest_that_was_over_is_over() {
 }
 
 #[test]
-fn kinds_that_are_not_built_yet_are_not_opened() {
+fn a_board_that_makes_no_sense_is_not_opened() {
     let songs = library();
-    let mut saved = begun(Options::default(), &songs).to_saved(&songs, 1);
-    saved.plan = SavedPlan::TicTacToe(SavedBoard {
-        size: 3,
-        fields: Vec::new(),
-        turn: 0,
-        hidden_modes: false,
-    });
-    let finder = SongFinder::new(&songs);
-    assert!(Game::from_saved(saved, &songs, &finder, Vec::new()).is_none());
+    let start = |kind, teams| {
+        let start = crate::contest::Start {
+            kind,
+            people: people(4),
+            teams,
+            at_once: 2,
+            rounds: 4,
+            options: Options::default(),
+            medley_songs: 0,
+            seed: 1,
+        };
+        Game::start(start).unwrap().to_saved(&songs, 1)
+    };
+    let saved = start(ContestKind::TicTacToe, dealt(4, 2));
+    let SavedPlan::TicTacToe(board) = saved.plan.clone() else {
+        panic!("a board");
+    };
+    let opens = |mut saved: SavedContest, size: usize, fields: usize| {
+        let mut board = board.clone();
+        board.size = size;
+        board.fields.resize(fields, board.fields[0].clone());
+        saved.plan = SavedPlan::TicTacToe(board);
+        let finder = SongFinder::new(&songs);
+        Game::from_saved(saved, &songs, &finder, Vec::new()).is_some()
+    };
+    assert!(opens(saved.clone(), 3, 9) && opens(saved.clone(), 5, 25));
+    assert!(!opens(saved.clone(), 3, 8) && !opens(saved.clone(), 2, 4));
+    assert!(!opens(saved, 6, 36));
+    let four = start(ContestKind::Single, Vec::new());
+    assert!(!opens(four, 3, 9), "a board is for two sides");
 }

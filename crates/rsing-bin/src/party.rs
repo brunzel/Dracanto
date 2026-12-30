@@ -425,7 +425,7 @@ impl App {
                 _ => {}
             },
             Page::Table => {
-                let finished = page.party().is_none_or(Party::finished);
+                let finished = page.party().is_none_or(|party| party.finished());
                 match key {
                     KeyCode::Escape if !finished => {
                         self.open_confirmation(AppState::ConfirmPartyExit);

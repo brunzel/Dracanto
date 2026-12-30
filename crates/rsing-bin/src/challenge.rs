@@ -117,7 +117,7 @@ impl App {
     pub(super) fn song_selection_state(&self) -> AppState {
         match &self.contest.game {
             Some(contest::Game::Challenge(_)) => AppState::ChallengeRound,
-            Some(contest::Game::Teams(_)) => AppState::Party,
+            Some(_) => AppState::Party,
             None if self.open_mic.page.running => AppState::OpenMic,
             None if self.medley.enabled => AppState::Medley,
             None => AppState::SongSelect,

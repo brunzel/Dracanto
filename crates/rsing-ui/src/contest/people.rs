@@ -22,6 +22,8 @@ pub enum Refusal {
     Name(usize),
     /// So many people can take part, or be in one team.
     Full(usize),
+    /// The bracket is drawn: nobody joins it, and whoever has left does not come back.
+    Drawn,
 }
 
 /// What happens if somebody gets the place of somebody else.
@@ -49,7 +51,7 @@ fn average(numbers: impl Iterator<Item = usize>) -> Option<usize> {
 
 impl Core {
     fn open_place(&self, place: usize) -> Result<&Member, Refusal> {
-        if self.over() {
+        if self.finished() {
             return Err(Refusal::Over);
         }
         self.people.get(place).ok_or(Refusal::Gone)
@@ -160,9 +162,18 @@ impl Core {
         Ok(())
     }
 
+    /// Whether more people can take part than those of now.
+    fn joinable(&self) -> Result<(), Refusal> {
+        match self.kind {
+            ContestKind::Tournament => Err(Refusal::Drawn),
+            _ => Ok(()),
+        }
+    }
+
     /// Whoever comes back gets the old place with its points. True if the side was without
     /// people before.
     fn come_back(&mut self, place: usize) -> Result<bool, Refusal> {
+        self.joinable()?;
         let name = self.open_place(place)?.name();
         if let Some(same) = self.place_of(name).filter(|&same| same != place) {
             return Err(Refusal::Name(same));
@@ -265,9 +276,10 @@ impl Game {
     /// name gets the old place back, also in another team. Returns the place.
     pub fn join(&mut self, person: Person, team: Option<usize>) -> Result<usize, Refusal> {
         let core = self.core_mut();
-        if core.over() {
+        if core.finished() {
             return Err(Refusal::Over);
         }
+        core.joinable()?;
         if let Some(same) = core.place_of(&person.name) {
             return Err(Refusal::Name(same));
         }
@@ -311,6 +323,8 @@ impl Game {
         match self {
             Self::Challenge(challenge) => challenge.people_changed(joined),
             Self::Teams(party) => party.people_changed(),
+            Self::TicTacToe(board) => board.people_changed(),
+            Self::Tournament(bracket) => bracket.settle(),
         }
         self.core_mut().changed();
     }
