@@ -2,6 +2,8 @@
 //! same one sings together. The page shows the picture for the phones, who sings next, who
 //! is there, and after every round the standings.
 
+mod automatic;
+
 use crate::inks::{good, ink};
 use rsing_render::*;
 
@@ -9,6 +11,8 @@ use crate::i18n::{message, numbered, tr};
 use crate::pointer::Action;
 use crate::starlight;
 use crate::stats::Canvas;
+
+pub use automatic::{Automatic, Step, PATIENCE_MS};
 
 pub const TITLE: &str = "Open Mic";
 pub const SING_WITH_PHONE: &str = "Sing with your phone";
@@ -26,6 +30,16 @@ const TABLE_ROWS: usize = 9;
 /// Why the queue changes its order, see `Wishes::queue` in `rsing-phone`.
 const RULE: &str = "Whoever has not sung for longest sings next.";
 const WARM_UP: &str = "All microphones work. Warm up, then start the song.";
+/// The buttons of a controller on this page, where they are others than elsewhere.
+const PAD: [(&str, &[PadSign]); 7] = [
+    ("Tab", &[PadSign::RightShoulder]),
+    ("Space", &[PadSign::North]),
+    ("F2", &[PadSign::Stick]),
+    ("Delete", &[PadSign::West]),
+    ("A", &[PadSign::RightTrigger]),
+    ("L", &[PadSign::LeftTrigger]),
+    ("P", &[]),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
@@ -40,6 +54,10 @@ pub enum Target {
     Profile(usize),
     /// Take the first group off the queue.
     Dissolve,
+    /// Stop the automatic start, or let it go on.
+    Automatic,
+    /// The group on the stage sings after the next one.
+    Later,
     Print,
     StartOver,
     Back,
@@ -72,6 +90,7 @@ pub struct OpenMic {
     pub table: bool,
     pub guest: usize,
     pub notice: Option<&'static str>,
+    pub automatic: Automatic,
 }
 
 impl OpenMic {
@@ -106,7 +125,7 @@ impl OpenMic {
     }
 
     /// The place of each row; equal averages share it.
-    fn place(&self, row: usize) -> usize {
+    pub fn place(&self, row: usize) -> usize {
         let average = self.standings[row].average();
         let first = self.standings.iter().position(|s| s.average() == average);
         first.unwrap_or(row) + 1
@@ -126,11 +145,12 @@ impl OpenMic {
         };
     }
 
-    /// Everybody begins again with nothing.
+    /// The standings begin again, and the rounds with them.
     pub fn start_over(&mut self) {
         *self = OpenMic {
             running: self.running,
             rounds: self.rounds,
+            automatic: self.automatic.clone(),
             ..OpenMic::default()
         };
     }
@@ -206,6 +226,25 @@ pub struct Party {
 pub struct Check {
     pub song: String,
     pub singers: Vec<Checked>,
+    /// How long the group has been on the stage.
+    pub waited_ms: f64,
+}
+
+impl Check {
+    fn ready(&self) -> bool {
+        self.singers.iter().all(|singer| singer.problem.is_none())
+    }
+
+    /// Whose microphone is missing, once everybody has had the time to get it.
+    fn missing(&self) -> Option<String> {
+        if self.ready() || self.waited_ms < PATIENCE_MS {
+            return None;
+        }
+        let missing = self.singers.iter().filter(|s| s.problem.is_some());
+        let names: Vec<_> = missing.map(|singer| singer.name.as_str()).collect();
+        let names = [("names", names.join(", "))];
+        Some(message("Not ready yet: {names}", &names))
+    }
 }
 
 /// The microphone of one singer before the song.
@@ -268,12 +307,16 @@ pub fn draw(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     let font = FontSpec::heading(44.0 * c.scale);
     let (x, y) = (c.left + 80.0 * c.scale, 58.0 * c.scale);
     let headline = mode.headline();
-    let room = 1_120.0 * c.scale;
+    // After the last round, nothing starts any more.
+    let room = if mode.finished() { 1_120.0 } else { 560.0 } * c.scale;
     starlight::label(c.text, c.gpu, c.list, &headline, x, y, font, TEXT, room);
+    if !mode.finished() {
+        draw_automatic(mode, scene.party.check.is_some(), c);
+    }
 
     draw_door(scene, c);
     if let Some(check) = &scene.party.check {
-        draw_check(check, c);
+        draw_check(check, mode.automatic.runs(), c);
     } else if mode.table {
         draw_table(mode, c);
     } else {
@@ -282,9 +325,15 @@ pub fn draw(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     }
 
     if let Some(check) = &scene.party.check {
-        let ready = check.singers.iter().all(|singer| singer.problem.is_none());
+        if !scene.party.queue.is_empty() {
+            let later = [424.0, 624.0, 224.0, 44.0];
+            c.button(tr("Later"), later, act(Target::Later), false);
+        }
         c.button(
-            tr(if ready { "Sing now" } else { "Start anyway" }),
+            tr(match check.ready() {
+                true => "Sing now",
+                false => "Start anyway",
+            }),
             [664.0, 624.0, 296.0, 44.0],
             act(Target::Start),
             true,
@@ -295,7 +344,8 @@ pub fn draw(scene: &Scene<'_>, c: &mut Canvas<'_>) {
             act(Target::Back),
             false,
         );
-        return;
+        let hint = "Enter: sing · A: automatic · L: next ones first · Esc: back";
+        return draw_hint(hint, mode, c);
     }
     let caption = if mode.finished() {
         "Go on without an end"
@@ -322,18 +372,79 @@ pub fn draw(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         act(Target::Back),
         false,
     );
-    let ink = if mode.notice.is_some() {
-        DANGER
-    } else {
-        TEXT_DIM
+    let hint = "Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · A: automatic · P: print";
+    draw_hint(hint, mode, c);
+}
+
+/// What the keys do, or what has just gone wrong.
+fn draw_hint(hint: &'static str, mode: &OpenMic, c: &mut Canvas<'_>) {
+    let hint = crate::pad::hint_with(hint, &PAD);
+    let (value, ink) = match mode.notice {
+        Some(notice) => (tr(notice), DANGER),
+        None => (hint.as_ref(), TEXT_DIM),
     };
-    let hint = crate::pad::hint(
-        "Enter: sing · Tab: standings · Space: organizer · F2: profile · Delete: remove · P: print",
-    );
-    let value = mode.notice.map_or(hint.as_ref(), tr);
     let r = c.rect(80.0, 681.0, 1_120.0, 26.0);
     let font = FontSpec::body(17.0 * c.scale);
     starlight::button_content(c.text, c.gpu, c.list, value, r, font, ink, None);
+}
+
+/// What happens by itself next, and the button that stops it.
+fn draw_automatic(mode: &OpenMic, checks: bool, c: &mut Canvas<'_>) {
+    let automatic = &mode.automatic;
+    let runs = automatic.runs();
+    let caption = if runs { "Stop" } else { "Start automatically" };
+    let button = [976.0, 66.0, 224.0, 40.0];
+    c.button(tr(caption), button, act(Target::Automatic), false);
+    let (text, shade, size) = match automatic.left_s() {
+        Some(left) => (countdown(automatic, left), ink(GOLD, 4.5), 22.0),
+        None if !runs => return,
+        None if checks => (
+            tr("Starts when everybody is ready").to_string(),
+            TEXT_DIM,
+            16.0,
+        ),
+        None => (
+            tr("The songs start by themselves.").to_string(),
+            TEXT_DIM,
+            16.0,
+        ),
+    };
+    let r = c.rect(660.0, 66.0, 300.0, 40.0);
+    let font = FontSpec::body(size * c.scale);
+    starlight::button_content(c.text, c.gpu, c.list, &text, r, font, shade, None);
+}
+
+/// "Next group in 8 s". It ends with 1, because 0 is the moment when it happens.
+fn countdown(automatic: &Automatic, left: f64) -> String {
+    let text = match automatic.step() {
+        Some(Step::Start) => "The song starts in {n} s",
+        Some(Step::Leave) => "Continues in {n} s",
+        _ => "Next group in {n} s",
+    };
+    numbered(text, left.ceil().max(1.0) as usize)
+}
+
+/// The results tell that they close by themselves. A click lets them stay open.
+pub fn draw_closing(automatic: &Automatic, c: &mut Canvas<'_>) {
+    let Some(left) = automatic.left_s() else {
+        return;
+    };
+    let stop = match crate::pad::key_with("A", &PAD) {
+        Some(key) => format!("{key}: {}", tr("Stop")),
+        None => tr("Stop").to_string(),
+    };
+    let text = format!("{} · {stop}", countdown(automatic, left));
+    let font = FontSpec::body(17.0 * c.scale);
+    let width = c.text.measure(&text, font, None).0 / c.scale + 44.0;
+    let r = c.rect(24.0, 663.0, width.min(420.0), 34.0);
+    let radius = r.h / 2.0;
+    c.list.rrect(r.x, r.y, r.w, r.h, radius, SURFACE);
+    c.list
+        .rrect_stroke(r.x, r.y, r.w, r.h, radius, c.scale, PANEL_BORDER);
+    let shade = ink(GOLD, 4.5);
+    starlight::button_content(c.text, c.gpu, c.list, &text, r, font, shade, None);
+    let region = crate::pointer::HitRegion::new(r, act(Target::Automatic));
+    c.hits.push(region.rounded(radius));
 }
 
 /// The way in for the phones, and how long the evening is.
@@ -363,7 +474,7 @@ fn draw_door(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     c.stepper(&rounds, [80.0, 624.0, 320.0, 44.0], steps, false, false);
 }
 
-fn draw_check(check: &Check, c: &mut Canvas<'_>) {
+fn draw_check(check: &Check, automatic: bool, c: &mut Canvas<'_>) {
     panel(
         c,
         Rect::new(424.0, 136.0, 776.0, 468.0),
@@ -375,10 +486,12 @@ fn draw_check(check: &Check, c: &mut Canvas<'_>) {
         let row = Rect::new(444.0, 218.0 + player as f32 * height, 736.0, height);
         draw_checked(player, singer, row, c);
     }
-    if check.singers.iter().all(|singer| singer.problem.is_none()) {
+    let warm_up = || tr(WARM_UP).to_string();
+    let ready = (check.ready() && !automatic).then(warm_up);
+    if let Some(text) = ready.or_else(|| check.missing()) {
         let r = c.rect(444.0, 566.0, 736.0, 28.0);
         let font = FontSpec::body(17.0 * c.scale);
-        starlight::button_content(c.text, c.gpu, c.list, tr(WARM_UP), r, font, TEXT, None);
+        starlight::button_content(c.text, c.gpu, c.list, &text, r, font, TEXT, None);
     }
 }
 
@@ -584,7 +697,7 @@ fn draw_table(mode: &OpenMic, c: &mut Canvas<'_>) {
     }
     if mode.played > 0 {
         let again = [1_020.0, 144.0, 168.0, 28.0];
-        c.button(tr("Start over"), again, act(Target::StartOver), false);
+        c.button(tr("New standings"), again, act(Target::StartOver), false);
     }
 }
 

@@ -23,6 +23,7 @@ impl App {
             Entry::Medley => self.open_medley(),
             Entry::Challenge => self.open_challenge(),
             Entry::Teams => self.open_party(),
+            Entry::OpenMic if self.open_saved_page(entry) => {}
             Entry::OpenMic => self.open_open_mic(),
             // No page has a card of these yet.
             Entry::Karaoke | Entry::TicTacToe | Entry::Tournament => {}
@@ -39,8 +40,9 @@ impl App {
     }
 
     /// The page behind Sing or Party, on one of its cards.
-    fn open_cards(&mut self, state: AppState) {
+    pub(super) fn open_cards(&mut self, state: AppState) {
         self.game.state = state;
+        self.refresh_cards();
         if let Some(page) = self.card_page() {
             page.focus(page.cursor);
         }

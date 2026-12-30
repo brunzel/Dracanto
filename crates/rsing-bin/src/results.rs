@@ -142,6 +142,12 @@ impl App {
     /// Only keys that mean something here complete the reveal, so that turning
     /// up the volume does not.
     pub(super) fn results_key(&mut self, key: KeyCode) {
+        let evening = &self.open_mic.page;
+        if key == KeyCode::KeyA && evening.running && !evening.finished() {
+            return self.open_mic_target(rsing_ui::open_mic::Target::Automatic);
+        }
+        // Whoever presses a key wants to see them longer.
+        self.open_mic.page.automatic.stay();
         let known = matches!(
             key,
             KeyCode::Enter

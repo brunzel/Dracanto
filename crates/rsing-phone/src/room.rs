@@ -9,7 +9,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use rsing_library::stats::Person;
-use rsing_platform::mic::{self, MicState, RemoteInput, RemotePitch};
+use rsing_platform::mic::{self, RemoteInput, RemotePitch};
 use rsing_scoring::delay_tones::{evaluate, median, quantile, Heard, Outcome};
 
 use crate::songs::Songs;
@@ -391,6 +391,16 @@ struct Entered {
 }
 
 impl Inside {
+    /// Whoever was removed during a check does not come back with the others.
+    fn forget_removed(&mut self) {
+        let guests = self.wishes.queue().flat_map(|group| group.guests.iter());
+        let gone = guests.filter(|guest| self.guest(&guest.id).is_none());
+        let gone: Vec<_> = gone.map(|guest| guest.id.clone()).collect();
+        for id in gone {
+            self.wishes.forget(&id);
+        }
+    }
+
     fn everybody(&self) -> Vec<Singer> {
         let here = self.phones.iter().filter(|p| !p.vacant() && !p.absent);
         let phones = here.map(|phone| Singer {
@@ -1150,34 +1160,26 @@ impl Room {
     pub fn return_group(&self) {
         let mut inside = self.inside();
         inside.wishes.take_back();
-        // Whoever was removed meanwhile does not come back with the others.
-        let guests = inside.wishes.queue().flat_map(|group| group.guests.iter());
-        let gone = guests.filter(|guest| inside.guest(&guest.id).is_none());
-        let gone: Vec<_> = gone.map(|guest| guest.id.clone()).collect();
-        for id in gone {
-            inside.wishes.forget(&id);
-        }
+        inside.forget_removed();
+    }
+
+    /// The next group is on the stage from now on, and the one that was there comes after
+    /// it. `None` if nobody else waits: then everything stays.
+    pub fn later(&self) -> Option<Group> {
+        let mut inside = self.inside();
+        let next = inside.wishes.later();
+        inside.forget_removed();
+        next
     }
 
     pub fn dissolve_group(&self, id: u64) {
         self.inside().wishes.dissolve(id);
     }
 
-    /// What `person` would sing into now, for the pages before a round.
+    /// What `person` would sing into now, for the pages before a round. Somebody whose phone
+    /// is off or away has nothing until another microphone is chosen.
     pub fn voice(&self, person: &str) -> Voice {
         self.inside().voice(person)
-    }
-
-    /// Who of `singers` has a phone but no microphone that is on: neither this phone nor
-    /// another one. The phone is off, or away.
-    pub fn undecided(&self, singers: &[String]) -> Vec<(String, MicState)> {
-        let inside = self.inside();
-        let missing = |singer: &String| match inside.voice(singer) {
-            Voice::Off => Some((singer.clone(), MicState::Off)),
-            Voice::Away => Some((singer.clone(), MicState::Away)),
-            Voice::NoPhone | Voice::Wired(_) | Voice::On => None,
-        };
-        singers.iter().filter_map(missing).collect()
     }
 
     pub fn leave_stage(&self) {
@@ -1465,11 +1467,12 @@ mod tests {
         room.hear(ada, one, &[]);
         assert_eq!(room.microphones()[0], ada_has(phone("Ada (iPhone)")));
         // The same at the computer, also with the phone of somebody else.
-        let singers = ["Ada", "Bob"].map(String::from);
-        assert!(room.undecided(&singers).is_empty());
+        assert_eq!(
+            ["Ada", "Bob"].map(|name| room.voice(name)),
+            [Voice::On, Voice::On]
+        );
         room.rest(ada, one);
-        let off = [("Ada".to_string(), MicState::Off)];
-        assert_eq!(room.undecided(&singers), off, "hers is off");
+        assert_eq!(room.voice("Ada"), Voice::Off, "hers is off");
         room.hear(ada, one, &[]);
         assert!(room.give("Bob", &wired(0)));
         assert!(room.microphones().contains(&bob_has(wired(0))));
@@ -1774,7 +1777,7 @@ mod tests {
         assert_eq!(input(&room).state(), mic::MicState::Off);
         room.hear(ada, one, &[]);
         assert_eq!(input(&room).state(), mic::MicState::Works);
-        assert!(room.undecided(&["Ada".to_string()]).is_empty());
+        assert_eq!(room.voice("Ada"), Voice::On);
 
         // Another browser of the same person takes the place of the old one.
         let room = next();
@@ -1918,7 +1921,7 @@ mod tests {
         room.set_people(names(&room));
         let phone = ("Alex 2 (iPhone)".to_string(), 0);
         assert_eq!(room.microphones(), [("Alex 2".to_string(), phone)]);
-        assert!(room.undecided(&names(&room)).is_empty());
+        assert_eq!(room.voice("Alex 2"), Voice::On);
         room.enter(hello("a", "Alex")).unwrap();
         assert_eq!(names(&room), ["Alex", "Alex 2"]);
     }
@@ -2041,10 +2044,9 @@ mod tests {
         let room = party();
         let (place, connection) = room.enter(hello("a", "Ada")).unwrap();
         room.set_people(names(&room));
-        let ada = |state| [("Ada".to_string(), state)];
-        assert_eq!(room.undecided(&names(&room)), ada(MicState::Off));
+        assert_eq!(room.voice("Ada"), Voice::Off);
         room.leave(place, connection);
-        assert_eq!(room.undecided(&names(&room)), ada(MicState::Away));
+        assert_eq!(room.voice("Ada"), Voice::Away);
     }
 
     #[test]

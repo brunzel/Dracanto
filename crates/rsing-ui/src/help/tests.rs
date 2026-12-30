@@ -204,6 +204,7 @@ fn every_setting_and_every_screen_has_a_page() {
             MainMenu,
             SingMenu,
             PartyMenu,
+            SavedGame,
             OpenMic,
             Medley,
             Stats,

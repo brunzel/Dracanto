@@ -51,6 +51,7 @@ mod rng;
 pub mod rules;
 pub mod rules_screen;
 pub mod run_up;
+pub mod saved_page;
 pub mod screen_keyboard;
 pub mod screens;
 pub mod scroll_bar;

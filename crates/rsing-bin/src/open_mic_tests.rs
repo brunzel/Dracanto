@@ -4,12 +4,13 @@ use rsing_phone::Phones;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// The mode with a real page for phones, which only this computer can reach.
-fn evening(songs: &[&str]) -> (App, Evening) {
+pub(crate) fn evening(songs: &[&str]) -> (App, Evening) {
     static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let folder = std::env::temp_dir().join(format!("rsing-open-{}-{count}", std::process::id()));
     let address = Ipv4Addr::LOCALHOST.into();
-    let phones = Phones::open(&folder, address, 18_443).unwrap();
+    // Any free port: many tests run at the same time.
+    let phones = Phones::open(&folder, address, 0).unwrap();
     let mut app = crate::medley::tests::app();
     app.game.library = songs
         .iter()
@@ -31,7 +32,7 @@ fn evening(songs: &[&str]) -> (App, Evening) {
     (app, Evening { folder })
 }
 
-struct Evening {
+pub(crate) struct Evening {
     folder: PathBuf,
 }
 
@@ -41,7 +42,7 @@ impl Drop for Evening {
     }
 }
 
-fn join(app: &App, name: &str) -> (usize, u64) {
+pub(crate) fn join(app: &App, name: &str) -> (usize, u64) {
     let room = app.phone_desk.room().unwrap();
     let hello = Hello {
         id: name,
@@ -51,7 +52,7 @@ fn join(app: &App, name: &str) -> (usize, u64) {
     room.enter(hello).unwrap()
 }
 
-fn wish(app: &App, (place, connection): (usize, u64), song: &str) {
+pub(crate) fn wish(app: &App, (place, connection): (usize, u64), song: &str) {
     assert!(app.phone_desk.room().unwrap().wish(place, connection, song));
 }
 
@@ -206,6 +207,260 @@ fn also_with_every_microphone_ready_a_person_starts_the_song() {
     app.follow_open_mic(16.0);
     assert_eq!(ready(&app), None);
     assert!(app.phone_desk.room().unwrap().sings());
+}
+
+/// The page is seen for a while.
+fn wait(app: &mut App, seconds: usize) {
+    (0..seconds * 10).for_each(|_| app.follow_open_mic(100.0));
+}
+
+/// Every microphone of the group arrives, but nobody has sung into it yet.
+fn hear(app: &mut App) {
+    let mut mic = microphones::SetupMic::sample([MicState::Works; MAX_PLAYERS], [0.5; MAX_PLAYERS]);
+    mic.heard.fill(true);
+    app.setup_mic = Some(mic);
+}
+
+/// What the phone of a singer says about the turn.
+fn turn(app: &App, (place, connection): (usize, u64)) -> Option<rsing_phone::stage::Turn> {
+    let room = app.phone_desk.room().unwrap();
+    room.answer(place, connection, 0.0, None, None)
+        .unwrap()
+        .turn
+}
+
+/// Two guests with phones that are on wait for `song`, and the songs begin by themselves.
+fn automatic(songs: &[&str]) -> (App, Evening, [(usize, u64); 2]) {
+    let (mut app, evening) = evening(songs);
+    let guests = [join(&app, "Ada"), join(&app, "Bob")];
+    for guest in guests {
+        wish(&app, guest, &format!("key{}", songs[0]));
+        turn_on(&app, guest);
+    }
+    app.follow_phones(0.0);
+    app.key_down(KeyCode::KeyA, None);
+    assert!(app.open_mic.page.automatic.runs());
+    (app, evening, guests)
+}
+
+/// The song was sung to its end.
+fn sing(app: &mut App) {
+    assert_eq!(app.game.state, AppState::Countdown);
+    app.game.state = AppState::Results;
+    app.results = vec![rsing_ui::ResultRow {
+        name: "Ada".into(),
+        score: 5_000,
+        ..Default::default()
+    }];
+    app.open_results();
+    app.record_open_round();
+}
+
+#[test]
+fn the_songs_begin_by_themselves_and_the_phones_count_down_with_the_pages() {
+    let (mut app, _evening, [ada, _]) = automatic(&["One", "Two"]);
+    assert!(app.settings.open_mic_autostart, "also on another evening");
+    wait(&mut app, 9);
+    assert!(app.open_mic.check.is_none());
+    let next = turn(&app, ada).unwrap();
+    assert!(!next.now && next.begins_in.unwrap() <= 1.2, "{next:?}");
+    assert_eq!(
+        (next.mode.as_str(), &next.with[..]),
+        ("Open Mic", &["Bob".to_string()][..])
+    );
+    wait(&mut app, 2);
+    assert!(app.open_mic.check.is_some(), "after ten seconds");
+    // They have time to warm up once everything works.
+    wait(&mut app, 30);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    assert_eq!(turn(&app, ada).unwrap().begins_in, None);
+    hear(&mut app);
+    wait(&mut app, 19);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    let now = turn(&app, ada).unwrap();
+    assert!(now.now && now.begins_in.unwrap() <= 1.2, "{now:?}");
+    wait(&mut app, 2);
+    sing(&mut app);
+    // Another group knows when it comes, already while the results are open.
+    let kim = join(&app, "Kim");
+    wish(&app, kim, "keyTwo");
+    wish(&app, join(&app, "Nele"), "keyTwo");
+    wait(&mut app, 19);
+    assert_eq!(app.game.state, AppState::Results);
+    assert_eq!(turn(&app, ada), None, "she has sung");
+    let begins = turn(&app, kim).unwrap().begins_in.unwrap();
+    assert!((10.0..11.2).contains(&begins), "{begins}");
+    wait(&mut app, 2);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    assert!(app.open_mic.page.table);
+    wait(&mut app, 11);
+    assert_eq!(app.game.players.names, ["Kim", "Nele"]);
+}
+
+#[test]
+fn nothing_begins_below_the_help_a_list_or_the_picture_and_never_after_the_last_round() {
+    let (mut app, _evening, _) = automatic(&["One"]);
+    wait(&mut app, 9);
+    for key in [KeyCode::F1, phones::KEY] {
+        app.key_down(key, None);
+        wait(&mut app, 60);
+        assert!(app.open_mic.check.is_none(), "{key:?}");
+        app.key_down(KeyCode::Escape, None);
+        assert_eq!(app.game.state, AppState::OpenMic);
+        // Nobody is surprised by a song in the same moment.
+        wait(&mut app, 9);
+        assert!(app.open_mic.check.is_none(), "{key:?}");
+    }
+    app.open_mic.page.rounds = Some(5);
+    app.open_mic.page.played = 5;
+    wait(&mut app, 60);
+    assert!(app.open_mic.check.is_none());
+    app.open_mic.page.rounds = None;
+    wait(&mut app, 11);
+    assert!(app.open_mic.check.is_some());
+}
+
+#[test]
+fn a_microphone_on_the_table_is_ready_once_it_has_heard_a_voice() {
+    use rsing_phone::room::Order;
+    let (mut app, _evening) = evening(&["One"]);
+    let (place, connection) = join(&app, "Ada");
+    app.key_down(KeyCode::Space, None);
+    let room = app.phone_desk.room().unwrap();
+    let organize = |order| assert!(room.organize(place, connection, order));
+    organize(Order::Add { name: "Kim".into() });
+    let kim = room
+        .everybody()
+        .into_iter()
+        .find(|singer| singer.name == "Kim");
+    let (song, singers) = ("keyOne".into(), vec![kim.unwrap().id]);
+    organize(Order::Assign { song, singers });
+    app.key_down(KeyCode::Enter, None);
+    hear(&mut app);
+    assert!(app.checked()[0].1.is_ok(), "somebody starts and sees to it");
+    app.key_down(KeyCode::KeyA, None);
+    assert_eq!(app.checked()[0].1, Err(VOICELESS));
+    wait(&mut app, 60);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    app.setup_mic.as_mut().unwrap().give_voice(0);
+    wait(&mut app, 21);
+    assert_eq!(app.game.state, AppState::Countdown);
+}
+
+#[test]
+fn esc_puts_the_group_back_and_waits_until_somebody_goes_on() {
+    let (mut app, _evening, _) = automatic(&["One"]);
+    let waiting = |app: &App| app.phone_desk.room().unwrap().queue().len();
+    for (go_on, seconds) in [(KeyCode::KeyA, 11), (KeyCode::Enter, 0)] {
+        wait(&mut app, 11);
+        assert!(app.open_mic.check.is_some());
+        app.key_down(KeyCode::Escape, None);
+        wait(&mut app, 60);
+        assert_eq!((waiting(&app), app.open_mic.check.is_none()), (1, true));
+        assert!(app.settings.open_mic_autostart, "only for now");
+        app.key_down(go_on, None);
+        wait(&mut app, seconds);
+        assert!(app.open_mic.check.is_some(), "{go_on:?}");
+        assert!(app.open_mic.page.automatic.runs());
+    }
+    // The same during the count before the song.
+    hear(&mut app);
+    wait(&mut app, 21);
+    assert_eq!(app.game.state, AppState::Countdown);
+    app.key_down(KeyCode::Escape, None);
+    wait(&mut app, 60);
+    assert_eq!((waiting(&app), app.open_mic.check.is_none()), (1, true));
+}
+
+#[test]
+fn space_stops_it_only_where_it_has_no_other_meaning() {
+    let (mut app, _evening, _) = automatic(&["One"]);
+    let organizer = |app: &App| app.phone_guests()[0].organizer;
+    app.key_down(KeyCode::Space, None);
+    assert!(organizer(&app) && app.open_mic.page.automatic.runs());
+    wait(&mut app, 11);
+    app.key_down(KeyCode::Space, None);
+    assert!(organizer(&app) && !app.open_mic.page.automatic.runs());
+    assert!(!app.settings.open_mic_autostart);
+    app.open_mic_target(Target::Automatic);
+    assert!(
+        app.open_mic.page.automatic.runs(),
+        "the button does the same"
+    );
+}
+
+#[test]
+fn whoever_comes_later_sings_behind_the_next_group() {
+    use rsing_phone::room::Order;
+    let (mut app, _evening) = evening(&["One", "Two"]);
+    let guests = ["Ada", "Bob", "Kim", "Nele"].map(|name| join(&app, name));
+    for (guest, song) in guests.iter().zip(["keyOne", "keyOne", "keyTwo", "keyTwo"]) {
+        wish(&app, *guest, song);
+    }
+    app.key_down(KeyCode::KeyL, None);
+    assert!(app.open_mic.check.is_none(), "nobody is on the stage");
+    app.key_down(KeyCode::Enter, None);
+    assert_eq!(app.game.players.names, ["Ada", "Bob"]);
+    app.key_down(KeyCode::KeyL, None);
+    assert_eq!(app.game.players.names, ["Kim", "Nele"]);
+    let room = app.phone_desk.room().unwrap();
+    assert_eq!(room.queue()[0].names(), ["Ada", "Bob"]);
+    // The organizer has a button for it as well.
+    room.toggle_organizer(&app.phone_guests()[0].id);
+    let organize = |app: &App, order| {
+        let room = app.phone_desk.room().unwrap();
+        assert!(room.organize(guests[0].0, guests[0].1, order));
+    };
+    app.follow_open_mic(CHECK_MS);
+    organize(&app, Order::Later);
+    app.follow_open_mic(16.0);
+    assert_eq!(app.game.players.names, ["Ada", "Bob"]);
+    organize(&app, Order::Automatic { on: true });
+    app.follow_open_mic(16.0);
+    assert!(app.open_mic.page.automatic.runs() && app.settings.open_mic_autostart);
+    let room = app.phone_desk.room().unwrap();
+    let next = room.queue()[0].id;
+    room.dissolve_group(next);
+    app.key_down(KeyCode::KeyL, None);
+    assert_eq!(app.open_mic.page.notice, Some(ALONE));
+    assert_eq!(app.game.players.names, ["Ada", "Bob"], "they stay");
+}
+
+#[test]
+fn a_key_keeps_the_results_open() {
+    let (mut app, _evening, _) = automatic(&["One"]);
+    wait(&mut app, 11);
+    hear(&mut app);
+    wait(&mut app, 21);
+    sing(&mut app);
+    wait(&mut app, 5);
+    app.results_key(KeyCode::ArrowRight);
+    wait(&mut app, 60);
+    assert_eq!(app.game.state, AppState::Results);
+    // They may close after all.
+    app.key_down(KeyCode::KeyA, None);
+    assert!(app.open_mic.page.automatic.runs());
+    wait(&mut app, 21);
+    assert_eq!(app.game.state, AppState::OpenMic);
+}
+
+#[test]
+fn a_guest_stays_when_the_profile_is_deleted() {
+    let (mut app, _evening) = evening(&["One"]);
+    let alex = Person::named("Alexander".into());
+    app.offer_profiles(vec![alex.clone()]);
+    join(&app, "Papa");
+    app.key_down(KeyCode::F2, None);
+    app.statistics.profiles = vec![alex.clone()];
+    app.statistics.profile_loading = false;
+    app.choose_profile(0);
+    assert!(app.phone_guests()[0].profile.is_some());
+    app.forget_open_profiles(&[alex.id.unwrap()]);
+    let guests = app.phone_guests();
+    assert_eq!(
+        (guests[0].name.as_str(), &guests[0].profile),
+        ("Papa", &None)
+    );
 }
 
 #[test]
@@ -532,7 +787,7 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
                 wish.names.truncate(wish.names.find(" & ").unwrap());
             }
         }
-        "open-mic-table" => {
+        "open-mic-table" | "open-mic-table-auto" => {
             mode.table = true;
             mode.rounds = Some(10);
         }
@@ -540,8 +795,10 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
             mode.table = true;
             mode.rounds = Some(3);
         }
-        "open-mic-check" | "open-mic-ready" => {
-            let problems = [None, Some(UNDECIDED), Some(SILENT), None, None, None];
+        "open-mic-check" | "open-mic-check-auto" | "open-mic-ready" | "open-mic-ready-auto" => {
+            let automatic = name.ends_with("auto");
+            let silent = if automatic { VOICELESS } else { SILENT };
+            let problems = [None, Some(UNDECIDED), Some(silent), None, None, None];
             let microphones = [
                 "iPhone (Alex)",
                 "",
@@ -567,12 +824,21 @@ pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas<'_>) {
                 song: "Dragonlight · Canti & the Embers".into(),
                 singers: (0..6)
                     .map(checked)
-                    .filter(|singer| name == "open-mic-check" || singer.problem.is_none())
-                    .take(if name == "open-mic-ready" { 2 } else { 6 })
+                    .filter(|singer| name.contains("check") || singer.problem.is_none())
+                    .take(if name.contains("ready") { 2 } else { 6 })
                     .collect(),
+                waited_ms: if automatic { 0.0 } else { page::PATIENCE_MS },
             });
         }
         _ => {}
+    }
+    if name.ends_with("auto") {
+        let ready = name == "open-mic-ready-auto";
+        let step = if ready { Step::Start } else { Step::Call };
+        mode.automatic = page::Automatic::new(true);
+        let seen = (name != "open-mic-check-auto").then_some(step);
+        // A few seconds are over.
+        (0..12).for_each(|_| assert_eq!(mode.automatic.follow(seen, 250.0), None));
     }
     let scene = page::Scene {
         mode: &mode,

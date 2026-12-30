@@ -141,6 +141,8 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["Space"], "Make a guest the organizer"),
             (&["F2"], "Choose a profile"),
             (&["Delete"], "Take the next group off the queue"),
+            (&["A"], "Start the songs automatically, or stop that"),
+            (&["L"], "Let the next group sing first"),
             (&["P"], "Print the picture"),
         ],
     ),
