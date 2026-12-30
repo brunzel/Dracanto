@@ -110,7 +110,7 @@ impl Phone {
         }
         Some(Reading {
             time_ms: self.host.host_ms(end_ms - half_ms)?,
-            pitch: self.detector.pitch(&cleaned),
+            pitch: self.detector.pitch_beside(&cleaned, self.echo.rest()),
             level_db: level_db(&cleaned),
         })
     }

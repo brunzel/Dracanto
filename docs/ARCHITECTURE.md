@@ -44,7 +44,7 @@ graph TD
 | `rsing-library` | Song scan, search, song facts, settings, playlists, statistics database, files of the song editor |
 | `rsing-audio` | Decoding (Symphonia), output (cpal), `SongClock`, loudness, effects, removal of the voice and clicks, sound of the song editor, WAV files, visualizer |
 | `rsing-video` | Decoding (FFmpeg), hardware acceleration, frame window, video shader, pictures of the camera as frames |
-| `rsing-pitch` | Hybrid pitch detection, echo suppression and delay estimation in pure Rust |
+| `rsing-pitch` | Pitch detection, echo suppression and delay estimation in pure Rust |
 | `rsing-stems` | Optional separation of the vocals with HTDemucs: download and check of the model, worker, cache |
 | `rsing-scoring` | Matching of voice and notes, points, estimate and measurement of the microphone delay |
 | `rsing-render` | 2D renderer on wgpu, text, icons, signs of gamepads, images, themes, 3D scene of the mascot |
@@ -288,19 +288,24 @@ have no second copy. All functions here block, so they run on a worker.
   block. Each block waits in a queue of 32 with its age, and gets the time at which it ended
   (`MicCapture::read_blocks`, `GameplayEngine::process_sound`). The newest block alone would cost
   hundreds of points on a slow computer.
-- **Voice detection.** A 2048-sample window at 32 to 48 kHz uses one padded FFT to derive
-  the YIN difference curve and normalized autocorrelation. Harmonic peaks refine the
-  candidates and help resolve octave errors. Other window sizes and rates use time-domain YIN.
+- **Voice detection.** A 2048-sample window at 32 to 48 kHz gives possible tones, from the peaks of
+  the autocorrelation and from the strongest partials. Five features and the tones of the window
+  before decide between them and "nobody sings". No notes of the song and no later sound are used.
+  The detector has a memory, so each microphone needs its own. Other window sizes and rates use
+  time-domain YIN. [Measurements](HYBRID-PITCH-DETECTION.md) with real singing in simulated rooms
+  led to these rules; the CAMDF of UltraStar Deluxe was tried and added nothing.
 - **Loudspeaker sound.** During gameplay a bounded tap after mixing supplies stereo PCM at
-  16 kHz. Each microphone compares 256 ms of sound with the last part of the song using
-  phase-weighted cross-correlation over delays up to 500 ms. A regularized fit estimates
-  stereo gains for up to four paths. Only a prediction that reduces energy is subtracted.
-  The gate and detector see the result. Local recordings keep the original microphone signal.
+  16 kHz. Each microphone looks for it at delays up to 500 ms, with spectra that add up over
+  seconds. A Kalman filter in the frequency domain then learns 256 ms of the room for both
+  channels, also while somebody sings. A few single reflections are not enough: they hold less
+  than a quarter of the sound in a living room. Only a prediction that reduces energy is subtracted.
+  The gate and detector see the result, and the detector lowers the frequencies where something
+  may be left. Local recordings keep the original microphone signal.
 - **Automatic delay.** Two consistent matches start a gradual adjustment per input. The saved
-  value remains the fallback. A pause, jump or new input clears the fit. Two seconds without
-  a successful fit expire the filter, but not the delay: a loud voice hides the music, and the way
-  of the sound stays the same. A loop that fits at several places gives no delay. After a change,
-  the post-song delay suggestion is skipped.
+  value remains the fallback. A pause, jump or new input clears filter and delay. A loud voice
+  that hides the music does not: the way of the sound stays the same. A loop that fits at several
+  places gives no delay, and neither does a single long tone. After a change, the post-song delay
+  suggestion is skipped.
 - **A level for every singer.** A level is stored only if it differs from the common one. A
   change during a song applies to all singers and to the beats that follow, and marks the round
   as Mixed. Mixed rounds are no opponent for rounds at one level.
@@ -317,7 +322,7 @@ have no second copy. All functions here block, so they run on a worker.
 rounds have version 1. Version 2 belongs to rounds whose lyrics were scored too; they stay
 readable, but nothing writes them. The tolerance in time and for consonants kept version 1 on purpose:
 a new version would empty all best lists, and the scale is still 10,000 points. The same singing earns a
-little more since then, above all on Easy. The hybrid pitch detection and the echo filter of 1.4 kept it for
+little more since then, above all on Easy. The pitch detection and the echo filter of 1.4 and later kept it for
 the same reason: they hear better, but the rules stayed. Rules that change what is measured need version 3.
 
 ## Audio

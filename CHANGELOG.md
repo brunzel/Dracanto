@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Pitch detection hears much better beside loudspeakers, above all with phones and loud music. Fewer wrong octaves, also with headphones
+- Music from the loudspeakers hardly earns points any more when nobody sings
+- The delay of a microphone is found while you sing in most rooms, not only in some
+
 ## 1.4.0
 
 - Original vocals quieter or off (`U` `I` `K`): with a backing track of the song, a stereo filter or optional AI (HTDemucs) that separates the singing from the music. It runs only on your computer (graphics card or processor), never in a cloud. Its model is a download of 84 MB

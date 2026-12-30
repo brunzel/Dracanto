@@ -375,7 +375,7 @@ impl GameplayEngine {
                     sound.len(),
                     &mut self.cleaned,
                 );
-                let pitch = self.detectors[i].pitch(&self.cleaned);
+                let pitch = self.detectors[i].pitch_beside(&self.cleaned, self.echoes[i].rest());
                 let level = rsing_pitch::level_db(&self.cleaned);
                 self.automatic_delay(i, self.echoes[i].delay_ms());
                 self.hear(i, crate::mic_test::level_fraction(level, self.mic_gate_db));

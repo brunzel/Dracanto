@@ -1,6 +1,6 @@
 [package]
 name = "rsing-pitch"
-description = "Real-time pitch detection (YIN), Hz to pitch number (0 = C4 = MIDI 60)."
+description = "Real-time pitch detection, echo cancellation and delay estimation. Pitch 0 = C4 = MIDI 60."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

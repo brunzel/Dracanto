@@ -94,7 +94,8 @@ pub(super) struct SetupMic {
     pub(super) traces: Vec<mic_test::Trace>,
     /// The newest sound of the microphones and the newest pitches of the phones.
     sound: Vec<Vec<f32>>,
-    detector: rsing_pitch::Hybrid,
+    /// One for each player, because a detector remembers what it heard last.
+    detectors: Vec<rsing_pitch::Hybrid>,
     pitches: Vec<Vec<mic::RemotePitch>>,
     inputs: Vec<Option<(String, i64)>>,
 }
@@ -109,7 +110,9 @@ impl SetupMic {
             heard: vec![false; MAX_PLAYERS],
             traces: vec![Default::default(); MAX_PLAYERS],
             sound: Vec::new(),
-            detector: rsing_pitch::Hybrid::new(SAMPLE_RATE),
+            detectors: (0..MAX_PLAYERS)
+                .map(|_| rsing_pitch::Hybrid::new(SAMPLE_RATE))
+                .collect(),
             pitches: Vec::new(),
             inputs: Vec::new(),
         }
@@ -145,6 +148,7 @@ impl SetupMic {
                 *heard &= same;
                 if !same {
                     self.traces[player] = Default::default();
+                    self.detectors[player].reset();
                 }
             }
             self.inputs = inputs;
@@ -168,7 +172,7 @@ impl SetupMic {
 
     /// Find out what everybody sings. Only a page that shows it needs that.
     fn trace(&mut self, settings: &rsing_library::Settings) {
-        self.detector.silence_threshold = rsing_pitch::db_to_rms(settings.mic_gate_db as f64);
+        let gate = rsing_pitch::db_to_rms(settings.mic_gate_db as f64);
         let now_ms = mic::clock_ms();
         for (player, trace) in self.traces.iter_mut().enumerate() {
             for heard in self.pitches.get(player).into_iter().flatten() {
@@ -176,7 +180,9 @@ impl SetupMic {
                 trace.push(heard.recorded_ms, heard.pitch.filter(|_| loud));
             }
             if let Some(block) = self.sound.get(player).filter(|block| !block.is_empty()) {
-                trace.push(now_ms, self.detector.pitch(block));
+                let detector = &mut self.detectors[player];
+                detector.silence_threshold = gate;
+                trace.push(now_ms, detector.pitch(block));
             }
         }
     }
@@ -1435,6 +1441,40 @@ mod tests {
             default_index: Some(0),
             hidden: Vec::new(),
         }))
+    }
+
+    /// A detector remembers what it heard last. With one for all microphones, a voice would
+    /// change what is heard of the others.
+    #[test]
+    fn nobody_changes_what_is_heard_of_the_others() {
+        let settings = rsing_library::Settings::default();
+        let mut noise = 1_u32;
+        let mut sound = |hz: f64, block: usize, voice: f64, breath: f64| -> Vec<f32> {
+            let sample = |i: usize| {
+                let t = (block * BLOCK_SIZE + i) as f64 / f64::from(SAMPLE_RATE);
+                noise = noise.wrapping_mul(1664525).wrapping_add(1013904223);
+                let hiss = f64::from(noise >> 16) / 32768. - 1.;
+                let turns = std::f64::consts::TAU * hz * t;
+                let partials = (1..6).map(|h| (turns * f64::from(h)).sin() / f64::from(h));
+                (voice * partials.sum::<f64>() + breath * hiss) as f32
+            };
+            (0..BLOCK_SIZE).map(sample).collect()
+        };
+        // Hardly to be heard behind the breath, so the memory decides now and then.
+        let weak: Vec<_> = (0..60).map(|i| sound(196., i, 0.05, 0.1)).collect();
+        let loud: Vec<_> = (0..60).map(|i| sound(523., i, 0.2, 0.)).collect();
+        let heard = |neighbor: &dyn Fn(usize) -> Vec<f32>| -> Vec<_> {
+            let mut mic = SetupMic::new();
+            let mut listen = |i: usize| {
+                mic.sound = vec![neighbor(i), weak[i].clone()];
+                mic.trace(&settings);
+                mic.traces[1].pitch(mic::clock_ms())
+            };
+            (0..60).map(&mut listen).collect()
+        };
+        let alone = heard(&|_| Vec::new());
+        assert!(alone.iter().any(Option::is_some) && alone.iter().any(Option::is_none));
+        assert_eq!(alone, heard(&|i| loud[i].clone()));
     }
 
     #[test]

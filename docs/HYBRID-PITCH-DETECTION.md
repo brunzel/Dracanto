@@ -1,18 +1,22 @@
-# Hybrid pitch detection, automatic delay measurement and echo cancellation
+# Pitch detection, automatic delay measurement and echo cancellation
 
-Dracanto uses the playing song to estimate how late each microphone hears the loudspeakers.
-It then reduces that sound before estimating the singer's pitch. The same Rust code runs
+Dracanto uses the playing song to find out how late each microphone hears the loudspeakers.
+It takes that sound away and then looks for the pitch of the singer. The same Rust code runs
 on the computer for local microphones and in the browser for phones.
 
-The hybrid detector identified the exact semitone in **98.29%** of 14,400 synthetic test
-windows. Dracanto's previous YIN detector reached 91.18% and Vocaluxe reached 92.06%.
-The largest improvement with loud music came from using the playback signal as a reference.
-With music 6 dB louder than the singer, a prototype raised accuracy from **8.44% to 93.48%**.
+Version 1.4 introduced the method. It had been tested with synthetic tones and with rooms of
+four reflections. A test with real singing in simulated living rooms showed how much was
+missing, so all three parts were rebuilt:
 
-These figures come from separate experiments. The detector comparison used identical audio
-for all three methods. The song experiment used an earlier echo filter. The integrated
-Rust and WebAssembly versions were tested with simulated microphones. Performance in real
-rooms and on physical phones remains to be measured.
+| Real singing in simulated rooms, songs that were not used for tuning | 1.4 | Now |
+|---|---:|---:|
+| Pitch within half a semitone | 59.8% | **92.4%** |
+| Wrong octave | 15.8% | **2.8%** |
+| Points on Easy, of 10,000 | 7,451 | **8,567** |
+| Points on Easy when nobody sings, only the loudspeakers | 4,439 | **341** |
+
+These are simulations. So far there is one recording with a real microphone and one round with an
+iPhone beside real loudspeakers, see [One real voice](#one-real-voice).
 
 ## 1. How the signal is processed
 
@@ -23,157 +27,250 @@ flowchart TD
     Speakers --> Mic[Microphone]
     Singer[Target singer] --> Mic
     Room[Other singers and room noise] --> Mic
-    Mic --> Delay[Estimate delay and reflections]
-    Reference --> Delay
-    Delay --> Echo[Predict and subtract loudspeaker sound]
-    Reference --> Echo
-    Mic --> Echo
-    Echo --> Pitch[Hybrid pitch detector]
+    Mic --> Search[Find the delay]
+    Reference --> Search
+    Search --> Filter[Learn the room, take the song away]
+    Reference --> Filter
+    Mic --> Filter
+    Filter --> Pitch[Pitch detector]
+    Filter -->|What may be left of the song| Pitch
     Pitch --> Score[Score the note]
-    Delay --> Timing[Correct the recording time]
+    Search --> Timing[Correct the recording time]
     Timing --> Score
 ```
 
+### Finding the delay
+
+Every 0.4 s, 256 ms of the microphone are compared with the song at delays up to 500 ms. One
+comparison is not enough while somebody sings and the room answers with hundreds of
+reflections. The spectra therefore add up with a weight of 0.9 per step, and each frequency
+counts by its coherence. The song adds up, everything else averages out.
+
+A match counts if it stands out by a factor of 8, if at least half of the spectrum carries
+sound, and if the match before was within 3 ms. A single long tone fits everywhere and gives
+no delay. Neither does a drum loop: if a second place reaches half of the best match, the filter
+is used, but the delay is not measured.
+
+The delay moves gradually toward the measurements, for each input on its own. The saved
+calibration stays unchanged. A pause, a jump or another microphone starts from the beginning. A
+loud voice that hides the music for a while changes nothing.
+
+### Taking the song away
+
+A Kalman filter in the frequency domain learns how the room changes the left and the right
+channel, for 256 ms of reverberation. In every frequency it weighs what it does not know yet
+against how loud everything else is. A voice therefore stops the learning by itself, and it
+goes on in the next breath. The filter knows the song before the microphone hears it, so it
+adds no delay.
+
+Something is always left. The filter estimates how much that is in each frequency, and the
+detector lowers these frequencies by that share. The recording for the playback after a song
+keeps the original sound.
+
 ### Finding the pitch
 
-The detector removes the DC offset and skips very quiet input. It analyses 2,048 samples
-at a time. A shared fast Fourier transform (FFT) supplies the information needed to compare
-candidate periods and check their harmonics.
+The detector analyses 2,048 samples at a time and uses neither notes of the song nor later sound.
 
-| Component | Weight in the candidate score | What it checks |
-|---|---:|---|
-| YIN | 15% | How closely the waveform repeats after a candidate period |
-| Normalized autocorrelation (ACF) | 20% | How strongly the signal correlates with a delayed copy |
-| Harmonic analysis | 65% | How well the spectral peaks fit multiples of the candidate frequency |
+1. **Which tones are possible?** Every peak of the normalized autocorrelation, and the eight
+   strongest partials of the spectrum, each taken as harmonic 1 to 5. Loud music hides a voice
+   in the correlation, but rarely in both.
+2. **What speaks for each tone?** Five numbers: the correlation, the share of the power on its
+   harmonics, the same share with softened loudness, the share of the odd harmonics, and the
+   length of the period. The odd harmonics tell a tone from its lower octave.
+3. **Does anybody sing at all?** "Nobody" is one more candidate with a fixed value.
+4. **What was there before?** A jump costs a little, and so do beginning and ending. This lead
+   fades within a few blocks. There is no way back: what was reported is never changed.
 
-Two corrections discourage octave errors and reward a particularly clear YIN minimum.
-The final frequency estimate combines the period estimate (15%) and the estimate from
-the harmonics (85%). The detector uses no target notes or future samples. It supports
-sample rates from 32 to 48 kHz. Other rates and window sizes use the original time-domain YIN.
+The detector supports 32 to 48 kHz. Other rates and window sizes use the original YIN. It has a
+memory, so every microphone needs its own.
 
-## 2. Pitch accuracy on identical input
+## 2. Results
 
-Each method received the same 44.1 kHz mono samples. The test set excluded the notes
-and sentences used to tune the hybrid. An exact match means the same rounded semitone,
-including the octave. A missing pitch counts as an error. Pitch class ignores the octave.
-These percentages measure detector output before game scoring.
+All methods heard the same sound at 44.1 kHz. "UltraStar" is the CAMDF of UltraStar Deluxe and
+"CAMDF" the same function with a threshold for its minimum; section 4 explains both. Only
+version 1.4 and the current one have an echo filter. Unless a table says otherwise, it covers the
+16 songs that were kept back while the weights were chosen.
 
-| Test | Vocaluxe ACF | Dracanto YIN | Hybrid |
-|---|---:|---:|---:|
-| Exact semitone, all 14,400 synthetic windows | 92.06% | 91.18% | **98.29%** |
-| Correct pitch class, same windows | 94.09% | 94.53% | **99.35%** |
-| Vowel with white noise at 5 dB signal-to-noise ratio | 98.69% | 86.94% | **99.25%** |
-| Two voices, second voice at half the amplitude | 61.50% | 46.25% | **87.44%** |
-| Recorded speech, 1,785 voiced windows | 58.10% | 62.97% | **67.00%** |
-| Octave errors, all synthetic windows, lower is better | 2.03% | 3.35% | **1.06%** |
+### Known pitch
 
-The hybrid reduced the synthetic error rate from 8.82% to 1.71% compared with YIN,
-a relative reduction of about **81%**. In the two-voice test the louder voice was the
-target, and the starting pitches differed by at least three semitones.
+Real singing was taken apart into partials and put together again at a pitch that is known
+exactly. Pitch within half a semitone, in the right octave:
 
-The speech recordings came from two speakers in the University of Edinburgh's FDA
-database, with a laryngograph reference. The hybrid reported a pitch in 12 of 2,056
-unvoiced windows, compared with 1 for YIN and 288 for Vocaluxe. These recordings give
-limited evidence about live singing.
+| Scene | YIN | UltraStar | CAMDF | 1.4 | Now |
+|---|---:|---:|---:|---:|---:|
+| Headphones | 93.2% | 84.2% | 94.0% | 91.4% | **95.6%** |
+| Microphone at the mouth, singer 15 dB louder than the music | 86.8% | 76.0% | 83.4% | 87.1% | **94.8%** |
+| Party, singer 8 dB louder | 60.0% | 60.3% | 50.9% | 75.7% | **92.5%** |
+| Loud music, singer 2 dB louder | 30.4% | 40.6% | 20.1% | 50.8% | **92.4%** |
+| The same without the original vocals | 32.5% | 43.4% | 25.8% | 53.6% | **92.0%** |
+| Phone in the hand, singer 5 dB *quieter* | 8.5% | 19.2% | 3.4% | 17.7% | **86.0%** |
+| Second singer beside, 6 dB quieter | 52.6% | 56.5% | 44.9% | 68.1% | **79.9%** |
+| **All** | 52.0% | 54.3% | 46.1% | 63.5% | **90.5%** |
+| Wrong octave, all | 12.1% | 15.5% | 4.3% | 11.8% | **1.1%** |
+| A tone in a pause, all | 7.8% | 93.0% | **2.3%** | 23.0% | 7.7% |
 
-## 3. Echo cancellation with the song as a reference
+### Real voices
 
-Dracanto takes a stereo copy of the playback after mixing. For each microphone, it
-estimates how the left and right channels reach the microphone, including reflections.
-It uses the previous fit to predict the loudspeaker contribution to subsequent audio.
-Subtraction is applied only when it reduces signal energy. A residual below 17% of the
-original RMS amplitude is treated as silence. This can also suppress a quiet singer.
+The original voice of the record, with the points that the scoring of the game gives for the
+notes of the song. The best possible value is unknown: professionals do not sing exactly what
+the chart says.
 
-### Prototype experiment with music
+| Scene | 1.4 | Now | Points on Easy, 1.4 | Now | Points on Hard, 1.4 | Now |
+|---|---:|---:|---:|---:|---:|---:|
+| Headphones | 79.5% | **95.4%** | 8,492 | **8,637** | 5,189 | **5,353** |
+| Microphone at the mouth | 74.8% | **94.6%** | 8,491 | **8,697** | 5,320 | **5,395** |
+| Party | 70.2% | **93.1%** | 8,216 | **8,633** | 5,317 | **5,400** |
+| Loud music | 57.9% | **92.6%** | 7,291 | **8,573** | 4,824 | **5,314** |
+| Phone in the hand | 16.6% | **86.1%** | 4,762 | **8,296** | 2,877 | **5,179** |
 
-The experiment mixed 16 song excerpts with synthetic singing and simulated acoustic
-paths. All methods received the same mixture for each case. Each row covers 1,872
-voiced windows. The last column adds the residual threshold to the prototype filter.
+With headphones the gain is small in points, because the scoring ignores octaves. With
+loudspeakers the same singing now earns more than in 1.4.
 
-| Test | Previous YIN | Hybrid alone | Hybrid + echo | Hybrid + echo + threshold |
+### One real voice
+
+One song, sung into a wireless microphone with headphones and recorded by the game on
+2026-12-30. The recording went through both versions as in the game. Then the song was added as
+loudspeakers in six simulated rooms would have brought it to the microphone. Points on Easy:
+
+| Voice over loudspeakers | Sung, 1.4 | Sung, now | Nobody sings, 1.4 | Nobody sings, now |
 |---|---:|---:|---:|---:|
-| Music and singer equally loud | 17.15% | 55.24% | 97.12% | 97.12% |
-| Music 6 dB louder | 1.87% | 8.44% | 93.48% | 93.16% |
-| Singer 12 dB quieter than the music | 0.21% | 0.53% | 74.73% | 72.81% |
-| Microphone movement, 1.7 ms change in path delay | 19.71% | 56.94% | 91.61% | 91.61% |
-| Music and a second singer at half amplitude | 1.98% | 36.16% | 95.89% | 95.89% |
-| Music and two equally loud singers | 0.00% | 1.87% | 11.49% | 11.49% |
+| Headphones, as recorded | 8,703 | 8,696 | | |
+| 15 dB | 8,785 | 8,732 | 5,706 | **23** |
+| 8 dB | 8,740 | 8,727 | 5,700 | **367** |
+| 2 dB | 8,651 | 8,718 | 5,711 | **788** |
+| -3 dB | 8,131 | 8,691 | 5,706 | **977** |
 
-The prototype ran the echo filter in Python before WebAssembly pitch detection. It used
-620 ms of history and searched up to 300 ms of delay. The integrated Rust filter uses
-different analysis settings, described below. The song experiment has yet to be repeated
-with that implementation.
+With headphones both versions are equal; the difference is smaller than what the timing of the
+blocks alone changes (about 130 points). Beside loudspeakers 1.4 gave the singer points for the
+voice of the record: on Hard the same singing got 5,212 instead of 3,006 points at -3 dB. Now
+it stays at 2,925. The delay was found in 6 of 6 rooms at every loudness, by 1.4 in 1 of 6.
 
-## 4. Automatic delay measurement
+This singer was late, probably because the headphones play over Bluetooth. With the voice moved
+200 ms towards the start both versions give 9,500 points on Easy with headphones. Beside
+loudspeakers it is now 9,479 to 9,501 at every loudness; 1.4 falls to 8,719 at -3 dB.
 
-The integrated filter compares 256 ms of microphone sound with the time-stamped song
-using phase-weighted cross-correlation (GCC-PHAT). It searches up to 500 ms of delay,
-models up to four acoustic paths and updates roughly every 400 ms. No test tones are
-needed during play.
+The same singer then sang the song into an iPhone while real loudspeakers played it: 201 of 214
+notes and 9,509 points on Easy. A phone keeps no recording, so 1.4 could not be compared, and the
+round does not show how many of the points came from the voice of the record.
 
-Two consistent matches let the scoring clock adjust gradually for that input. A pause,
-seek or microphone change resets the estimate, and the game returns toward the saved delay.
-The saved calibration stays unchanged.
+### Singing exactly like the record
 
-After two seconds without a successful fit only the echo filter ends. The measured delay
-stays: a loud voice hides the music for whole phrases, but the way of the sound does not
-change. In a simulation with a singer 20 dB louder than the loudspeakers, the scoring clock
-otherwise swung between both values in most phrases.
+The filter takes away a waveform, not a pitch. A singer who hits the same notes at the same time
+keeps their voice, because the vibrations of two voices do not stay in step. Twelve songs, with
+the voice of the record in the loudspeakers and, for comparison, without it. Pitch within half a
+semitone, and points on Easy:
 
-Music that repeats within 500 ms, such as a drum loop, fits at several places. If a second
-match outside the range of the reflections reaches 40 % of the best one, the filter is still
-used, but the delay is not measured. In a simulation with 10 instrumentals and 40 complete
-songs, no measured delay was more than 20 ms wrong. A synthetic loop without anything else
-in it gives no measurement, and the saved delay counts.
+| The singer is | Loud music | Without the record's voice | Phone, music louder than the singer | Without the record's voice |
+|---|---:|---:|---:|---:|
+| another voice with the same notes | 91%, 7,564 | 92%, 7,540 | 86%, 7,432 | 89%, 7,480 |
+| the voice of the record, 25 cents off | 90%, 8,182 | 91%, 8,230 | 83%, 7,595 | 88%, 7,762 |
+| the voice of the record, 10 cents off | 86%, 8,034 | 91%, 8,263 | 80%, 7,407 | 89%, 7,861 |
+| the voice of the record, 3 cents off | 82%, 7,653 | 92%, 8,301 | 68%, 6,571 | 86%, 7,886 |
+| the record itself, played into the microphone | 71%, 6,961 | 92%, 8,316 | 43%, 4,620 | 89%, 8,287 |
 
-### Integrated Rust test with six simulated microphones
+Only a copy of the record is taken away, and even that not completely.
 
-| Microphone | Applied delay | Measured delay | Absolute error |
-|---|---:|---:|---:|
-| 1 | 45 ms | 45.04 ms | 0.04 ms |
-| 2 | 75 ms | 75.03 ms | 0.03 ms |
-| 3 | 120 ms | 120.04 ms | 0.04 ms |
-| 4 | 164 ms | 164.04 ms | 0.04 ms |
-| 5 | 215 ms | 215.02 ms | 0.02 ms |
-| 6 | 320 ms | 320.02 ms | 0.02 ms |
+### Nobody sings
 
-In the separate prototype experiment with equally loud music and singing, 62 of 64
-delay estimates passed the confidence check. All accepted estimates were within 0.5 ms
-of the simulated direct path. With no song in the microphone, the filter accepted 0 of
-64 estimates.
+A microphone lies in the room, and the loudspeakers play the song.
 
-The simulation used synchronized clocks. The measured delay covers the path from the
-playback time reference to the microphone timestamp. It cannot separate speaker latency,
-sound travel and recording latency, or measure mouth-to-microphone distance independently.
+| | YIN | UltraStar | CAMDF | 1.4 | Now |
+|---|---:|---:|---:|---:|---:|
+| Blocks with a tone | 19.4% | 99.6% | 5.2% | 46.6% | **2.4%** |
+| Points on Easy | 2,610 | 5,251 | 902 | 4,439 | **341** |
+| Points on Hard | 1,595 | 2,557 | 602 | 2,483 | **120** |
 
-## 5. Processing cost for six active microphones
+### Delay
 
-On an Apple M3 Pro, one thread processed six independent mono streams at 44.1 kHz.
-Every 46.44 ms, each stream supplied 2,048 fresh samples.
+| Scenes with loudspeakers | 1.4 | Now |
+|---|---:|---:|
+| Delay found while somebody sings | 23 of 96 | **89 of 96** |
+| Delay found while nobody sings | 20 of 32 | **32 of 32** |
+| Largest error | 27.8 ms | **25.6 ms** |
 
-### Detector-only comparison at the audio cadence
+The median of the errors is 9 to 18 ms, nearly always late. About 9 ms of that are the way of the
+sound through the air, which is part of the true delay.
 
-| Detector | Mean CPU time for six channels | Share of one CPU core | 99th percentile of elapsed time |
-|---|---:|---:|---:|
-| Vocaluxe ACF, standard build | 13.20 ms | 28.43% | 23.90 ms |
-| Vocaluxe ACF, optimized with `-O3` | 2.72 ms | 5.86% | 5.22 ms |
-| Dracanto YIN | 2.10 ms | 4.52% | 3.50 ms |
-| Hybrid | **0.94 ms** | **2.02%** | **2.81 ms** |
+### Conditions that were not part of the tuning
 
-The hybrid used about **55% less CPU time** than the previous YIN detector. Two of
-360 hybrid batches missed their deadline in the first run despite using less than
-1 ms of CPU time each. A repeat in reverse order had no missed deadlines.
+33 songs in six more scenes. The songs were partly used for tuning, the conditions were not.
 
-### Integrated release build with echo cancellation
+| Scene | 1.4 | Now |
+|---|---:|---:|
+| The hand moves every 1.3 s, party | 83.1% | **94.1%** |
+| The hand moves every 1.3 s, loud music | 48.2% | **87.9%** |
+| Bluetooth headset, nothing above 3.8 kHz, level pumped | 79.8% | **95.5%** |
+| Overdriven microphone | 85.1% | **95.8%** |
+| Microphone set 9 dB too low | 71.8% | **88.0%** |
+| Music from another source, so there is no reference | 76.5% | **84.5%** |
 
-The game spreads correlation updates across frames while continuing to detect pitch
-on every block. In a separate benchmark, six simulated inputs ran continuously for
-645 batches. Three runs averaged 0.55–0.60 ms of elapsed time per batch, about
-1.2–1.3% of the 46.44 ms available. The 99th percentile ranged from 0.93 to 2.09 ms.
+## 3. How it was measured and tuned
 
-This benchmark ran as fast as possible and measured elapsed time. The table above
-measured CPU time at the audio cadence. The two measurements cannot establish the
-incremental CPU cost of echo cancellation.
+**Singing.** Excerpts of 40 s from 36 songs with UltraStar charts, separated into voice and
+accompaniment with HTDemucs. In three of them hardly anybody sings, which leaves 33. A pitch
+tracker for whole recordings follows the voice. For scenes with a known pitch, the voice is then
+put together again from its measured partials, breath and loudness, one octave or a few
+semitones away from the record. The tracker finds the known pitch again in 98.2 to 99.9% of the
+blocks. The original voice of the record is mixed with the accompaniment only: beside the whole
+record the filter would take it for the loudspeaker, because it is the very same recording.
+
+**Rooms.** Living rooms after the image source method with reverberation that depends on the
+frequency, two loudspeakers, a cardioid microphone in a random direction or, for phones, one that
+hears all around. Added are babble, air noise, slight distortion of the loudspeakers, a delay of
+35 to 160 ms and two sound cards whose clocks differ by up to 35 ppm.
+
+Four reflections, as version 1.4 assumed, hold 12 to 23% of the energy in such a room. Its
+filter could take away about 1 dB. That is why it looked excellent in its own test and did
+little here.
+
+**Tuning.** Every second song was used to fit the weights, with a logistic model that chooses
+between all candidates and "nobody". The other half gave the tables above and was evaluated only
+after all values were fixed. A model with 23 features was no better than the five that are left.
+
+**What helped how much,** measured with the songs for tuning:
+
+| Step | Effect |
+|---|---|
+| New echo filter and delay search | largest gain in all scenes with loudspeakers |
+| Lowering what the filter leaves | phone 55% → 79%, loud music 78% → 87% |
+| Tones from the spectrum as candidates | +2.8 points |
+| Memory of the blocks before | wrong octaves 3.4% → 1.7%, tones in pauses 14.8% → 8.4% |
+
+## 4. CAMDF
+
+UltraStar Deluxe finds the pitch with the circular average magnitude difference function: for
+each of 49 semitones it shifts 4,096 samples in a circle and adds up the differences. The
+smallest sum wins. Only the volume decides whether anybody sings, so it reports a tone in
+93% of all pauses. Pauses between notes give no points, but loudspeakers earn them during the notes.
+
+The question was whether it could improve the detector here:
+
+| Features of the tone, cross-validated | Right tone |
+|---|---:|
+| YIN alone | 66.5% |
+| Autocorrelation alone | 66.6% |
+| **CAMDF alone** | **69.2%** |
+| Features of 1.4 | 71.1% |
+| Features of 1.4 and CAMDF | 72.4% |
+| All other new features | 74.4% |
+| All with CAMDF | 75.1% |
+
+CAMDF is the best single measure. Beside the harmonics and the new echo filter nothing of that is
+left: 86.0% with it and 85.9% without it. The sum also has no fast
+transform, so it would double the cost of the detector. It is therefore not used.
+
+## 5. Processing cost
+
+Apple M3 Pro, one thread, one microphone, 2,048 samples every 46 ms, other programs running:
+
+| | 1.4 | Now |
+|---|---:|---:|
+| Detector, median | 0.05 ms | 0.10 ms |
+| Echo filter, mean | 0.07 ms | 0.32 ms |
+| Echo filter, block with a search | 0.7 ms | 1.8 ms |
+
+That is about 1% of one core for each microphone. The searches of several microphones fall on
+different blocks.
 
 ## 6. Phones as microphones
 
@@ -192,51 +289,41 @@ estimated delay. It maps the timestamp to song time and applies the delay once.
 | New samples per update | 512, or 10.67 ms at 48 kHz |
 | Installation | A browser is sufficient |
 
-### Integrated WebAssembly test
-
-| Recording rate | Applied delay | Measured delay | Windows detecting the 440 Hz tone within 20 cents |
-|---|---:|---:|---:|
-| 44.1 kHz | 120 ms | 120.045 ms | 103 / 103 |
-| 48 kHz | 120 ms | 120.025 ms | 113 / 113 |
-
-The compiled phone module ran under Node.js on the Mac. The update interval describes
-how often a pitch is available. End-to-end latency also includes recording, analysis,
-network transfer and display.
+Blocks of 512 samples are as good as the longer ones of the computer: 88.0% against 88.3% with
+the songs for tuning. The compiled module was run under Node.js on the Mac with a sung tone behind
+noise that was 9 dB louder, in a room with reverberation. It found the delay of 120 ms and the
+tone in all 1,638 blocks; the module of 1.4 found the delay, but no tone. It needs 0.25 ms per
+block on average and 1 ms with a search, of 10.67 ms. A phone is slower than that Mac by a factor that has
+not been measured.
 
 ## 7. Remaining limitations
 
-**Pauses in singing.** With equally loud music, the prototype reported a pitch in
-38.48% of the target singer's silent windows after echo cancellation. The residual
-threshold reduced this to 34.38%. With music 6 dB louder, 41.60% still produced a pitch
-with the threshold enabled. A pitch report does not automatically award points.
+**Other singers.** The reference contains only the song. A second singer 6 dB quieter is
+reported in 35% of the pauses of the first one, hardly less often than in 1.4 (39%). Nothing in
+one microphone tells whose voice it is.
 
-**Other singers.** The playback reference cannot identify which live singer owns a
-microphone. In one experiment, comparing pitch and level across two phones reduced
-false reports during pauses from 100% to 7.62% when the second singer had half the
-amplitude. With equally loud singers the rate stayed at 100%. This rule could suppress
-a quieter singer performing in unison, so it remains experimental and is disabled in
-the integrated version.
+**Music from another source** has no reference. It is still reported in 21% of the pauses.
 
-**Real devices.** The next validation step is a live karaoke test with local microphones,
-Android phones and iPhones. It should cover room reflections, moving singers, browser
-audio processing, clock drift, Wi-Fi jitter, battery use and scoring during pauses.
+**The original singer.** If the record sings the same notes and the filter leaves something of
+it, this can earn points. With nobody at the microphone it was 341 points of 10,000 on Easy.
+
+**Simulation.** One singer has tried one song, with a local microphone and headphones and with an
+iPhone beside loudspeakers. The next step is a karaoke evening with several microphones, Android
+phones and iPhones. Browsers process sound in ways that no simulation here contains.
 
 ## 8. Implementation and verification
 
-The Rust implementation and the rebuilt phone module are part of Dracanto since version 1.4.0.
 The signal processing adds no external dependencies.
 
 | Area | Source and tests |
 |---|---|
-| Pitch detection | [Hybrid detector](../crates/rsing-pitch/src/hybrid.rs) and [FFT](../crates/rsing-pitch/src/fft.rs) |
+| Pitch detection | [Detector](../crates/rsing-pitch/src/hybrid.rs) and [FFT](../crates/rsing-pitch/src/fft.rs) |
 | Playback and acoustics | [Playback reference](../crates/rsing-audio/src/reference.rs) and [echo filter](../crates/rsing-pitch/src/echo.rs) |
 | Timing and scoring | [Gameplay engine](../crates/rsing-ui/src/gameplay.rs) and [integration tests](../crates/rsing-ui/tests/gameplay.rs) |
 | Phone processing | [WebAssembly module and tests](../crates/rsing-phone-web/src/lib.rs), [reference transport](../crates/rsing-phone/src/room/reference.rs) and [phone architecture](PHONES.md) |
 
-The original benchmark tables are stored separately from this repository. Their paths
-in the benchmark workspace are `pitch-benchmark/hybrid/results.csv`,
-`pitch-benchmark/cpu/results.csv`, `pitch-benchmark/phone/playback-results.csv` and
-`pitch-benchmark/phone/delay.csv`.
+The benchmark is stored outside this repository, because it needs real songs. In the benchmark
+workspace it is `pitch-benchmark/realistic`. The tests in the repository use synthetic sound only.
 
 ---
 

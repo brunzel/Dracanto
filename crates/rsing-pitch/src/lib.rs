@@ -1,5 +1,7 @@
-//! Real-time pitch detection (hybrid YIN and normalized autocorrelation), in pure Rust and `f64`. A golden fixture
-//! checks [`yin_frequency`] against a separate reference implementation.
+//! Real-time pitch detection in pure Rust and `f64`. [`Hybrid`] hears the singers of the game,
+//! [`echo`] takes the loudspeakers away before. [`PitchDetector`] is plain YIN for other window
+//! sizes and for the delay test. A golden fixture checks [`yin_frequency`] against a separate
+//! reference implementation.
 
 pub mod echo;
 mod fft;
