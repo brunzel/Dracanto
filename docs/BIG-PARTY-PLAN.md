@@ -233,7 +233,7 @@ Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said onl
 - `rsing_library::ContestKind { Single, League, Teams, TicTacToe, Tournament }` with `code()`, `from_code()` and limits. Open Mic is no contest of the statistics.
 - `rsing_library::saved_contests::{SavedContest, SavedSong, Summary}` (serde). `Core::to_saved(&library)` and `Core::from_saved(SavedContest, &SongFinder)` live in `rsing-ui`.
 - `Summary { kind, people, state, saved_at }` is read once at the start and after every save. The cards know only this. Open Mic gives the same type.
-- `Write::Contest`, `Write::ContestPeople { contest, since, places: Vec<(place, team, Option<Person>)> }`, `Write::ContestRound` (medley), `Write::ContestState`, `Finish.contest`.
+- `Write::Contest`, `Write::ContestPeople { contest, since, planned, places: Vec<(place, team, Option<Person>)> }`, `Write::ContestRound` (medley), `Write::ContestState`, `Finish.contest`.
 - The number of a round is its place in the list of started rounds. It only grows: rounds that were sung are never removed or numbered anew. Every song that was sung to its end has its own number, only an interrupted round keeps its number.
 - A new library is taken over whenever nothing alive holds a place in it: no `contest.game`, no Karaoke queue, no group on the stage of Open Mic, no medley, no song that starts or is sung, no editor. `library_may_change` asks for these things
   instead of a list of states, and never drops a contest.

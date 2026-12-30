@@ -18,8 +18,8 @@ pub struct Holder {
     pub person: Person,
 }
 
-/// A contest that begins, or one that goes on. The same id again changes nothing that is
-/// known already.
+/// A contest that begins, or one that goes on. The same id again brings the number of rounds
+/// and the places up to date and takes nothing away.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContestStart {
     pub id: String,
@@ -45,6 +45,8 @@ pub struct ContestPeople {
     pub contest: String,
     /// The number of the first round that is sung after it.
     pub since: usize,
+    /// Rounds altogether from now on: they become more or fewer with the people.
+    pub planned: Option<usize>,
     pub places: Vec<PlaceChange>,
 }
 
@@ -79,6 +81,7 @@ pub struct ContestRound {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContestSinger {
+    /// If a whole team shares the microphone, the first one of them who sang.
     pub place: usize,
     /// The points that counted by the rule of the mode.
     pub points: i64,
