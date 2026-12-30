@@ -10,12 +10,14 @@ use crate::rules::{Conditions, Mode};
 
 mod core;
 mod game;
+mod neighbors;
 pub(crate) mod people;
 pub(crate) mod plan;
 pub mod points;
 mod singers;
 pub use core::{Core, Member, NotRecorded, Round, Seat, Side, Standing};
 pub use game::{Call, Game, Start};
+pub use neighbors::Neighbors;
 pub use people::{Exchange, Refusal};
 pub use plan::{Lineup, SingerLimit, MAX_ROUNDS};
 pub use points::Outcome;
@@ -415,6 +417,12 @@ impl Songs {
         self.others = pool.into_iter().filter(other).collect();
         self.surprises.clear();
         true
+    }
+
+    /// Sing this song instead of the drawn one.
+    fn exchange(&mut self, song: usize) {
+        self.drawn = vec![song];
+        self.offered.insert(song);
     }
 
     /// All songs of a medley, with the surprises. They stay the same if the

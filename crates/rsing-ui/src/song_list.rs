@@ -147,6 +147,11 @@ impl Names {
     }
 }
 
+/// Artist and title of a song as they decide the order of a list.
+pub(crate) fn sorted_by(song: &SongIndexEntry) -> [String; 2] {
+    [&song.artist, &song.title].map(|name| order_name(&fold(name)))
+}
+
 fn order_name(folded: &str) -> String {
     let start = folded.find(char::is_alphanumeric).unwrap_or(0);
     folded[start..]
