@@ -127,6 +127,8 @@
 | `Leertaste` | Einen Gast zum Organisator machen |
 | `F2` | Profil wählen |
 | `Entf` | Nächste Gruppe aus der Warteschlange nehmen |
+| `A` | Songs automatisch starten oder das anhalten |
+| `L` | Die nächste Gruppe vorlassen |
 | `P` | Bild drucken |
 
 ## Medley

@@ -96,6 +96,9 @@ A phone that has been a microphone once stays in the list and keeps its person, 
 switched off and after the next start of the game. Until it is back, the list says what is missing.
 You no longer need it? Click the cross beside it, or press `Delete` for the phone of the chosen player.
 
+In [Open Mic](open-mic.md#start-automatically), songs can start automatically as soon as everybody is ready. A
+phone is ready when its microphone is on, a microphone at the computer only after a voice was heard in it.
+
 ### When a phone is gone during a song
 
 If nothing comes from a phone for two seconds, for example because somebody has locked it, the song

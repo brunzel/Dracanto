@@ -100,6 +100,10 @@ ausgeschaltet ist und nach dem nächsten Start des Spiels. Bis es zurück ist, s
 Du brauchst es nicht mehr? Klicke auf das Kreuz daneben oder drücke `Entf` für das Handy des
 gewählten Spielers.
 
+Bei [Open Mic](open-mic.md#automatisch-starten) können Songs automatisch starten, sobald alle bereit sind. Ein
+Handy ist bereit, wenn sein Mikrofon an ist, ein Mikrofon am Computer erst, wenn eine Stimme darin zu hören
+war.
+
 ### Wenn ein Handy im Song ausfällt
 
 Kommt von einem Handy zwei Sekunden lang nichts, etwa weil es jemand gesperrt hat, macht der Song Pause

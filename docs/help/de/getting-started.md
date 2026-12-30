@@ -32,6 +32,10 @@ Das Spiel merkt sich die zuletzt geöffnete Karte, auch nach einem Neustart. War
 `Enter` im Hauptmenü zu den Spielern. `Esc` führt immer eine Ebene zurück, vom Modus zu seiner Seite und von dort
 ins Hauptmenü.
 
+Steht auf einer Karte **Fortsetzen**, ist ein Spiel von einem anderen Tag gespeichert, und die Karte zeigt, wie
+weit es ist. `Enter` öffnet eine kleine Seite mit **Fortsetzen** und einem neuen. Bisher behält
+[Open Mic](open-mic.md#an-einem-anderen-tag-weitermachen) seinen Abend.
+
 <!-- id: Sing -->
 ### Singen
 

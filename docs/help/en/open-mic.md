@@ -32,7 +32,8 @@ of the game, and in its upper corner you see whether the phone is connected.
 
 The page **Songs** has the whole library:
 
-- Search for a title, an artist or words from the lyrics.
+- Search for a title, an artist or words from the lyrics. Several words of title and artist may stand in
+  any order.
 - The button below the search shows what the song list of the game shows: favorites, new songs, your
   playlists, and the songs by folder, genre, decade, language, edition or artist. The list beside it
   sorts them. This changes nothing in the game.
@@ -78,6 +79,8 @@ on, it pauses meanwhile and goes on afterwards.
 ### Your place
 
 A locked phone cannot tell you anything. Open the page again to see your place in the queue.
+As long as it is open, it says **You are next** and later **You are singing!**, with the song and the others
+who sing with you. While you look for songs, this stands at the top, and a tap on it leads to the microphone.
 
 ## Sing
 
@@ -88,19 +91,46 @@ the computer instead.
 Now everybody can warm up. The game and the phones show which note you sing and a curve of the last
 seconds, and whether every microphone works. The song waits until somebody starts it: with `Enter` or
 **Sing now** at the computer, or the organizer on the phone. If a microphone is missing, the button says
-**Start anyway**. `Esc` puts the group back at the head of the queue.
+**Start anyway**. After 90 seconds the page names those who are not ready.
+
+If somebody is just getting a drink, choose **Later** or press `L`: the next group sings first, and
+this one comes right after it. `Esc` puts the group back at the head of the queue.
 
 Your voice stays on your phone. Only pitch and loudness go to the computer, so
 [recordings](camera-and-recording.md) do not contain it.
+
+### Start automatically
+
+`A` or **Start automatically** lets the evening run by itself:
+
+- The next group is called after ten seconds.
+- The song starts 20 seconds after all microphones work. A microphone at the computer counts only when
+  a voice was heard in it since the group was called. So sing or say something. Meanwhile, the
+  music of the background is quiet.
+- The results close after 20 seconds. If you press a key or turn their pages, they stay open.
+
+The game and the phones of the singers count down. `A` or **Stop** ends this, and the same turns it on
+again. On the page of the microphones, `Space` does it as well. `Esc` puts the group back, and nothing starts
+until somebody presses `A` or `Enter`. Nothing starts while the help, the settings or the picture for the
+phones is open, nor after the last round. The game remembers your choice for the next evening.
 
 ## After every song
 
 First come the results as always, then the standings of the evening. The average counts,
 because nobody sings equally often. If a microphone failed, or if you went on without a lost
 phone, that song does not count for its singer. `Tab` shows the standings between two songs. After the last round
-the winner is announced, and you can go on without an end or start over.
+the winner is announced. Then you can go on without an end, or begin **New standings**. All wishes stay.
 
-The standings are kept until you start over or close the game.
+## Go on another day
+
+The game keeps the evening: guests, wishes, queue, standings, rounds and organizers. You can leave the page
+at any time, and nothing asks you. As long as the game runs, the card of **Open Mic** leads straight back.
+
+After a restart, even if the computer was suddenly off, the card says how many songs were sung. `Enter`
+opens a small page then:
+
+- **Continue** goes on where you were. The game knows the phones again as soon as they open the page.
+- **New evening** begins without guests and wishes. The game asks once before and says what will be lost.
 
 ## The organizer
 
@@ -114,7 +144,8 @@ tablet. There the organizer can
 - give everybody a microphone
 - choose the profile to which the results of a singer belong
 - move groups to the front, where they stay whoever comes, or remove them
-- call the next group to the stage, see whether its microphones work, and start the song.
+- call the next group to the stage, see whether its microphones work, and start the song
+- let the next group sing first, or let the songs start automatically and stop that.
 
 The picture alone makes nobody an organizer. Without one, everything also works at the computer.
 

@@ -26,7 +26,7 @@ read their lyrics.
 | `statistics.before-delete.sqlite3` | a copy from before you [deleted results](statistics.md#deleting-results) |
 | `song-files.json` | which songs your files held when the game read them the last time; with it, your results stay with a song that you change in another program |
 | `editor-shortcuts.json` | keys that you changed in the song editor |
-| `phones` | key and certificate for the page of the [phones](open-mic.md), and which phones are microphones; if you delete the folder while the game is closed, printed pictures are no longer valid |
+| `phones` | key and certificate for the page of the [phones](open-mic.md), and which phones are microphones; also the [last evening](open-mic.md#go-on-another-day) of Open Mic (`evening.json`); if you delete the folder while the game is closed, printed pictures are no longer valid |
 | `models` | the model for the [vocal separation](settings.md#vocal-separation), 84 MB, if you have downloaded it |
 | `backing-cache` | songs without their voice, made by the vocal separation, up to 2 GiB; close the game before you delete the folder; the game makes them again |
 | `Themes` | a folder for your own [themes](themes.md); you create it yourself |

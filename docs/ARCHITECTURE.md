@@ -837,7 +837,14 @@ mode (`mode_cards.rs` in `rsing-ui`, `entries.rs` in `rsing-bin`).
   first card.
 - **`Esc` leads back one level.** A setup goes to the page of its mode, and the page to the main menu.
 - **A saved game shows on its card** (`Card::saved`), in the words of the mode. The strip for it lifts the
-  texts of all cards of the page, so they stay in one line.
+  texts of all cards of the page, so they stay in one line. `App::refresh_cards` fills it when the page opens.
+- **A card with a saved game opens a small page** (`AppState::SavedGame`, `saved_page.rs` in both crates) with
+  Continue, a new one and Back. It knows no mode: whoever opens it gives one `Game` for each kind of the mode,
+  with name, state, date, people and rows. `saved_page::state_text` has the words for every `SummaryState`, for
+  the cards as well. If the game says what would be lost at once, the page asks before a new one, with Back
+  first. Otherwise the saved game stays until a new one has started, and the page says so.
+- **Continue waits for the songs.** While the first library is read, the page remembers the choice
+  (`follow_saved_page`), because nothing can find its songs yet.
 
 ## Challenge
 
@@ -965,11 +972,24 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
 `rsing-phone`. The decisions are in [OPEN-MIC-PLAN.md](OPEN-MIC-PLAN.md).
 
 - **While the mode runs, every song leads back to its page,** however it ended: `return_to_open_mic()` is
-  the one place for this. Whoever leaves the page ends the mode; the standings stay.
+  the one place for this. Whoever leaves the page ends the mode; the evening stays.
 - **The microphones are checked before the song.** One counts as working only after something has arrived
-  from it since it was assigned. Even if all of them do, a person starts the song: meanwhile, everybody
-  sees the own pitch as a line (`Trace`) and warms up. A second tap on a phone within a second does not
-  count, because it meant the group.
+  from it since it was assigned. Even if all of them do, a person starts the song, or the automatic start
+  after 20 seconds: meanwhile, everybody sees the own pitch as a line (`Trace`) and warms up. A second tap on a
+  phone within a second does not count, because it meant the group.
+- **The automatic start only counts time** (`Automatic` in `rsing-ui/src/open_mic/automatic.rs`). Once per frame it is
+  told what could happen next by itself (`next_step`): call a group, start the song, leave the results, or
+  nothing, as below a dialog, the help or a panel. It says when that is due. Another step begins its time
+  again, so nothing happens in the moment when a dialog closes.
+- **A microphone on a table is not ready.** It arrives like any other, but nobody stands there. With the automatic
+  start, one of the computer needs 300 ms of a voice since the group was called (`SetupMic::voiced`). The
+  songs behind the page fade out meanwhile, so that it hears people and not the loudspeakers.
+- **The evening is written down by itself** (`kept_evening.rs`), a second after every change, through the `Keeper` of the
+  [saved contests](#saved-contests) and by the same rules. Nobody has to say goodbye, so a crash costs a
+  second. Once a minute it is written for the waiting times alone. Until the songs or the network are there,
+  the guests of the file wait (`Kept::pending`) and are written back unchanged.
+- **An evening that was opened since the start needs no question.** The card leads straight back to it
+  (`Kept::lives`). Only an evening from another start has the page with Continue and New evening.
 - **The average decides,** since nobody sings equally often. A round with a failed microphone does not
   count for its singer, as in the statistics.
 - **The organizer is named only at the computer.** The printed picture hangs where everybody can see it.
