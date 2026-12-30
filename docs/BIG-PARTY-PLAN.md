@@ -60,6 +60,9 @@ Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said onl
    `Enter` or a click takes the song and pays. Without a joker they are dimmed. Medley rounds have none. If several teams or
    people have jokers (Teams, Tic Tac Toe, Tournament), the game asks who pays.
 
+9a. **Sing together** in the song menu counts what its name says, as Ctrl+Return in the CMD does: all singers of exactly this song share the average of their points, and nothing becomes a record.
+    The setting with the same name stays as it was saved. The entry says so in its line, and the players page and the results show that this song is sung together (decided by the author on 31 December 2026).
+
 ### Karaoke without scoring
 
 10. No player page, notes, points, results, records, statistics or microphones. `F7` keeps what it does: it plays without lyrics.
@@ -131,8 +134,10 @@ Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said onl
     The number of rounds can still be changed by hand from 1 to 99; then the page says how often everybody sings.
     Up to 9 people with two singers begin as before: everybody meets everybody twice. Else it begins with 4 songs for each person, in the League with the number nearest to 4 × people / teams.
 35. The plan: first whoever has sung least, then whoever has met those of this round least, then whoever would not sing for the third time in a row, then
-    chance; the best of 200 plans counts. So the numbers never differ by more than one. The old circle plan stays with two single singers and up to 9
-    people if with it nobody sings more than once more than another. Members of one team never sing against each other.
+    chance; the best of 200 plans counts. So the numbers never differ by more than one, after every single round. Two single singers and up to 9
+    people have a fixed plan, in which everybody meets everybody once in each half and the first place, which chooses the song, is shared evenly. With 3, 4, 6 and 8 people that is
+    the old circle plan. With 5, 7 and 9 people the circle plan would let the numbers differ by two in between, and with 5 people somebody would sing twice in a row, so they get plans of
+    their own without both (decided by the author on 31 December 2026). If a number of rounds set by hand would leave somebody more than one song behind, the drawn plan is taken. Members of one team never sing against each other.
 36. Whoever stands first in a round chooses where the song comes from and holds the jokers of the round (the setting, 0 to 5). Being first goes round.
     In the League that is the team.
 37. Every pair of the round is compared: 2 points for a pair that is won, 1 for a draw. If both fulfill the rule of the mode, what decides the mode is
