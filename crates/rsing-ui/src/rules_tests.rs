@@ -699,3 +699,208 @@ fn the_lead_of_a_medley_goes_on_in_its_next_song() {
         "every song has its own points"
     );
 }
+
+/// How the first singer did against the second one, by the rules of the Challenge.
+fn duel(mode: Mode, scores: [i64; 2]) -> Versus {
+    Verdict::of_scores(mode, &scores).versus(0, 1, DRAW_MARGIN, false)
+}
+
+/// Points of everybody in a round: 2 for a pair that is won, 1 for a draw.
+fn tally(verdict: &Verdict, by_score: bool) -> Vec<i64> {
+    let singers = || 0..verdict.scores.len();
+    let of = |own: usize, other: usize| match verdict.versus(own, other, DRAW_MARGIN, by_score) {
+        Versus::Beats => 2,
+        Versus::Draw => 1,
+        Versus::Loses | Versus::Neither => 0,
+    };
+    let points = |own: usize| singers().filter(|&i| i != own).map(|i| of(own, i)).sum();
+    singers().map(points).collect()
+}
+
+#[test]
+fn less_than_50_points_are_a_draw() {
+    for (other, expected) in [
+        (5_000, Versus::Draw),
+        (4_951, Versus::Draw),
+        (4_950, Versus::Beats),
+        (5_049, Versus::Draw),
+        (5_050, Versus::Loses),
+    ] {
+        assert_eq!(duel(Mode::Duel, [5_000, other]), expected, "{other}");
+    }
+    // Without a margin every point counts, and only equal scores draw.
+    let verdict = Verdict::of_scores(Mode::Blind, &[5_001, 5_000, 5_000]);
+    assert_eq!(verdict.versus(0, 1, 0, false), Versus::Beats);
+    assert_eq!(verdict.versus(2, 0, 0, false), Versus::Loses);
+    assert_eq!(verdict.versus(1, 2, 0, false), Versus::Draw);
+    // Everybody is compared with everybody: the first one beats only the third.
+    let close = Verdict::of_scores(Mode::Duel, &[5_000, 4_960, 4_920]);
+    assert_eq!(tally(&close, false), [3, 2, 1]);
+}
+
+#[test]
+fn whoever_does_not_fulfill_the_rule_has_lost() {
+    use Versus::{Beats, Draw, Loses, Neither};
+    for (mode, scores, expected) in [
+        // One point more, and only one of them has made it.
+        (Mode::AtLeast5000, [5_000, 4_999], Beats),
+        (Mode::AtLeast5000, [4_999, 3_000], Neither),
+        (Mode::AtLeast5000, [5_020, 5_000], Draw),
+        (Mode::AtLeast5000, [5_000, 6_000], Loses),
+        (Mode::AtMost3000, [3_001, 10], Loses),
+        (Mode::AtMost3000, [2_990, 2_950], Draw),
+        (Mode::AtMost3000, [0, 3_001], Neither),
+        // All who made it draw.
+        (Mode::Secret5000, [9_000, 5_000], Draw),
+        (Mode::Reach7000, [7_000, 6_999], Beats),
+        (Mode::Reach7000, [6_999, 0], Neither),
+        // Who was first counts, not by how much.
+        (Mode::FirstTo5000, [5_010, 5_000], Beats),
+        (Mode::BlindTo5000, [5_000, 5_000], Draw),
+        (Mode::UnscoredTo5000, [4_900, 4_000], Neither),
+        (Mode::WinBy500, [3_000, 2_500], Beats),
+        (Mode::WinBy500, [2_501, 3_000], Neither),
+        (Mode::WinBy500, [3_000, 3_000], Neither),
+    ] {
+        assert_eq!(duel(mode, scores), expected, "{mode:?} {scores:?}");
+    }
+    // If the score decides, only the scores are compared.
+    for mode in [Mode::Secret5000, Mode::WinBy500, Mode::AtMost3000] {
+        let versus = |scores| Verdict::of_scores(mode, scores).versus(0, 1, DRAW_MARGIN, true);
+        assert_eq!(versus(&[4_000, 3_950]), Beats, "{mode:?}");
+        assert_eq!(versus(&[4_000, 3_951]), Draw, "{mode:?}");
+    }
+}
+
+#[test]
+fn win_by_500_is_judged_by_pairs() {
+    let verdict = Verdict::of_scores(Mode::WinBy500, &[6_000, 5_800, 5_000]);
+    assert!(verdict.nobody_won(), "nobody leads everybody by enough");
+    assert_eq!(verdict.versus(0, 1, DRAW_MARGIN, false), Versus::Neither);
+    assert_eq!(verdict.versus(0, 2, DRAW_MARGIN, false), Versus::Beats);
+    assert_eq!(verdict.versus(2, 1, DRAW_MARGIN, false), Versus::Loses);
+    assert_eq!(tally(&verdict, false), [2, 2, 0]);
+}
+
+#[test]
+fn hits_marks_and_the_bar_know_no_margin() {
+    let mut r = referee(Mode::PitchPerfect);
+    for _ in 0..200 {
+        lines(&mut r, &[(0, 1.0), (1, 1.0)]);
+    }
+    for _ in 0..20 {
+        lines(&mut r, &[(0, 1.0)]);
+    }
+    let verdict = r.verdict();
+    assert_eq!(verdict.scores[0], verdict.scores[1], "both have the most");
+    assert_eq!(verdict.versus(0, 1, DRAW_MARGIN, false), Versus::Beats);
+    assert_eq!(verdict.versus(0, 1, DRAW_MARGIN, true), Versus::Draw);
+
+    let mut r = referee(Mode::LineBonus);
+    lines(&mut r, &[(0, 0.2), (1, 0.9)]);
+    let verdict = r.verdict();
+    assert_eq!(verdict.versus(1, 0, DRAW_MARGIN, false), Versus::Beats);
+
+    let mut r = referee(Mode::ThousandMarks);
+    scores(&mut r, 1.0, &[3_000, 2_999]);
+    let verdict = r.verdict();
+    assert_eq!(verdict.strengths, [Some(3), None]);
+    assert_eq!(verdict.versus(0, 1, DRAW_MARGIN, false), Versus::Beats);
+}
+
+/// A song with `count` singers of whom the first ones are better, and sometimes equal.
+fn sung(mode: Mode, count: usize, seed: u64) -> Verdict {
+    let entrants: Vec<_> = (0..count)
+        .map(|i| Entrant {
+            jokers: i,
+            last: i + 1 == count,
+            handicap: 1.0,
+            members: 2,
+        })
+        .collect();
+    const LINES: usize = 30;
+    let mut rng = seeded(seed);
+    let talents: Vec<f64> = (0..count)
+        .map(|_| 0.4 + 0.2 * rng.below(4) as f64)
+        .collect();
+    let mut referee = Referee::new(mode, &entrants, LINES, seed);
+    let mut sums = vec![0.0; count];
+    for line in 0..LINES {
+        let shares: Vec<_> = talents
+            .iter()
+            .map(|talent| (talent + rng.uniform(-0.2, 0.2)).clamp(0.0, 1.0))
+            .collect();
+        for (sum, share) in sums.iter_mut().zip(&shares) {
+            *sum += share * MAX_POINTS / LINES as f64;
+        }
+        let scores: Vec<_> = sums.iter().map(|sum: &f64| sum.round() as i64).collect();
+        let lines: Vec<_> = shares.into_iter().enumerate().collect();
+        referee.update(Progress {
+            now_ms: line as f64 * 4_000.0,
+            scores: &scores,
+            lines: &lines,
+        });
+    }
+    referee.verdict()
+}
+
+#[test]
+fn every_mode_judges_two_to_six_singers() {
+    let mirrored = |versus| match versus {
+        Versus::Beats => Versus::Loses,
+        Versus::Loses => Versus::Beats,
+        same => same,
+    };
+    for mode in Mode::ALL {
+        for count in 2..=6 {
+            for seed in 0..40 {
+                let verdict = sung(mode, count, seed);
+                let case = format!("{mode:?}, {count} singers, seed {seed}");
+                for length in [
+                    verdict.winners.len(),
+                    verdict.ranks.len(),
+                    verdict.scores.len(),
+                    verdict.strengths.len(),
+                    verdict.marks.as_ref().map_or(count, Vec::len),
+                ] {
+                    assert_eq!(length, count, "{case}");
+                }
+                for a in 0..count {
+                    let fulfills = verdict.strengths[a].is_some();
+                    assert!(fulfills || !verdict.winners[a], "{case}");
+                    for b in (0..count).filter(|&b| b != a) {
+                        for by_score in [false, true] {
+                            let own = verdict.versus(a, b, DRAW_MARGIN, by_score);
+                            let other = verdict.versus(b, a, DRAW_MARGIN, by_score);
+                            assert_eq!(own, mirrored(other), "{case}");
+                            assert!(!by_score || own != Versus::Neither, "{case}");
+                        }
+                        // Whoever wins the round loses to nobody in it.
+                        let own = verdict.versus(a, b, DRAW_MARGIN, false);
+                        assert!(!verdict.winners[a] || own != Versus::Loses, "{case}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn points_do_not_decide_where_something_else_is_counted() {
+    let others: Vec<_> = Mode::ALL
+        .into_iter()
+        .filter(|mode| !mode.decided_by_points())
+        .collect();
+    let expected = [
+        Mode::FirstTo5000,
+        Mode::BlindTo5000,
+        Mode::UnscoredTo5000,
+        Mode::Secret5000,
+        Mode::Reach7000,
+        Mode::PitchPerfect,
+        Mode::BattleLines,
+        Mode::LineBonus,
+        Mode::ThousandMarks,
+    ];
+    assert_eq!(others, expected);
+}

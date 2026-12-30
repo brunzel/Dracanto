@@ -910,6 +910,7 @@ mod tests {
             ranks: vec![1, 2],
             scores: vec![10_000, 3_000],
             marks: Some(vec![12, 3]),
+            strengths: vec![Some(12), Some(3)],
             unchanged: true,
         };
         c.record_verdict(0, verdict);

@@ -10,6 +10,8 @@ use crate::show::Hidden;
 
 /// The most points that a singer can have.
 const MAX_POINTS: f64 = 10_000.0;
+/// The lead that wins in Win by 500.
+const WIN_BY: i64 = 500;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Mode {
@@ -445,6 +447,21 @@ impl Mode {
                 | Self::Joker
                 | Self::ScoreSwap
         )
+    }
+
+    /// Whether points decide between two singers who both fulfill the rule. In the other
+    /// modes it is hits, marks, the bar, who was first, or nothing but the rule.
+    pub fn decided_by_points(self) -> bool {
+        self.goal().is_none()
+            && !matches!(
+                self,
+                Self::Secret5000
+                    | Self::Reach7000
+                    | Self::PitchPerfect
+                    | Self::ThousandMarks
+                    | Self::LineBonus
+                    | Self::BattleLines
+            )
     }
 
     /// Whether a record can be promised before the song: the usual points of
@@ -1013,33 +1030,33 @@ impl Referee {
     pub fn verdict(&self) -> Verdict {
         let all = &self.contestants;
         // What the winner has more of. Whoever may not win has nothing.
-        let strength = |singer: usize| -> Option<f64> {
+        let strength = |singer: usize| -> Option<i64> {
             let c = &all[singer];
-            let points = c.points.round();
+            let points = c.points();
+            let floor = self.mode.floor().unwrap_or(0.0) as i64;
             match self.mode {
                 Mode::PitchPerfect | Mode::ThousandMarks => {
-                    (c.marks > 0).then_some(f64::from(c.marks))
+                    (c.marks > 0).then_some(i64::from(c.marks))
                 }
-                Mode::LineBonus => Some(f64::from(c.bar.value())),
-                Mode::BattleLines => (!c.out).then_some(1.0),
+                Mode::LineBonus => Some(i64::from(c.bar.value())),
+                Mode::BattleLines => (!c.out).then_some(1),
                 Mode::Behind1000 => (!c.out).then_some(points),
-                Mode::Secret5000 | Mode::Reach7000 => {
-                    (Some(points) >= self.mode.floor()).then_some(1.0)
-                }
-                Mode::AtMost3000 => (points > 0.0 && points <= 3_000.0).then_some(points),
+                Mode::Secret5000 | Mode::Reach7000 => (points >= floor).then_some(1),
+                Mode::AtMost3000 => (points > 0 && points <= 3_000).then_some(points),
                 Mode::WinBy500 => {
-                    (points - self.best_except(singer).round() >= 500.0).then_some(points)
+                    let second = self.best_except(singer).round() as i64;
+                    (points - second >= WIN_BY).then_some(points)
                 }
                 _ if self.mode.goal().is_some() => c.won.then_some(points),
-                _ => match self.mode.floor() {
-                    Some(floor) => (points >= floor).then_some(points),
-                    None => Some(points),
-                },
+                _ => (points >= floor).then_some(points),
             }
         };
         let strengths: Vec<_> = (0..all.len()).map(strength).collect();
-        let best = strengths.iter().flatten().copied().fold(-1.0, f64::max);
-        let winners: Vec<_> = strengths.iter().map(|s| *s == Some(best)).collect();
+        let best = strengths.iter().flatten().max().copied();
+        let winners: Vec<_> = strengths
+            .iter()
+            .map(|own| own.is_some() && *own == best)
+            .collect();
         let counts_marks = matches!(self.mode, Mode::PitchPerfect | Mode::ThousandMarks);
         let scores: Vec<_> = all
             .iter()
@@ -1074,6 +1091,7 @@ impl Referee {
             ranks,
             scores,
             marks: counts_marks.then(|| all.iter().map(|c| c.marks).collect()),
+            strengths,
             unchanged: !self.ended
                 && !self.mode.changes_scores()
                 && self.mode != Mode::TeamSinging
@@ -1100,6 +1118,9 @@ pub struct Verdict {
     pub scores: Vec<i64>,
     /// Hits or thousand marks, for the modes that count them.
     pub marks: Option<Vec<u32>>,
+    /// What decided the mode: points, hits, marks or the bar. Nothing for whoever did not
+    /// fulfill its rule.
+    pub strengths: Vec<Option<i64>>,
     /// The scores are those of one singer and a normal, whole song, so they
     /// count for records.
     pub unchanged: bool,
@@ -1119,6 +1140,59 @@ impl Verdict {
 
     pub fn nobody_won(&self) -> bool {
         !self.winners.contains(&true)
+    }
+
+    /// How singer `a` did against singer `b`, whoever else sang in the round.
+    ///
+    /// Where points are compared, a difference below `margin` is a draw. `by_score` asks
+    /// for nothing but the points, whatever the rule of the mode is.
+    pub fn versus(&self, a: usize, b: usize, margin: i64, by_score: bool) -> Versus {
+        let points = self.scores[a] - self.scores[b];
+        if by_score {
+            return Versus::of(points, margin);
+        }
+        if self.mode == Mode::WinBy500 {
+            // Whoever leads nobody by enough has not fulfilled the rule.
+            return match points.abs() >= WIN_BY {
+                true => Versus::of(points, 0),
+                false => Versus::Neither,
+            };
+        }
+        let margin = match self.mode.decided_by_points() {
+            true => margin,
+            false => 0,
+        };
+        match (self.strengths[a], self.strengths[b]) {
+            (Some(a), Some(b)) => Versus::of(a - b, margin),
+            (Some(_), None) => Versus::Beats,
+            (None, Some(_)) => Versus::Loses,
+            (None, None) => Versus::Neither,
+        }
+    }
+}
+
+/// Points below which two singers of the Challenge draw. In Teams, in Tic Tac Toe and in
+/// the Tournament every point counts.
+pub const DRAW_MARGIN: i64 = 50;
+
+/// How two singers of a round did against each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Versus {
+    Beats,
+    Draw,
+    Loses,
+    /// Neither fulfilled the rule of the mode, so both have lost.
+    Neither,
+}
+
+impl Versus {
+    /// A lead of so many. Without a lead it is always a draw.
+    fn of(lead: i64, margin: i64) -> Self {
+        match lead {
+            _ if lead == 0 || lead.abs() < margin => Self::Draw,
+            1.. => Self::Beats,
+            _ => Self::Loses,
+        }
     }
 }
 
