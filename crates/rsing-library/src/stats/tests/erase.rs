@@ -134,7 +134,7 @@ fn every_choice_deletes_exactly_what_it_counts() {
         assert_tidy(&db);
         assert_eq!(db.erase(&what), Ok(0), "{what:?}");
         // The profile stays, and everything can be sung again.
-        assert_eq!(db.profiles("", 0).unwrap(), [known.clone()]);
+        assert_eq!(db.profiles("", 0).unwrap(), std::slice::from_ref(&known));
         let again = start("again", vec![known.clone()]);
         sing_at(&mut db, &again, &[100], TUESDAY);
         assert!(db.record_holder(&keys[0], 0, "easy").unwrap().is_some());
@@ -441,7 +441,7 @@ fn without_a_copy_nothing_is_deleted() {
     assert!(matches!(db.erase(&Erase::All), Err(EraseError::NoCopy(_))));
     assert_eq!(all(&db).len(), 1);
     let left = copies(dir.path(), "before-delete");
-    assert_eq!(left, [kept.clone()], "no half copy stays");
+    assert_eq!(left, std::slice::from_ref(&kept), "no half copy stays");
     std::fs::remove_dir_all(&kept).unwrap();
     assert_eq!(db.erase(&Erase::All), Ok(1));
     assert!(kept.is_file());
