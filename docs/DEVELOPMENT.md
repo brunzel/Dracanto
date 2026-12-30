@@ -203,6 +203,7 @@ files to `packaging/icons`.
 | Time to prepare the song list | | `-p rsing-ui --test song_list -- --ignored --nocapture` |
 | Time to scan 3,000 songs | | `-p rsing-library --test scanner -- --ignored --nocapture` |
 | Statistics with 400,000 results | | `-p rsing-library benchmark_statistics -- --ignored --nocapture` |
+| Statistics with 2,000 contests | | `-p rsing-library benchmark_contests -- --ignored --nocapture` |
 | Loudness of a song of four minutes | | `-p rsing-audio loudness_cost -- --ignored --nocapture` |
 
 `RSING_TEST_SONGS` is the absolute path of a song folder. For the test of song start and

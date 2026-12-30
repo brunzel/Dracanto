@@ -73,8 +73,8 @@ niemand Punkte.
 Die **Rangliste** erscheint nach jeder Runde. `Enter` geht zur nächsten, und `Esc` fragt, ob ihr
 aufhören wollt. Auch in einer Runde öffnet `Esc` die Rangliste. Am Ende zeigt sie, wer gewonnen hat.
 
-Einen Wettkampf, den ihr verlasst, könnt ihr später nicht fortsetzen. Die gesungenen Songs bleiben in den
-[Statistiken](statistics.md), außer denen aus Medley-Runden.
+Einen Wettkampf, den ihr verlasst, könnt ihr später nicht fortsetzen. Seine fertigen Runden bleiben in den
+[Statistiken](statistics.md), von einer Medley-Runde nur der Ausgang und nicht die Songs.
 
 ---
 

@@ -18,7 +18,7 @@ The bar on the left leads to every page:
 | **Never sung** | songs that nobody has sung to the end |
 | **Singing stars** | players by number of performances; open one for the details |
 | **Best average** | players by their average, for each difficulty |
-| **Challenge** | wins and finished Challenges |
+| **Challenge** | wins in Challenges and in [Teams](party.md), and every contest with its standings |
 | **History** | everything that was sung |
 
 ## The charts
@@ -115,12 +115,11 @@ way to the round, and there on the singer. You see what can be deleted from this
 
 Then the game asks once more.
 
-- Whoever sang along keeps their result. A round without results goes away, and a Challenge goes with
-  its last round.
-- Won and lost duels only count while both results are there. The final standings of a Challenge stay.
+- Whoever sang along keeps their result and what they won or lost in a contest. A round without results goes away,
+  and a contest goes with its last round. Its final standings stay until then.
+- In Challenges that were sung with version 1.4.2 or older, a duel only counts while both results are there.
 - Profiles stay. How to delete them is described under [Profiles](players.md#profiles).
 - Results from UltraStar go, too. A new import of the same file brings them back.
-- A Challenge that is still being played stays until it is finished.
 
 Before the first deletion after each start, the game copies all statistics into the file
 `statistics.before-delete.sqlite3`. It takes the place of the last copy. If the copy cannot be written, nothing is
