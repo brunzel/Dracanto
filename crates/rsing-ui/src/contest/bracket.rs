@@ -121,9 +121,7 @@ fn blank((stage, consolation): Block) -> Duel {
 /// Places for two people or more, drawn at random. The empty ones are spread over the bracket,
 /// one at most in each duel, so that nobody waits for a duel of two byes.
 fn draw(mut people: Vec<usize>, rng: &mut Lcg) -> Vec<Option<usize>> {
-    for last in (1..people.len()).rev() {
-        people.swap(last, rng.below(last + 1));
-    }
+    rng.shuffle(&mut people);
     let duels = people.len().next_power_of_two() / 2;
     // One in each half of the bracket, then one in each quarter: 3, 1 and 2 of four duels.
     let spread = |i: usize| duels - 1 - (i.reverse_bits() >> (usize::BITS - duels.ilog2()));

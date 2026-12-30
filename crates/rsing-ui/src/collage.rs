@@ -47,7 +47,7 @@ impl CollageModel {
         let target_count = count.clamp(1, 6);
         let mut rng = Lcg(seed);
         let mut entries: Vec<usize> = (0..pool_len).collect();
-        shuffle(&mut entries, &mut rng);
+        rng.shuffle(&mut entries);
         let slots: Vec<CollageSlot> = entries
             .into_iter()
             .take(target_count)
@@ -222,13 +222,6 @@ fn random_decorative_bubble(rng: &mut Lcg) -> Bubble {
         vy: rng.sign() * rng.uniform(0.004, 0.012),
         r_frac: rng.uniform(0.12, 0.25),
         frozen: false,
-    }
-}
-
-fn shuffle(values: &mut [usize], rng: &mut Lcg) {
-    for i in (1..values.len()).rev() {
-        let j = rng.below(i + 1);
-        values.swap(i, j);
     }
 }
 

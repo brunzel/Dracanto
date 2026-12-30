@@ -159,9 +159,7 @@ impl Setup {
         let mut rng = crate::rules::seeded(seed);
         // Who comes to which place.
         let mut order: Vec<usize> = (0..self.players.num_players).collect();
-        for last in (1..order.len()).rev() {
-            order.swap(last, rng.below(last + 1));
-        }
+        rng.shuffle(&mut order);
         let ends: Vec<usize> = (0..self.sizes.len()).map(|t| self.first(t + 1)).collect();
         let team = |place: usize| ends.iter().position(|end| place < *end);
         let same = |(to, from): (usize, &usize)| team(to) == team(*from);

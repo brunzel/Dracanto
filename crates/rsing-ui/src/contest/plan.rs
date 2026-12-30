@@ -191,9 +191,7 @@ impl Plan<'_> {
             met.add(&round);
             // The places are drawn as well: whoever was picked first is no better singer.
             if number > 0 || self.open.is_empty() {
-                for last in (1..round.len()).rev() {
-                    round.swap(last, rng.below(last + 1));
-                }
+                rng.shuffle(&mut round);
             }
             rounds.push(round);
         }
