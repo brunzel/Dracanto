@@ -131,7 +131,7 @@ fn wait(app: &mut App, mut done: impl FnMut(&mut App) -> bool) {
 }
 
 /// Let the song stand at this place while the program draws it. Only a song that `runs`
-/// offers to skip its break.
+/// offers to skip its break and says how loud the original vocals are.
 fn stand_at(app: &mut App, ms: f64, runs: bool) {
     let ahead_ms = if runs { 0.0 } else { 700.0 };
     let Screen::Gameplay(session) = &mut app.screen else {
@@ -210,7 +210,10 @@ fn export_karaoke_scenes() {
                     }
                 }
                 Shown::Song(ms) => {
-                    stand_at(&mut app, ms, name == "rest");
+                    let runs = name == "rest";
+                    if frame == 0 || !runs {
+                        stand_at(&mut app, ms, runs);
+                    }
                     app.wake_controls();
                 }
                 Shown::Pause if frame == 0 => {
