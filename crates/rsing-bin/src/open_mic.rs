@@ -1,6 +1,6 @@
 //! The party mode Open Mic, see [`rsing_ui::open_mic`]: it opens the door for the phones,
 //! brings the groups from the queue on the stage, checks their microphones until somebody
-//! starts the song, and keeps the standings after every round.
+//! or the automatic start begins the song, and keeps the standings after every round.
 
 use std::collections::HashMap;
 
@@ -8,10 +8,13 @@ use super::*;
 use crate::song_select::level;
 use rsing_library::stats::Person;
 use rsing_library::GroupBy;
+use rsing_phone::room::Wanted;
 use rsing_phone::songs::{parts, Shelf, Shelves, Song, Songs};
+use rsing_phone::stage::{Act, Stage, Voice};
 use rsing_phone::wishes::{Group, Shown};
 use rsing_platform::mic::{MicState, MAX_PLAYERS};
-use rsing_ui::open_mic::{self as page, Entry, Guest, Target};
+use rsing_ui::open_mic::{self as page, Entry, Guest, Step, Target};
+use rsing_ui::results::NextStep;
 use rsing_ui::{Group as SongGroup, ListContext, SongSelectState};
 
 /// How often the game looks for a network while it has none.
@@ -23,6 +26,10 @@ const PRINTED: &str = "The picture is open in your browser. Print it there.";
 const NOT_PRINTED: &str = "The picture could not be opened.";
 const SILENT: &str = "Nothing arrives yet";
 const UNDECIDED: &str = "Turn the microphone on, on the phone";
+const VOICELESS: &str = "Sing or say something";
+const ALONE: &str = "Nobody else is waiting.";
+/// The music behind the page fades so long.
+const HUSH_MS: f64 = 500.0;
 
 #[derive(Default)]
 pub(super) struct OpenMic {
@@ -35,6 +42,16 @@ pub(super) struct OpenMic {
     pub profiles: Vec<Person>,
     /// Without a network, since the last try.
     alone_ms: f64,
+    /// How far the music is turned down, so that a microphone hears only voices.
+    hush: f64,
+    pub kept: kept_evening::Kept,
+}
+
+impl OpenMic {
+    /// How loud the music of the background may be.
+    pub fn music(&self) -> f32 {
+        1.0 - self.hush as f32
+    }
 }
 
 /// What is known about the microphone of one singer before the song.
@@ -52,6 +69,8 @@ impl App {
         self.leave_modes();
         self.open_mic.page.running = true;
         self.open_mic.page.notice = None;
+        self.open_mic.page.automatic = page::Automatic::new(self.settings.open_mic_autostart);
+        self.evening_lives();
         self.game.state = AppState::OpenMic;
         self.connect_phones();
         self.offer_songs();
@@ -105,11 +124,11 @@ impl App {
 
     /// Tell the phones which songs there are.
     pub(super) fn offer_songs(&mut self) {
-        let library = &self.game.library;
         // While the first library is read, no wish is one for a song that is gone.
-        if library.is_empty() && self.library_reading.is_some() {
+        if self.reads_first_songs() {
             return;
         }
+        let library = &self.game.library;
         let suits =
             |song: &&rsing_library::SongIndexEntry| rsing_ui::song_list::suits_challenge(song);
         let tagged_only = self.settings.medley_tagged;
@@ -141,6 +160,7 @@ impl App {
         if let Some(room) = self.phone_desk.room() {
             room.set_songs(Songs::new(songs, self.shelves()));
         }
+        self.resume_party();
     }
 
     /// Everything that the song list can show, for browsing on the phones. The playlists
@@ -226,6 +246,9 @@ impl App {
                 };
                 return;
             }
+            KeyCode::KeyA => Target::Automatic,
+            KeyCode::Space if self.open_mic.check.is_some() => Target::Automatic,
+            KeyCode::KeyL => Target::Later,
             KeyCode::Space => Target::Organizer(self.open_mic.page.guest),
             KeyCode::F2 => Target::Profile(self.open_mic.page.guest),
             KeyCode::Delete | KeyCode::Backspace => Target::Dissolve,
@@ -245,7 +268,17 @@ impl App {
 
     pub(super) fn open_mic_target(&mut self, target: Target) {
         self.open_mic.page.notice = None;
+        if target == Target::Start {
+            self.open_mic.page.automatic.go_on();
+        }
         match target {
+            // Nothing starts after the last round.
+            Target::Automatic if self.open_mic.page.finished() => {}
+            Target::Automatic => {
+                self.open_mic.page.automatic.switch();
+                self.remember_automatic();
+            }
+            Target::Later => self.later(),
             Target::Start if self.open_mic.check.is_some() => self.start_group(),
             // Going on without an end is a decision of its own.
             Target::Start if self.open_mic.page.finished() => self.open_mic.page.rounds = None,
@@ -285,24 +318,61 @@ impl App {
                 }
             }
             Target::Back if self.open_mic.check.take().is_some() => {
+                self.open_mic.page.automatic.hold();
                 if let Some(room) = self.phone_desk.room() {
                     room.return_group();
                 }
             }
             Target::Back => {
-                // The standings stay for whoever comes back.
+                // Everything stays for whoever comes back.
                 self.open_mic.page.running = false;
-                self.game.state = AppState::PartyMenu;
+                self.open_cards(AppState::PartyMenu);
             }
+        }
+    }
+
+    /// The song was only counted in: its group waits again, until somebody goes on.
+    pub(super) fn put_group_back(&mut self) {
+        if let Some(room) = self
+            .phone_desk
+            .room()
+            .filter(|_| self.open_mic.page.running)
+        {
+            room.return_group();
+            self.open_mic.page.automatic.hold();
+        }
+    }
+
+    /// The next evening begins with the same choice.
+    fn remember_automatic(&mut self) {
+        let on = self.open_mic.page.automatic.on;
+        if self.settings.open_mic_autostart != on {
+            self.settings.open_mic_autostart = on;
+            self.save_settings();
         }
     }
 
     /// The next group comes to the stage; first their microphones have to work.
     fn check_next_group(&mut self) {
         let group = self.phone_desk.room().and_then(|room| room.take_group());
-        let Some(group) = group else {
+        if let Some(group) = group {
+            self.check_group(group);
+        }
+    }
+
+    /// The next group may sing first.
+    fn later(&mut self) {
+        if self.open_mic.check.is_none() {
             return;
-        };
+        }
+        match self.phone_desk.room().and_then(|room| room.later()) {
+            Some(group) => self.check_group(group),
+            None => self.open_mic.page.notice = Some(ALONE),
+        }
+    }
+
+    fn check_group(&mut self, group: Group) {
+        self.open_mic.check = None;
         let known = |id| self.open_mic.songs.contains_key(id);
         if !parts(&group.song).all(known) {
             self.open_mic.page.notice = Some(GONE);
@@ -318,19 +388,25 @@ impl App {
     /// Everybody whose microphone is checked, with what is wrong with it.
     fn checked(&self) -> Vec<(String, Result<(), &'static str>)> {
         let singers = &self.game.players.names;
-        let undecided = self.phone_desk.room().map(|room| room.undecided(singers));
-        let undecided = undecided.unwrap_or_default();
+        let room = self.phone_desk.room();
+        let voice = |name: &str| room.map_or(Voice::NoPhone, |room| room.voice(name));
+        let automatic = self.open_mic.page.automatic.runs();
         let check = |(player, name): (usize, &String)| {
             let mic = self.setup_mic.as_ref();
             let state = mic.map_or(MicState::Works, |mic| mic.states[player]);
             let heard = mic.is_some_and(|mic| mic.heard[player]);
-            // Without a choice, somebody would sing into a microphone of the computer
-            // without knowing it.
-            let waits = undecided.iter().find(|(other, _)| other == name);
-            let checked = match waits {
-                Some((_, MicState::Off)) => Err(UNDECIDED),
-                Some((_, state)) => check_of(*state, false),
-                None => check_of(state, heard),
+            let checked = match voice(name) {
+                // Without a choice, somebody would sing into a microphone of the computer
+                // without knowing it.
+                Voice::Off => Err(UNDECIDED),
+                Voice::Away => check_of(MicState::Away, false),
+                Voice::On => check_of(state, heard),
+                // It arrives also while it lies on the table and nobody is there yet.
+                Voice::NoPhone | Voice::Wired(_) => {
+                    let waits = automatic && !mic.is_some_and(|mic| mic.voiced(player));
+                    let voiced = |()| if waits { Err(VOICELESS) } else { Ok(()) };
+                    check_of(state, heard).and_then(voiced)
+                }
             };
             (name.clone(), checked)
         };
@@ -365,17 +441,16 @@ impl App {
         let on_page = self.game.state == AppState::OpenMic;
         if let Some(room) = self.phone_desk.room() {
             room.accept(self.open_mic.page.running);
-            // A wish to start during a song is not kept for later.
-            let start = room.wants_start();
-            if start && on_page && !self.open_mic.page.finished() {
-                match &self.open_mic.check {
-                    None => self.check_next_group(),
-                    // The first of two quick taps has just begun the check.
-                    Some((_, age_ms)) if *age_ms >= CHECK_MS => self.start_group(),
-                    Some(_) => {}
+            // What was wanted during a song is not kept for later.
+            for wanted in room.wanted() {
+                if on_page && !self.open_mic.page.finished() {
+                    self.obey(wanted);
                 }
             }
         }
+        self.follow_automatic(dt_ms);
+        self.keep_evening(dt_ms);
+        self.tell_stage();
         // A phone may have started the song just now: its group stays on the stage.
         if self.game.state != AppState::OpenMic {
             return;
@@ -392,9 +467,131 @@ impl App {
             self.medley.enabled = false;
             self.leave_open_stage();
         }
-        // Even if everything works, a person starts the song: singers warm up first.
         if let Some((_, age_ms)) = &mut self.open_mic.check {
             *age_ms += dt_ms;
+        }
+    }
+
+    /// The organizer has asked for it on the phone.
+    fn obey(&mut self, wanted: Wanted) {
+        // The first of two quick taps has just begun the check.
+        let fresh = self.open_mic.check.as_ref();
+        let fresh = fresh.is_some_and(|(_, age_ms)| *age_ms < CHECK_MS);
+        match wanted {
+            Wanted::Start | Wanted::Later if fresh => {}
+            Wanted::Start => {
+                self.open_mic.page.automatic.go_on();
+                match self.open_mic.check {
+                    None => self.check_next_group(),
+                    Some(_) => self.start_group(),
+                }
+            }
+            Wanted::Later => self.later(),
+            Wanted::Automatic(on) => {
+                self.open_mic.page.automatic.set(on);
+                self.remember_automatic();
+            }
+        }
+    }
+
+    /// What could happen by itself on this page.
+    fn next_step(&self) -> Option<Step> {
+        if !self.open_mic.page.running || self.covers_page() {
+            return None;
+        }
+        let checks = self.open_mic.check.is_some();
+        let waits = || {
+            self.phone_desk
+                .room()
+                .is_some_and(|room| !room.queue().is_empty())
+        };
+        match self.game.state {
+            AppState::Results => Some(Step::Leave),
+            AppState::OpenMic if checks => {
+                let ready = self.checked().iter().all(|(_, check)| check.is_ok());
+                ready.then_some(Step::Start)
+            }
+            AppState::OpenMic if self.open_mic.page.finished() => None,
+            AppState::OpenMic => waits().then_some(Step::Call),
+            _ => None,
+        }
+    }
+
+    /// Somebody reads or changes something that lies over the page.
+    fn covers_page(&self) -> bool {
+        self.help.is_some()
+            || self.panel_open()
+            || self.phone_desk.card().is_some()
+            || self.gamepad.letters().is_some()
+            || self.dialog_open()
+    }
+
+    fn follow_automatic(&mut self, dt_ms: f64) {
+        let next = self.next_step();
+        // Only a microphone that waits for a voice needs silence.
+        let listens = self.checked_players().is_some() && self.open_mic.page.automatic.runs();
+        let change = if listens { dt_ms } else { -dt_ms } / HUSH_MS;
+        self.open_mic.hush = (self.open_mic.hush + change).clamp(0.0, 1.0);
+        let automatic = &mut self.open_mic.page.automatic;
+        match automatic.follow(next, dt_ms) {
+            Some(Step::Call) => self.check_next_group(),
+            Some(Step::Start) => self.start_group(),
+            Some(Step::Leave) => self.leave_results(NextStep::Songs),
+            // Whoever wants the best results of the song has time for them, too.
+            None if automatic.half_over() => {
+                self.top_list_first();
+            }
+            None => {}
+        }
+    }
+
+    /// Tell the phones who sings now and next. Other modes say it here as well.
+    fn tell_stage(&self) {
+        let Some(room) = self.phone_desk.room() else {
+            return;
+        };
+        let running = self.open_mic.page.running;
+        room.set_automatic(running && self.open_mic.page.automatic.runs());
+        room.announce(match running {
+            true => self.open_stage(),
+            false => Stage::default(),
+        });
+    }
+
+    fn open_stage(&self) -> Stage {
+        let board = self.phone_desk.room().map(|room| room.board());
+        let board = board.unwrap_or_default();
+        let automatic = &self.open_mic.page.automatic;
+        let act = |shown: &Shown, begins_in| Act {
+            names: shown.names.clone(),
+            song: self.wish_label(&shown.song),
+            begins_in,
+        };
+        let starts = (automatic.step() == Some(Step::Start)).then(|| automatic.left_s());
+        // They have sung already.
+        let sung = self.game.state == AppState::Results;
+        let now = board.now.as_ref().filter(|_| !sung);
+        let next = board
+            .queue
+            .first()
+            .filter(|_| !self.open_mic.page.finished());
+        Stage {
+            mode: tr(page::TITLE).to_string(),
+            now: now.map(|shown| act(shown, starts.flatten())),
+            next: next.map(|shown| act(shown, automatic.next_call_s())),
+        }
+    }
+
+    /// These profiles are gone. Whoever had one stays, with the same name.
+    pub(super) fn forget_open_profiles(&self, ids: &[String]) {
+        let Some(room) = self.phone_desk.room() else {
+            return;
+        };
+        for singer in room.everybody() {
+            let id = singer.profile.and_then(|person| person.id);
+            if id.is_some_and(|id| ids.contains(&id)) {
+                room.assign_profile(&singer.id, None);
+            }
         }
     }
 
@@ -488,7 +685,7 @@ impl App {
             waits_ms: shown.waits_ms,
         };
         let now_ms = rsing_platform::mic::clock_ms();
-        let check = self.open_mic.check.as_ref().map(|(group, _)| {
+        let check = self.open_mic.check.as_ref().map(|(group, age_ms)| {
             let mic = self.setup_mic.as_ref();
             let levels = mic.map(|mic| &mic.levels);
             let trace = |player: usize| mic.map(|mic| &mic.traces[player]);
@@ -510,6 +707,7 @@ impl App {
                         problem: check.err(),
                     })
                     .collect(),
+                waited_ms: *age_ms,
             }
         });
         page::Party {

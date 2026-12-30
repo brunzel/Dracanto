@@ -356,6 +356,7 @@ impl App {
                 }
                 Reply::Ready => {
                     self.report_saved_states();
+                    self.find_evening();
                     // The database opens right after the start-up notice.
                     self.statistics
                         .notice
@@ -456,6 +457,7 @@ impl App {
             }
         }
         self.save_settings();
+        self.forget_open_profiles(ids);
     }
     /// The last chance to keep what belongs to this evening. The system ends
     /// the program right after it, so wait for the disk, but not forever.
@@ -468,6 +470,7 @@ impl App {
             let pending = self.statistics.worker.as_ref().map_or(0, Worker::pending);
             self.quit_requested |= pending == 0;
         }
+        self.write_evening();
         self.saved_states
             .keeper
             .wait(std::time::Duration::from_secs(2));
@@ -1326,7 +1329,8 @@ pub(super) fn shows_save_status(state: AppState, medley: bool) -> bool {
         | AppState::Party
         | AppState::MainMenu
         | AppState::SingMenu
-        | AppState::PartyMenu => true,
+        | AppState::PartyMenu
+        | AppState::SavedGame => true,
         _ => false,
     }
 }

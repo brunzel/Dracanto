@@ -57,8 +57,22 @@ apart is in the way.
   microphone that they chose. A phone keeps its person when its connection breaks.
 - **A phone that was a microphone is registered.** `phones/registered.json` keeps its name, person and model,
   so it is in the list after the next start, as not connected. Only somebody at the computer removes it. If
-  the browser has forgotten who it is, a phone that signs in with the same name takes its place. The role of
-  the organizer is not kept. If phones are registered, the game opens the page when it starts.
+  the browser has forgotten who it is, a phone that signs in with the same name takes its place. If phones are
+  registered, the game opens the page when it starts.
+- **The evening of Open Mic is a file of its own,** `phones/evening.json`: guests with the ids of their phones,
+  organizers, wishes, turns, standings and rounds. `Room::party` gives the part of the room and `Room::resume`
+  takes it back, as soon as the songs are there. The ids are what a browser remembers, so a phone that opens the
+  page again is its guest. `Room::revision` changes with everything that the file holds, so nobody has to
+  remember to save.
+- **Phones are told whose turn it is, in any mode.** The game announces a `Stage` with `Room::announce`: the name of
+  the mode, and an `Act` for now and for next, with the names of the singers, the song and the seconds until it
+  begins. Each phone gets its own `Turn` from this, found by the name of its person. The page counts the
+  seconds down by itself. Open Mic uses it so far (`tell_stage` in `rsing-bin/src/open_mic.rs`).
+- **What somebody sings into is one question,** `Room::voice`: no phone, a microphone of the computer, a phone that
+  is on, off, or away. The pages before a round use it.
+- **The organizer asks, the game decides.** Starting, letting others go first and the automatic start are orders
+  (`Order`) that the room keeps as `Wanted` until the game reads them in the next frame. The game knows whether
+  a dialog is open or the evening is over; the room does not.
 - **One room for the whole evening.** If the computer gets another address, a second page opens at it with the
   same room (`Phones::open_also`), and the old one stays open for whoever is still there. Names, wishes, the
   queue and the organizers stay. A phone keeps its name for the evening, also while it is gone, and nobody

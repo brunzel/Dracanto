@@ -17,6 +17,11 @@ pub(super) const BLOCK_SIZE: usize = 2048;
 /// Pause between two searches while a new microphone is awaited.
 pub(super) const SEARCH_INTERVAL_MS: f64 = 3000.0;
 
+/// A shorter sound may be a hand on the microphone.
+const VOICE_MS: f64 = 300.0;
+/// A picture that took longer counts as this much voice.
+const LONGEST_VOICE_MS: f64 = 100.0;
+
 /// Every microphone of the players is opened here, because tests must not do it.
 /// The editor has a stand-in for the whole microphone instead.
 pub(super) fn listen(mic: &mut MicCapture, players: usize, saved: &mic::Assignments) {
@@ -92,6 +97,9 @@ pub(super) struct SetupMic {
     pub(super) heard: Vec<bool>,
     /// What everybody sings to try the microphone.
     pub(super) traces: Vec<mic_test::Trace>,
+    /// How long everybody has sung or spoken into the microphone of now.
+    voiced_ms: Vec<f64>,
+    traced_ms: f64,
     /// The newest sound of the microphones and the newest pitches of the phones.
     sound: Vec<Vec<f32>>,
     /// One for each player, because a detector remembers what it heard last.
@@ -109,6 +117,8 @@ impl SetupMic {
             levels: vec![0.0; MAX_PLAYERS],
             heard: vec![false; MAX_PLAYERS],
             traces: vec![Default::default(); MAX_PLAYERS],
+            voiced_ms: vec![0.0; MAX_PLAYERS],
+            traced_ms: 0.0,
             sound: Vec::new(),
             detectors: (0..MAX_PLAYERS)
                 .map(|_| rsing_pitch::Hybrid::new(SAMPLE_RATE))
@@ -148,6 +158,7 @@ impl SetupMic {
                 *heard &= same;
                 if !same {
                     self.traces[player] = Default::default();
+                    self.voiced_ms[player] = 0.0;
                     self.detectors[player].reset();
                 }
             }
@@ -174,6 +185,8 @@ impl SetupMic {
     fn trace(&mut self, settings: &rsing_library::Settings) {
         let gate = rsing_pitch::db_to_rms(settings.mic_gate_db as f64);
         let now_ms = mic::clock_ms();
+        let passed_ms = (now_ms - self.traced_ms).clamp(0.0, LONGEST_VOICE_MS);
+        self.traced_ms = now_ms;
         for (player, trace) in self.traces.iter_mut().enumerate() {
             for heard in self.pitches.get(player).into_iter().flatten() {
                 let loud = heard.level_db >= settings.mic_gate_db as f64;
@@ -182,9 +195,21 @@ impl SetupMic {
             if let Some(block) = self.sound.get(player).filter(|block| !block.is_empty()) {
                 let detector = &mut self.detectors[player];
                 detector.silence_threshold = gate;
-                trace.push(now_ms, detector.pitch(block));
+                let pitch = detector.pitch(block);
+                self.voiced_ms[player] += pitch.map_or(0.0, |_| passed_ms);
+                trace.push(now_ms, pitch);
             }
         }
+    }
+
+    /// Whether a voice was heard from this microphone, and not only a knock.
+    pub(super) fn voiced(&self, player: usize) -> bool {
+        self.voiced_ms[player] >= VOICE_MS
+    }
+
+    #[cfg(test)]
+    pub(super) fn give_voice(&mut self, player: usize) {
+        self.voiced_ms[player] = VOICE_MS;
     }
 }
 

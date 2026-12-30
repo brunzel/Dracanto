@@ -14,6 +14,7 @@ pub mod folders;
 mod new_places;
 pub mod playlists;
 pub mod saved_contests;
+pub mod saved_evening;
 pub mod saved_states;
 pub mod scanner;
 pub mod search;

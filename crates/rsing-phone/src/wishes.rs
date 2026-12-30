@@ -5,8 +5,12 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
 
+use rsing_library::saved_contests::SavedSong;
+use rsing_library::saved_evening::{SavedParty, SavedSinger, SavedWish};
 use rsing_library::stats::Person;
 use serde::{Deserialize, Serialize};
+
+use crate::songs::Songs;
 
 /// Nobody may fill the list alone.
 pub const MAX_WISHES: usize = 5;
@@ -20,13 +24,24 @@ pub struct Guest {
     pub name: String,
     /// Since then this person waits for the song.
     since: Instant,
+    /// And so long before the last start of the game.
+    before_ms: u64,
 }
 
 impl Guest {
     /// Somebody who begins to wait now.
     pub fn new(id: String, name: String) -> Self {
         let since = Instant::now();
-        Guest { id, name, since }
+        Guest {
+            id,
+            name,
+            since,
+            before_ms: 0,
+        }
+    }
+
+    fn waited_ms(&self) -> u64 {
+        self.before_ms + self.since.elapsed().as_millis() as u64
     }
 }
 
@@ -62,8 +77,8 @@ impl Group {
 
     /// How long the first of them has waited.
     fn waits_ms(&self) -> u64 {
-        let since = self.guests.iter().map(|guest| guest.since).min();
-        since.map_or(0, |since| since.elapsed().as_millis() as u64)
+        let waited = self.guests.iter().map(Guest::waited_ms);
+        waited.max().unwrap_or(0)
     }
 
     pub fn names(&self) -> Vec<String> {
@@ -96,6 +111,9 @@ pub struct Board {
     pub accepting: bool,
     /// The microphones of the group on the stage, until its song begins.
     pub check: Option<Vec<Check>>,
+    /// The songs begin by themselves.
+    #[serde(default)]
+    pub automatic: bool,
     /// How often songs were sung this evening. The others are not in here.
     #[serde(default)]
     pub sung: BTreeMap<String, u32>,
@@ -147,6 +165,8 @@ pub struct Wishes {
     /// Who of them can go on the stage, as places in `groups` in the order of the queue.
     order: Vec<usize>,
     now: Option<Group>,
+    /// It has sung to the end.
+    done: bool,
     /// Song and how often it was sung to its end.
     sung: BTreeMap<String, u32>,
     /// How many groups have sung to the end, and at which of them everybody sang last.
@@ -417,8 +437,24 @@ impl Wishes {
     pub fn take_first(&mut self) -> Option<Group> {
         let first = *self.order.first()?;
         let group = self.groups.remove(first);
-        self.now = Some(group.clone());
+        self.enter_stage(group.clone());
+        Some(group)
+    }
+
+    fn enter_stage(&mut self, group: Group) {
+        self.now = Some(group);
+        self.done = false;
         self.changed();
+    }
+
+    /// The group on the stage sings behind the next one, which takes its place. Without a
+    /// next one, everything stays.
+    pub fn later(&mut self) -> Option<Group> {
+        let next = self.queue().next()?.id;
+        self.take_back();
+        let at = self.groups.iter().position(|group| group.id == next)?;
+        let group = self.groups.remove(at);
+        self.enter_stage(group.clone());
         Some(group)
     }
 
@@ -437,6 +473,7 @@ impl Wishes {
     /// is one turn for its singers.
     pub fn count(&mut self) {
         if let Some(group) = &self.now {
+            self.done = true;
             for song in crate::songs::parts(&group.song) {
                 *self.sung.entry(song.to_string()).or_default() += 1;
             }
@@ -460,6 +497,104 @@ impl Wishes {
         if self.now.take().is_some() {
             self.changed();
         }
+    }
+
+    /// A phone has a new id, and everything that belonged to the old one is its own.
+    pub fn change_id(&mut self, old: &str, new: &str) {
+        for group in self.groups.iter_mut().chain(self.now.as_mut()) {
+            for guest in group.guests.iter_mut().filter(|guest| guest.id == old) {
+                guest.id = new.to_string();
+            }
+            if group.alone.as_deref() == Some(old) {
+                group.alone = Some(new.to_string());
+            }
+        }
+        if let Some(turn) = self.turns.remove(old) {
+            self.turns.insert(new.to_string(), turn);
+        }
+        self.changed();
+    }
+
+    /// Write everything into `party` that goes on after a restart. A group on the stage that
+    /// has not sung to the end sings first then.
+    pub fn save(&self, songs: &Songs, party: &mut SavedParty) {
+        let stage = self.now.as_ref().filter(|_| !self.done);
+        let mut groups: Vec<_> = self.groups.iter().chain(stage).collect();
+        groups.sort_by_key(|group| group.id);
+        let singer = |guest: &Guest| SavedSinger {
+            guest: guest.id.clone(),
+            waited_ms: guest.waited_ms(),
+        };
+        let wish = |group: &Group| SavedWish {
+            songs: songs.saved(&group.song),
+            singers: group.guests.iter().map(singer).collect(),
+            alone: group.alone.clone(),
+            first: match stage.is_some_and(|now| now.id == group.id) {
+                true => self.marks + 1,
+                false => group.mark,
+            },
+        };
+        party.wishes = groups.into_iter().map(wish).collect();
+        let sung = self.sung.iter();
+        let sung = sung.filter_map(|(song, times)| Some((songs.saved(song).pop()?, *times)));
+        party.sung = sung.collect();
+        party.turn = self.turn;
+        party.turns = self.turns.clone().into_iter().collect();
+    }
+
+    /// Go on with what [`Wishes::save`] has written. `guests` tells who everybody of the file
+    /// is now, and `song` finds a song or a medley, unless it is gone.
+    pub fn resume(
+        &mut self,
+        party: &SavedParty,
+        guests: &HashMap<String, Guest>,
+        song: impl Fn(&[SavedSong]) -> Option<String>,
+    ) {
+        *self = Wishes {
+            // The phones know the old number.
+            revision: self.revision,
+            turn: party.turn,
+            ..Wishes::default()
+        };
+        for (sung, times) in &party.sung {
+            if let Some(sung) = song(std::slice::from_ref(sung)) {
+                self.sung.insert(sung, *times);
+            }
+        }
+        for (id, turn) in &party.turns {
+            let id = guests.get(id).map_or(id, |guest| &guest.id);
+            self.turns.insert(id.clone(), *turn);
+        }
+        for wish in &party.wishes {
+            let Some(song) = song(&wish.songs) else {
+                continue;
+            };
+            let mut singers: Vec<Guest> = Vec::new();
+            for singer in &wish.singers {
+                let Some(guest) = guests.get(&singer.guest) else {
+                    continue;
+                };
+                // Two charts may have become one.
+                let known = |group: &Group| group.song == song && group.has(&guest.id);
+                let twice = singers.iter().any(|singer| singer.id == guest.id);
+                if singers.len() < MAX_SINGERS && !twice && !self.groups.iter().any(known) {
+                    singers.push(Guest {
+                        before_ms: singer.waited_ms,
+                        ..guest.clone()
+                    });
+                }
+            }
+            if singers.is_empty() {
+                continue;
+            }
+            let group = self.create(&song);
+            group.guests = singers;
+            let alone = wish.alone.as_ref().and_then(|id| guests.get(id));
+            group.alone = alone.map(|guest| guest.id.clone());
+            group.mark = wish.first;
+            self.marks = self.marks.max(wish.first);
+        }
+        self.changed();
     }
 
     /// Everything about wishes for the phone `id`.
@@ -871,6 +1006,27 @@ mod tests {
             wishes.withdraw("x", id);
         }
         assert_eq!(queue(&wishes), ["x: A & G", "a: Ada"]);
+    }
+
+    #[test]
+    fn later_means_behind_the_next_group() {
+        let mut wishes = Wishes::default();
+        assert_eq!(wishes.later(), None);
+        for (song, name) in [("x", "Ada"), ("y", "Bob"), ("z", "Cleo")] {
+            wishes.wish(song, guest(name));
+            wishes.alone(song, &name.to_lowercase(), true);
+        }
+        wishes.take_first();
+        assert_eq!(wishes.later().unwrap().song, "y");
+        assert_eq!(queue(&wishes), ["x: Ada", "z: Cleo"]);
+        assert_eq!(wishes.now.as_ref().unwrap().song, "y");
+        wishes.count();
+        wishes.leave_stage();
+        wishes.take_first();
+        wishes.take_first();
+        // Nobody else waits, so the group stays.
+        assert_eq!(wishes.later(), None);
+        assert_eq!(wishes.now.as_ref().unwrap().song, "z");
     }
 
     #[test]

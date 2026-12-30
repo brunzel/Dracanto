@@ -16,6 +16,8 @@ pub enum AppState {
     SingMenu,
     /// The modes for an evening with friends.
     PartyMenu,
+    /// A mode with a saved game asks whether it goes on, see [`crate::saved_page`].
+    SavedGame,
     Medley,
     Stats,
     Profiles,

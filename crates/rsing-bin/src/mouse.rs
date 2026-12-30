@@ -97,6 +97,11 @@ impl App {
                         page.focus(i);
                     }
                 }
+                Some(Action::Saved(choice)) => {
+                    if let Some(page) = &mut self.saved_page {
+                        page.point(choice);
+                    }
+                }
                 Some(Action::Command(Command::Back)) if self.card_page().is_some() => {
                     if let Some(page) = self.card_page() {
                         page.focus_back();
@@ -221,7 +226,10 @@ impl App {
             }
             Action::NextStep(step) => self.results_step(step),
             Action::ApplyMicDelay => self.results_key(KeyCode::F7),
-            Action::ResultPage(pages) => self.turn_results(pages),
+            Action::ResultPage(pages) => {
+                self.open_mic.page.automatic.stay();
+                self.turn_results(pages);
+            }
             Action::Converter(target) => self.converter_target(target),
             Action::ChartCheck(target) => self.chart_check_target(target),
             Action::Stats(i, d) => self.stats_action(i, d),
@@ -401,6 +409,7 @@ impl App {
             Action::MicMeasure => self.measure_mic_delay(),
             Action::Phones => self.toggle_phones(),
             Action::OpenMic(target) => self.open_mic_target(target),
+            Action::Saved(choice) => self.saved_page_choice(choice),
             Action::PauseSetting(row, delta) => self.change_pause_setting(row, delta),
             Action::Editor(target) => self.editor_click(target),
             Action::EditorHelp(target) => self.help_click(target),
@@ -660,7 +669,7 @@ pub(super) fn draw_controls(
         }
         AppState::MainMenu => controls.push((tr("Quit"), Action::Command(Command::Back))),
         AppState::Medley | AppState::Stats | AppState::Profiles | AppState::ModelTest => return,
-        AppState::SingMenu | AppState::PartyMenu => return,
+        AppState::SingMenu | AppState::PartyMenu | AppState::SavedGame => return,
         AppState::ChallengeSetup | AppState::PlayerSelect => return,
         AppState::Settings
         | AppState::PitchTest
@@ -1226,6 +1235,7 @@ mod tests {
             (AppState::ChallengeSetup, AppState::PartyMenu),
             (AppState::Party, AppState::PartyMenu),
             (AppState::OpenMic, AppState::PartyMenu),
+            (AppState::SavedGame, AppState::PartyMenu),
             (AppState::SongSelect, AppState::PlayerSelect),
             (AppState::Countdown, AppState::SongSelect),
             (AppState::Gameplay, AppState::ConfirmExit),

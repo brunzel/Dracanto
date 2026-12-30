@@ -220,6 +220,20 @@ pub fn draw(
     c.label(&hint, 80.0, 681.0, 17.0, 1_120.0, TEXT_DIM);
 }
 
+/// The picture of a mode as large as on its card, in a frame of its own.
+pub(crate) fn draw_picture(entry: Entry, place: Rect, c: &mut Canvas<'_>) {
+    let tint = tint(entry);
+    let r = c.rect(place.x, place.y, place.w, place.h);
+    let radius = 22.0 * c.scale;
+    let (top, foot) = (PANEL.lerp(tint, 0.34), PANEL.lerp(tint, 0.05));
+    c.list
+        .gradient(r.x, r.y, r.w, r.h, radius, top, foot, false);
+    let border = PANEL_BORDER.lerp(tint, 0.25);
+    c.list
+        .rrect_stroke(r.x, r.y, r.w, r.h, radius, c.scale, border);
+    art::draw(entry, c.list, r, tint, 0.0);
+}
+
 fn icon(c: &mut Canvas<'_>, name: &str, [x, y, size]: [f32; 3], color: Color) {
     let r = c.rect(x, y, size, size);
     draw_icon(c.list, name, r, color);

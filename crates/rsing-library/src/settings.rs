@@ -254,6 +254,8 @@ pub struct Settings {
     pub preview_video: bool,
     /// Medleys use only songs whose chart names the excerpt.
     pub medley_tagged: bool,
+    /// Open Mic goes on by itself: the next group, its song and the end of the results.
+    pub open_mic_autostart: bool,
     /// Where the song selection was left: category name and song key.
     pub last_category: String,
     pub last_song: String,
@@ -410,6 +412,7 @@ impl Default for Settings {
             preview_fade_ms: 750,
             preview_video: true,
             medley_tagged: false,
+            open_mic_autostart: false,
             last_category: String::new(),
             last_song: String::new(),
             last_sing_mode: String::new(),
@@ -653,6 +656,7 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Pa
         ("song_difficulty", &mut settings.song_difficulty),
         ("preview_video", &mut settings.preview_video),
         ("medley_tagged", &mut settings.medley_tagged),
+        ("open_mic_autostart", &mut settings.open_mic_autostart),
     ] {
         if let Some(saved) = data.get(key).and_then(|v| v.as_bool()) {
             *value = saved;
@@ -889,6 +893,7 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
         "preview_fade_ms": settings.preview_fade_ms,
         "preview_video": settings.preview_video,
         "medley_tagged": settings.medley_tagged,
+        "open_mic_autostart": settings.open_mic_autostart,
         "last_category": settings.last_category,
         "last_song": settings.last_song,
         "appearance_version": 1,

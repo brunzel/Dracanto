@@ -430,6 +430,7 @@ mod tests {
             MainMenu,
             SingMenu,
             PartyMenu,
+            SavedGame,
             Medley,
             Stats,
             Profiles,

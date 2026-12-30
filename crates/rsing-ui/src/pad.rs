@@ -104,6 +104,31 @@ pub fn hint(english: &'static str) -> Cow<'static, str> {
     }
 }
 
+/// A hint of a page where some buttons do something else than usual.
+pub fn hint_with(english: &'static str, own: &[(&str, &'static [PadSign])]) -> Cow<'static, str> {
+    let translated = tr(english);
+    if active() {
+        Cow::Owned(with_signs(english, translated, |key| {
+            buttons_with(key, own)
+        }))
+    } else {
+        Cow::Borrowed(translated)
+    }
+}
+
+/// The key or the button of such a page. `None` if no button does it.
+pub fn key_with(name: &'static str, own: &[(&str, &'static [PadSign])]) -> Option<String> {
+    match active() {
+        true => signs(buttons_with(name, own)),
+        false => Some(key_name(name)),
+    }
+}
+
+fn buttons_with(key: &str, own: &[(&str, &'static [PadSign])]) -> &'static [PadSign] {
+    let found = own.iter().find(|(name, _)| *name == key);
+    found.map_or_else(|| buttons(key), |(_, signs)| signs)
+}
+
 /// "1-3 = change one part", where every singer has a button.
 pub fn numbered_hint(english: &'static str, count: usize) -> String {
     let translated = crate::i18n::numbered(english, count);

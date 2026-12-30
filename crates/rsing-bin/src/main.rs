@@ -36,6 +36,7 @@ mod jukebox;
 mod karaoke;
 #[cfg(test)]
 mod karaoke_scenes;
+mod kept_evening;
 mod marked;
 mod medley;
 mod microphones;
@@ -55,6 +56,7 @@ mod promo_film;
 mod read_again;
 mod results;
 mod results_pages;
+mod saved_page;
 mod saved_states;
 mod settings_page;
 #[cfg(test)]
@@ -265,6 +267,7 @@ fn theme_screen(state: AppState) -> &'static str {
         AppState::MainMenu
         | AppState::SingMenu
         | AppState::PartyMenu
+        | AppState::SavedGame
         | AppState::Medley
         | AppState::ConfirmQuit
         | AppState::ConfirmCopy => "main_menu",
@@ -294,6 +297,7 @@ fn collage_visible(state: AppState, challenge_song_selected: bool) -> bool {
         AppState::MainMenu
             | AppState::SingMenu
             | AppState::PartyMenu
+            | AppState::SavedGame
             | AppState::Settings
             | AppState::ConfirmCanti
             | AppState::ConfirmReset
@@ -582,6 +586,8 @@ struct App {
     player_inputs: microphones::PlayerInputs,
     phone_desk: phones::PhoneDesk,
     open_mic: open_mic::OpenMic,
+    /// Behind the card of a mode with a saved game.
+    saved_page: Option<rsing_ui::saved_page::SavedPage>,
     /// Just-sung song replaying behind the results screen.
     results_media: Option<ResultsMedia>,
     /// Song-select frequency bars fed by the active preview audio.
@@ -773,6 +779,7 @@ impl App {
             player_inputs: Default::default(),
             phone_desk: Default::default(),
             open_mic: Default::default(),
+            saved_page: None,
             results_media: None,
             equalizer: rsing_ui::EqualizerBars::default(),
             song_preview: preview::SongPreview::new(),
@@ -1135,6 +1142,7 @@ impl App {
                 _ => {}
             },
             AppState::SingMenu | AppState::PartyMenu => self.card_key(key),
+            AppState::SavedGame => self.saved_page_key(key),
             AppState::ChallengeSetup
             | AppState::ChallengeRound
             | AppState::ChallengeTable
@@ -1167,6 +1175,7 @@ impl App {
                     self.medley.cancel();
                     self.medley.end_quick();
                     self.song_audio.cancel();
+                    self.put_group_back();
                     self.game.state = self.song_selection_state();
                 } else {
                     self.duet_key(key);
@@ -2002,6 +2011,7 @@ impl App {
         let medley_pause_ms = self.medley_pause_ms();
         self.follow_phones(dt_ms);
         self.follow_open_mic(dt_ms);
+        self.follow_saved_page();
         self.follow_song_mics();
         if let Some(room) = self.phone_desk.room() {
             if !gameplay_screen_active
@@ -2272,7 +2282,7 @@ impl App {
                 if self.demucs_listening() {
                     0.0
                 } else {
-                    self.settings.collage_volume as f32 / 100.0
+                    self.open_mic.music() * self.settings.collage_volume as f32 / 100.0
                 },
                 self.settings.collage_tenure as f64 * 1_000.0,
                 show_collage,
@@ -2631,6 +2641,20 @@ impl App {
                 );
                 if game.state == AppState::ConfirmChallengeExit {
                     draw_confirmation(AppState::ConfirmChallengeExit, gpu, text, &mut list, wf, hf);
+                }
+            }
+            AppState::SavedGame => {
+                if let Some(page) = &self.saved_page {
+                    let scale = rsing_ui::viewport_scale(wf, hf);
+                    let mut canvas = rsing_ui::stats::Canvas {
+                        gpu,
+                        text,
+                        list: &mut list,
+                        hits: &mut self.hit_regions,
+                        scale,
+                        left: (wf - 1280.0 * scale) / 2.0,
+                    };
+                    rsing_ui::saved_page::draw(page, &mut canvas);
                 }
             }
             AppState::OpenMic => {
@@ -3164,7 +3188,9 @@ impl App {
                     },
                     motion: &self.ui_motion.results,
                     over_video: video_drawn,
-                    steps: rsing_ui::results::NextStep::available(single),
+                    steps: rsing_ui::results::NextStep::available(
+                        single && !self.open_mic.page.running,
+                    ),
                     focus: self.results_screen.focus,
                     delay: self.results_screen.delay.offer.as_ref(),
                 };
@@ -3187,6 +3213,17 @@ impl App {
                     let (page, count) = (pages.page, pages.count());
                     rsing_ui::results::draw_pager(page, count, gpu, text, &mut list, wf, hf, hits);
                 }
+                let scale = rsing_ui::viewport_scale(wf, hf);
+                let mut canvas = rsing_ui::stats::Canvas {
+                    gpu,
+                    text,
+                    list: &mut list,
+                    hits: &mut self.hit_regions,
+                    scale,
+                    left: 0.0,
+                };
+                let automatic = &self.open_mic.page.automatic;
+                rsing_ui::open_mic::draw_closing(automatic, &mut canvas);
             }
             AppState::Converter => {
                 if let Some(session) = &self.tools.converter {
@@ -4441,6 +4478,15 @@ mod starlight_visual_tests {
                 "open-mic-final",
                 "open-mic-evening",
                 "open-mic-full",
+                "open-mic-auto",
+                "open-mic-check-auto",
+                "open-mic-ready-auto",
+                "open-mic-table-auto",
+                "saved-game",
+                "saved-game-new",
+                "saved-game-two",
+                "saved-game-broken",
+                "saved-game-waits",
                 "challenge-setup",
                 "challenge-setup-collage",
                 "challenge-setup-small",
@@ -4532,6 +4578,7 @@ mod starlight_visual_tests {
                 "results5",
                 "results6",
                 "results-stars",
+                "results-auto",
                 "results-zero",
                 "results-muted",
                 "results2-low",
@@ -4658,6 +4705,7 @@ mod starlight_visual_tests {
                     name if name.starts_with("players") => AppState::PlayerSelect,
                     name if name.starts_with("party") => AppState::Party,
                     name if name.starts_with("open-mic") => AppState::OpenMic,
+                    name if name.starts_with("saved-game") => AppState::SavedGame,
                     _ => AppState::Settings,
                 };
                 rsing_ui::starlight::screen_decoration(
@@ -4870,19 +4918,20 @@ mod starlight_visual_tests {
                         }
                     }
 
-                    name if name.starts_with("open-mic") => {
+                    name if name.starts_with("open-mic") || name.starts_with("saved-game") => {
                         let scale = rsing_ui::viewport_scale(wf, hf);
-                        open_mic::tests::scene(
-                            name,
-                            &mut rsing_ui::stats::Canvas {
-                                gpu: &gpu,
-                                text: &mut text,
-                                list: &mut list,
-                                hits: &mut regions,
-                                scale,
-                                left: (wf - 1280.0 * scale) / 2.0,
-                            },
-                        );
+                        let canvas = &mut rsing_ui::stats::Canvas {
+                            gpu: &gpu,
+                            text: &mut text,
+                            list: &mut list,
+                            hits: &mut regions,
+                            scale,
+                            left: (wf - 1280.0 * scale) / 2.0,
+                        };
+                        match name.starts_with("open-mic") {
+                            true => open_mic::tests::scene(name, canvas),
+                            false => saved_page::tests::scene(name, canvas),
+                        }
                     }
 
                     name if name.starts_with("sing-menu") || name.starts_with("party-menu") => {
@@ -4902,7 +4951,8 @@ mod starlight_visual_tests {
                             let round = message("Round {n} of {total}", &round);
                             page.cards[1].saved = Some(round);
                             let last = page.cards.len() - 1;
-                            page.cards[last].saved = Some(numbered("Songs: {n}", 12));
+                            let songs = rsing_library::saved_contests::SummaryState::Songs(12);
+                            page.cards[last].saved = Some(rsing_ui::saved_page::state_text(songs));
                             page.focus(1);
                         }
                         if name.ends_with("-back") {
@@ -5261,7 +5311,7 @@ mod starlight_visual_tests {
                     }
                     _ => {
                         let n = match scene {
-                            "results2" | "results2-low" | "results2-zero" => 2,
+                            "results2" | "results2-low" | "results2-zero" | "results-auto" => 2,
                             "results3" => 3,
                             "results4" | "results4-repeat" | "mic-failed-results4" => 4,
                             "results5" => 5,
@@ -5301,6 +5351,7 @@ mod starlight_visual_tests {
                             } else {
                                 6000.0
                             },
+                            single: scene != "results-auto",
                             ..Default::default()
                         }
                         .draw(
@@ -5311,6 +5362,19 @@ mod starlight_visual_tests {
                             hf,
                             &mut regions,
                         );
+                        if scene == "results-auto" {
+                            let mut automatic = rsing_ui::open_mic::Automatic::new(true);
+                            automatic.follow(Some(rsing_ui::open_mic::Step::Leave), 6000.0);
+                            let canvas = &mut rsing_ui::stats::Canvas {
+                                gpu: &gpu,
+                                text: &mut text,
+                                list: &mut list,
+                                hits: &mut regions,
+                                scale: rsing_ui::viewport_scale(wf, hf),
+                                left: 0.0,
+                            };
+                            rsing_ui::open_mic::draw_closing(&automatic, canvas);
+                        }
                     }
                 }
                 let state = match scene {
@@ -5327,6 +5391,7 @@ mod starlight_visual_tests {
                     "challenge-table" | "challenge-final" => AppState::ChallengeTable,
                     name if name.starts_with("party") => AppState::Party,
                     name if name.starts_with("open-mic") => AppState::OpenMic,
+                    name if name.starts_with("saved-game") => AppState::SavedGame,
                     name if name.starts_with("players") => AppState::PlayerSelect,
                     "confirm-quit" => AppState::ConfirmQuit,
                     "confirm-exit" => AppState::ConfirmExit,

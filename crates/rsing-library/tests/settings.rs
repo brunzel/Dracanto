@@ -617,6 +617,7 @@ fn choices_for_the_song_selection_round_trip_and_damaged_ones_fall_back() {
         preview_fade_ms: 2000,
         preview_video: false,
         medley_tagged: true,
+        open_mic_autostart: true,
         ..Default::default()
     };
     save_settings(&settings, Some(&path)).unwrap();

@@ -33,7 +33,8 @@ Spiel, und oben in der Ecke siehst du, ob das Handy verbunden ist.
 
 Die Seite **Songs** hat die ganze Bibliothek:
 
-- Suche nach Titel, Interpret oder Wörtern aus dem Liedtext.
+- Suche nach Titel, Interpret oder Wörtern aus dem Liedtext. Mehrere Wörter aus Titel und Interpret
+  dürfen in beliebiger Reihenfolge stehen.
 - Der Knopf unter der Suche zeigt, was auch die Songliste im Spiel zeigt: Favoriten, neue Songs, deine
   Playlists und die Songs nach Ordner, Genre, Jahrzehnt, Sprache, Edition oder Interpret. Die Liste
   daneben sortiert sie. Im Spiel ändert sich dadurch nichts.
@@ -81,6 +82,8 @@ an, macht es solange Pause und geht danach weiter.
 ### Dein Platz
 
 Ein gesperrtes Handy kann dir nichts sagen. Öffne die Seite wieder, um deinen Platz zu sehen.
+Solange sie offen ist, sagt sie **Du bist als Nächstes dran** und dann **Du singst gerade!**, mit dem Song und
+allen, die mitsingen. Suchst du gerade Songs aus, steht das oben, und ein Tippen darauf führt zum Mikrofon.
 
 ## Singen
 
@@ -91,21 +94,52 @@ Mikrofon am Computer wählen.
 Jetzt können sich alle einsingen. Das Spiel und die Handys zeigen, welchen Ton du singst, dazu den
 Verlauf der letzten Sekunden und ob jedes Mikrofon funktioniert. Der Song wartet, bis ihn jemand
 startet: mit `Enter` oder **Jetzt lossingen** am Computer oder der Organisator am Handy. Fehlt ein
-Mikrofon, heißt der Knopf **Trotzdem starten**. `Esc` stellt die Gruppe wieder an den Anfang der
-Warteschlange.
+Mikrofon, heißt der Knopf **Trotzdem starten**. Nach 90 Sekunden nennt die Seite alle, die noch nicht
+bereit sind.
+
+Holt sich jemand gerade etwas zu trinken, wähle **Später** oder drücke `L`: Dann singt zuerst die nächste
+Gruppe und diese gleich danach. `Esc` stellt die Gruppe wieder an den Anfang der Warteschlange.
 
 Deine Stimme bleibt auf deinem Handy. Nur Tonhöhe und Lautstärke gehen an den Computer, deshalb
 ist sie in [Aufnahmen](camera-and-recording.md) nicht zu hören.
+
+### Automatisch starten
+
+Mit `A` oder **Automatisch starten** läuft der Abend von selbst:
+
+- Nach zehn Sekunden wird die nächste Gruppe aufgerufen.
+- Der Song startet 20 Sekunden, nachdem alle Mikrofone funktionieren. Ein Mikrofon am Computer zählt
+  erst, wenn seit dem Aufruf der Gruppe eine Stimme darin zu hören war. Singt also oder sagt etwas.
+  Solange ist die Musik im Hintergrund still.
+- Die Ergebnisse schließen nach 20 Sekunden. Drückst du eine Taste oder blätterst darin, bleiben sie
+  offen.
+
+Das Spiel und die Handys der Sänger zählen herunter. `A` oder **Stopp** beendet das, und genauso
+geht es wieder weiter. Auf der Seite der Mikrofone geht das auch mit der `Leertaste`. `Esc` stellt die Gruppe
+zurück, und nichts startet, bis jemand `A` oder `Enter` drückt. Es startet auch nichts, solange die Hilfe, die
+Einstellungen oder das Bild für die Handys offen sind, und nichts nach der letzten Runde. Das Spiel
+merkt sich deine Wahl für den nächsten Abend.
 
 ## Nach jedem Song
 
 Zuerst kommen die Ergebnisse wie immer, dann die Rangliste des Abends. Es zählt der
 Durchschnitt, weil nicht alle gleich oft singen. Ist ein Mikrofon ausgefallen oder habt ihr
 ohne ein verlorenes Handy weitergesungen, zählt dieser Song für die Person nicht. Zwischen zwei Songs
-zeigt `Tab` die Rangliste. Nach der letzten Runde steht fest, wer gewonnen hat, und ihr könnt ohne Ende weitermachen oder neu
-beginnen.
+zeigt `Tab` die Rangliste. Nach der letzten Runde steht fest, wer gewonnen hat. Dann könnt ihr ohne Ende
+weitermachen oder eine **Neue Rangliste** beginnen. Alle Wünsche bleiben.
 
-Die Rangliste bleibt, bis ihr neu beginnt oder das Spiel schließt.
+## An einem anderen Tag weitermachen
+
+Das Spiel behält den Abend: Gäste, Wünsche, Warteschlange, Rangliste, Runden und Organisatoren. Du kannst die
+Seite jederzeit verlassen, ohne dass etwas nachfragt. Solange das Spiel läuft, führt die Karte **Open Mic**
+direkt zurück.
+
+Nach einem Neustart steht auf der Karte, wie viele Songs gesungen sind, auch wenn der Computer plötzlich aus
+war. `Enter` öffnet dann eine kleine Seite:
+
+- **Fortsetzen** macht weiter, wo ihr wart. Das Spiel erkennt die Handys wieder, sobald sie die Seite öffnen.
+- **Neuer Abend** beginnt ohne Gäste und Wünsche. Vorher fragt das Spiel einmal und sagt, was verloren
+  geht.
 
 ## Der Organisator
 
@@ -119,7 +153,8 @@ Jemand sollte den Abend im Blick haben. Wähle rechts mit `↑` und `↓` einen 
 - allen ein Mikrofon geben
 - das Profil wählen, zu dem die Ergebnisse eines Sängers gehören
 - Gruppen nach vorn holen, wo sie bleiben, egal wer noch kommt, oder entfernen
-- die nächste Gruppe auf die Bühne rufen, ihre Mikrofone sehen und den Song starten.
+- die nächste Gruppe auf die Bühne rufen, ihre Mikrofone sehen und den Song starten
+- die nächste Gruppe vorlassen, die Songs automatisch starten lassen und das anhalten.
 
 Das Bild allein macht niemanden zum Organisator. Ohne ihn geht alles auch am Computer.
 

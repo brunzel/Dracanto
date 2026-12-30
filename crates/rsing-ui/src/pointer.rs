@@ -70,6 +70,8 @@ pub enum Action {
     /// Start or stop the measurement of the microphone delay.
     MicMeasure,
     OpenMic(crate::open_mic::Target),
+    /// On the page of a saved game.
+    Saved(crate::saved_page::Choice),
     /// Show or hide the picture that phones scan.
     Phones,
     Search,

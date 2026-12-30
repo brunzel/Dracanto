@@ -31,6 +31,10 @@ people and microphones you need. `←`, `→` or `Tab` choose a card, `Enter` op
 card that you opened last, also after a restart. If that was **Normal**, `Enter` twice in the main menu leads
 to the players. `Esc` always leads back one level, from a mode to its page and from there to the main menu.
 
+If a card says **Continue**, a game of another day is saved, and the card shows how far it is. `Enter`
+opens a small page with **Continue** and a new one. So far, [Open Mic](open-mic.md#go-on-another-day) keeps its
+evening.
+
 <!-- id: Sing -->
 ### Sing
 

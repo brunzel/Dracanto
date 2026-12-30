@@ -26,7 +26,7 @@ Texte lesen.
 | `statistics.before-delete.sqlite3` | eine Kopie aus der Zeit, bevor du [Ergebnisse gelöscht](statistics.md#ergebnisse-löschen) hast |
 | `song-files.json` | welche Songs in deinen Dateien standen, als das Spiel sie zuletzt gelesen hat; damit bleiben deine Ergebnisse bei einem Song, den du in einem anderen Programm änderst |
 | `editor-shortcuts.json` | Tasten, die du im Song-Editor geändert hast |
-| `phones` | Schlüssel und Zertifikat für die Seite der [Handys](open-mic.md) und welche Handys Mikrofone sind; löschst du den Ordner, während das Spiel geschlossen ist, gelten gedruckte Bilder nicht mehr |
+| `phones` | Schlüssel und Zertifikat für die Seite der [Handys](open-mic.md) und welche Handys Mikrofone sind, dazu der [letzte Abend](open-mic.md#an-einem-anderen-tag-weitermachen) von Open Mic (`evening.json`); löschst du den Ordner, während das Spiel geschlossen ist, gelten gedruckte Bilder nicht mehr |
 | `models` | das Modell für [Instrumental per KI](settings.md#instrumental-per-ki), 84 MB, wenn du es heruntergeladen hast |
 | `backing-cache` | Songs ohne ihren Gesang, erzeugt von **Instrumental per KI**, bis zu 2 GiB; schließe das Spiel, bevor du den Ordner löschst; das Spiel erzeugt sie neu |
 | `Themes` | ein Ordner für deine eigenen [Designs](themes.md); du legst ihn selbst an |

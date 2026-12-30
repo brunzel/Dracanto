@@ -23,7 +23,10 @@ one person stays the organizer.
 | Singing alone | Only if the guest says so at the own wish. The wish then stands in the queue at its place, and others can still join. Nobody decides this for others, except the organizer, who can assign a song to a single person. |
 | Medleys | Exactly five songs, chosen by a guest or filled up at random. Others join a medley like a song. |
 | Microphones | The phone, or a microphone at the computer. The singer decides on the phone, the organizer there or at the computer. |
-| Check before a song | The game shows whether every microphone works, and what everybody sings, as a note and a line. The song always waits for somebody at the computer or the organizer, also when everything works, so that singers can warm up. Starting anyway is possible. |
+| Check before a song | The game shows whether every microphone works, and what everybody sings, as a note and a line. The song waits for somebody at the computer or the organizer, also when everything works, so that singers can warm up. Starting anyway is possible. After 90 seconds the page names those who are missing. |
+| Automatic start | Off at first, and remembered. The next group is called after 10 seconds, the song starts 20 seconds after all microphones are ready, and the results close after 20 seconds unless somebody presses a key there. The pages and the phones of the singers count down. A microphone of the computer is ready only after a voice was heard in it since the group was called, because it also arrives while it lies on the table. `A`, the button **Stop** or the organizer stop it, `Esc` as well until somebody goes on. Nothing starts below a dialog, the help or a panel, or after the last round. |
+| Later | A group can let the next one sing first. It comes right after it. |
+| Restart | The evening is kept over a restart or a crash: guests, wishes, queue, standings, rounds, organizers. The card offers **Continue** and **New evening**, which asks once and says what is lost. Leaving the page asks nothing. **New standings** on the page of the standings keeps the wishes. |
 | Waiting time | Shown beside every wish and group, in the game and on the phone. For a group, that of its first guest counts. |
 | The page on the phone | Four parts: what comes next, songs, microphone, and for the organizer the evening. It has the theme of the game and always shows the connection. |
 | Delay | One value for each phone model. A model without a measurement gets the default of 120 ms. Measuring happens only when somebody asks for it on the microphone page, never during a song or a party. |
@@ -43,7 +46,6 @@ one person stays the organizer.
 
 - A list of measured delays for common phone models that comes with the game. It needs
   measurements of real phones first.
-- Keep the organizers and the standings over a restart of the game.
 - A computer name instead of an address in the picture, so that it survives a new address.
 
 ---
