@@ -33,7 +33,7 @@ X und Y, bei PlayStation Quadrat und Dreieck, machen auf jeder Seite etwas ander
 | Profile | ein Profil erstellen | als Gast singen |
 | Songauswahl | zufälliger Song | Favorit ein oder aus |
 | Playlists | die Liste löschen oder den Song herausnehmen | eine neue Liste anlegen |
-| Challenge, Party | einen Song ziehen | |
+| Challenge, Teams | einen Song ziehen | |
 | Open Mic | nächste Gruppe aus der Warteschlange nehmen | einen Gast zum Organisator machen |
 | Ergebnisse | noch einmal singen | die vorgeschlagene Mikrofonverzögerung übernehmen |
 | Einstellungen | die Zeile zurücksetzen | |

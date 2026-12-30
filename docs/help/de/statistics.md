@@ -17,7 +17,7 @@ Die Leiste links führt zu jeder Seite:
 | **Nie gesungen** | Songs, die noch niemand zu Ende gesungen hat |
 | **Aktivste Spieler** | Spieler, geordnet nach der Zahl ihrer Auftritte; öffne einen für die Einzelheiten |
 | **Bester Durchschnitt** | Spieler, geordnet nach ihrem Durchschnitt, für jede Schwierigkeit |
-| **Challenge** | Siege und beendete Turniere |
+| **Challenge** | Siege und beendete Challenges |
 | **Verlauf** | alles, was gesungen wurde |
 
 ## Die Diagramme
@@ -57,13 +57,13 @@ Diese Ergebnisse sind keine Rekorde:
 - das Ergebnis eines Spielers, dessen Mikrofon nicht funktioniert hat
 - ein Song ohne [Zeilenbonus](settings.md#zeilenbonus) oder mit
   [Gemeinsam singen](settings.md#gemeinsam-singen)
-- eine Runde einer Challenge oder [Party](party.md), die ihr [Modus](modes.md) oder das Handicap verändert hat
+- eine Runde einer Challenge oder von [Teams](party.md), die ihr [Modus](modes.md) oder das Handicap verändert hat
   oder die vorzeitig verlassen wurde
 
 ## Ergebnisse aus UltraStar
 
 UltraStar Deluxe bewahrt seine Ergebnisse in der Datei `Ultrastar.db` auf. Zieh diese Datei in den
-Statistiken, im Hauptmenü oder in den Einstellungen auf das Fenster, oder wähle am Ende der Leiste links
+Statistiken, im Hauptmenü mit seinen Seiten oder in den Einstellungen auf das Fenster, oder wähle am Ende der Leiste links
 **Import / Export** und dann **Ergebnisse importieren**. Den gleichen Dialog öffnet **Einstellungen →
 Songauswahl → Ergebnisse aus UltraStar**. Die Datei wird nur gelesen.
 
@@ -122,11 +122,11 @@ und wie viele Ergebnisse das sind:
 Danach fragt das Spiel noch einmal nach.
 
 - Wer mitgesungen hat, behält sein Ergebnis. Eine Runde ohne Ergebnisse verschwindet, und mit seiner letzten
-  Runde auch ein Turnier.
-- Gewonnene und verlorene Duelle zählen nur, solange beide Ergebnisse da sind. Der Endstand eines Turniers bleibt.
+  Runde auch eine Challenge.
+- Gewonnene und verlorene Duelle zählen nur, solange beide Ergebnisse da sind. Der Endstand einer Challenge bleibt.
 - Profile bleiben. Wie du sie löschst, steht unter [Profile](players.md#profile).
 - Ergebnisse aus UltraStar gehen mit. Ein neuer Import derselben Datei holt sie zurück.
-- Ein Turnier, das noch läuft, bleibt, bis es beendet ist.
+- Eine Challenge, die noch läuft, bleibt, bis sie beendet ist.
 
 Vor dem ersten Löschen nach jedem Start kopiert das Spiel alle Statistiken in die Datei
 `statistics.before-delete.sqlite3`. Sie ersetzt die Kopie vom letzten Mal. Lässt sich die Kopie nicht schreiben,

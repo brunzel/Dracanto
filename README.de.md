@@ -34,8 +34,8 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 
 - 1 bis 6 Stimmen, Schwierigkeit pro Person
 - Duette
-- Challenge: Turnier für 2 bis 9 Leute
-- Party: 2 oder 3 Teams
+- Challenge: Duelle nach Plan für 2 bis 9 Leute
+- Teams: 2 oder 3 Teams singen gegeneinander
 - Open Mic: Gäste suchen am Handy Songs aus
 - Handys als Mikrofone, ohne App
 - Filtert den Lautsprecherton aus den Mikrofonen und misst ihre Verzögerung beim Singen
@@ -60,7 +60,7 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
     <td width="50%"><img src="docs/screenshots/de/themes.jpg" alt="Die sieben eingebauten Designs"><br><sub><b>Sieben Designs</b></sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/help/de/pictures/party-table.jpg" alt="Der Zwischenstand einer Party neben dem Plan aller Runden"><br><sub><b>Party</b></sub></td>
+    <td width="50%"><img src="docs/help/de/pictures/party-table.jpg" alt="Der Zwischenstand der Teams neben dem Plan aller Runden"><br><sub><b>Teams</b></sub></td>
     <td width="50%"><img src="docs/help/de/pictures/six-singers.jpg" alt="Sechs singen auf einem Notenblatt"><br><sub><b>Zu sechst</b></sub></td>
   </tr>
   <tr>

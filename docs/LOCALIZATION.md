@@ -48,8 +48,8 @@ The English text is the key. `crates/rsing-ui/src/i18n.rs` offers:
 | `message("{name} picks the song", &[("name", name)])` | a text with named placeholders |
 | `pad::hint("Enter = select   Esc = back")` | a line with keys, see [Hints with keys](#hints-with-keys) |
 
-Each of the 21 catalogs holds 1,265 texts. A text that is in none of them appears in
-English. No test reports that.
+Each of the 21 catalogs holds 1,298 texts. A text that is in none of them appears in
+English. Tests report that for the menus and the hints with keys only.
 
 What goes through the catalog:
 
@@ -145,12 +145,18 @@ The layout runs from left to right. No language written from right to left has b
 | Term | Meaning | Translation |
 |---|---|---|
 | Dracanto, Canti | the game and its dragon (KAN-tee) | never |
-| Challenge | tournament of duels between friends | stays "Challenge" in all languages |
+| Party | everything for a group: Challenge, Teams, Open Mic | the usual word for it, otherwise "Party" |
+| Challenge | planned duels between friends, never called a tournament | stays "Challenge" in all languages |
+| Teams | mode for two or three teams | the word for teams |
+| Tournament | knockout duels up to a final | the word from sports; no other mode has this name |
+| Tic Tac Toe | the game with nine fields | its usual name |
+| Open Mic | mode in which guests sing into their phones | never |
+| Contest | Challenge and Teams together, wherever a text means both | the general word, not the one for Tournament |
 | VS | between the two names of a duel | stays "VS" |
 | Medley | short parts of several songs in a row | the usual word for it, otherwise "Medley" |
-| Joker | draws another song for a round of a Challenge or party | the word for a wild card |
-| Mode | the rule of one round of a Challenge or party | as in games |
-| Standings | table of a Challenge or party | as in sports |
+| Joker | draws another song for a round of a Challenge or of Teams | the word for a wild card |
+| Mode | the rule of one round of a Challenge or of Teams | as in games |
+| Standings | table of a Challenge or of Teams | as in sports |
 | Line | one line of the lyrics | not a queue |
 | Line bonus | additional points for well sung lines | |
 | Golden notes | notes that count twice | |

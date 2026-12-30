@@ -117,7 +117,7 @@ pub struct Scene<'a> {
     pub page: Page,
     pub setup: &'a Setup,
     pub options: &'a Options,
-    /// The options belong to a party and not to a Challenge.
+    /// The options belong to Teams and not to a Challenge.
     pub for_party: bool,
     pub option: OptionRow,
     pub mode: ModeTarget,
@@ -196,7 +196,7 @@ pub fn draw(scene: &Scene<'_>, c: &mut Canvas<'_>) {
 
 fn draw_setup(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     let setup = scene.setup;
-    head(c, "Party", tr("Which team rocks the stage?"));
+    head(c, "Teams", tr("Which team rocks the stage?"));
     let focus = setup.focus();
     for (team, color) in (0..setup.sizes.len()).zip(PLAYER_COLORS) {
         let r = setup.column(team);
@@ -293,7 +293,7 @@ pub fn source_name(source: &Source) -> String {
 
 fn contest_name(scene: &Scene<'_>) -> &'static str {
     if scene.for_party {
-        "Party"
+        "Teams"
     } else {
         "Challenge"
     }
@@ -378,7 +378,7 @@ fn draw_round(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         ("total", party.rounds.len().to_string()),
     ];
     let title = message("Round {n} of {total}", &values);
-    head(c, "Party", &format!("{title} · {}", tr(round.mode.name())));
+    head(c, "Teams", &format!("{title} · {}", tr(round.mode.name())));
     progress(c, party.completed as f32 / party.rounds.len() as f32);
     c.label(
         tr(round.mode.rule()),
@@ -540,7 +540,7 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     };
     let finished = party.finished();
     let leaders = leaders(party);
-    head(c, "Party", &table_title(party));
+    head(c, "Teams", &table_title(party));
     progress(c, party.completed as f32 / party.rounds.len() as f32);
     for (place, team) in party.order().into_iter().enumerate() {
         let row = &party.teams[team];
@@ -584,17 +584,13 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         c.label(&line, r.x + 22.0, r.y + 92.0, 18.0, 476.0, TEXT_DIM);
     }
     draw_rounds(party, c);
-    let caption = if finished {
-        "Finish party"
-    } else {
-        "Next round"
-    };
+    let caption = if finished { "Done" } else { "Next round" };
     let symbol = if finished { "check" } else { "play" };
     let r = Rect::new(460.0, 616.0, 360.0, 48.0);
     primary(c, tr(caption), symbol, r, act(Target::Continue), true);
     hint(
         c,
-        &crate::pad::hint("Enter: continue · Esc: leave the party"),
+        &crate::pad::hint("Enter: continue · Esc: leave Teams"),
         scene.notice,
     );
     if finished && !leaders.is_empty() && !crate::motion::policy().reduced() {

@@ -107,7 +107,7 @@ Clicks and tones come from the bright part only. What belongs to the whole song,
 GAP, changes for both.
 
 - `Ctrl+Shift+D` makes a duet out of a song. Both parts sing the same at first. Then change
-  them, or delete lines in one of them. As a duet, the song no longer appears in Challenge, party and
+  them, or delete lines in one of them. As a duet, the song no longer appears in contests and
   Medley.
 - `Ctrl+Shift+D` in a duet makes a normal song again. Only part 1 stays. `Ctrl+Z` brings part 2
   back.

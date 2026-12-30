@@ -27,7 +27,7 @@ pub(super) struct Contest {
     people: Vec<Person>,
     /// Songs of the next contest; the other options are in the settings.
     source: Source,
-    /// The options and the modes belong to a party and not to a Challenge.
+    /// The options and the modes belong to Teams and not to a Challenge.
     pub for_party: bool,
     option: OptionRow,
     mode: ModeTarget,
@@ -193,7 +193,7 @@ pub(super) fn draw_notice(pool: &[usize], refused: bool) -> Option<&'static str>
 }
 
 impl App {
-    /// A Challenge or a party is running.
+    /// A Challenge or Teams is running.
     pub(super) fn in_contest(&self) -> bool {
         self.challenge.is_some() || self.contest.party.is_some()
     }
@@ -256,7 +256,7 @@ impl App {
         self.game.state = AppState::Party;
     }
 
-    /// The options of a Challenge or a party, from its setup page.
+    /// The options of a Challenge or of Teams, from its setup page.
     pub(super) fn open_contest_options(&mut self, party: bool) {
         self.contest.for_party = party;
         self.renew_contest_source();
@@ -869,7 +869,7 @@ impl App {
         }
     }
 
-    /// The drawn song of a party cannot be played.
+    /// The drawn song of Teams cannot be played.
     pub(super) fn discard_party_song(&mut self) {
         let song = self.game.session.song_index;
         if let Some(party) = &mut self.contest.party {
@@ -889,7 +889,7 @@ impl App {
         self.game.state = AppState::MainMenu;
     }
 
-    /// Who sings the round of a party, for the statistics.
+    /// Who sings the round of Teams, for the statistics.
     pub(super) fn party_singers(&self) -> Option<Vec<Person>> {
         let party = self.contest.party.as_ref()?;
         let singers = party.current()?.singers.iter();

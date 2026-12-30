@@ -108,7 +108,7 @@
 | `R` `J` | Draw a song or use a joker |
 | `Esc` | Standings |
 
-## Party
+## Teams
 
 | Key | Effect |
 |---|---|

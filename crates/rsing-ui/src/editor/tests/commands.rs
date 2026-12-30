@@ -1240,7 +1240,7 @@ fn a_save_tells_once_that_the_song_is_a_duet_now_or_no_longer() {
     // Mistakes in the notes do not hide it. Voice 2 has one of its own.
     let both = saved("Ctrl+Shift+D Shift+Down Alt+Right S");
     let text = both.text();
-    assert!(text.contains("no longer appears in Challenge"), "{text}");
+    assert!(text.contains("no longer appears in contests"), "{text}");
     assert!(text.contains(" 2, line 1, note 1: "), "{text}");
     let text = saved("Down S").text();
     assert!(

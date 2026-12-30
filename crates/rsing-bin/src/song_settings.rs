@@ -62,7 +62,7 @@ impl App {
         self.song_rests()
             && matches!(
                 row,
-                // The songs, their records, the page of a party, and a screen of its own.
+                // The songs, their records, the page of Teams, and a screen of its own.
                 Row::SongFolders
                     | Row::Demucs
                     | Row::UltraStar

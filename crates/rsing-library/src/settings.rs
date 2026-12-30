@@ -87,7 +87,7 @@ pub const PHONE_DELAY_MS: i64 = 120;
 /// Upper bound for [`Settings::favourites`], so a damaged file stays harmless.
 const FAVOURITES_MAX: usize = 10_000;
 
-/// Upper bound for [`Settings::challenge_modes`] and the ones of a party, so a damaged file stays harmless.
+/// Upper bound for [`Settings::challenge_modes`] and the ones of Teams, so a damaged file stays harmless.
 const CONTEST_MODES_MAX: usize = 100;
 
 /// Menu background modes.
@@ -157,7 +157,7 @@ pub struct Settings {
     /// Codes of the modes that a Challenge draws. Without any, all rounds are
     /// normal duels.
     pub challenge_modes: Vec<String>,
-    /// The same for a party. None means the standard selection.
+    /// The same for Teams. None means the standard selection.
     pub party_modes: Option<Vec<String>>,
     /// Share (0..100) of normal duels in a contest with modes.
     pub duel_share: i64,

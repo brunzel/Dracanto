@@ -1,4 +1,4 @@
-//! Headless Challenge tournament: rotating two-microphone duels and standings.
+//! Headless Challenge: rotating two-microphone duels and standings.
 use crate::contest::{Choice, Deck, Options, Shelf, Songs};
 use crate::rules::{Conditions, Entrant, Mode, Verdict};
 
@@ -100,7 +100,7 @@ pub struct Challenge {
     pub preview_position_ms: Option<f64>,
     pub options: Options,
     /// What the songs of a round can be chosen by. Empty if the source is chosen for
-    /// the whole tournament.
+    /// the whole Challenge.
     pub choices: Vec<Choice>,
     /// Average of the latest results of every participant, if there are enough.
     pub averages: Vec<Option<f64>>,
@@ -307,7 +307,7 @@ impl Challenge {
     }
 
     /// The players choose where the song of their round comes from, unless that is
-    /// decided for the whole tournament or a medley needs many songs. After the first
+    /// decided for the whole Challenge or a medley needs many songs. After the first
     /// draw it is worth something only with a joker: whoever wants a song from
     /// somewhere else has to draw again.
     pub fn chooses(&self) -> bool {
@@ -531,7 +531,7 @@ impl Challenge {
     }
 
     /// Stable registration order breaks presentation ties only; equal points
-    /// and score differences share a rank and can share the tournament win.
+    /// and score differences share a rank and can share the win.
     pub fn order(&self) -> Vec<usize> {
         let mut order: Vec<_> = (0..self.standings.len()).collect();
         order.sort_by_key(|&i| {
@@ -766,7 +766,7 @@ mod tests {
     }
 
     #[test]
-    fn bounded_setup_and_long_tournaments() {
+    fn bounded_setup_and_long_challenges() {
         assert!(Challenge::new(vec![], 1, 0).is_none());
         assert!(Challenge::new(vec![String::new(); 10], 1, 0).is_none());
         for n in 2..=9 {
@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_tournament_with_every_mode() {
+    fn a_whole_challenge_with_every_mode() {
         let options = Options {
             modes: Mode::ALL.to_vec(),
             jokers: 4,

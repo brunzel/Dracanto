@@ -56,7 +56,7 @@ Bildern. Du kannst [einen anderen Ordner](settings.md#ordner-für-bilder-und-pro
 Mit **Einstellungen → Erweitert → Sitzungsprotokoll** schreibt das Spiel eine Textdatei mit einer Zeile für jeden
 fertigen Song: Uhrzeit, Modus, Song und jeder Sänger mit Punkten und Schwierigkeit. Sie heißt zum Beispiel
 `Session 2026-12-27 20.15.30.txt` und liegt im selben Ordner wie die Bilder. Die Namen der Sänger stehen darin.
-In einer Challenge oder Party sind es die Punkte, die in der Runde zählen, und beim Teamsingen steht das ganze
+In einer Challenge oder bei Teams sind es die Punkte, die in der Runde zählen, und beim Teamsingen steht das ganze
 Team in der Zeile.
 
 ---

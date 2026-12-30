@@ -68,7 +68,7 @@ Die Leiste ganz unten zeigt wie auf dem normalen Bildschirm die Gesangsstellen u
 | `Esc` | den Song verlassen |
 
 `N` und `L` sind für alle, die den Song auswendig können. Sie gelten, bis der Song vorbei ist. In einer
-[Challenge](challenge.md) und einer [Party](party.md) bewirken sie nichts, und `V` lässt die Ansicht aus,
+[Challenge](challenge.md) und bei [Teams](party.md) bewirken sie nichts, und `V` lässt die Ansicht aus,
 die nur den Text zeigt.
 
 Sobald die Gesangsreduktion beim Songstart greift, erscheinen unten links für fünf
@@ -93,7 +93,7 @@ funktionieren auch hier. Der Song bleibt pausiert. Dracanto merkt sich den Regle
 Bei Mono ohne getrennte Spuren hat der Stereofilter keine Wirkung.
 
 In der Pause kannst du die Mikrofonverzögerung jedes Sängers und die Größe des Textes ändern, in die
-[Einstellungen](settings.md#mitten-in-einem-song) gehen, neu anfangen oder den Song verlassen. In einer Challenge, einer Party und einem Medley kannst du nicht neu anfangen. Machst
+[Einstellungen](settings.md#mitten-in-einem-song) gehen, neu anfangen oder den Song verlassen. In einer Challenge, bei Teams und in einem Medley kannst du nicht neu anfangen. Machst
 du weiter, zählt eine Zahl von 3 herunter, und der Song steht so lange still. Danach geht er drei
 Sekunden früher weiter, damit du wieder hineinfindest; was du schon gesungen hast, ist abgedunkelt. Punkte,
 die du schon hast, bleiben, und der wiederholte Teil zählt nicht doppelt. Sind die Punkte ausgeblendet,

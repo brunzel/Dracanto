@@ -1,6 +1,6 @@
 # Alle Modi
 
-Ein Modus ist eine Regel für eine Runde. In einer [Party](party.md) sind am Anfang 19 ausgewählt, in einer
+Ein Modus ist eine Regel für eine Runde. Für [Teams](party.md) sind am Anfang 19 ausgewählt, für eine
 [Challenge](challenge.md) keiner. Ohne Modi sind alle Runden normale Duelle.
 
 Es gibt 39 Modi. Sie werden am Anfang gelost, und jeder ausgewählte kommt einmal dran, bevor sich
@@ -8,11 +8,11 @@ einer wiederholt. Name und Regel stehen auf der Seite der Runde.
 
 ## Modi auswählen
 
-Öffne **Optionen → Modi auswählen** in einer Challenge oder Party. In **Einstellungen → Party und
-Challenge** heißen die Zeilen **Modi der Challenge** und **Modi der Party**. Beide haben ihre eigene
+Öffne **Optionen → Modi auswählen** in einer Challenge oder bei Teams. In **Einstellungen → Party**
+heißen die Zeilen **Modi der Challenge** und **Modi für Teams**. Beide haben ihre eigene
 Auswahl, und der Titel der Seite sagt, welche du änderst.
 
-![Die Seite mit allen 39 Modi in sieben Gruppen, für die Party sind 19 ausgewählt](pictures/modes.jpg)
+![Die Seite mit allen 39 Modi in sieben Gruppen, für Teams sind 19 ausgewählt](pictures/modes.jpg)
 
 | Taste | Wirkung |
 |---|---|
@@ -30,7 +30,7 @@ Auswahl, und der Titel der Seite sagt, welche du änderst.
 
 Modi, die sich nicht spielen lassen, fallen weg:
 
-- **Teamsingen** braucht eine Party mit mindestens zwei Sängern in einem Team.
+- **Teamsingen** braucht [Teams](party.md), und in einem davon mindestens zwei Sänger.
 - **Die Medleys** brauchen fünf Songs mit einem passenden Ausschnitt. Mit
   [Nur Songs mit Medley-Angaben](settings.md#nur-songs-mit-medley-angaben) muss ihn die Songdatei nennen.
   Sind es weniger, zeigt die Liste die Medleys grau mit einem Schloss, und du kannst sie nicht ankreuzen. Was du
@@ -41,7 +41,7 @@ Modi, die sich nicht spielen lassen, fallen weg:
 ## Wer gewinnt
 
 Die Regel des Modus entscheidet. Erfüllen sie mehrere gleich gut, teilen sie sich den Sieg. Erfüllt sie
-niemand, bekommt niemand Punkte. Mit **Einstellungen → Party und Challenge → Wer eine Runde gewinnt →
+niemand, bekommt niemand Punkte. Mit **Einstellungen → Party → Wer eine Runde gewinnt →
 Höhere Punktzahl** gewinnt immer die höhere Punktzahl.
 
 Runden, deren Modus oder Handicap das Ergebnis verändert, zählen nicht für Rekorde und Bestwerte, ebenso

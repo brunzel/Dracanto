@@ -1,8 +1,8 @@
 # Challenge
 
-Challenge is a tournament for 2–9 people with two microphones. In every round, two of
-them sing the same song against each other. If you would rather sing in teams, choose a
-[party](party.md).
+A Challenge is a contest of planned duels for 2–9 people with two microphones. In every round,
+two of them sing the same song against each other. You find it under **Party** in the main menu. If you
+would rather sing in teams, choose [Teams](party.md).
 
 ## How it works
 
@@ -27,17 +27,17 @@ has five jokers; the [settings](settings.md#jokers-per-round) change that.
 <!-- id: ContestOptions -->
 ## Options
 
-`O` or the button **Options** opens them before the tournament.
+`O` or the button **Options** opens them before the Challenge.
 
 - **Choose modes:** which [modes](modes.md) with a rule of their own can come. None is selected at first,
-  so all rounds are normal duels. A party has its own selection.
+  so all rounds are normal duels. [Teams](party.md) have their own selection.
 - **Songs:** all songs, one folder or one [playlist](playlists.md). With a folder or a playlist, there
   is nothing to choose in the rounds. This choice holds until you close the game.
 - **Difficulty:** one level for everybody.
 - **Handicap:** whoever was better in the last 10 songs gets fewer points. It needs four results of both
   singers.
 
-In the [settings](settings.md#party-and-challenge) you can also have the pairs drawn, let a round count
+In the [settings](settings.md#party) you can also have the pairs drawn, let a round count
 that was left early, and choose who wins a round.
 
 ## Rules
@@ -53,7 +53,7 @@ that was left early, and choose who wins a round.
 - If a song cannot be played, you draw again for free.
 - Duets are never drawn. Their two parts would not be a fair contest.
 
-Finished rounds count in the [statistics](statistics.md), except medley rounds. A tournament that you leave
+Finished rounds count in the [statistics](statistics.md), except medley rounds. A Challenge that you leave
 cannot be continued later.
 
 ---

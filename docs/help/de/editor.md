@@ -100,7 +100,7 @@ Ein Duett zeigt beide Stimmen, Stimme 1 oben und Stimme 2 unten. Die Tasten wirk
 ganzen Song gehört, wie BPM und GAP, ändert sich für beide.
 
 - `Strg+Umschalt+D` macht aus einem Song ein Duett. Beide Stimmen singen zuerst dasselbe. Ändere sie dann, oder lösche Zeilen
-  in einer von ihnen. Als Duett kommt der Song in Challenge, Party und Medley nicht mehr vor.
+  in einer von ihnen. Als Duett kommt der Song in Wettkämpfen und Medleys nicht mehr vor.
 - `Strg+Umschalt+D` macht aus einem Duett wieder einen normalen Song. Nur Stimme 1 bleibt. `Strg+Z` holt Stimme 2 zurück.
 - Rekorde aus der Zeit vor dem Duett gehören zu Stimme 1. Speicherst du ein Duett als normalen Song, behält er
   die Rekorde von

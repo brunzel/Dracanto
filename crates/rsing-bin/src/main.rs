@@ -3408,11 +3408,11 @@ fn confirmation_copy(state: AppState) -> (&'static str, &'static str) {
     match state {
         AppState::ConfirmChallengeExit => (
             tr("Leave challenge?"),
-            tr("Completed rounds stay in statistics. This tournament cannot be resumed."),
+            tr("Completed rounds stay in statistics. This Challenge cannot be resumed."),
         ),
         AppState::ConfirmPartyExit => (
-            tr("Leave the party?"),
-            tr("A party cannot be resumed. The songs that were sung stay in the statistics."),
+            tr("Leave Teams?"),
+            tr("This contest cannot be resumed. The songs that were sung stay in the statistics."),
         ),
         AppState::ConfirmQuit => (tr("Quit Dracanto?"), ""),
         AppState::ConfirmCopy => (

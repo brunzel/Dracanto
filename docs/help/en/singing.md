@@ -68,7 +68,7 @@ at the bottom shows the sung parts and how well they went, as on the normal scre
 | `Esc` | leave the song |
 
 `N` and `L` are for those who know the song by heart. They last until the song is over. In a
-[Challenge](challenge.md) and a [party](party.md) they do nothing, and `V` leaves out the view with
+[Challenge](challenge.md) and in [Teams](party.md) they do nothing, and `V` leaves out the view with
 lyrics only.
 
 When vocal reduction first takes effect, the lower left shows the source and **Original
@@ -91,7 +91,7 @@ The song stays paused. Dracanto saves the slider level. The stereo filter has no
 on mono songs without separate tracks.
 
 In the pause you can change the mic delay of every singer and the size of the lyrics, go to the
-[settings](settings.md#in-the-middle-of-a-song), start again or leave. In a Challenge, a party and a medley you cannot start again. When you
+[settings](settings.md#in-the-middle-of-a-song), start again or leave. In a Challenge, in Teams and in a medley you cannot start again. When you
 continue, a number counts from 3 while the song still stands. Then it goes on three seconds
 earlier, so that you find your way back; the notes that you have sung already are dimmed. Points
 that you already have stay, and the repeated part does not count twice. If the points are hidden,

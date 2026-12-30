@@ -152,7 +152,7 @@ fn back_button(state: &StatsState, c: &mut Canvas<'_>, bounds: [f32; 4]) {
 fn draw_title(state: &StatsState, c: &mut Canvas<'_>) {
     let title = if state.detail_label.is_empty() {
         tr(match state.query.view {
-            View::Tournaments => "Tournament history",
+            View::Tournaments => "Challenge history",
             View::Standings => "Standings",
             View::PlayerScores => "Personal score overview",
             view => match ENTRIES.iter().find(|entry| entry.view == view) {
@@ -329,11 +329,11 @@ fn draw_controls(state: &StatsState, c: &mut Canvas<'_>) {
                 "Sort ↓"
             })
             .into(),
-            9 => tr("Tournament history").into(),
+            9 => tr("Challenge history").into(),
             10 => tr(if state.query.completed_only {
                 "Finished only"
             } else {
-                "All tournaments"
+                "All Challenges"
             })
             .into(),
             11 => tr("Retry saving").into(),

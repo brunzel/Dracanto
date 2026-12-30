@@ -1,7 +1,8 @@
 # Challenge
 
-Die Challenge ist ein Turnier für 2–9 Leute mit zwei Mikrofonen. In jeder Runde singen zwei von ihnen
-denselben Song gegeneinander. Wollt ihr lieber in Teams singen, wählt eine [Party](party.md).
+Eine Challenge besteht aus Duellen nach Plan, für 2–9 Leute mit zwei Mikrofonen. In jeder Runde singen zwei
+von ihnen denselben Song gegeneinander. Ihr findet sie im Hauptmenü unter **Party**. Wollt ihr lieber in Teams
+singen, wählt [Teams](party.md).
 
 ## So läuft es ab
 
@@ -25,17 +26,17 @@ Umschauen. Jede Runde hat fünf Joker; das ändern die [Einstellungen](settings.
 <!-- id: ContestOptions -->
 ## Optionen
 
-`O` oder der Knopf **Optionen** öffnet sie vor dem Turnier.
+`O` oder der Knopf **Optionen** öffnet sie vor der Challenge.
 
 - **Modi auswählen:** welche [Modi](modes.md) mit eigener Regel drankommen können. Am Anfang ist keiner
-  ausgewählt, dann sind alle Runden normale Duelle. Eine Party hat ihre eigene Auswahl.
+  ausgewählt, dann sind alle Runden normale Duelle. [Teams](party.md) haben ihre eigene Auswahl.
 - **Songs:** alle Songs, ein Ordner oder eine [Playlist](playlists.md). Mit einem Ordner oder einer Playlist
   gibt es in den Runden nichts mehr zu wählen. Diese Wahl gilt, bis du das Spiel schließt.
 - **Schwierigkeit:** eine Stufe für alle.
 - **Handicap:** Wer in den letzten 10 Songs besser war, bekommt weniger Punkte. Dafür brauchen beide Sänger
   vier Ergebnisse.
 
-In den [Einstellungen](settings.md#party-und-challenge) könnt ihr außerdem die Paare losen lassen, eine
+In den [Einstellungen](settings.md#party) könnt ihr außerdem die Paare losen lassen, eine
 vorzeitig verlassene Runde zählen lassen und bestimmen, wer eine Runde gewinnt.
 
 ## Regeln
@@ -51,9 +52,8 @@ vorzeitig verlassene Runde zählen lassen und bestimmen, wer eine Runde gewinnt.
 - Lässt sich ein Song nicht abspielen, zieht ihr kostenlos neu.
 - Duette werden nie gezogen. Ihre zwei Stimmen wären kein fairer Wettkampf.
 
-Fertige Runden zählen in den [Statistiken](statistics.md), außer Medley-Runden. Ein Turnier, das ihr verlasst,
-lässt sich später
-nicht fortsetzen.
+Fertige Runden zählen in den [Statistiken](statistics.md), außer Medley-Runden. Eine Challenge, die ihr verlasst,
+lässt sich später nicht fortsetzen.
 
 ---
 

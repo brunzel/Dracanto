@@ -142,7 +142,7 @@ impl App {
     }
 
     /// What the players of a round can choose their song by. Nothing if one source is
-    /// chosen for the whole tournament.
+    /// chosen for the whole Challenge.
     fn song_choices(&self) -> Vec<rsing_ui::contest::Choice> {
         let source = self.challenge.as_ref().map(|c| &c.options.source);
         match source {
@@ -306,7 +306,7 @@ mod tests {
         app.key_down(KeyCode::KeyJ, None);
         assert_eq!(app.challenge_error, None);
 
-        // The same in a party.
+        // The same in Teams.
         app.challenge = None;
         app.open_party();
         for key in [KeyCode::Enter, KeyCode::KeyR] {

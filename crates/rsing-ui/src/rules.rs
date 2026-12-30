@@ -1,4 +1,4 @@
-//! Rules of a round in a Challenge or a party: what the singers see, how points
+//! Rules of a round in a Challenge or in Teams: what the singers see, how points
 //! change, when a song ends, who is out and who wins.
 //!
 //! Everything here is pure. The scoring engine never knows about a mode: a

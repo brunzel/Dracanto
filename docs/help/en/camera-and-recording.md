@@ -56,7 +56,7 @@ your pictures. You can choose [another folder](settings.md#folder-for-pictures-a
 With **Settings → Advanced → Session log**, the game writes a text file with one line for each
 finished song: the time, the mode, the song and every singer with points and difficulty. It is
 called like `Session 2026-12-27 20.15.30.txt` and is in the same folder as the pictures. The
-names of the singers are in it. In a Challenge or a party, the points are those that count in the
+names of the singers are in it. In a Challenge or in Teams, the points are those that count in the
 round, and in Team Singing the line names the whole team.
 
 ---

@@ -226,7 +226,7 @@ RSING_SCENE_OUTPUT="$PWD/target/scenes" RSING_SCENE_LANGUAGE=de RSING_SCENE_FILT
 
 | Exporter (all in `rsing-bin`) | Output variable | Shows |
 |---|---|---|
-| `export_starlight_scenes` | `RSING_SCENE_OUTPUT` | menus, settings, microphones, players, song selection with its lists, Challenge, party, Medley, singing, results, dialogs |
+| `export_starlight_scenes` | `RSING_SCENE_OUTPUT` | menus, settings, microphones, players, song selection with its lists, Challenge, Teams, Medley, singing, results, dialogs |
 | `export_singing_scenes` | `RSING_SING_OUTPUT` | the singing screen at chosen moments of a round with simulated voices |
 | `export_editor_scenes` | `RSING_EDITOR_OUTPUT` | the song editor with all kinds of notes, dragging, messages, questions and its help |
 | `export_motion_scenes` | `RSING_MOTION_OUTPUT` | several moments of one animation |

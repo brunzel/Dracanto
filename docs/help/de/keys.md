@@ -108,7 +108,7 @@
 | `R` `J` | Song ziehen oder Joker nutzen |
 | `Esc` | Rangliste |
 
-## Party
+## Teams
 
 | Taste | Wirkung |
 |---|---|

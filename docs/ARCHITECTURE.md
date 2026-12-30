@@ -48,7 +48,7 @@ graph TD
 | `rsing-stems` | Optional separation of the vocals with HTDemucs: download and check of the model, worker, cache |
 | `rsing-scoring` | Matching of voice and notes, points, estimate and measurement of the microphone delay |
 | `rsing-render` | 2D renderer on wgpu, text, icons, signs of gamepads, images, themes, 3D scene of the mascot |
-| `rsing-ui` | State and layout of all screens, rules of Challenge and party, logic of the song editor, help, texts, motion; writes draw lists only |
+| `rsing-ui` | State and layout of all screens, rules of Challenge and Teams, logic of the song editor, help, texts, motion; writes draw lists only |
 | `rsing-platform` | System differences: paths, disks, microphones, cameras, gamepads, hardware choice, display |
 | `rsing-bin` | The program `rsing`: window, input, and ownership of all live media and devices |
 | `rsing-phone`, `rsing-phone-web` | Phones as microphones through their browsers: the server with guests, wishes and queue, and the page with its pitch detection, see [PHONES.md](PHONES.md) |
@@ -143,7 +143,7 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   lyrics that run in the round of a Challenge need them. The preview reads the chart of that song
   again on its audio thread.
 - **A new library replaces the old one only where no index leads into a round**
-  (`library_may_change`): not while a song, a Challenge or a party runs. Until then the old one
+  (`library_may_change`): not while a song, a Challenge or Teams run. Until then the old one
   stays. The queue of a medley and the setup of a Challenge are dropped with it, because they hold
   indices.
 - **A chart has an identity that does not depend on its place.** The fingerprint is a SHA-256 of
@@ -821,7 +821,7 @@ The camera takes the place of the song video. The rest of the game knows a `Came
 
 ## Challenge
 
-A tournament of duels for 2 to 9 people and 1 to 99 rounds. The rules follow the Challenge mode of
+Planned duels for 2 to 9 people and 1 to 99 rounds. The rules follow the Challenge mode of
 a mod for UltraStar Deluxe, see [Credits](#credits).
 
 - **Rules.** The first singer of a duel chooses where the song comes from and draws one. Five jokers
@@ -832,7 +832,7 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
   `draw_pairs` then takes chance only between pairs that have met equally often, and avoids that
   somebody sings three times in a row.
 - **The choice has two steps:** a kind, such as genre or year, and one of its shelves. `contest::choices`
-  puts the shelves together once, when the tournament starts, with the same grouping as the song selection.
+  puts the shelves together once, when the Challenge starts, with the same grouping as the song selection.
   A kind that leaves no choice is not there. The choice may change as long as a draw is possible. It costs
   nothing by itself, since only the draw spends a joker.
 - **Songs do not repeat** until the chosen shelf is used up. A song that cannot be played is replaced
@@ -843,13 +843,13 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
   duet since the scan.
 - **One level for all.** Personal levels would decide a contest before it starts.
 - **An aborted duel** gives no points and keeps its pairing. A setting lets it count, once somebody has
-  finished a line. A tournament does not survive the end of the program.
+  finished a line. A Challenge does not survive the end of the program.
 - **Without its options a Challenge is a row of normal duels.** Modes, handicap, drawn pairs and one
-  folder or playlist as the source of the songs are choices, not a second tournament.
+  folder or playlist as the source of the songs are choices, not a second mode.
 
 ### Game modes
 
-A mode is the rule of one round, in a Challenge or a party: what the singers see, how points change,
+A mode is the rule of one round, in a Challenge or in Teams: what the singers see, how points change,
 when the song ends, who is out and who wins. There are 39 in 7 groups, 19 of them in the standard
 selection. Most follow the party modes of the mod, as its descriptions state them.
 
@@ -864,8 +864,8 @@ selection. Most follow the party modes of the mod, as its descriptions state the
   points or can stop the song. A song in such a mode that nobody stopped still counts as before.
 - **The bell of Pitch Perfect** is the only short sound during a song. It rings when a line has just
   ended, and the output of the effects stays awake for it.
-- **A mode has a code that never changes.** Settings and statistics store it. A Challenge and a
-  party each keep their own selection. Without one in the settings, a party has the standard
+- **A mode has a code that never changes.** Settings and statistics store it. A Challenge and
+  Teams each keep their own selection. Without one in the settings, Teams have the standard
   selection, so a later version can add modes to it. An empty selection means normal duels.
 - **Modes are drawn at the start.** Each selected one comes once before one repeats. What cannot be
   played is left out before: Team Singing without teams, a medley with too few songs, Joker Bonus with
@@ -888,7 +888,7 @@ selection. Most follow the party modes of the mod, as its descriptions state the
   and one that cannot be played comes last. The source is everything, a folder or a playlist. The
   surprises of a medley respect the deck, too.
 
-### Party
+### Teams
 
 Two or three teams of one to four singers, 2 to 32 rounds.
 
@@ -898,12 +898,13 @@ Two or three teams of one to four singers, 2 to 32 rounds.
   the better place, and without a winner nobody gets any. A setting takes the places from the score
   instead of the rule of the mode.
 - **One field of the program holds what a contest needs** (`Contest` in `rsing-bin/src/party.rs`): the
-  pages, the running party, and the referee, for a Challenge too. `in_contest()` answers for both, so
+  pages, the running teams, and the referee, for a Challenge too. `in_contest()` answers for both, so
   no screen asks for one and forgets the other.
 - **A guest without a name has a number that goes along** when the teams are mixed (`numbers` in
   `PlayerSelectState`). With the number of the place, mixing guests would change nothing that anybody
   sees. Mixing always puts somebody into another team.
-- **A party cannot be resumed,** like a Challenge. Teams and rounds are in the settings.
+- **The contest cannot be resumed,** like a Challenge. Teams and rounds are in the settings. The code and the
+  settings call this mode `party`, its name up to 1.4.
 
 ### Open Mic
 
@@ -1215,8 +1216,8 @@ SQLite, bundled with the program, in the folder of the settings.
 - **Deleted results are gone, but only after a copy** (`stats/erase.rs`). Every row of the statistics
   carries what it is about: the place in a round or the line of an import, the song and the singer. The
   name of a singer would not be enough, because two guests of a round can have the same one. One
-  transaction removes the results, the rounds and tournaments with nothing left, and what the payloads of
-  a remaining round say about the deleted singer. The round that is being sung and the tournament that is being
+  transaction removes the results, the rounds and Challenges with nothing left, and what the payloads of
+  a remaining round say about the deleted singer. The round that is being sung and the Challenge that is being
   played are never touched, because their next result has to fit to what is stored. The first deletion
   after a start copies the file to `statistics.before-delete.sqlite3`; without the copy nothing is deleted.
   A deletion that fails is not tried again like other writes: results must not vanish later.
@@ -1386,9 +1387,9 @@ The interface has 21 languages; [LOCALIZATION.md](LOCALIZATION.md) explains how 
 The author of Dracanto also wrote the mod named below and developed Vocaluxe. Both projects have
 other contributors too, so Dracanto took over rules and one sound, not code.
 
-- **Challenge and party.** The rules, the game modes and the handicap follow the Challenge and the
+- **Challenge and Teams.** The rules, the game modes and the handicap follow the Challenge and the
   party modes of the *UltraStar Deluxe Challenge, Medley & Duet Mod r9.22* by brunzel(chen):
-  [tournament](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Classes/UPartyM2.pas),
+  [Challenge](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Classes/UPartyM2.pas),
   [options](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenPartyOptionsM2.pas),
   [song choice](https://github.com/UltraStar-Deluxe/legacy-sourceforge-svn-mirror/blob/883cae94532aad800827cf34746d615ad1eccc4f/Game/Code/Screens/UScreenSong.pas).
   The schedule of the duels is a different one.

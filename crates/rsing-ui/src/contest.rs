@@ -218,8 +218,8 @@ impl Options {
     }
 }
 
-/// The modes that the settings name. A Challenge and a party have their own: at
-/// first a Challenge has none, and a party has the standard selection.
+/// The modes that the settings name. A Challenge and Teams have their own: at
+/// first a Challenge has none, and Teams have the standard selection.
 pub fn selected_modes(settings: &Settings, party: bool) -> Vec<Mode> {
     let codes = match (&settings.party_modes, party) {
         (_, false) => &settings.challenge_modes,
@@ -235,7 +235,7 @@ pub fn selected_modes(settings: &Settings, party: bool) -> Vec<Mode> {
     modes
 }
 
-/// Keep a selection in the settings. The standard one of a party is not written
+/// Keep a selection in the settings. The standard one of Teams is not written
 /// out, so that a later version can add to it.
 pub fn save_modes(settings: &mut Settings, party: bool, modes: &[Mode]) {
     let codes = modes.iter().map(|mode| mode.code().to_string()).collect();

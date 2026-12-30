@@ -1,7 +1,7 @@
 # Playlists
 
 Eine Playlist ist eine Liste von Songs, die du zusammenstellst. Du kannst sie als Medley singen, in der
-Songauswahl durchblättern oder eine [Challenge](challenge.md) oder [Party](party.md) ihre Songs daraus
+Songauswahl durchblättern oder eine [Challenge](challenge.md) oder [Teams](party.md) ihre Songs daraus
 ziehen lassen.
 
 ## Songs in eine Playlist aufnehmen

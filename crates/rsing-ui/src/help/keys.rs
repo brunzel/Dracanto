@@ -124,7 +124,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         ],
     ),
     (
-        "Party",
+        "Teams",
         &[
             (&["R"], "Draw a song"),
             (&["1–3"], "Use a joker of this team"),

@@ -39,7 +39,7 @@ keinen Sieger. Die Ergebnisse zeigen, was ihr zusammen geschafft habt: den Durch
 Er wird nur gezeigt und nicht gespeichert.
 Singt ihr alle dieselbe Stimme, ist es ein Wettkampf wie bei jedem anderen Song.
 
-Ein Duett wird in einer [Challenge](challenge.md) und einer [Party](party.md) nicht gezogen und kommt in keinem
+Ein Duett wird in einer [Challenge](challenge.md) und bei [Teams](party.md) nicht gezogen und kommt in keinem
 [Medley](medley.md) vor. Im [Song-Editor](editor.md#duette) kannst du aus einem Song ein Duett machen.
 
 ---

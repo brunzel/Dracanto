@@ -198,7 +198,7 @@ impl App {
         let mode = if self.medley.enabled {
             "Medley"
         } else if self.contest.party.is_some() {
-            "Party"
+            "Teams"
         } else if self.challenge.is_some() {
             "Challenge"
         } else {

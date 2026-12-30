@@ -167,7 +167,7 @@ pub struct Finish {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contest: Option<ContestRound>,
 }
-/// How a round of a Challenge or a party ended by the rule of its mode. The
+/// How a round of a Challenge or of Teams ended by the rule of its mode. The
 /// scores of the attempt itself stay what was sung.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContestRound {

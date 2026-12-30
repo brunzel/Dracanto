@@ -34,8 +34,8 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
 
 - 1 to 6 singers, difficulty per person
 - Duets
-- Challenge: tournament for 2 to 9 people
-- Party: 2 or 3 teams
+- Challenge: planned duels for 2 to 9 people
+- Teams: 2 or 3 teams sing against each other
 - Open Mic: guests choose songs on their phones
 - Phones as microphones, no app needed
 - Loudspeaker sound removed from the microphones, their delay measured while you sing
@@ -60,7 +60,7 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
     <td width="50%"><img src="docs/screenshots/themes.jpg" alt="The seven built-in themes"><br><sub><b>Seven themes</b></sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/help/en/pictures/party-table.jpg" alt="The standings of a party beside the plan of all rounds"><br><sub><b>Party</b></sub></td>
+    <td width="50%"><img src="docs/help/en/pictures/party-table.jpg" alt="The standings of the teams beside the plan of all rounds"><br><sub><b>Teams</b></sub></td>
     <td width="50%"><img src="docs/help/en/pictures/six-singers.jpg" alt="Six singers on one note sheet"><br><sub><b>Six singers</b></sub></td>
   </tr>
   <tr>

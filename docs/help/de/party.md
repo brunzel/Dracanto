@@ -1,14 +1,14 @@
-# Party
+# Teams
 
-In einer Party singen zwei oder drei Teams gegeneinander. In jeder Runde steht aus jedem Team einer am
+Zwei oder drei Teams singen gegeneinander. In jeder Runde steht aus jedem Team einer am
 Mikrofon, und alle singen gleichzeitig denselben Song. Jede Runde hat einen [Modus](modes.md) mit
 eigener Regel.
 
-## Eine Party einrichten
+## Die Teams einrichten
 
-Wähle im Hauptmenü **Party**.
+Wähle im Hauptmenü **Party**, dann **Teams**.
 
-![Drei Teams mit ihren Leuten vor einer Party](pictures/party-setup.jpg)
+![Drei Teams mit ihren Leuten vor der ersten Runde](pictures/party-setup.jpg)
 
 | Feld | Was es macht |
 |---|---|
@@ -17,13 +17,13 @@ Wähle im Hauptmenü **Party**.
 | die Zahl neben einem Team | ein bis vier Sänger |
 | **Teams mischen** | mischt alle und bildet andere Teams. Gäste ohne Namen behalten ihre Nummer |
 | **Optionen** | Modi, Songs, Schwierigkeit und Handicap |
-| **Los geht’s!** | beginnt die Party |
+| **Los geht’s!** | beginnt die erste Runde |
 
 - Mit der Tastatur drückst du auf einer Zahl `Enter` und dann `←` oder `→`. `Enter` oder `Esc` beendet das.
 - `Enter` auf einem Sänger oder `F2` öffnet die [Profile](players.md#profile).
 - Ihr braucht für jedes Team ein [Mikrofon](microphones.md), also zwei oder drei.
 
-Die Teams und die Zahl der Runden merkt sich das Spiel für die nächste Party.
+Die Teams und die Zahl der Runden merkt sich das Spiel für das nächste Mal.
 
 <!-- id: ContestOptions -->
 ## Optionen
@@ -36,9 +36,9 @@ Die Teams und die Zahl der Runden merkt sich das Spiel für die nächste Party.
   der Runde vier Ergebnisse, bei Gästen bewirkt es also nichts.
 
 `←` und `→` ändern einen Wert, `Enter` öffnet die Liste der Modi, und `Esc` führt zurück. Mehr steht in
-den [Einstellungen](settings.md#party-und-challenge).
+den [Einstellungen](settings.md#party).
 
-![Die Optionen einer Party: Modi, Songs, Schwierigkeit und Handicap](pictures/party-options.jpg)
+![Die Optionen für Teams: Modi, Songs, Schwierigkeit und Handicap](pictures/party-options.jpg)
 
 ## Eine Runde
 
@@ -50,9 +50,9 @@ den [Einstellungen](settings.md#party-und-challenge).
 4. `Enter` startet den Song. Team 1 nimmt das Mikrofon von Spieler 1, Team 2 das von Spieler 2, Team 3 das
    von Spieler 3. Wer ein [Handy](microphones.md#handys) als Mikrofon hat, singt in dieses.
 
-![Eine Partyrunde mit Modus, Regel und einer Person aus jedem Team](pictures/party-round.jpg)
+![Eine Runde mit Modus, Regel und einer Person aus jedem Team](pictures/party-round.jpg)
 
-Jedes Team bekommt Joker für die ganze Party: gerundet 70 % der Rundenzahl und einen mehr für jede
+Jedes Team bekommt Joker für alle Runden: gerundet 70 % der Rundenzahl und einen mehr für jede
 Medley-Runde. Ein Song, der sich nicht abspielen lässt, wird neu gezogen und kostet nichts. Duette werden nie gezogen.
 
 Beim Singen bewirken `N` und `L` nichts, weil der Modus bestimmt, was du siehst.
@@ -65,15 +65,15 @@ Beim Singen bewirken `N` und `L` nichts, weil der Modus bestimmt, was du siehst.
 | zweiter | 0 Punkte | 1 Punkt |
 | dritter | | 0 Punkte |
 
-![Der Zwischenstand einer Party neben dem Plan aller Runden](pictures/party-table.jpg)
+![Der Zwischenstand der Teams neben dem Plan aller Runden](pictures/party-table.jpg)
 
 Teams mit demselben Ergebnis bekommen die Punkte des besseren Platzes. Erfüllt niemand die Regel, bekommt
 niemand Punkte.
 
-Die **Rangliste** erscheint nach jeder Runde. `Enter` geht zur nächsten, und `Esc` fragt, ob ihr die Party
-verlassen wollt. Auch in einer Runde öffnet `Esc` die Rangliste. Am Ende zeigt sie, wer gewonnen hat.
+Die **Rangliste** erscheint nach jeder Runde. `Enter` geht zur nächsten, und `Esc` fragt, ob ihr
+aufhören wollt. Auch in einer Runde öffnet `Esc` die Rangliste. Am Ende zeigt sie, wer gewonnen hat.
 
-Eine Party, die ihr verlasst, lässt sich später nicht fortsetzen. Die gesungenen Songs bleiben in den
+Einen Wettkampf, den ihr verlasst, könnt ihr später nicht fortsetzen. Die gesungenen Songs bleiben in den
 [Statistiken](statistics.md), außer denen aus Medley-Runden.
 
 ---

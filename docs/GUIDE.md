@@ -142,8 +142,8 @@ described in [SONG-FORMAT.md](SONG-FORMAT.md).
 
 | Page | What it explains |
 |---|---|
-| [Challenge](help/en/challenge.md) | a tournament for 2 to 9 people |
-| [Party](help/en/party.md) | two or three teams of one to four people |
+| [Challenge](help/en/challenge.md) | planned duels for 2 to 9 people |
+| [Teams](help/en/party.md) | two or three teams of one to four people |
 | [Open Mic](help/en/open-mic.md) | guests choose songs on their phones and sing with them |
 | [All modes](help/en/modes.md) | the rules of all 39 modes |
 | [Medley](help/en/medley.md) | short parts of several songs in a row |
@@ -216,7 +216,7 @@ The keys that you need most often:
 | Singing | `P` or `Space` | pause |
 | | `S` | skip a long break |
 | | `V` | view: everything, notes and lyrics, or lyrics only |
-| | `N` / `L` | hide more and more / hide the lyrics; not in a Challenge or party |
+| | `N` / `L` | hide more and more / hide the lyrics; not in a Challenge or in Teams |
 | | `W` | camera on or off |
 | | `K` | toggle the backing or reduce the stereo center |
 | | `U` / `I` | less / more original singing (5 percentage points) |

@@ -57,7 +57,7 @@ bevor er geht. Änderst du die Zeile noch einmal, ist er sofort wieder da.
 ### Vor dem Verlassen fragen
 
 **An:** Das Spiel fragt nach, bevor du einen Song verlässt oder das Spiel beendest. **Aus:** `Esc` macht es
-sofort. Eine Challenge und eine Party fragen immer.
+sofort. In einer Challenge und bei Teams fragt es immer.
 
 <!-- id: Fullscreen -->
 ### Im Vollbild starten
@@ -182,7 +182,7 @@ Was du beim Singen siehst. Während eines Songs ändert es `V`.
 
 - **Alles:** Noten, Text und alle Anzeigen
 - **Noten und Text**
-- **Nur Text:** nicht in einer Challenge und einer Party
+- **Nur Text:** nicht in einer Challenge und bei Teams
 
 <!-- id: Streaks -->
 ### Trefferserie
@@ -316,7 +316,7 @@ oder **Japanisch** (am Ende shi). Wörter ohne Punkte bleiben stehen. Normalerwe
 ### Schwierigkeit
 
 Die Stufe für alle, die keine eigene gewählt haben: **Leicht**, **Mittel** oder **Schwer**. In einer
-Challenge und einer Party gilt sie für alle Sänger. Was die Stufen bedeuten, steht auf der Seite
+Challenge und bei Teams gilt sie für alle Sänger. Was die Stufen bedeuten, steht auf der Seite
 [Wertung](scoring.md#schwierigkeit).
 
 <!-- id: LineBonus -->
@@ -328,8 +328,8 @@ Challenge und einer Party gilt sie für alle Sänger. Was die Stufen bedeuten, s
 <!-- id: SingTogether -->
 ### Gemeinsam singen
 
-Alle Sänger eines Songs teilen sich den Durchschnitt ihrer Punkte, und kein Ergebnis wird ein Rekord. Eine
-Challenge und eine Party beachten die Einstellung nicht. Normalerweise ist sie aus.
+Alle Sänger eines Songs teilen sich den Durchschnitt ihrer Punkte, und kein Ergebnis wird ein Rekord. In einer
+Challenge und bei Teams gilt die Einstellung nicht. Normalerweise ist sie aus.
 
 <!-- id: Category-Sound -->
 ## Ton
@@ -558,7 +558,7 @@ Normalerweise ist das aus.
 1 bis 5, normal 3. Je höher die Zahl, desto weniger weit musst du den Stick drücken.
 
 <!-- id: Category-Party -->
-## Party und Challenge
+## Party
 
 <!-- id: ChallengeModes -->
 ### Modi der Challenge
@@ -568,9 +568,9 @@ Am Anfang ist keiner ausgewählt, dann sind alle Runden normale Duelle. Siehe
 [Alle Modi](modes.md#modi-auswählen).
 
 <!-- id: PartyModes -->
-### Modi der Party
+### Modi für Teams
 
-Dieselbe Liste für eine [Party](party.md), mit eigener Auswahl. Am Anfang sind 19 ausgewählt.
+Dieselbe Liste für [Teams](party.md), mit eigener Auswahl. Am Anfang sind 19 ausgewählt.
 
 <!-- id: DuelShare -->
 ### Anteil normaler Duelle
@@ -591,12 +591,12 @@ Wie wahrscheinlich der Song in den Modi **Musik aus** und **Medley: Musik aus** 
 ### Joker pro Runde
 
 Wie oft ihr in einer Runde der [Challenge](challenge.md) einen anderen Song ziehen könnt, 0–5, normal 5.
-Eine Party hat eigene Joker.
+[Teams](party.md) haben eigene Joker.
 
 <!-- id: Handicap -->
 ### Handicap
 
-**An:** Wer in den letzten 10 Songs besser war, bekommt in einer Challenge und einer Party weniger Punkte.
+**An:** Wer in den letzten 10 Songs besser war, bekommt in einer Challenge und bei Teams weniger Punkte.
 Dafür braucht jeder in der Runde vier Ergebnisse, bei Gästen bewirkt es also nichts. Normalerweise ist es
 aus.
 
@@ -609,7 +609,7 @@ entscheidet.
 <!-- id: AbortedDuel -->
 ### Vorzeitig verlassene Runde
 
-Was passiert, wenn ihr in einer Challenge oder Party einen Song vor dem Ende verlasst: **Noch einmal
+Was passiert, wenn ihr in einer Challenge oder bei Teams einen Song vor dem Ende verlasst: **Noch einmal
 singen** wiederholt die Runde, **Zählt** nimmt die Punkte bis dahin, wenn jemand schon eine Zeile fertig
 hat. Medley-Runden werden immer wiederholt.
 

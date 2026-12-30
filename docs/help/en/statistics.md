@@ -1,6 +1,6 @@
 # Statistics
 
-**Stats** in the main menu shows what was sung on this computer. Only songs that were
+**Statistics** in the main menu shows what was sung on this computer. Only songs that were
 sung to the end count for records and rankings. The history also lists songs that were
 stopped.
 
@@ -18,7 +18,7 @@ The bar on the left leads to every page:
 | **Never sung** | songs that nobody has sung to the end |
 | **Singing stars** | players by number of performances; open one for the details |
 | **Best average** | players by their average, for each difficulty |
-| **Challenge** | wins and finished tournaments |
+| **Challenge** | wins and finished Challenges |
 | **History** | everything that was sung |
 
 ## The charts
@@ -58,13 +58,13 @@ These results are no records:
 - the result of a player whose microphone was not working
 - a song without the [line bonus](settings.md#line-bonus), or with
   [Sing together](settings.md#sing-together)
-- a round of a Challenge or a [party](party.md) that was changed by its [mode](modes.md) or the handicap, or
+- a round of a Challenge or of [Teams](party.md) that was changed by its [mode](modes.md) or the handicap, or
   that was left early
 
 ## Results from UltraStar
 
 UltraStar Deluxe keeps its results in the file `Ultrastar.db`. Drop this file on the window in the
-statistics, the main menu or the settings, or choose **Import / Export** at the end of the bar on the left and then
+statistics, the main menu with its pages or the settings, or choose **Import / Export** at the end of the bar on the left and then
 **Import results**. **Settings → Song selection → Results from UltraStar** opens the same dialog. The file is only read.
 
 You find it here, unless UltraStar was only unpacked. Then it is beside the program:
@@ -115,12 +115,12 @@ way to the round, and there on the singer. You see what can be deleted from this
 
 Then the game asks once more.
 
-- Whoever sang along keeps their result. A round without results goes away, and a tournament goes with
+- Whoever sang along keeps their result. A round without results goes away, and a Challenge goes with
   its last round.
-- Won and lost duels only count while both results are there. The final standings of a tournament stay.
+- Won and lost duels only count while both results are there. The final standings of a Challenge stay.
 - Profiles stay. How to delete them is described under [Profiles](players.md#profiles).
 - Results from UltraStar go, too. A new import of the same file brings them back.
-- A tournament that is still being played stays until it is finished.
+- A Challenge that is still being played stays until it is finished.
 
 Before the first deletion after each start, the game copies all statistics into the file
 `statistics.before-delete.sqlite3`. It takes the place of the last copy. If the copy cannot be written, nothing is

@@ -41,7 +41,7 @@ winner. The results show what you reached together: the average of all singers. 
 average is only shown and not stored. If you all
 sing the same part, it is a contest as in any other song.
 
-A duet cannot be drawn in a [Challenge](challenge.md) or a [party](party.md), or used in a
+A duet cannot be drawn in a [Challenge](challenge.md) or in [Teams](party.md), or used in a
 [Medley](medley.md). You can make a duet out of a song in the
 [song editor](editor.md#duets).
 

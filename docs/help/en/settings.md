@@ -59,7 +59,7 @@ Opens a page with all moves of Canti. See [Themes and Canti](themes.md#meet-cant
 ### Ask before leaving
 
 **On:** the game asks again before you leave a song or quit the game. **Off:** `Esc` does it
-at once. A Challenge and a party always ask.
+at once. A Challenge and Teams always ask.
 
 <!-- id: Fullscreen -->
 ### Start in full screen
@@ -187,7 +187,7 @@ What you see while you sing. During a song, `V` changes it.
 
 - **Everything:** notes, lyrics and all displays
 - **Notes and lyrics**
-- **Lyrics only:** not in a Challenge or a party
+- **Lyrics only:** not in a Challenge or in Teams
 
 <!-- id: Streaks -->
 ### Streak
@@ -321,7 +321,7 @@ Normally it is off.
 ### Difficulty
 
 The level for everybody who has not chosen one: **Easy**, **Medium** or **Hard**. A
-Challenge and a party use it for all singers. What the levels mean is on the page
+Challenge and Teams use it for all singers. What the levels mean is on the page
 [Scoring](scoring.md#difficulty).
 
 <!-- id: LineBonus -->
@@ -334,7 +334,7 @@ all 10,000 points, and no result becomes a record.
 ### Sing together
 
 All singers of a song share the average of their points, and no result becomes a record. A
-Challenge and a party ignore this setting. Normally it is off.
+Challenge and Teams ignore this setting. Normally it is off.
 
 <!-- id: Category-Sound -->
 ## Sound
@@ -565,7 +565,7 @@ too. Normally it is off.
 1 to 5, normally 3. The higher the number, the less you have to push the stick.
 
 <!-- id: Category-Party -->
-## Party and Challenge
+## Party
 
 <!-- id: ChallengeModes -->
 ### Modes of a Challenge
@@ -575,9 +575,9 @@ Opens the list of the 39 modes. You choose there which of them can come in a
 [All modes](modes.md#choose-the-modes).
 
 <!-- id: PartyModes -->
-### Modes of a party
+### Modes for Teams
 
-The same list for a [party](party.md), with a selection of its own. 19 are selected at first.
+The same list for [Teams](party.md), with a selection of its own. 19 are selected at first.
 
 <!-- id: DuelShare -->
 ### Share of normal duels
@@ -597,13 +597,13 @@ second line is silent. At least one line is silent in every song. See [All modes
 ### Jokers per round
 
 How often you can draw another song in one round of a [Challenge](challenge.md), 0–5,
-normally 5. A party has jokers of its own.
+normally 5. Teams have jokers of their own.
 
 <!-- id: Handicap -->
 ### Handicap
 
-**On:** whoever was better in the last 10 songs gets fewer points in a Challenge and a
-party. It needs four results of everybody in the round, so it does nothing for guests.
+**On:** whoever was better in the last 10 songs gets fewer points in a Challenge and in
+Teams. It needs four results of everybody in the round, so it does nothing for guests.
 Normally it is off.
 
 <!-- id: Pairings -->
@@ -615,7 +615,7 @@ chance decides.
 <!-- id: AbortedDuel -->
 ### Round left early
 
-What happens when you leave a song in a Challenge or a party before its end: **Sing again**
+What happens when you leave a song in a Challenge or in Teams before its end: **Sing again**
 repeats the round, **Counts** takes the points up to then, if somebody has finished a line.
 Medley rounds are always sung again.
 

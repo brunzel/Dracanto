@@ -156,7 +156,7 @@ impl GameplaySession {
 impl App {
     /// Confirmed leaving, also by closing the window. Everything that could be
     /// scored is sung in the outro, so the result stays.
-    /// The question can be switched off, but a tournament always asks.
+    /// The question can be switched off, but a contest always asks.
     pub(super) fn ask_or_leave_song(&mut self) {
         if self.settings.ask_to_leave || self.in_contest() {
             self.open_confirmation(AppState::ConfirmExit);

@@ -33,7 +33,7 @@ X and Y, on a PlayStation Square and Triangle, do something else on each screen:
 | Profiles | create a profile | sing as a guest |
 | Song selection | random song | favorite on or off |
 | Playlists | delete the list, or take out the song | make a new list |
-| Challenge, Party | draw a song | |
+| Challenge, Teams | draw a song | |
 | Open Mic | take the next group off the queue | make a guest the organizer |
 | Results | sing again | accept the suggested mic delay |
 | Settings | reset the row | |

@@ -1,6 +1,6 @@
 # All modes
 
-A mode is a rule for one round. In a [party](party.md), 19 are selected at first, in a
+A mode is a rule for one round. For [Teams](party.md), 19 are selected at first, for a
 [Challenge](challenge.md) none. Without modes, all rounds are normal duels.
 
 There are 39 modes. They are drawn at the start, and every selected mode comes once
@@ -8,11 +8,11 @@ before one comes again. The name and the rule stand on the page of the round.
 
 ## Choose the modes
 
-Open **Options → Choose modes** in a Challenge or a party. In **Settings → Party and
-Challenge**, the rows are **Modes of a Challenge** and **Modes of a party**. Both have a
+Open **Options → Choose modes** in a Challenge or in Teams. In **Settings → Party**,
+the rows are **Modes of a Challenge** and **Modes for Teams**. Both have a
 selection of their own, and the title of the page says which one you change.
 
-![The page with all 39 modes in seven groups; 19 are selected for the party](pictures/modes.jpg)
+![The page with all 39 modes in seven groups; 19 are selected for Teams](pictures/modes.jpg)
 
 | Key | Effect |
 |---|---|
@@ -30,7 +30,7 @@ selection of their own, and the title of the page says which one you change.
 
 Modes that cannot be played are left out:
 
-- **Team Singing** needs a party with at least two singers in a team.
+- **Team Singing** needs [Teams](party.md) with at least two singers in one of them.
 - **The medleys** need five songs with a suitable excerpt. With
   [Only songs with medley tags](settings.md#only-songs-with-medley-tags), the song file has to name it.
   If there are fewer, the list shows the medleys in gray with a lock, and you cannot select them. What you had
@@ -41,7 +41,7 @@ Modes that cannot be played are left out:
 ## Who wins
 
 The rule of the mode decides. Several who fulfill it equally share the win. If nobody
-fulfills it, nobody gets points. With **Settings → Party and Challenge → Who wins a round →
+fulfills it, nobody gets points. With **Settings → Party → Who wins a round →
 Higher score**, the higher score always wins.
 
 Rounds whose mode or handicap changes the result do not count for records and best results, and
