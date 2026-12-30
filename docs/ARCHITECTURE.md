@@ -845,12 +845,16 @@ Planned duels for 2 to 9 people and 1 to 99 rounds. The rules follow the Challen
 a mod for UltraStar Deluxe, see [Credits](#credits).
 
 - **Rules.** The first singer of a duel chooses where the song comes from and draws one. Five jokers
-  allow another draw; a setting changes their number. A win gives 2 points, a draw 1. Equal points are ordered by the difference of the
+  allow another draw; a setting changes their number. Every pair of a round is compared: a win gives 2 points,
+  a draw 1, and less than 50 points apart are a draw. Equal points are ordered by the difference of the
   scores, and equal places are shared.
-- **The schedule** is a round robin with a return leg that swaps the roles. Everybody meets
-  everybody equally often, which pure chance cannot promise. A setting draws the pairs instead.
-  `draw_pairs` then takes chance only between pairs that have met equally often, and avoids that
-  somebody sings three times in a row.
+- **The old schedule** is a round robin with a return leg that swaps the roles. It stays for two singers and up to
+  9 people, unless a setting draws the pairs or somebody would sing twice more than somebody else.
+- **All other rounds are planned by chance with rules** (`contest/plan.rs`). First sings whoever has most songs to
+  come, then whoever has met those of the round least, then whoever would not sing for the third time in a row. The
+  fairest of 200 such plans counts. The number of songs always goes before the other rules, so it differs by one at most.
+- **The model can do more than the pages show.** It plays with 2 to 24 people or 2 to 8 teams (the League) and with 2
+  to 6 singers at once. The setup page offers two singers and 9 people, until the new setup pages are built.
 - **The choice has two steps:** a kind, such as genre or year, and one of its shelves. `contest::choices`
   puts the shelves together once, when the Challenge starts, with the same grouping as the song selection.
   A kind that leaves no choice is not there. The choice may change as long as a draw is possible. It costs
@@ -863,7 +867,7 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
   duet since the scan.
 - **One level for all.** Personal levels would decide a contest before it starts.
 - **An aborted duel** gives no points and keeps its pairing. A setting lets it count, once somebody has
-  finished a line. A Challenge does not survive the end of the program.
+  finished a line. If it is sung again, chance inside of the round is another one (`Round::attempt`).
 - **Without its options a Challenge is a row of normal duels.** Modes, handicap, drawn pairs and one
   folder or playlist as the source of the songs are choices, not a second mode.
 
@@ -893,8 +897,10 @@ selection. Most follow the party modes of the mod, as its descriptions state the
   Teams each keep their own selection. Without one in the settings, Teams have the standard
   selection, so a later version can add modes to it. An empty selection means normal duels.
 - **Modes are drawn at the start.** Each selected one comes once before one repeats. What cannot be
-  played is left out before: Team Singing without teams, a medley with too few songs, Joker Bonus with
-  fewer than four jokers.
+  played is left out before, and `Mode::obstacle` says why: Team Singing without a team of two, a medley with too few
+  songs, Joker Bonus with fewer than four jokers, Regulator without standings.
+- **In Team Singing** the microphone goes on after 7 lines, or earlier in a big team, so that everybody gets a turn:
+  the lines of the song divided by the members, but at least 2.
 - **Blind in Lead covers notes instead of hiding them** (`ink_blots.rs`). The blots move, so that about a
   tenth of the field is free, but never the same tenth for long. A test measures the covered share. They read
   the clock of the song and stand still in a pause. The lead changes only when all singers have finished the
@@ -913,20 +919,48 @@ selection. Most follow the party modes of the mod, as its descriptions state the
   and one that cannot be played comes last. The source is everything, a folder or a playlist. The
   surprises of a medley respect the deck, too.
 
+### What all contests share
+
+`Challenge` and `Party` (Teams) each hold a `Core` (`contest/core.rs`) and look like one through `Deref`. They add only
+what belongs to them: who sings in which round, what is planned anew when people come and go, when it is over, and
+the focus of their pages.
+
+- **People and sides are two lists.** A place in `Core::people` belongs to one person at a time, with all who had it
+  before (`Member::holders`). A `Side` is what competes: a team, or somebody who sings alone. In a contest of
+  single people both numbers are the same. A `Seat` is a microphone of a round.
+- **The standings are never stored.** `Core::standings` adds up what the rounds gave (`Round::outcomes`), so
+  a table cannot contradict its rounds.
+- **One function decides the points of a round** (`contest/points.rs`). In a Challenge it compares pairs, in Teams places. The
+  table, the winner of the round, the crown after the last note and the statistics read its answer. If several share
+  the victory, nobody wears the crown.
+- **A result needs the number of its round** and counts once. `record` returns this number or the reason why the result
+  does not count. The page then asks for the song again, because a round without a result would be lost.
+- **Who of a team sings** (`contest/singers.rs`) is drawn or chosen. Chance takes whoever has sung least, and it draws one
+  round ahead, so that everybody can see who comes next. A team that chooses sees shares: with 5 rounds and 3
+  members everybody sings once or twice, and whoever has reached the own share is locked. Team Singing does not count.
+- **People come and go** (`contest/people.rs`). Points, jokers, counters and planned rounds stay with the place. Whether somebody is
+  here, and the average for the handicap, go with the person when two swap. Rounds of somebody who pauses wait behind
+  the others with their songs. If somebody leaves or joins, the rounds to come are planned anew. Everybody keeps the number
+  of songs, and the open round its mode, song and jokers. No page offers this yet.
+- **The songs beside the drawn one** (`contest/neighbors.rs`) are those before and after it by artist and title, among all that
+  the round can draw. The function reads the whole pool, so a page asks it only when `Core::revision` has changed.
+- **`Core::revision` changes with everything that a file would hold,** and with nothing else.
+- **Whole evenings of chance test all this** (`contest/evening_tests.rs`): people come and go in every kind, and what
+  must hold is checked after every step.
+- **One field of the program holds the contest that runs** (`Contest::game` in `rsing-bin/src/party.rs`).
+  `contest::Game` is an enum of all kinds and starts, asks and changes them. So no screen asks for one kind and forgets the
+  other. Only the pages of a kind ask for it (`challenge()`, `party()`). The referee and the message beside it are the
+  same for all.
+
 ### Teams
 
 Two or three teams of one to four singers, 2 to 32 rounds.
 
-- **Who sings is not chosen.** Each team sends the member who has sung least; chance decides between
+- **Who sings is not chosen yet.** Each team sends the member who has sung least; chance decides between
   equals. In Team Singing the whole team sings, and the referee says who gets the microphone next.
 - **Points** are those of the place: 1 and 0 with two teams, 2, 1 and 0 with three. Equal teams share
   the better place, and without a winner nobody gets any. A setting takes the places from the score
   instead of the rule of the mode.
-- **One field of the program holds the contest that runs** (`Contest::game` in `rsing-bin/src/party.rs`).
-  `contest::Game` is an enum of all kinds and answers what they have in common: options, names, singers,
-  mode, the draw and the end of a round. So no screen asks for one kind and forgets the other. Only the
-  pages of a kind ask for it (`challenge()`, `party()`). The people, the referee and the message beside it are
-  the same for all.
 - **`ContestKind` names the five kinds of a contest** (`rsing-library`), with a code that never changes and the
   limits for people, teams and members in one place. Two of them can be played so far.
 - **The page of the profiles knows for whom it is open** (`ProfileTarget`): a slot of a setup, a place in
@@ -935,18 +969,20 @@ Two or three teams of one to four singers, 2 to 32 rounds.
 - **A guest without a name has a number that goes along** when the teams are mixed (`numbers` in
   `PlayerSelectState`). With the number of the place, mixing guests would change nothing that anybody
   sees. Mixing always puts somebody into another team.
-- **The contest cannot be resumed,** like a Challenge. Teams and rounds are in the settings. The code and the
-  settings call this mode `party`, its name up to 1.4.
+- **Teams and rounds are in the settings.** The code and the settings call this mode `party`, its name up to 1.4.
 
 ### Saved contests
 
-The files for contests that another day goes on with. No contest is saved or resumed yet; the types and the
-rules of the files are there.
+The files for contests that another day goes on with. No contest is saved or resumed yet; the types, the
+rules of the files and the way from a contest to its file and back are there.
 
 - **`SavedContest` is plain data** (`saved_contests.rs` in `rsing-library`): people, sides, started rounds with
   their results, options, the deck, the chance and the plan of the kind. Everything points to the place of
   somebody and never to a person, because one place can have several persons one after the other. Songs are
   saved like those of a playlist, with key, artist and title, so they are found after a move.
+- **`Game::to_saved` and `Game::from_saved`** (`contest/saved.rs` in `rsing-ui`) lose nothing: a contest that is written
+  and read after every step ends like one that never stops, which a test proves. A drawn song that is gone can be
+  drawn again for nothing. A folder, a playlist or a shelf that is gone gives way to all songs.
 - **Codes and not types** stand for modes, options and sources. A name that this version does not know is left
   out alone, and the rest of the contest stays.
 - **Each kind has one file,** `contests/<kind>.json` in the folder of the settings, with a version. It is

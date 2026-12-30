@@ -110,7 +110,7 @@ In diesen Modi gewinnt die höchste Punktzahl, aber nicht alle bekommen für ein
 |---|---|
 | **Handicap 5000** | Wer zuerst 5000 Punkte hat, bekommt ab dann 10 % weniger. |
 | **Handicap 1000** | Wer 1000 Punkte Vorsprung hat, bekommt ab dann 10 % weniger. |
-| **Regulator** | Wer in der Tabelle allein Letzter ist, bekommt 10 % mehr. |
+| **Regulator** | Wer von den Sängern der Runde in der Rangliste allein am weitesten hinten steht, bekommt 10 % mehr. |
 | **Jokerbonus** | Wer noch vier oder mehr Joker hat, bekommt 5 % mehr. In einer Challenge kann das nur sein, wer den Song zieht. |
 
 ## Spezial
@@ -119,7 +119,7 @@ In diesen Modi gewinnt die höchste Punktzahl, aber nicht alle bekommen für ein
 |---|---|
 | **Tausendermarken** | Wer einen neuen Tausender zuerst erreicht, bekommt eine Marke. Die meisten Marken gewinnen. |
 | **Punktetausch** | Alle 12 bis 40 Sekunden tauschen zwei Punktestände die Plätze. Die höchste Punktzahl gewinnt. |
-| **Teamsingen** | Gib das Mikrofon nach je 7 Zeilen an den Nächsten im Team weiter. Sein Name erscheint zwei Zeilen vorher. Die höchste Punktzahl gewinnt. |
+| **Teamsingen** | Gib das Mikrofon an den Nächsten im Team weiter, wenn das Spiel es sagt: nach 7 Zeilen, oder früher, wenn ein großes Team einen kurzen Song singt. Sein Name erscheint zwei Zeilen vorher. Die höchste Punktzahl gewinnt. |
 | **Musik aus** | Ab und zu ist der Song für eine Zeile stumm, und ihr singt weiter. Die höchste Punktzahl gewinnt. |
 
 Bei **Musik aus** sind auch der Originalgesang und die [Klicks](settings.md#klicks) stumm; Noten, Songtext und
