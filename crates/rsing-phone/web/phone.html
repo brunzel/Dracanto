@@ -90,6 +90,11 @@
   .four .cover { width: 100%; height: auto; aspect-ratio: 1; border-radius: 0; }
   .song { display: flex; align-items: center; gap: 14px; }
   .song > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  /* Above the pages that do not tell it themselves. */
+  #call { display: grid; gap: 2px; width: 100%; margin-bottom: 12px; padding: 10px 16px; text-align: start;
+    background: var(--accent); color: var(--on-accent); }
+  #call .small, #call .begins { color: inherit; }
+  .begins { color: var(--gold); font-weight: 700; font-variant-numeric: tabular-nums; }
   .place { min-width: 1.4em; font-family: Title, serif; font-size: 20px; color: var(--accent); }
   .wait { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
   .wait svg { width: 15px; height: 15px; }
@@ -175,6 +180,7 @@
 </form>
 <p id="error" role="alert"></p>
 <main id="party" hidden>
+  <button type="button" id="call" hidden></button>
   <div class="page" id="home" hidden>
     <div id="next" class="card"></div>
     <div id="now" class="list"></div>
@@ -258,9 +264,11 @@ const TEXTS = {
     ai: "Dracanto was made with AI.",
     pick: "What do you want to sing?", pickhelp: "Choose a song. Whoever wants to sing the same one sings with you.", find: "Choose a song",
     seeking: (song) => `“${song}” still needs somebody`, seekhelp: "You wait until somebody joins. You can also sing alone.",
-    queued: (n) => n === 1 ? "You are next" : `You are number ${n}`,
+    queued: (n) => `You are number ${n}`,
     soon: "Get ready!", warm: "Try your microphone. The organizer starts the song.",
-    singing: "You are singing!", test: "To the microphone",
+    bythemselves: "Try your microphone. The song starts by itself when all of them work.",
+    singing: "You are singing!", next: "You are next", test: "To the microphone",
+    begins: (n) => `The song starts in ${n} s`, turns: (n) => `It is your turn in ${n} s`, together: (names) => `with ${names}`,
     now: "On the stage", queue: "Next songs", open: "Looking for others", nobody: "Nobody waits yet.",
     rule: "Whoever has not sung for longest sings next. That is why places can change.",
     waits: "waiting for", you: "you", with: "I sing with",
@@ -277,14 +285,15 @@ const TEXTS = {
     most: "You already wait for five songs. Take one back to choose another.",
     medley: "Medley", mixhelp: "Make a medley", mixing: (n) => `Medley: ${n} of 5 songs`, fill: "Fill up at random", cancel: "Cancel",
     on: "Turn the microphone on", off: "Turn the microphone off",
-    mute: "You need the microphone only for singing.", ready: "Hold the lower end of the phone close to your mouth.",
+    mute: "You need the microphone only for singing.", needed: "Turn the microphone on, so that the game hears you.", ready: "Hold the lower end of the phone close to your mouth.",
     paused: "The microphone is paused. Tap here to go on.", tones: "Please be quiet: the phone is listening to the tones of the computer.",
     wired: (name) => `You sing into the microphone “${name}”.`,
     instead: (name) => `At the computer, you were given the microphone “${name}”.`,
     lent: (name) => `${name} sings into this phone now.`, mine: "Sing with this phone",
     this: "this phone", channel: "channel", who: "Who are you in the game?",
     first: "Sing next", more: "Add singers", remove: "Remove", check: "On the stage",
-    begin: "Start the song", anyway: "Start anyway", runs: "The song is running.", noqueue: "As soon as a group is complete, you can start here.",
+    begin: "Start the song", anyway: "Start anyway", later: "Later: the next ones sing first",
+    automatic: "Start the songs automatically", stop: "Stop the automatic start", auto: "The songs start by themselves.", runs: "The song is running.", noqueue: "As soon as a group is complete, you can start here.",
     allready: "All microphones work.", notready: "A microphone is still missing.",
     singers: "Singers", add: "Add", newname: "Name without a phone",
     whom: "Who sings? One to six.", free: (n) => n === 1 ? "Who sings too? One more." : `Who sings too? Up to ${n} more.`, enqueue: "Put in the queue",
@@ -308,9 +317,11 @@ const TEXTS = {
     ai: "Dracanto wurde mit KI erstellt.",
     pick: "Was willst du singen?", pickhelp: "Such dir einen Song aus. Wer denselben will, singt mit dir.", find: "Song aussuchen",
     seeking: (song) => `Für „${song}“ fehlt noch jemand`, seekhelp: "Du wartest, bis jemand mitsingt. Du kannst auch allein singen.",
-    queued: (n) => n === 1 ? "Du bist als Nächstes dran" : `Du bist auf Platz ${n}`,
+    queued: (n) => `Du bist auf Platz ${n}`,
     soon: "Mach dich bereit!", warm: "Probier dein Mikrofon aus. Der Organisator startet den Song.",
-    singing: "Du singst gerade!", test: "Zum Mikrofon",
+    bythemselves: "Probier dein Mikrofon aus. Der Song startet von selbst, sobald alle funktionieren.",
+    singing: "Du singst gerade!", next: "Du bist als Nächstes dran", test: "Zum Mikrofon",
+    begins: (n) => `Der Song startet in ${n} s`, turns: (n) => `Du bist in ${n} s dran`, together: (names) => `mit ${names}`,
     now: "Auf der Bühne", queue: "Nächste Songs", open: "Hier fehlt noch jemand", nobody: "Noch wartet niemand.",
     rule: "Wer am längsten nicht gesungen hat, ist als Nächstes dran. Deshalb können sich Plätze ändern.",
     waits: "wartet seit", you: "du", with: "Ich singe mit",
@@ -327,14 +338,15 @@ const TEXTS = {
     most: "Du wartest schon auf fünf Songs. Nimm einen zurück, um einen anderen zu wählen.",
     medley: "Medley", mixhelp: "Medley bauen", mixing: (n) => `Medley: ${n} von 5 Songs`, fill: "Zufällig auffüllen", cancel: "Abbrechen",
     on: "Mikrofon einschalten", off: "Mikrofon ausschalten",
-    mute: "Du brauchst das Mikrofon nur zum Singen.", ready: "Halte das untere Ende des Handys nah an den Mund.",
+    mute: "Du brauchst das Mikrofon nur zum Singen.", needed: "Schalte das Mikrofon ein, damit das Spiel dich hört.", ready: "Halte das untere Ende des Handys nah an den Mund.",
     paused: "Das Mikrofon macht Pause. Tippe hier, um weiterzusingen.", tones: "Bitte leise sein: Das Handy hört auf die Töne des Computers.",
     wired: (name) => `Du singst in das Mikrofon „${name}“.`,
     instead: (name) => `Am Computer wurde dir das Mikrofon „${name}“ gegeben.`,
     lent: (name) => `${name} singt gerade in dieses Handy.`, mine: "Mit diesem Handy singen",
     this: "diesem Handy", channel: "Kanal", who: "Wer bist du im Spiel?",
     first: "Als Nächstes singen", more: "Sänger dazu", remove: "Entfernen", check: "Auf die Bühne",
-    begin: "Song starten", anyway: "Trotzdem starten", runs: "Der Song läuft.", noqueue: "Sobald eine Gruppe vollständig ist, kannst du sie hier starten.",
+    begin: "Song starten", anyway: "Trotzdem starten", later: "Später: Erst singen die Nächsten",
+    automatic: "Songs automatisch starten", stop: "Automatischen Start anhalten", auto: "Die Songs starten von selbst.", runs: "Der Song läuft.", noqueue: "Sobald eine Gruppe vollständig ist, kannst du sie hier starten.",
     allready: "Alle Mikrofone funktionieren.", notready: "Ein Mikrofon fehlt noch.",
     singers: "Sänger", add: "Hinzufügen", newname: "Name ohne Handy",
     whom: "Wer singt? Eine bis sechs Personen.", free: (n) => n === 1 ? "Wer singt mit? Eine Person noch." : `Wer singt mit? Bis zu ${n} Personen noch.`, enqueue: "In die Warteschlange",
@@ -391,8 +403,10 @@ let wasm, socket, answered = 0, failures = 0, ended = false, connected = false, 
 let audio, stream, source, recorder, device = "", opening = false, waiting = [], calibrating = false;
 // What the computer last told: the wishes of everybody, and about this phone.
 let board = { open: [], queue: [], now: null, check: null, microphones: [], microphone: null, singers: [], profiles: [], sung: {}, organizer: false, accepting: false };
-let told = { people: [], person: null, singer: null, instead: null, outcome: null };
+let told = { people: [], person: null, singer: null, instead: null, outcome: null, turn: null };
 let seen = null, boardAt = 0, songsSeen = 0, me = "";
+// When the own song begins by itself, on the clock of this phone.
+let beginsAt = null;
 
 // The same phone keeps its place when the page is loaded or scanned again.
 function own(name, make) {
@@ -558,6 +572,7 @@ function open(name) {
     else tab.removeAttribute("aria-current");
   }
   scrollTo(0, 0);
+  showCall();
   if (name === "sing") requestAnimationFrame(drawCurve);
 }
 for (const tab of $("tabs").children) {
@@ -672,12 +687,17 @@ function connect() {
     calibrating = message.calibration !== null;
     me = message.name;
     // On the stage everybody has the color that the game shows.
-    const at = board.now?.mine ? board.now.names.indexOf(me) : message.place;
-    document.documentElement.style.setProperty("--singer", `var(--player${Math.max(at, 0) % MOST + 1})`);
-    const known = JSON.stringify([told.people, told.person, told.singer, told.instead]);
-    told = message;
+    const at = message.turn?.now ? message.turn.at : message.place;
+    document.documentElement.style.setProperty("--singer", `var(--player${at % MOST + 1})`);
+    const { begins_in: begins, ...turn } = message.turn ?? {}, before = told;
+    beginsAt = begins == null ? null : now + begins * 1000;
+    // The seconds go on in their place, so that no button changes below a finger.
+    told = { ...message, turn: message.turn && turn };
+    const known = ({ people, person, singer, instead, turn }) => JSON.stringify([people, person, singer, instead, turn]);
+    if (told.turn && (before.turn?.now !== told.turn.now || before.turn?.song !== told.turn.song)) navigator.vibrate?.([200, 100, 200]);
     if (message.board) take(message.board);
-    else if (known !== JSON.stringify([told.people, told.person, told.singer, told.instead])) showSing();
+    else if (known(before) !== known(told)) { showSing(); showHome(); showCall(); }
+    countDown();
     showStatus();
     showLink();
   };
@@ -736,19 +756,47 @@ function showBoard() {
   // Without the party mode, a phone is a microphone and nothing else.
   $("tabs").hidden = !board.accepting;
   $("tabs").lastElementChild.hidden = !board.organizer;
-  const turn = board.now?.mine && !known.now?.mine;
-  if (turn) { quiet(); shut(); open("sing"); }
+  if (board.now?.mine && !known.now?.mine) { quiet(); shut(); open("sing"); }
   else if (board.accepting !== known.accepting) open(board.accepting ? "home" : "sing");
   else if (page === "lead" && !board.organizer) open("home");
   const count = (from) => from.queue.filter((group) => group.mine).length;
-  if (turn || count(board) > count(known)) navigator.vibrate?.([200, 100, 200]);
+  if (count(board) > count(known)) navigator.vibrate?.([200, 100, 200]);
   showHome();
   showSongs();
   showSing();
   showLead();
+  showCall();
   if (!$("preview").hidden) showChoice();
   if (sheet && !$("sheet").querySelector("select:focus")) $("sheet").firstElementChild.replaceChildren(...sheet());
 }
+
+// ---- Whose turn it is, in every mode ----
+
+// The seconds until the own song, in their own place.
+const begins = () => { const line = make("p", "begins"); line.hidden = true; return line; };
+function countDown() {
+  const seconds = beginsAt === null ? null : Math.max(0, Math.ceil((beginsAt - performance.now()) / 1000));
+  for (const line of document.querySelectorAll(".begins")) {
+    line.hidden = seconds === null || !told.turn;
+    if (!line.hidden) line.textContent = (told.turn.now ? text.begins : text.turns)(seconds);
+  }
+}
+setInterval(countDown, 250);
+
+const turnTitle = () => !told.turn.now ? text.next : board.check ? text.soon : text.singing;
+// Mode, song and the others.
+const turnLines = () => {
+  const { mode, song, with: others } = told.turn;
+  return [make("p", "small", mode), song && make("p", "", song), others.length && make("p", "small", text.together(others.join(" & ")))];
+};
+
+// On the pages that show something else.
+function showCall() {
+  $("call").hidden = !told.turn || ["home", "sing"].includes(page);
+  if (!$("call").hidden) $("call").replaceChildren(make("strong", "", turnTitle()), ...turnLines().slice(1).filter(Boolean), begins());
+  countDown();
+}
+$("call").onclick = () => open("sing");
 
 // ---- Party: what comes next ----
 
@@ -793,8 +841,8 @@ function showHome() {
   $("next").className = turn || queued ? "card turn" : "card";
   const say = (title, below, ...more) => $("next").replaceChildren(
     ...[make("h2", "", title), below && make("p", "", below), ...more].filter(Boolean));
-  if (turn) say(board.check ? text.soon : text.singing, null, withPicture(board.now, withYou(board.now)), button(text.test, () => open("sing"), "main"));
-  else if (queued) say(text.queued(at + 1), null, withPicture(queued, withYou(queued)), wait(queued));
+  if (turn) say(board.check ? text.soon : text.singing, null, withPicture(board.now, withYou(board.now)), begins(), button(text.test, () => open("sing"), "main"));
+  else if (queued) say(at ? text.queued(at + 1) : text.next, null, withPicture(queued, withYou(queued)), wait(queued), !at && begins());
   else if (wish) say(text.seeking(named(wish.song)), null, withPicture(wish, text.seekhelp), wait(wish), aloneButton(wish.song, true), button(text.find, () => open("songs")));
   else say(text.pick, text.pickhelp, button(text.find, () => open("songs"), "main"));
   fill("now", text.now, board.now && !turn ? [group({ ...board.now, waits_ms: undefined }, null)] : []);
@@ -808,7 +856,7 @@ function showHome() {
 
 let songs = [], byId = new Map(), shelves = [], shelf = null, by = "", sort = "", shuffled = new Map();
 const SORTS = ["artist", "title", "year", "length", "best", "random"];
-const GROUPS = ["folder", "genre", "decade", "language", "edition", "letter"];
+const GROUPS = ["folder", "artist", "genre", "decade", "language", "edition", "letter"];
 
 async function loadSongs() {
   const answer = await fetch(from("songs"));
@@ -859,8 +907,12 @@ function showSongs() {
   // The search goes through all songs, whatever shelf is chosen.
   let found;
   if (words.length) {
-    const hits = sorted(songs.filter((song) => words.every((word) => song.plain.includes(word))));
-    // Then those with the words in their lyrics, if the answer belongs to these words.
+    // First those with the text as it was typed in a name, then those with all of its words.
+    const typed = plain($("search").value.trim());
+    const whole = ({ title, artist }) => plain(title).includes(typed) || plain(artist).includes(typed);
+    const all = sorted(songs.filter((song) => words.every((word) => song.plain.includes(word))));
+    const hits = [...all.filter(whole), ...all.filter((song) => !whole(song))];
+    // Then what else the computer has found, if the answer belongs to these words.
     const sung = inLyrics.words === $("search").value.trim() ? inLyrics.songs : [];
     const names = new Set(hits.map((song) => song.id));
     const more = sung.filter(([id]) => byId.has(id) && !names.has(id));
@@ -936,7 +988,7 @@ $("sort").onchange = () => {
   fromTop();
 };
 
-// The computer knows the lyrics.
+// The computer looks where the phone cannot: it knows the lyrics.
 let inLyrics = { words: "", songs: [] }, typing;
 $("search").oninput = () => {
   fromTop();
@@ -1031,11 +1083,11 @@ function microphones(select, none, chosen) {
 }
 
 function showSing() {
-  const turn = board.now?.mine;
-  $("turn").hidden = !turn;
-  if (turn) {
-    $("turn").replaceChildren(make("h2", "", board.check ? text.soon : text.singing), make("p", "", named(board.now.song)),
-      ...readiness(), ...(board.check ? [make("p", "small", text.warm)] : []));
+  $("turn").hidden = !told.turn;
+  if (told.turn) {
+    const check = told.turn.now && board.check;
+    $("turn").replaceChildren(...[make("h2", "", turnTitle()), ...turnLines(), ...(check ? readiness() : []), begins(),
+      check && make("p", "small", board.automatic ? text.bythemselves : text.warm)].filter(Boolean));
   }
   // What was chosen at the computer may differ from what this person wants.
   const lent = told.singer && told.singer !== told.person;
@@ -1066,7 +1118,7 @@ function showStatus() {
   const wired = board.microphone;
   $("note").hidden = $("curve").hidden = $("meter").hidden = $("off").hidden = !stream;
   $("on").hidden = Boolean(stream || wired);
-  $("status").textContent = wired ? text.wired(wired[0]) : !stream ? text.mute
+  $("status").textContent = wired ? text.wired(wired[0]) : !stream ? told.turn ? text.needed : text.mute
     : resting() ? text.paused : calibrating ? text.tones : text.ready;
 }
 
@@ -1244,6 +1296,10 @@ function drawCurve() {
 
 // ---- Organizing ----
 
+// The songs start by themselves, or somebody says when.
+const automatic = () => make("div", "list", board.automatic && make("p", "small", text.auto),
+  button(board.automatic ? text.stop : text.automatic, () => order("automatic", { on: !board.automatic })));
+
 function showLead() {
   const { now, check, queue, singers } = board, next = queue[0];
   const say = (title, below, ...more) => $("stage").replaceChildren(
@@ -1252,10 +1308,11 @@ function showLead() {
   if (now && check) {
     const all = check.every(({ ready }) => ready);
     say(named(now.song), null, ...readiness(), make("p", "small", all ? text.allready : text.notready),
-      button(all ? text.begin : text.anyway, () => order("start"), all ? "main" : ""));
+      button(all ? text.begin : text.anyway, () => order("start"), all ? "main" : ""),
+      next && button(text.later, () => order("later")), automatic());
   } else if (now) say(named(now.song), withYou(now), make("p", "small", text.runs));
-  else if (next) say(named(next.song), withYou(next), wait(next), button(text.check, () => order("start"), "main"));
-  else say(text.nobody, text.noqueue);
+  else if (next) say(named(next.song), withYou(next), wait(next), button(text.check, () => order("start"), "main"), automatic());
+  else say(text.nobody, text.noqueue, automatic());
   const line = (entry, at) => group(entry, at === undefined ? null : place(at), () => show(() => groupSheet(entry.id)));
   $("groups").replaceChildren(
     ...(queue.length ? [make("h3", "", text.queue), ...inOrder(queue.map(line))] : []),
