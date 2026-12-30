@@ -205,7 +205,7 @@ impl App {
 
     /// Whether another library may take over, whichever page is open. It waits for everything
     /// alive that knows a song by its place in the library of now.
-    fn library_may_change(&self) -> bool {
+    pub(super) fn library_may_change(&self) -> bool {
         use AppState::{ConfirmExit, Countdown, Gameplay, Results};
         // The results offer the same song again. A medley is always in one of these too.
         let sung = matches!(self.screen, Screen::Gameplay(_))
@@ -215,6 +215,7 @@ impl App {
             );
         !sung
             && !self.in_contest()
+            && self.karaoke.queue.is_empty()
             // A group is called to the stage of Open Mic.
             && self.open_mic.check.is_none()
             && self.editor.is_none()
@@ -344,7 +345,7 @@ impl App {
     /// The best results of a song are looked up once the selection rests.
     fn look_up_leaders(&mut self) {
         let count = self.settings.best_list.singers();
-        if count == 0 {
+        if count == 0 || self.game.session.karaoke {
             return;
         }
         let songs = &self.game.library;
@@ -497,6 +498,10 @@ impl App {
                 self.song_select.set_filter(String::new(), songs);
             }
             KeyCode::Escape if self.medley.enabled => self.leave_medley_browser(),
+            KeyCode::Escape if self.game.session.karaoke => {
+                self.remember_song();
+                self.close_karaoke();
+            }
             KeyCode::Escape => {
                 self.remember_song();
                 self.player_select.reset_entry();
@@ -619,6 +624,9 @@ impl App {
         };
         if !self.medley.enabled {
             self.remember_song();
+            if self.game.session.karaoke {
+                self.queue_songs();
+            }
             self.game.select_song(index);
             return;
         }
@@ -679,6 +687,8 @@ pub(super) struct SongSelectView<'a> {
     pub edit_hint: Option<String>,
     /// The best results of the selected solo song, if the settings want them.
     pub leaders: &'a [BestResult],
+    /// The songs are for Karaoke, where nobody beats a result.
+    pub karaoke: bool,
     pub eq_levels: &'a [f32],
     pub motion: Option<(
         &'a ui_motion::CaptionDeck,
@@ -805,7 +815,12 @@ pub(super) fn draw_song_select<'a>(
     hits: &mut Vec<HitRegion>,
 ) -> Vec<SongSelectCardLayer<'a>> {
     let mut pen = Pen::new(gpu, text, list, hits, w, h);
-    draw_header(&mut pen, view.state);
+    let title = match view.karaoke {
+        true => "Karaoke",
+        false if view.state.medley_only => "Free choice",
+        false => "Find your next moment",
+    };
+    draw_header(&mut pen, view.state, tr(title));
     draw_groups(&mut pen, view.state);
     let Some(selected) = view.state.selected(view.library) else {
         draw_empty(&mut pen, view);
@@ -845,13 +860,8 @@ pub(super) fn draw_song_select<'a>(
     layers
 }
 
-fn draw_header(pen: &mut Pen, state: &SongSelectState) {
+fn draw_header(pen: &mut Pen, state: &SongSelectState, title: &str) {
     let (w, h) = (pen.w, pen.h);
-    let title = tr(if state.medley_only {
-        "Free choice"
-    } else {
-        "Find your next moment"
-    });
     let font = FontSpec::heading(ui_height(w, h, 0.058));
     let (x, y) = (w * 0.05, h * 0.04);
     let title_h = pen.text.measure(title, font, None).1;
@@ -1329,6 +1339,7 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
     let level = level(view.settings);
     let top = y;
     let end = match view.settings.best_list {
+        _ if view.karaoke => y,
         BestList::Off => y,
         _ if song.facts.duet => draw_part_records(pen, song, past, level, [x, right], y),
         BestList::Record => draw_scores_to_beat(pen, past, level, [x, right], y),

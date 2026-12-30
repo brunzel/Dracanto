@@ -105,6 +105,9 @@ impl App {
 
     /// Hear the singers again, with the inputs that they may have changed.
     pub(super) fn wake_song_mics(&mut self) {
+        if self.game.session.karaoke {
+            return;
+        }
         let inputs = self.song_inputs();
         if let (true, Screen::Gameplay(session)) = (self.song_rests(), &mut self.screen) {
             microphones::listen(&mut session.mic, session.num_players, &inputs);
@@ -139,7 +142,7 @@ impl App {
             show,
             ..
         } = &mut *session;
-        if before.singing.vocal_level != now.singing.vocal_level {
+        if self.vocal_level_of(before) != self.vocal_level_of(now) {
             self.stage_extras.without_voice = false;
         }
         self.set_the_stage(audio, engine, voices, show, length_ms);

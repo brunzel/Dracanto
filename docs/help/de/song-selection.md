@@ -27,6 +27,7 @@
 - Mit [Zufallswiedergabe](settings.md#zufallswiedergabe) geht die Songauswahl von selbst weiter.
 - `F2` singt ein [Medley aus 5 zufälligen Songs](medley.md#aus-der-songauswahl) der Gruppe oder der Suche.
 - `F7` [spielt Songs nur ab](#nur-anhören), ohne Singen.
+- In [Karaoke](karaoke.md) wählst du Songs genauso. Ergebnisse und Medleys gibt es dort nicht.
 - Ein Zeichen mit zwei Personen auf dem Cover steht für ein [Duett](duets.md). Dort siehst du den
   Rekord jeder Stimme.
 - `Strg+R` [liest die Songs neu ein](songs.md#neue-songs), am Mac auch `Cmd+R`.

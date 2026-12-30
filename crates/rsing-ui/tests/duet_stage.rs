@@ -86,6 +86,7 @@ fn the_words_of_each_voice_stay_in_their_own_room() {
                         alone,
                         over_video: false,
                         rest: 0.0,
+                        accent: ACCENT,
                         alpha: 1.0,
                     };
                     draw_lyrics(&mut text, &gpu, &mut list, &mut cache, &scene);
@@ -132,6 +133,7 @@ fn still_words(
         alone,
         over_video: false,
         rest: 0.0,
+        accent: ACCENT,
         alpha: 1.0,
     };
     draw_lyrics(text, gpu, &mut list, &mut Default::default(), &scene);
@@ -302,6 +304,7 @@ fn a_line_that_leaves_never_stands_beside_its_panel() {
             alone: false,
             over_video: true,
             rest: 0.0,
+            accent: ACCENT,
             alpha: 1.0,
         };
         draw_lyrics(&mut text, &gpu, &mut list, &mut cache, &scene);

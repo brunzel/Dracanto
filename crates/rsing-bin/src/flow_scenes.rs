@@ -65,7 +65,7 @@ pub(super) fn parts(players: usize) -> Vec<rsing_format::Part> {
 }
 
 /// A bright coast at noon: the hardest case for light text and notes.
-fn photo(w: u32, h: u32) -> ImageData {
+pub(super) fn photo(w: u32, h: u32) -> ImageData {
     let rgba = (0..w * h)
         .flat_map(|i| {
             let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
@@ -578,11 +578,14 @@ pub(super) fn export(settings: Export<'_>) {
             }
             let mut dialog = None;
             if let Some((paused, open, alpha)) = scene.pause(time, pictures.has_cover()) {
-                let restart = !case.ends_with("medley");
+                let controls = mouse::GameplayControls {
+                    restart: !case.ends_with("medley"),
+                    ..Default::default()
+                };
                 let focus = Default::default();
                 let hits = &mut Vec::new();
                 let place = pause_screen::draw(
-                    &paused, alpha, focus, restart, &gpu, &mut text, &mut list, wf, hf, hits,
+                    &paused, alpha, focus, controls, &gpu, &mut text, &mut list, wf, hf, hits,
                 );
                 let state = AppState::Gameplay;
                 motion.update(state, open, 0, 0.0, false, settings.policy);

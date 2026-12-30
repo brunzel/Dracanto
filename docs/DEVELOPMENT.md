@@ -231,6 +231,7 @@ RSING_SCENE_OUTPUT="$PWD/target/scenes" RSING_SCENE_LANGUAGE=de RSING_SCENE_FILT
 |---|---|---|
 | `export_starlight_scenes` | `RSING_SCENE_OUTPUT` | menus, settings, microphones, players, song selection with its lists, Challenge, Teams, Medley, singing, results, dialogs |
 | `export_singing_scenes` | `RSING_SING_OUTPUT` | the singing screen at chosen moments of a round with simulated voices |
+| `export_karaoke_scenes` | `RSING_SCENE_OUTPUT` | Karaoke: song selection, title, lyrics of one and two parts, breaks and the pause, drawn by the whole program |
 | `export_editor_scenes` | `RSING_EDITOR_OUTPUT` | the song editor with all kinds of notes, dragging, messages, questions and its help |
 | `export_motion_scenes` | `RSING_MOTION_OUTPUT` | several moments of one animation |
 | `export_stats_scenes` | `RSING_STATS_SCENES` | statistics and player profiles |
@@ -240,15 +241,17 @@ Options, all optional:
 
 | Variable | Exporter | Value |
 |---|---|---|
-| `RSING_SCENE_LANGUAGE` | starlight, singing, motion, editor | language code, default `en` |
+| `RSING_SCENE_LANGUAGE` | starlight, singing, karaoke, motion, editor | language code, default `en` |
 | | stats | language code, default all languages |
 | `RSING_SCENE_FILTER` | starlight, stats | beginning of the scene name, `loading-and-errors`, or `acceptance` for the set of `tools/localization-scenes.py` |
 | | starlight | also `branding`, `dialogs` or `medley-session` |
 | | singing | parts of scene names, separated by commas, such as `golden,duel`; `duet` selects everything with two parts |
 | | editor | whole scene names, separated by commas, such as `editor-text,editor-leave` |
-| `RSING_SCENE_THEME` | starlight, singing, editor, stats | theme, default `starlight` |
+| | karaoke | a part of the scene names, such as `duet` |
+| `RSING_SCENE_THEME` | starlight, singing, karaoke, editor, stats | theme, default `starlight` |
 | `RSING_SCENE_SIZES` | singing, editor | `WIDTHxHEIGHT`, separated by commas, default `1280x720` |
 | | starlight | a selection of `1280x720,1920x1080,2560x1440`, default all three |
+| | karaoke | one size, default `1280x720` |
 | `RSING_SCENE_MASCOT` | starlight, stats | adds a visit of Canti at this second, such as `1.5` |
 | `RSING_SCENE_PAD` | starlight | `xbox`, `playstation` or `other`: the hints name the buttons of this gamepad; needed for the scene `letters` |
 | `RSING_SCENE_SHEETS` | singing, motion | `own`: every singer has a note sheet |

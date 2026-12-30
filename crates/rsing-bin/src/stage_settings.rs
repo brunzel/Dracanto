@@ -173,6 +173,14 @@ impl App {
         self.settings.singing.sing_together && !self.in_contest()
     }
 
+    /// How loud the original voice is. Karaoke has a level of its own.
+    pub(super) fn vocal_level_of(&self, settings: &rsing_library::Settings) -> i64 {
+        match self.game.session.karaoke {
+            true => settings.singing.karaoke_vocals,
+            false => settings.singing.vocal_level,
+        }
+    }
+
     /// Give the song that is about to start its loudness, its clicks and its
     /// look. `length_ms`: how long it plays.
     pub(super) fn set_the_stage(
@@ -185,7 +193,8 @@ impl App {
     ) {
         let prefs = &self.settings.singing;
         audio.set_volume(prefs.song_volume as f32 / 100.0);
-        apply_vocals(audio, prefs.vocal_level, self.stage_extras.without_voice);
+        let level = self.vocal_level_of(&self.settings);
+        apply_vocals(audio, level, self.stage_extras.without_voice);
         let mut clicks = click_places(prefs.clicks, engine.sung(voices), length_ms);
         self.contest.silence.quiet(&mut clicks);
         audio.set_clicks(clicks);
@@ -348,7 +357,11 @@ impl App {
         if current != level {
             self.stage_extras.reset_vocal_hint();
         }
-        self.settings.singing.vocal_level = level;
+        let prefs = &mut self.settings.singing;
+        match self.game.session.karaoke {
+            true => prefs.karaoke_vocals = level,
+            false => prefs.vocal_level = level,
+        }
         self.stage_extras.without_voice = false;
         apply_vocals(&session.audio, level, false);
         self.save_settings();
@@ -359,7 +372,8 @@ impl App {
             return;
         };
         let toggle = !self.stage_extras.without_voice;
-        if apply_vocals(&session.audio, self.settings.singing.vocal_level, toggle) {
+        let level = self.vocal_level_of(&self.settings);
+        if apply_vocals(&session.audio, level, toggle) {
             self.stage_extras.reset_vocal_hint();
             self.stage_extras.without_voice = toggle;
         } else {

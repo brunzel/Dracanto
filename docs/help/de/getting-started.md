@@ -39,6 +39,7 @@ ins Hauptmenü.
 |---|---|
 | **Normal** | ein Song für 1–6 [Spieler](players.md), mit Punkten |
 | **Medley** | [Ausschnitte](medley.md) aus mehreren Songs hintereinander |
+| **Karaoke** | [großer Text](karaoke.md), ohne Punkte und Mikrofone |
 
 <!-- id: Party -->
 ### Party

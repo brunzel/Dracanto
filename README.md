@@ -41,6 +41,7 @@ https://github.com/user-attachments/assets/c0775145-8170-427b-8e15-d77523ffc0d4
 - Loudspeaker sound removed from the microphones, their delay measured while you sing
 - 39 game modes
 - Medley: up to 90 songs
+- Karaoke: large lyrics, without points and microphones
 - Playlists
 - Original vocals quieter or off, optionally with AI that runs only locally, no cloud (HTDemucs)
 - Song editor

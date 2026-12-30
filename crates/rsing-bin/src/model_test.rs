@@ -429,7 +429,9 @@ impl App {
             },
             _ => Default::default(),
         };
-        let place = if self.jukebox.on() {
+        // The title of a song in Karaoke stands where he would.
+        let titled = self.game.state == AppState::Countdown && self.game.session.karaoke;
+        let place = if self.jukebox.on() || titled {
             rsing_library::CantiPlace::Nowhere
         } else {
             self.settings.canti

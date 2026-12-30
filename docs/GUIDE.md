@@ -147,6 +147,7 @@ described in [SONG-FORMAT.md](SONG-FORMAT.md).
 | [Open Mic](help/en/open-mic.md) | guests choose songs on their phones and sing with them |
 | [All modes](help/en/modes.md) | the rules of all 39 modes |
 | [Medley](help/en/medley.md) | short parts of several songs in a row |
+| [Karaoke](help/en/karaoke.md) | large lyrics, without points and microphones |
 | [Statistics](help/en/statistics.md) | records, history and players |
 
 **Set up**

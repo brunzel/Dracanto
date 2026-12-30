@@ -374,6 +374,7 @@ pub(super) fn draw(
             alone: false,
             over_video: view.has_video,
             rest: 1.0 - sheet.lit,
+            accent: ACCENT,
             alpha: presence,
         };
         draw_lyrics(text, gpu, list, &mut show.lyrics[sheet.voice], &scene);
@@ -402,7 +403,8 @@ pub(super) fn draw(
 
     let start = list.items.len();
     let song = &view.voices[sheets[0].voice].song;
-    draw_header(text, gpu, list, song, view, show, w, w, h);
+    let buttons = hud_controls(text, view.difficulty, view.can_skip, w, h);
+    draw_header(text, gpu, list, song, buttons, show, w, w, h);
     if show.recording {
         draw_recording(text, gpu, list, w, h);
     }

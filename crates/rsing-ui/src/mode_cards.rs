@@ -18,7 +18,7 @@ use rsing_library::settings::{PARTY_TEAMS_MAX, PARTY_TEAMS_MIN, PARTY_TEAM_SIZE_
 use rsing_render::*;
 
 /// The modes that are built, from left to right.
-const SING: &[Entry] = &[Entry::Normal, Entry::Medley];
+const SING: &[Entry] = &[Entry::Normal, Entry::Medley, Entry::Karaoke];
 const PARTY: &[Entry] = &[Entry::Challenge, Entry::Teams, Entry::OpenMic];
 
 /// The question at the head of the page behind Sing, and behind Party.

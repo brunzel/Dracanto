@@ -284,6 +284,15 @@ impl Counting {
         self.stage_ms
     }
 
+    pub(super) fn age_ms(&self) -> f64 {
+        self.age_ms
+    }
+
+    /// The start is due, but something is not loaded yet.
+    pub(super) fn waits(&self) -> bool {
+        self.waiting_ms.is_some()
+    }
+
     /// The stage for the song that begins now.
     pub(super) fn take_stage(&mut self, song: &Song, view: StageView) -> Stage {
         let mut stage = self.stage.take().unwrap_or_else(|| Stage::new(song, view));
@@ -441,7 +450,8 @@ impl App {
         }
         let parts = self.game.session.parts();
         let levels = self.round_difficulties(parts.len());
-        let ranked = self.round_is_ranked(parts.len());
+        // Karaoke has no results that a record could belong to.
+        let ranked = self.round_is_ranked(parts.len()) && !self.game.session.karaoke;
         if let Some(song) = self.song_files.chart() {
             if self.in_contest() && song.is_duet() {
                 // Two parts are no duel. The list knew another version of the
@@ -520,6 +530,9 @@ impl App {
 
     /// The song that is counted in has a chart or audio that does not work.
     pub(super) fn refuse_song(&mut self, notice: &'static str) {
+        if self.game.session.karaoke {
+            return self.skip_broken_song();
+        }
         if self.in_contest() {
             self.discard_contest_song();
         } else if self.open_mic.page.running {

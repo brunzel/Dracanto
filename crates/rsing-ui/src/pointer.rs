@@ -21,6 +21,8 @@ pub enum Command {
     Pause,
     Skip,
     Restart,
+    /// The next song of Karaoke.
+    NextSong,
     Difficulty,
     View,
     Joker,

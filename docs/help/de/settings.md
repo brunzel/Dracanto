@@ -374,6 +374,12 @@ kann auch Instrumente abschwächen. Mit `U` und `I` änderst du den Anteil beim 
 in der Pause um fünf Prozentpunkte. `K` schaltet für diesen Song um. Du kannst den
 [Regler in der Pause](singing.md#pause) auch mit der Maus bedienen.
 
+<!-- id: KaraokeVocals -->
+### Originalgesang bei Karaoke
+
+Dasselbe für [Karaoke](karaoke.md), das einen eigenen Wert hat. Normal sind 0 %, damit ihr allein singt. `U`, `I` und
+`K` ändern bei Karaoke diesen Wert, der für das normale Singen bleibt, wie er ist.
+
 <!-- id: Demucs -->
 ### Instrumental per KI
 

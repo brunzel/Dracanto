@@ -375,7 +375,7 @@ impl App {
             phones.room().tidy();
             phones.keep();
         }
-        if self.game.state != AppState::Gameplay {
+        if self.game.state != AppState::Gameplay || self.game.session.karaoke {
             return;
         }
         let inputs = self.inputs();

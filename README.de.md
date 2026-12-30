@@ -41,6 +41,7 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 - Filtert den Lautsprecherton aus den Mikrofonen und misst ihre Verzögerung beim Singen
 - 39 Spielmodi
 - Medley: bis zu 90 Songs
+- Karaoke: großer Text, ohne Punkte und Mikrofone
 - Playlists
 - Originalgesang leiser oder aus, optional mit KI, die nur lokal läuft, ohne Cloud (HTDemucs)
 - Song-Editor

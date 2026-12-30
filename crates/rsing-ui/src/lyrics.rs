@@ -198,12 +198,15 @@ struct Metrics {
     /// The words of two voices are smaller. In a small window the bar below
     /// them would be thinner than a pixel, so it lies on whole ones.
     whole_pixels: bool,
+    /// Distance of two rows of one line in font sizes.
+    row_pitch: f32,
+    /// The dots before an entry stand above the first word instead of beside it.
+    dots_above: bool,
     max_width: f32,
     center_x: f32,
     scale: f32,
 }
 
-/// Distance of two rows of one line in font sizes.
 const ROW_PITCH: f32 = 1.12;
 
 impl Metrics {
@@ -250,6 +253,8 @@ impl Metrics {
                 [8.0, 6.0, 12.0]
             },
             whole_pixels: shared,
+            row_pitch: ROW_PITCH,
+            dots_above: false,
             // Windows are never this narrow, but a size must stay a size.
             max_width: (area.w - 56.0 * s).max(40.0 * s),
             center_x: layout.width / 2.0,
@@ -275,6 +280,8 @@ impl Metrics {
             middle_y: Some(bar.centery()),
             pads: [0.0; 3],
             whole_pixels: true,
+            row_pitch: ROW_PITCH,
+            dots_above: false,
             max_width: (bar.w - 56.0 * s).max(40.0 * s),
             center_x: bar.centerx(),
             scale: s,
@@ -297,6 +304,36 @@ impl Metrics {
             current_y: layout.height - if large { 221.0 } else { 191.0 } * s,
             max_width: whole.max_width * 0.8,
             ..whole
+        }
+    }
+
+    /// Karaoke: nothing else is on the screen, so the words are as large as they can
+    /// be. Two voices share the height, and `area` is the part of one of them.
+    fn for_all(area: Rect, shared: bool, large: bool, s: f32) -> Self {
+        let sizes = match (shared, large) {
+            (false, true) => (92.0, 62.0, 76.0, 44.0, 54.0, 36.0),
+            (false, false) => (74.0, 52.0, 62.0, 38.0, 46.0, 32.0),
+            (true, true) => (62.0, 44.0, 50.0, 36.0, 40.0, 28.0),
+            (true, false) => (52.0, 38.0, 43.0, 32.0, 34.0, 25.0),
+        };
+        Self {
+            cap: sizes.0 * s,
+            one_row: sizes.1 * s,
+            two_rows: sizes.2 * s,
+            floor: sizes.3 * s,
+            next_cap: sizes.4 * s,
+            next_floor: sizes.5 * s,
+            current_y: area.y + area.h * 0.37,
+            next_y: area.y + area.h * 0.86,
+            middle_y: None,
+            pads: [0.0; 3],
+            whole_pixels: false,
+            // The line that follows the words has to fit between two rows.
+            row_pitch: 1.3,
+            dots_above: true,
+            max_width: area.w.max(40.0 * s),
+            center_x: area.centerx(),
+            scale: s,
         }
     }
 
@@ -560,6 +597,8 @@ pub struct LyricsScene<'a> {
     pub over_video: bool,
     /// How far this voice is in a long rest while another one sings, 0 to 1.
     pub rest: f32,
+    /// Color of what has been sung.
+    pub accent: Color,
     pub alpha: f32,
 }
 
@@ -585,6 +624,7 @@ struct Style {
     /// Paint what has been sung and lift the active syllable.
     sung: bool,
     whole_pixels: bool,
+    accent: Color,
     look: LyricLook,
 }
 
@@ -631,7 +671,11 @@ impl LyricsScene<'_> {
     fn cue(&self, line: &Laid, m: &Metrics) -> Option<(f32, f64)> {
         let remaining = entry_cue(self.lines, self.bpm, self.gap_ms, self.now_ms)?;
         let width = line.rows.first().map_or(0.0, |row| row.width);
-        let left = cue_left(m.center_x - width / 2.0, line.size);
+        let text_x = m.center_x - width / 2.0;
+        if m.dots_above {
+            return Some((text_x + line.size * 0.055, remaining));
+        }
+        let left = cue_left(text_x, line.size);
         let taken = self.shared() && !self.alone;
         let room = self.layout.sheet.left + 16.0 * m.scale;
         (!taken || left >= room).then_some((left, remaining))
@@ -648,6 +692,36 @@ pub fn draw_lyrics(
     cache: &mut LyricsCache,
     scene: &LyricsScene<'_>,
 ) {
+    let m = match scene.bar {
+        Some(bar) => Metrics::in_bar(bar, scene.large, scene.layout.scale),
+        None => Metrics::new(scene.layout, scene.storey, scene.large, scene.alone),
+    };
+    draw_words(text, gpu, list, cache, scene, &m, scene.bar.is_none());
+}
+
+/// The same window for Karaoke, as large as `area` allows. The caller has drawn the
+/// shade behind it.
+pub fn draw_large(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    cache: &mut LyricsCache,
+    scene: &LyricsScene<'_>,
+    area: Rect,
+) {
+    let m = Metrics::for_all(area, scene.shared(), scene.large, scene.layout.scale);
+    draw_words(text, gpu, list, cache, scene, &m, false);
+}
+
+fn draw_words(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    cache: &mut LyricsCache,
+    scene: &LyricsScene<'_>,
+    m: &Metrics,
+    with_panel: bool,
+) {
     let (bpm, gap_ms, now_ms) = (scene.bpm, scene.gap_ms, scene.now_ms);
     let Ok(index) = usize::try_from(current_line_index(scene.lines, bpm, gap_ms, now_ms)) else {
         return;
@@ -657,15 +731,11 @@ pub fn draw_lyrics(
     }
     let still = crate::motion::policy().reduced();
     let look = cache.look;
-    let m = match scene.bar {
-        Some(bar) => Metrics::in_bar(bar, scene.large, scene.layout.scale),
-        None => Metrics::new(scene.layout, scene.storey, scene.large, scene.alone),
-    };
     let s = m.scale;
-    let Some(current) = cache.line(text, scene, &m, index) else {
+    let Some(current) = cache.line(text, scene, m, index) else {
         return;
     };
-    let next = cache.line(text, scene, &m, index + 1);
+    let next = cache.line(text, scene, m, index + 1);
     let t = match scene.arrived(index) {
         // Without motion a line is in its place at once.
         t if still => f64::from(index > 0 || t >= 1.0),
@@ -673,7 +743,7 @@ pub fn draw_lyrics(
     };
     let waits = index == 0 && t < 1.0;
     let previous = (t < 1.0 && index > 0)
-        .then(|| cache.line(text, scene, &m, index - 1))
+        .then(|| cache.line(text, scene, m, index - 1))
         .flatten();
     let e = (t * t * (3.0 - 2.0 * t)) as f32;
     let next = next.filter(|_| !m.alone_with(&current));
@@ -699,7 +769,7 @@ pub fn draw_lyrics(
     let rows_width = |line: &Laid| line.rows.iter().map(|r| r.width).fold(0.0, f32::max);
     let block = |line: &Laid| {
         let rows = line.rows.len().max(1) as f32;
-        (line.size * (1.25 + (rows - 1.0) * ROW_PITCH)).max(m.one_row * 1.25)
+        (line.size * (1.25 + (rows - 1.0) * m.row_pitch)).max(m.one_row * 1.25)
     };
     let preview_width = |line: Option<&Laid>| line.map_or(0.0, |l| l.preview.width);
     // Once a sung line has faded away, the panel is as wide as the next one.
@@ -730,7 +800,7 @@ pub fn draw_lyrics(
     let margin = if scene.shared() { 80.0 } else { 48.0 };
     let mut panel_w = (content + 72.0 * s).min(scene.layout.width - margin * s);
     let mut panel_x = m.center_x - panel_w / 2.0;
-    let cue = scene.cue(&current, &m).filter(|_| t >= 1.0);
+    let cue = scene.cue(&current, m).filter(|_| t >= 1.0);
     if let Some((left, remaining)) = cue {
         // Make room for the dots, and give it back before the first syllable.
         let dots = left - 16.0 * s;
@@ -738,7 +808,7 @@ pub fn draw_lyrics(
         let more = (panel_x - dots).max(0.0) * if still { 1.0 } else { room };
         (panel_x, panel_w) = (panel_x - more, panel_w + more);
     }
-    if scene.bar.is_none() {
+    if with_panel {
         let shade = SCRIM.with_alpha(scene.panel_alpha());
         list.rrect(panel_x, top, panel_w, bottom - top, 18.0 * s, shade);
     }
@@ -747,7 +817,7 @@ pub fn draw_lyrics(
     if let Some(previous) = previous.as_deref() {
         let y = m.center_y(previous) - 20.0 * s * e;
         let alpha = (1.0 - e) * scene.left_of(index - 1).0;
-        draw_rows(text, gpu, list, previous, now_ms, &m, look, y, alpha);
+        draw_rows(text, gpu, list, previous, scene, m, look, y, alpha);
     }
     if let Some(next) = next.as_deref() {
         let style = Style {
@@ -757,6 +827,7 @@ pub fn draw_lyrics(
             alpha: (2.0 * e - 1.0).max(0.0),
             sung: false,
             whole_pixels: m.whole_pixels,
+            accent: scene.accent,
             look,
         };
         let marks = &next.highlights;
@@ -770,7 +841,7 @@ pub fn draw_lyrics(
     let small = current.preview_size / current.size.max(1.0);
     let scaled = list.items.len();
     if t < 1.0 && !announced {
-        draw_rows(text, gpu, list, &current, now_ms, &m, look, place, e);
+        draw_rows(text, gpu, list, &current, scene, m, look, place, e);
     } else if t < 1.0 && !same_text {
         // The preview showed other rows: exchange them on the way.
         let style = Style {
@@ -780,22 +851,23 @@ pub fn draw_lyrics(
             alpha: 1.0 - e,
             sung: false,
             whole_pixels: m.whole_pixels,
+            accent: scene.accent,
             look,
         };
         let marks = &current.highlights;
         draw_row(text, gpu, list, &current.preview, marks, now_ms, s, &style);
-        draw_rows(text, gpu, list, &current, now_ms, &m, look, arrived, e);
+        draw_rows(text, gpu, list, &current, scene, m, look, arrived, e);
     } else {
         // A panel that goes away as a whole takes the words along.
         let alpha = if next.is_some() { words } else { 1.0 };
-        draw_rows(text, gpu, list, &current, now_ms, &m, look, arrived, alpha);
+        draw_rows(text, gpu, list, &current, scene, m, look, arrived, alpha);
     }
     if t < 1.0 && same_text && announced {
         // The finished glyphs grow; a new font size per frame would flicker.
         list.scale_since(scaled, [m.center_x, arrived], small + (1.0 - small) * e);
     }
     if t >= 1.0 {
-        draw_entry(list, scene, &current, index, &m, still);
+        draw_entry(list, scene, &current, index, m, still);
     }
     let resting = 1.0 - (1.0 - RESTING) * scene.rest;
     list.present_since(words_start, [0.0, 0.0], resting);
@@ -866,6 +938,7 @@ pub fn draw_aside(
         alpha: 1.0,
         sung: false,
         whole_pixels: m.whole_pixels,
+        accent: scene.accent,
         look: cache.look,
     };
     let marks = &laid.highlights;
@@ -874,10 +947,10 @@ pub fn draw_aside(
 }
 
 /// Centers of the rows of a line around `y`.
-fn row_centers(line: &Laid, y: f32) -> impl Iterator<Item = f32> {
-    let (size, rows) = (line.size, line.rows.len());
-    let first = y - (rows.max(1) - 1) as f32 * size * ROW_PITCH / 2.0;
-    (0..rows).map(move |i| first + i as f32 * size * ROW_PITCH)
+fn row_centers(line: &Laid, m: &Metrics, y: f32) -> impl Iterator<Item = f32> {
+    let (pitch, rows) = (line.size * m.row_pitch, line.rows.len());
+    let first = y - (rows.max(1) - 1) as f32 * pitch / 2.0;
+    (0..rows).map(move |i| first + i as f32 * pitch)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -886,13 +959,13 @@ fn draw_rows(
     gpu: &Gpu,
     list: &mut DrawList,
     line: &Laid,
-    now_ms: f64,
+    scene: &LyricsScene<'_>,
     m: &Metrics,
     look: LyricLook,
     y: f32,
     alpha: f32,
 ) {
-    for (row, y) in line.rows.iter().zip(row_centers(line, y)) {
+    for (row, y) in line.rows.iter().zip(row_centers(line, m, y)) {
         let style = Style {
             center: (m.center_x, y),
             size: line.size,
@@ -900,6 +973,7 @@ fn draw_rows(
             alpha,
             sung: true,
             whole_pixels: m.whole_pixels,
+            accent: scene.accent,
             look,
         };
         draw_row(
@@ -908,7 +982,7 @@ fn draw_rows(
             list,
             row,
             &line.highlights,
-            now_ms,
+            scene.now_ms,
             m.scale,
             &style,
         );
@@ -1004,7 +1078,7 @@ fn draw_row(
         return;
     }
 
-    let accent = ACCENT.resolved().with_alpha(style.alpha);
+    let accent = style.accent.resolved().with_alpha(style.alpha);
     let wipe = lyric_look::sung_edge(look.effect, &row.marks, highlights, now_ms)
         .map(|(edge, active)| (x + edge, active));
     if let Some((edge, _)) = wipe {
@@ -1089,14 +1163,16 @@ fn draw_entry(
     let (bpm, gap_ms, now_ms) = (scene.bpm, scene.gap_ms, scene.now_ms);
     let Some(row) = line.rows.first() else { return };
     let place = m.center_y(line);
-    let y = row_centers(line, place).next().unwrap_or(place);
+    let y = row_centers(line, m, place).next().unwrap_or(place);
     let x = m.center_x - row.width / 2.0;
     if let Some(bar) = scene.bar {
         draw_entry_bar(list, scene, bar, x, y, line.size);
         return;
     }
     if let Some((left, remaining)) = scene.cue(line, m) {
-        draw_entry_cue(list, remaining, left, y, line.size);
+        // High enough for the accent of a capital letter.
+        let above = if m.dots_above { line.size * 0.66 } else { 0.0 };
+        draw_entry_cue(list, remaining, left, y - above, line.size, scene.accent);
     }
     let onset = beat_to_ms(scene.lines[index].start_beat(), bpm, gap_ms);
     let rest = match index {
@@ -1119,11 +1195,11 @@ fn draw_entry(
         tail,
         d / 2.0,
         d / 4.0,
-        ACCENT.with_alpha(0.0),
-        ACCENT.with_alpha(0.7 * alpha),
+        scene.accent.with_alpha(0.0),
+        scene.accent.with_alpha(0.7 * alpha),
         true,
     );
-    list.circle_glow(at - d / 2.0, y - d / 2.0, d, ACCENT, alpha);
+    list.circle_glow(at - d / 2.0, y - d / 2.0, d, scene.accent, alpha);
     list.circle(at - d / 2.0, y - d / 2.0, d, ON_SCRIM.with_alpha(alpha));
 }
 
@@ -1166,7 +1242,14 @@ fn cue_left(text_x: f32, size: f32) -> f32 {
 
 /// Three dots before the first syllable, one per second. They go out from left
 /// to right, so the last one leads the eye to the text.
-fn draw_entry_cue(list: &mut DrawList, remaining_ms: f64, left: f32, center_y: f32, size: f32) {
+fn draw_entry_cue(
+    list: &mut DrawList,
+    remaining_ms: f64,
+    left: f32,
+    center_y: f32,
+    size: f32,
+    accent: Color,
+) {
     let d = size * 0.22;
     let step = size * 0.33;
     for i in 0..3 {
@@ -1179,7 +1262,7 @@ fn draw_entry_cue(list: &mut DrawList, remaining_ms: f64, left: f32, center_y: f
             let still = crate::motion::policy().reduced();
             let lit = d * if still { 1.0 } else { 0.45 + 0.55 * share };
             let inset = (d - lit) / 2.0;
-            list.circle(x + inset, y + inset, lit, ACCENT);
+            list.circle(x + inset, y + inset, lit, accent);
         }
     }
 }
@@ -1254,6 +1337,7 @@ mod tests {
             alone: false,
             over_video: false,
             rest: 0.0,
+            accent: ACCENT,
             alpha: 1.0,
         };
         // Line 0 begins at 20 s. Beside a partner it waits as the next one.
@@ -1390,6 +1474,7 @@ mod tests {
                         alone,
                         over_video,
                         rest,
+                        accent: ACCENT,
                         alpha: 1.0,
                     };
                     let mut list = DrawList::new();

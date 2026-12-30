@@ -85,11 +85,17 @@ pub struct Session {
     /// Parts that were chosen for a duet instead of the usual ones, one per
     /// player. Empty without a choice; see [`Session::parts`].
     pub chosen_parts: Vec<Part>,
+    /// Everybody sings along and nobody is a player: no microphones, no points, and
+    /// both parts of a duet are on the screen.
+    pub karaoke: bool,
 }
 
 impl Session {
-    /// The part of every player if the song is a duet.
+    /// The part of every player if the song is a duet. In Karaoke, what is shown of it.
     pub fn parts(&self) -> Vec<Part> {
+        if self.karaoke {
+            return Part::ALL.to_vec();
+        }
         let chosen = |player| self.chosen_parts.get(player).copied();
         (0..self.num_players.max(1))
             .map(|player| chosen(player).unwrap_or_else(|| usual_part(player)))
@@ -157,7 +163,11 @@ impl Game {
 
     fn count_in(&mut self) {
         self.state = AppState::Countdown;
-        self.countdown_ms = 3000.0;
+        self.countdown_ms = if self.session.karaoke {
+            crate::karaoke::TITLE_MS
+        } else {
+            3000.0
+        };
     }
 
     /// Advance the countdown; starts gameplay when it reaches zero.

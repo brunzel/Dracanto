@@ -142,6 +142,8 @@ fn meaning(place: Place, button: Button) -> Meaning {
         // A duet is counted in: who sings which part.
         (AppState::Countdown, West) => Key(KeyCode::Tab),
         (AppState::Countdown, Start) => Key(KeyCode::Space),
+        // Karaoke: the next song.
+        (AppState::Countdown, North) => Key(KeyCode::KeyN),
         (AppState::Countdown, LeftShoulder) => Key(KeyCode::Digit1),
         (AppState::Countdown, RightShoulder) => Key(KeyCode::Digit2),
         (AppState::Countdown, LeftTrigger) => Key(KeyCode::Digit3),
@@ -621,6 +623,19 @@ mod tests {
         let letter = Meaning::Letter(KeyCode::ArrowDown);
         assert_eq!(meaning(artists, RightShoulder), letter);
         assert_eq!(meaning(artists, Down), group);
+    }
+
+    #[test]
+    fn the_title_of_a_song_in_karaoke_has_a_button_for_every_key() {
+        for (button, key) in [
+            (Button::South, KeyCode::Enter),
+            (Button::Start, KeyCode::Space),
+            (Button::North, KeyCode::KeyN),
+            (Button::East, KeyCode::Escape),
+        ] {
+            let meant = meaning(place(AppState::Countdown), button);
+            assert_eq!(meant, Meaning::Key(key));
+        }
     }
 
     #[test]

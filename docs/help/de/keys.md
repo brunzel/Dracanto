@@ -91,6 +91,22 @@
 | `R` | Neu anfangen, in der Pause |
 | `Y` `N` | Eine Frage mit Ja oder Nein beantworten |
 
+## Karaoke
+
+| Taste | Wirkung |
+|---|---|
+| `Enter` | Die Ansage vor dem Song überspringen |
+| `P` `Leertaste` | Pause oder weiter |
+| `N` | Nächster Song |
+| `S` | Lange Gesangspause oder das Ende überspringen |
+| `U` `I` | Originalgesang |
+| `K` | Den Gesang entfernen oder zurückholen |
+| `W` | Kamera ein oder aus |
+| `A` | Bildformat |
+| `E` | Einstellungen, ohne den Song zu verlieren |
+| `R` | Neu anfangen, in der Pause |
+| `Esc` | Pause, dann mit Enter zur Songauswahl |
+
 ## Ergebnisse
 
 | Taste | Wirkung |

@@ -60,6 +60,8 @@ pub struct Offers {
     pub queueing: bool,
     /// Songs of the shown group that a medley can use.
     pub group_songs: usize,
+    /// Karaoke: nobody chooses who sings, and a medley is another mode.
+    pub karaoke: bool,
     /// A controller is used. The song editor needs a keyboard and a mouse.
     pub gamepad: bool,
 }
@@ -81,6 +83,11 @@ pub enum Outcome {
 impl SongMenu {
     pub fn new(offers: Offers) -> Self {
         let shown = |entry: &Entry| match entry {
+            Entry::Together | Entry::Medley | Entry::QuickMedley | Entry::GroupMedley
+                if offers.karaoke =>
+            {
+                false
+            }
             Entry::Sing | Entry::Together | Entry::Playback => !offers.queueing,
             Entry::Editor => !offers.queueing && !offers.gamepad,
             Entry::Medley => offers.medley && !offers.queueing,
@@ -203,6 +210,25 @@ mod tests {
         ] {
             assert!(!queue.entries().contains(&entry));
         }
+        // Karaoke has no players and is no medley.
+        let karaoke = SongMenu::new(Offers {
+            medley: true,
+            group_songs: 5,
+            karaoke: true,
+            ..Default::default()
+        });
+        let without: Vec<_> = (all.entries().iter())
+            .filter(|entry| !karaoke.entries().contains(entry))
+            .collect();
+        assert_eq!(
+            without,
+            [
+                &Entry::Together,
+                &Entry::Medley,
+                &Entry::QuickMedley,
+                &Entry::GroupMedley
+            ]
+        );
         let gamepad = SongMenu::new(Offers {
             gamepad: true,
             ..Default::default()

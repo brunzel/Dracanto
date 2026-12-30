@@ -124,6 +124,12 @@ impl ThemePalette {
         PLAYER_COLORS.map(|color| color.1.map_or(color, |token| self.color(token)))
     }
 
+    /// The same on the dark shade behind words, which light themes have too.
+    pub fn player_colors_on_scrim(self) -> [Color; 6] {
+        let bg = self.scrim;
+        Self { bg, ..self }.player_colors()
+    }
+
     /// The color for what works, is connected or done. Sage marks sung notes with a warm
     /// color, but beside [`Self::danger`] that would look like a warning.
     pub fn good(self) -> Color {

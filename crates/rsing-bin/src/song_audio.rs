@@ -98,6 +98,11 @@ impl SongAudio {
         self.path.as_deref() != Some(path) || self.result.is_some()
     }
 
+    /// Something is there to be played.
+    pub(crate) fn is_ready(&self) -> bool {
+        matches!(self.result, Some(Ok(_)))
+    }
+
     /// The current request is finished, but there is nothing to play.
     pub(crate) fn failed(&self) -> bool {
         matches!(self.result, Some(Err(_)))

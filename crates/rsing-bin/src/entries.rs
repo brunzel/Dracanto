@@ -24,8 +24,9 @@ impl App {
             Entry::Challenge => self.open_challenge(),
             Entry::Teams => self.open_party(),
             Entry::OpenMic => self.open_open_mic(),
+            Entry::Karaoke => self.open_karaoke(),
             // No page has a card of these yet.
-            Entry::Karaoke | Entry::TicTacToe | Entry::Tournament => {}
+            Entry::TicTacToe | Entry::Tournament => {}
         }
     }
 
@@ -36,6 +37,8 @@ impl App {
         self.contest.end();
         self.open_mic.page.running = false;
         self.panels.next_song = None;
+        self.game.session.karaoke = false;
+        self.karaoke = Default::default();
     }
 
     /// The page behind Sing or Party, on one of its cards.
@@ -116,6 +119,7 @@ mod tests {
                     Entry::Challenge => AppState::ChallengeSetup,
                     Entry::Teams => AppState::Party,
                     Entry::OpenMic => AppState::OpenMic,
+                    Entry::Karaoke => AppState::SongSelect,
                     entry => panic!("{entry:?} has a card and opens nothing"),
                 };
                 assert_eq!(app.game.state, opened, "{:?}", card.entry);
@@ -161,13 +165,13 @@ mod tests {
         // The page begins with a card again.
         press(&mut app, &[KeyCode::Enter]);
         assert!(!app.card_page().unwrap().on_back());
-        // Tab goes over both cards to the button, and around.
-        press(&mut app, &[KeyCode::Tab, KeyCode::Tab]);
+        // Tab goes over all cards to the button, and around.
+        press(&mut app, &[KeyCode::Tab; 3]);
         assert!(app.card_page().unwrap().on_back());
         app.modifiers = ModifiersState::SHIFT;
         press(&mut app, &[KeyCode::Tab]);
         let selected = app.card_page().unwrap().selected();
-        assert_eq!(selected, Some(Entry::Medley));
+        assert_eq!(selected, Some(Entry::Karaoke));
     }
 
     #[test]

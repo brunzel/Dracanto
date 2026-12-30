@@ -123,6 +123,8 @@ impl App {
                         rsing_ui::ConfirmChoice::Abort
                     } else if command == Command::Restart {
                         rsing_ui::ConfirmChoice::Restart
+                    } else if command == Command::NextSong {
+                        rsing_ui::ConfirmChoice::NextSong
                     } else if command == Command::Settings {
                         rsing_ui::ConfirmChoice::Settings
                     } else {
@@ -269,6 +271,7 @@ impl App {
                     Command::Pause => KeyCode::KeyP,
                     Command::Skip => KeyCode::KeyS,
                     Command::Restart => KeyCode::KeyR,
+                    Command::NextSong => KeyCode::KeyN,
                     Command::Difficulty => KeyCode::KeyD,
                     Command::View => KeyCode::KeyV,
                     Command::Joker => KeyCode::KeyJ,
@@ -607,6 +610,25 @@ pub(super) struct GameplayControls {
     /// The other buttons rest while somebody sings.
     pub visible: bool,
     pub restart: bool,
+    /// Karaoke has buttons of its own, and one for the next song if there is one.
+    pub karaoke: bool,
+    pub next: bool,
+}
+
+impl GameplayControls {
+    /// The buttons over the running song.
+    fn hud(
+        self,
+        text: &mut TextRenderer,
+        difficulty: &str,
+        w: f32,
+        h: f32,
+    ) -> Vec<rsing_ui::singing::HudButton> {
+        match self.karaoke {
+            true => rsing_ui::singing::karaoke_controls(text, self.skip, self.next, w, h),
+            false => rsing_ui::gameplay::hud_controls(text, difficulty, self.skip, w, h),
+        }
+    }
 }
 
 /// Controls that a screen has besides its own content, and the hit regions of
@@ -677,7 +699,8 @@ pub(super) fn draw_controls(
         }
         AppState::Gameplay if !gameplay.paused => {
             hits.extend(
-                rsing_ui::gameplay::hud_controls(text, difficulty, gameplay.skip, w, h)
+                gameplay
+                    .hud(text, difficulty, w, h)
                     .into_iter()
                     .filter(|(.., command)| gameplay.visible || *command == Command::Skip)
                     .map(|(rect, _, command)| {

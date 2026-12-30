@@ -91,6 +91,22 @@
 | `R` | Start again, during a pause |
 | `Y` `N` | Answer a question with yes or no |
 
+## Karaoke
+
+| Key | Effect |
+|---|---|
+| `Enter` | Skip the title before the song |
+| `P` `Space` | Pause or continue |
+| `N` | Next song |
+| `S` | Skip a long break or the end |
+| `U` `I` | Original vocals |
+| `K` | Remove the voice or bring it back |
+| `W` | Camera on or off |
+| `A` | Picture format |
+| `E` | Settings, without losing the song |
+| `R` | Start again, during a pause |
+| `Esc` | Pause, then Enter for the song selection |
+
 ## Results
 
 | Key | Effect |
