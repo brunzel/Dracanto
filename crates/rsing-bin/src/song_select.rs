@@ -2235,7 +2235,8 @@ mod tests {
     #[test]
     fn another_library_arrives_on_every_page_that_holds_no_song() {
         use rsing_ui::menu::Entry;
-        let open: [(&str, fn(&mut App)); 12] = [
+        type Open = fn(&mut App);
+        let pages: [(&str, Open); 12] = [
             ("menu", |app| app.game.state = AppState::MainMenu),
             ("sing", |app| app.game.state = AppState::SingMenu),
             ("party", |app| app.game.state = AppState::PartyMenu),
@@ -2249,7 +2250,7 @@ mod tests {
             ("profiles", |app| app.open_profiles()),
             ("statistics", |app| app.open_entry(Entry::Statistics)),
         ];
-        for (page, open) in open {
+        for (page, open) in pages {
             let mut app = app_with(Settings::default());
             open(&mut app);
             let state = app.game.state;
