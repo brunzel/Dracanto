@@ -229,7 +229,6 @@ and the scripts that build the packages.
 | [Localization](docs/LOCALIZATION.md) | correcting texts and adding languages |
 | [Canti](docs/CANTI.md) | the 3D model and its animations |
 | [Phones](docs/PHONES.md) | phones as microphones: how it works and what was checked |
-| [Comparison](docs/COMPARISON.md) | Dracanto and other karaoke games |
 | [Working rules](AGENTS.md) | for contributors and coding agents |
 | [Changelog](CHANGELOG.md) | what is in each version |
 

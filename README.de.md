@@ -237,7 +237,6 @@ und die Skripte für die Pakete. Diese Dokumente sind auf Englisch, die
 | [Übersetzungen](docs/LOCALIZATION.md) | Texte verbessern und Sprachen ergänzen |
 | [Canti](docs/CANTI.md) | das 3D-Modell und seine Animationen |
 | [Handys](docs/PHONES.md) | Handys als Mikrofone: wie es funktioniert und was geprüft ist |
-| [Vergleich](docs/COMPARISON.md) | Dracanto und andere Karaokespiele |
 | [Arbeitsregeln](AGENTS.md) | für alle, die mitentwickeln, auch für Coding-Agenten |
 | [Änderungen](CHANGELOG.md) | was in welcher Version steckt |
 
