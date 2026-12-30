@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "Mga kantang may medley tag lang"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "Kapag walang pinipindot na key, lilipat ang pagpili ng kanta sa isang sapalarang kanta pagkalipas ng oras na ito o kapag natapos ang kanta."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "Nahahanap ng tina-type mo ang mga kanta ayon din sa lyrics, hindi lang sa pamagat at artista."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "Kung ano ang nasa tabi ng kanta: ang rekord nito at ang pinakamahusay mo, o ang tatlong pinakamahusay na mang-aawit. Sa mga duet, makikita ang rekord ng bawat boses."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "Kung ano ang nasa tabi ng kanta: ang rekord nito at ang pinakamahusay mo, o ang tatlo o limang pinakamahusay na mang-aawit. Sa mga duet, makikita ang rekord ng bawat boses."),
     ("Show the place of the selected song and the number of songs in the group.", "Ipakita ang puwesto ng napiling kanta at ang bilang ng mga kanta sa grupo."),
     ("Volume of the song that plays in the song selection.", "Lakas ng kantang tumutugtog sa pagpili ng kanta."),
     ("How long the preview takes to reach its volume.", "Kung gaano katagal bago maabot ng preview ang lakas nito."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "Kumanta nang halo-halo"),
     ("F9: sing now · Shift+F9: shuffled", "F9: kumanta na · Shift+F9: halo-halo"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Kailangan ng medley ng {needed} angkop na kanta. {n} lang ang nasa napiling pinagmulan."),
+    ("Top 5", "Top 5"),
+    ("Show difficulty", "Ipakita ang hirap"),
+    ("Show beside a song how hard it is, with one to five dots.", "Ipinapakita sa tabi ng kanta kung gaano ito kahirap, gamit ang isa hanggang limang tuldok."),
+    ("Ranking", "Ranggo"),
+    ("Nobody has a result here yet.", "Wala pang may resulta rito."),
 ]

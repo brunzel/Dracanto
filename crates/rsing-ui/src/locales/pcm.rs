@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "Only songs wey get medley tags"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "If nobody press key, di song choice go move to one random song after dis time or when di song don end."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "Wetin you type go find songs by their lyrics too, no be only by title and artist."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "Wetin dey beside song: im record and your own best, or di three best singers. Duets dey show di record of each part."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "Wetin dey beside song: im record and your own best, or di three or five best singers. Duets dey show di record of each part."),
     ("Show the place of the selected song and the number of songs in the group.", "Show di position of di song wey you choose and how many songs dey di group."),
     ("Volume of the song that plays in the song selection.", "Volume of di song wey dey play for di song choice."),
     ("How long the preview takes to reach its volume.", "How long di preview go take reach im volume."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "Sing am mix-mix"),
     ("F9: sing now · Shift+F9: shuffled", "F9: sing now · Shift+F9: mix-mix"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Medley need {needed} songs wey fit. Di songs wey you choose get only {n}."),
+    ("Top 5", "Top 5"),
+    ("Show difficulty", "Show difficulty"),
+    ("Show beside a song how hard it is, with one to five dots.", "Show beside song how e hard reach, with one to five dots."),
+    ("Ranking", "Ranking"),
+    ("Nobody has a result here yet.", "Nobody get result for here yet."),
 ]

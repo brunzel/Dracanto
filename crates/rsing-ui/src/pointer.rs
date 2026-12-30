@@ -83,6 +83,8 @@ pub enum Action {
     MedleyShuffled,
     /// Other rows of a long queue.
     MedleyPage(i32),
+    /// Everybody who sang the selected song.
+    Ranking,
     /// A row or a button of the list that lies over the screen.
     Panel(crate::list_panel::Target),
     NextStep(crate::results::NextStep),

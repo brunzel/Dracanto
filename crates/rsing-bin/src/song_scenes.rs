@@ -39,7 +39,12 @@ pub(super) const SCENES: &[&str] = &[
     "songs-duet-long-names",
     "songs-duet-group",
     "songs-leaders",
+    "songs-leaders-five",
+    "songs-no-difficulty",
     "songs-panel-menu",
+    "songs-panel-ranking",
+    "songs-panel-ranking-duet",
+    "songs-panel-ranking-empty",
     "songs-panel-playlists",
     "songs-panel-playlist",
     "songs-panel-name",
@@ -446,11 +451,21 @@ pub(super) fn draw<'a>(
             .map(|(name, _)| name.to_string())
             .collect(),
     };
-    if scene == "songs-leaders" {
-        fixture.settings.best_list = rsing_library::BestList::Top3;
+    if scene.starts_with("songs-leaders") {
+        use rsing_library::BestList::{Top3, Top5};
+        let five = scene == "songs-leaders-five";
+        fixture.settings.best_list = if five { Top5 } else { Top3 };
         fixture.settings.song_counter = true;
     }
-    let leaders = [("Kim", 8_450), ("Alexandra", 7_310), ("Robin", 6_120)].map(|(name, score)| {
+    fixture.settings.song_difficulty = scene != "songs-no-difficulty";
+    let leaders = [
+        ("Kim", 8_450),
+        ("Alexandra", 7_310),
+        ("Robin", 6_120),
+        ("Charlotte", 5_480),
+        ("Sam", 990),
+    ];
+    let leaders = leaders.map(|(name, score)| {
         let (name, part) = (name.into(), 0);
         BestResult { name, score, part }
     });

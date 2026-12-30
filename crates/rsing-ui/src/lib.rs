@@ -42,6 +42,7 @@ pub mod performance;
 pub mod playlist_panel;
 pub mod pointer;
 pub mod preview;
+pub mod ranking;
 pub mod results;
 mod rng;
 pub mod rules;

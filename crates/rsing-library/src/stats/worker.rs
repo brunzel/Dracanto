@@ -54,6 +54,7 @@ pub enum Reply {
     /// One per profile of [`Read::Averages`], in the same order.
     Averages(u64, Result<Vec<Option<f64>>>),
     Leaders(u64, Result<Leaders>),
+    Ranking(u64, Result<Box<Ranking>>),
     Imported(u64, Result<Imported>),
     Singers(u64, Result<Singers>),
     /// The file of an export.
@@ -88,6 +89,8 @@ pub enum Read {
         song: String,
         count: usize,
     },
+    /// All singers of one song, see [`Store::ranking`].
+    Ranking(String),
     /// How many results of UltraStar there are.
     Imported,
     /// All profiles, and which of them the names of UltraStar are.
@@ -263,6 +266,16 @@ impl Worker {
                                         "Statistics unavailable. Retry saving.".to_string()
                                     })
                                     .and_then(|db| db.leaders(&song, count)),
+                            ),
+                            Read::Ranking(song) => Reply::Ranking(
+                                id,
+                                store
+                                    .as_ref()
+                                    .ok_or_else(|| {
+                                        "Statistics unavailable. Retry saving.".to_string()
+                                    })
+                                    .and_then(|db| db.ranking(&song))
+                                    .map(Box::new),
                             ),
                             Read::Averages {
                                 players,

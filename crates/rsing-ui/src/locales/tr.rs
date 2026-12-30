@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "Yalnızca medley etiketli şarkılar"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "Tuşa basılmazsa şarkı seçimi bu süreden sonra veya şarkı bitince rastgele bir şarkıya geçer."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "Yazılan metin, şarkıları yalnızca başlık ve sanatçıya göre değil, sözlerine göre de bulur."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "Şarkının yanında ne yazdığı: rekoru ve senin en iyi sonucun veya en iyi üç şarkıcı. Düetlerde her partın rekoru görünür."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "Şarkının yanında ne yazdığı: rekoru ve senin en iyi sonucun veya en iyi üç ya da beş şarkıcı. Düetlerde her partın rekoru görünür."),
     ("Show the place of the selected song and the number of songs in the group.", "Seçili şarkının yerini ve gruptaki şarkı sayısını gösterir."),
     ("Volume of the song that plays in the song selection.", "Şarkı seçiminde çalan şarkının ses düzeyi."),
     ("How long the preview takes to reach its volume.", "Ön dinlemenin kendi ses düzeyine ne kadar sürede ulaştığı."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "Karışık söyle"),
     ("F9: sing now · Shift+F9: shuffled", "F9: şimdi söyle · Shift+F9: karışık"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Medley için {needed} uygun şarkı gerekir. Seçilen kaynakta yalnızca {n} tane var."),
+    ("Top 5", "İlk 5"),
+    ("Show difficulty", "Zorluğu göster"),
+    ("Show beside a song how hard it is, with one to five dots.", "Şarkının yanında ne kadar zor olduğunu bir ile beş nokta arasında gösterir."),
+    ("Ranking", "Sıralama"),
+    ("Nobody has a result here yet.", "Burada henüz kimsenin sonucu yok."),
 ]

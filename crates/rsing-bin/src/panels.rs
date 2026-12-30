@@ -12,6 +12,7 @@ use rsing_library::folders::Listing;
 use rsing_library::playlists::SongFinder;
 use rsing_library::stats::ultrastar::{self, Imported, Preview, ReadError, SongNames};
 use rsing_library::stats::worker::{Read as Ask, Write};
+use rsing_library::stats::Ranking;
 use rsing_library::{Playlists, SkipReason, SkippedSong};
 use rsing_platform::config::display_path;
 use rsing_platform::places::Place;
@@ -19,6 +20,7 @@ use rsing_ui::file_browser::{self, FileBrowser, Wanted};
 use rsing_ui::list_panel::{Cursor, Line, Press, Target, View};
 use rsing_ui::medley_queue::{add_to_queue, medley_songs};
 use rsing_ui::playlist_panel::{self, PlaylistPanel};
+use rsing_ui::ranking::RankingPanel;
 use rsing_ui::song_menu::{self, Entry, Offers, SongMenu};
 use rsing_ui::ultrastar_panel::{self, UltraStarPanel, Work};
 use rsing_ui::{song_reports, Group};
@@ -41,6 +43,7 @@ enum Panel {
     Skipped(Cursor),
     UltraStar(UltraStarPanel),
     Demucs(DemucsPanel),
+    Ranking(RankingPanel),
 }
 
 /// What a worker has found out for the uppermost list.
@@ -170,6 +173,7 @@ impl Panels {
         let mut open = self.open.iter().rev().filter(|_| self.over(state));
         open.find_map(|panel| match panel {
             Panel::Menu(_) => Some(("song-selection", Some("SongMenu".into()))),
+            Panel::Ranking(_) => Some(("song-selection", Some("Ranking".into()))),
             Panel::Playlists(_) => Some(("playlists", None)),
             Panel::Folders(..) => Some(setting(Row::SongFolders)),
             Panel::Skipped(_) => Some(setting(Row::SkippedSongs)),
@@ -319,6 +323,36 @@ impl App {
         self.open_panel(Panel::Menu(SongMenu::new(offers)));
     }
 
+    /// Everybody who sang the selected song, at first at the own difficulty.
+    pub(super) fn open_ranking(&mut self) {
+        if self.game.state != AppState::SongSelect || self.panel_open() {
+            return;
+        }
+        let library = &self.game.library;
+        let Some(index) = self.song_select.selected(library) else {
+            return;
+        };
+        let song = &library[index];
+        let part = |part| rsing_ui::listed_part_name(&song.metadata, part);
+        let parts = match song.facts.duet {
+            true => rsing_format::Part::ALL.map(part).to_vec(),
+            false => Vec::new(),
+        };
+        let name = format!("{} – {}", song.artist, song.title);
+        let level = song_select::level(&self.settings);
+        self.statistics.request_ranking(&song.facts.key);
+        self.open_panel(Panel::Ranking(RankingPanel::new(name, parts, level)));
+    }
+
+    pub(super) fn show_ranking(&mut self, answer: Result<Box<Ranking>, String>) {
+        if let Err(e) = &answer {
+            eprintln!("[rsing] ranking: {e}");
+        }
+        if let Some(Panel::Ranking(panel)) = self.panels.open.last_mut() {
+            panel.answer(answer);
+        }
+    }
+
     pub(super) fn open_song_folders(&mut self) {
         self.open_panel(Panel::Folders(Cursor::default(), None));
     }
@@ -373,6 +407,10 @@ impl App {
             Some(Panel::Skipped(cursor)) => again(cursor, panels.skipped.len()),
             Some(Panel::UltraStar(panel)) => panel.go(row, imported),
             Some(Panel::Demucs(panel)) => panel.go(row),
+            Some(Panel::Ranking(panel)) => {
+                panel.cursor.go(row, panel.rows().len());
+                false
+            }
             None => false,
         };
         if enter {
@@ -452,6 +490,11 @@ impl App {
                 let outcome = panel.press(press);
                 self.demucs_outcome(outcome);
             }
+            Some(Panel::Ranking(panel)) => {
+                if panel.press(press) {
+                    panels.back();
+                }
+            }
             Some(Panel::UltraStar(panel)) => {
                 let outcome = panel.press(press, self.statistics.imported);
                 self.ultrastar_outcome(outcome);
@@ -474,6 +517,7 @@ impl App {
         }
         match entry {
             Entry::Playlist => {}
+            Entry::Ranking => self.open_ranking(),
             Entry::CheckFile => self.open_chart_check(index),
             Entry::Sing | Entry::Queue => self.choose_song(),
             Entry::Together => {
@@ -1023,6 +1067,7 @@ impl Panels {
             Panel::Skipped(cursor) => self.skipped_view(cursor, around.reading),
             Panel::UltraStar(panel) => panel.view(around.imported),
             Panel::Demucs(panel) => panel.view(),
+            Panel::Ranking(panel) => panel.view(),
         })
     }
 
@@ -1095,7 +1140,7 @@ fn folders_view(cursor: &Cursor, notice: Option<&str>, around: &Surroundings) ->
 pub(super) mod tests {
     use super::*;
     use rsing_library::playlists::Playlist;
-    use rsing_library::stats::Person;
+    use rsing_library::stats::{Person, Ranked};
     use rsing_library::{Settings, SongIndexEntry};
     use rsing_ui::pointer::{Action, Command};
 
@@ -1180,6 +1225,25 @@ pub(super) mod tests {
                 lists.press(Press::New, &mut panels.lists, library);
                 "Summer 2026".chars().for_each(|c| lists.type_char(c));
                 Panel::Playlists(lists)
+            }
+            "ranking" | "ranking-duet" | "ranking-empty" => {
+                let singers = "Kim Alexandra Robin Charlotte Sam Nele Alex Jo Finn Marie Ben Lea";
+                let list = singers.split(' ').enumerate().map(|(i, name)| Ranked {
+                    name: name.into(),
+                    score: 9_120 - 613 * i as i64,
+                    sung: 1_790_000_000 - 1_234_567 * i as i64,
+                });
+                let mut lists = Ranking::default();
+                let duet = name == "ranking-duet";
+                if name != "ranking-empty" {
+                    lists[usize::from(duet)][0] = list.collect();
+                }
+                let parts = ["Canti", "The Embers"].map(String::from);
+                let parts = if duet { parts.to_vec() } else { Vec::new() };
+                let song = "Canti & the Embers – Dragonlight".into();
+                let mut panel = RankingPanel::new(song, parts, 0);
+                panel.answer(Ok::<_, ()>(Box::new(lists)));
+                Panel::Ranking(panel)
             }
             "folders" => Panel::Folders(Cursor::default(), None),
             "skipped" => Panel::Skipped(Cursor::default()),
@@ -2124,6 +2188,43 @@ pub(super) mod tests {
         app.panels.library_changed(&app.game.library);
         assert!(app.panel_open());
         assert_eq!(view(&app).count, 0);
+    }
+
+    #[test]
+    fn the_ranking_opens_from_the_results_and_from_the_menu() {
+        let mut app = app();
+        app.mouse_action(Action::Ranking);
+        assert_eq!(view(&app).empty, tr("Loading…"));
+        let mut lists = Ranking::default();
+        lists[0][2] = ["Kim", "Sam"]
+            .map(|name| Ranked {
+                name: name.into(),
+                ..Default::default()
+            })
+            .to_vec();
+        app.show_ranking(Ok(Box::new(lists)));
+        // A click on a row only selects it.
+        press(&mut app, &[KeyCode::ArrowLeft]);
+        app.mouse_action(Action::Panel(Target::Row(1)));
+        assert_eq!((view(&app).count, view(&app).selected), (2, 1));
+        press(&mut app, &[KeyCode::Escape]);
+        assert!(!app.panel_open());
+        assert_eq!(app.game.state, AppState::SongSelect);
+        // An answer that comes too late opens nothing.
+        app.show_ranking(Err("late".into()));
+        assert!(!app.panel_open());
+
+        // It begins at the difficulty of the first singer.
+        app.settings.difficulty = "hard".into();
+        choose(&mut app, Entry::Ranking);
+        assert!(view(&app).note.ends_with(tr("hard")), "{}", view(&app).note);
+        app.show_ranking(Err("damaged".into()));
+        assert_eq!(view(&app).count, 0);
+        // There is nothing about a song where there is none.
+        press(&mut app, &[KeyCode::Escape]);
+        app.game.state = AppState::MainMenu;
+        app.mouse_action(Action::Ranking);
+        assert!(!app.panel_open());
     }
 
     #[test]

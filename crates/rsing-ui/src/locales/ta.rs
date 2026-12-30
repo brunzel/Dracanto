@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "மெட்லி குறிச்சொற்கள் உள்ளவை மட்டும்"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "எந்த விசையும் அழுத்தாவிட்டால், இந்த நேரத்திற்குப் பின் அல்லது பாடல் முடிந்ததும் பாடல் தேர்வு ஒரு சீரற்ற பாடலுக்குச் செல்லும்."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "தட்டச்சு செய்யும் உரை, தலைப்பிலும் கலைஞரிலும் மட்டுமின்றிப் பாடல் வரிகளிலும் தேடப்படும்."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "பாடலின் அருகில் வருவது: அதன் சாதனையும் உன் சிறந்த முடிவும் அல்லது மூன்று சிறந்த பாடகர்கள். டூயட்களில் ஒவ்வொரு குரலின் சாதனையும் வரும்."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "பாடலின் அருகில் வருவது: அதன் சாதனையும் உன் சிறந்த முடிவும் அல்லது மூன்று அல்லது ஐந்து சிறந்த பாடகர்கள். டூயட்களில் ஒவ்வொரு குரலின் சாதனையும் வரும்."),
     ("Show the place of the selected song and the number of songs in the group.", "தேர்ந்த பாடலின் இடத்தையும் குழுவில் உள்ள பாடல்களின் எண்ணிக்கையையும் காட்டும்."),
     ("Volume of the song that plays in the song selection.", "பாடல் தேர்வில் ஒலிக்கும் பாடலின் ஒலியளவு."),
     ("How long the preview takes to reach its volume.", "முன்னோட்டம் தன் முழு ஒலியளவை அடைய எவ்வளவு நேரம் ஆகும்."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "கலந்து பாடு"),
     ("F9: sing now · Shift+F9: shuffled", "F9: இப்போதே பாடு · Shift+F9: கலந்து"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "மெட்லிக்கு {needed} பொருத்தமான பாடல்கள் தேவை. தேர்ந்தெடுத்தவற்றில் {n} மட்டுமே உள்ளன."),
+    ("Top 5", "முதல் 5"),
+    ("Show difficulty", "கடினத்தைக் காட்டு"),
+    ("Show beside a song how hard it is, with one to five dots.", "பாடல் எவ்வளவு கடினம் என்பதை அதன் அருகில் ஒன்று முதல் ஐந்து புள்ளிகளால் காட்டும்."),
+    ("Ranking", "தரவரிசை"),
+    ("Nobody has a result here yet.", "இங்கே இன்னும் யாருக்கும் முடிவு இல்லை."),
 ]

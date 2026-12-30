@@ -188,6 +188,22 @@ pub struct BestResult {
 /// The best results of one song, best first, per entry of `DIFFICULTIES`.
 pub type Leaders = [Vec<BestResult>; 3];
 
+/// One singer in the ranking of a song.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Ranked {
+    pub name: String,
+    pub score: i64,
+    /// When it was sung, in seconds since 1970. 0 is unknown.
+    pub sung: i64,
+}
+
+/// All singers of one song, best first, per part (0 in a solo song) and entry of
+/// `DIFFICULTIES`.
+pub type Ranking = [[Vec<Ranked>; 3]; 3];
+
+/// No list on a screen needs more singers.
+const RANKED_MAX: usize = 1000;
+
 /// Results that can hold a record: not those of a part that its song lost.
 pub(super) const HOLDS_RECORD: &str = "(part!=2 OR song NOT IN (SELECT song FROM dissolved_duets))";
 
@@ -316,10 +332,43 @@ impl Store {
     }
     fn read_leaders(&self, song: &str, count: usize) -> rusqlite::Result<Leaders> {
         let mut leaders = Leaders::default();
+        self.best_of_singers(song, "difficulty,player", |level, part, best| {
+            if leaders[level].len() < count {
+                leaders[level].push(BestResult {
+                    name: best.name,
+                    score: best.score,
+                    part,
+                });
+            }
+        })?;
+        Ok(leaders)
+    }
+    /// Everybody who sang a song, with their best result in each part and at each
+    /// difficulty.
+    pub fn ranking(&self, song: &str) -> Result<Ranking> {
+        self.limited(|| {
+            let mut ranking = Ranking::default();
+            let read = self.best_of_singers(song, "part,difficulty,player", |level, part, best| {
+                let list = &mut ranking[usize::from(part.min(2))][level];
+                if list.len() < RANKED_MAX {
+                    list.push(best);
+                }
+            });
+            read.map(|()| ranking).map_err(|e| e.to_string())
+        })
+    }
+    /// The best result of a song for every group of `each`, best first, with its
+    /// difficulty and its part.
+    fn best_of_singers(
+        &self,
+        song: &str,
+        each: &str,
+        mut found: impl FnMut(usize, u8, Ranked),
+    ) -> rusqlite::Result<()> {
         let mut results = self.db.prepare(&format!(
-            "SELECT difficulty,name,score,part FROM (
+            "SELECT difficulty,name,score,part,coalesce(ended,0) FROM (
                SELECT *,ROW_NUMBER() OVER(
-                 PARTITION BY difficulty,player
+                 PARTITION BY {each}
                  ORDER BY score DESC,imported,ended,id,slot) AS place
                FROM ({} UNION ALL
                  SELECT song,ended,'',slot,part,difficulty,player,name,score,1
@@ -335,18 +384,15 @@ impl Store {
         while let Some(row) = rows.next()? {
             let difficulty: String = row.get(0)?;
             let level = crate::DIFFICULTIES.iter().position(|d| *d == difficulty);
-            let Some(list) = level.map(|level| &mut leaders[level]) else {
-                continue;
+            let Some(level) = level else { continue };
+            let best = Ranked {
+                name: row.get(1)?,
+                score: row.get(2)?,
+                sung: row.get(4)?,
             };
-            if list.len() < count {
-                list.push(BestResult {
-                    name: row.get(1)?,
-                    score: row.get(2)?,
-                    part: row.get(3)?,
-                });
-            }
+            found(level, row.get(3)?, best);
         }
-        Ok(leaders)
+        Ok(())
     }
     /// Run a read whose statements give up after two seconds.
     pub(super) fn limited<T>(&self, read: impl FnOnce() -> Result<T>) -> Result<T> {

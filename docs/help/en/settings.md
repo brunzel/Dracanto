@@ -108,11 +108,18 @@ artist.
 What stands beside the selected song:
 
 - **Record and own best:** the record and the best result of the first singer
-- **Top 3:** the three best singers, each with their best result
+- **Top 3** and **Top 5:** the three or five best singers, each with their best result. With
+  five, the bars of the preview stand on the left under Canti
 - **Off:** nothing
 
 The results are those at the difficulty of the first singer. A duet shows the record of each
 part instead. [Results from UltraStar](statistics.md#results-from-ultrastar) count like all others.
+A click on them opens the whole [ranking](song-selection.md#the-ranking) of the song.
+
+<!-- id: SongDifficulty -->
+### Show difficulty
+
+Shows beside a song how hard it is, with one to five dots. Normally it is on.
 
 <!-- id: SongCounter -->
 ### Song counter

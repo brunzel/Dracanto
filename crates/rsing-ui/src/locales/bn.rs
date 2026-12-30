@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "শুধু মেডলি ট্যাগ থাকা গান"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "কোনো বোতাম না চাপলে এই সময়ের পরে বা গান শেষ হলে গান বাছাই নিজে থেকেই একটি এলোমেলো গানে চলে যায়।"),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "লেখা দিয়ে শুধু শিরোনাম ও শিল্পী নয়, গানের কথা থেকেও গান খুঁজে পাওয়া যায়।"),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "গানের পাশে কী দেখা যায়: এর রেকর্ড ও তোমার সেরা ফলাফল, অথবা সেরা তিনজন গায়ক। ডুয়েটে প্রতিটি পার্টের রেকর্ড দেখা যায়।"),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "গানের পাশে কী দেখা যায়: এর রেকর্ড ও তোমার সেরা ফলাফল, অথবা সেরা তিন বা পাঁচজন গায়ক। ডুয়েটে প্রতিটি পার্টের রেকর্ড দেখা যায়।"),
     ("Show the place of the selected song and the number of songs in the group.", "নির্বাচিত গানের অবস্থান ও গ্রুপে গানের সংখ্যা দেখা যায়।"),
     ("Volume of the song that plays in the song selection.", "গান বাছাইয়ে যে গান বাজে, তার ভলিউম।"),
     ("How long the preview takes to reach its volume.", "প্রিভিউ তার পুরো ভলিউমে পৌঁছাতে কতক্ষণ নেয়।"),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "এলোমেলো করে গাও"),
     ("F9: sing now · Shift+F9: shuffled", "F9: এখনই গাও · Shift+F9: এলোমেলো"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "মেডলির জন্য {needed}টি উপযুক্ত গান দরকার। বাছাই করা গানের মধ্যে আছে মাত্র {n}টি।"),
+    ("Top 5", "সেরা 5"),
+    ("Show difficulty", "কঠিনতা দেখাও"),
+    ("Show beside a song how hard it is, with one to five dots.", "গানের পাশে এক থেকে পাঁচটি বিন্দু দিয়ে দেখায় এটি কত কঠিন।"),
+    ("Ranking", "র‍্যাঙ্কিং"),
+    ("Nobody has a result here yet.", "এখানে এখনও কারও ফলাফল নেই।"),
 ]

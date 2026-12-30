@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "Nyimbo zenye lebo za mchanganyiko tu"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "Bila kubonyeza kitufe, uchaguzi wa nyimbo huhamia wimbo nasibu baada ya muda huu au wimbo unapoisha."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "Maandishi unayoandika hupata nyimbo pia kwa maneno yake, si kwa jina na msanii tu."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "Kinachoonekana kando ya wimbo: rekodi yake na matokeo yako bora, au waimbaji watatu bora. Dueti huonyesha rekodi ya kila sauti."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "Kinachoonekana kando ya wimbo: rekodi yake na matokeo yako bora, au waimbaji watatu au watano bora. Dueti huonyesha rekodi ya kila sauti."),
     ("Show the place of the selected song and the number of songs in the group.", "Huonyesha nafasi ya wimbo uliochaguliwa na idadi ya nyimbo kwenye kundi."),
     ("Volume of the song that plays in the song selection.", "Kiwango cha sauti ya wimbo unaochezwa kwenye uchaguzi wa nyimbo."),
     ("How long the preview takes to reach its volume.", "Muda ambao kionjo huchukua kufikia kiwango chake cha sauti."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "Imba kwa kuchanganya"),
     ("F9: sing now · Shift+F9: shuffled", "F9: imba sasa · Shift+F9: changanya"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Mchanganyiko unahitaji nyimbo {needed} zinazofaa. Chanzo ulichochagua kina {n} tu."),
+    ("Top 5", "5 bora"),
+    ("Show difficulty", "Onyesha ugumu"),
+    ("Show beside a song how hard it is, with one to five dots.", "Huonyesha kando ya wimbo ugumu wake, kwa nukta moja hadi tano."),
+    ("Ranking", "Orodha ya washindi"),
+    ("Nobody has a result here yet.", "Hakuna mwenye matokeo hapa bado."),
 ]

@@ -42,9 +42,10 @@ pub(super) struct Statistics {
     songs_request: u64,
     songs_profile: Option<String>,
     /// The song whose best singers are wanted, and these once they are known.
-    leaders_wish: Option<String>,
+    leaders_wish: Option<(String, usize)>,
     leaders: Option<data::Leaders>,
     leaders_request: u64,
+    ranking_request: u64,
     /// Results from UltraStar.
     pub imported: data::ultrastar::Imported,
     /// Who a name of UltraStar can be, once it was asked.
@@ -129,20 +130,28 @@ impl Statistics {
             worker.read(self.songs_request, Read::Songs(self.songs_profile.clone()));
         }
     }
-    /// Look up the three best singers of a song. The same question again costs
-    /// nothing.
-    pub fn request_leaders(&mut self, song: &str) {
-        if self.leaders_wish.as_deref() == Some(song) {
+    /// Look up the best singers of a song. The same question again costs nothing.
+    pub fn request_leaders(&mut self, song: &str, count: usize) {
+        let wish = (song.to_string(), count);
+        if self.leaders_wish.as_ref() == Some(&wish) {
             return;
         }
         self.forget_leaders();
-        self.leaders_wish = Some(song.into());
+        self.leaders_wish = Some(wish);
         if let Some(worker) = &mut self.worker {
             let read = Read::Leaders {
                 song: song.into(),
-                count: 3,
+                count,
             };
             worker.read(self.leaders_request, read);
+        }
+    }
+
+    /// Look up everybody who sang a song.
+    pub fn request_ranking(&mut self, song: &str) {
+        self.ranking_request += 1;
+        if let Some(worker) = &mut self.worker {
+            worker.read(self.ranking_request, Read::Ranking(song.into()));
         }
     }
 
@@ -160,7 +169,7 @@ impl Statistics {
         settings: &rsing_library::Settings,
     ) -> &[data::BestResult] {
         let asked = self.leaders_wish.as_ref();
-        let known = song.is_some_and(|song| Some(&song.facts.key) == asked);
+        let known = song.is_some_and(|song| asked.is_some_and(|(key, _)| *key == song.facts.key));
         let leaders = self.leaders.as_ref().filter(|_| known);
         leaders.map_or(&[], |leaders| &leaders[song_select::level(settings)])
     }
@@ -265,6 +274,9 @@ impl App {
                 Reply::Averages(id, Ok(averages)) => self.accept_averages(id, averages),
                 Reply::Leaders(id, result) if id == self.statistics.leaders_request => {
                     self.statistics.leaders = result.ok();
+                }
+                Reply::Ranking(id, ranking) if id == self.statistics.ranking_request => {
+                    self.show_ranking(ranking);
                 }
                 Reply::DeletedProfiles(ids) => {
                     self.clear_deleted_selections(&ids);
@@ -1753,17 +1765,17 @@ mod tests {
             score: 7_000,
             ..Default::default()
         };
-        statistics.request_leaders(&songs[0].facts.key);
+        statistics.request_leaders(&songs[0].facts.key, 3);
         let asked = statistics.leaders_request;
         statistics.leaders = Some([vec![best.clone()], vec![best.clone()], vec![best]]);
         // The same question in every frame.
-        statistics.request_leaders(&songs[0].facts.key);
+        statistics.request_leaders(&songs[0].facts.key, 3);
         assert_eq!(statistics.leaders_request, asked);
         assert_eq!(statistics.leaders_of(songs.first(), &settings).len(), 1);
         assert!(statistics.leaders_of(songs.get(1), &settings).is_empty());
         assert!(statistics.leaders_of(None, &settings).is_empty());
         // Another song is another question.
-        statistics.request_leaders(&songs[1].facts.key);
+        statistics.request_leaders(&songs[1].facts.key, 3);
         assert_ne!(statistics.leaders_request, asked);
         assert!(statistics.leaders_of(songs.first(), &settings).is_empty());
     }

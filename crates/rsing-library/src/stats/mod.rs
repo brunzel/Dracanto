@@ -9,8 +9,8 @@ pub mod worker;
 pub use best::{TopList, TopRow, TOP_ROWS};
 pub use library::library_page;
 pub use query::{
-    BestResult, Cell, Leaders, Page, PartRecords, Query, Row, SongHistory, SongPast, Spotlight,
-    View,
+    BestResult, Cell, Leaders, Page, PartRecords, Query, Ranked, Ranking, Row, SongHistory,
+    SongPast, Spotlight, View,
 };
 use rsing_format::Song;
 use serde::{Deserialize, Serialize};

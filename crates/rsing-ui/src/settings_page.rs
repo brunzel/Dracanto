@@ -127,6 +127,7 @@ pub enum Row {
     /// Results from UltraStar and back.
     UltraStar,
     SongCounter,
+    SongDifficulty,
     SongFolders,
     SingScreen,
     StageView,
@@ -231,6 +232,7 @@ fields! {
     SearchLyrics => search_lyrics,
     BestList => best_list,
     SongCounter => song_counter,
+    SongDifficulty => song_difficulty,
     PreviewVolume => preview_volume,
     PreviewFade => preview_fade_ms,
     PreviewVideo => preview_video,
@@ -303,7 +305,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 85] = [
+    pub const ALL: [Self; 86] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -315,6 +317,7 @@ impl Row {
         Self::Shuffle,
         Self::SearchLyrics,
         Self::BestList,
+        Self::SongDifficulty,
         Self::SongCounter,
         Self::PreviewVolume,
         Self::PreviewFade,
@@ -405,6 +408,7 @@ impl Row {
             | Self::SearchLyrics
             | Self::BestList
             | Self::SongCounter
+            | Self::SongDifficulty
             | Self::PreviewVolume
             | Self::PreviewFade
             | Self::PreviewVideo
@@ -488,6 +492,7 @@ impl Row {
             Self::SearchLyrics => "Search the lyrics, too",
             Self::BestList => "Best results of a song",
             Self::SongCounter => "Song counter",
+            Self::SongDifficulty => "Show difficulty",
             Self::PreviewVolume => "Preview volume",
             Self::PreviewFade => "Preview fade-in",
             Self::PreviewVideo => "Preview video",
@@ -577,7 +582,8 @@ impl Row {
             Self::SongSort => "Order of the songs inside a group.",
             Self::Shuffle => "Without a key press, the song selection goes on to a random song after this time or when the song has ended.",
             Self::SearchLyrics => "Typed text finds songs by their lyrics, not only by title and artist.",
-            Self::BestList => "What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.",
+            Self::BestList => "What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.",
+            Self::SongDifficulty => "Show beside a song how hard it is, with one to five dots.",
             Self::SongCounter => "Show the place of the selected song and the number of songs in the group.",
             Self::PreviewVolume => "Volume of the song that plays in the song selection.",
             Self::PreviewFade => "How long the preview takes to reach its volume.",
@@ -719,9 +725,11 @@ impl Row {
                 BestList::Record => "Record and own best",
                 BestList::Off => "Off",
                 BestList::Top3 => "Top 3",
+                BestList::Top5 => "Top 5",
             },
             Self::SearchLyrics => on_off(settings.search_lyrics),
             Self::SongCounter => on_off(settings.song_counter),
+            Self::SongDifficulty => on_off(settings.song_difficulty),
             Self::PreviewVideo => on_off(settings.preview_video),
             Self::EveryVersion => on_off(settings.every_version),
             Self::MedleyTagged => on_off(settings.medley_tagged),
@@ -905,6 +913,7 @@ impl Row {
             Self::SearchLyrics => settings.search_lyrics ^= true,
             Self::BestList => settings.best_list = settings.best_list.cycle(delta),
             Self::SongCounter => settings.song_counter ^= true,
+            Self::SongDifficulty => settings.song_difficulty ^= true,
             Self::PreviewVolume => louder(&mut settings.preview_volume),
             Self::PreviewFade => {
                 let fade = settings.preview_fade_ms + step * PREVIEW_FADE_STEP_MS;

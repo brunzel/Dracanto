@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "Hanya lagu bertanda medley"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "Jika tidak ada tombol yang ditekan, pilihan lagu berpindah ke lagu acak setelah waktu ini atau saat lagu berakhir."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "Teks yang diketik menemukan lagu juga lewat liriknya, bukan hanya judul dan artis."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "Apa yang tampil di samping lagu: rekornya dan hasil terbaikmu, atau tiga penyanyi terbaik. Duet menampilkan rekor setiap suara."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "Apa yang tampil di samping lagu: rekornya dan hasil terbaikmu, atau tiga atau lima penyanyi terbaik. Duet menampilkan rekor setiap suara."),
     ("Show the place of the selected song and the number of songs in the group.", "Tampilkan posisi lagu terpilih dan jumlah lagu dalam kelompok."),
     ("Volume of the song that plays in the song selection.", "Volume lagu yang diputar di pilihan lagu."),
     ("How long the preview takes to reach its volume.", "Berapa lama cuplikan mencapai volumenya."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "Nyanyi acak"),
     ("F9: sing now · Shift+F9: shuffled", "F9: nyanyi sekarang · Shift+F9: acak"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Medley membutuhkan {needed} lagu yang cocok. Sumber lagu yang dipilih hanya punya {n}."),
+    ("Top 5", "Top 5"),
+    ("Show difficulty", "Tampilkan kesulitan"),
+    ("Show beside a song how hard it is, with one to five dots.", "Menampilkan di samping lagu seberapa sulit lagunya, dengan satu sampai lima titik."),
+    ("Ranking", "Peringkat"),
+    ("Nobody has a result here yet.", "Belum ada yang punya hasil di sini."),
 ]

@@ -359,16 +359,28 @@ pub enum BestList {
     Off,
     /// The three best singers, each with their best result.
     Top3,
+    /// The five best ones.
+    Top5,
 }
 
 impl BestList {
-    pub const ALL: [Self; 3] = [Self::Record, Self::Off, Self::Top3];
+    pub const ALL: [Self; 4] = [Self::Record, Self::Off, Self::Top3, Self::Top5];
+
+    /// How many singers stand there, each with their best result.
+    pub fn singers(self) -> usize {
+        match self {
+            Self::Top3 => 3,
+            Self::Top5 => 5,
+            Self::Record | Self::Off => 0,
+        }
+    }
 
     pub fn code(self) -> &'static str {
         match self {
             Self::Record => "record",
             Self::Off => "off",
             Self::Top3 => "top3",
+            Self::Top5 => "top5",
         }
     }
 

@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "仅限有串烧标签的歌曲"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "没有按键操作时，歌曲选择会在此时间后或歌曲结束时跳到一首随机歌曲。"),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "输入的文字也会按歌词查找歌曲，而不只是歌名和艺人。"),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "歌曲旁显示的内容：纪录和你的最佳成绩，或三位最佳玩家。对唱会显示每个声部的纪录。"),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "歌曲旁显示的内容：纪录和你的最佳成绩，或前三位、前五位最佳玩家。对唱会显示每个声部的纪录。"),
     ("Show the place of the selected song and the number of songs in the group.", "显示所选歌曲的位置和分组中的歌曲数量。"),
     ("Volume of the song that plays in the song selection.", "歌曲选择中所播放歌曲的音量。"),
     ("How long the preview takes to reach its volume.", "预览达到其音量所需的时间。"),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "乱序演唱"),
     ("F9: sing now · Shift+F9: shuffled", "F9：立即开唱 · Shift+F9：乱序"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "串烧需要 {needed} 首合适的歌曲。所选歌曲中只有 {n} 首。"),
+    ("Top 5", "前 5 名"),
+    ("Show difficulty", "显示难度"),
+    ("Show beside a song how hard it is, with one to five dots.", "在歌曲旁用一到五个圆点显示它有多难。"),
+    ("Ranking", "排行榜"),
+    ("Nobody has a result here yet.", "这里还没有人有成绩。"),
 ]

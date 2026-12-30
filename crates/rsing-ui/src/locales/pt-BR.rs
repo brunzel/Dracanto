@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "Só músicas com medley marcado"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "Se nenhuma tecla for pressionada, a seleção de músicas passa para uma música aleatória depois deste tempo ou no fim da música."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "O texto digitado encontra músicas também pela letra, não só pelo título e pelo artista."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "O que aparece ao lado de uma música: o recorde e o seu melhor resultado, ou os três melhores jogadores. Os duetos mostram o recorde de cada voz."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "O que aparece ao lado de uma música: o recorde e o seu melhor resultado, ou os três ou cinco melhores jogadores. Os duetos mostram o recorde de cada voz."),
     ("Show the place of the selected song and the number of songs in the group.", "Mostra o lugar da música selecionada e o número de músicas do grupo."),
     ("Volume of the song that plays in the song selection.", "Volume da música que toca na seleção de músicas."),
     ("How long the preview takes to reach its volume.", "Quanto tempo a prévia leva para chegar ao seu volume."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "Cantar embaralhado"),
     ("F9: sing now · Shift+F9: shuffled", "F9: cantar agora · Shift+F9: embaralhado"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Um medley precisa de {needed} músicas adequadas. Na fonte escolhida há só {n}."),
+    ("Top 5", "Top 5"),
+    ("Show difficulty", "Mostrar a dificuldade"),
+    ("Show beside a song how hard it is, with one to five dots.", "Mostra ao lado da música, com um a cinco pontos, o quanto ela é difícil."),
+    ("Ranking", "Classificação"),
+    ("Nobody has a result here yet.", "Ninguém tem um resultado aqui ainda."),
 ]

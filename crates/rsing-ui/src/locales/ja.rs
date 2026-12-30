@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "メドレータグのある曲のみ"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "キー操作がないと、この時間が過ぎたとき、または曲が終わったときに、選曲画面がランダムな曲へ移ります。"),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "入力した文字で、タイトルとアーティストだけでなく歌詞からも曲を探します。"),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "曲の横に表示するものです。曲の記録と自己ベスト、または上位3人の歌い手から選べます。デュエットではパートごとの記録を表示します。"),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "曲の横に表示するものです。曲の記録と自己ベスト、または上位3人か5人の歌い手から選べます。デュエットではパートごとの記録を表示します。"),
     ("Show the place of the selected song and the number of songs in the group.", "選択中の曲の位置と、グループ内の曲数を表示します。"),
     ("Volume of the song that plays in the song selection.", "選曲画面で流れる曲の音量です。"),
     ("How long the preview takes to reach its volume.", "プレビューが設定した音量になるまでの時間です。"),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "シャッフルして歌う"),
     ("F9: sing now · Shift+F9: shuffled", "F9：今すぐ歌う · Shift+F9：シャッフル"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "メドレーには使える曲が{needed}曲必要です。選んだ曲の中には{n}曲しかありません。"),
+    ("Top 5", "トップ5"),
+    ("Show difficulty", "難易度を表示"),
+    ("Show beside a song how hard it is, with one to five dots.", "曲の横に、難しさを1〜5個の点で表示します。"),
+    ("Ranking", "ランキング"),
+    ("Nobody has a result here yet.", "ここにはまだ誰の結果もありません。"),
 ]

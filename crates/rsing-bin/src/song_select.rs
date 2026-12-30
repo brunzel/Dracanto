@@ -346,7 +346,8 @@ impl App {
 
     /// The best results of a song are looked up once the selection rests.
     fn look_up_leaders(&mut self) {
-        if self.settings.best_list != BestList::Top3 {
+        let count = self.settings.best_list.singers();
+        if count == 0 {
             return;
         }
         let songs = &self.game.library;
@@ -354,7 +355,7 @@ impl App {
         let rested = self.browsing.rested_ms >= FACTS_REST_MS;
         let song = song.filter(|song| rested && !song.facts.duet && !song.facts.key.is_empty());
         if let Some(song) = song {
-            self.statistics.request_leaders(&song.facts.key);
+            self.statistics.request_leaders(&song.facts.key, count);
         }
     }
 
@@ -800,7 +801,7 @@ pub(super) fn draw_song_select<'a>(
         return Vec::new();
     };
     draw_captions(&mut pen, view, selected);
-    draw_equalizer(&mut pen, view.eq_levels);
+    draw_equalizer(&mut pen, view.eq_levels, equalizer_place(view, w, h));
     if view.settings.song_counter {
         draw_counter(&mut pen, view.state);
     }
@@ -1286,7 +1287,7 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
     // The same column as the equalizer below.
     let (x, right) = (w * 0.80, w * 0.95);
     let mut y = h * 0.75 - 98.0 * s;
-    if song.facts.marks > 0 {
+    if song.facts.marks > 0 && view.settings.song_difficulty {
         let (mark, step) = (10.0 * s, 15.0 * s);
         let marks_w = step * 4.0 + mark;
         let max_w = right - x - marks_w - 10.0 * s;
@@ -1305,19 +1306,33 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
     }
     let past = view.history.and_then(|h| h.get(&song.facts.key));
     let level = level(view.settings);
-    match view.settings.best_list {
-        BestList::Off => {}
+    let top = y;
+    let end = match view.settings.best_list {
+        BestList::Off => y,
         _ if song.facts.duet => draw_part_records(pen, song, past, level, [x, right], y),
         BestList::Record => draw_scores_to_beat(pen, past, level, [x, right], y),
-        BestList::Top3 => {
-            for (i, result) in view.leaders.iter().take(3).enumerate() {
+        BestList::Top3 | BestList::Top5 => {
+            let count = view.settings.best_list.singers();
+            for (i, result) in view.leaders.iter().take(count).enumerate() {
                 y += 26.0 * s;
                 let font = FontSpec::body(17.0 * s);
                 let color = if i == 0 { ink(GOLD, 4.5) } else { TEXT_DIM };
                 pen.line(&format!("{}.", i + 1), x, y, font, color, 20.0 * s);
                 draw_result(pen, result, [x + 23.0 * s, right], y, i == 0);
             }
+            y
         }
+    };
+    if end > top {
+        // All of them open the whole ranking.
+        let (more, above) = (8.0 * s, top + 13.0 * s);
+        let area = Rect::new(
+            x - more,
+            above,
+            right - x + 2.0 * more,
+            end - above + 13.0 * s,
+        );
+        pen.hits.push(HitRegion::new(area, Action::Ranking));
     }
     pen.list.present_since(start, [0.0; 2], alpha);
 }
@@ -1337,20 +1352,22 @@ fn draw_playlists(pen: &mut Pen, lists: &[String]) {
     pen.line(&line, x + icon + gap, y, font, TEXT_MUTED, width + 0.5);
 }
 
-/// The record of a solo song, and the best result of the first singer.
+/// The record of a solo song, and the best result of the first singer. Returns
+/// where they end.
 fn draw_scores_to_beat(
     pen: &mut Pen,
     past: Option<&SongPast>,
     level: usize,
     [x, right]: [f32; 2],
-    mut y: f32,
-) {
-    let s = pen.scale;
+    top: f32,
+) -> f32 {
+    let (s, mut y, mut end) = (pen.scale, top, top);
     let name_x = x + 23.0 * s;
     let results = scores_to_beat(past, level);
     for (result, record) in [(results[0], true), (results[1], false)] {
         y += 26.0 * s;
         let Some(result) = result else { continue };
+        end = y;
         draw_result(pen, result, [name_x, right], y, record);
         if !record {
             // The first singer has this color on the other screens, too.
@@ -1361,8 +1378,10 @@ fn draw_scores_to_beat(
         }
         pen.icon("trophy", x + 8.0 * s, y, 17.0 * s, GOLD);
         y += 18.0 * s;
+        end = y;
         draw_small_stars(pen, result.score, name_x, y);
     }
+    end
 }
 
 /// Who sang it on the left, and the points on the right.
@@ -1406,7 +1425,7 @@ fn draw_part_records(
     level: usize,
     [x, right]: [f32; 2],
     mut y: f32,
-) {
+) -> f32 {
     let s = pen.scale;
     let name_x = x + 23.0 * s;
     for (part, result) in Part::ALL.into_iter().zip(part_records(past, level)) {
@@ -1423,12 +1442,20 @@ fn draw_part_records(
         let (label, font) = pen.fit(&label, FontSpec::body(14.0 * s), max_w, floor);
         pen.line(&label, name_x, y, font, TEXT_DIM, max_w);
     }
+    y
+}
+
+/// The bars stand below the results beside the song. Five of them need that
+/// place for themselves; then the bars are on the other side, under Canti.
+fn equalizer_place(view: &SongSelectView, w: f32, h: f32) -> Rect {
+    let five = view.settings.best_list == BestList::Top5 && !view.state.medley_only;
+    let (x, y) = if five { (0.05, 0.835) } else { (0.80, 0.75) };
+    Rect::new(w * x, h * y, w * 0.15, h * 0.06)
 }
 
 /// Bars of the preview; without sound they rest at the bottom.
-fn draw_equalizer(pen: &mut Pen, levels: &[f32]) {
-    let (w, h, s) = (pen.w, pen.h, pen.scale);
-    let card = Rect::new(w * 0.80, h * 0.75, w * 0.15, h * 0.06);
+fn draw_equalizer(pen: &mut Pen, levels: &[f32], card: Rect) {
+    let s = pen.scale;
     pen.list
         .rrect(card.x, card.y, card.w, card.h, 12.0, SURFACE);
     pen.list
@@ -2722,6 +2749,55 @@ mod tests {
             }
         }
         rsing_ui::i18n::set_language(rsing_library::Language::English);
+    }
+
+    #[test]
+    fn results_beside_a_song_open_its_ranking_and_never_touch_the_bars() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut fixture = song_scenes::Fixture::new(&gpu, 7);
+        let mut state = SongSelectState::new(&fixture.library);
+        fixture.refresh(&mut state);
+        let mut text = TextRenderer::new();
+        text.atlas.begin_frame(&gpu.device, &gpu.queue);
+        let leaders: Vec<BestResult> = (0..9).map(|_| BestResult::default()).collect();
+        let browsing = Browsing {
+            rested_ms: 10_000.0,
+            ..Default::default()
+        };
+        for (w, h) in [(1280.0, 720.0), (1024.0, 768.0), (2560.0, 1080.0)] {
+            // The rows that are drawn: the record with its stars and the own best.
+            for (list, rows) in [
+                (BestList::Off, 0.0),
+                (BestList::Record, 3.0),
+                (BestList::Top3, 3.0),
+                (BestList::Top5, 5.0),
+            ] {
+                fixture.settings.best_list = list;
+                let mut view = fixture.view(&state, &browsing);
+                view.leaders = &leaders;
+                let (mut drawn, mut hits) = (DrawList::new(), Vec::new());
+                let mut pen = Pen::new(&gpu, &mut text, &mut drawn, &mut hits, w, h);
+                draw_facts(&mut pen, &view, &fixture.library[0]);
+                let area = hits.iter().find(|hit| hit.action == Action::Ranking);
+                assert_eq!(area.is_some(), rows > 0.0, "{list:?}");
+                let bars = equalizer_place(&view, w, h);
+                assert!(bars.x >= 0.0 && bars.bottom() < h * 0.92);
+                // The line about the song takes this part of the width.
+                assert!(bars.right() <= w * 0.22 || bars.x >= w * 0.78);
+                let Some(Rect { x, y, h: high, .. }) = area.map(|hit| hit.rect) else {
+                    continue;
+                };
+                let s = rsing_ui::viewport_scale(w, h);
+                assert!(high >= (rows - 0.5) * 24.0 * s, "{list:?}: {high}");
+                // The number of the song stands at 0.84.
+                assert!(y + high <= h * 0.83 && x + 1.0 > w * 0.75);
+                let beside = bars.right() <= x;
+                assert!(beside || y + high <= bars.y + 6.0 * s, "{list:?} {w}x{h}");
+            }
+        }
     }
 
     /// The more it has to shrink, the harder it is to read.

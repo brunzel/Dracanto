@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "మెడ్లీ ట్యాగ్‌లు ఉన్న పాటలు మాత్రమే"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "ఏ కీ నొక్కకపోతే, ఈ సమయం తర్వాత లేదా పాట ముగిశాక పాటల ఎంపిక ఒక యాదృచ్ఛిక పాటకు వెళ్తుంది."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "టైప్ చేసిన వచనాన్ని శీర్షిక, కళాకారుడి పేరులోనే కాకుండా పాట పదాల్లో కూడా వెతుకుతుంది."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "పాట పక్కన కనిపించేది: దాని రికార్డుతో పాటు నీ ఉత్తమ ఫలితం లేదా ముగ్గురు ఉత్తమ గాయకులు. డ్యూయెట్‌లలో ప్రతి గళం రికార్డు కనిపిస్తుంది."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "పాట పక్కన కనిపించేది: దాని రికార్డుతో పాటు నీ ఉత్తమ ఫలితం లేదా ముగ్గురు లేదా ఐదుగురు ఉత్తమ గాయకులు. డ్యూయెట్‌లలో ప్రతి గళం రికార్డు కనిపిస్తుంది."),
     ("Show the place of the selected song and the number of songs in the group.", "ఎంచుకున్న పాట స్థానాన్ని, గుంపులోని పాటల సంఖ్యను చూపిస్తుంది."),
     ("Volume of the song that plays in the song selection.", "పాటల ఎంపికలో వచ్చే పాట వాల్యూమ్."),
     ("How long the preview takes to reach its volume.", "ప్రివ్యూ తన వాల్యూమ్‌ను చేరడానికి ఎంత సమయం పడుతుంది."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "కలిపి పాడు"),
     ("F9: sing now · Shift+F9: shuffled", "F9: ఇప్పుడే పాడు · Shift+F9: కలిపి"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "మెడ్లీకి {needed} తగిన పాటలు కావాలి. ఎంచుకున్న పాటల్లో {n} మాత్రమే ఉన్నాయి."),
+    ("Top 5", "టాప్ 5"),
+    ("Show difficulty", "కఠినత చూపించు"),
+    ("Show beside a song how hard it is, with one to five dots.", "పాట ఎంత కఠినమో దాని పక్కన ఒకటి నుండి ఐదు చుక్కలతో చూపిస్తుంది."),
+    ("Ranking", "ర్యాంకింగ్"),
+    ("Nobody has a result here yet.", "ఇక్కడ ఇంకా ఎవరికీ ఫలితం లేదు."),
 ]

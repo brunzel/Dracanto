@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "फक्त मेडली टॅग असलेली गाणी"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "बटण न दाबल्यास, या वेळेनंतर किंवा गाणे संपल्यावर आपोआप एखादे यादृच्छिक गाणे येते."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "लिहिलेल्या मजकुरावरून गाणी फक्त शीर्षक आणि कलाकारानेच नाही, तर शब्दांवरूनही सापडतात."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "गाण्याच्या बाजूला काय दिसते: त्याचा विक्रम आणि तुझा सर्वोत्तम निकाल, किंवा तीन सर्वोत्तम गायक. ड्युएटमध्ये प्रत्येक पार्टचा विक्रम दिसतो."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "गाण्याच्या बाजूला काय दिसते: त्याचा विक्रम आणि तुझा सर्वोत्तम निकाल, किंवा तीन किंवा पाच सर्वोत्तम गायक. ड्युएटमध्ये प्रत्येक पार्टचा विक्रम दिसतो."),
     ("Show the place of the selected song and the number of songs in the group.", "निवडलेल्या गाण्याचे स्थान आणि गटातील गाण्यांची संख्या दिसते."),
     ("Volume of the song that plays in the song selection.", "गाणी निवडताना वाजणाऱ्या गाण्याचा व्हॉल्यूम."),
     ("How long the preview takes to reach its volume.", "प्रिव्ह्यूला त्याच्या पूर्ण व्हॉल्यूमपर्यंत पोहोचायला किती वेळ लागतो."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "मिसळून गा"),
     ("F9: sing now · Shift+F9: shuffled", "F9: आता गा · Shift+F9: मिसळून"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "मेडलीसाठी {needed} योग्य गाणी लागतात. निवडलेल्या गाण्यांत फक्त {n} आहेत."),
+    ("Top 5", "टॉप 5"),
+    ("Show difficulty", "कठीणता दाखव"),
+    ("Show beside a song how hard it is, with one to five dots.", "गाणे किती कठीण आहे ते त्याच्या बाजूला एक ते पाच ठिपक्यांनी दाखवते."),
+    ("Ranking", "क्रमवारी"),
+    ("Nobody has a result here yet.", "इथे अजून कोणाचाही निकाल नाही."),
 ]

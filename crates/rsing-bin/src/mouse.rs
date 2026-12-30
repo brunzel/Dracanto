@@ -200,6 +200,7 @@ impl App {
             }
             Action::MedleyShuffled => self.sing_shuffled(),
             Action::MedleyPage(pages) => self.medley.turn_queue(pages),
+            Action::Ranking => self.open_ranking(),
             Action::Panel(target) => self.click_panel(target),
             Action::SetupAdjust(focus) => {
                 let players = self.setup_players();

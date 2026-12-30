@@ -104,12 +104,18 @@ das aus.
 Was neben dem gewählten Song steht:
 
 - **Rekord und eigenes Ergebnis:** der Rekord und das beste Ergebnis des ersten Spielers
-- **Top 3:** die drei besten Sänger, jeder mit seinem besten Ergebnis
+- **Top 3** und **Top 5:** die drei oder fünf besten Sänger, jeder mit seinem besten Ergebnis. Bei fünf stehen
+  die Balken der Vorschau links unter Canti
 - **Aus:** nichts
 
 Es zählen die Ergebnisse auf der Schwierigkeit des ersten Spielers. Ein Duett zeigt stattdessen
 den Rekord jeder Stimme. [Ergebnisse aus UltraStar](statistics.md#ergebnisse-aus-ultrastar) zählen
-wie alle anderen.
+wie alle anderen. Ein Klick darauf öffnet die ganze [Rangliste](song-selection.md#die-rangliste) des Songs.
+
+<!-- id: SongDifficulty -->
+### Schwierigkeit anzeigen
+
+Zeigt neben dem Song mit einem bis fünf Punkten, wie schwer er ist. Normalerweise ist das an.
 
 <!-- id: SongCounter -->
 ### Songzähler

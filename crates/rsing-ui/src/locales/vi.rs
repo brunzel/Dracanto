@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "Chỉ bài có đánh dấu liên khúc"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "Nếu không nhấn phím nào, phần chọn bài hát sẽ chuyển sang một bài ngẫu nhiên sau thời gian này hoặc khi bài hát kết thúc."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "Chữ bạn gõ sẽ tìm bài hát cả theo lời, không chỉ theo tên bài và nghệ sĩ."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "Nội dung bên cạnh bài hát: kỷ lục và kết quả tốt nhất của bạn, hoặc ba người hát hay nhất. Bài song ca hiện kỷ lục của từng bè."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "Nội dung bên cạnh bài hát: kỷ lục và kết quả tốt nhất của bạn, hoặc ba hay năm người hát hay nhất. Bài song ca hiện kỷ lục của từng bè."),
     ("Show the place of the selected song and the number of songs in the group.", "Hiện vị trí của bài đang chọn và số bài trong nhóm."),
     ("Volume of the song that plays in the song selection.", "Âm lượng của bài hát phát khi chọn bài hát."),
     ("How long the preview takes to reach its volume.", "Đoạn nghe thử mất bao lâu để đạt đủ âm lượng."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "Hát trộn thứ tự"),
     ("F9: sing now · Shift+F9: shuffled", "F9: hát ngay · Shift+F9: trộn"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Liên khúc cần {needed} bài phù hợp. Nguồn bài hát đã chọn chỉ có {n}."),
+    ("Top 5", "Top 5"),
+    ("Show difficulty", "Hiện độ khó"),
+    ("Show beside a song how hard it is, with one to five dots.", "Hiện bên cạnh bài hát độ khó của nó, bằng một đến năm chấm."),
+    ("Ranking", "Bảng xếp hạng"),
+    ("Nobody has a result here yet.", "Ở đây chưa ai có kết quả."),
 ]

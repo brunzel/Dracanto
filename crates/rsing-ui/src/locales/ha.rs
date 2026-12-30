@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "Waƙoƙi masu alamar haɗi kawai"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "Idan ba a danna maɓalli ba, zaɓin waƙa yana komawa kan wata waƙa ta bazata bayan wannan lokaci ko idan waƙar ta ƙare."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "Rubutun da ka yi yana nemo waƙoƙi ta kalmominsu ma, ba ta suna da mawaƙi kawai ba."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "Abin da ke gefen waƙa: babban makinta da mafi kyawun naka, ko mawaƙa uku mafi kyau. Waƙoƙin mutum biyu suna nuna babban makin kowace murya."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "Abin da ke gefen waƙa: babban makinta da mafi kyawun naka, ko mawaƙa uku ko biyar mafi kyau. Waƙoƙin mutum biyu suna nuna babban makin kowace murya."),
     ("Show the place of the selected song and the number of songs in the group.", "Yana nuna wurin waƙar da aka zaɓa da yawan waƙoƙin da ke cikin rukunin."),
     ("Volume of the song that plays in the song selection.", "Ƙarar waƙar da ke tashi a zaɓin waƙa."),
     ("How long the preview takes to reach its volume.", "Tsawon lokacin da samfoti yake ɗauka kafin ya kai cikakkiyar ƙararsa."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "Rera a gauraye"),
     ("F9: sing now · Shift+F9: shuffled", "F9: rera yanzu · Shift+F9: a gauraye"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Haɗi yana buƙatar waƙoƙi {needed} da suka dace. Waɗanda aka zaɓa suna da {n} kawai."),
+    ("Top 5", "5 na farko"),
+    ("Show difficulty", "Nuna wahala"),
+    ("Show beside a song how hard it is, with one to five dots.", "Yana nuna a gefen waƙa yadda take da wahala, da ɗigo ɗaya zuwa biyar."),
+    ("Ranking", "Jerin matsayi"),
+    ("Nobody has a result here yet.", "Har yanzu babu wanda yake da sakamako a nan."),
 ]

@@ -1070,7 +1070,7 @@
     ("Only songs with medley tags", "Только песни с метками попурри"),
     ("Without a key press, the song selection goes on to a random song after this time or when the song has ended.", "Если не нажимать клавиши, выбор песни через это время или в конце песни переходит к случайной песне."),
     ("Typed text finds songs by their lyrics, not only by title and artist.", "Введённый текст находит песни и по словам, а не только по названию и исполнителю."),
-    ("What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.", "Что стоит рядом с песней: рекорд и твой лучший результат или три лучших певца. В дуэтах виден рекорд каждой партии."),
+    ("What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.", "Что стоит рядом с песней: рекорд и твой лучший результат либо три или пять лучших певцов. В дуэтах виден рекорд каждой партии."),
     ("Show the place of the selected song and the number of songs in the group.", "Показывать место выбранной песни и число песен в группе."),
     ("Volume of the song that plays in the song selection.", "Громкость песни, которая играет при выборе песни."),
     ("How long the preview takes to reach its volume.", "За какое время превью набирает свою громкость."),
@@ -1261,4 +1261,9 @@
     ("Sing shuffled", "Петь вперемешку"),
     ("F9: sing now · Shift+F9: shuffled", "F9: петь сейчас · Shift+F9: вперемешку"),
     ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Для попурри нужно подходящих песен: {needed}. В выбранном источнике их только {n}."),
+    ("Top 5", "Топ-5"),
+    ("Show difficulty", "Показывать сложность"),
+    ("Show beside a song how hard it is, with one to five dots.", "Показывает рядом с песней, насколько она сложная: от одной до пяти точек."),
+    ("Ranking", "Рейтинг"),
+    ("Nobody has a result here yet.", "Здесь пока ни у кого нет результата."),
 ]

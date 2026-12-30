@@ -9,9 +9,11 @@
    [playlist](playlists.md).
 5. **About the song:** year, language, genres and length. After it was sung, the record
    with its holder and the best result of the first singer are on the right. You can have
-   [other results](settings.md#best-results-of-a-song) there.
+   [other results](settings.md#best-results-of-a-song) there. A click on them opens
+   [the ranking](#the-ranking).
 6. **Difficulty** of the song itself, one to five marks. The game estimates it from the
    range, the number of different tones, the leaps and the speed. For rap only the speed counts.
+   You can [hide it](settings.md#show-difficulty) in the settings.
 
 ## Browse
 
@@ -50,10 +52,18 @@ lyrics, the line appears below the cover. `Esc` clears the search.
 | **Medley from this group** | sings up to 90 songs of the group in random order, a playlist in its own order |
 | **Playlists** | shows all [playlists](playlists.md), like `Shift+F5` |
 | **Add to favorites** | marks the song, like `F3` |
+| **Ranking** | shows [everybody who sang the song](#the-ranking) |
 | **Random song from all groups** | goes to another song, like `Shift+Tab` |
 | **Playback without singing** | [plays songs at random](#playback-without-singing), like `F7` |
 | **Check song file** | [looks for mistakes](editor.md#check-a-song-file) in the notes |
 | **Edit song** | opens the [song editor](editor.md) |
+
+<!-- id: Ranking -->
+## The ranking
+
+It lists everybody who sang the song, each of them once with their best result and its date. Open
+it with a click on the results beside the song, or in the song menu. `↑` and `↓` scroll, `←` and `→`
+change the difficulty, in a duet also the part. First you see the difficulty of the first singer.
 
 <!-- id: Playback -->
 ## Playback without singing

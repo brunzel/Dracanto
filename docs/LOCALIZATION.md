@@ -48,7 +48,7 @@ The English text is the key. `crates/rsing-ui/src/i18n.rs` offers:
 | `message("{name} picks the song", &[("name", name)])` | a text with named placeholders |
 | `pad::hint("Enter = select   Esc = back")` | a line with keys, see [Hints with keys](#hints-with-keys) |
 
-Each of the 21 catalogs holds 1,240 texts. A text that is in none of them appears in
+Each of the 21 catalogs holds 1,245 texts. A text that is in none of them appears in
 English. No test reports that.
 
 What goes through the catalog:

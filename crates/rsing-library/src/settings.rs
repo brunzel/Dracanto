@@ -245,6 +245,8 @@ pub struct Settings {
     pub best_list: crate::BestList,
     /// Place of the selected song and number of songs.
     pub song_counter: bool,
+    /// How hard a song is stands beside it.
+    pub song_difficulty: bool,
     /// Volume (0..100) of the preview, how long it takes to get there, and
     /// whether it has a picture.
     pub preview_volume: i64,
@@ -399,6 +401,7 @@ impl Default for Settings {
             shuffle: crate::ShuffleTime::default(),
             best_list: crate::BestList::default(),
             song_counter: false,
+            song_difficulty: true,
             preview_volume: 100,
             preview_fade_ms: 750,
             preview_video: true,
@@ -641,6 +644,7 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Pa
         ("every_version", &mut settings.every_version),
         ("search_lyrics", &mut settings.search_lyrics),
         ("song_counter", &mut settings.song_counter),
+        ("song_difficulty", &mut settings.song_difficulty),
         ("preview_video", &mut settings.preview_video),
         ("medley_tagged", &mut settings.medley_tagged),
     ] {
@@ -868,6 +872,7 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
         "shuffle": settings.shuffle.code(),
         "best_list": settings.best_list.code(),
         "song_counter": settings.song_counter,
+        "song_difficulty": settings.song_difficulty,
         "preview_volume": settings.preview_volume,
         "preview_fade_ms": settings.preview_fade_ms,
         "preview_video": settings.preview_video,
