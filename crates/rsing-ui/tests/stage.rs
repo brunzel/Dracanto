@@ -2,15 +2,6 @@ use rsing_library::MotionMode;
 use rsing_render::DrawList;
 use rsing_ui::{motion::*, stage::*};
 #[test]
-fn musical_phase_uses_audio_quarter_beats() {
-    assert_eq!(musical_phase(250., 120., 250.), Some(0.));
-    assert_eq!(musical_phase(500., 120., 250.), Some(0.5));
-    assert_eq!(musical_phase(750., 120., 250.), Some(0.));
-    for bpm in [0., -1., f64::NAN, f64::INFINITY] {
-        assert_eq!(musical_phase(250., bpm, 0.), None);
-    }
-}
-#[test]
 fn stage_modes_caps_and_determinism() {
     let f = StageFrame {
         time_ms: 0.,

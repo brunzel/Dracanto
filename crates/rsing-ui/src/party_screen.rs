@@ -121,6 +121,8 @@ pub struct Scene<'a> {
     pub for_party: bool,
     pub option: OptionRow,
     pub mode: ModeTarget,
+    /// Songs of the source that suit a medley, for the list of modes.
+    pub medley_songs: usize,
     /// English name of the difficulty.
     pub difficulty: &'a str,
     pub party: Option<&'a Party>,
@@ -184,7 +186,8 @@ pub fn draw(scene: &Scene<'_>, c: &mut Canvas<'_>) {
             let action = |target| act(Target::Mode(target));
             let contest = contest_name(scene);
             let modes = &scene.options.modes;
-            crate::rules_screen::draw_modes(c, contest, modes, scene.mode, scene.videos, action);
+            let (songs, focus, veil) = (scene.medley_songs, scene.mode, scene.videos);
+            crate::rules_screen::draw_modes(c, contest, modes, songs, focus, veil, action);
         }
         Page::Round => draw_round(scene, c),
         Page::Table => draw_table(scene, c),

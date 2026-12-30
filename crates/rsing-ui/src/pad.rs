@@ -203,7 +203,7 @@ mod tests {
     }
 
     /// Every hint that is shown with [`hint`], and how many signs it gets.
-    const HINTS: [(&str, usize); 23] = [
+    const HINTS: [(&str, usize); 24] = [
         (
             "Up/Down = choose   Left/Right = change   Enter = open   Del = reset   Esc = back",
             5,
@@ -225,6 +225,7 @@ mod tests {
         ("Enter: continue · Esc: leave challenge", 2),
         ("Enter adds the selected song", 1),
         ("F9: sing now", 1),
+        ("F9: sing now · Shift+F9: shuffled", 1),
         (
             "1-6 = player   Up/Down = device   Left/Right = channel   Delete = hide or show   Esc = back",
             5,

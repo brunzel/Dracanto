@@ -8,7 +8,7 @@ fn trailing_word_spaces_reach_display_and_unicode_highlight_ranges() {
     let song = rsing_format::parse_song(
         "#BPM:120\n#GAP:800\n: 0 2 0 Grü\n: 2 2 0 ße \n: 4 4 2 ~\n: 8 2 0 an \n: 10 2 0 euch\nE",
     );
-    let (lyric, highlights) = build_line_lyric(&song.lines[0], 120.0, 800.0);
+    let (lyric, highlights) = build_line_lyric(&song.lines[0], 120.0, 800.0, false);
     assert_eq!(lyric, "Grüße an euch");
     assert_eq!(lyric, song.lines[0].lyric());
     let syllables: Vec<String> = highlights
@@ -45,7 +45,7 @@ E
 fn line_lyric_and_ranges() {
     let song = parse_song(TXT);
     let line = &song.lines[0];
-    let (lyric, highlights) = build_line_lyric(line, 120.0, 0.0);
+    let (lyric, highlights) = build_line_lyric(line, 120.0, 0.0, false);
     // BPM 120 -> 125 ms/beat (bpm*4). The "~" melisma merges into the previous
     // syllable's window (no own text): la(0..4) holds through (4..8).
     assert_eq!(lyric, "lala");
@@ -58,10 +58,52 @@ fn line_lyric_and_ranges() {
     assert!((highlights[1].end_ms - 1500.0).abs() < 1e-9);
 }
 
+/// Every held note has its tilde behind the syllable, with a color of its own.
+#[test]
+fn tildes_stand_behind_the_syllable_that_is_held() {
+    let song = parse_song(
+        "#BPM:120\n#GAP:0\n: 0 4 0 my \n: 4 2 2 ~\n* 6 2 4 ~\n: 8 4 0 hea\n: 12 2 2 ~ven\n: 14 2 0 lo~\nE",
+    );
+    let line = &song.lines[0];
+    let cut = |lyric: &str, highlights: &[rsing_ui::lyrics::NoteHighlight]| -> Vec<String> {
+        let part = |h: &rsing_ui::lyrics::NoteHighlight| {
+            let of = lyric.chars().skip(h.char_start);
+            of.take(h.char_end - h.char_start).collect()
+        };
+        highlights.iter().map(part).collect()
+    };
+    let (lyric, highlights) = build_line_lyric(line, 120.0, 0.0, true);
+    assert_eq!(lyric, "my~~ hea~venlo~");
+    let syllables = cut(&lyric, &highlights);
+    assert_eq!(syllables, ["my", "~", "~", "hea", "~ven", "lo~"]);
+    let times: Vec<_> = highlights.iter().map(|h| (h.start_ms, h.end_ms)).collect();
+    let expected = [(0.0, 500.0), (500.0, 750.0), (750.0, 1_000.0)];
+    assert_eq!(times[..3], expected);
+    let golden: Vec<_> = highlights.iter().map(|h| h.golden).collect();
+    assert_eq!(golden, [false, false, true, false, false, false]);
+
+    // Without them everything is as if the file had none.
+    let (lyric, highlights) = build_line_lyric(line, 120.0, 0.0, false);
+    assert_eq!(
+        (lyric.as_str(), lyric.clone()),
+        ("my heavenlo", line.lyric())
+    );
+    assert_eq!(cut(&lyric, &highlights), ["my", "hea", "ven", "lo"]);
+    assert_eq!(
+        (highlights[0].end_ms, highlights[0].golden),
+        (1_000.0, true)
+    );
+
+    // A line can begin with a held note.
+    let song = parse_song("#BPM:120\n: 0 4 0 ~\n: 4 4 0  oh\nE");
+    let text = |tildes| build_line_lyric(&song.lines[0], 120.0, 0.0, tildes).0;
+    assert_eq!((text(true).as_str(), text(false).trim()), ("~ oh", "oh"));
+}
+
 #[test]
 fn progress_and_line_window() {
     let song = parse_song(TXT);
-    let (_, highlights) = build_line_lyric(&song.lines[0], 120.0, 0.0);
+    let (_, highlights) = build_line_lyric(&song.lines[0], 120.0, 0.0, false);
     let progress = |ms| [0, 1].map(|i| highlights[i].progress_at(ms));
     // The melisma extends the first syllable to 0..1000 ms; the second one
     // lasts from 1000 to 1500 ms.
@@ -86,7 +128,7 @@ fn a_rest_shows_the_next_line_without_starting_the_highlight() {
     let index = |ms| current_line_index(&song.lines, 120.0, 800.0, ms);
     assert_eq!(index(2049.0), 0);
     assert_eq!(index(2050.0), 1);
-    let (lyric, highlights) = build_line_lyric(&song.lines[1], 120.0, 800.0);
+    let (lyric, highlights) = build_line_lyric(&song.lines[1], 120.0, 800.0, false);
     assert_eq!(lyric, "next");
     assert_eq!(highlights[0].progress_at(2050.0), 0.0);
     assert_eq!(highlights[0].progress_at(2550.0), 0.5);
@@ -120,7 +162,7 @@ fn the_entry_is_counted_down_after_the_intro_and_long_rests_only() {
 #[test]
 fn gap_shifts_everything() {
     let song = parse_song(TXT);
-    let (lyric, highlights) = build_line_lyric(&song.lines[0], 120.0, 800.0);
+    let (lyric, highlights) = build_line_lyric(&song.lines[0], 120.0, 800.0, false);
     assert_eq!(lyric, "lala");
     assert!((highlights[0].start_ms - 800.0).abs() < 1e-9);
 }

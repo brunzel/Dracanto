@@ -46,14 +46,16 @@ fn py_round(pitch: f64) -> f64 {
     pitch.round_ties_even()
 }
 
+/// The name of a pitch without its octave, such as `"A"`; 0 is a C.
+pub fn note_name(pitch: i64) -> &'static str {
+    NOTE_NAMES[pitch.rem_euclid(12) as usize]
+}
+
 /// Return the nearest note name with octave (e.g. `"A4"`) for a pitch.
 pub fn pitch_to_note(pitch: f64) -> String {
-    let midi = py_round(pitch) as i64 + 60;
-    format!(
-        "{}{}",
-        NOTE_NAMES[midi.rem_euclid(12) as usize],
-        midi.div_euclid(12) - 1
-    )
+    let pitch = py_round(pitch) as i64;
+    let octave = (pitch + 60).div_euclid(12) - 1;
+    format!("{}{octave}", note_name(pitch))
 }
 
 /// Deviation in cents (`+50` = sharp) from the nearest semitone.

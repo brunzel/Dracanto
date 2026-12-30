@@ -135,6 +135,7 @@
 |---|---|
 | `Enter` | Add to the queue |
 | `F9` | Sing now |
+| `Shift+F9` | Sing shuffled |
 | `Shift+Page Up` `Shift+Page Down` | Turn the pages of the queue |
 | `Delete` | Take the last song out of the queue |
 
@@ -145,6 +146,7 @@
 | `Enter` | Open, or sort by this column |
 | `A–Z` | Search |
 | `F2` | Show one player only |
+| `Delete` | Delete results |
 | `Page Up` `Page Down` | Previous or next page |
 | `F5` | Retry saving |
 | `F6` | Continue without recording |

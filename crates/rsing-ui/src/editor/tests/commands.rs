@@ -896,6 +896,36 @@ fn medley_tags_stay_with_their_notes() {
     assert_eq!(tagged(&editor), (Some(34), None));
 }
 
+/// The timeline shows what the file says, also between the notes and one alone.
+#[test]
+fn the_marks_of_the_timeline_need_no_note() {
+    use crate::editor::Marks;
+    // 60 BPM: four beats are a second, and the song begins after two seconds.
+    let song = |tags: &str| {
+        editor(&format!(
+            "#BPM:60\n#GAP:2000\n{tags}: 0 4 0 a\n: 40 4 0 b\nE\n"
+        ))
+    };
+    assert_eq!(song("").marks(), Marks::default());
+    let marks = song("#MEDLEYSTARTBEAT:17\n").marks();
+    assert_eq!((marks.preview, marks.medley), (None, [Some(17.0), None]));
+    let both = song("#PREVIEWSTART:4.5\n#MEDLEYSTARTBEAT:0\n#MEDLEYENDBEAT:22\n");
+    assert_eq!(
+        both.medley(),
+        (Some(at(0, 0, 0)), None),
+        "no note ends there"
+    );
+    let marks = both.marks();
+    assert_eq!(marks.preview, Some(10.0));
+    assert_eq!(marks.medley, [Some(0.0), Some(22.0)]);
+    // A preview at 0 is none, as everywhere.
+    assert_eq!(song("#PREVIEWSTART:0\n").marks(), Marks::default());
+    // The tags of a medley mean nothing in a duet.
+    let duet = "#BPM:60\n#MEDLEYSTARTBEAT:0\n#PREVIEWSTART:1\nP1\n: 0 4 0 a\nP2\n: 4 4 0 b\nE\n";
+    let marks = editor(duet).marks();
+    assert_eq!((marks.preview, marks.medley), (Some(4.0), [None, None]));
+}
+
 #[test]
 fn no_medley_in_duets_and_relative_songs() {
     let relative = SOLO.replace("#GAP:1000\n", "#GAP:1000\n#RELATIVE:yes\n");

@@ -41,6 +41,7 @@ impl From<&SingingPrefs> for StageOptions {
                 effect: prefs.lyric_effect,
                 golden: prefs.golden_syllables,
                 names: prefs.note_names,
+                tildes: prefs.tildes,
             },
         }
     }

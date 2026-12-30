@@ -630,6 +630,23 @@ fn only_modes_that_can_be_played_are_offered() {
     );
 }
 
+/// The list locks the same modes that a contest leaves out.
+#[test]
+fn a_medley_says_how_many_songs_it_needs() {
+    let locked = |songs| -> Vec<Mode> {
+        let lacking = |m: &Mode| m.songs_needed(songs).is_some();
+        Mode::ALL.into_iter().filter(lacking).collect()
+    };
+    let medleys: Vec<_> = Mode::ALL
+        .into_iter()
+        .filter(|m| m.medley().is_some())
+        .collect();
+    assert_eq!(medleys.len(), 7);
+    assert_eq!((locked(0), locked(4)), (medleys.clone(), medleys));
+    assert_eq!(Mode::Medley.songs_needed(4), Some(5));
+    assert!(locked(5).is_empty() && locked(usize::MAX).is_empty());
+}
+
 /// The ink follows the lead only when everybody has finished the same line.
 #[test]
 fn ink_runs_over_the_notes_of_whoever_leads() {

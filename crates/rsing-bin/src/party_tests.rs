@@ -531,6 +531,49 @@ fn the_options_are_kept_and_lead_back_where_they_came_from() {
 }
 
 #[test]
+fn medleys_are_locked_while_the_source_has_too_few_songs() {
+    let mut app = app();
+    for song in &mut app.game.library[4..] {
+        song.medley = None;
+    }
+    let place = |mode| Mode::ALL.into_iter().position(|m| m == mode).unwrap();
+    let medley = place(Mode::Medley);
+    let click = |app: &mut App, target| app.party_click(Target::Mode(target));
+    for party in [true, false] {
+        app.open_contest_options(party);
+        app.open_mode_list(false);
+        assert_eq!(app.contest.medley_songs, 4);
+        let on = |app: &App, mode| contest::selected_modes(&app.settings, party).contains(&mode);
+        let before = on(&app, Mode::Medley);
+        click(&mut app, ModeTarget::Mode(medley));
+        press(&mut app, &[KeyCode::Space, KeyCode::Enter]);
+        assert_eq!(on(&app, Mode::Medley), before, "it cannot be ticked");
+        assert_eq!(app.contest.mode, ModeTarget::Mode(medley), "but asked");
+        click(&mut app, ModeTarget::Mode(place(Mode::Blind)));
+        assert_ne!(on(&app, Mode::Blind), party, "the others can");
+        // What was selected before stays selected for a larger source.
+        click(&mut app, ModeTarget::All);
+        assert!(on(&app, Mode::Medley));
+        let medley_of = |app: &mut App, songs: usize| {
+            let part = app.game.library[0].medley;
+            app.game.library[4].medley = part.filter(|_| songs > 4);
+            app.open_mode_list(false);
+            assert_eq!(app.contest.medley_songs, songs);
+        };
+        medley_of(&mut app, 5);
+        assert!(on(&app, Mode::Medley));
+        click(&mut app, ModeTarget::Mode(medley));
+        assert!(!on(&app, Mode::Medley));
+        medley_of(&mut app, 4);
+    }
+    // A song needs its tag if the players want that.
+    app.settings.medley_tagged = true;
+    app.game.library[0].medley.as_mut().unwrap().automatic = true;
+    app.open_mode_list(true);
+    assert_eq!(app.contest.medley_songs, 3);
+}
+
+#[test]
 fn the_pages_show_the_source_without_looking_for_its_songs() {
     let mut app = app();
     let list = app.panels.lists.create("Mix").unwrap();
@@ -830,13 +873,14 @@ fn a_full_bar_rings_once() {
 }
 
 /// Pictures for looking at the pages, see the scenes of the main tests.
-pub(crate) const SCENES: [&str; 11] = [
+pub(crate) const SCENES: [&str; 12] = [
     "party-setup",
     "party-setup-three",
     "party-options",
     "party-modes",
     "party-modes-collage",
     "party-modes-none-collage",
+    "party-modes-locked",
     "party-round-empty",
     "party-round",
     "party-round-medley",
@@ -900,6 +944,11 @@ pub(crate) fn scene(
     }
     party.presentation_ms = 400.0;
     contest.party = Some(party);
+    if name == "party-modes-locked" {
+        contest.medley_songs = 4;
+        let medley = Mode::ALL.iter().position(|mode| *mode == Mode::Medley);
+        contest.mode = ModeTarget::Mode(medley.unwrap());
+    }
     contest.page = match name {
         "party-options" => Page::Options,
         _ if name.starts_with("party-modes") => Page::Modes,

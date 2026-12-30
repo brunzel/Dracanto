@@ -62,10 +62,12 @@ boundary remain joined; gaps in note timing do not imply spaces. Boundaries
 survive intervening `~` continuation notes, and mixed leading/trailing styles
 produce a single separating space.
 
-A `~` lyric continues the previous syllable without adding visible text. It
+A `~` lyric continues the previous syllable. It
 still has its own authored pitch and duration on the note sheet, and scoring
-follows its NoteType. A `~` attached to letters (`~oh`, `lo~`) is only a mark and
-is not shown. At BPM 120, for example, a Length of 8 lasts 1000 ms
+follows its NoteType. While singing, the tilde stands directly behind the syllable;
+**Show tildes in the lyrics** turns that off, and then the time of the note belongs
+to the syllable. The same holds for a `~` attached to letters (`~oh`, `lo~`). Search,
+preview and phones never show tildes. At BPM 120, for example, a Length of 8 lasts 1000 ms
 (`8 × 60000 / (120 × 4)`), regardless of the lyric marker.
 
 | Symbol | Name | Meaning |

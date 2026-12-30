@@ -9,9 +9,11 @@
    [Playlist](playlists.md) auf.
 5. **Über den Song:** Jahr, Sprache, Genres und Länge. Wurde er schon gesungen, stehen rechts
    der Rekord mit seinem Halter und der Bestwert des ersten Spielers. Du kannst dort auch
-   [andere Ergebnisse](settings.md#bestenliste-am-song) zeigen lassen.
+   [andere Ergebnisse](settings.md#bestenliste-am-song) zeigen lassen. Ein Klick darauf öffnet
+   [die Rangliste](#die-rangliste).
 6. **Schwierigkeit** des Songs selbst, ein bis fünf Punkte. Das Spiel schätzt sie aus Umfang,
-   Zahl der verschiedenen Töne, Sprüngen und Tempo. Bei Rap zählt nur das Tempo.
+   Zahl der verschiedenen Töne, Sprüngen und Tempo. Bei Rap zählt nur das Tempo. Du kannst sie in den
+   Einstellungen [ausblenden](settings.md#schwierigkeit-anzeigen).
 
 ## Blättern
 
@@ -50,10 +52,18 @@ gefunden, steht die Zeile unter dem Cover. `Esc` löscht die Suche.
 | **Medley aus dieser Gruppe** | singt bis zu 90 Songs der Gruppe in zufälliger Reihenfolge, eine Playlist in ihrer eigenen |
 | **Playlists** | zeigt alle [Playlists](playlists.md), wie `Umschalt+F5` |
 | **Zu den Favoriten** | merkt den Song, wie `F3` |
+| **Rangliste** | zeigt [alle, die den Song gesungen haben](#die-rangliste) |
 | **Zufälliger Song aus allen Gruppen** | geht zu einem anderen Song, wie `Umschalt+Tab` |
 | **Nur anhören** | [spielt zufällige Songs](#nur-anhören), wie `F7` |
 | **Songdatei prüfen** | [sucht Fehler](editor.md#eine-songdatei-prüfen) in den Noten |
 | **Song bearbeiten** | öffnet den [Song-Editor](editor.md) |
+
+<!-- id: Ranking -->
+## Die Rangliste
+
+Sie zeigt alle, die den Song gesungen haben, jeden einmal mit seinem besten Ergebnis und dem Datum. Du öffnest sie
+mit einem Klick auf die Ergebnisse neben dem Song oder im Songmenü. `↑` und `↓` blättern, `←` und `→` wechseln die
+Schwierigkeit, bei einem Duett auch die Stimme. Zuerst siehst du die Schwierigkeit des ersten Spielers.
 
 <!-- id: Playback -->
 ## Nur anhören
@@ -92,6 +102,7 @@ Danach kommen deine [Playlists](playlists.md) und die Gruppen deiner Sammlung. `
 | **Genre**, **Sprache**, **Edition** | aus den Angaben im Song. Ein Song mit zwei Genres ist in beiden Gruppen. |
 | **Jahrzehnt** | aus seinem Jahr |
 | **Anfangsbuchstabe** | vom Interpreten |
+| **Medley** | woher der [Ausschnitt für ein Medley](medley.md#die-ausschnitte) kommt: **Mit Marken**, **Automatisch gefunden** oder **Ohne Medley-Teil** |
 
 Songs ohne diese Angabe stehen am Ende in der Gruppe **Unbekannt**.
 

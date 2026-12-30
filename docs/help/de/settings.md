@@ -76,8 +76,8 @@ Songordner und Favoriten bleiben.
 <!-- id: GroupBy -->
 ### Songs gruppieren nach
 
-Wofür die Gruppen in der Songauswahl stehen: **Ordner**, **Genre**, **Jahrzehnt**, **Sprache**, **Edition**
-oder **Anfangsbuchstabe**. In der Songauswahl ändert es auch `F4`. Siehe
+Wofür die Gruppen in der Songauswahl stehen: **Ordner**, **Genre**, **Jahrzehnt**, **Sprache**, **Edition**,
+**Anfangsbuchstabe** oder **Medley**. In der Songauswahl ändert es auch `F4`. Siehe
 [Gruppen](song-selection.md#gruppen).
 
 <!-- id: SongSort -->
@@ -104,12 +104,18 @@ das aus.
 Was neben dem gewählten Song steht:
 
 - **Rekord und eigenes Ergebnis:** der Rekord und das beste Ergebnis des ersten Spielers
-- **Top 3:** die drei besten Sänger, jeder mit seinem besten Ergebnis
+- **Top 3** und **Top 5:** die drei oder fünf besten Sänger, jeder mit seinem besten Ergebnis. Bei fünf stehen
+  die Balken der Vorschau links unter Canti
 - **Aus:** nichts
 
 Es zählen die Ergebnisse auf der Schwierigkeit des ersten Spielers. Ein Duett zeigt stattdessen
 den Rekord jeder Stimme. [Ergebnisse aus UltraStar](statistics.md#ergebnisse-aus-ultrastar) zählen
-wie alle anderen.
+wie alle anderen. Ein Klick darauf öffnet die ganze [Rangliste](song-selection.md#die-rangliste) des Songs.
+
+<!-- id: SongDifficulty -->
+### Schwierigkeit anzeigen
+
+Zeigt neben dem Song mit einem bis fünf Punkten, wie schwer er ist. Normalerweise ist das an.
 
 <!-- id: SongCounter -->
 ### Songzähler
@@ -262,6 +268,13 @@ behält jede Stimme ihre Hälfte des Bildschirms.
 Wie hoch die Noten und Stimmen gezeichnet werden: **Klein**, **Normal** oder **Groß**. Was als Treffer
 zählt, ändert sich nicht.
 
+<!-- id: PitchLetters -->
+### Tonnamen am Notenblatt
+
+Am linken Rand des Notenblatts stehen die Namen der Töne: C, C#, D und so weiter, jeder auf der Höhe seiner
+Noten. Wird es eng, fallen zuerst die Töne mit # weg, dann alle außer C. In der Ansicht Retro passen sich die Namen
+jeder Zeile an. Normalerweise ist das aus.
+
 <!-- id: LyricsSize -->
 ### Liedtextgröße
 
@@ -282,6 +295,13 @@ Woran du die Silbe erkennst, die gerade gesungen wird:
 ### Goldene Silben
 
 Markiert die Silben, deren Noten doppelt zählen.
+
+<!-- id: Tildes -->
+### Tilden im Text zeigen
+
+Wird ein Vokal über mehrere Noten gehalten, steht hinter der Silbe für jede weitere Note eine Tilde:
+`my~~ heart`. Sie färbt sich, während ihre Note gesungen wird. Ist das aus, färbt sich die Silbe so lange, wie
+sie gehalten wird, und es steht keine Tilde da. Normalerweise ist das an.
 
 <!-- id: NoteNames -->
 ### Notennamen statt Silben

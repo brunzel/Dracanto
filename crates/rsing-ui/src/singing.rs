@@ -64,6 +64,8 @@ pub struct GameplayView<'a> {
     /// One note sheet for all who sing a voice, or one per singer.
     pub sheet_mode: SheetMode,
     pub note_size: NoteSize,
+    /// The names of the pitches stand at the left edge of the notes.
+    pub pitch_letters: bool,
     /// Time until the song starts, while it is counted in: the stage stands
     /// already, but scores and controls come in with the start.
     pub count_in_ms: Option<f64>,
@@ -106,6 +108,7 @@ impl<'a> GameplayView<'a> {
             large_lyrics: false,
             sheet_mode: SheetMode::default(),
             note_size: NoteSize::default(),
+            pitch_letters: false,
             count_in_ms: None,
             continues_at_ms: None,
             counted_ms: None,
@@ -270,6 +273,14 @@ impl<'a> Sheet<'a> {
         sheet::y_for(pitch, self.lo, self.hi, &self.layout)
     }
 
+    /// The names of the visible pitches, each at the height of its notes.
+    fn letters(&self) -> Vec<PlacedLetter> {
+        let semitone = self.layout.height / (self.hi - self.lo) as f32;
+        let edges = [self.panel.y, self.panel.bottom()];
+        let y = |pitch| self.y(pitch);
+        place_letters((self.lo, self.hi), semitone, y, edges, self.layout.scale)
+    }
+
     /// Bar of a note from left to right, at least a few pixels wide.
     fn bar(&self, note: &NoteTiming) -> (f32, f32) {
         let x0 = self.x(note.start_ms);
@@ -414,6 +425,9 @@ pub fn draw_gameplay(
     for sheet in fields.iter().filter(|_| sheet_alpha > 0.0) {
         let start = list.items.len();
         draw_sheet(list, &layout, sheet, view, show, full);
+        if view.pitch_letters {
+            draw_sheet_letters(text, gpu, list, sheet);
+        }
         list.present_since(start, [0.0, 0.0], sheet_alpha);
         // Text is not clipped with the notes.
         let start = list.items.len();
@@ -702,6 +716,64 @@ fn draw_sheet(
         list.present_since(lit, [0.0, 0.0], 0.3 + 0.7 * sheet.lit);
     }
     list.clip_since(start, panel);
+}
+
+/// Width of the dark edge below the letters of the pitches, at a scale of 1.
+const LETTERS_WIDTH: f32 = 36.0;
+/// From one letter to the next one there has to be this much room.
+const LETTER_HEIGHT: f32 = 11.0;
+
+/// A letter with the height of its middle.
+type PlacedLetter = (sheet::PitchLetter, f32);
+
+/// The letters of the pitches from `lo` to `hi` at the heights that `y` tells.
+/// Those that would stick out over the edges are left out.
+fn place_letters(
+    (lo, hi): (f64, f64),
+    semitone: f32,
+    y: impl Fn(f64) -> f32,
+    [top, bottom]: [f32; 2],
+    s: f32,
+) -> Vec<PlacedLetter> {
+    let half = LETTER_HEIGHT * s / 2.0;
+    sheet::pitch_letters(lo, hi, semitone, 2.0 * half)
+        .into_iter()
+        .map(|letter| (letter, y(f64::from(letter.pitch))))
+        .filter(|(_, y)| y - half >= top && y + half <= bottom)
+        .collect()
+}
+
+fn draw_letters(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    letters: &[PlacedLetter],
+    x: f32,
+    s: f32,
+) {
+    let font = FontSpec::body(12.5 * s);
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    for (letter, y) in letters {
+        let name = rsing_pitch::note_name(i64::from(letter.pitch));
+        let color = ON_SCRIM.with_alpha(if name.len() > 1 { 0.6 } else { 0.95 });
+        let x = x + if letter.aside { 10.0 * s } else { 0.0 };
+        let y = y - text.measure(name, font, None).1 / 2.0;
+        text.draw(device, queue, list, x, y, name, font, color, None);
+    }
+}
+
+/// The names of the pitches at the left edge of a sheet. Sung notes go on below them.
+fn draw_sheet_letters(text: &mut TextRenderer, gpu: &Gpu, list: &mut DrawList, sheet: &Sheet) {
+    let (panel, s) = (sheet.panel, sheet.layout.scale);
+    let start = list.items.len();
+    let (dark, clear) = (SCRIM.with_alpha(0.7), SCRIM.with_alpha(0.0));
+    let width = LETTERS_WIDTH * s;
+    let radius = 16.0 * s;
+    list.gradient(panel.x, panel.y, width, panel.h, radius, dark, clear, true);
+    draw_letters(text, gpu, list, &sheet.letters(), panel.x + 6.0 * s, s);
+    if sheet.lit < 1.0 {
+        list.present_since(start, [0.0, 0.0], 0.3 + 0.7 * sheet.lit);
+    }
 }
 
 /// Thickness of a note's frame; the singers fill the space inside it.
@@ -2915,6 +2987,77 @@ mod tests {
                 let color = player_color(player).resolved().0;
                 assert!(list.items.iter().any(|item| item.color[..3] == color[..3]));
             }
+        }
+    }
+
+    /// Every letter has the height of the notes that it names, while the view moves,
+    /// too. Without the setting nothing changes.
+    #[test]
+    fn letters_stand_at_the_height_of_their_notes() {
+        use rsing_library::SingScreen;
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        text.atlas.begin_frame(&gpu.device, &gpu.queue);
+        let song = rsing_format::parse_song(
+            "#BPM:120\n#GAP:0\n: 0 8 0 a\n: 8 8 9 b\n- 17\n: 40 8 20 c\n: 48 8 14 d\nE",
+        );
+        let voices = SongVoice::all(&song);
+        let samples = [Vec::new()];
+        let stage = StageLayout::new(1, false, 1280.0, 720.0);
+        let (mut ranges, mut named) = (std::collections::BTreeSet::new(), 0);
+        for step in 0..300 {
+            let now_ms = f64::from(step) * 20.0;
+            let view = GameplayView {
+                samples: &samples,
+                ..GameplayView::new(&voices)
+            };
+            let sheet = Sheet::new(&view, 0, 0, &stage, now_ms, None);
+            ranges.insert(sheet.lo.to_bits());
+            let letters = sheet.letters();
+            for note in &sheet.model.notes {
+                let middle = sheet.y(note.pitch);
+                let same = |(letter, _): &&PlacedLetter| f64::from(letter.pitch) == note.pitch;
+                if let Some((_, y)) = letters.iter().find(same) {
+                    assert!((y - middle).abs() < 0.01, "{now_ms}");
+                    named += 1;
+                }
+            }
+            // Every semitone has the same height, as between the lines.
+            let semitone = sheet.layout.height / (sheet.hi - sheet.lo) as f32;
+            for two in letters.windows(2) {
+                let semitones = (two[1].0.pitch - two[0].0.pitch) as f32;
+                let step = two[0].1 - two[1].1;
+                assert!((step - semitones * semitone).abs() < 0.01, "{two:?}");
+            }
+        }
+        assert!(named > 60, "{named}");
+        assert!(ranges.len() > 5, "the view moves");
+
+        // The same frame with and without them, in both looks.
+        for screen in [SingScreen::Normal, SingScreen::Retro] {
+            let mut drawn = |pitch_letters| {
+                let view = GameplayView {
+                    samples: &samples,
+                    names: &["Kim".to_string()],
+                    pitch_letters,
+                    ..GameplayView::new(&voices)
+                };
+                let mut show = Show::default();
+                show.set_options(crate::stage_extras::StageOptions {
+                    screen,
+                    ..Default::default()
+                });
+                let mut list = DrawList::new();
+                draw_gameplay(
+                    &mut text, &gpu, &mut list, 500.0, &view, &mut show, 1280.0, 720.0,
+                );
+                list.items.len()
+            };
+            let (off, on) = (drawn(false), drawn(true));
+            assert!(on >= off + 5, "{off} {on}");
         }
     }
 

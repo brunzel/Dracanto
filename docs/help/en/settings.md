@@ -80,7 +80,7 @@ language, players, microphones, song folders and favorites stay.
 ### Group songs by
 
 What the groups in the song selection stand for: **Folder**, **Genre**, **Decade**,
-**Language**, **Edition** or **Letter**. `F4` in the song selection changes it as well. See
+**Language**, **Edition**, **Letter** or **Medley**. `F4` in the song selection changes it as well. See
 [Groups](song-selection.md#groups).
 
 <!-- id: SongSort -->
@@ -108,11 +108,18 @@ artist.
 What stands beside the selected song:
 
 - **Record and own best:** the record and the best result of the first singer
-- **Top 3:** the three best singers, each with their best result
+- **Top 3** and **Top 5:** the three or five best singers, each with their best result. With
+  five, the bars of the preview stand on the left under Canti
 - **Off:** nothing
 
 The results are those at the difficulty of the first singer. A duet shows the record of each
 part instead. [Results from UltraStar](statistics.md#results-from-ultrastar) count like all others.
+A click on them opens the whole [ranking](song-selection.md#the-ranking) of the song.
+
+<!-- id: SongDifficulty -->
+### Show difficulty
+
+Shows beside a song how hard it is, with one to five dots. Normally it is on.
 
 <!-- id: SongCounter -->
 ### Song counter
@@ -265,6 +272,13 @@ one of their own. In a duet, each part keeps its half of the screen.
 How high the notes and the voices are drawn: **Small**, **Normal** or **Large**. What counts
 as a hit does not change.
 
+<!-- id: PitchLetters -->
+### Note letters on the note sheet
+
+The names of the tones stand at the left edge of the note sheet: C, C#, D and so on, each at
+the height of its notes. Where it is narrow, the tones with a # go first, then all but C. On the
+screen Retro, the names fit every line anew. Normally this is off.
+
 <!-- id: LyricsSize -->
 ### Lyrics size
 
@@ -285,6 +299,13 @@ How a syllable shows that it is sung now:
 ### Golden syllables
 
 Marks the syllables whose notes count twice.
+
+<!-- id: Tildes -->
+### Show tildes in the lyrics
+
+When a vowel is held over several notes, a tilde stands behind the syllable for every further
+note: `my~~ heart`. It takes its color while its note is sung. When this is off, the syllable
+keeps its color for as long as it is held, and no tilde is shown. Normally this is on.
 
 <!-- id: NoteNames -->
 ### Note names instead of words

@@ -233,16 +233,19 @@ pub enum GroupBy {
     Edition,
     /// First letter of the artist.
     Letter,
+    /// Where the part for a medley comes from, if there is one.
+    Medley,
 }
 
 impl GroupBy {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Folder,
         Self::Genre,
         Self::Decade,
         Self::Language,
         Self::Edition,
         Self::Letter,
+        Self::Medley,
     ];
 
     pub fn code(self) -> &'static str {
@@ -253,6 +256,7 @@ impl GroupBy {
             Self::Language => "language",
             Self::Edition => "edition",
             Self::Letter => "letter",
+            Self::Medley => "medley",
         }
     }
 
@@ -355,16 +359,28 @@ pub enum BestList {
     Off,
     /// The three best singers, each with their best result.
     Top3,
+    /// The five best ones.
+    Top5,
 }
 
 impl BestList {
-    pub const ALL: [Self; 3] = [Self::Record, Self::Off, Self::Top3];
+    pub const ALL: [Self; 4] = [Self::Record, Self::Off, Self::Top3, Self::Top5];
+
+    /// How many singers stand there, each with their best result.
+    pub fn singers(self) -> usize {
+        match self {
+            Self::Top3 => 3,
+            Self::Top5 => 5,
+            Self::Record | Self::Off => 0,
+        }
+    }
 
     pub fn code(self) -> &'static str {
         match self {
             Self::Record => "record",
             Self::Off => "off",
             Self::Top3 => "top3",
+            Self::Top5 => "top5",
         }
     }
 

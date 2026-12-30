@@ -55,8 +55,8 @@ pub fn library_page(songs: &[SongIndexEntry], history: &SongHistory, q: &Query) 
         ];
         // Without results there is nothing to open.
         Row {
-            key: String::new(),
             cells,
+            ..Row::default()
         }
     });
     Page {

@@ -223,6 +223,7 @@ pub fn parse_song(text: &str) -> Song {
                     start_beat: start,
                     length,
                     pitch: if pitch_ok { pitch } else { 0 },
+                    written: written_text(parts.text, &text),
                     text,
                     space_before: has_lyric && starts_word,
                 };
@@ -293,6 +294,12 @@ fn visible_text(text: &str) -> String {
     let rest = text.replace('~', "");
     let rest = rest.trim();
     if rest.is_empty() { "~" } else { rest }.to_string()
+}
+
+/// What the file says, if it is more than the `visible` text.
+fn written_text(text: &str, visible: &str) -> Option<Box<str>> {
+    let text = text.trim();
+    (text != visible && text.contains('~')).then(|| text.into())
 }
 
 /// The lines of one part while the body is read. A solo chart needs only the

@@ -58,6 +58,8 @@ pub struct Note {
     pub length: f64,
     pub pitch: i32,
     pub text: String,
+    /// The syllable as the file has it, if tildes stand beside its letters (`~n`).
+    pub written: Option<Box<str>>,
     /// Authored word boundary before this syllable, normalized from leading
     /// lyric whitespace or trailing whitespace on a preceding note.
     pub space_before: bool,
@@ -66,6 +68,11 @@ pub struct Note {
 impl Note {
     pub fn end_beat(&self) -> f64 {
         self.start_beat + self.length
+    }
+
+    /// The syllable with the tildes of the file, which say that a vowel goes on.
+    pub fn with_tildes(&self) -> &str {
+        self.written.as_deref().unwrap_or(&self.text)
     }
 
     /// `~` marks a held/continuation syllable (no new text).

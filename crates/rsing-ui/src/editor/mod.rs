@@ -26,7 +26,7 @@ pub use keymap::{Cap, Chord, Key, Keymap, Press, Reach, Refusal, Shortcut, Unrea
 pub use layout::Target;
 pub use notice::{mistake, Became, Level, Notice};
 pub use play::{PlayPlan, Playing, Range, SongState};
-pub use state::{Editor, Effect, Mode};
+pub use state::{Editor, Effect, Marks, Mode};
 
 #[cfg(test)]
 mod tests;

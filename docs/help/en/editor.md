@@ -17,8 +17,11 @@ still loading, and also if it cannot be played.
   **Not saved** shows that there are unsaved changes.
 - **In the middle:** the notes of the current line. Golden notes have a star, freestyle
   notes are a slim outline, and rap notes are cut into blocks. A note without a length is a
-  slim, high mark. Flags show the start of the preview and the medley.
-- **Below:** a bar with all lines of the song, and the syllables of the line.
+  slim, high mark. Each note has its name on or above it (C, C#, D …); the octave stands at
+  the left edge. Flags show the start of the preview and the medley.
+- **Below:** a bar with all lines of the song, and the syllables of the line. On the bar an
+  arrow shows where the preview starts, and two square brackets show where the medley begins
+  and ends. A mark that is missing is not set.
 - **At the bottom:** buttons with their keys, and messages.
 
 ![The song editor with the notes of a line and the tools around them](pictures/editor.jpg)

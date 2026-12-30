@@ -70,7 +70,9 @@ of clip blends for 200 ms from the pose that is visible.
 | `lap` | 4.0 L | The end of a Challenge |
 | `sad` | 5.0 L | He asks whether he really has to go |
 
-- **Beat.** `bob` takes its phase from the audio position, BPM and `#GAP`, never from a timer.
+- **Beat.** `bob` takes its phase from the audio position, BPM and `#GAP`, never from a timer. The
+  clip bounces twice in one loop. Charts often carry a multiple of the real tempo, so beside the song
+  list the BPM is halved until he bounces at most 1.6 times per second (`preview_bob_phase`).
 - **Singing.** With one or two singers he stands on the upper edge of the note sheet. With three
   or more he only jumps for streaks. At least 8 seconds lie between two reactions. The views
   **Notes and lyrics** and **Lyrics only** hide him.

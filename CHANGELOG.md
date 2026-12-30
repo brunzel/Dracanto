@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Canti bobs calmly beside the song list, also with songs whose `#BPM` is a multiple of the real tempo
+- Medley: songs that are short altogether, for example only a chorus, are taken in full
+- Medley: **Sing shuffled** (`Shift+F9`) mixes the order of your list and keeps the songs of an artist apart
+- Challenge and party: the medley modes are locked while fewer than 5 suitable songs are there, and the list says so
+- Song selection: groups by medley (`F4`) show which songs have marks, an automatic part or none
+- Song selection: a click on the results beside a song, or **Ranking** in the song menu, shows everybody who sang it
+- Song selection: **Top 5** beside a song, and the difficulty can be hidden (**Settings → Songs**)
+- While singing: a tilde in the lyrics for every further note on which a syllable is held, as in the file. **Settings → Notes and lyrics** turns this off
+- While singing: the names of the tones (C, C#, D …) at the left edge of the note sheet, if you want (**Settings → Notes and lyrics**)
+- Statistics: delete results (`Delete`): only one, all of a day, a song or a singer, or all of them. The game asks first and keeps a copy
+- Song editor: every note has its name (C, C#, D …), and the bar with all lines shows the start of the preview and both ends of the medley clearly
+
 ## 1.4.1
 
 - Pitch detection hears much better beside loudspeakers, above all with phones and loud music. Fewer wrong octaves, also with headphones

@@ -101,6 +101,33 @@ a number, and the old one stays as it is. At the end you see the name of the new
 in its place with the name `Ultrastar.db`. If you have not imported your results from UltraStar before, they are
 not in the new file. It also has no ratings of songs, and how often a song was played is what the results say.
 
+<!-- id: DeleteResults -->
+## Deleting results
+
+Choose a row and press `Delete`, or open **Delete results** in the bar on the left. With the mouse, click your
+way to the round, and there on the singer. You see what can be deleted from this row, and how many results that is:
+
+- only this result
+- all of this day
+- all of this song; a duet and its version for one singer are two songs
+- all of this singer
+- all results
+
+Then the game asks once more.
+
+- Whoever sang along keeps their result. A round without results goes away, and a tournament goes with
+  its last round.
+- Won and lost duels only count while both results are there. The final standings of a tournament stay.
+- Profiles stay. How to delete them is described under [Profiles](players.md#profiles).
+- Results from UltraStar go, too. A new import of the same file brings them back.
+- A tournament that is still being played stays until it is finished.
+
+Before the first deletion after each start, the game copies all statistics into the file
+`statistics.before-delete.sqlite3`. It takes the place of the last copy. If the copy cannot be written, nothing is
+deleted. To get everything back, quit the game, delete the file `statistics.sqlite3` in its
+[data folder](data.md#where-it-is) and, if they are there, the two files that end with `-wal` and `-shm`. Then
+give the copy the name `statistics.sqlite3`. What was sung since the copy is missing then.
+
 ## When a result cannot be saved
 
 The game says so. `F5` tries again, `F6` goes on without recording. If you quit while

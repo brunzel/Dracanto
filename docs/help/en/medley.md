@@ -8,6 +8,8 @@ A medley strings together the best parts of several songs, for 1–6 players.
 - **Free choice:** you queue up to 90 songs yourself. `Enter` adds the selected song, a
   click on an entry of the queue removes it, `Delete` removes the last one, and `F9` starts the medley. `Shift+Page Up` and
   `Shift+Page Down` turn the pages of a long queue.
+  **Sing shuffled** or `Shift+F9` mixes the order. Songs of the same artist then do not follow each other as long
+  as there are enough others. Your queue stays as it is.
 - **[From the song selection](#from-the-song-selection):** five random songs of a group, or a list of your own.
 
 ![The song selection with the queue of a medley on the right](pictures/medley-queue.jpg)
@@ -26,11 +28,13 @@ The [song menu](song-selection.md#the-song-menu) can do the same, and it fills t
 ## The excerpts
 
 An excerpt is about a minute long. The game uses the medley marks of the song. If it has
-none, the game looks for a part with repeated lyrics and without long breaks. Songs
+none, the game looks for a part with repeated lyrics and without long breaks. A very short song with less
+than 20 seconds of singing, such as a single chorus, is sung in full. Songs
 without a suitable part do not appear, and neither do duets. With
 [Only songs with medley tags](settings.md#only-songs-with-medley-tags), only songs with marks appear.
 
-You can set the marks yourself in the [song editor](editor.md#song).
+You can set the marks yourself in the [song editor](editor.md#song). Which songs have none yet, or are in no
+medley at all, is shown by the song selection with `F4` in the [groups by **Medley**](song-selection.md#groups).
 
 ## From song to song
 

@@ -33,6 +33,8 @@ Modes that cannot be played are left out:
 - **Team Singing** needs a party with at least two singers in a team.
 - **The medleys** need five songs with a suitable excerpt. With
   [Only songs with medley tags](settings.md#only-songs-with-medley-tags), the song file has to name it.
+  If there are fewer, the list shows the medleys in gray with a lock, and you cannot select them. What you had
+  selected before counts again as soon as there are enough songs.
   If some of them turn out not to be playable and there is no other, the medley is shorter.
 - **Joker Bonus** needs at least four jokers.
 

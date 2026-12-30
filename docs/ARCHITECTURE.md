@@ -108,8 +108,9 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
   Other values of that tag are ignored, because the tag is often wrong.
 - **`#MP3` and `#RELATIVE`** are deprecated but frequent, so both work. In relative charts only
   the end of a phrase moves the offset, as in UltraStar Deluxe.
-- **Continuation notes** (`~`) are drawn and scored; only their text is suppressed. Word
-  boundaries survive them.
+- **Continuation notes** (`~`) are drawn and scored, and word boundaries survive them. `Note::text`
+  has no tildes beside letters, so search, preview and phones need no rule of their own.
+  `Note::written` keeps them for the lyrics while singing, where a setting decides.
 - **File names** that differ from the tag in case or accents only are accepted if exactly one
   file matches. Libraries move between systems with different rules for names.
 - **A song is either solo or a duet.** The parser fills the common lines or both parts, never a
@@ -176,7 +177,7 @@ The format itself is described in [SONG-FORMAT.md](SONG-FORMAT.md).
 - **The value of a chart** (`quality`) follows the mod named in the [credits](#credits): five
   values from 0 to 100, weighted. It is a pure function of the bytes and the best results.
 - **Editing needs a second representation.** `Song` normalizes on purpose: spaces become word
-  boundaries, `~` beside letters disappears, `#GAP` loses its fraction, unknown lines are dropped.
+  boundaries, `~` beside letters leaves the text, `#GAP` loses its fraction, unknown lines are dropped.
   That is right for scoring, lyrics and search, but a file written from it would lose all of
   this. The scan also reads every chart, and raw text would cost memory for nothing. So the editor
   works on `ChartDoc`, which keeps the lines of the file, whole beats and literal lyrics.
@@ -761,9 +762,9 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   Challenge have no such hint, because they cannot open the editor.
 - **F6 changes the order.** While a statistics error is shown, the key means "continue without
   recording" instead; the button on the screen always changes the order.
-- **F4 changes what the last groups are:** folder, genre, decade, language, edition or first letter. The
-  groups before them stay. A group is known by its code, in which case and accents do not matter, so
-  `Pop` and `pop` are one group. A song with two genres stands in both.
+- **F4 changes what the last groups are:** folder, genre, decade, language, edition, first letter or
+  medley part. The groups before them stay. A group is known by its code, in which case and accents do
+  not matter, so `Pop` and `pop` are one group. A song with two genres stands in both.
 - **Only the groups around the selected one are measured** in a frame. A library can have thousands.
 - **Shuffle** (`shuffle.rs`) counts only the time in which something is heard, so a slow disk does not
   skip songs. A song that cannot be heard is left after 8 seconds. Every key and click begins the time
@@ -917,7 +918,8 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
 
 - **The excerpt** is taken from the medley tags of the chart if they are valid. Otherwise it is
   chosen from the lyrics: 20 to 75 seconds of whole phrases, with repeated words, much singing and
-  a length near one minute. Song files are never changed.
+  a length near one minute. A song with less than 20 seconds from its first to its last note, for
+  example only a chorus, is sung in full. Song files are never changed.
 - **No duets,** as in the mod: one part may rest where the other has its chorus. The medley tags of
   a duet are ignored.
 - **Every excerpt has its own 0 to 10,000 points,** and the round shows the average. Notes are cut
@@ -942,6 +944,10 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
 - **Only songs with medley tags** is a setting for groups that do not trust the automatic choice. It
   holds for random medleys, for the list, for whole groups and for the medley rounds of a contest,
   which keep the choice of their start.
+- **A mixed order** of the list (`artists_apart`) keeps the songs of one artist apart. Chance alone would
+  often put two of them behind each other. The visible list keeps its order.
+- **The groups by medley part** (`F4`) hold every song exactly once: with valid tags, with a part that was
+  found, or without one. So nobody has to guess why a song is in no medley. The phones do not have them.
 - **The queue holds up to 90 songs.** It costs only indices, because no more than two excerpts are in
   memory.
 - **The end of an excerpt is fixed,** 2 seconds behind the last note. That is longer than any
@@ -1183,6 +1189,14 @@ SQLite, bundled with the program, in the folder of the settings.
   Mixed, everything else without a number of hits (`hit` is NULL), and every version leaves both out of
   records and averages. The song was sung all the same, so such a round counts as a play, in the
   list of the songs as in the statistics (`rounds` in `query.rs`).
+- **Deleted results are gone, but only after a copy** (`stats/erase.rs`). Every row of the statistics
+  carries what it is about: the place in a round or the line of an import, the song and the singer. The
+  name of a singer would not be enough, because two guests of a round can have the same one. One
+  transaction removes the results, the rounds and tournaments with nothing left, and what the payloads of
+  a remaining round say about the deleted singer. The round that is being sung and the tournament that is being
+  played are never touched, because their next result has to fit to what is stored. The first deletion
+  after a start copies the file to `statistics.before-delete.sqlite3`; without the copy nothing is deleted.
+  A deletion that fails is not tried again like other writes: results must not vanish later.
 - **Results follow an edited chart.** A change of notes or timing gives a chart a new key, and one
   transaction moves all results to it. If a solo song becomes a duet, they belong to part 1. If a
   duet becomes a solo song, the results of part 1 go along. Those of part 2 stay in the history and

@@ -149,6 +149,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         &[
             (&["Enter"], "Add to the queue"),
             (&["F9"], "Sing now"),
+            (&["Shift+F9"], "Sing shuffled"),
             (
                 &["Shift+PageUp", "Shift+PageDown"],
                 "Turn the pages of the queue",
@@ -162,6 +163,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["Enter"], "Open, or sort by this column"),
             (&["A–Z"], "Search"),
             (&["F2"], "Show one player only"),
+            (&["Delete"], "Delete results"),
             (&["PageUp", "PageDown"], "Previous or next page"),
             (&["F5"], "Retry saving"),
             (&["F6"], "Continue without recording"),

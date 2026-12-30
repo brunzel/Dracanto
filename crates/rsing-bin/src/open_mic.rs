@@ -164,7 +164,9 @@ impl App {
         };
         list.refresh(library, &context);
         let mut all = Vec::new();
-        for by in GroupBy::ALL {
+        // The page on the phone does not know the groups by medley part.
+        let known = |by: &GroupBy| *by != GroupBy::Medley;
+        for by in GroupBy::ALL.into_iter().filter(known) {
             list.set_grouping(by, library);
             for (group, songs) in list.shelves() {
                 let own = group.shares_library();
@@ -190,7 +192,11 @@ impl App {
         }
         Shelves {
             all,
-            by: self.settings.group_by.code().to_string(),
+            by: Some(self.settings.group_by)
+                .filter(known)
+                .unwrap_or_default()
+                .code()
+                .to_string(),
             sort: self.settings.song_sort.code().to_string(),
         }
     }

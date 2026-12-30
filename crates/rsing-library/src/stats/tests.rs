@@ -1,4 +1,5 @@
 use super::*;
+mod erase;
 mod lists;
 mod people;
 mod released;
@@ -482,6 +483,20 @@ fn writer_queue_retains_failed_commands_and_retries_in_order() {
     }
     assert_eq!(w.pending(), 2);
     assert!(!w.can_start());
+    // Results that were to be deleted meanwhile stay, now and later.
+    w.enqueue(Write::Erase(Erase::All)).unwrap();
+    assert_eq!(w.pending(), 3);
+    w.retry();
+    let mut refused = false;
+    while !refused {
+        let replies = w.poll();
+        refused = replies
+            .iter()
+            .any(|r| matches!(r, worker::Reply::Erased(Err(_))));
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(w.pending(), 2);
     lock.execute_batch("ROLLBACK").unwrap();
     w.retry();
     while !w.saved() {
@@ -1969,6 +1984,41 @@ fn everybody_leads_a_song_with_one_result_only() {
     assert_eq!(names(3), expected);
     assert_eq!(names(1), expected[..1]);
     assert_eq!(db.leaders("v1:other", 3).unwrap(), Leaders::default());
+}
+
+#[test]
+fn a_ranking_lists_every_singer_once_per_part_and_difficulty() {
+    let mut db = Store::memory().unwrap();
+    let (alex, sam) = (Person::named("Alex".into()), Person::named("Sam".into()));
+    let solo = start("one", vec![alex.clone(), sam.clone()]);
+    let key = fingerprint(&solo.song).unwrap();
+    assert_eq!(db.ranking(&key).unwrap(), Ranking::default());
+    sing(&mut db, &solo, &[9000, 6000]);
+    let again = start("two", vec![alex.clone(), Person::guest("Kim".into())]);
+    sing(&mut db, &again, &[8000, 7000]);
+    let told = |list: &[Ranked]| -> Vec<(String, i64)> {
+        list.iter().map(|r| (r.name.clone(), r.score)).collect()
+    };
+    let list = |entries: &[(&str, i64)]| -> Vec<(String, i64)> {
+        let own = |(name, score): &(&str, i64)| (name.to_string(), *score);
+        entries.iter().map(own).collect()
+    };
+    let ranking = db.ranking(&key).unwrap();
+    let expected = list(&[("Alex", 9000), ("Kim", 7000), ("Sam", 6000)]);
+    assert_eq!(told(&ranking[0][0]), expected);
+    assert!(ranking[0][0].iter().all(|r| r.sung > 0));
+    let others = ranking.iter().flatten().skip(1);
+    assert!(others.into_iter().all(Vec::is_empty));
+
+    // In a duet a singer can lead one part and be second in the other.
+    let first = duet("a", &[(&alex, 1), (&sam, 2)]);
+    let second = duet("b", &[(&sam, 1), (&alex, 2)]);
+    sing(&mut db, &first, &[5000, 4000]);
+    sing(&mut db, &second, &[5500, 3000]);
+    let ranking = db.ranking(&fingerprint(&first.song).unwrap()).unwrap();
+    assert!(ranking[0].iter().all(Vec::is_empty));
+    assert_eq!(told(&ranking[1][0]), list(&[("Sam", 5500), ("Alex", 5000)]));
+    assert_eq!(told(&ranking[2][0]), list(&[("Sam", 4000), ("Alex", 3000)]));
 }
 
 #[test]

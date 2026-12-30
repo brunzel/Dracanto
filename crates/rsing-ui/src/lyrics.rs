@@ -27,16 +27,22 @@ pub struct NoteHighlight {
 
 /// Build a line's display string and per-syllable char ranges + timing.
 ///
-/// Melisma notes (`~`) have no text; their time is merged into the previous
+/// Melisma notes (`~`) have no text. With `tildes` the tilde itself stands behind the
+/// syllable, with a time of its own. Without, their time is merged into the previous
 /// syllable so the vowel stays highlighted while it is held.
-pub fn build_line_lyric(line: &Line, bpm: f64, gap_ms: f64) -> (String, Vec<NoteHighlight>) {
+pub fn build_line_lyric(
+    line: &Line,
+    bpm: f64,
+    gap_ms: f64,
+    tildes: bool,
+) -> (String, Vec<NoteHighlight>) {
     let mut parts: Vec<String> = Vec::new();
     let mut highlights: Vec<NoteHighlight> = Vec::new();
     let mut pos = 0usize;
     for n in &line.notes {
         let start_ms = beat_to_ms(n.start_beat, bpm, gap_ms);
         let end_ms = beat_to_ms(n.end_beat(), bpm, gap_ms);
-        if n.is_melisma() {
+        if n.is_melisma() && !tildes {
             if let Some(last) = highlights.last_mut() {
                 last.end_ms = last.end_ms.max(end_ms);
                 last.golden |= n.note_type.golden();
@@ -48,8 +54,9 @@ pub fn build_line_lyric(line: &Line, bpm: f64, gap_ms: f64) -> (String, Vec<Note
             pos += 1;
         }
         let start = pos;
-        parts.push(n.text.clone());
-        pos += n.text.chars().count();
+        let syllable = if tildes { n.with_tildes() } else { &n.text };
+        parts.push(syllable.to_string());
+        pos += syllable.chars().count();
         highlights.push(NoteHighlight {
             char_start: start,
             char_end: pos,
@@ -335,7 +342,7 @@ pub struct LyricsCache {
 impl LyricsCache {
     /// How the words look from now on.
     pub fn set_look(&mut self, look: LyricLook) {
-        if look.names != self.look.names {
+        if (look.names, look.tildes) != (self.look.names, self.look.tildes) {
             self.lines.clear();
         }
         self.look = look;
@@ -358,7 +365,8 @@ impl LyricsCache {
             let named = (self.look.names != NoteNames::Off)
                 .then(|| lyric_look::with_note_names(line, self.look.names));
             let line = named.as_ref().unwrap_or(line);
-            let line = lay_out(text, line, scene.bpm, scene.gap_ms, m);
+            let tildes = self.look.tildes;
+            let line = lay_out(text, line, scene.bpm, scene.gap_ms, tildes, m);
             *slot = Some(std::rc::Rc::new(line));
         }
         slot.clone()
@@ -388,11 +396,13 @@ fn row_break(chars: &[char], highlights: &[NoteHighlight], starts: &[f32], width
         let at = highlights[i].char_start;
         at > 0 && chars[at - 1].is_whitespace()
     };
+    // A tilde belongs to the syllable before it.
+    let held = |i: usize| chars.get(highlights[i].char_start) == Some(&'~');
     // Scripts without spaces may break at every syllable.
     let any_space = (1..highlights.len()).any(spaced);
     let from_middle = |i: usize| (starts[i] / width.max(1.0) - 0.5).abs();
     let candidates: Vec<usize> = (1..highlights.len())
-        .filter(|&i| !any_space || spaced(i))
+        .filter(|&i| spaced(i) || !any_space && !held(i))
         .collect();
     let nearest = |of: &mut dyn Iterator<Item = usize>| {
         of.min_by(|&a, &b| from_middle(a).total_cmp(&from_middle(b)))
@@ -406,7 +416,7 @@ fn row_break(chars: &[char], highlights: &[NoteHighlight], starts: &[f32], width
         let before = chars[..highlights[*i].char_start].iter().rev();
         before
             .copied()
-            .find(|c| !c.is_whitespace())
+            .find(|c| !c.is_whitespace() && *c != '~')
             .is_some_and(|c| ",;:.!?…–—、。，！？".contains(c))
     };
     if let Some(i) = nearest(&mut near.iter().copied().filter(|i| punctuated(i))) {
@@ -423,8 +433,15 @@ fn row_break(chars: &[char], highlights: &[NoteHighlight], starts: &[f32], width
     nearest(&mut candidates.iter().copied()).unwrap_or(0)
 }
 
-fn lay_out(text: &mut TextRenderer, line: &Line, bpm: f64, gap_ms: f64, m: &Metrics) -> Laid {
-    let (lyric, highlights) = build_line_lyric(line, bpm, gap_ms);
+fn lay_out(
+    text: &mut TextRenderer,
+    line: &Line,
+    bpm: f64,
+    gap_ms: f64,
+    tildes: bool,
+    m: &Metrics,
+) -> Laid {
+    let (lyric, highlights) = build_line_lyric(line, bpm, gap_ms, tildes);
     let chars: Vec<char> = lyric.chars().collect();
     let mut width = |value: &str, size: f32| text.measure(value, bold(size), None).0;
     let part = |from: usize, to: usize| -> String {
@@ -1257,6 +1274,7 @@ mod tests {
             &lines(": 0 4 0 One\n: 4 4 0  two\n")[0],
             120.0,
             0.0,
+            true,
             &m,
         );
         assert_eq!((short.rows.len(), short.size), (1, 48.0));
@@ -1273,7 +1291,7 @@ mod tests {
             })
             .collect();
         let line = &lines(&words)[0];
-        let long = lay_out(&mut text, line, 120.0, 0.0, &m);
+        let long = lay_out(&mut text, line, 120.0, 0.0, true, &m);
         assert_eq!(long.rows.len(), 2);
         assert!(long.size >= m.floor && long.size <= 40.0, "{}", long.size);
         let widths: Vec<f32> = long.rows.iter().map(|r| r.width).collect();
@@ -1297,7 +1315,7 @@ mod tests {
     fn rows_break_after_punctuation_then_in_a_pause_then_in_the_middle() {
         let build = |body: &str| {
             let line = lines(body).remove(0);
-            let (lyric, highlights) = build_line_lyric(&line, 120.0, 0.0);
+            let (lyric, highlights) = build_line_lyric(&line, 120.0, 0.0, true);
             let chars: Vec<char> = lyric.chars().collect();
             let starts: Vec<f32> = highlights.iter().map(|h| h.char_start as f32).collect();
             let at = row_break(&chars, &highlights, &starts, chars.len() as f32);
@@ -1305,6 +1323,11 @@ mod tests {
                 .iter()
                 .collect::<String>()
         };
+        // A tilde stays with its syllable, and hides no punctuation.
+        let held = ": 0 2 0 あ\n: 2 2 2 い\n: 4 2 4 ~\n: 6 2 0 う\n: 8 2 0 え\n";
+        assert_eq!(build(held), "あい~");
+        let comma = ": 0 2 0 aaaaaa,\n: 2 2 1 ~\n: 4 2 0  bbb\n: 6 2 0  cc\n: 8 2 0  dd\n";
+        assert_eq!(build(comma), "aaaaaa,~ ");
         let even = ": 0 2 0 aaaa\n: 2 2 0  bbbb\n: 4 2 0  cccc\n: 6 2 0  dddd\n";
         assert_eq!(build(even), "aaaa bbbb ");
         let comma = ": 0 2 0 aaaaaa,\n: 2 2 0  bb\n: 4 2 0  cc\n: 6 2 0  dddddd\n";

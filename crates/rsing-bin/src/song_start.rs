@@ -596,6 +596,7 @@ pub(super) fn draw(
             large_lyrics: look.settings.lyrics_large,
             sheet_mode: look.sheet_mode,
             note_size: look.settings.note_size,
+            pitch_letters: look.settings.singing.pitch_letters,
             count_in_ms: Some(scene.remaining_ms),
             ..rsing_ui::gameplay::GameplayView::new(&stage.voices)
         };

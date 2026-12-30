@@ -127,6 +127,7 @@ pub enum Row {
     /// Results from UltraStar and back.
     UltraStar,
     SongCounter,
+    SongDifficulty,
     SongFolders,
     SingScreen,
     StageView,
@@ -145,7 +146,9 @@ pub enum Row {
     LyricsSize,
     LyricEffect,
     GoldenSyllables,
+    Tildes,
     NoteNames,
+    PitchLetters,
     Difficulty,
     LineBonus,
     SingTogether,
@@ -231,6 +234,7 @@ fields! {
     SearchLyrics => search_lyrics,
     BestList => best_list,
     SongCounter => song_counter,
+    SongDifficulty => song_difficulty,
     PreviewVolume => preview_volume,
     PreviewFade => preview_fade_ms,
     PreviewVideo => preview_video,
@@ -270,7 +274,9 @@ fields! {
     SkipOutro => singing.outro_s,
     LyricEffect => singing.lyric_effect,
     GoldenSyllables => singing.golden_syllables,
+    Tildes => singing.tildes,
     NoteNames => singing.note_names,
+    PitchLetters => singing.pitch_letters,
     Difficulty => difficulty,
     LineBonus => singing.line_bonus,
     SingTogether => singing.sing_together,
@@ -303,7 +309,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 85] = [
+    pub const ALL: [Self; 88] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -315,6 +321,7 @@ impl Row {
         Self::Shuffle,
         Self::SearchLyrics,
         Self::BestList,
+        Self::SongDifficulty,
         Self::SongCounter,
         Self::PreviewVolume,
         Self::PreviewFade,
@@ -337,9 +344,11 @@ impl Row {
         Self::SkipOutro,
         Self::NoteSheets,
         Self::NoteSize,
+        Self::PitchLetters,
         Self::LyricsSize,
         Self::LyricEffect,
         Self::GoldenSyllables,
+        Self::Tildes,
         Self::NoteNames,
         Self::Difficulty,
         Self::LineBonus,
@@ -405,6 +414,7 @@ impl Row {
             | Self::SearchLyrics
             | Self::BestList
             | Self::SongCounter
+            | Self::SongDifficulty
             | Self::PreviewVolume
             | Self::PreviewFade
             | Self::PreviewVideo
@@ -429,7 +439,9 @@ impl Row {
             | Self::LyricsSize
             | Self::LyricEffect
             | Self::GoldenSyllables
-            | Self::NoteNames => Category::Text,
+            | Self::Tildes
+            | Self::NoteNames
+            | Self::PitchLetters => Category::Text,
             Self::Difficulty | Self::LineBonus | Self::SingTogether => Category::Scoring,
             Self::Sounds
             | Self::Applause
@@ -488,6 +500,7 @@ impl Row {
             Self::SearchLyrics => "Search the lyrics, too",
             Self::BestList => "Best results of a song",
             Self::SongCounter => "Song counter",
+            Self::SongDifficulty => "Show difficulty",
             Self::PreviewVolume => "Preview volume",
             Self::PreviewFade => "Preview fade-in",
             Self::PreviewVideo => "Preview video",
@@ -531,7 +544,9 @@ impl Row {
             Self::SkipOutro => "Skip the ending",
             Self::LyricEffect => "Lyric effect",
             Self::GoldenSyllables => "Golden syllables",
+            Self::Tildes => "Show tildes in the lyrics",
             Self::NoteNames => "Note names instead of words",
+            Self::PitchLetters => "Note letters on the note sheet",
             Self::Difficulty => "Difficulty",
             Self::LineBonus => "Line bonus",
             Self::SingTogether => "Sing together",
@@ -577,7 +592,8 @@ impl Row {
             Self::SongSort => "Order of the songs inside a group.",
             Self::Shuffle => "Without a key press, the song selection goes on to a random song after this time or when the song has ended.",
             Self::SearchLyrics => "Typed text finds songs by their lyrics, not only by title and artist.",
-            Self::BestList => "What stands beside a song: its record and your best, or the three best singers. Duets show the record of each part.",
+            Self::BestList => "What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.",
+            Self::SongDifficulty => "Show beside a song how hard it is, with one to five dots.",
             Self::SongCounter => "Show the place of the selected song and the number of songs in the group.",
             Self::PreviewVolume => "Volume of the song that plays in the song selection.",
             Self::PreviewFade => "How long the preview takes to reach its volume.",
@@ -621,7 +637,9 @@ impl Row {
             Self::SkipBreaks => "In a long break, the song jumps to this many seconds before the next note.",
             Self::SkipOutro => "The song fades out this many seconds after the last note, and the results follow.",
             Self::LyricEffect => "How a syllable shows that it is being sung: the color slides, it changes at once, the syllable zooms, or a ball jumps along.",
+            Self::Tildes => "A tilde (~) stands behind a syllable for every further note on which its vowel is held.",
             Self::GoldenSyllables => "Mark the syllables whose notes count twice.",
+            Self::PitchLetters => "C, C#, D and so on stand at the left edge of the note sheet, each at the height of its notes.",
             Self::NoteNames => "Sing do re mi: the lyrics name the notes. European ends with si, American with ti, Japanese with shi.",
             Self::Difficulty => "The level for everybody without a level of their own. The key D changes it during a song.",
             Self::LineBonus => "1000 of the 10,000 points are for well sung lines. Without them the notes alone count, and no score becomes a record.",
@@ -719,9 +737,11 @@ impl Row {
                 BestList::Record => "Record and own best",
                 BestList::Off => "Off",
                 BestList::Top3 => "Top 3",
+                BestList::Top5 => "Top 5",
             },
             Self::SearchLyrics => on_off(settings.search_lyrics),
             Self::SongCounter => on_off(settings.song_counter),
+            Self::SongDifficulty => on_off(settings.song_difficulty),
             Self::PreviewVideo => on_off(settings.preview_video),
             Self::EveryVersion => on_off(settings.every_version),
             Self::MedleyTagged => on_off(settings.medley_tagged),
@@ -791,6 +811,8 @@ impl Row {
                 LyricEffect::Ball => "Ball",
             },
             Self::GoldenSyllables => on_off(singing.golden_syllables),
+            Self::Tildes => on_off(singing.tildes),
+            Self::PitchLetters => on_off(singing.pitch_letters),
             Self::NoteNames => match singing.note_names {
                 NoteNames::Off => "Off",
                 NoteNames::European => "European",
@@ -905,6 +927,7 @@ impl Row {
             Self::SearchLyrics => settings.search_lyrics ^= true,
             Self::BestList => settings.best_list = settings.best_list.cycle(delta),
             Self::SongCounter => settings.song_counter ^= true,
+            Self::SongDifficulty => settings.song_difficulty ^= true,
             Self::PreviewVolume => louder(&mut settings.preview_volume),
             Self::PreviewFade => {
                 let fade = settings.preview_fade_ms + step * PREVIEW_FADE_STEP_MS;
@@ -1017,6 +1040,8 @@ impl Row {
             Self::SkipOutro => trim(&mut singing.outro_s, step),
             Self::LyricEffect => singing.lyric_effect = singing.lyric_effect.step(step),
             Self::GoldenSyllables => singing.golden_syllables ^= true,
+            Self::Tildes => singing.tildes ^= true,
+            Self::PitchLetters => singing.pitch_letters ^= true,
             Self::NoteNames => singing.note_names = singing.note_names.step(step),
             Self::Difficulty => {
                 use rsing_scoring::Difficulty;
@@ -1245,6 +1270,7 @@ pub fn group_name(by: GroupBy) -> &'static str {
         GroupBy::Language => "Language",
         GroupBy::Edition => "Edition",
         GroupBy::Letter => "Letter",
+        GroupBy::Medley => "Medley",
     }
 }
 

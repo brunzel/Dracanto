@@ -2985,6 +2985,7 @@ impl App {
                         large_lyrics: self.settings.lyrics_large,
                         sheet_mode,
                         note_size: self.settings.note_size,
+                        pitch_letters: self.settings.singing.pitch_letters,
                         continues_at_ms: run_up,
                         counted_ms: count_ms.filter(|_| singing).or(lead_ms),
                         points_stay: self.medley.is_sung(clock_ms.unwrap_or(0.0)),

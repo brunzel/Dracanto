@@ -494,6 +494,8 @@ mod tests {
             angle
         };
         assert!(gape(0.) < 0.25 && gape(0.25) > 0.5, "wide singing mouth");
+        // Twice in one loop: `preview_bob_phase` counts on that.
+        assert!(gape(0.5) < 0.25 && gape(0.75) > 0.5, "a second bounce");
         let world = a.world(&a.sample(clip("bob"), 0.25));
         let mouth = world[node("mouth_socket")].transform_point3(Vec3::ZERO);
         let nearest = points(&world, "prop_mic")

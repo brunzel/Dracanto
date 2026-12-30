@@ -18,6 +18,8 @@ pub enum Entry {
     GroupMedley,
     Playlist,
     Favourite,
+    /// Everybody who sang the song.
+    Ranking,
     RandomSong,
     /// Listen to random songs without singing.
     Playback,
@@ -26,7 +28,7 @@ pub enum Entry {
 }
 
 impl Entry {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Sing,
         Self::Together,
         Self::Medley,
@@ -35,6 +37,7 @@ impl Entry {
         Self::GroupMedley,
         Self::Playlist,
         Self::Favourite,
+        Self::Ranking,
         Self::RandomSong,
         Self::Playback,
         Self::CheckFile,
@@ -81,7 +84,8 @@ impl SongMenu {
             Entry::Queue => offers.medley && offers.queueing,
             Entry::QuickMedley => offers.group_songs > 1 && !offers.queueing,
             Entry::GroupMedley => offers.group_songs > 1,
-            Entry::Playlist | Entry::Favourite | Entry::RandomSong | Entry::CheckFile => true,
+            Entry::Playlist | Entry::Favourite | Entry::Ranking => true,
+            Entry::RandomSong | Entry::CheckFile => true,
         };
         Self {
             entries: Entry::ALL.into_iter().filter(shown).collect(),
@@ -119,6 +123,7 @@ impl SongMenu {
                 Entry::Playlist => ("playlist_add", "Playlists"),
                 Entry::Favourite if offers.favourite => ("heart", "Remove from favorites"),
                 Entry::Favourite => ("heart_outline", "Add to favorites"),
+                Entry::Ranking => ("trophy", "Ranking"),
                 Entry::RandomSong => ("dice", "Random song from all groups"),
                 Entry::Playback => ("play", "Playback without singing"),
                 Entry::CheckFile => ("check", "Check song file"),
@@ -177,6 +182,7 @@ mod tests {
             Entry::QuickMedley,
             Entry::GroupMedley,
         ] {
+            assert!(plain.entries().contains(&Entry::Ranking));
             assert!(!plain.entries().contains(&entry));
         }
         // While a medley is put together nothing else can begin.

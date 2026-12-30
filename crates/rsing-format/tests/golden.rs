@@ -153,6 +153,7 @@ fn golden_note(g: &GoldenNote) -> Note {
         length: g.length,
         pitch: g.pitch,
         text: g.text.clone(),
+        written: None,
         space_before: g.space_before,
     }
 }
@@ -211,8 +212,11 @@ fn parse_matches_golden() {
                 assert_eq!(l.end_beat, g.end_beat, "{label}: end_beat");
                 assert_eq!(l.start_beat(), g.start_beat, "{label}: start_beat");
                 assert_eq!(l.lyric(), g.lyric, "{label}: lyric");
+                // The reference knows only the visible text.
+                let mut notes = l.notes.clone();
+                notes.iter_mut().for_each(|note| note.written = None);
                 assert_eq!(
-                    l.notes,
+                    notes,
                     g.notes.iter().map(golden_note).collect::<Vec<_>>(),
                     "{label}: notes"
                 );

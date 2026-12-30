@@ -12,6 +12,8 @@ pub struct LyricLook {
     /// Mark the syllables that count twice.
     pub golden: bool,
     pub names: NoteNames,
+    /// A held vowel shows the tilde of its note.
+    pub tildes: bool,
 }
 
 impl Default for LyricLook {
@@ -20,6 +22,7 @@ impl Default for LyricLook {
             effect: LyricEffect::Slide,
             golden: true,
             names: NoteNames::Off,
+            tildes: true,
         }
     }
 }
@@ -60,6 +63,7 @@ pub fn with_note_names(line: &Line, names: NoteNames) -> Line {
         }
         if let Some(name) = note_name(note.pitch as f64, names) {
             note.text = name;
+            note.written = None;
             note.space_before = true;
         }
     }
@@ -175,12 +179,15 @@ mod tests {
         let named = with_note_names(&line, NoteNames::European);
         assert_eq!(named.lyric().trim(), "do mi fa you hey sol");
         assert_eq!(named.notes.len(), line.notes.len());
-        let (lyric, highlights) = crate::lyrics::build_line_lyric(&named, 120.0, 0.0);
+        let (lyric, highlights) = crate::lyrics::build_line_lyric(&named, 120.0, 0.0, false);
         assert_eq!(lyric.trim(), "do mi fa you hey sol");
         // The held vowel belongs to the name before it.
         assert_eq!(highlights.len(), 6);
         assert_eq!(highlights[1].end_ms, highlights[2].start_ms);
         assert!(highlights[4].free && !highlights[3].free);
+        // With tildes, only a note that stays on its pitch has one.
+        let (lyric, _) = crate::lyrics::build_line_lyric(&named, 120.0, 0.0, true);
+        assert_eq!(lyric.trim(), "do mi~ fa you hey sol");
         assert_eq!(with_note_names(&line, NoteNames::Off), line);
     }
 
