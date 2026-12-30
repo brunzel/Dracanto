@@ -110,6 +110,11 @@ They come before the settings, and an option comes before them.
 | macOS | `videotoolbox` |
 | Windows | `d3d11va`, `dxva2`, `qsv`, `cuda`, `vulkan` |
 | Linux | `cuda`, `vaapi`, `vdpau`, `drm`, `vulkan` |
+| NVIDIA Jetson | `jetson` |
+
+The packages from the download page know `d3d11va` and `dxva2` on Windows, and `cuda` (NVIDIA) and
+`vulkan` on Linux. On a Jetson, every package for ARM knows `jetson`. The other methods need a game
+that you have built yourself.
 
 Example for Linux:
 

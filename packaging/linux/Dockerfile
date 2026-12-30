@@ -14,6 +14,10 @@ ARG CPU=
 ARG RUST_TOOLCHAIN=1.91.1
 ARG FFMPEG_VERSION=7.1.3
 ARG FFMPEG_SHA256=f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe
+ARG NV_HEADERS_VERSION=12.1.14.0
+ARG NV_HEADERS_SHA256=62b30ab37e4e9be0d0c5b37b8fee4b094e38e570984d56e1135a6b6c2c164c9f
+ARG VULKAN_HEADERS_VERSION=1.3.283
+ARG VULKAN_HEADERS_SHA256=a76ff77815012c76abc9811215c2167128a73a697bcc23948e858d1f7dd54a85
 
 # libclang: bindgen for ffmpeg-sys-next. libasound2: cpal (ALSA). libudev:
 # finds game controllers; the game uses the one of the system. nasm: the x64
@@ -25,6 +29,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         clang libclang-dev libasound2-dev libudev-dev zlib1g-dev \
         patchelf file binutils libxkbcommon-x11-0 \
     && rm -rf /var/lib/apt/lists/*
+
+# Headers for hardware decoding. FFmpeg opens the drivers of NVIDIA and Vulkan
+# at run time, so the package also starts without them. Jetson (CPU is set) has
+# neither, the game reaches its video chip through GStreamer.
+RUN set -eux; \
+    mkdir -p /opt/ffmpeg/share/dracanto; \
+    if [ -n "${CPU}" ]; then exit 0; fi; \
+    cd /tmp; \
+    nv="nv-codec-headers-${NV_HEADERS_VERSION}"; \
+    curl --fail --location --retry 2 -o "$nv.tar.gz" \
+        "https://github.com/FFmpeg/nv-codec-headers/releases/download/n${NV_HEADERS_VERSION}/$nv.tar.gz"; \
+    echo "${NV_HEADERS_SHA256}  $nv.tar.gz" | sha256sum --check; \
+    tar -xf "$nv.tar.gz"; \
+    make -C "$nv" PREFIX=/usr/local install; \
+    sed '/\*\//q' "$nv/include/ffnvcodec/dynlink_loader.h" \
+        > /opt/ffmpeg/share/dracanto/FFmpeg-nv-codec-headers-MIT.txt; \
+    vulkan="Vulkan-Headers-${VULKAN_HEADERS_VERSION}"; \
+    curl --fail --location --retry 2 -o "$vulkan.tar.gz" \
+        "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v${VULKAN_HEADERS_VERSION}.tar.gz"; \
+    echo "${VULKAN_HEADERS_SHA256}  $vulkan.tar.gz" | sha256sum --check; \
+    tar -xf "$vulkan.tar.gz"; \
+    cp -R "$vulkan/include/." /usr/local/include/; \
+    rm -rf /tmp/*
 
 # The same checksum-pinned FFmpeg as in the macOS and Windows packages, LGPL,
 # with AAC and MP4 as the only encoder and muxer. Every library gets the run path $ORIGIN, so the copies in
@@ -39,7 +66,9 @@ RUN set -eux; \
     cd "ffmpeg-${FFMPEG_VERSION}"; \
     extra=""; \
     if [ "$(uname -m)" = aarch64 ]; then extra="--enable-v4l2-m2m"; fi; \
-    if [ -n "${CPU}" ]; then \
+    if [ -z "${CPU}" ]; then \
+        extra="$extra --enable-ffnvcodec --enable-cuda --enable-nvdec --enable-vulkan"; \
+    else \
         if echo 'int main(void){return 0;}' | gcc -mcpu="${CPU}" -x c -o /dev/null - 2>/dev/null; then \
             extra="$extra --cpu=${CPU}"; \
         else \
@@ -56,7 +85,6 @@ RUN set -eux; \
     make -j"$(nproc)"; \
     make install; \
     for so in /opt/ffmpeg/lib/lib*.so.*.*.*; do patchelf --set-rpath '$ORIGIN' "$so"; done; \
-    mkdir -p /opt/ffmpeg/share/dracanto; \
     cp COPYING.LGPLv2.1 /opt/ffmpeg/share/dracanto/FFmpeg-LGPL-2.1.txt; \
     cp LICENSE.md /opt/ffmpeg/share/dracanto/FFmpeg-LICENSE.md; \
     grep -m 1 '^# .*configure ' ffbuild/config.log | sed 's/^# //' \

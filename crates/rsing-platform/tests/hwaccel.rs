@@ -25,6 +25,8 @@ fn preferences_override_and_session_cache() {
         assert_eq!(auto, ["videotoolbox"]);
     } else if cfg!(target_os = "windows") {
         assert_eq!(auto, ["d3d11va", "dxva2", "qsv", "cuda", "vulkan"]);
+    } else if rsing_platform::display::is_jetson() {
+        assert_eq!(auto, ["jetson"]);
     } else {
         assert_eq!(auto.first().map(String::as_str), Some("cuda"));
     }
@@ -93,6 +95,19 @@ fn preferences_override_and_session_cache() {
     assert_eq!(
         prefs::next_hwaccel_candidate(&supported_all).as_deref(),
         Some("beta")
+    );
+
+    // A chip without a codec stays in use for the others.
+    prefs::reset_state();
+    for file in ["a.mp4", "b.mp4", "c.mp4"] {
+        assert!(!prefs::is_given_up("alpha hevc"));
+        prefs::mark_hwaccel_suspect("alpha hevc", file);
+    }
+    assert!(prefs::is_given_up("alpha hevc"));
+    assert!(!prefs::is_given_up("alpha h264"));
+    assert_eq!(
+        prefs::next_hwaccel_candidate(&supported_all).as_deref(),
+        Some("alpha")
     );
 
     // Reset clears the cache.

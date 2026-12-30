@@ -72,10 +72,12 @@ You need a desktop session (X11 or Wayland) and a working graphics driver. The
 packages are built on Ubuntu 20.04, so your distribution should be at least
 that recent.
 
-**NVIDIA Jetson.** Packages for the Xavier NX (JetPack 5) and the Orin NX
-(JetPack 7) can be [built with a script](DEVELOPMENT.md#release-packages). The two
-are not interchangeable. The game starts in full screen. When a display is connected
-over HDMI, sound goes there. This needs `pactl`:
+**NVIDIA Jetson.** There are two packages of their own: `linux-jetson-r35` for the
+Xavier NX (JetPack 5) and `linux-jetson-r39` for the Orin NX (JetPack 7). They are not
+interchangeable. The video chip decodes the videos if NVIDIA's GStreamer packages are
+installed, which JetPack normally brings along. The game needs a running desktop session
+and starts in full screen. When a display is connected over HDMI, sound goes there. This
+needs `pactl`:
 
 ```sh
 sudo apt install pulseaudio-utils

@@ -17,6 +17,12 @@ KEYS
   full screen. The mouse works everywhere.
   With a gamepad, the lower button selects and the right one goes back.
 
+VIDEO
+  Videos are decoded by the graphics card if its driver offers this: NVIDIA
+  through its own driver, other cards through Vulkan. Otherwise the processor
+  does it. If videos flicker or stay black, switch off "Hardware video
+  decoding" in the settings.
+
 MORE
   Guide and source code: https://github.com/brunzel/Dracanto
   Licenses: folder licenses

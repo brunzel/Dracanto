@@ -30,6 +30,8 @@ The cache uses bytemuck to store floating-point samples.
 | Work | Used for | License |
 |---|---|---|
 | [FFmpeg](https://ffmpeg.org) 7.1.3 | video decoding | LGPL 2.1 or later |
+| [nv-codec-headers](https://github.com/FFmpeg/nv-codec-headers) 12.1, inside FFmpeg (Linux only) | video decoding on NVIDIA cards | MIT |
+| [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) 1.3, inside FFmpeg (Linux only) | video decoding through Vulkan | MIT or Apache 2.0 |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) 0.5 and [option-ext](https://github.com/soc/option-ext) | audio decoding, folders of the system | MPL 2.0, [text](packaging/licenses/MPL-2.0.txt) |
 | [gilrs](https://gitlab.com/gilrs-project/gilrs) | gamepads | MIT or Apache 2.0 |
 | [Button lists of SDL](https://github.com/mdqinc/SDL_GameControllerDB), © 1997-2025 Sam Lantinga, inside gilrs | which button of a gamepad is which | Zlib, [text](packaging/licenses/SDL_GameControllerDB-Zlib.txt) |

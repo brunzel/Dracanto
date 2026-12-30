@@ -3594,6 +3594,7 @@ version = "1.4.1"
 dependencies = [
  "bytemuck",
  "ffmpeg-sys-next",
+ "libloading",
  "metal 0.32.0",
  "rsing-audio",
  "rsing-platform",

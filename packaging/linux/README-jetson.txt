@@ -29,7 +29,13 @@ MICROPHONES
   audio codec behind it, RSING_MIC_FILTER=0 lists everything.
 
 VIDEO
-  Videos are decoded in software.
+  The video chip decodes videos. The game reaches it through GStreamer, which
+  JetPack normally brings along. If it is missing:
+
+    sudo apt install nvidia-l4t-gstreamer gstreamer1.0-plugins-base
+
+  Without it, and for videos that the chip cannot decode, the processor does
+  it. RSING_VIDEO_HWACCEL=none always uses the processor.
 
 SONGS, KEYS
   Dracanto comes without music. Put your UltraStar song folders into the

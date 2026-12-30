@@ -15,6 +15,7 @@ use std::cell::Cell;
 
 use crate::frame::{chroma_size, ColorMatrix, VideoFrame};
 use crate::hwaccel::{self, HwDevice};
+use crate::jetson;
 
 /// libswscale's bilinear scaler flag, spelled out so the decoder builds
 /// against both FFmpeg 7 and FFmpeg 9 bindings (see the `sws` call site).
@@ -32,18 +33,27 @@ enum OpenError {
     Device(String),
     /// Either of them.
     Unclear(String),
+    /// The device works, but FFmpeg decoded this [kind](kind_of) in software.
+    Kind(String),
 }
 
 impl OpenError {
     fn into_message(self) -> String {
         match self {
-            OpenError::File(e) | OpenError::Device(e) | OpenError::Unclear(e) => e,
+            OpenError::File(e)
+            | OpenError::Device(e)
+            | OpenError::Unclear(e)
+            | OpenError::Kind(e) => e,
         }
     }
 }
 
 /// FFmpeg's `AV_NOPTS_VALUE`: the time is unknown.
-const NO_TIMESTAMP: i64 = i64::MIN;
+pub(crate) const NO_TIMESTAMP: i64 = i64::MIN;
+
+/// Video chips refuse tiny pictures, each with another limit. The processor
+/// decodes them in no time.
+const SMALLEST_ON_DEVICE: i32 = 128;
 
 pub struct VideoDecoder {
     fmt_ctx: *mut sys::AVFormatContext,
@@ -67,6 +77,9 @@ pub struct VideoDecoder {
     begin_ms: f64,
     /// Device type actually in use (`None` = software).
     pub hwaccel_type: Option<String>,
+    /// The last picture came from the device. FFmpeg goes on in software without
+    /// an error if the driver cannot decode a file.
+    on_device: bool,
     /// Demuxer exhausted; send a null packet once pending input is accepted.
     eof: bool,
     /// Retain the packet across send EAGAIN until the decoder accepts it.
@@ -77,6 +90,8 @@ pub struct VideoDecoder {
     /// Stable get_format target (referenced via `opaque` even after moves).
     #[allow(dead_code)]
     hw_fmt_target: Box<Cell<i32>>,
+    /// Decodes instead of `codec_ctx`, which takes over if the chip cannot go on.
+    chip: Option<jetson::Chip>,
     /// Frames decoded during the HW verification pass, served first.
     pending: std::collections::VecDeque<VideoFrame>,
 }
@@ -101,14 +116,23 @@ impl VideoDecoder {
         let path: &Path = path.as_ref();
         if try_hwaccel {
             let available = hwaccel::available_types();
+            let known = |name: &str| {
+                available.iter().any(|a| a == name) || (name == jetson::NAME && jetson::available())
+            };
             // Each type is tried at most once per file.
             let mut tried: Vec<String> = Vec::new();
             while let Some(t) = rsing_platform::hwaccel::next_hwaccel_candidate(&|n: &str| {
-                available.iter().any(|a| a == n) && !tried.iter().any(|t| t == n)
+                !tried.iter().any(|t| t == n) && known(n)
             }) {
-                let error = match Self::try_hw_open(path, &t) {
+                let opened = Self::try_hw_open(path, &t);
+                if !matches!(opened, Ok(_) | Err(OpenError::File(_))) {
+                    // Perhaps only this one is broken, as after a pause of the computer.
+                    HwDevice::forget(&t);
+                }
+                let error = match opened {
                     Ok(dec) => {
                         rsing_platform::hwaccel::mark_hwaccel_ok(&t);
+                        rsing_platform::hwaccel::mark_hwaccel_ok(&format!("{t} {}", dec.kind()));
                         return Ok(dec);
                     }
                     // Says nothing about the device.
@@ -125,6 +149,15 @@ impl VideoDecoder {
                             e
                         }
                     }
+                    Err(OpenError::Kind(kind)) => {
+                        let pair = format!("{t} {kind}");
+                        let file = path.to_string_lossy();
+                        if rsing_platform::hwaccel::mark_hwaccel_suspect(&pair, &file) {
+                            format!("no {kind} (disabled for this session)")
+                        } else {
+                            format!("cannot decode this {kind} video")
+                        }
+                    }
                 };
                 eprintln!("[rsing-video] hwaccel {t}: {error}, falling back to software");
                 tried.push(t);
@@ -134,9 +167,7 @@ impl VideoDecoder {
     }
 
     fn try_hw_open(path: &Path, type_name: &str) -> Result<Self, OpenError> {
-        let device = HwDevice::create(type_name)
-            .ok_or_else(|| OpenError::Device(format!("{type_name}: device create failed")))?;
-        let dec = Self::open_inner(path, Some(device))?;
+        let dec = Self::open_inner(path, Some(type_name))?;
         // Verify the HW path end-to-end with a short decode run: device
         // creation alone can succeed while decoding fails, and some streams
         // (e.g. HEVC with missing references) only break — or hang inside
@@ -144,6 +175,8 @@ impl VideoDecoder {
         // verification therefore runs on a worker thread with a timeout; on
         // timeout the thread (and decoder) is abandoned and software takes
         // over. All verification frames are kept (served from `pending`).
+        // A picture that did not come from the device ends it: software is
+        // faster without the device, which allows only one thread.
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name(format!("rsing-hw-verify-{type_name}"))
@@ -152,29 +185,41 @@ impl VideoDecoder {
                 let mut frames = std::collections::VecDeque::new();
                 for _ in 0..HW_VERIFY_FRAMES {
                     match dec.next_frame() {
-                        Some(f) => frames.push_back(f),
+                        Some(f) if dec.on_device => frames.push_back(f),
+                        Some(_) => {
+                            let error = if dec.hwaccel_type.is_some() {
+                                OpenError::Kind(dec.kind())
+                            } else {
+                                OpenError::File("not from this picture on".to_string())
+                            };
+                            // Close first. A driver that is still closing when
+                            // the program ends crashes it.
+                            drop(dec);
+                            let _ = tx.send(Err(error));
+                            return;
+                        }
                         None => break,
                     }
                 }
-                let ok = !frames.is_empty();
-                let _ = tx.send((dec, frames, ok));
+                let _ = tx.send(Ok((dec, frames)));
             })
             .map_err(|e| OpenError::File(format!("spawn verify thread: {e}")))?;
         match rx.recv_timeout(HW_VERIFY_TIMEOUT) {
-            Ok((mut dec, first, true)) => {
-                dec.pending = first;
-                Ok(dec)
-            }
-            Ok((_dec, _first, false)) => Err(OpenError::Unclear(format!(
+            Ok(Ok((_dec, frames))) if frames.is_empty() => Err(OpenError::Unclear(format!(
                 "{type_name}: verification decode produced no frames"
             ))),
+            Ok(Ok((mut dec, frames))) => {
+                dec.pending = frames;
+                Ok(dec)
+            }
+            Ok(Err(e)) => Err(e),
             Err(_) => Err(OpenError::Device(format!(
                 "{type_name}: verification timed out ({HW_VERIFY_TIMEOUT:?}) — driver hang"
             ))),
         }
     }
 
-    fn open_inner(path: &Path, hw_device: Option<HwDevice>) -> Result<Self, OpenError> {
+    fn open_inner(path: &Path, device_type: Option<&str>) -> Result<Self, OpenError> {
         let path_str = path
             .to_str()
             .ok_or_else(|| OpenError::File("non-UTF8 path".to_string()))?;
@@ -220,7 +265,54 @@ impl VideoDecoder {
                 (*st_ptr).codecpar
             }
         };
-        let codec = unsafe { sys::avcodec_find_decoder((*params).codec_id) };
+        let codec_id = unsafe { (*params).codec_id };
+        let stream = unsafe { *(*fmt_ctx).streams.add(stream_index) };
+        let start_ts = match unsafe { (*stream).start_time } {
+            NO_TIMESTAMP => 0,
+            known => known,
+        };
+        // The device comes last: creating it takes far longer than the questions
+        // whether this codec can use it at all.
+        let mut hardware = None;
+        let mut chip = None;
+        let kind = unsafe { kind_of(params) };
+        let given_up = device_type
+            .is_some_and(|name| rsing_platform::hwaccel::is_given_up(&format!("{name} {kind}")));
+        let smallest = unsafe { (*params).width.min((*params).height) };
+        if device_type.is_some() && smallest < SMALLEST_ON_DEVICE {
+            unsafe { sys::avformat_close_input(&mut fmt_ctx) };
+            return Err(OpenError::File("not for such a small video".to_string()));
+        }
+        let codec = if device_type == Some(jetson::NAME) && !given_up {
+            let opened = unsafe { jetson::Chip::open(fmt_ctx, stream, start_ts) };
+            let error = match opened {
+                Ok(Some(running)) => {
+                    chip = Some(running);
+                    None
+                }
+                Ok(None) => Some(OpenError::Device("does not start".to_string())),
+                Err(reason) => Some(OpenError::File(reason)),
+            };
+            if let Some(error) = error {
+                unsafe { sys::avformat_close_input(&mut fmt_ctx) };
+                return Err(error);
+            }
+            unsafe { sys::avcodec_find_decoder(codec_id) }
+        } else if let Some(name) = device_type {
+            let decoder = hwaccel::decoder_for(name, codec_id).filter(|_| !given_up);
+            let Some((codec, format)) = decoder else {
+                unsafe { sys::avformat_close_input(&mut fmt_ctx) };
+                return Err(OpenError::File(format!("not for {kind}")));
+            };
+            let Some(device) = HwDevice::open(name) else {
+                unsafe { sys::avformat_close_input(&mut fmt_ctx) };
+                return Err(OpenError::Device("device create failed".to_string()));
+            };
+            hardware = Some((device, format));
+            codec
+        } else {
+            unsafe { sys::avcodec_find_decoder(codec_id) }
+        };
         if codec.is_null() {
             unsafe { sys::avformat_close_input(&mut fmt_ctx) };
             return Err(OpenError::File("no decoder for codec".to_string()));
@@ -237,40 +329,35 @@ impl VideoDecoder {
             return Err(OpenError::File(err_str("params_to_context", ret)));
         }
         let hw_fmt_target = Box::new(Cell::new(-1));
-        if let Some(device) = &hw_device {
-            // Codec-level allow list (e.g. videotoolbox HEVC deadlock).
-            let codec_id = unsafe { (*params).codec_id };
-            if !hwaccel::codec_supported(&device.type_name, codec_id) {
-                unsafe { sys::avcodec_free_context(&mut codec_ctx) };
-                unsafe { sys::avformat_close_input(&mut fmt_ctx) };
-                return Err(OpenError::File(format!(
-                    "{}: codec not enabled for this device type",
-                    device.type_name
-                )));
+        // Frame-threaded decode with a hw device can deadlock (seen with 4K HEVC
+        // on videotoolbox in release builds); single-threaded decode is safe and
+        // HW decode is fast enough anyway. In software FFmpeg takes one thread
+        // unless it is told otherwise.
+        unsafe {
+            (*codec_ctx).thread_count = if hardware.is_some() {
+                1
+            } else {
+                software_threads()
             }
-        }
-        if hw_device.is_some() {
-            // Frame-threaded decode with a hw device can deadlock (seen with
-            // 4K HEVC on videotoolbox in release builds); single-threaded
-            // decode is safe and HW decode is fast enough anyway.
-            unsafe { (*codec_ctx).thread_count = 1 };
-        }
-        if let Some(device) = &hw_device {
-            if let Err(e) = unsafe { hwaccel::install_on_codec(codec_ctx, device, &hw_fmt_target) }
+        };
+        if let Some((device, format)) = &hardware {
+            if let Err(e) =
+                unsafe { hwaccel::install_on_codec(codec_ctx, device, *format, &hw_fmt_target) }
             {
                 unsafe { sys::avcodec_free_context(&mut codec_ctx) };
                 unsafe { sys::avformat_close_input(&mut fmt_ctx) };
                 return Err(OpenError::Device(e));
             }
         }
+        let hw_device = hardware.map(|(device, _)| device);
         let ret = unsafe { sys::avcodec_open2(codec_ctx, codec, ptr::null_mut()) };
         if ret < 0 {
             unsafe { sys::avcodec_free_context(&mut codec_ctx) };
             unsafe { sys::avformat_close_input(&mut fmt_ctx) };
-            if hw_device.is_some() {
+            if let Some(device) = &hw_device {
                 return Err(OpenError::Unclear(format!(
                     "codec_open2 with {}: {}",
-                    hw_device.as_ref().unwrap().type_name,
+                    device.type_name,
                     err_str("", ret)
                 )));
             }
@@ -280,10 +367,6 @@ impl VideoDecoder {
         let time_base = unsafe {
             let st_ptr = *(*fmt_ctx).streams.add(stream_index);
             ((*st_ptr).time_base.num, (*st_ptr).time_base.den as u32)
-        };
-        let start_ts = unsafe {
-            let st_ptr = *(*fmt_ctx).streams.add(stream_index);
-            (*st_ptr).start_time
         };
         let duration_ms = unsafe {
             let d = (*fmt_ctx).duration;
@@ -307,21 +390,22 @@ impl VideoDecoder {
             sws: ptr::null_mut(),
             stream_index: stream_index as i32,
             time_base,
-            start_ts: if start_ts == NO_TIMESTAMP {
-                0
-            } else {
-                start_ts
-            },
+            start_ts,
             width: unsafe { (*codec_ctx).width as u32 },
             height: unsafe { (*codec_ctx).height as u32 },
             duration_ms,
             end_ms,
             begin_ms: 0.0,
-            hwaccel_type: hw_device.as_ref().map(|d| d.type_name.clone()),
+            hwaccel_type: hw_device
+                .as_ref()
+                .map(|d| d.type_name.clone())
+                .or(chip.as_ref().map(|_| jetson::NAME.to_string())),
+            on_device: false,
             eof: false,
             packet_pending: false,
             hw_device,
             hw_fmt_target,
+            chip,
             pending: std::collections::VecDeque::new(),
         })
     }
@@ -363,11 +447,28 @@ impl VideoDecoder {
             // format-level buffered packets before reading from the new one.
             let _ = sys::avformat_flush(self.fmt_ctx);
         }
+        if self.chip.as_mut().is_some_and(|chip| !chip.restart()) {
+            self.leave_chip();
+        }
         self.eof = false;
         self.packet_pending = false;
         self.pending.clear();
         self.begin_ms = target_ms;
         Ok(())
+    }
+
+    /// Go on in software. Only right after the start or a jump, when nothing that
+    /// the chip has got was shown yet.
+    fn leave_chip(&mut self) {
+        self.chip = None;
+        self.hwaccel_type = None;
+    }
+
+    fn kind(&self) -> String {
+        unsafe {
+            let stream = *(*self.fmt_ctx).streams.add(self.stream_index as usize);
+            kind_of((*stream).codecpar)
+        }
     }
 
     /// Ask this if there was no picture since the last seek: whether the file is
@@ -406,11 +507,18 @@ impl VideoDecoder {
                 }
             }
             let packet = if self.packet_pending {
-                self.packet as *const sys::AVPacket
+                self.packet
             } else {
-                ptr::null()
+                ptr::null_mut()
             };
-            let ret = unsafe { sys::avcodec_send_packet(self.codec_ctx, packet) };
+            let ret = match &mut self.chip {
+                Some(chip) => unsafe { chip.send(packet) },
+                None => unsafe { sys::avcodec_send_packet(self.codec_ctx, packet) },
+            };
+            if ret == jetson::NOT_FROM_HERE && self.chip.is_some() {
+                self.leave_chip();
+                continue;
+            }
             if ret == eagain() {
                 // Neither a rejected packet nor a rejected flush is consumed.
                 continue;
@@ -428,9 +536,19 @@ impl VideoDecoder {
 
     /// Keep receive status separate from a successfully received but skipped frame.
     fn receive(&mut self) -> Result<Option<VideoFrame>, i32> {
-        let ret = unsafe { sys::avcodec_receive_frame(self.codec_ctx, self.frame) };
-        if ret < 0 {
-            return Err(ret);
+        // Holds the memory that the frame points to.
+        let mut picture = None;
+        if let Some(chip) = &mut self.chip {
+            let picture = picture.insert(chip.receive()?);
+            unsafe {
+                let stream = *(*self.fmt_ctx).streams.add(self.stream_index as usize);
+                picture.lend(self.frame, (*stream).codecpar);
+            }
+        } else {
+            let ret = unsafe { sys::avcodec_receive_frame(self.codec_ctx, self.frame) };
+            if ret < 0 {
+                return Err(ret);
+            }
         }
         let ts_ms = unsafe {
             let ts = (*self.frame).best_effort_timestamp;
@@ -448,15 +566,17 @@ impl VideoDecoder {
             return Ok(None);
         }
         let format = unsafe { (*self.frame).format };
+        let surface = hwaccel::is_hw_format(unsafe {
+            std::mem::transmute::<i32, sys::AVPixelFormat>(format)
+        });
+        self.on_device = surface || picture.is_some();
         let pixel_aspect = unsafe { self.pixel_aspect() };
         // Hardware-backed frame? Hand its surface to the renderer (zero-copy)
         // or download it to CPU planes; the shader converts YUV->RGB either
         // way.
         let mut frame = if let Some(frame) = unsafe { self.zero_copy_frame(ts_ms) } {
             frame
-        } else if unsafe {
-            hwaccel::is_hw_format(std::mem::transmute::<i32, sys::AVPixelFormat>(format))
-        } {
+        } else if surface {
             match unsafe { hwaccel::download_hw_frame(self.frame) } {
                 Some(sw) => {
                     let f = unsafe { self.frame_to_video_frame(sw, ts_ms) };
@@ -651,6 +771,34 @@ impl Drop for VideoDecoder {
     }
 }
 
+/// The codec and the format of the pictures, such as `h264 yuv420p`. Together
+/// with a device type this is the name under which `rsing-platform::hwaccel`
+/// remembers what the device cannot do: one that refuses H.264 with 10 bits still
+/// decodes the usual one.
+unsafe fn kind_of(params: *const sys::AVCodecParameters) -> String {
+    // Never null: unknown codecs have a name, too.
+    let codec = std::ffi::CStr::from_ptr(sys::avcodec_get_name((*params).codec_id));
+    let format = (sys::AVPixelFormat::AV_PIX_FMT_NONE as i32 + 1
+        ..sys::AVPixelFormat::AV_PIX_FMT_NB as i32)
+        .contains(&(*params).format)
+        .then(|| {
+            sys::av_get_pix_fmt_name(std::mem::transmute::<i32, sys::AVPixelFormat>(
+                (*params).format,
+            ))
+        })
+        .filter(|name| !name.is_null())
+        .map(|name| std::ffi::CStr::from_ptr(name));
+    let format = format.unwrap_or(c"of an unknown format");
+    format!("{} {}", codec.to_string_lossy(), format.to_string_lossy())
+}
+
+/// Threads for a video that is decoded in software. Half of the processor stays
+/// for the game. More than four hardly help, but each holds pictures in memory.
+fn software_threads() -> i32 {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    (cores / 2).clamp(1, 4) as i32
+}
+
 unsafe fn is_full_range(f: *const sys::AVFrame) -> bool {
     (*f).format == sys::AVPixelFormat::AV_PIX_FMT_YUVJ420P as i32
         || (*f).color_range as i32 == sys::AVColorRange::AVCOL_RANGE_JPEG as i32
@@ -695,7 +843,7 @@ pub(crate) unsafe fn copy_plane(
 }
 
 /// EAGAIN as FFmpeg returns it (negated errno; 35 on macOS, 11 elsewhere).
-fn eagain() -> i32 {
+pub(crate) fn eagain() -> i32 {
     #[cfg(target_os = "macos")]
     {
         -35
@@ -779,5 +927,68 @@ mod tests {
         assert!(dec.next_frame().is_none());
         drop(dec);
         std::fs::remove_file(path).unwrap();
+    }
+
+    /// FFmpeg goes on in software without an error if the driver cannot decode a
+    /// file. Such a video must not count as decoded by the device.
+    #[test]
+    fn a_device_is_only_named_if_the_pictures_come_from_it() {
+        let _alone = hwaccel::tests::ONE_AT_A_TIME.lock();
+        // Chips refuse tiny pictures, and most of them 4:4:4. None decodes FFV1.
+        for (name, size, codec, format) in [
+            ("420.mp4", "320x240", "libx264", "yuv420p"),
+            ("tiny.mp4", "64x48", "libx264", "yuv420p"),
+            ("444.mp4", "320x240", "libx264", "yuv444p"),
+            ("ffv1.mkv", "320x240", "ffv1", "yuv420p"),
+        ] {
+            let path =
+                std::env::temp_dir().join(format!("rsing-video-{}-{name}", std::process::id()));
+            let status = std::process::Command::new("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-f", "lavfi"])
+                .args(["-i", &format!("testsrc2=size={size}:rate=10:duration=4")])
+                .args(["-c:v", codec, "-pix_fmt", format])
+                .arg(&path)
+                .status();
+            let Ok(status) = status else {
+                eprintln!("ffmpeg CLI not available - skipping");
+                return;
+            };
+            assert!(status.success(), "{name}");
+            let mut dec = VideoDecoder::open(&path).unwrap();
+            let threads = unsafe { (*dec.codec_ctx).thread_count };
+            match dec.hwaccel_type.as_deref() {
+                // Beside the chip of a Jetson the software decoder stands ready.
+                Some(jetson::NAME) | None => assert_eq!(threads, software_threads(), "{name}"),
+                Some(_) => assert_eq!(threads, 1, "{name}"),
+            }
+            let mut pictures = 0;
+            while dec.next_frame().is_some() {
+                pictures += 1;
+                // The first ones were decoded while the device was tried.
+                assert_eq!(dec.on_device, dec.hwaccel_type.is_some(), "{name}");
+            }
+            assert_eq!(pictures, 40, "{name}");
+            drop(dec);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn ten_bits_do_not_speak_for_eight() {
+        let mut params = unsafe { sys::avcodec_parameters_alloc() };
+        unsafe {
+            (*params).codec_id = sys::AVCodecID::AV_CODEC_ID_H264;
+            assert_eq!(kind_of(params), "h264 of an unknown format");
+            (*params).format = sys::AVPixelFormat::AV_PIX_FMT_YUV420P as i32;
+            assert_eq!(kind_of(params), "h264 yuv420p");
+            (*params).format = sys::AVPixelFormat::AV_PIX_FMT_YUV420P10LE as i32;
+            assert_eq!(kind_of(params), "h264 yuv420p10le");
+            sys::avcodec_parameters_free(&mut params);
+        }
+    }
+
+    #[test]
+    fn software_leaves_half_of_the_processor_to_the_game() {
+        assert!((1..=4).contains(&software_threads()));
     }
 }

@@ -2,7 +2,8 @@
 //! env override, and session failure cache.
 //!
 //! Chooses an FFmpeg hwaccel device type for the current OS (VideoToolbox
-//! on macOS, CUDA/VAAPI/… on Linux, D3D/QSV on Windows). The FFmpeg-side
+//! on macOS, CUDA/VAAPI/… on Linux, D3D/QSV on Windows). `jetson` is none of
+//! FFmpeg, `rsing-video` reaches that chip through GStreamer. The FFmpeg-side
 //! plumbing lives in `rsing-video`; this module never touches FFmpeg, so
 //! the core platform decision is testable without it.
 //!
@@ -28,6 +29,9 @@ fn preferred_by_os() -> &'static [&'static str] {
         &["videotoolbox"]
     } else if cfg!(target_os = "windows") {
         &["d3d11va", "dxva2", "qsv", "cuda", "vulkan"]
+    } else if crate::display::is_jetson() {
+        // The driver opens devices for the others, but they decode nothing.
+        &["jetson"]
     } else {
         &["cuda", "vaapi", "vdpau", "drm", "vulkan"]
     }
@@ -126,6 +130,13 @@ pub fn mark_hwaccel_suspect(device_type: &str, file: &str) -> bool {
         mark_hwaccel_failed(device_type);
     }
     give_up
+}
+
+/// Whether `name` was given up. Besides a device type this can be the pair of a
+/// type and a codec: a chip without HEVC still decodes H.264.
+pub fn is_given_up(name: &str) -> bool {
+    let state = STATE.lock().expect("hwaccel state");
+    state.failed_types.iter().any(|t| t == name)
 }
 
 /// Clear session cache (used by tests).
