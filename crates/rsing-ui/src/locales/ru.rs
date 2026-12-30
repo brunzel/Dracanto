@@ -1260,4 +1260,5 @@
     ("No medley part", "Без отрывка для попурри"),
     ("Sing shuffled", "Петь вперемешку"),
     ("F9: sing now · Shift+F9: shuffled", "F9: петь сейчас · Shift+F9: вперемешку"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Для попурри нужно подходящих песен: {needed}. В выбранном источнике их только {n}."),
 ]

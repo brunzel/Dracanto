@@ -1260,4 +1260,5 @@
     ("No medley part", "Không có đoạn liên khúc"),
     ("Sing shuffled", "Hát trộn thứ tự"),
     ("F9: sing now · Shift+F9: shuffled", "F9: hát ngay · Shift+F9: trộn"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Liên khúc cần {needed} bài phù hợp. Nguồn bài hát đã chọn chỉ có {n}."),
 ]

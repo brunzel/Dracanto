@@ -1260,4 +1260,5 @@
     ("No medley part", "Sem trecho para medley"),
     ("Sing shuffled", "Cantar embaralhado"),
     ("F9: sing now · Shift+F9: shuffled", "F9: cantar agora · Shift+F9: embaralhado"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Um medley precisa de {needed} músicas adequadas. Na fonte escolhida há só {n}."),
 ]

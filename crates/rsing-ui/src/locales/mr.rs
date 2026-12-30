@@ -1260,4 +1260,5 @@
     ("No medley part", "मेडलीचा भाग नाही"),
     ("Sing shuffled", "मिसळून गा"),
     ("F9: sing now · Shift+F9: shuffled", "F9: आता गा · Shift+F9: मिसळून"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "मेडलीसाठी {needed} योग्य गाणी लागतात. निवडलेल्या गाण्यांत फक्त {n} आहेत."),
 ]

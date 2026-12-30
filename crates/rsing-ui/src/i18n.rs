@@ -1621,6 +1621,7 @@ const MESSAGES: &[[&str; 5]] = &[
     ["No medley part", "Ohne Medley-Teil", "Sin parte para medley", "Sans extrait de medley", "Senza parte per medley"],
     ["Sing shuffled", "Gemischt singen", "Cantar mezclado", "Chanter mélangé", "Canta mescolati"],
     ["F9: sing now · Shift+F9: shuffled", "F9: jetzt lossingen · Umschalt+F9: gemischt", "F9: cantar · Mayús+F9: mezclado", "F9 : chanter · Maj+F9 : mélangé", "F9: canta · Maiusc+F9: mescolati"],
+    ["A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Ein Medley braucht {needed} passende Songs. In der gewählten Songquelle sind es nur {n}.", "Un medley necesita {needed} canciones adecuadas. En la fuente elegida solo hay {n}.", "Un medley demande {needed} chansons adaptées. La source choisie n'en a que {n}.", "Un medley richiede {needed} brani adatti. Nella fonte scelta ce ne sono solo {n}."],
 ];
 
 /// Keys and translations of one language.

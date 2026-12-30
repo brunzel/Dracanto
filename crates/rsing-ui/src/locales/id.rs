@@ -1260,4 +1260,5 @@
     ("No medley part", "Tanpa bagian medley"),
     ("Sing shuffled", "Nyanyi acak"),
     ("F9: sing now · Shift+F9: shuffled", "F9: nyanyi sekarang · Shift+F9: acak"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Medley membutuhkan {needed} lagu yang cocok. Sumber lagu yang dipilih hanya punya {n}."),
 ]

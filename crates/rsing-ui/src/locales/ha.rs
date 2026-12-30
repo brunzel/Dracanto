@@ -1260,4 +1260,5 @@
     ("No medley part", "Babu ɓangaren haɗi"),
     ("Sing shuffled", "Rera a gauraye"),
     ("F9: sing now · Shift+F9: shuffled", "F9: rera yanzu · Shift+F9: a gauraye"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Haɗi yana buƙatar waƙoƙi {needed} da suka dace. Waɗanda aka zaɓa suna da {n} kawai."),
 ]

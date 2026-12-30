@@ -1260,4 +1260,5 @@
     ("No medley part", "Medley bölümü yok"),
     ("Sing shuffled", "Karışık söyle"),
     ("F9: sing now · Shift+F9: shuffled", "F9: şimdi söyle · Shift+F9: karışık"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Medley için {needed} uygun şarkı gerekir. Seçilen kaynakta yalnızca {n} tane var."),
 ]

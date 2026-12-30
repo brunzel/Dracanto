@@ -294,12 +294,14 @@ pub fn mode_controls() -> Vec<(ModeTarget, Rect)> {
     controls
 }
 
-/// `contest` is the English name of the contest that has these modes. The
-/// `veil` covers videos behind the page.
+/// `contest` is the English name of the contest that has these modes. With too few
+/// `medley_songs` the medleys are locked; what was selected before stays selected
+/// and counts again with another source. The `veil` covers videos behind the page.
 pub fn draw_modes(
     c: &mut Canvas<'_>,
     contest: &str,
     selected: &[Mode],
+    medley_songs: usize,
     focus: ModeTarget,
     veil: Option<[f32; 2]>,
     action: impl Fn(ModeTarget) -> Action,
@@ -309,7 +311,9 @@ pub fn draw_modes(
     }
     let title = format!("{} · {}", tr("Game modes"), tr(contest));
     c.label(&title, 80.0, 30.0, 38.0, 740.0, TEXT);
-    let count = [("n", selected.len().to_string())];
+    let lacking = |mode: Mode| mode.songs_needed(medley_songs);
+    let count = selected.iter().filter(|m| lacking(**m).is_none()).count();
+    let count = [("n", count.to_string())];
     let count = message("{n} of 39 selected", &count);
     c.label(&count, 850.0, 48.0, 20.0, 350.0, ACCENT);
     let s = c.scale;
@@ -323,12 +327,17 @@ pub fn draw_modes(
             }
         };
         let mode = Mode::ALL[i];
-        let on = selected.contains(&mode);
+        let locked = lacking(mode).is_some();
+        let on = selected.contains(&mode) && !locked;
         let focused = focus == ModeTarget::Mode(i);
         let act = action(ModeTarget::Mode(i));
         let r = c.rect(place.x, place.y, place.w, place.h);
         let radius = 8.0 * s;
-        let fill = if on { SURFACE } else { BG.with_alpha(0.6) };
+        let fill = match (on, locked) {
+            (true, _) => SURFACE,
+            (false, false) => BG.with_alpha(0.6),
+            (false, true) => BG.with_alpha(0.25),
+        };
         c.list.rrect(r.x, r.y, r.w, r.h, radius, fill);
         let (stroke, width) = if focused {
             (ACCENT2, 2.0)
@@ -345,7 +354,16 @@ pub fn draw_modes(
             let icon = Rect::new(r.x + 11.0 * s, r.centery() - d / 2.0, d, d);
             draw_icon(c.list, "check", icon, ACCENT2);
         }
-        let ink = if on { TEXT } else { TEXT_DIM };
+        let ink = match (on, locked) {
+            (true, _) => TEXT,
+            (false, false) => TEXT_DIM,
+            (false, true) => TEXT_MUTED,
+        };
+        if locked {
+            let d = 14.0 * s;
+            let icon = Rect::new(r.x + 12.0 * s, r.centery() - d / 2.0, d, d);
+            draw_icon(c.list, "lock", icon, TEXT_MUTED);
+        }
         c.label(
             tr(mode.name()),
             place.x + 38.0,
@@ -356,7 +374,22 @@ pub fn draw_modes(
         );
         c.hits.push(HitRegion::new(r, act).rounded(radius));
     }
+    let needed = match focus {
+        ModeTarget::Mode(i) => lacking(Mode::ALL[i]),
+        _ => None,
+    };
+    let reason = needed.map(|needed| {
+        let values = [
+            ("needed", needed.to_string()),
+            ("n", medley_songs.to_string()),
+        ];
+        message(
+            "A medley needs {needed} suitable songs. The chosen songs have only {n}.",
+            &values,
+        )
+    });
     let rule = match focus {
+        _ if reason.is_some() => reason.as_deref().unwrap_or_default(),
         ModeTarget::Mode(i) => tr(Mode::ALL[i].rule()),
         ModeTarget::Standard => tr("The 19 modes of the standard selection."),
         ModeTarget::All => tr("Every mode can be drawn."),
@@ -365,7 +398,8 @@ pub fn draw_modes(
     };
     let area = c.rect(80.0, 604.0, 1120.0, 50.0);
     let font = FontSpec::body(19.0 * s);
-    starlight::paragraph(c.text, c.gpu, c.list, rule, area, font, TEXT);
+    let ink = if reason.is_some() { DANGER } else { TEXT };
+    starlight::paragraph(c.text, c.gpu, c.list, rule, area, font, ink);
     let names = ["Standard selection", "Select all", "Deselect all", "Back"];
     for ((target, r), name) in mode_controls().into_iter().skip(Mode::ALL.len()).zip(names) {
         c.button(

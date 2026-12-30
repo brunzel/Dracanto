@@ -33,6 +33,8 @@ Modi, die sich nicht spielen lassen, fallen weg:
 - **Teamsingen** braucht eine Party mit mindestens zwei Sängern in einem Team.
 - **Die Medleys** brauchen fünf Songs mit einem passenden Ausschnitt. Mit
   [Nur Songs mit Medley-Angaben](settings.md#nur-songs-mit-medley-angaben) muss ihn die Songdatei nennen.
+  Sind es weniger, zeigt die Liste die Medleys grau mit einem Schloss, und du kannst sie nicht ankreuzen. Was du
+  vorher ausgewählt hattest, gilt wieder, sobald genug Songs da sind.
   Lassen sich einige davon nicht spielen und gibt es keine anderen, wird das Medley kürzer.
 - **Jokerbonus** braucht mindestens vier Joker.
 

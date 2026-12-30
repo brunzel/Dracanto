@@ -1260,4 +1260,5 @@
     ("No medley part", "மெட்லி பகுதி இல்லை"),
     ("Sing shuffled", "கலந்து பாடு"),
     ("F9: sing now · Shift+F9: shuffled", "F9: இப்போதே பாடு · Shift+F9: கலந்து"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "மெட்லிக்கு {needed} பொருத்தமான பாடல்கள் தேவை. தேர்ந்தெடுத்தவற்றில் {n} மட்டுமே உள்ளன."),
 ]

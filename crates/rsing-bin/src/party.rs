@@ -31,6 +31,8 @@ pub(super) struct Contest {
     pub for_party: bool,
     option: OptionRow,
     mode: ModeTarget,
+    /// Songs of the source that suit a medley, counted when the list of modes opens.
+    medley_songs: usize,
     /// The list of modes was opened from the settings.
     from_settings: bool,
     pub notice: Option<&'static str>,
@@ -63,6 +65,7 @@ impl Contest {
             for_party: true,
             option: OptionRow::default(),
             mode: ModeTarget::Mode(0),
+            medley_songs: usize::MAX,
             from_settings: false,
             notice: None,
             referee: None,
@@ -236,6 +239,7 @@ impl App {
     /// Playlists or songs may have changed since the source was chosen.
     pub(super) fn renew_contest_source(&mut self) {
         self.contest.source = self.contest_options(self.contest.for_party).source;
+        self.count_medley_songs();
     }
 
     /// Main menu: who sings in which team.
@@ -266,6 +270,19 @@ impl App {
         self.contest.mode = ModeTarget::Mode(0);
         self.contest.page = Page::Modes;
         self.game.state = AppState::Party;
+        self.count_medley_songs();
+    }
+
+    /// Too few of them lock the medleys in the list of modes.
+    fn count_medley_songs(&mut self) {
+        let options = self.contest_options(self.contest.for_party);
+        let library = &self.game.library;
+        let songs = options
+            .source
+            .medley_pool(library, None, options.medley_tagged);
+        // Nobody knows the songs before they are read.
+        let reading = library.is_empty() && self.library_reading.is_some();
+        self.contest.medley_songs = if reading { usize::MAX } else { songs.len() };
     }
 
     fn close_contest_options(&mut self) {
@@ -548,6 +565,14 @@ impl App {
         let party = self.contest.for_party;
         let mut modes = contest::selected_modes(&self.settings, party);
         match self.contest.mode {
+            // The page tells the reason.
+            ModeTarget::Mode(i)
+                if Mode::ALL[i]
+                    .songs_needed(self.contest.medley_songs)
+                    .is_some() =>
+            {
+                return;
+            }
             ModeTarget::Mode(i) => contest::toggle_mode(&mut modes, Mode::ALL[i]),
             ModeTarget::Standard => modes = Mode::standard_selection(),
             ModeTarget::All => modes = Mode::ALL.to_vec(),
@@ -1030,6 +1055,7 @@ pub(super) fn draw(
         for_party: contest.for_party,
         option: contest.option,
         mode: contest.mode,
+        medley_songs: contest.medley_songs,
         difficulty,
         party: contest.party.as_ref(),
         library,

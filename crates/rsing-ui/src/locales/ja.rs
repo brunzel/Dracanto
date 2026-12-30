@@ -1260,4 +1260,5 @@
     ("No medley part", "メドレー部分なし"),
     ("Sing shuffled", "シャッフルして歌う"),
     ("F9: sing now · Shift+F9: shuffled", "F9：今すぐ歌う · Shift+F9：シャッフル"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "メドレーには使える曲が{needed}曲必要です。選んだ曲の中には{n}曲しかありません。"),
 ]

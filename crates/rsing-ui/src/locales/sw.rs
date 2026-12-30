@@ -1260,4 +1260,5 @@
     ("No medley part", "Bila sehemu ya mchanganyiko"),
     ("Sing shuffled", "Imba kwa kuchanganya"),
     ("F9: sing now · Shift+F9: shuffled", "F9: imba sasa · Shift+F9: changanya"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Mchanganyiko unahitaji nyimbo {needed} zinazofaa. Chanzo ulichochagua kina {n} tu."),
 ]

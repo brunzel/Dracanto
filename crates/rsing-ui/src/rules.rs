@@ -463,10 +463,15 @@ impl Mode {
             && match self {
                 Self::TeamSinging => with.team_size >= 2,
                 Self::Joker => with.jokers >= JOKERS_FOR_BONUS,
-                _ => self
-                    .medley()
-                    .is_none_or(|medley| with.medley_songs >= medley.songs),
+                _ => self.songs_needed(with.medley_songs).is_none(),
             }
+    }
+
+    /// How many songs a medley needs, if the source has fewer: only so many of
+    /// its songs have a medley section.
+    pub fn songs_needed(self, medley_songs: usize) -> Option<usize> {
+        let needed = self.medley()?.songs;
+        (medley_songs < needed).then_some(needed)
     }
 
     fn goal(self) -> Option<f64> {

@@ -1260,4 +1260,5 @@
     ("No medley part", "Walang bahaging pang-medley"),
     ("Sing shuffled", "Kumanta nang halo-halo"),
     ("F9: sing now · Shift+F9: shuffled", "F9: kumanta na · Shift+F9: halo-halo"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Kailangan ng medley ng {needed} angkop na kanta. {n} lang ang nasa napiling pinagmulan."),
 ]

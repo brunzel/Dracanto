@@ -1260,4 +1260,5 @@
     ("No medley part", "মেডলির অংশ নেই"),
     ("Sing shuffled", "এলোমেলো করে গাও"),
     ("F9: sing now · Shift+F9: shuffled", "F9: এখনই গাও · Shift+F9: এলোমেলো"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "মেডলির জন্য {needed}টি উপযুক্ত গান দরকার। বাছাই করা গানের মধ্যে আছে মাত্র {n}টি।"),
 ]

@@ -520,6 +520,20 @@ fn disc(l: &mut DrawList, r: Rect, color: Color) {
     );
 }
 
+/// Something that cannot be chosen now.
+fn lock(l: &mut DrawList, r: Rect, color: Color) {
+    let (cx, d) = (r.centerx(), r.w.min(r.h));
+    let (w, top) = (d * 0.72, r.top() + d * 0.44);
+    l.rrect(cx - w / 2.0, top, w, d * 0.5, d * 0.1, color);
+    let (radius, width) = (d * 0.2, (d * 0.1).max(1.0));
+    let ring = r.top() + d * 0.28;
+    let half = std::f32::consts::PI;
+    arc(l, (cx, ring), radius, (half, 2.0 * half), width, color);
+    for side in [-radius, radius] {
+        l.line(cx + side, ring, cx + side, top, width, color);
+    }
+}
+
 /// Random song draw, readable without a keyboard shortcut or text label.
 fn dice(l: &mut DrawList, r: Rect, color: Color) {
     let d = r.w.min(r.h) * 0.85;
@@ -870,6 +884,7 @@ pub fn draw_icon(l: &mut DrawList, name: &str, rect: Rect, color: Color) {
         "playlist_add" => playlist(l, rect, color, Some(false)),
         "playlist_check" => playlist(l, rect, color, Some(true)),
         "dice" => dice(l, rect, color),
+        "lock" => lock(l, rect, color),
         "waveform" => waveform(l, rect, color, 5),
         "gear" => gear(l, rect, color),
         "undo" => undo(l, rect, color),
@@ -916,6 +931,7 @@ mod tests {
     fn every_named_icon_emits_geometry() {
         let names = [
             "dice",
+            "lock",
             "mic",
             "music_note",
             "users",

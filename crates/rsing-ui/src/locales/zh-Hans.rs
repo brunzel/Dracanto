@@ -1260,4 +1260,5 @@
     ("No medley part", "没有串烧片段"),
     ("Sing shuffled", "乱序演唱"),
     ("F9: sing now · Shift+F9: shuffled", "F9：立即开唱 · Shift+F9：乱序"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "串烧需要 {needed} 首合适的歌曲。所选歌曲中只有 {n} 首。"),
 ]

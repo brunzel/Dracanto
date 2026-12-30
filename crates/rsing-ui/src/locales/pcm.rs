@@ -1260,4 +1260,5 @@
     ("No medley part", "No medley part"),
     ("Sing shuffled", "Sing am mix-mix"),
     ("F9: sing now · Shift+F9: shuffled", "F9: sing now · Shift+F9: mix-mix"),
+    ("A medley needs {needed} suitable songs. The chosen songs have only {n}.", "Medley need {needed} songs wey fit. Di songs wey you choose get only {n}."),
 ]
