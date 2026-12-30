@@ -194,6 +194,18 @@ fn button_lines(widths: &[f32], gap: f32, room: f32) -> Vec<Range<usize>> {
     lines
 }
 
+/// Room for the note. The letters of a second line would touch the first row without more of it.
+fn note_height(view: &View, text: &mut TextRenderer, font: FontSpec, width: f32, s: f32) -> f32 {
+    if view.note.is_empty() {
+        return 0.0;
+    }
+    let one_line = text.measure("X", font, None).1;
+    match text.measure(&view.note, font, Some(width)).1 > one_line * 1.5 {
+        true => 54.0 * s,
+        false => 44.0 * s,
+    }
+}
+
 /// Draw the list over the screen. Only the list can be clicked then.
 pub fn draw(
     view: &View,
@@ -237,7 +249,8 @@ pub fn draw(
     let shown = view.count.clamp(1, ROWS) as f32;
     let has_rows = view.count > 0 || !view.empty.is_empty();
     let mut height = pad + 44.0 * s;
-    height += if view.note.is_empty() { 0.0 } else { 44.0 * s };
+    let note_h = note_height(view, text, key_font, inner, s);
+    height += note_h;
     height += if view.field.is_some() { 54.0 * s } else { 0.0 };
     height += if has_rows { shown * row_h + gap } else { 0.0 };
     height += buttons.len() as f32 * (button_h + gap) + pad;
@@ -253,7 +266,7 @@ pub fn draw(
         let ink = if view.alert { ACCENT } else { TEXT_DIM };
         let area = Rect::new(x, y, inner, 40.0 * s);
         paragraph(text, gpu, list, &view.note, area, key_font, ink);
-        y += 44.0 * s;
+        y += note_h;
     }
     if let Some(typed) = &view.field {
         let field = Rect::new(x, y, inner, 42.0 * s);
@@ -425,6 +438,23 @@ mod tests {
         assert_eq!((cursor.at, cursor.window(0)), (0, 0..0));
         assert!(cursor.press(Press::Down, 0));
         assert_eq!(cursor, Cursor::default());
+    }
+
+    #[test]
+    fn a_note_with_two_lines_keeps_its_distance_from_the_rows() {
+        let mut text = TextRenderer::new();
+        let font = FontSpec::body(16.0);
+        let mut height = |note: &str| {
+            let view = View {
+                note: note.into(),
+                ..Default::default()
+            };
+            note_height(&view, &mut text, font, 300.0, 1.0)
+        };
+        assert_eq!(height(""), 0.0);
+        assert_eq!(height("One line"), 44.0);
+        assert_eq!(height("One line\nand another"), 54.0);
+        assert_eq!(height(&"many words ".repeat(8)), 54.0);
     }
 
     #[test]

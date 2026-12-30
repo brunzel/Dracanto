@@ -3440,7 +3440,7 @@ checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "rsing-audio"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "cpal",
  "symphonia",
@@ -3448,7 +3448,7 @@ dependencies = [
 
 [[package]]
 name = "rsing-bin"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "arboard",
  "rsing-audio",
@@ -3469,7 +3469,7 @@ dependencies = [
 
 [[package]]
 name = "rsing-format"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3477,7 +3477,7 @@ dependencies = [
 
 [[package]]
 name = "rsing-library"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "rsing-format",
  "rsing-platform",
@@ -3490,7 +3490,7 @@ dependencies = [
 
 [[package]]
 name = "rsing-phone"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "image",
  "qrcode",
@@ -3508,14 +3508,14 @@ dependencies = [
 
 [[package]]
 name = "rsing-phone-web"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "rsing-pitch",
 ]
 
 [[package]]
 name = "rsing-pitch"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3523,7 +3523,7 @@ dependencies = [
 
 [[package]]
 name = "rsing-platform"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "chrono",
  "cpal",
@@ -3541,7 +3541,7 @@ dependencies = [
 
 [[package]]
 name = "rsing-render"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3556,14 +3556,14 @@ dependencies = [
 
 [[package]]
 name = "rsing-scoring"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "rsing-format",
 ]
 
 [[package]]
 name = "rsing-stems"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "bytemuck",
  "demucs-core",
@@ -3576,7 +3576,7 @@ dependencies = [
 
 [[package]]
 name = "rsing-ui"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "rsing-audio",
  "rsing-format",
@@ -3590,7 +3590,7 @@ dependencies = [
 
 [[package]]
 name = "rsing-video"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "bytemuck",
  "ffmpeg-sys-next",

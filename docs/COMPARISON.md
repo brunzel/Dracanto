@@ -6,7 +6,7 @@ Most of the games on this page read the same kind of songs, so you can use sever
 side. The tables are meant to help you find the game that suits your evening, and they name what
 Dracanto does not have.
 
-As of 24 December 2026; what is said about Dracanto is as of version 1.4.1. The facts come
+As of 24 December 2026; what is said about Dracanto is as of version 1.4.2. The facts come
 from the source code, the release pages and the
 documentation of the programs. They say nothing about how a game feels. A dash means that the program
 does not have it or that we found no sign of it. If something is wrong or out of date, please
@@ -33,7 +33,7 @@ does not have it or that we found no sign of it. If something is wrong or out of
 | **Highlights** | Canti, a dragon who sings along; a stage that reacts to your singing; results that show who was ahead at which time | long history, song editor, party plugins | six singers, guests choose songs on their phones | phones as microphones, online play, mods | singing, guitar, drums and dance in one band | tournaments, many song menus |
 | **License** | MIT | GPL 2+ | GPL 3 | MIT | GPL 2+ | GPL 3 |
 | **Systems** | macOS, Windows, Linux | Windows, macOS, Linux | Windows; nightly builds also Linux and macOS | Windows, macOS, Linux, Android | Windows, macOS, Linux | Windows, Linux |
-| **Latest release** | 1.4.1 (Dec 2026) | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
+| **Latest release** | 1.4.2 (Dec 2026) | 2026.12.1 (Dec 2026) | 0.4.1 (Mar 2020), nightly builds (Dec 2026) | 1.7.1 beta (Sep 2026) | 1.3.1 (Feb 2024) | 21.02 (Feb 2021) |
 | **Singers at the same time** | 6 | 6 | 6 | no fixed limit | 11 | 6 |
 | **Duet songs** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | **Party modes** | Challenge: a tournament for 2 to 9; a party with two or three teams; 39 kinds of rounds; Open Mic for guests with phones | teams and knockout, 22 kinds of rounds | 6, for example Tic-Tac-Toe and Rule Roulette ¹ | teams and knockout, 7 round modifiers | – | teams and knockout, 18 kinds of rounds |
@@ -54,7 +54,7 @@ and an older theme.
 
 ² For songs that you have. A new one begins with a MIDI or KAR file.
 
-- **Dracanto** is described here as version 1.4.1. Phones as remote control: in Open Mic, where guests
+- **Dracanto** is described here as version 1.4.2. Phones as remote control: in Open Mic, where guests
   choose songs and an organizer starts them.
 - **UltraStar Deluxe** offers 1, 2, 3, 4 or 6 singers. Websites can add plugins for online high
   scores; none comes with the game.

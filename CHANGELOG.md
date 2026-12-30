@@ -1,23 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.4.2
 
-- Canti bobs calmly beside the song list, also with songs whose `#BPM` is a multiple of the real tempo
-- Medley: songs that are short altogether, for example only a chorus, are taken in full
-- Medley: **Sing shuffled** (`Shift+F9`) mixes the order of your list and keeps the songs of an artist apart
-- Challenge and party: the medley modes are locked while fewer than 5 suitable songs are there, and the list says so
-- Song selection: groups by medley (`F4`) show which songs have marks, an automatic part or none
 - Song selection: a click on the results beside a song, or **Ranking** in the song menu, shows everybody who sang it
-- Song selection: **Top 5** beside a song, and the difficulty can be hidden (**Settings → Songs**)
+- Statistics: delete results (`Delete`): only one, all of a day, a song or a singer, or all of them. The game asks first and keeps a copy
 - While singing: a tilde in the lyrics for every further note on which a syllable is held, as in the file. **Settings → Notes and lyrics** turns this off
 - While singing: the names of the tones (C, C#, D …) at the left edge of the note sheet, if you want (**Settings → Notes and lyrics**)
-- Statistics: delete results (`Delete`): only one, all of a day, a song or a singer, or all of them. The game asks first and keeps a copy
+- Medley: songs that are short altogether, for example only a chorus, are taken in full
+- Medley: **Sing shuffled** (`Shift+F9`) mixes the order of your list and keeps the songs of an artist apart
+- Song selection: groups by medley (`F4`) show which songs have marks, an automatic part or none
+- Song selection: **Top 5** beside a song, and the difficulty can be hidden (**Settings → Songs**)
+- Challenge and party: the medley modes are locked while fewer than 5 suitable songs are there, and the list says so
 - Song editor: every note has its name (C, C#, D …), and the bar with all lines shows the start of the preview and both ends of the medley clearly
-- The window gets every frame only when it is finished. Meant against a short veil over the whole picture, which was seen on Windows with an AMD graphics chip and a TV
 - Linux: the graphics card decodes videos, on NVIDIA through its own driver and on other cards through Vulkan. The packages could only use the processor until now. AV1 videos play for the first time if the card can decode them
 - NVIDIA Jetson: the video chip decodes videos, through NVIDIA's GStreamer packages. There are packages for the Xavier NX (JetPack 5) and the Orin NX (JetPack 7) with every release from now on
 - Videos that the processor decodes use several cores and need about half the time
 - The game no longer mistakes a video for one from the graphics card that the processor has decoded with a single core
+- The window gets every frame only when it is finished. For a player with an AMD graphics chip on Windows, this ended small stutters
+- Canti bobs calmly beside the song list, also with songs whose `#BPM` is a multiple of the real tempo
 
 ## 1.4.1
 

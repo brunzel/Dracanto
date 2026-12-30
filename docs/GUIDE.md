@@ -25,6 +25,7 @@ instead, see [Take the game along](help/en/data.md#take-the-game-along).
 | Windows 11 on ARM, also in a virtual machine on a Mac | `windows-arm64` |
 | Linux PC with Intel or AMD processor | `linux-x64` |
 | Linux on 64-bit ARM | `linux-arm64` |
+| NVIDIA Jetson Xavier NX (JetPack 5) or Orin NX (JetPack 7) | `linux-jetson-r35` or `linux-jetson-r39` |
 
 Dracanto comes without music. You bring your own [songs](#song-library).
 

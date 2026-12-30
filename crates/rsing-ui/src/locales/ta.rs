@@ -38,7 +38,7 @@
     ("Enter add to queue", "Enter வரிசையில் சேர்"),
     ("Medley round · Songs: {n} · average score", "மெட்லி சுற்று · பாடல்கள்: {n} · சராசரி மதிப்பெண்"),
     ("Medley", "மெட்லி"),
-    ("Clear queue", "வரிசையைக் காலியாக்கு"),
+    ("Clear queue", "காலியாக்கு"),
     ("Medley scores are shown for this round only", "மெட்லி மதிப்பெண்கள் இந்தச் சுற்றுக்கு மட்டுமே காட்டப்படும்"),
     ("No suitable medley songs found", "மெட்லிக்கு ஏற்ற பாடல்கள் கிடைக்கவில்லை"),
     ("Medley unavailable. Choose another song or retry.", "மெட்லி கிடைக்கவில்லை. வேறு பாடலைத் தேர்ந்தெடு அல்லது மீண்டும் முயல்."),
