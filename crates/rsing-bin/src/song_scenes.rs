@@ -18,6 +18,11 @@ pub(super) const SCENES: &[&str] = &[
     "songs-title",
     "songs-artist",
     "songs-letter",
+    "songs-facts",
+    "songs-facts-tags",
+    "songs-facts-words",
+    "songs-medley-facts",
+    "songs-artists",
     "songs-long-search",
     "songs-no-match",
     "songs-favourite",
@@ -42,6 +47,7 @@ pub(super) const SCENES: &[&str] = &[
     "songs-leaders-five",
     "songs-no-difficulty",
     "songs-panel-menu",
+    "songs-panel-menu-end",
     "songs-panel-ranking",
     "songs-panel-ranking-duet",
     "songs-panel-ranking-empty",
@@ -331,6 +337,21 @@ pub(super) fn draw<'a>(
         }
         fixture.history.insert(song.facts.key.clone(), long);
     }
+    if scene.contains("-facts") {
+        let song = &mut fixture.library[0].metadata;
+        song.year = Some(1984);
+        song.language = vec!["German".into()];
+        song.genre = ["Pop", "Rock", "Ballad"].map(String::from).into();
+        song.edition = vec!["Invented Party Hits".into()];
+        song.tags = vec!["Christmas".into(), "Slow".into()];
+    }
+    if scene == "songs-artists" {
+        let names = ["Orbit", "Teapots", "Embers", "Lampposts", "Ferry"];
+        for (i, song) in fixture.library.iter_mut().enumerate() {
+            let letter = (b'A' + (i % 26) as u8) as char;
+            song.artist = format!("{letter}{} {}", "lderney".repeat(i % 2), names[i % 5]);
+        }
+    }
     if scene.starts_with("songs-duet") {
         // Beside the selected song, too, but not everywhere.
         for song in fixture.library.iter_mut().step_by(3) {
@@ -363,6 +384,9 @@ pub(super) fn draw<'a>(
     if scene == "songs-fast-year" {
         state.sort = SongSort::Year;
     }
+    if scene == "songs-artists" {
+        state.group_by = rsing_library::GroupBy::Artist;
+    }
     let lists = panels::tests::playlists();
     let songs = fixture.library.len();
     state.playlists = lists
@@ -394,8 +418,12 @@ pub(super) fn draw<'a>(
     let search = match scene {
         "songs-lyrics" => "MIDnight",
         "songs-letters" => "Dragon",
-        "songs-title" => "tide",
-        "songs-artist" => "fields",
+        "songs-title" => "lantern",
+        "songs-artist" => "teapots",
+        "songs-facts" => "deutsch 80er rock",
+        "songs-facts-tags" => "party christmas dragon",
+        "songs-facts-words" => "sky 1984",
+        "songs-medley-facts" => "german rock 1984",
         "songs-letter" => "i",
         "songs-no-match" => "absent",
         "songs-long-search" => "a search text that is much longer than the field it is typed into",
@@ -412,6 +440,12 @@ pub(super) fn draw<'a>(
     } else {
         browsing.rested_ms = 10_000.0;
     }
+    if scene == "songs-artists" {
+        for _ in 0..4 {
+            state.jump_category(1, &fixture.library);
+        }
+        browsing.held.show_heading(true);
+    }
     state.carousel.scroll = state.cursor as f64;
 
     let mut mode = medley::MedleyMode::new();
@@ -422,7 +456,9 @@ pub(super) fn draw<'a>(
             "songs-medley-full" => 10,
             _ => 3,
         };
-        mode.queue = (0..queued).collect();
+        // The song that is found must not wait there already.
+        let first = usize::from(scene == "songs-medley-facts");
+        mode.queue = (first..first + queued).collect();
         mode.browser_focus = (scene == "songs-medley-full").then_some(0);
         state.set_queued_songs(&fixture.library, &mode.queue);
     }
