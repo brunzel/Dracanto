@@ -28,7 +28,7 @@ const UNDECIDED: &str = "Turn the microphone on, on the phone";
 pub(super) struct OpenMic {
     pub page: page::OpenMic,
     /// The group whose microphones are checked, and since when.
-    check: Option<(Group, f64)>,
+    pub check: Option<(Group, f64)>,
     /// The places of the songs in the library, by their ids for the phones.
     songs: HashMap<String, usize>,
     /// The profiles of the statistics, for guests who have one.
@@ -117,6 +117,10 @@ impl App {
     /// Tell the phones which songs there are.
     pub(super) fn offer_songs(&mut self) {
         let library = &self.game.library;
+        // While the first library is read, no wish is one for a song that is gone.
+        if library.is_empty() && self.library_reading.is_some() {
+            return;
+        }
         let suits =
             |song: &&rsing_library::SongIndexEntry| rsing_ui::song_list::suits_challenge(song);
         let tagged_only = self.settings.medley_tagged;

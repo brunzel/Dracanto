@@ -111,6 +111,62 @@ fn a_group_is_checked_sings_and_leaves_its_points() {
     assert!(sung(&app).is_empty(), "a new evening");
 }
 
+#[test]
+fn another_library_waits_for_the_group_on_the_stage() {
+    let (mut app, _evening) = evening(&["One", "Two"]);
+    for name in ["Ada", "Bob"] {
+        wish(&app, join(&app, name), "keyTwo");
+    }
+    app.key_down(KeyCode::Enter, None);
+    assert!(app.open_mic.check.is_some());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.library_reading = Some(receiver);
+    let mut songs = app.game.library.clone();
+    songs.reverse();
+    let read = rsing_library::Library {
+        songs,
+        ..Default::default()
+    };
+    sender.send(read.into()).unwrap();
+    app.poll_library();
+    assert_eq!(app.game.library[0].title, "One");
+    // Back in the queue, nobody holds a place any more, and the wish is still there.
+    app.key_down(KeyCode::Escape, None);
+    app.poll_library();
+    assert_eq!(app.game.library[0].title, "Two");
+    app.key_down(KeyCode::Enter, None);
+    app.key_down(KeyCode::Enter, None);
+    assert_eq!(app.game.state, AppState::Countdown);
+    assert_eq!(app.game.selected_song().unwrap().title, "Two");
+}
+
+#[test]
+fn wishes_outlive_a_library_that_is_still_being_read() {
+    let (mut app, _evening) = evening(&["One"]);
+    for name in ["Ada", "Bob"] {
+        wish(&app, join(&app, name), "keyOne");
+    }
+    let songs = std::mem::take(&mut app.game.library);
+    let waiting = |app: &App| app.phone_desk.room().unwrap().queue().len();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.library_reading = Some(receiver);
+    app.open_open_mic();
+    assert_eq!(waiting(&app), 1);
+    let library = |songs| rsing_library::Library {
+        songs,
+        ..Default::default()
+    };
+    sender.send(library(songs).into()).unwrap();
+    app.poll_library();
+    assert_eq!((app.game.library.len(), waiting(&app)), (1, 1));
+    // The songs are really gone.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.library_reading = Some(receiver);
+    sender.send(library(Vec::new()).into()).unwrap();
+    app.poll_library();
+    assert_eq!(waiting(&app), 0);
+}
+
 /// The phone sends silence: its microphone is on.
 fn turn_on(app: &App, (place, connection): (usize, u64)) {
     let room = app.phone_desk.room().unwrap();

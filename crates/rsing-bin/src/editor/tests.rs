@@ -277,6 +277,26 @@ fn leaving_is_asked_and_yes_is_chosen() {
 }
 
 #[test]
+fn another_library_waits_for_the_end_of_the_editor() {
+    let mut home = home(&[("one", CHART)]);
+    home.open();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    home.app.library_reading = Some(receiver);
+    sender
+        .send(rsing_library::Library::default().into())
+        .unwrap();
+    home.app.poll_library();
+    home.key(KeyCode::Escape);
+    assert_eq!(home.app.game.state, AppState::ConfirmEditor);
+    home.app.poll_library();
+    assert_eq!(home.app.game.library.len(), 1);
+    home.key(KeyCode::Enter);
+    home.wait("leave", |app| app.editor.is_none());
+    home.app.poll_library();
+    assert!(home.app.game.library.is_empty());
+}
+
+#[test]
 fn songs_that_cannot_be_edited_say_why() {
     let fraction = CHART.replace(": 4 4 2", ": 4.5 4 2");
     let mut home = home(&[("fraction", &fraction), ("gone", CHART)]);

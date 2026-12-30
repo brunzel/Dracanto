@@ -187,12 +187,22 @@ mod tests {
         let report = session.ui.report.as_ref().unwrap().as_ref().unwrap();
         assert_eq!(report.notes, 2);
         assert!(report.is_clean());
+        // The page knows the song by its place in this library.
+        let (sender, receiver) = channel();
+        app.library_reading = Some(receiver);
+        sender
+            .send(rsing_library::Library::default().into())
+            .unwrap();
+        app.poll_library();
+        assert_eq!(app.game.library.len(), 1);
         // The editor does not open while a medley is put together.
         app.tools.check.as_mut().unwrap().ui.for_medley = true;
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ChartCheck);
         app.key_down(KeyCode::Escape, None);
         assert_eq!(app.game.state, AppState::SongSelect);
+        app.poll_library();
+        assert!(app.game.library.is_empty());
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

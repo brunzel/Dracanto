@@ -179,32 +179,6 @@ pub(super) struct ChartFiles {
     pub unsaved: bool,
 }
 
-/// Whether nothing on the way to or from this screen refers to a song by its
-/// place in the library, so that another library may take over.
-fn library_may_change(state: AppState) -> bool {
-    use AppState::*;
-    matches!(
-        state,
-        Splash
-            | MainMenu
-            | SingMenu
-            | PartyMenu
-            | Settings
-            | ConfirmReset
-            | ConfirmCanti
-            | ConfirmQuit
-            | ConfirmCopy
-            | PitchTest
-            | ModelTest
-            | Stats
-            | Profiles
-            | PlayerSelect
-            | SongSelect
-            | Medley
-            | ChallengeSetup
-    )
-}
-
 impl App {
     /// Read all song folders. The songs of now stay until that is done.
     pub(super) fn read_library_again(&mut self) {
@@ -227,6 +201,24 @@ impl App {
             .collect()
     }
 
+    /// Whether another library may take over, whichever page is open. It waits for everything
+    /// alive that knows a song by its place in the library of now.
+    fn library_may_change(&self) -> bool {
+        use AppState::{ConfirmExit, Countdown, Gameplay, Results};
+        // The results offer the same song again. A medley is always in one of these too.
+        let sung = matches!(self.screen, Screen::Gameplay(_))
+            || matches!(
+                self.game.state,
+                Countdown | Gameplay | ConfirmExit | Results
+            );
+        !sung
+            && !self.in_contest()
+            // A group is called to the stage of Open Mic.
+            && self.open_mic.check.is_none()
+            && self.editor.is_none()
+            && self.tools.check.is_none()
+    }
+
     /// Take over the songs once they are read.
     pub(super) fn poll_library(&mut self) {
         self.save_chart_files();
@@ -239,12 +231,15 @@ impl App {
             }
             return;
         };
-        let singing = matches!(self.screen, Screen::Gameplay(_));
-        if !library_may_change(self.game.state) || self.contest.party().is_some() || singing {
+        if !self.library_may_change() {
             return;
         }
-        match reading.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => return,
+        let read = reading.try_recv();
+        if matches!(read, Err(mpsc::TryRecvError::Empty)) {
+            return;
+        }
+        self.library_reading = None;
+        match read {
             Ok(ReadLibrary {
                 library,
                 files,
@@ -259,19 +254,15 @@ impl App {
                     self.chart_files.unsaved = true;
                 }
                 self.panels.skipped = library.skipped;
-                // These knew the songs by their places.
+                // It knew the songs by their places.
                 self.medley.queue.clear();
-                self.contest.game = None;
                 self.background_collage.refresh();
                 self.panels.library_changed(&self.game.library);
                 self.renew_contest_source();
                 self.offer_songs();
             }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                eprintln!("[rsing] the library could not be read");
-            }
+            Err(_) => eprintln!("[rsing] the library could not be read"),
         }
-        self.library_reading = None;
         self.refresh_library_page();
         let typed = std::mem::take(&mut self.song_select.filter);
         self.song_select = self.song_select.for_library(&self.game.library);
@@ -2209,20 +2200,13 @@ mod tests {
     #[test]
     fn another_library_waits_until_nobody_sings_from_the_old_one() {
         let mut app = app_with(Settings::default());
-        let (sender, receiver) = mpsc::channel();
-        app.library_reading = Some(receiver);
         app.medley.queue = vec![3, 4];
-        let library = rsing_library::Library {
-            songs: library().split_off(38),
-            ..Default::default()
-        };
-        sender.send(library.into()).unwrap();
+        arrive(&mut app);
         for state in [
             AppState::Countdown,
             AppState::Gameplay,
+            AppState::ConfirmExit,
             AppState::Results,
-            AppState::ChallengeRound,
-            AppState::Editor,
         ] {
             app.game.state = state;
             app.poll_library();
@@ -2235,9 +2219,77 @@ mod tests {
         app.game.state = AppState::SongSelect;
         app.update_song_select(16.0);
         assert_eq!(selected(&app), "Song 38");
-        // The pages behind the main menu hold no songs either.
-        for state in [AppState::MainMenu, AppState::SingMenu, AppState::PartyMenu] {
-            assert!(library_may_change(state), "{state:?}");
+    }
+
+    /// Another library with the last two songs has just been read.
+    fn arrive(app: &mut App) {
+        let (sender, receiver) = mpsc::channel();
+        app.library_reading = Some(receiver);
+        let library = rsing_library::Library {
+            songs: library().split_off(38),
+            ..Default::default()
+        };
+        sender.send(library.into()).unwrap();
+    }
+
+    #[test]
+    fn another_library_arrives_on_every_page_that_holds_no_song() {
+        use rsing_ui::menu::Entry;
+        let open: [(&str, fn(&mut App)); 12] = [
+            ("menu", |app| app.game.state = AppState::MainMenu),
+            ("sing", |app| app.game.state = AppState::SingMenu),
+            ("party", |app| app.game.state = AppState::PartyMenu),
+            ("normal", |app| app.open_entry(Entry::Normal)),
+            ("medley", |app| app.open_entry(Entry::Medley)),
+            ("challenge", |app| app.open_entry(Entry::Challenge)),
+            ("teams", |app| app.open_entry(Entry::Teams)),
+            ("options", |app| app.open_contest_options(true)),
+            ("modes", |app| app.open_mode_list(false)),
+            ("open mic", |app| app.open_entry(Entry::OpenMic)),
+            ("profiles", |app| app.open_profiles()),
+            ("statistics", |app| app.open_entry(Entry::Statistics)),
+        ];
+        for (page, open) in open {
+            let mut app = app_with(Settings::default());
+            open(&mut app);
+            let state = app.game.state;
+            arrive(&mut app);
+            app.poll_library();
+            assert_eq!(app.game.library.len(), 2, "{page}");
+            assert_eq!(app.game.state, state, "{page}");
+            assert!(app.library_reading.is_none());
+        }
+    }
+
+    #[test]
+    fn a_running_contest_keeps_its_songs_whichever_page_is_open() {
+        use rsing_ui::menu::Entry;
+        for entry in [Entry::Challenge, Entry::Teams] {
+            let mut app = app_with(Settings::default());
+            app.open_entry(entry);
+            app.challenge_setup.players.focus = app.challenge_setup.players.start_focus();
+            app.key_down(KeyCode::Enter, None);
+            assert!(app.in_contest(), "{entry:?}");
+            app.draw_contest_song(None);
+            let round = app.game.state;
+            arrive(&mut app);
+            let pages: [fn(&mut App); 4] = [
+                |_| (),
+                App::open_profiles,
+                |app| app.game.state = AppState::Settings,
+                App::open_stats,
+            ];
+            for (at, open) in pages.iter().enumerate() {
+                open(&mut app);
+                app.poll_library();
+                assert!(app.in_contest(), "{entry:?} {at}");
+                assert_eq!(app.game.library.len(), 40, "{entry:?} {at}");
+            }
+            // Nothing has to be read again when the contest is over.
+            app.game.state = round;
+            app.leave_contest();
+            app.poll_library();
+            assert_eq!(app.game.library.len(), 2, "{entry:?}");
         }
     }
 
