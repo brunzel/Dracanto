@@ -1264,8 +1264,9 @@ SQLite, bundled with the program, in the folder of the settings.
   among all that were started, so a gap stays a gap.
 - **Contests have six tables of their own** (`contests.sql`), beside the ones that Dracanto 1.4.2 knows. The version
   number stays 2, and `ON DELETE CASCADE` from the attempts keeps the deletion of that version working. It leaves
-  singers of a contest without a result behind; every opening clears them away. A test runs the statements of
-  1.4.2 against a file of today and opens it again.
+  singers of a contest without a result behind; every opening clears them away. That version shows the songs of a
+  new contest in its history, but not the contest. A test runs the statements of 1.4.2 against a file of today
+  and opens it again.
 - **The outcome is stored as it stood in the table** and never worked out again, because the rules of the modes
   change. A place of the table can have several people one after the other (`since`, `until`): the points
   belong to the place, a song to whoever sang it, and the final rank to whoever holds the place at the end.
