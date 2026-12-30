@@ -12,14 +12,16 @@
 //! APE (`/etc/asound.conf`), bypassing the sound server, so `PULSE_SINK` has
 //! no effect. When the server is PipeWire, the game additionally gives its own
 //! process an ALSA configuration whose `default` PCM is PipeWire's, with the
-//! HDMI sink as playback target (`ALSA_CONFIG_PATH`). The system files and
-//! every other process are untouched.
+//! HDMI sink or the one the user chose as playback target (`ALSA_CONFIG_PATH`).
+//! The system files and every other process are untouched.
 //!
 //! Override: `RSING_AUDIO_OUTPUT=<pulse sink name>` routes to that sink;
 //! `RSING_AUDIO_OUTPUT=default` keeps the system default.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// ALSA's top-level configuration (Debian/Ubuntu layout).
 const ALSA_CONF: &str = "/usr/share/alsa/alsa.conf";
@@ -33,37 +35,61 @@ const PIPEWIRE_ALSA_CONFS: [&str; 2] = [
 /// Pulse sink of the Tegra APE (L4T's default output, not wired to a display).
 const TEGRA_APE_SINK: &str = "platform-sound";
 
+/// How long the start waits for the sound server, all questions together. There
+/// is no window yet, so a server that hangs must not hold the game up. A server
+/// that is only just starting needs less than a second.
+const PACTL_LIMIT: Duration = Duration::from_secs(5);
+
+/// Why `pactl` gave no answer.
+#[derive(Debug, PartialEq)]
+enum NoAnswer {
+    /// Not installed, no server, or an answer without the expected lines.
+    Unavailable,
+    TooSlow,
+}
+
 /// Route this process's playback before any audio stream opens. Call it at
 /// startup, before other threads exist (it sets an environment variable).
 /// Returns a log line when the output was redirected, or when it could not
-/// be checked on Jetson because `pactl` is missing.
+/// be checked on Jetson because `pactl` is missing or too slow.
 pub fn route_playback() -> Option<String> {
     if std::env::var_os("PULSE_SINK").is_some() {
         return None;
     }
-    let sink = match std::env::var("RSING_AUDIO_OUTPUT") {
+    let deadline = Instant::now() + PACTL_LIMIT;
+    let ask = |args: &[&str]| pactl(args, deadline);
+    let (sink, pipewire) = match std::env::var("RSING_AUDIO_OUTPUT") {
         Ok(v) if matches!(v.trim(), "default" | "system") => return None,
-        Ok(v) if !v.trim().is_empty() && v.trim() != "auto" => v.trim().to_string(),
+        Ok(v) if !v.trim().is_empty() && v.trim() != "auto" => (
+            v.trim().to_string(),
+            ask(&["info"]).is_ok_and(|info| is_pipewire(&info)),
+        ),
         _ => {
             if !crate::display::is_jetson() {
                 return None;
             }
-            let Some(default_sink) = pactl(&["get-default-sink"])
-                .or_else(|| pactl(&["info"]).and_then(|info| parse_default_sink(&info)))
-            else {
-                return Some(
-                    "[audio] pactl unavailable (install pulseaudio-utils); \
-                     playing to the system default"
-                        .to_string(),
-                );
-            };
-            let sinks = pactl(&["list", "short", "sinks"])?;
-            jetson_hdmi_sink(default_sink.trim(), &parse_sink_names(&sinks))?
+            match jetson_output(ask) {
+                Ok(output) => output?,
+                Err(NoAnswer::Unavailable) => {
+                    return Some(
+                        "[audio] pactl unavailable (install pulseaudio-utils); \
+                         playing to the system default"
+                            .to_string(),
+                    )
+                }
+                Err(NoAnswer::TooSlow) => {
+                    return Some(format!(
+                        "[audio] no answer from the sound server within {} s; \
+                         playing to the system default",
+                        PACTL_LIMIT.as_secs()
+                    ))
+                }
+            }
         }
     };
     // Safe in edition 2021; called before the game starts other threads.
     std::env::set_var("PULSE_SINK", &sink);
-    if pipewire_server() {
+    if pipewire {
         match alsa_default_to_pipewire(&sink) {
             Ok(Some(path)) => {
                 return Some(format!(
@@ -79,13 +105,33 @@ pub fn route_playback() -> Option<String> {
     Some(format!("[audio] playback to PulseAudio sink {sink}"))
 }
 
-/// Whether the Pulse-compatible server is PipeWire (`pipewire-pulse`).
-fn pipewire_server() -> bool {
-    pactl(&["info"]).is_some_and(|info| {
-        info.lines()
-            .find_map(|l| l.strip_prefix("Server Name:"))
-            .is_some_and(|name| name.contains("PipeWire"))
-    })
+/// The sink to play to and whether its server is PipeWire; `None` keeps the
+/// default of the system.
+type Output = Result<Option<(String, bool)>, NoAnswer>;
+
+/// The output on a Jetson. Asks for the sinks only if the default is not the
+/// right one.
+fn jetson_output(ask: impl Fn(&[&str]) -> Result<String, NoAnswer>) -> Output {
+    let info = ask(&["info"])?;
+    let default_sink = parse_default_sink(&info).ok_or(NoAnswer::Unavailable)?;
+    let pipewire = is_pipewire(&info);
+    if !is_ape_sink(&default_sink) {
+        // Chosen by the user. PulseAudio plays there by itself, but on L4T R39
+        // ALSA would still go past PipeWire to the APE. A name with an `@`
+        // stands for a server that has no default yet.
+        let named = pipewire && !default_sink.starts_with('@');
+        return Ok(named.then_some((default_sink, true)));
+    }
+    let sinks = parse_sink_names(&ask(&["list", "short", "sinks"])?);
+    Ok(jetson_hdmi_sink(&default_sink, &sinks).map(|sink| (sink, pipewire)))
+}
+
+/// Whether the Pulse-compatible server is PipeWire (`pipewire-pulse`), from
+/// `pactl info`.
+fn is_pipewire(info: &str) -> bool {
+    info.lines()
+        .find_map(|l| l.strip_prefix("Server Name:"))
+        .is_some_and(|name| name.contains("PipeWire"))
 }
 
 /// Point this process's ALSA `default` PCM at PipeWire with `sink` as the
@@ -157,16 +203,61 @@ fn pipewire_default_conf(sink: &str) -> Option<String> {
     ))
 }
 
-fn pactl(args: &[&str]) -> Option<String> {
-    let out = Command::new("pactl").args(args).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
+fn pactl(args: &[&str], deadline: Instant) -> Result<String, NoAnswer> {
+    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR").is_some();
+    output_until(&mut pactl_command(args, runtime_dir), deadline)
 }
 
-/// `Default Sink: <name>` from `pactl info` (older pactl has no
-/// `get-default-sink`).
+fn pactl_command(args: &[&str], runtime_dir: bool) -> Command {
+    let mut command = Command::new("pactl");
+    // `pactl` translates its lines ("Default Sink:" is "Standard-Ziel:" on a
+    // German system), and the game searches for the English ones.
+    command.args(args).env("LC_ALL", "C");
+    // With a display, `pactl` also asks the X server where the sound server is.
+    // An X server without other programs starts anew when the last one leaves,
+    // which takes almost 5 s on an Orin NX: once for every question. The runtime
+    // directory names the sound server of the user as well.
+    if runtime_dir {
+        command.env_remove("DISPLAY");
+    }
+    command
+}
+
+/// What a program writes, if it ends well before `deadline`; otherwise it is
+/// stopped. For short outputs: one that fills the pipe counts as too slow.
+/// Works without a thread, because environment variables are set afterwards.
+fn output_until(command: &mut Command, deadline: Instant) -> Result<String, NoAnswer> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| NoAnswer::Unavailable)?;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(2)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(NoAnswer::TooSlow);
+            }
+            Err(_) => return Err(NoAnswer::Unavailable),
+        }
+    };
+    let mut text = String::new();
+    let read = child
+        .stdout
+        .take()
+        .map(|mut out| out.read_to_string(&mut text));
+    match read {
+        Some(Ok(_)) if status.success() => Ok(text),
+        _ => Err(NoAnswer::Unavailable),
+    }
+}
+
+/// `Default Sink: <name>` from `pactl info`, which also names the server
+/// (`get-default-sink` does not, and older versions do not have it).
 fn parse_default_sink(info: &str) -> Option<String> {
     info.lines()
         .find_map(|l| l.strip_prefix("Default Sink:"))
@@ -191,10 +282,15 @@ fn is_hdmi_sink(name: &str) -> bool {
     name.contains(".hdmi-") || name.contains(".hda.")
 }
 
+/// Whether a sink is L4T's default, which reaches no display.
+fn is_ape_sink(name: &str) -> bool {
+    name.contains(TEGRA_APE_SINK) && !is_hdmi_sink(name)
+}
+
 /// The HDMI sink to use instead of L4T's APE default, if any. The sound server
 /// only creates the HDMI sink of a port that has a display attached.
 fn jetson_hdmi_sink(default_sink: &str, sinks: &[String]) -> Option<String> {
-    if is_hdmi_sink(default_sink) || !default_sink.contains(TEGRA_APE_SINK) {
+    if !is_ape_sink(default_sink) {
         return None;
     }
     sinks.iter().find(|s| is_hdmi_sink(s)).cloned()
@@ -232,6 +328,108 @@ mod tests {
         );
         // No display attached: Pulse has no HDMI sink, keep the default.
         assert_eq!(jetson_hdmi_sink(APE, &[APE.to_string()]), None);
+    }
+
+    const ORIN_INFO: &str = "Server Name: PulseAudio (on PipeWire 1.0.5)\n\
+                             Default Sink: alsa_output.platform-sound.analog-stereo\n";
+
+    /// Answers like `pactl` and writes down the questions.
+    fn output_with(
+        info: Result<&str, NoAnswer>,
+        sinks: Result<&str, NoAnswer>,
+    ) -> (Output, Vec<String>) {
+        let answers = std::cell::RefCell::new([Some(info), Some(sinks)]);
+        let questions = std::cell::RefCell::new(Vec::new());
+        let output = jetson_output(|args| {
+            questions.borrow_mut().push(args.join(" "));
+            let answer = usize::from(args[0] == "list");
+            answers.borrow_mut()[answer]
+                .take()
+                .expect("asked twice")
+                .map(str::to_string)
+        });
+        (output, questions.into_inner())
+    }
+
+    #[test]
+    fn the_sound_server_is_asked_as_little_as_possible() {
+        let (output, questions) = output_with(Ok(ORIN_INFO), Ok(SINKS));
+        assert_eq!(output, Ok(Some((HDMI.to_string(), true))));
+        assert_eq!(questions, ["info", "list short sinks"]);
+        // PulseAudio on the Xavier NX.
+        let info = ORIN_INFO.replace("PulseAudio (on PipeWire 1.0.5)", "pulseaudio");
+        let (output, _) = output_with(Ok(&info), Ok(SINKS));
+        assert_eq!(output, Ok(Some((HDMI.to_string(), false))));
+        // The default is right already: the sinks do not matter.
+        let info = format!("Server Name: pulseaudio\nDefault Sink: {HDMI}\n");
+        let (output, questions) = output_with(Ok(&info), Ok(SINKS));
+        assert_eq!((output, questions.len()), (Ok(None), 1));
+    }
+
+    #[test]
+    fn a_default_that_the_user_chose_also_reaches_alsa_on_orin() {
+        for sink in [HDMI, "alsa_output.usb-Speaker.analog-stereo"] {
+            let info = ORIN_INFO.replace(APE, sink);
+            let (output, questions) = output_with(Ok(&info), Ok(SINKS));
+            assert_eq!(output, Ok(Some((sink.to_string(), true))));
+            assert_eq!(questions, ["info"]);
+        }
+        // PipeWire has only just started and names no output yet.
+        let info = ORIN_INFO.replace(APE, "@DEFAULT_SINK@");
+        assert_eq!(output_with(Ok(&info), Ok(SINKS)).0, Ok(None));
+    }
+
+    #[test]
+    fn a_sound_server_without_an_answer_is_told_apart() {
+        for no_answer in [|| NoAnswer::TooSlow, || NoAnswer::Unavailable] {
+            let (output, questions) = output_with(Err(no_answer()), Ok(SINKS));
+            assert_eq!((output, questions.len()), (Err(no_answer()), 1));
+            let (output, _) = output_with(Ok(ORIN_INFO), Err(no_answer()));
+            assert_eq!(output, Err(no_answer()));
+        }
+        let (output, _) = output_with(Ok("Server Name: pulseaudio\n"), Ok(SINKS));
+        assert_eq!(output, Err(NoAnswer::Unavailable));
+    }
+
+    #[test]
+    fn pactl_answers_in_english_and_leaves_the_display_alone() {
+        let variable = |command: &Command, name: &str| {
+            command
+                .get_envs()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+        };
+        let command = pactl_command(&["info"], true);
+        assert_eq!(variable(&command, "LC_ALL"), Some(Some("C".to_string())));
+        assert_eq!(variable(&command, "DISPLAY"), Some(None));
+        // Without the runtime directory only the display knows the sound server.
+        let command = pactl_command(&["info"], false);
+        assert_eq!(variable(&command, "DISPLAY"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_hangs_is_stopped() {
+        let shell = |script: &str, limit: Duration| {
+            let mut command = Command::new("sh");
+            output_until(command.args(["-c", script]), Instant::now() + limit)
+        };
+        let long = Duration::from_secs(20);
+        let start = Instant::now();
+        assert_eq!(
+            shell("exec sleep 30", Duration::from_millis(50)),
+            Err(NoAnswer::TooSlow)
+        );
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert_eq!(shell("printf 'a\\tb'", long), Ok("a\tb".to_string()));
+        assert_eq!(shell("echo a; exit 1", long), Err(NoAnswer::Unavailable));
+        assert_eq!(
+            output_until(
+                &mut Command::new("dracanto-no-such-program"),
+                Instant::now() + long
+            ),
+            Err(NoAnswer::Unavailable)
+        );
     }
 
     #[test]

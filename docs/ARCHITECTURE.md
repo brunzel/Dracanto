@@ -426,6 +426,9 @@ the same reason: they hear better, but the rules stayed. Rules that change what 
 - **Jetson modules** often have a default output that leads to pins instead of the television. The
   game then chooses the HDMI output for its own process only. It uses the sound server and not
   the device itself, because a crossfade needs two streams at once.
+  An output that the user chose stays, but on the Orin NX the game has to name it to ALSA, which
+  otherwise goes past the sound server. The start waits for the answers of the server for 5 seconds
+  at most, because there is no window yet.
 
 ## Microphones
 

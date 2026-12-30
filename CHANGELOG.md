@@ -14,6 +14,7 @@
 - Song editor: every note has its name (C, C#, D …), and the bar with all lines shows the start of the preview and both ends of the medley clearly
 - Linux: the graphics card decodes videos, on NVIDIA through its own driver and on other cards through Vulkan. The packages could only use the processor until now. AV1 videos play for the first time if the card can decode them
 - NVIDIA Jetson: the video chip decodes videos, through NVIDIA's GStreamer packages. There are packages for the Xavier NX (JetPack 5) and the Orin NX (JetPack 7) with every release from now on
+- NVIDIA Jetson: sound also reaches the television if the system is not in English or if HDMI is already chosen as its output, and a sound server that does not answer no longer keeps the game from starting
 - Videos that the processor decodes use several cores and need about half the time
 - The game no longer mistakes a video for one from the graphics card that the processor has decoded with a single core
 - The window gets every frame only when it is finished. For a player with an AMD graphics chip on Windows, this ended small stutters
