@@ -27,7 +27,8 @@ pub struct ContestStart {
     pub started: i64,
     /// Rounds altogether. None if only the contest itself can tell how many there will be.
     pub planned: Option<usize>,
-    /// The names of the teams. Empty if everybody sings alone.
+    /// The names of the teams, without a text for one that is called by its number. Empty if
+    /// everybody sings alone.
     pub teams: Vec<String>,
     pub places: Vec<ContestPlace>,
 }

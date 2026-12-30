@@ -94,16 +94,16 @@ fn a_challenge_counts_for_names_without_a_profile() {
         rounds: 1,
         started: 100,
     };
-    db.tournament(&tournament).unwrap();
+    old(&mut db).tournament(&tournament);
     let standings = Query {
-        tournament: "t".into(),
+        contest: "t".into(),
         ..view(View::Standings)
     };
     let page = db.query(&standings).unwrap();
     let bob = page.rows.iter().find(|row| row.cells[1].text() == "Bob");
     let own = Query {
         player: bob.unwrap().key.clone(),
-        ..view(View::Tournaments)
+        ..view(View::Contests)
     };
     assert_eq!(db.query(&own).unwrap().total, 1);
 }

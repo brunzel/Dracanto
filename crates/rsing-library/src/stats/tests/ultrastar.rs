@@ -692,7 +692,9 @@ fn equal_results_are_neither_lost_nor_doubled_between_two_parts_of_a_list() {
                     sort_column,
                     ..Default::default()
                 };
-                let rows = db.query(&query).unwrap().rows.into_iter();
+                let page = db.query(&query).unwrap();
+                assert_eq!(page.total, count, "also those that are not read yet");
+                let rows = page.rows.into_iter();
                 rows.map(|row| row.cells.iter().map(|c| c.text()).collect::<Vec<_>>())
                     .collect::<Vec<_>>()
             };

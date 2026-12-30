@@ -1,10 +1,19 @@
 use super::*;
+mod contests;
 mod erase;
 mod lists;
 mod people;
 mod released;
+mod released_1_4_2;
 mod ultrastar;
 use released::Released;
+use released_1_4_2::{ModeResult, RoundResult, Tournament};
+/// Dracanto 1.4.2 at work in the same file. Only it has written Challenges into
+/// `tournaments`.
+fn old(db: &mut Store) -> released_1_4_2::Released<'_> {
+    db.cache.get_mut().clear();
+    released_1_4_2::Released(&mut db.db)
+}
 fn start(id: &str, players: Vec<Person>) -> Start {
     Start {
         id: id.into(),
@@ -61,8 +70,6 @@ fn finish(id: &str, scores: &[i64]) -> Finish {
                 streak: 1,
             })
             .collect(),
-        round: None,
-        by_mode: None,
         contest: None,
     }
 }
@@ -131,8 +138,8 @@ fn shared_play_counts_highscores_mixed_and_failures() {
     for view in [
         View::Songs,
         View::Players,
-        View::Party,
-        View::Tournaments,
+        View::Contestants,
+        View::Contests,
         View::History,
         View::Attempt,
         View::Standings,
@@ -195,47 +202,36 @@ fn every_singer_competes_at_the_own_difficulty() {
     assert!(db.start(&short).is_err());
 }
 #[test]
-fn tournament_rounds_are_atomic_and_count_participation_once() {
+fn an_old_challenge_counts_participation_once() {
     let mut db = Store::memory().unwrap();
     let players = vec![
         Person::named("Alex".into()),
         Person::named("Sam".into()),
         Person::named("Unused".into()),
     ];
-    let t = Tournament {
+    old(&mut db).tournament(&Tournament {
         id: "t".into(),
         started: 90,
         rounds: 2,
         players: players.clone(),
-    };
-    db.tournament(&t).unwrap();
-    db.tournament(&t).unwrap();
+    });
     for n in 0..2 {
         let id = format!("r{n}");
         let mut a = start(&id, players[..2].to_vec());
         a.mode = "challenge".into();
         db.start(&a).unwrap();
-        let mut f = finish(&id, &[8000, 6000]);
-        f.round = Some(RoundResult {
+        let round = RoundResult {
             tournament: "t".into(),
             number: n,
             players: [0, 1],
-            category: "Pop".into(),
-            jokers: 1,
             ranks: (n == 1).then(|| vec![1, 2, 3]),
-        });
-        if n == 0 {
-            let mut bad = f.clone();
-            bad.round.as_mut().unwrap().number = 1;
-            assert!(db.finish(&bad).is_err());
-            assert_eq!(db.query(&Query::default()).unwrap().summary[0].1, 0);
-        }
-        db.finish(&f).unwrap();
-        db.finish(&f).unwrap();
+        };
+        let scores = finish(&id, &[8000, 6000]).scores;
+        old(&mut db).finish(&id, &scores, 110, Some(round), None);
     }
     let p = db
         .query(&Query {
-            view: View::Party,
+            view: View::Contestants,
             ..Default::default()
         })
         .unwrap();
@@ -245,13 +241,14 @@ fn tournament_rounds_are_atomic_and_count_participation_once() {
     let standings = db
         .query(&Query {
             view: View::Standings,
-            tournament: "t".into(),
+            contest: "t".into(),
             ..Default::default()
         })
         .unwrap();
     assert_eq!(standings.total, 3);
     assert_eq!(standings.rows[0].cells[5].text(), "4");
-    assert_eq!(db.query(&Query::default()).unwrap().summary[0].1, 2);
+    let summary = db.query(&Query::default()).unwrap().summary;
+    assert_eq!((summary[0].1, summary[4]), (2, ("Finished", 1)));
 }
 #[test]
 fn compound_columns_sort_by_their_number_and_names_ignore_case() {
@@ -260,13 +257,12 @@ fn compound_columns_sort_by_their_number_and_names_ignore_case() {
         .map(|n| Person::named(n.into()))
         .into();
     // Abe wins 1 of 11 duels against Cid, and bea wins the only one of hers.
-    db.tournament(&Tournament {
+    old(&mut db).tournament(&Tournament {
         id: "t".into(),
         started: 90,
         rounds: 12,
         players: people.clone(),
-    })
-    .unwrap();
+    });
     for round in 0..12 {
         let id = format!("a{round}");
         let [first, second, scores] = if round == 11 {
@@ -277,22 +273,20 @@ fn compound_columns_sort_by_their_number_and_names_ignore_case() {
         let mut attempt = start(&id, vec![people[first].clone(), people[second].clone()]);
         attempt.mode = "challenge".into();
         db.start(&attempt).unwrap();
-        let mut end = finish(&id, [&[9000, 10], &[10, 9000]][scores]);
-        end.round = Some(RoundResult {
+        let scores = finish(&id, [&[9000, 10], &[10, 9000]][scores]).scores;
+        let round = RoundResult {
             tournament: "t".into(),
             number: round,
             players: [first, second],
-            category: "Pop".into(),
-            jokers: 5,
             ranks: (round == 11).then(|| vec![2, 1, 3]),
-        });
-        db.finish(&end).unwrap();
+        };
+        old(&mut db).finish(&id, &scores, 110, Some(round), None);
     }
     let names = |view, column, reverse| -> Vec<String> {
         let page = db
             .query(&Query {
                 view,
-                tournament: "t".into(),
+                contest: "t".into(),
                 sort_column: Some(column),
                 reverse,
                 ..Default::default()
@@ -302,11 +296,11 @@ fn compound_columns_sort_by_their_number_and_names_ignore_case() {
         page.rows.iter().map(|r| r.cells[name].text()).collect()
     };
     // Win rates: Abe 9.1 %, Cid 83.3 %, bea 100.0 %; as text "100" is the first.
-    assert_eq!(names(View::Party, 6, false), ["Abe", "Cid", "bea"]);
+    assert_eq!(names(View::Contestants, 6, false), ["Abe", "Cid", "bea"]);
     // Wins: 10 for Cid, one each for the others.
-    assert_eq!(names(View::Party, 5, true)[0], "Cid");
+    assert_eq!(names(View::Contestants, 5, true)[0], "Cid");
     assert_eq!(names(View::Standings, 3, true)[0], "Cid");
-    assert_eq!(names(View::Party, 0, false), ["Abe", "bea", "Cid"]);
+    assert_eq!(names(View::Contestants, 0, false), ["Abe", "bea", "Cid"]);
     assert_eq!(names(View::Players, 1, true), ["Cid", "bea", "Abe"]);
 }
 #[test]
@@ -561,32 +555,28 @@ fn an_invalid_record_is_reported_and_does_not_block_later_ones() {
 fn results_with_a_failed_microphone_do_not_count() {
     let mut db = Store::memory().unwrap();
     let people = vec![Person::named("Alex".into()), Person::named("Sam".into())];
-    db.tournament(&Tournament {
+    old(&mut db).tournament(&Tournament {
         id: "party".into(),
         started: 90,
         rounds: 1,
         players: people.clone(),
-    })
-    .unwrap();
+    });
     let mut round = start("round", people.clone());
     round.mode = "challenge".into();
     db.start(&round).unwrap();
     let mut result = finish("round", &[0, 7000]);
     result.scores[0].counted = false;
-    result.round = Some(RoundResult {
+    let duel = RoundResult {
         tournament: "party".into(),
         number: 0,
         players: [0, 1],
-        category: String::new(),
-        jokers: 0,
         ranks: Some(vec![2, 1]),
-    });
-    db.finish(&result).unwrap();
-    db.finish(&result).unwrap(); // Repeated delivery stays idempotent.
-    let rows = |view, tournament: &str| -> Vec<Vec<String>> {
+    };
+    old(&mut db).finish("round", &result.scores, 110, Some(duel), None);
+    let rows = |view, contest: &str| -> Vec<Vec<String>> {
         db.query(&Query {
             view,
-            tournament: tournament.into(),
+            contest: contest.into(),
             ..Default::default()
         })
         .unwrap()
@@ -601,7 +591,7 @@ fn results_with_a_failed_microphone_do_not_count() {
     let highscores = rows(View::Highscores, "");
     assert_eq!(highscores.len(), 1);
     assert_eq!(highscores[0][2], "Sam");
-    let party = rows(View::Party, "");
+    let party = rows(View::Contestants, "");
     let of = |name: &str| party.iter().find(|r| r[0] == name).unwrap();
     assert_eq!(of("Alex")[5..], ["0 / 0 / 0", "0.0% (0)"]);
     assert_eq!(of("Sam")[5..], ["1 / 0 / 0", "100.0% (1)"]);
@@ -621,10 +611,10 @@ fn queue_saturation_keeps_all_pending_records() {
     use worker::{Worker, Write, CAPACITY};
     let mut w = Worker::open(None);
     for i in 0..CAPACITY {
-        w.enqueue(Write::Leave(format!("{i}"), 0)).unwrap();
+        w.enqueue(Write::DeleteProfile(format!("{i}"))).unwrap();
     }
     assert!(!w.can_start());
-    assert!(w.enqueue(Write::Leave("overflow".into(), 0)).is_err());
+    assert!(w.enqueue(Write::RemoveImports).is_err());
     assert_eq!(w.pending(), CAPACITY);
 }
 
@@ -651,8 +641,8 @@ fn benchmark_statistics() {
         (View::Highscores, "song", ""),
         (View::Players, "", ""),
         (View::PlayerScores, "", "p0"),
-        (View::Party, "", ""),
-        (View::Tournaments, "", ""),
+        (View::Contestants, "", ""),
+        (View::Contests, "", ""),
         (View::History, "", ""),
     ] {
         let q = Query {
@@ -750,13 +740,12 @@ fn profiles_order_recent_sing_and_challenge_use_then_creation_with_bounded_pages
     let mut first = start("first", vec![people[0].clone()]);
     first.started = 100;
     db.start(&first).unwrap();
-    db.tournament(&Tournament {
+    old(&mut db).tournament(&Tournament {
         id: "recent-party".into(),
         started: 200,
         rounds: 2,
         players: vec![people[1].clone(), Person::guest("Guest".into())],
-    })
-    .unwrap();
+    });
     let mut latest = start("latest", vec![people[2].clone()]);
     latest.started = 300;
     db.start(&latest).unwrap();
@@ -1368,7 +1357,7 @@ fn version_one_zero_reads_and_writes_the_current_database() {
         db.record_holder(&solo_key, 0, "easy"),
         Ok(Some((8000, "Sam".into())))
     );
-    assert_eq!(table(&db, View::Party, "").len(), 2);
+    assert_eq!(table(&db, View::Contestants, "").len(), 2);
 }
 
 #[test]
@@ -2045,27 +2034,16 @@ fn reads_of_different_kinds_do_not_drop_each_other() {
     assert!(profiles.contains(&3));
 }
 
-/// A round of a tournament of three with the mode `Mindestens 7500`.
-fn contest(points: [i64; 2], won: [bool; 2]) -> Option<ModeResult> {
-    Some(ModeResult {
-        contest: "challenge".into(),
-        mode: "at-least-7500".into(),
-        points: points.to_vec(),
-        won: won.to_vec(),
-        marks: None,
-    })
-}
 #[test]
 fn the_rule_of_a_mode_decides_a_round_and_never_gives_a_record() {
     let mut db = Store::memory().unwrap();
     let players = vec![Person::named("Alex".into()), Person::named("Sam".into())];
-    db.tournament(&Tournament {
+    old(&mut db).tournament(&Tournament {
         id: "t".into(),
         started: 90,
         rounds: 3,
         players: players.clone(),
-    })
-    .unwrap();
+    });
     // The lower score wins, then nobody, then both.
     for (n, won) in [[false, true], [false, false], [true, true]]
         .into_iter()
@@ -2075,32 +2053,34 @@ fn the_rule_of_a_mode_decides_a_round_and_never_gives_a_record() {
         let mut a = start(&id, players.clone());
         a.mode = "challenge".into();
         db.start(&a).unwrap();
-        let mut f = finish(&id, &[9_000, 5_000]);
-        f.by_mode = contest([9_000, 5_000], won);
-        for score in &mut f.scores {
+        let mut scores = finish(&id, &[9_000, 5_000]).scores;
+        for score in &mut scores {
             score.counted = false;
         }
-        f.round = Some(RoundResult {
+        let by_mode = ModeResult {
+            contest: "challenge",
+            mode: "at-least-7500",
+            points: vec![9_000, 5_000],
+            won: won.to_vec(),
+        };
+        let round = RoundResult {
             tournament: "t".into(),
             number: n,
             players: [0, 1],
-            category: String::new(),
-            jokers: 0,
             ranks: (n == 2).then(|| vec![2, 1]),
-        });
-        db.finish(&f).unwrap();
-        db.finish(&f).unwrap();
+        };
+        old(&mut db).finish(&id, &scores, 110, Some(round), Some(by_mode));
     }
     let standings = db.query(&Query {
         view: View::Standings,
-        tournament: "t".into(),
+        contest: "t".into(),
         ..Default::default()
     });
     let rows = standings.unwrap().rows;
     assert_eq!(rows[0].cells[1].text(), "Sam");
     assert_eq!(rows[0].cells[3].text(), "1 / 1 / 1");
     assert_eq!(rows[1].cells[3].text(), "0 / 1 / 2");
-    let party = table(&db, View::Party, "");
+    let party = table(&db, View::Contestants, "");
     assert!(party.iter().any(|row| row.iter().any(|c| c == "1 / 1 / 1")));
     assert!(table(&db, View::Highscores, "").is_empty(), "no records");
     // The song was sung all the same, here as in the list of the songs.
@@ -2117,68 +2097,19 @@ fn the_rule_of_a_mode_decides_a_round_and_never_gives_a_record() {
     assert_eq!(history.get(&key).unwrap().plays, 3);
     assert_eq!(db.average(players[0].id.as_ref().unwrap(), 10, 1), Ok(None));
     // A medley at the end changes the ranks once more.
-    db.ranks("t", &[1, 2]).unwrap();
-    assert!(db.ranks("t", &[1]).is_err());
-    assert!(db.ranks("unknown", &[]).is_err());
+    old(&mut db).ranks("t", &[1, 2]);
     let ranks = table_of_standings(&db);
     assert_eq!(ranks, [["1", "Alex"], ["2", "Sam"]]);
 }
 fn table_of_standings(db: &Store) -> Vec<[String; 2]> {
     let page = db.query(&Query {
         view: View::Standings,
-        tournament: "t".into(),
+        contest: "t".into(),
         ..Default::default()
     });
     let rows = page.unwrap().rows.into_iter();
     rows.map(|row| [row.cells[0].text(), row.cells[1].text()])
         .collect()
-}
-#[test]
-fn an_incomplete_contest_result_is_refused() {
-    let mut db = Store::memory().unwrap();
-    let people = vec![Person::guest("A".into()), Person::guest("B".into())];
-    db.start(&start("a", people)).unwrap();
-    let mut f = finish("a", &[1, 2]);
-    f.by_mode = contest([1, 2], [true, false]);
-    f.by_mode.as_mut().unwrap().won.pop();
-    assert!(db.finish(&f).is_err());
-    f.by_mode.as_mut().unwrap().won.push(false);
-    f.by_mode.as_mut().unwrap().contest = "party".into();
-    f.by_mode.as_mut().unwrap().marks = Some(vec![3, 0]);
-    db.finish(&f).unwrap();
-}
-/// What a contest tells the statistics is known before the tables for it are there.
-#[test]
-fn the_round_of_a_contest_comes_with_the_scores() {
-    let singer = |place, beaten| ContestSinger {
-        place,
-        beaten,
-        lost: 1 - beaten,
-        award: 2 * beaten,
-        ..Default::default()
-    };
-    let mut f = finish("a", &[9_000, 5_000]);
-    f.by_mode = contest([9_000, 5_000], [true, false]);
-    f.contest = Some(ContestRound {
-        contest: "t".into(),
-        number: 3,
-        mode: "duel".into(),
-        category: "1984".into(),
-        stage: None,
-        jokers: Some(2),
-        ended: 120,
-        singers: vec![singer(4, 1), singer(1, 0)],
-    });
-    let text = serde_json::to_string(&f).unwrap();
-    assert_eq!(serde_json::from_str::<Finish>(&text).unwrap(), f);
-    // The result by the mode has its old name, which all files know.
-    let written: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(written["contest"]["won"][0], true);
-    assert_eq!(written["contest_round"]["singers"][0]["place"], 4);
-    let mut db = Store::memory().unwrap();
-    let people = vec![Person::guest("A".into()), Person::guest("B".into())];
-    db.start(&start("a", people)).unwrap();
-    db.finish(&f).unwrap();
 }
 #[test]
 fn the_state_of_a_contest_is_found_by_its_code() {

@@ -1,9 +1,11 @@
 //! Take results out of the statistics for good. A copy of the file comes first.
 //!
 //! Everybody keeps what they sang: from a round with several singers only the chosen
-//! results go. Rounds and tournaments with nothing left go with their last result. The
-//! round that is being sung and the tournament that is being played are never touched,
-//! because their next result has to fit to what is stored.
+//! results go. Rounds and contests with nothing left go with their last result. The round
+//! that is being sung is never touched, because its result has to fit to what is stored. A
+//! contest that is still open stays without the rounds that were deleted: it carries its
+//! table along itself.
+use super::contest_store;
 use super::store::{both, copy_file, Store};
 use super::ultrastar::ROUNDS;
 use super::*;
@@ -93,9 +95,7 @@ fn results() -> String {
         "SELECT 0 AS imported,f.attempt AS attempt,f.slot AS slot,f.player AS player,
          f.name AS name,a.song AS song,a.title AS title,coalesce(a.ended,a.started) AS sung
          FROM known_performances f JOIN attempts a ON a.id=f.attempt
-         WHERE a.status!='in_progress' AND a.id NOT IN (
-           SELECT r.attempt FROM tournament_rounds r JOIN tournaments t ON t.id=r.tournament
-           WHERE t.status='in_progress')",
+         WHERE a.status!='in_progress'",
     );
     format!("({sung} UNION ALL SELECT 1,'',line,player,name,chart,title,ended FROM ({ROUNDS}))")
 }
@@ -206,7 +206,7 @@ impl Store {
         }
         self.keep_copy()?;
         let tx = self.db.transaction()?;
-        remove(&tx, *what == Erase::All)?;
+        remove(&tx, what)?;
         tx.commit()?;
         Ok(count)
     }
@@ -241,9 +241,16 @@ fn discard(copy: &Path) {
     }
 }
 
-/// Delete what stands in `doomed`.
-fn remove(tx: &Transaction<'_>, all: bool) -> rusqlite::Result<()> {
+/// Delete what stands in `doomed`, and what else belongs to it.
+fn remove(tx: &Transaction<'_>, what: &Erase) -> rusqlite::Result<()> {
     forget_in_payloads(tx)?;
+    tx.execute(
+        "DELETE FROM contest_singers WHERE (contest,number,slot) IN (
+          SELECT r.contest,r.number,d.slot FROM doomed d JOIN contest_rounds r ON r.attempt=d.attempt
+          WHERE d.imported=0)",
+        [],
+    )?;
+    remove_from_medleys(tx, what)?;
     for table in ["contest_results", "performances", "more_performances"] {
         tx.execute(
             &format!(
@@ -267,7 +274,7 @@ fn remove(tx: &Transaction<'_>, all: bool) -> rusqlite::Result<()> {
          INSERT INTO played SELECT DISTINCT tournament FROM tournament_rounds
           WHERE attempt IN (SELECT id FROM emptied);",
     )?;
-    if all {
+    if *what == Erase::All {
         // Tournaments that nobody has sung in go with the others.
         tx.execute(
             "INSERT OR IGNORE INTO played SELECT id FROM tournaments",
@@ -278,14 +285,35 @@ fn remove(tx: &Transaction<'_>, all: bool) -> rusqlite::Result<()> {
         "DELETE FROM tournament_rounds WHERE attempt IN (SELECT id FROM emptied);
          DELETE FROM contest_results WHERE attempt IN (SELECT id FROM emptied);
          DELETE FROM attempts WHERE id IN (SELECT id FROM emptied);
-         DELETE FROM played WHERE id IN (SELECT tournament FROM tournament_rounds)
-          OR id IN (SELECT id FROM tournaments WHERE status='in_progress');
+         DELETE FROM played WHERE id IN (SELECT tournament FROM tournament_rounds);
          DELETE FROM tournament_players WHERE tournament IN (SELECT id FROM played);
          DELETE FROM tournaments WHERE id IN (SELECT id FROM played);
          DELETE FROM songs WHERE id NOT IN (SELECT song FROM attempts)
           AND id NOT IN (SELECT song FROM dissolved_duets);
          DELETE FROM doomed; DELETE FROM emptied; DELETE FROM played;",
-    )
+    )?;
+    contest_store::tidy(tx)
+}
+
+/// A medley leaves no results, so nothing of it is in `doomed`. What a contest got of it
+/// goes along with everything of a day or of a singer.
+fn remove_from_medleys(tx: &Transaction<'_>, what: &Erase) -> rusqlite::Result<()> {
+    let turns = "DELETE FROM contest_singers WHERE (contest,number,slot) IN (
+        SELECT contest,number,slot FROM every_turn WHERE attempt IS NULL AND";
+    match what {
+        Erase::Day(day) => {
+            let day_of = DAY.replace("sung", "ended");
+            tx.execute(&format!("{turns} {day_of}=?1)"), [day])?;
+        }
+        Erase::Singer(singer) => {
+            tx.execute(&format!("{turns} player=?1)"), [singer])?;
+        }
+        Erase::All => {
+            tx.execute(&format!("{turns} 1)"), [])?;
+        }
+        Erase::Result(_) | Erase::Song(_) => {}
+    }
+    Ok(())
 }
 
 /// A round that others sang, too, stays. What it keeps of its start and its end must
@@ -343,6 +371,11 @@ fn forget_finish(finish: &mut serde_json::Value, slot: usize) {
     };
     let empty = [
         ("scores", serde_json::json!(nothing)),
+        (
+            "contest_round/singers",
+            serde_json::json!(ContestSinger::default()),
+        ),
+        // The payloads of Dracanto up to 1.4.2.
         ("contest/points", 0.into()),
         ("contest/won", false.into()),
         ("contest/marks", 0.into()),
