@@ -2,8 +2,9 @@
 //! modes, and the rules of a round while it is sung.
 use super::*;
 use rsing_library::stats::{worker::Read, Person};
+use rsing_library::ContestKind;
 use rsing_ui::challenge::Challenge;
-use rsing_ui::contest::{self, Options, Source};
+use rsing_ui::contest::{self, NotRecorded, Options, Source, Start};
 use rsing_ui::party::{Control, Party, RoundFocus, Setup};
 use rsing_ui::party_screen::{self, OptionRow, Page, Target};
 use rsing_ui::rules::{self, Mode, Progress, Referee, Verdict};
@@ -17,6 +18,7 @@ const NO_SONGS: &str = "No songs available in this category.";
 const NO_OTHER_SONG: &str = "There is no other song to draw. You keep the joker.";
 const BROKEN_SONG: &str = "This song can't be played. Draw another one without a joker.";
 const BROKEN_MEDLEY: &str = "Medley unavailable. Choose another song or retry.";
+const NO_RESULT: &str = "The result of this song was lost. Please sing it again.";
 pub(super) const NO_AUDIO: &str = "Audio unavailable. Retry or use a joker.";
 
 /// Everything about contests that is not in the running one itself.
@@ -38,6 +40,8 @@ pub(super) struct Contest {
     /// The list of modes was opened from the settings.
     from_settings: bool,
     pub notice: Option<&'static str>,
+    /// The number of the round that is sung.
+    round: usize,
     /// Judges the song that is sung.
     referee: Option<Referee>,
     /// Where the song has no sound, in the modes Music Off.
@@ -70,6 +74,7 @@ impl Contest {
             medley_songs: usize::MAX,
             from_settings: false,
             notice: None,
+            round: 0,
             referee: None,
             silence: Silence::default(),
             judged: Vec::new(),
@@ -79,7 +84,8 @@ impl Contest {
         }
     }
 
-    pub fn begin(&mut self, game: contest::Game, people: Vec<Person>) {
+    pub fn begin(&mut self, mut game: contest::Game, people: Vec<Person>) {
+        game.name_people(&people);
         self.game = Some(game);
         self.people = people;
         self.notice = None;
@@ -123,9 +129,9 @@ impl Contest {
 
     /// The song of the round on the page, if it is the only one.
     fn drawn_song(&self) -> Option<usize> {
-        let round = self.party().and_then(Party::current)?;
-        let song = round.songs.drawn.last().copied();
-        song.filter(|_| self.page == Page::Round && round.mode.medley().is_none())
+        let round = self.party()?.current()?;
+        let shown = self.page == Page::Round && round.mode.medley().is_none();
+        round.song().filter(|_| shown)
     }
 
     pub fn referee(&self) -> Option<&Referee> {
@@ -190,10 +196,12 @@ impl Contest {
                 lines: &lines,
             });
             self.rings |= hits(referee) > before;
-            if let Some(contest::Game::Teams(party)) = &self.game {
-                for (team, name) in session.names.iter_mut().enumerate() {
-                    if let Some((turn, _)) = referee.turn(team) {
-                        name.clone_from(&party.names[party.member_at(team, turn)]);
+            if let Some(game) = &self.game {
+                for (seat, name) in session.names.iter_mut().enumerate() {
+                    let turn = referee.turn(seat).map(|(turn, _)| turn);
+                    let singer = turn.and_then(|turn| game.core().member_at(seat, turn));
+                    if let Some(place) = singer {
+                        game.core().name(place).clone_into(name);
                     }
                 }
             }
@@ -205,14 +213,15 @@ impl Contest {
 
     /// Team Singing: who gets the microphone next.
     pub fn next_singers(&self) -> Vec<Option<(String, usize)>> {
-        let (Some(referee), Some(party)) = (&self.referee, self.party()) else {
+        let (Some(referee), Some(game)) = (&self.referee, &self.game) else {
             return Vec::new();
         };
-        let next = |team| {
-            let (turn, lines) = referee.turn(team)?.1?;
-            Some((party.names[party.member_at(team, turn)].clone(), lines))
+        let next = |seat| {
+            let (turn, lines) = referee.turn(seat)?.1?;
+            let place = game.core().member_at(seat, turn)?;
+            Some((game.core().name(place).to_string(), lines))
         };
-        (0..party.teams.len()).map(next).collect()
+        (0..referee.contestants().len()).map(next).collect()
     }
 
     /// Somebody has sung a line of this song.
@@ -532,7 +541,7 @@ impl App {
         match setup.focus() {
             Control::Teams | Control::Rounds | Control::Size(_) => setup.players.adjusting = true,
             Control::Shuffle => {
-                let seed = self.party_seed();
+                let seed = self.contest_seed();
                 self.contest.setup.shuffle(seed);
                 self.save_setup_profiles();
             }
@@ -567,7 +576,7 @@ impl App {
         self.settings.party_rounds = setup.rounds as i64;
     }
 
-    fn party_seed(&mut self) -> u64 {
+    fn contest_seed(&mut self) -> u64 {
         (self.next_random() * (1u64 << 40) as f64) as u64
     }
 
@@ -624,14 +633,11 @@ impl App {
 
     fn start_party(&mut self) {
         let options = self.contest_options(true);
-        let library = &self.game.library;
         self.contest.notice = None;
-        if options.source.pool(library, None).is_empty() {
+        if options.source.pool(&self.game.library, None).is_empty() {
             self.contest.notice = Some(NO_SONGS);
             return;
         }
-        let tagged = options.medley_tagged;
-        let medley_songs = options.source.medley_pool(library, None, tagged).len();
         if !self.resolve_roster() {
             if self.statistics.notice == Some(stats::TWICE) {
                 let place = self.contest.setup.players.focus;
@@ -640,24 +646,46 @@ impl App {
             return;
         }
         self.save_setup_profiles();
-        let seed = self.party_seed();
-        let setup = &self.contest.setup;
+        let (teams, rounds) = (self.contest.setup.teams(), self.contest.setup.rounds);
+        let at_once = teams.len();
+        if self.start_contest(ContestKind::Teams, teams, at_once, rounds, options) {
+            self.contest.page = Page::Round;
+        }
+    }
+
+    /// Begin a contest with everybody of the setup page. False if it cannot be played with so
+    /// many people or rounds.
+    pub(super) fn start_contest(
+        &mut self,
+        kind: ContestKind,
+        teams: Vec<Vec<usize>>,
+        at_once: usize,
+        rounds: usize,
+        options: Options,
+    ) -> bool {
         let people = self.statistics.roster.clone();
-        let names = people.iter().map(|person| person.name.clone()).collect();
-        let party = Party::new(
-            names,
-            setup.teams(),
-            setup.rounds,
-            seed,
+        let library = &self.game.library;
+        let tagged = options.medley_tagged;
+        let medley_songs = options.source.medley_pool(library, None, tagged).len();
+        let game = contest::Game::start(Start {
+            kind,
+            people: people.clone(),
+            teams,
+            at_once,
+            rounds,
             options,
             medley_songs,
-        );
-        let Some(party) = party else {
-            return;
+            seed: self.contest_seed(),
+        });
+        let Some(mut game) = game else {
+            return false;
         };
-        self.contest.begin(party.into(), people);
-        self.contest.page = Page::Round;
+        let playlists = self.playlists();
+        game.core_mut().offer_choices(&self.game.library, playlists);
+        self.contest.begin(game, people);
+        self.record_contest_start();
         self.request_averages();
+        true
     }
 
     fn show_party_table(&mut self) {
@@ -696,6 +724,7 @@ impl App {
         let Some(call) = game.and_then(|game| game.call(&self.game.library)) else {
             return;
         };
+        self.contest.round = call.round;
         self.contest.referee = None;
         self.contest.last = None;
         self.contest.notice = None;
@@ -779,11 +808,15 @@ impl App {
     }
 
     /// A round that somebody left counts with the points up to then, if the
-    /// options say so and somebody has sung.
+    /// options say so and somebody has sung. Otherwise it is sung again.
     pub(super) fn abandoned_round_counts(&mut self) -> bool {
-        let game = self.contest.game.as_ref();
-        let counts = game.is_some_and(|game| game.options().aborted_counts) && self.contest.begun();
+        let begun = self.contest.begun();
+        let Some(game) = &mut self.contest.game else {
+            return false;
+        };
+        let counts = game.core().counts_when_left() && begun;
         let Some(referee) = self.contest.referee.take().filter(|_| counts) else {
+            game.core_mut().begin_again();
             return false;
         };
         let verdict = Verdict {
@@ -796,10 +829,19 @@ impl App {
     }
 
     fn record_verdict(&mut self, verdict: Verdict) {
-        self.contest.last = Some(verdict.clone());
-        if let Some(game) = &mut self.contest.game {
-            game.record(verdict);
-            self.show_contest(Page::Table);
+        let Some(game) = &mut self.contest.game else {
+            return;
+        };
+        match game.record(self.contest.round, verdict.clone()) {
+            Ok(_) => {
+                self.contest.last = Some(verdict);
+                self.show_contest(Page::Table);
+            }
+            // It has its result already, and the table shows it.
+            Err(NotRecorded::Round | NotRecorded::Over) => self.show_contest(Page::Table),
+            Err(NotRecorded::Songs | NotRecorded::Singers) => {
+                self.contest_problem(NO_RESULT, true);
+            }
         }
     }
 
@@ -844,8 +886,11 @@ impl App {
         }
         self.medley.enabled = false;
         self.contest.referee = None;
-        if let Some(game) = self.contest.game.as_mut().filter(|_| broken.is_some()) {
-            game.discard(broken);
+        if let Some(game) = &mut self.contest.game {
+            match broken {
+                Some(_) => game.discard(broken),
+                None => game.core_mut().begin_again(),
+            }
         }
         self.contest_problem(BROKEN_MEDLEY, failed);
     }
@@ -948,7 +993,7 @@ impl Contest {
     pub fn seen(&self) -> impl std::hash::Hash + '_ {
         let players = &self.setup.players;
         let party = self.party().map(|party| {
-            let jokers: usize = party.teams.iter().map(|team| team.jokers).sum();
+            let jokers: usize = party.sides.iter().map(|team| team.jokers).sum();
             let songs = party.current().map(|round| round.songs.drawn.clone());
             (party.focus, party.completed, jokers, songs)
         });

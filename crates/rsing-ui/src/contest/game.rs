@@ -3,22 +3,85 @@
 //! What all kinds have in common is asked here, so that the rest of the game does not need to
 //! know them. Only the pages of a kind ask the kind itself.
 
+use rsing_library::stats::Person;
 use rsing_library::{ContestKind, SongIndexEntry};
 
-use super::Options;
+use super::{Core, NotRecorded, Options};
 use crate::challenge::Challenge;
 use crate::party::Party;
-use crate::rules::{Entrant, Mode, Verdict};
+use crate::rules::{Conditions, Entrant, Mode, Verdict};
 
 pub enum Game {
-    /// Everybody against everybody.
+    /// Everybody against everybody, single people or the teams of a League.
     Challenge(Challenge),
     Teams(Party),
+}
+
+/// All that a contest needs to begin.
+#[derive(Clone, Debug)]
+pub struct Start {
+    pub kind: ContestKind,
+    /// Everybody has another name: phones are given to names.
+    pub people: Vec<Person>,
+    /// The members of every team, as places in `people`. Empty if everybody sings alone.
+    pub teams: Vec<Vec<usize>>,
+    /// Singers in each round. In Teams all teams sing in every round.
+    pub at_once: usize,
+    pub rounds: usize,
+    pub options: Options,
+    /// Songs of the source that have a section for a medley.
+    pub medley_songs: usize,
+    pub seed: u64,
+}
+
+impl Start {
+    /// The members of every side. None if the kind does not allow so many people or teams, or
+    /// if somebody is in no team or in several.
+    pub(crate) fn sides(&self) -> Option<Vec<Vec<usize>>> {
+        let limits = self.kind.limits();
+        let everybody = 0..self.people.len();
+        let sides: Vec<_> = match limits.teams {
+            Some(_) => self.teams.clone(),
+            None => everybody.clone().map(|place| vec![place]).collect(),
+        };
+        let mut members = sides.concat();
+        members.sort_unstable();
+        let fits = limits.people.contains(&everybody.len())
+            && limits
+                .teams
+                .is_none_or(|teams| teams.contains(&sides.len()))
+            && sides
+                .iter()
+                .all(|side| limits.members.contains(&side.len()))
+            && members.into_iter().eq(everybody);
+        fits.then_some(sides)
+    }
+}
+
+impl Start {
+    /// What decides which modes can be played.
+    pub fn conditions(&self) -> Conditions {
+        Conditions {
+            singers: self.at_once,
+            team_size: self.teams.iter().map(Vec::len).max().unwrap_or(1),
+            jokers: super::jokers_for_modes(self.kind, &self.options, self.rounds),
+            medley_songs: self.medley_songs,
+            table: super::has_table(self.kind),
+        }
+    }
+
+    /// The modes of all rounds, and those that added rounds get first.
+    pub(crate) fn deal_modes(&self) -> (Vec<Mode>, Vec<Mode>) {
+        self.options
+            .deal_modes(self.conditions(), self.rounds, self.seed)
+    }
 }
 
 /// Who sings what in the round that begins.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
+    /// The number of the round, for its result.
+    pub round: usize,
     /// Names, one for each microphone.
     pub names: Vec<String>,
     /// Places in the library: one song, or the excerpts of a medley.
@@ -39,46 +102,53 @@ impl From<Party> for Game {
 }
 
 impl Game {
-    pub fn kind(&self) -> ContestKind {
-        match self {
-            Self::Challenge(_) => ContestKind::Single,
-            Self::Teams(_) => ContestKind::Teams,
+    /// None if the kind does not allow these numbers, or if it is not built yet.
+    pub fn start(start: Start) -> Option<Self> {
+        match start.kind {
+            ContestKind::Single | ContestKind::League => Challenge::start(start).map(Self::from),
+            ContestKind::Teams => Party::start(start).map(Self::from),
+            ContestKind::TicTacToe | ContestKind::Tournament => None,
         }
     }
 
-    pub fn options(&self) -> &Options {
+    /// What all kinds have: people, sides, rounds and standings.
+    pub fn core(&self) -> &Core {
         match self {
-            Self::Challenge(challenge) => &challenge.options,
-            Self::Teams(party) => &party.options,
+            Self::Challenge(challenge) => challenge,
+            Self::Teams(party) => party,
         }
+    }
+
+    pub fn core_mut(&mut self) -> &mut Core {
+        match self {
+            Self::Challenge(challenge) => challenge,
+            Self::Teams(party) => party,
+        }
+    }
+
+    pub fn kind(&self) -> ContestKind {
+        self.core().kind()
+    }
+
+    pub fn options(&self) -> &Options {
+        &self.core().options
     }
 
     /// The names of everybody who takes part, by their place.
     pub fn names(&self) -> Vec<String> {
-        match self {
-            Self::Challenge(challenge) => {
-                let standings = challenge.standings.iter();
-                standings.map(|standing| standing.name.clone()).collect()
-            }
-            Self::Teams(party) => party.names.clone(),
-        }
+        self.core().names()
     }
 
-    /// The places of those who sing the round that comes next, one for each microphone.
-    pub fn singers(&self) -> &[usize] {
-        let singers = match self {
-            Self::Challenge(challenge) => challenge.current().map(|round| &round.players[..]),
-            Self::Teams(party) => party.current().map(|round| &round.singers[..]),
-        };
-        singers.unwrap_or_default()
+    /// The places of those who sing the round that comes next, one for each microphone, as far
+    /// as they are known.
+    pub fn singers(&self) -> Vec<usize> {
+        let round = self.core().current();
+        round.map(super::Round::singers).unwrap_or_default()
     }
 
     /// The mode of the round that is sung or comes next.
     pub fn mode(&self) -> Option<Mode> {
-        match self {
-            Self::Challenge(challenge) => challenge.current().map(|round| round.mode),
-            Self::Teams(party) => party.current().map(|round| round.mode),
-        }
+        self.core().current().map(|round| round.mode)
     }
 
     pub fn finished(&self) -> bool {
@@ -90,91 +160,76 @@ impl Game {
 
     /// What the rules know of the singers before their round.
     pub fn entrants(&self) -> Vec<Entrant> {
-        match self {
-            Self::Challenge(challenge) => challenge.entrants(),
-            Self::Teams(party) => party.entrants(),
-        }
+        self.core().entrants()
     }
 
     /// Chance inside of the round that is sung next.
     pub fn round_seed(&self) -> u64 {
-        match self {
-            Self::Challenge(challenge) => challenge.round_seed(),
-            Self::Teams(party) => party.round_seed(),
-        }
+        self.core().round_seed()
     }
 
     /// The latest results of everybody. An answer for other people changes nothing.
     pub fn set_averages(&mut self, averages: Vec<Option<f64>>) {
-        let kept = match self {
-            Self::Challenge(challenge) => &mut challenge.averages,
-            Self::Teams(party) => &mut party.averages,
-        };
-        if kept.len() == averages.len() {
-            *kept = averages;
+        let people = &mut self.core_mut().people;
+        if people.len() == averages.len() {
+            for (member, average) in people.iter_mut().zip(averages) {
+                member.average = average;
+            }
         }
     }
 
     /// The songs of the next draw.
     pub fn pool(&self, library: &[SongIndexEntry]) -> Vec<usize> {
-        match self {
-            Self::Challenge(challenge) => challenge.pool(library),
-            Self::Teams(party) => party.pool(library),
-        }
+        self.core().pool(library)
     }
 
     /// Draw a song, or another one for a joker of `side`. True if somebody was allowed to ask
     /// for one and there was none.
     pub fn draw(&mut self, pool: &[usize], random: f64, side: Option<usize>) -> bool {
-        match self {
-            Self::Challenge(challenge) => {
-                challenge.may_draw() && !challenge.draw_song(pool, random)
+        self.core().may_draw(side)
+            && !match self {
+                Self::Challenge(challenge) => challenge.draw_song(pool, random),
+                Self::Teams(party) => party.draw_song(pool, random, side),
             }
-            Self::Teams(party) => party.may_draw(side) && !party.draw_song(pool, random, side),
-        }
     }
 
     /// Take back a song that cannot be played. The next draw is free.
     pub fn discard(&mut self, song: Option<usize>) {
-        let medley = self.mode().is_some_and(|mode| mode.medley().is_some());
         match self {
-            Self::Challenge(challenge) if medley => challenge.discard_excerpt(song),
-            Self::Challenge(challenge) => challenge.discard_song(),
+            Self::Challenge(challenge) => challenge.discard_song(song),
             Self::Teams(party) => party.discard_song(song),
         }
     }
 
-    /// Everything that the round needs to start, with the surprises of a medley.
+    /// Everything that the round needs to start, with the surprises of a medley. None if a
+    /// singer is not known or not here.
     pub fn call(&mut self, library: &[SongIndexEntry]) -> Option<Call> {
-        let mode = self.mode()?;
+        let mode = self.mode().filter(|_| self.core().can_start())?;
         let pool = match mode.medley() {
             Some(_) => self.pool(library),
             None => Vec::new(),
         };
-        let everybody = self.names();
-        let names = self.singers().iter().map(|&place| everybody[place].clone());
-        let names = names.collect();
-        let songs = match self {
-            Self::Challenge(challenge) => challenge.medley_songs(&pool),
-            Self::Teams(party) => party.medley_songs(&pool),
-        };
-        Some(Call { names, songs, mode })
+        let singers = self.singers().into_iter();
+        let names = singers.map(|place| self.core().name(place).to_string());
+        Some(Call {
+            round: self.core().completed,
+            names: names.collect(),
+            songs: self.core_mut().round_songs(&pool),
+            mode,
+        })
     }
 
-    /// Record how the open round has ended. False if it cannot have ended like this.
-    pub fn record(&mut self, verdict: Verdict) -> bool {
+    /// Record how the round that was called has ended. Returns its number.
+    pub fn record(&mut self, round: usize, verdict: Verdict) -> Result<usize, NotRecorded> {
         match self {
-            Self::Challenge(challenge) => challenge.record_verdict(challenge.completed, verdict),
-            Self::Teams(party) => party.record(party.completed, verdict),
+            Self::Challenge(challenge) => challenge.record(round, verdict),
+            Self::Teams(party) => party.record(round, verdict),
         }
     }
 
     /// How long the page has been open, for what moves on it.
     pub fn presentation_ms(&mut self) -> &mut f64 {
-        match self {
-            Self::Challenge(challenge) => &mut challenge.presentation_ms,
-            Self::Teams(party) => &mut party.presentation_ms,
-        }
+        &mut self.core_mut().presentation_ms
     }
 }
 
@@ -219,8 +274,9 @@ mod tests {
             assert!(game.draw(&[], 0.0, None), "nothing to draw from");
             assert!(!game.draw(&[4, 7], 0.0, None));
             let call = game.call(&[]).unwrap();
-            assert_eq!((call.songs, call.mode), (vec![4], Mode::Blind));
-            let sung = game.singers().iter().map(|i| format!("Player {i}"));
+            assert_eq!((call.round, call.mode), (0, Mode::Blind));
+            assert_eq!(call.songs, [4]);
+            let sung = game.singers().into_iter().map(|i| format!("Player {i}"));
             assert_eq!(call.names, sung.collect::<Vec<_>>());
             game.discard(Some(4));
             assert!(!game.draw(&[4, 7], 0.0, None));
@@ -234,14 +290,18 @@ mod tests {
             let (seed, verdict) = (game.round_seed(), Verdict::of_scores(Mode::Blind, &[9, 8]));
             *game.presentation_ms() = 700.0;
             let short = Verdict::of_scores(Mode::Blind, &[9]);
-            assert!(!game.record(short), "somebody is missing");
-            assert!(game.record(verdict.clone()));
+            assert_eq!(game.record(0, short), Err(NotRecorded::Singers));
+            assert_eq!(game.record(1, verdict.clone()), Err(NotRecorded::Round));
+            assert_eq!(game.record(0, verdict.clone()), Ok(0));
             assert_ne!(game.round_seed(), seed);
             assert_eq!(*game.presentation_ms(), 0.0);
-            assert!(!game.record(verdict.clone()), "no song was drawn");
-            assert!(!game.draw(&[8], 0.0, None) && game.record(verdict));
+            assert_eq!(game.record(0, verdict.clone()), Err(NotRecorded::Round));
+            assert_eq!(game.record(1, verdict.clone()), Err(NotRecorded::Songs));
+            assert!(!game.draw(&[8], 0.0, None));
+            assert_eq!(game.record(1, verdict.clone()), Ok(1));
+            assert_eq!(game.record(2, verdict), Err(NotRecorded::Over));
             assert!(game.finished());
-            assert_eq!((game.mode(), game.singers()), (None, &[][..]));
+            assert_eq!((game.mode(), game.singers()), (None, vec![]));
             assert_eq!(game.call(&[]), None);
         }
     }
@@ -252,12 +312,12 @@ mod tests {
             for _ in 0..5 {
                 assert!(!game.draw(&[0, 1, 2, 3, 4, 5], 0.0, None));
             }
-            let songs = |game: &mut Game| game.call(&[]).unwrap().songs;
-            assert_eq!(songs(&mut game), [0, 1, 2, 3, 4]);
+            assert_eq!(game.call(&[]).unwrap().songs, [0, 1, 2, 3, 4]);
             game.discard(Some(2));
-            assert_eq!(songs(&mut game), [0, 1, 3, 4]);
+            assert_eq!(game.core().rounds[0].songs.drawn, [0, 1, 3, 4]);
+            assert_eq!(game.call(&[]), None, "one song is missing");
             assert!(!game.draw(&[0, 1, 2, 3, 4, 5], 0.0, None));
-            assert_eq!(songs(&mut game), [0, 1, 3, 4, 5]);
+            assert_eq!(game.call(&[]).unwrap().songs, [0, 1, 3, 4, 5]);
         }
     }
 }

@@ -372,7 +372,7 @@ fn draw_setup(c: &mut Canvas<'_>, setup: &Setup) {
 
 /// Where the song of this round comes from: by what it is chosen, and which of them.
 fn draw_choice(c: &mut Canvas<'_>, challenge: &Challenge) {
-    let (Some(kind), Some(shelf)) = (challenge.kind(), challenge.shelf()) else {
+    let (Some(kind), Some(shelf)) = (challenge.chosen_kind(), challenge.shelf()) else {
         // Decided for all rounds, or a medley with songs from everywhere.
         let source = crate::party_screen::source_name(&challenge.options.source);
         let bounds = [80.0, 306.0, 1120.0, 46.0];
@@ -445,7 +445,7 @@ fn draw_round(
             ink(GOLD, 4.5),
         );
     }
-    c.progress(challenge.completed as f32 / challenge.rounds.len() as f32);
+    c.progress(challenge.progress());
     c.button(
         tr("Standings"),
         "trophy",
@@ -455,7 +455,7 @@ fn draw_round(
         challenge.focus == RoundFocus::Table,
     );
     let entrants = challenge.entrants();
-    for (side, &index) in round.players.iter().enumerate() {
+    for side in 0..round.seats.len() {
         let x = 80.0 + side as f32 * 600.0;
         let accent = PLAYER_COLORS[side];
         c.panel([x, 168.0, 520.0, 113.0], accent);
@@ -468,7 +468,7 @@ fn draw_round(
         let shade = ink(accent, 4.5);
         c.label(&microphone, x + 90.0, 183.0, 17.0, 405.0, shade);
         c.label(
-            &challenge.standings[index].name,
+            challenge.singer_name(challenge.completed, side),
             x + 90.0,
             213.0,
             32.0,
@@ -491,7 +491,7 @@ fn draw_round(
     } else {
         challenge.presentation_ms
     };
-    let lift = if round.song.is_some() {
+    let lift = if round.song().is_some() {
         7.0 * (1.0 - (age / 450.0).clamp(0.0, 1.0) as f32).powi(3)
     } else {
         0.0
@@ -499,7 +499,11 @@ fn draw_round(
     let medley = round.mode.medley().is_some();
     if !has_cover || medley {
         c.icon(
-            if round.song.is_some() { "disc" } else { "dice" },
+            if round.song().is_some() {
+                "disc"
+            } else {
+                "dice"
+            },
             [114.0, 408.0 + lift, 72.0, 72.0],
             ACCENT2,
         );
@@ -511,7 +515,7 @@ fn draw_round(
         for (i, line) in lines.iter().enumerate() {
             c.label(line, 221.0, 385.0 + i as f32 * 24.0, 18.0, 941.0, TEXT);
         }
-    } else if let Some(song) = round.song.and_then(|i| library.get(i)) {
+    } else if let Some(song) = round.song().and_then(|i| library.get(i)) {
         c.label(&song.title, 221.0, 396.0, 35.0, 725.0, TEXT);
         let duration = audio_duration_ms.map_or_else(
             || "–:–".to_string(),
@@ -577,11 +581,9 @@ fn draw_round(
             TEXT_DIM,
         );
     }
+    let picks = challenge.singer_name(challenge.completed, 0);
     c.label(
-        &message(
-            "{name} picks the song",
-            &[("name", challenge.standings[round.players[0]].name.clone())],
-        ),
+        &message("{name} picks the song", &[("name", picks.to_string())]),
         80.0,
         539.0,
         22.0,
@@ -652,14 +654,14 @@ fn draw_round(
 
 /// What the table says about the last round below its two scores: the mode, the
 /// hits of both singers if it counts them, and that nobody won.
-fn round_line(mode: Mode, verdict: Option<&Verdict>, points_by_score: bool) -> String {
+fn round_line(mode: Mode, verdict: Option<&Verdict>, nobody_won: bool) -> String {
     let mut parts = vec![tr(mode.name()).to_string()];
     if let Some(verdict) = verdict {
         if let Some(marks) = &verdict.marks {
             let marks: Vec<_> = marks.iter().map(|n| n.to_string()).collect();
             parts.push(message("Hits: {n}", &[("n", marks.join("–"))]));
         }
-        if verdict.nobody_won() && !points_by_score {
+        if nobody_won {
             parts.push(tr("Nobody wins this round.").into());
         }
     }
@@ -672,7 +674,7 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
     } else {
         "The spotlight so far"
     }));
-    c.progress(challenge.completed as f32 / challenge.rounds.len() as f32);
+    c.progress(challenge.progress());
     c.label(
         tr(if challenge.finished() {
             "Final standings"
@@ -686,18 +688,14 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
         ACCENT,
     );
     c.panel([80.0, 162.0, 1120.0, 75.0], GOLD);
-    if let Some(last) = challenge
-        .completed
-        .checked_sub(1)
-        .and_then(|i| challenge.rounds.get(i))
-        .filter(|r| r.scores.is_some())
-    {
-        let scores = last.scores.unwrap();
+    let last = challenge.completed.checked_sub(1);
+    if let Some((number, last)) = last.and_then(|i| Some((i, challenge.rounds.get(i)?))) {
+        let scores = last.scores().unwrap_or_default();
         for (side, score) in scores.iter().enumerate() {
             let x = 110.0 + side as f32 * 570.0;
             c.icon("mic", [x, 185.0, 25.0, 25.0], PLAYER_COLORS[side]);
             c.label(
-                &challenge.standings[last.players[side]].name,
+                challenge.singer_name(number, side),
                 x + 43.0,
                 186.0,
                 23.0,
@@ -714,8 +712,8 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
             );
         }
         if last.mode != Mode::Duel {
-            let by_score = challenge.options.points_by_score;
-            let line = round_line(last.mode, last.verdict.as_ref(), by_score);
+            let nobody = !last.winners().contains(&true);
+            let line = round_line(last.mode, last.verdict.as_ref(), nobody);
             c.content(&line, [105.0, 212.0, 1070.0, 22.0], 16.0, TEXT_DIM, None);
         }
     } else {
@@ -737,10 +735,11 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
     ] {
         c.label(tr(label), x, 250.0, 17.0, width, TEXT_DIM);
     }
+    let (standings, ranks) = (challenge.standings(), challenge.ranks());
     for (position, index) in challenge.order().into_iter().enumerate() {
-        let row = &challenge.standings[index];
+        let row = &standings[index];
         let y = 282.0 + position as f32 * 35.0;
-        let rank = challenge.rank(index);
+        let rank = ranks[index];
         let leader = rank == 1 && challenge.completed > 0;
         let r = c.rect([75.0, y, 1130.0, 33.0]);
         c.list.rrect(
@@ -760,14 +759,14 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
         }
         for (x, value, width) in [
             (if leader { 119.0 } else { 95.0 }, rank.to_string(), 30.0),
-            (157.0, row.name.clone(), 385.0),
+            (157.0, challenge.name(index).to_string(), 385.0),
             (555.0, row.played.to_string(), 100.0),
             (
                 680.0,
                 format!("{} / {} / {}", row.wins, row.draws, row.losses),
                 145.0,
             ),
-            (856.0, format!("{:+}", row.scored - row.conceded), 160.0),
+            (856.0, format!("{:+}", row.difference), 160.0),
             (1070.0, row.points.to_string(), 120.0),
         ] {
             c.label(
@@ -790,7 +789,7 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
     c.button(
         tr(if challenge.finished() {
             "Finish challenge"
-        } else if challenge.current().is_some_and(|r| r.ready()) {
+        } else if challenge.ready() {
             "Back to the song"
         } else {
             "Next round"
@@ -834,19 +833,17 @@ mod tests {
     #[test]
     fn one_line_says_how_the_last_round_ended() {
         let mut verdict = Verdict {
-            winners: vec![true, false],
             marks: Some(vec![3, 2]),
             ..Default::default()
         };
         let line =
-            |verdict: &Verdict, by_score| round_line(Mode::PitchPerfect, Some(verdict), by_score);
+            |verdict: &Verdict, nobody| round_line(Mode::PitchPerfect, Some(verdict), nobody);
         assert_eq!(line(&verdict, false), "Pitch Perfect · Hits: 3–2");
-        verdict.winners = vec![false, false];
         verdict.marks = Some(vec![0, 0]);
         let nobody = "Pitch Perfect · Hits: 0–0 · Nobody wins this round.";
-        assert_eq!(line(&verdict, false), nobody);
-        // By score the table counts the points, so it matters to nobody.
-        assert_eq!(line(&verdict, true), "Pitch Perfect · Hits: 0–0");
+        assert_eq!(line(&verdict, true), nobody);
+        // By score the table counts the points, so somebody can win all the same.
+        assert_eq!(line(&verdict, false), "Pitch Perfect · Hits: 0–0");
         assert_eq!(round_line(Mode::Duel, None, false), tr(Mode::Duel.name()));
     }
 }

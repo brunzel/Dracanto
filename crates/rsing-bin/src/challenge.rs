@@ -1,6 +1,6 @@
 //! App-edge Challenge navigation. Media and scoring reuse ordinary gameplay.
 use super::*;
-use rsing_ui::challenge::{Challenge, RoundFocus};
+use rsing_ui::challenge::RoundFocus;
 use rsing_ui::contest;
 
 /// How long the final standings stay at least.
@@ -16,26 +16,11 @@ impl App {
                     }
                     self.save_setup_profiles();
                     let options = self.contest_options(false);
-                    let library = &self.game.library;
-                    let tagged = options.medley_tagged;
-                    let medley_songs = options.source.medley_pool(library, None, tagged);
-                    let seed = (self.next_random() * 1_000_000.0) as usize;
-                    let choices = self.song_choices(&options.source);
-                    let Some(mut challenge) = Challenge::with_options(
-                        self.challenge_setup.players.result(),
-                        self.challenge_setup.rounds,
-                        seed,
-                        options,
-                        medley_songs.len(),
-                    ) else {
-                        return;
-                    };
-                    challenge.choices = choices;
-                    let people = self.statistics.roster.clone();
-                    self.contest.begin(challenge.into(), people);
-                    self.record_contest_start();
-                    self.request_averages();
-                    self.game.state = AppState::ChallengeRound;
+                    let rounds = self.challenge_setup.rounds;
+                    let single = rsing_library::ContestKind::Single;
+                    if self.start_contest(single, Vec::new(), 2, rounds, options) {
+                        self.game.state = AppState::ChallengeRound;
+                    }
                 }
                 _ => {}
             },
@@ -77,7 +62,7 @@ impl App {
                     let Some(c) = self.contest.challenge_mut() else {
                         return;
                     };
-                    let ready = c.current().is_some_and(|round| round.ready());
+                    let ready = c.ready();
                     match c.focus {
                         RoundFocus::Table => self.challenge_key(KeyCode::Escape),
                         RoundFocus::Kind | RoundFocus::Value => c.accept_choice(),
@@ -115,15 +100,6 @@ impl App {
                 _ => {}
             },
             _ => {}
-        }
-    }
-
-    /// What the players of a round can choose their song by. Nothing if one source is
-    /// chosen for the whole Challenge.
-    fn song_choices(&self, source: &contest::Source) -> Vec<contest::Choice> {
-        match source {
-            contest::Source::All => contest::choices(&self.game.library, self.listed_songs()),
-            _ => Vec::new(),
         }
     }
 
@@ -194,7 +170,7 @@ mod tests {
                     .unwrap()
                     .current()
                     .unwrap()
-                    .song
+                    .song()
                     .unwrap()
             })
             .collect();
@@ -243,7 +219,7 @@ mod tests {
         assert_eq!(app.contest.notice, None);
         app.key_down(KeyCode::Digit1, None);
         assert_eq!(app.contest.notice, party::draw_notice(&[0], true));
-        assert_eq!(app.contest.party().unwrap().teams[0].jokers, 7);
+        assert_eq!(app.contest.party().unwrap().sides[0].jokers, 7);
     }
 
     #[test]

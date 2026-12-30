@@ -379,7 +379,7 @@ fn draw_round(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     ];
     let title = message("Round {n} of {total}", &values);
     head(c, "Teams", &format!("{title} · {}", tr(round.mode.name())));
-    progress(c, party.completed as f32 / party.rounds.len() as f32);
+    progress(c, party.progress());
     c.label(
         tr(round.mode.rule()),
         80.0,
@@ -391,7 +391,8 @@ fn draw_round(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     let controls = party.controls();
     let ready = party.ready();
     let entrants = party.entrants();
-    for (i, team) in party.teams.iter().enumerate() {
+    let standings = party.standings();
+    for (seat, i) in round.sides().into_iter().enumerate() {
         let r = party.panel(i);
         let color = PLAYER_COLORS[i];
         panel(c, r, color);
@@ -399,7 +400,7 @@ fn draw_round(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         let name = numbered("Team {n}", i + 1);
         let shade = ink(color, 4.5);
         c.label(&name, r.x + 56.0, r.y + 14.0, 18.0, r.w - 190.0, shade);
-        let points = points_text(team.points);
+        let points = points_text(standings[i].points);
         c.label(
             &points,
             r.right() - 122.0,
@@ -408,20 +409,18 @@ fn draw_round(scene: &Scene<'_>, c: &mut Canvas<'_>) {
             106.0,
             TEXT_DIM,
         );
-        let singer = round
-            .singers
-            .get(i)
-            .map_or("", |&m| party.names[m].as_str());
+        let singer = party.singer_name(party.completed, seat);
         c.label(singer, r.x + 56.0, r.y + 42.0, 30.0, r.w - 80.0, TEXT);
         let mut line = if round.mode == Mode::TeamSinging {
-            let members = (1..team.members.len()).map(|turn| party.member_at(i, turn));
-            let names: Vec<_> = members.map(|m| party.names[m].as_str()).collect();
+            let others = 1..entrants[seat].members;
+            let members = others.filter_map(|turn| party.member_at(seat, turn));
+            let names: Vec<_> = members.map(|place| party.name(place)).collect();
             names.join(", ")
         } else {
-            message("Jokers: {n}", &[("n", team.jokers.to_string())])
+            message("Jokers: {n}", &[("n", party.sides[i].jokers.to_string())])
         };
-        if entrants[i].handicap < 1.0 {
-            line = format!("{line} · {}", handicap_label(entrants[i].handicap));
+        if entrants[seat].handicap < 1.0 {
+            line = format!("{line} · {}", handicap_label(entrants[seat].handicap));
         }
         c.label(&line, r.x + 56.0, r.y + 88.0, 18.0, r.w - 80.0, TEXT_DIM);
         let focus = RoundFocus::Joker(i);
@@ -516,8 +515,9 @@ fn points_text(points: usize) -> String {
 
 /// The teams with the most points. Without any point, nobody leads.
 fn leaders(party: &Party) -> Vec<usize> {
-    let leads = |&t: &usize| party.rank(t) == 1 && party.teams[t].points > 0;
-    (0..party.teams.len()).filter(leads).collect()
+    let (standings, ranks) = (party.standings(), party.ranks());
+    let leads = |&t: &usize| ranks[t] == 1 && standings[t].points > 0;
+    (0..party.sides.len()).filter(leads).collect()
 }
 
 fn table_title(party: &Party) -> String {
@@ -541,11 +541,12 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
     let finished = party.finished();
     let leaders = leaders(party);
     head(c, "Teams", &table_title(party));
-    progress(c, party.completed as f32 / party.rounds.len() as f32);
+    progress(c, party.progress());
+    let (standings, ranks) = (party.standings(), party.ranks());
     for (place, team) in party.order().into_iter().enumerate() {
-        let row = &party.teams[team];
+        let row = &standings[team];
         let r = Rect::new(80.0, 156.0 + place as f32 * 146.0, 520.0, 132.0);
-        let rank = party.rank(team);
+        let rank = ranks[team];
         let leader = leaders.contains(&team);
         let color = if leader { GOLD } else { PLAYER_COLORS[team] };
         panel(c, r, color);
@@ -566,8 +567,8 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         let points = points_text(row.points);
         let shade = ink(color, 3.0);
         c.label(&points, r.x + 300.0, r.y + 16.0, 27.0, 200.0, shade);
-        let member = |&m: &usize| format!("{} ({})", party.names[m], party.sung[m]);
-        let members: Vec<_> = row.members.iter().map(member).collect();
+        let member = |&m: &usize| format!("{} ({})", party.name(m), party.people[m].sung);
+        let members: Vec<_> = party.sides[team].members.iter().map(member).collect();
         c.label(
             &members.join(", "),
             r.x + 22.0,
@@ -577,8 +578,8 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
             TEXT_DIM,
         );
         let values = [
-            ("wins", row.wins.to_string()),
-            ("jokers", row.jokers.to_string()),
+            ("wins", row.rounds_won.to_string()),
+            ("jokers", party.sides[team].jokers.to_string()),
         ];
         let line = message("Rounds won: {wins} · Jokers: {jokers}", &values);
         c.label(&line, r.x + 22.0, r.y + 92.0, 18.0, 476.0, TEXT_DIM);
@@ -604,7 +605,7 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
 fn draw_rounds(party: &Party, c: &mut Canvas<'_>) {
     const ROWS: usize = 16;
     c.label(tr("Rounds"), 640.0, 150.0, 20.0, 560.0, ACCENT);
-    let columns = party.rounds.len().div_ceil(ROWS);
+    let columns = party.rounds.len().div_ceil(ROWS).max(1);
     let w = 560.0 / columns as f32;
     for (i, round) in party.rounds.iter().enumerate() {
         let (column, row) = (i / ROWS, i % ROWS);
@@ -619,7 +620,10 @@ fn draw_rounds(party: &Party, c: &mut Canvas<'_>) {
             let r = c.rect(x - 6.0, y - 2.0, w - 6.0, 25.0);
             c.list.rrect(r.x, r.y, r.w, r.h, 6.0 * c.scale, SURFACE);
         }
-        let points = round.points.iter().map(ToString::to_string);
+        let points = round
+            .outcomes
+            .iter()
+            .map(|outcome| outcome.points.to_string());
         let points = points.collect::<Vec<_>>().join(" : ");
         c.label(&format!("{}.", i + 1), x, y, 16.0, 30.0, ink);
         c.label(tr(round.mode.name()), x + 34.0, y, 16.0, w - 116.0, ink);
@@ -682,7 +686,7 @@ mod tests {
     #[test]
     fn a_party_without_a_single_point_has_no_winner() {
         use crate::rules::Verdict;
-        let names = vec![String::new(); 2];
+        let names = ["Ann", "Ben"].map(String::from).to_vec();
         let options = Options {
             modes: vec![Mode::Reach7000],
             ..Default::default()
@@ -692,7 +696,8 @@ mod tests {
             let mut party = Party::new(names.clone(), teams, 2, 1, options.clone(), 0).unwrap();
             for round in 0..2 {
                 assert!(party.draw_song(&[0, 1, 2], 0.0, None));
-                party.record(round, Verdict::of_scores(Mode::Reach7000, &scores));
+                let verdict = Verdict::of_scores(Mode::Reach7000, &scores);
+                assert_eq!(party.record(round, verdict), Ok(round));
             }
             party
         };

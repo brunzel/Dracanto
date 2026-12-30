@@ -1009,7 +1009,7 @@ mod tests {
         app.key_down(KeyCode::ArrowDown, None);
         assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Primary);
         assert_eq!(
-            app.contest.challenge().unwrap().current().unwrap().song,
+            app.contest.challenge().unwrap().current().unwrap().song(),
             None
         );
         app.key_down(KeyCode::Enter, None);
@@ -1060,8 +1060,8 @@ mod tests {
         app.mouse_action(Action::ChallengeChoice(RoundFocus::Kind, 1));
         app.mouse_action(Action::Command(Command::Random));
         let round = app.contest.challenge().unwrap().current().unwrap();
-        let pair = round.players;
-        let selected = round.song.unwrap();
+        let first = round.singers()[0];
+        let selected = round.song().unwrap();
         assert_eq!(app.game.library[selected].category, "A");
         assert_eq!(round.jokers, 5);
         // Tab selects the table; it must never silently spend a joker.
@@ -1081,13 +1081,13 @@ mod tests {
         app.mouse_action(Action::ChallengeChoice(RoundFocus::Value, 1));
         let round = app.contest.challenge().unwrap().current().unwrap();
         assert_eq!((round.choice, round.jokers), ([1, 1], 5));
-        assert_eq!(round.song, Some(selected));
+        assert_eq!(round.song(), Some(selected));
         app.mouse_action(Action::Command(Command::Confirm));
         assert_eq!(app.game.state, AppState::Countdown);
         assert_eq!(app.game.session.num_players, 2);
         assert_eq!(
             app.game.players.names[0],
-            app.contest.challenge().unwrap().standings[pair[0]].name
+            app.contest.challenge().unwrap().name(first)
         );
         app.mouse_button(winit::event::MouseButton::Right, true);
         assert_eq!(app.game.state, AppState::ChallengeRound);
@@ -1099,11 +1099,11 @@ mod tests {
         let jokers = |app: &App| app.contest.challenge().unwrap().current().unwrap().jokers;
         let before = jokers(&app);
         assert_eq!(
-            app.contest.challenge().unwrap().current().unwrap().song,
+            app.contest.challenge().unwrap().current().unwrap().song(),
             None
         );
         app.mouse_action(Action::Command(Command::Random));
-        let redrawn = app.contest.challenge().unwrap().current().unwrap().song;
+        let redrawn = app.contest.challenge().unwrap().current().unwrap().song();
         assert!(redrawn.is_some_and(|song| song != selected));
         assert_eq!(jokers(&app), before);
         assert!(app.contest.notice.is_none());

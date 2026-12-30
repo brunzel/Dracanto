@@ -2050,14 +2050,7 @@ mod tests {
         for _ in 0..2 {
             let c = app.contest.challenge_mut().unwrap();
             c.draw_song(&[0], 0.0);
-            let names = c
-                .current()
-                .unwrap()
-                .players
-                .iter()
-                .map(|&i| c.standings[i].name.clone())
-                .collect();
-            app.game.confirm_players(names);
+            app.start_contest_round();
             app.game.state = AppState::Gameplay;
             let s = session(&mut app, true);
             app.screen = Screen::Gameplay(Box::new(s));

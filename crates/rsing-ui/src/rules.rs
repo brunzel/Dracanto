@@ -10,6 +10,8 @@ use crate::show::Hidden;
 
 /// The most points that a singer can have.
 const MAX_POINTS: f64 = 10_000.0;
+/// Nobody can see more people at once on the singing screen.
+pub const MAX_SINGERS: usize = 6;
 /// The lead that wins in Win by 500.
 const WIN_BY: i64 = 500;
 
@@ -128,11 +130,28 @@ pub struct MedleyPlan {
 pub struct Conditions {
     /// Singers or teams at the microphones.
     pub singers: usize,
-    /// Members of the largest team; 1 in a Challenge.
+    /// Members of the largest team; 1 if everybody sings alone.
     pub team_size: usize,
     pub jokers: usize,
     /// Songs of the chosen source that have a medley section.
     pub medley_songs: usize,
+    /// There are standings in which somebody can be last.
+    pub table: bool,
+}
+
+/// Why a contest cannot offer a mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Obstacle {
+    /// Not a number of singers for a round.
+    Singers,
+    /// No team has two members who could pass the microphone on.
+    Team,
+    /// Fewer jokers than the bonus asks for, see [`JOKERS_FOR_BONUS`].
+    Jokers,
+    /// Nobody is last without standings.
+    Table,
+    /// So many songs with a section for a medley are needed, and so many are there.
+    Songs { needed: usize, found: usize },
 }
 
 impl Mode {
@@ -301,11 +320,11 @@ impl Mode {
             Self::LinePoints => "New points count only as much as your bar is full. The highest score wins.",
             Self::Handicap5000 => "Whoever has 5000 points first gets 10% less from then on. The highest score wins.",
             Self::Handicap1000 => "Whoever leads by 1000 points gets 10% less from then on. The highest score wins.",
-            Self::Regulator => "The last one in the standings gets 10% more points. The highest score wins.",
+            Self::Regulator => "The singer lowest in the standings gets 10% more points. The highest score wins.",
             Self::Joker => "With 4 or more jokers left you get 5% more points. The highest score wins.",
             Self::ThousandMarks => "Whoever reaches a new thousand first gets a mark. The most marks win.",
             Self::ScoreSwap => "The scores change places now and then, and nobody knows when. The highest score wins.",
-            Self::TeamSinging => "Pass the microphone to the next one of your team after every 7 lines. The highest score wins.",
+            Self::TeamSinging => "Pass the microphone to the next one of your team when the game says so. The highest score wins.",
             Self::MusicOff => "The music stops for a line now and then. The highest score wins.",
             Self::Medley => "Parts of 5 songs in a row. The highest score wins.",
             Self::MedleyBlind => "Parts of 5 songs in a row, and you see no notes. The highest score wins.",
@@ -475,13 +494,26 @@ impl Mode {
 
     /// Whether a contest can offer the mode.
     pub fn playable(self, with: Conditions) -> bool {
-        let singers = (2..=3).contains(&with.singers);
-        singers
-            && match self {
-                Self::TeamSinging => with.team_size >= 2,
-                Self::Joker => with.jokers >= JOKERS_FOR_BONUS,
-                _ => self.songs_needed(with.medley_songs).is_none(),
-            }
+        self.obstacle(with).is_none()
+    }
+
+    /// Why a contest cannot offer the mode.
+    pub fn obstacle(self, with: Conditions) -> Option<Obstacle> {
+        if !(2..=MAX_SINGERS).contains(&with.singers) {
+            return Some(Obstacle::Singers);
+        }
+        let missing = match self {
+            Self::TeamSinging => (with.team_size < 2).then_some(Obstacle::Team),
+            Self::Joker => (with.jokers < JOKERS_FOR_BONUS).then_some(Obstacle::Jokers),
+            Self::Regulator => (!with.table).then_some(Obstacle::Table),
+            _ => None,
+        };
+        let songs = || {
+            let needed = self.songs_needed(with.medley_songs)?;
+            let found = with.medley_songs;
+            Some(Obstacle::Songs { needed, found })
+        };
+        missing.or_else(songs)
     }
 
     /// How many songs a medley needs, if the source has fewer: only so many of
@@ -526,16 +558,21 @@ impl Mode {
 /// normal duels in percent: 0 treats the duel like every other mode, and with
 /// more, so many of the `count` rounds are duels, anywhere between the others.
 pub fn draw_modes(selected: &[Mode], duels: i64, count: usize, seed: u64) -> Vec<Mode> {
+    deal_modes(selected, duels, count, seed).0
+}
+
+/// The same with the modes that rounds added later get before one comes a second time.
+pub(crate) fn deal_modes(
+    selected: &[Mode],
+    duels: i64,
+    count: usize,
+    seed: u64,
+) -> (Vec<Mode>, Vec<Mode>) {
     let mut rng = seeded(seed);
     let share = duels.clamp(0, 100) as usize;
-    let mut set: Vec<Mode> = Vec::new();
-    for &mode in selected {
-        if !set.contains(&mode) && (share == 0 || mode != Mode::Duel) {
-            set.push(mode);
-        }
-    }
+    let set = mixed_modes(selected, duels);
     if set.is_empty() {
-        return vec![Mode::Duel; count];
+        return (vec![Mode::Duel; count], Vec::new());
     }
     let mut duels = (count * share + 50) / 100;
     let mut modes: Vec<Mode> = Vec::with_capacity(count);
@@ -549,22 +586,56 @@ pub fn draw_modes(selected: &[Mode], duels: i64, count: usize, seed: u64) -> Vec
         } else {
             duels > 0 && rng.below(rounds) < duels
         };
-        if duel {
+        let mode = if duel {
             duels -= 1;
-            modes.push(Mode::Duel);
-            continue;
-        }
-        if bag.is_empty() {
-            bag.clone_from(&set);
-        }
-        let mut pick = rng.below(bag.len());
-        // The last one of a set does not open the next one.
-        if modes.last() == Some(&bag[pick]) {
-            pick = bag.iter().position(|m| m != &bag[pick]).unwrap_or(pick);
-        }
-        modes.push(bag.swap_remove(pick));
+            Mode::Duel
+        } else {
+            take_mode(&set, &mut bag, modes.last().copied(), &mut rng)
+        };
+        modes.push(mode);
     }
-    modes
+    (modes, bag)
+}
+
+/// A mode for one more round behind `last`. `bag` holds what comes before a mode comes a
+/// second time.
+pub(crate) fn another_mode(
+    selected: &[Mode],
+    duels: i64,
+    bag: &mut Vec<Mode>,
+    last: Option<Mode>,
+    rng: &mut Lcg,
+) -> Mode {
+    let set = mixed_modes(selected, duels);
+    if set.is_empty() || (rng.below(100) as i64) < duels {
+        return Mode::Duel;
+    }
+    bag.retain(|mode| set.contains(mode));
+    take_mode(&set, bag, last, rng)
+}
+
+/// The selected modes once each, without the duel if that has its own share.
+fn mixed_modes(selected: &[Mode], duels: i64) -> Vec<Mode> {
+    let mut set: Vec<Mode> = Vec::new();
+    for &mode in selected {
+        if !set.contains(&mode) && (duels <= 0 || mode != Mode::Duel) {
+            set.push(mode);
+        }
+    }
+    set
+}
+
+/// Any mode of the bag, which is filled with the whole set when it is empty.
+fn take_mode(set: &[Mode], bag: &mut Vec<Mode>, last: Option<Mode>, rng: &mut Lcg) -> Mode {
+    if bag.is_empty() {
+        bag.extend(set);
+    }
+    let mut pick = rng.below(bag.len());
+    // The last one of a set does not open the next one.
+    if last == Some(bag[pick]) {
+        pick = bag.iter().position(|m| m != &bag[pick]).unwrap_or(pick);
+    }
+    bag.swap_remove(pick)
 }
 
 /// A random stream that differs for neighboring seeds from the first number on.
@@ -618,16 +689,22 @@ impl Default for Bar {
 
 /// From so many jokers on, `Joker Bonus` gives something.
 pub const JOKERS_FOR_BONUS: usize = 4;
-/// The microphone goes on after so many lines.
-pub const LINES_PER_TURN: usize = 7;
-/// So many lines before that, the next singer is announced.
+/// So many lines before the microphone goes on, the next singer is announced.
 const TURN_NOTICE: usize = 2;
+
+/// Team Singing: the microphone goes on after so many lines. In a big team it is earlier, so
+/// that everybody has a turn.
+fn lines_per_turn(lines: usize, members: usize) -> usize {
+    const FEWEST: usize = 2;
+    const MOST: usize = 7;
+    (lines / members.max(1)).clamp(FEWEST, MOST)
+}
 
 /// What is known of a singer or team before the round.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entrant {
     pub jokers: usize,
-    /// Alone at the end of the table.
+    /// Alone behind all others of the round in the standings.
     pub last: bool,
     pub handicap: f64,
     /// Members of the team who pass the microphone on.
@@ -808,8 +885,9 @@ impl Referee {
         }
         let contestant = self.contestants.get(team)?;
         let members = contestant.entrant.members.max(1);
-        let turn = contestant.lines / LINES_PER_TURN;
-        let left = LINES_PER_TURN - contestant.lines % LINES_PER_TURN;
+        let length = lines_per_turn(self.total_lines, members);
+        let turn = contestant.lines / length;
+        let left = length - contestant.lines % length;
         let more = self.total_lines > contestant.lines + left;
         let next =
             (left <= TURN_NOTICE && more && members > 1).then_some(((turn + 1) % members, left));

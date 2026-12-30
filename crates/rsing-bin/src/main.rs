@@ -1467,7 +1467,7 @@ impl App {
     /// The video collage, whose song is heard, plays behind this screen.
     fn shows_collage(&self) -> bool {
         let drawn = self.contest.challenge().and_then(|c| c.current());
-        let drawn = drawn.is_some_and(|round| round.song.is_some());
+        let drawn = drawn.is_some_and(|round| round.song().is_some());
         let party = self.game.state == AppState::Party && !self.party_shows_collage();
         self.settings.background_mode == "collage"
             && collage_visible(self.game.state, drawn || party)
@@ -2087,7 +2087,7 @@ impl App {
             self.contest
                 .challenge()
                 .and_then(|c| c.current())
-                .and_then(|r| r.song)
+                .and_then(|r| r.song())
                 .and_then(|index| self.game.library.get(index))
                 .cloned()
         } else {
@@ -2472,7 +2472,7 @@ impl App {
             && self.contest.challenge().is_some_and(|challenge| {
                 challenge
                     .current()
-                    .and_then(|r| r.song)
+                    .and_then(|r| r.song())
                     .and_then(|i| game.library.get(i))
                     .is_some_and(|song| {
                         song_select::challenge_cover(
@@ -2562,7 +2562,7 @@ impl App {
                 let drawn = self
                     .contest
                     .challenge()
-                    .and_then(|challenge| challenge.current()?.song)
+                    .and_then(|challenge| challenge.current()?.song())
                     .and_then(|index| game.library.get(index));
                 rsing_ui::challenge_screen::draw(
                     game.state,
@@ -3199,7 +3199,7 @@ impl App {
             {
                 if let Some(song) = challenge
                     .current()
-                    .and_then(|r| r.song)
+                    .and_then(|r| r.song())
                     .and_then(|i| game.library.get(i))
                 {
                     if let Some(mut cover) = song_select::challenge_cover(
@@ -4709,7 +4709,7 @@ mod starlight_visual_tests {
                             use rsing_ui::challenge::RoundFocus;
                             let by =
                                 rsing_ui::contest::ChooseBy::Group(rsing_library::GroupBy::Genre);
-                            while challenge.kind().is_some_and(|kind| kind.by != by) {
+                            while challenge.chosen_kind().is_some_and(|kind| kind.by != by) {
                                 challenge.change_choice(RoundFocus::Kind, 1);
                             }
                             if name == "challenge-round-kind" {
@@ -4740,11 +4740,15 @@ mod starlight_visual_tests {
                         } else if state != AppState::ChallengeSetup {
                             for i in 0..if name == "challenge-final" { 12 } else { 5 } {
                                 challenge.draw_song(&[0, 1, 2], 0.0);
-                                challenge.record(i, [8321, 5217]);
+                                let verdict = rsing_ui::rules::Verdict::of_scores(
+                                    Default::default(),
+                                    &[8321, 5217],
+                                );
+                                challenge.record(i, verdict).unwrap();
                             }
                         }
                         if name == "challenge-round-error" {
-                            challenge.discard_song();
+                            challenge.discard_song(None);
                         }
                         challenge.preview_position_ms = if name == "challenge-round-lyrics-later" {
                             Some(1500.0)

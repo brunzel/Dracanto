@@ -7,7 +7,7 @@
 use super::stats::{part_number, Recording};
 use super::*;
 use rsing_library::stats::{self as data, worker::Write, ModeResult, Person, RoundResult};
-use rsing_ui::challenge::Round;
+use rsing_ui::contest::{points::round_winners, Round};
 
 /// A medley leaves no scores, so its round is not in the statistics.
 fn recorded(round: &Round) -> bool {
@@ -48,16 +48,15 @@ impl App {
         let (Some(challenge), Some(tournament)) = (challenge, &self.statistics.tournament) else {
             return;
         };
-        let ranks = (0..challenge.standings.len()).map(|i| challenge.rank(i));
-        let write = Write::Ranks(tournament.id.clone(), ranks.collect());
+        let write = Write::Ranks(tournament.id.clone(), challenge.ranks());
         self.statistics.write(write);
     }
 
     /// Who sings the round, one for each microphone.
     fn contest_singers(&self) -> Option<Vec<Person>> {
         let game = self.contest.game.as_ref().filter(|game| !game.finished())?;
-        let singers = game.singers().iter();
-        Some(singers.map(|&i| self.contest.people[i].clone()).collect())
+        let singers = game.singers().into_iter();
+        Some(singers.map(|i| self.contest.people[i].clone()).collect())
     }
 
     pub(super) fn record_start(
@@ -147,17 +146,14 @@ impl App {
         let game = self.contest.game.as_ref()?;
         let verdict = self.contest.last.as_ref()?;
         let teams = game.kind() == rsing_library::ContestKind::Teams;
-        if verdict.mode == rsing_ui::rules::Mode::Duel && verdict.unchanged && !teams {
+        // The same winners as in the table.
+        let won = round_winners(&game.core().outcomes(verdict));
+        let best = verdict.scores.iter().max();
+        let by_score = verdict.scores.iter().map(|score| Some(score) == best);
+        let usual = verdict.mode == rsing_ui::rules::Mode::Duel && verdict.unchanged;
+        if usual && !teams && by_score.eq(won.iter().copied()) {
             return None;
         }
-        // The same winners as in the table.
-        let won = if game.options().points_by_score {
-            let best = verdict.scores.iter().max();
-            let scores = verdict.scores.iter();
-            scores.map(|score| Some(score) == best).collect()
-        } else {
-            verdict.winners.clone()
-        };
         Some(ModeResult {
             contest: if teams { "party" } else { "challenge" }.into(),
             mode: verdict.mode.code().into(),
@@ -173,7 +169,6 @@ impl App {
         let challenge = self.contest.challenge()?;
         let at = challenge.completed.checked_sub(1)?;
         let round = challenge.rounds.get(at)?;
-        let ranks = || (0..challenge.standings.len()).map(|i| challenge.rank(i));
         let last = !challenge.rounds[challenge.completed..].iter().any(recorded);
         Some(RoundResult {
             tournament: tournament.id.clone(),
@@ -182,10 +177,10 @@ impl App {
                 .iter()
                 .filter(|r| recorded(r))
                 .count(),
-            players: round.players,
+            players: round.singers().try_into().ok()?,
             category: challenge.chosen_name(at).to_string(),
             jokers: challenge.options.jokers.saturating_sub(round.jokers),
-            ranks: last.then(|| ranks().collect()),
+            ranks: last.then(|| challenge.ranks()),
         })
     }
 }

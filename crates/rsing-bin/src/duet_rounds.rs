@@ -742,7 +742,7 @@ fn a_challenge_never_draws_a_duet() {
         }
         for _ in 0..12 {
             app.key_down(KeyCode::KeyR, None);
-            let song = round(&app).song.expect("there is a song to draw");
+            let song = round(&app).song().expect("there is a song to draw");
             assert!(expected.contains(&song), "{choice:?}: {song}");
             app.discard_contest_song();
         }
