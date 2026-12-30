@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The window gets every frame only when it is finished. Meant against a short veil over the whole picture, which was seen on Windows with an AMD graphics chip and a TV
+
 ## 1.4.0
 
 - Original vocals quieter or off (`U` `I` `K`): with a backing track of the song, a stereo filter or optional AI (HTDemucs) that separates the singing from the music. It runs only on your computer (graphics card or processor), never in a cloud. Its model is a download of 84 MB

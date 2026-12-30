@@ -587,6 +587,12 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   come from the acquired image and not from the window; both differ while a window is resized.
 - **Layout.** Screens are designed for 1280x720 and scaled by the smaller side. The window cannot
   become smaller than half of that, because texts would cover each other.
+- **The window gets whole frames only.** A frame takes several submissions, first the background
+  alone. It is drawn on a texture of its own and handed to the window in one step that clears nothing
+  before (`whole_frame.rs` in `rsing-bin`). Drawn straight on the image of the window, unfinished frames
+  can be seen as a short veil in the color of the theme where a system shows that image too early.
+- **The window waits for the screen with `Fifo`.** `AutoVsync` of wgpu becomes `FifoRelaxed` where the
+  driver offers it, as on AMD with Vulkan, and a late frame then cuts the picture.
 - **At most 60 frames per second,** without catching up after a delay. Faster drawing would
   only cost power, most of all on computers that draw without a graphics card.
 - **Text** is shaped by cosmic-text and kept in a glyph atlas. Headings use Fraunces, everything

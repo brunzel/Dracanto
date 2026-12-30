@@ -68,6 +68,7 @@ mod stats;
 mod tools;
 mod ui_motion;
 mod voice_recording;
+mod whole_frame;
 
 use rsing_render::Rect;
 use rsing_ui::pad;
@@ -175,24 +176,13 @@ fn configure_surface(
     alpha_mode: wgpu::CompositeAlphaMode,
     size: winit::dpi::PhysicalSize<u32>,
 ) {
-    surface.configure(
-        device,
-        &wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            width: size.width.max(1),
-            height: size.height.max(1),
-            present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode,
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        },
-    );
+    surface.configure(device, &whole_frame::window_setup(format, alpha_mode, size));
 }
 
 /// What a frame is drawn on.
 enum Canvas {
-    Window(wgpu::SurfaceTexture),
+    /// The next image of the window, and the sheet that takes the frame until it is done.
+    Window(wgpu::SurfaceTexture, whole_frame::Sheet),
     /// A picture of the screen, and who takes it when it is drawn.
     Picture(wgpu::Texture, std::sync::mpsc::Sender<wgpu::Texture>),
     #[cfg(test)]
@@ -206,6 +196,7 @@ impl Canvas {
         window: Option<(&Window, &wgpu::Surface)>,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        frames: &mut whole_frame::WholeFrames,
         stats: &mut frame_stats::FrameStats,
     ) -> Option<Self> {
         #[cfg(test)]
@@ -217,7 +208,8 @@ impl Canvas {
         match surface.get_current_texture() {
             Ok(frame) => {
                 stats.acquired(started.elapsed());
-                Some(Canvas::Window(frame))
+                let sheet = frames.sheet(device, &frame.texture);
+                Some(Canvas::Window(frame, sheet))
             }
             Err(error) => {
                 stats.acquire_failed(started.elapsed(), &error);
@@ -235,16 +227,19 @@ impl Canvas {
 
     fn texture(&self) -> &wgpu::Texture {
         match self {
-            Canvas::Window(frame) => &frame.texture,
+            Canvas::Window(_, sheet) => sheet.texture(),
             Canvas::Picture(texture, _) => texture,
             #[cfg(test)]
             Canvas::Film(texture) => texture,
         }
     }
 
-    fn present(self) {
+    fn present(self, gpu: &Gpu) {
         match self {
-            Canvas::Window(frame) => frame.present(),
+            Canvas::Window(frame, sheet) => {
+                sheet.hand_over(gpu, &frame.texture);
+                frame.present();
+            }
             Canvas::Picture(texture, done) => {
                 let _ = done.send(texture);
             }
@@ -509,6 +504,7 @@ struct App {
     video_renderer: Option<VideoRenderer>,
     surface: Option<wgpu::Surface<'static>>,
     surface_format: wgpu::TextureFormat,
+    whole_frames: whole_frame::WholeFrames,
     game: Game,
     /// Persistent settings, loaded once at startup and saved on change.
     settings: rsing_library::Settings,
@@ -703,6 +699,7 @@ impl App {
             video_renderer: None,
             surface: None,
             surface_format: wgpu::TextureFormat::Rgba8Unorm,
+            whole_frames: Default::default(),
             game: Game::new(library),
             settings,
             #[cfg(test)]
@@ -2328,6 +2325,7 @@ impl App {
                 window,
                 &renderer.gpu().device,
                 self.surface_format,
+                &mut self.whole_frames,
                 &mut self.frame_stats,
             )
         }) else {
@@ -2355,7 +2353,7 @@ impl App {
             draw_phones(&self.phone_desk, renderer, text, &target);
             draw_letters(&self.gamepad, &written, renderer, text, &target);
             self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
-            frame.present();
+            frame.present(renderer.gpu());
             return;
         }
         let mut video_drawn = false;
@@ -2864,7 +2862,7 @@ impl App {
                 draw_phones(&self.phone_desk, renderer, text, &target);
                 draw_letters(&self.gamepad, &written, renderer, text, &target);
                 self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
-                frame.present();
+                frame.present(renderer.gpu());
                 return;
             }
             AppState::Countdown => {
@@ -3268,7 +3266,7 @@ impl App {
         draw_phones(&self.phone_desk, renderer, text, &target);
         draw_letters(&self.gamepad, &written, renderer, text, &target);
         self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
-        frame.present();
+        frame.present(renderer.gpu());
     }
 }
 
