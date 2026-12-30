@@ -946,7 +946,7 @@ rules of the files are there.
 - **`SavedContest` is plain data** (`saved_contests.rs` in `rsing-library`): people, sides, started rounds with
   their results, options, the deck, the chance and the plan of the kind. Everything points to the place of
   somebody and never to a person, because one place can have several persons one after the other. Songs are
-  saved like those of a playlist, with key, file and names, so they are found after a move.
+  saved like those of a playlist, with key, artist and title, so they are found after a move.
 - **Codes and not types** stand for modes, options and sources. A name that this version does not know is left
   out alone, and the rest of the contest stays.
 - **Each kind has one file,** `contests/<kind>.json` in the folder of the settings, with a version. It is

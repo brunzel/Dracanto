@@ -57,7 +57,7 @@ bevor er geht. Änderst du die Zeile noch einmal, ist er sofort wieder da.
 ### Vor dem Verlassen fragen
 
 **An:** Das Spiel fragt nach, bevor du einen Song verlässt oder das Spiel beendest. **Aus:** `Esc` macht es
-sofort. In einer Challenge und bei Teams fragt es immer.
+sofort. In einer Challenge und bei Teams fragt das Spiel immer.
 
 <!-- id: Fullscreen -->
 ### Im Vollbild starten
