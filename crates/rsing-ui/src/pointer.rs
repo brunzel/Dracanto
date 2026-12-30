@@ -30,6 +30,8 @@ pub enum Command {
     Sort,
     GroupBy,
     SongMenu,
+    /// Read all song folders again.
+    ReadSongs,
     /// The settings, while a song waits.
     Settings,
 }

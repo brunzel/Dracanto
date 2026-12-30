@@ -49,7 +49,8 @@ In Open Mic, it chooses a profile for the guest.
 
 ## In the song selection
 
-- LB and RB change the group, LT and RT the letter.
+- LB and RB change the group, LT and RT the letter. If the groups are artists, LB and RB jump to the next letter,
+  and `↑` and `↓` go from one artist to the next.
 - **Menu** opens the song menu. While you put a medley together, it starts the medley.
   With a gamepad the song menu has no **Edit song**.
 - Press the **right stick** to put the song into the [playlist](playlists.md) that you used last, or to take

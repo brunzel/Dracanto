@@ -129,6 +129,7 @@ pub enum Row {
     SongCounter,
     SongDifficulty,
     SongFolders,
+    ReadSongs,
     SingScreen,
     StageView,
     Streaks,
@@ -309,7 +310,7 @@ fields! {
 }
 
 impl Row {
-    pub const ALL: [Self; 88] = [
+    pub const ALL: [Self; 89] = [
         Self::Language,
         Self::Canti,
         Self::MeetCanti,
@@ -327,6 +328,7 @@ impl Row {
         Self::PreviewFade,
         Self::PreviewVideo,
         Self::SongFolders,
+        Self::ReadSongs,
         Self::EveryVersion,
         Self::SkippedSongs,
         Self::UltraStar,
@@ -419,6 +421,7 @@ impl Row {
             | Self::PreviewFade
             | Self::PreviewVideo
             | Self::SongFolders
+            | Self::ReadSongs
             | Self::EveryVersion
             | Self::SkippedSongs
             | Self::UltraStar => Category::Songs,
@@ -505,6 +508,7 @@ impl Row {
             Self::PreviewFade => "Preview fade-in",
             Self::PreviewVideo => "Preview video",
             Self::SongFolders => "Song folders",
+            Self::ReadSongs => "Read the songs again",
             Self::EveryVersion => "All versions of a song",
             Self::SkippedSongs => "Skipped songs",
             Self::UltraStar => "Results from UltraStar",
@@ -591,7 +595,7 @@ impl Row {
             Self::GroupBy => "What the groups in the song selection stand for. A song with two genres is in both groups.",
             Self::SongSort => "Order of the songs inside a group.",
             Self::Shuffle => "Without a key press, the song selection goes on to a random song after this time or when the song has ended.",
-            Self::SearchLyrics => "Typed text finds songs by their lyrics, not only by title and artist.",
+            Self::SearchLyrics => "Typed text also finds songs by their lyrics. Title, artist, year, genre and language always count.",
             Self::BestList => "What stands beside a song: its record and your best, or the three or five best singers. Duets show the record of each part.",
             Self::SongDifficulty => "Show beside a song how hard it is, with one to five dots.",
             Self::SongCounter => "Show the place of the selected song and the number of songs in the group.",
@@ -599,6 +603,7 @@ impl Row {
             Self::PreviewFade => "How long the preview takes to reach its volume.",
             Self::PreviewVideo => "Show the video of the selected song behind the song selection.",
             Self::SongFolders => "Use songs from more than one folder, for example from another disk.",
+            Self::ReadSongs => "Take over new, changed and deleted songs without a restart of the game. In the song selection, Ctrl+R does the same.",
             Self::EveryVersion => "If a folder has several charts of one song, list all of them. Otherwise one solo chart and one duet stand for the folder.",
             Self::SkippedSongs => "Which files in your song folders are not in the list, and why.",
             Self::UltraStar => "Take over the results of the file Ultrastar.db, or write all results into such a file.",
@@ -856,6 +861,7 @@ impl Row {
             | Self::ChallengeModes
             | Self::PartyModes
             | Self::SongFolders
+            | Self::ReadSongs
             | Self::SkippedSongs
             | Self::Demucs
             | Self::UltraStar => "",
@@ -873,6 +879,7 @@ impl Row {
                 | Self::ChallengeModes
                 | Self::PartyModes
                 | Self::SongFolders
+                | Self::ReadSongs
                 | Self::SkippedSongs
                 | Self::Demucs
                 | Self::UltraStar
@@ -920,6 +927,7 @@ impl Row {
             | Self::ChallengeModes
             | Self::PartyModes
             | Self::SongFolders
+            | Self::ReadSongs
             | Self::SkippedSongs
             | Self::Demucs
             | Self::UltraStar => {}
@@ -1403,8 +1411,10 @@ impl Pen<'_> {
 
 /// Height of one line when `count` of them share the page, with the gap below.
 fn line_height(count: usize, room: f32, s: f32) -> (f32, f32) {
-    let gap = 8.0 * s;
-    ((room / count.max(1) as f32 - gap).min(50.0 * s), gap)
+    let pitch = room / count.max(1) as f32;
+    // A long page saves at the gaps first, so that its texts keep clear of the edges.
+    let gap = (pitch - 24.0 * s).clamp(4.0 * s, 8.0 * s);
+    ((pitch - gap).min(50.0 * s), gap)
 }
 
 /// Room right of the page for Canti, as a share of the width.
@@ -1505,6 +1515,7 @@ pub fn draw(
     let row_w = w * RIGHT - x;
     let rows: Vec<Row> = page.category().rows().collect();
     let (row_h, gap) = line_height(rows.len(), foot - top, s);
+    let size = (row_h * 0.78).min(20.0 * s);
     let mut any_changed = false;
     let mut open_row = None;
     for (i, &row) in rows.iter().enumerate() {
@@ -1532,7 +1543,7 @@ pub fn draw(
             pen.icon(&flag, text_x + 13.0 * s, cy, 26.0, ink);
             text_x += 40.0 * s;
         }
-        let font = FontSpec::body(20.0 * s);
+        let font = FontSpec::body(size);
         if row.opens() {
             let room = r.right() - text_x - 60.0 * s;
             if row == Row::Demucs {
@@ -1581,7 +1592,7 @@ pub fn draw(
                 pen.icon("undo", mark.centerx(), cy, 17.0, accent);
             }
             let value = row.value(settings);
-            let font = FontSpec::body(19.0 * s);
+            let font = FontSpec::body(size * 0.95);
             let room = r.w * 0.34;
             let width = pen.text.measure(&value, font, None).0.min(room);
             let ink = match (filled, changed) {
@@ -1591,7 +1602,7 @@ pub fn draw(
             };
             let value_x = mark.x - 6.0 * s - width;
             pen.label(&value, value_x, cy, font, ink, room);
-            let font = FontSpec::body(20.0 * s);
+            let font = FontSpec::body(size);
             let ink = if filled { SCRIM } else { TEXT };
             let room = value_x - text_x - 14.0 * s;
             pen.label(row.label(), text_x, cy, font, ink, room);

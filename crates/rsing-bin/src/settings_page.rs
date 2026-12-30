@@ -107,6 +107,7 @@ impl App {
                 self.open_mode_list(true);
             }
             Some(Row::SongFolders) => self.open_song_folders(),
+            Some(Row::ReadSongs) => self.ask_for_songs(),
             Some(Row::SkippedSongs) => self.open_skipped_songs(),
             Some(Row::Demucs) => self.open_demucs(),
             Some(Row::UltraStar) => self.open_ultrastar(),

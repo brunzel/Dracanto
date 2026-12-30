@@ -277,6 +277,7 @@ impl App {
                     Command::Sort => return self.change_song_order(),
                     Command::GroupBy => return self.change_grouping(1),
                     Command::SongMenu => return self.open_song_menu(),
+                    Command::ReadSongs => return self.ask_for_songs(),
                     Command::Settings => return self.open_song_settings(),
                 };
                 self.key_down(key, None);

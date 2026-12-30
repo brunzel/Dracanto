@@ -219,6 +219,8 @@ impl App {
             && self.open_mic.check.is_none()
             && self.editor.is_none()
             && self.tools.check.is_none()
+            // Nothing disappears under the hands of somebody who reads a list.
+            && (self.game.library.is_empty() || !self.panels.point_at_songs())
     }
 
     /// Take over the songs once they are read.
@@ -238,42 +240,39 @@ impl App {
         }
         let read = reading.try_recv();
         if matches!(read, Err(mpsc::TryRecvError::Empty)) {
-            return;
+            return self.still_reading();
         }
         self.library_reading = None;
         match read {
+            Err(_) => self.songs_unread(),
             Ok(ReadLibrary {
                 library,
                 files,
                 changed,
                 names,
             }) => {
-                self.game.library = library.songs;
+                // Somebody may have been faster than the disk.
+                let early = self.game.library.is_empty() && self.game.state == AppState::SongSelect;
+                let typed = early.then(|| std::mem::take(&mut self.song_select.filter));
+                self.exchange_songs(library);
                 self.follow_changed_charts(changed);
                 self.statistics.write(Write::ConnectImports(names));
                 if let Some(files) = files {
                     self.chart_files.list = files;
                     self.chart_files.unsaved = true;
                 }
-                self.panels.skipped = library.skipped;
-                // It knew the songs by their places.
-                self.medley.queue.clear();
                 self.background_collage.refresh();
                 self.panels.library_changed(&self.game.library);
                 self.renew_contest_source();
                 self.offer_songs();
+                if let Some(typed) = typed.filter(|typed| !typed.is_empty()) {
+                    self.open_song_select();
+                    self.song_select.set_filter(typed, &self.game.library);
+                    self.browsing.open = true;
+                }
             }
-            Err(_) => eprintln!("[rsing] the library could not be read"),
         }
         self.refresh_library_page();
-        let typed = std::mem::take(&mut self.song_select.filter);
-        self.song_select = self.song_select.for_library(&self.game.library);
-        self.browsing.open = false;
-        if self.game.state == AppState::SongSelect && !typed.is_empty() {
-            // Somebody was faster than the disk.
-            self.open_song_select();
-            self.song_select.set_filter(typed, &self.game.library);
-        }
     }
 
     /// Another program has changed these charts. Results, mark and place in the
@@ -612,6 +611,9 @@ impl App {
     }
 
     pub(super) fn choose_song(&mut self) {
+        if self.game.library.is_empty() {
+            return self.ask_for_songs();
+        }
         let Some(index) = self.song_select.selected(&self.game.library) else {
             return;
         };
@@ -896,7 +898,10 @@ fn draw_header(pen: &mut Pen, state: &SongSelectState) {
         // With a controller, a button opens the letters.
         let sign = pad::sign(rsing_render::PadSign::Stick);
         let sign = sign.map_or(String::new(), |sign| sign + " ");
-        (sign + tr("Type to search"), TEXT_MUTED)
+        (
+            sign + tr("Type title, artist, year, genre, language …"),
+            TEXT_MUTED,
+        )
     } else {
         let typed = search_text(&state.filter, max_w, |part| {
             pen.text.measure(part, font, None).0
@@ -1095,14 +1100,12 @@ fn draw_empty(pen: &mut Pen, view: &SongSelectView) {
         let width = pen.width(content, font).min(max_w);
         pen.line(content, (w - width) / 2.0, y, font, color, max_w + 0.5);
     };
+    let missing = view.library.is_empty() && !view.reading;
     let (title, hint) = if view.reading {
         (tr("Loading songs…"), None)
-    } else if view.library.is_empty() {
+    } else if missing {
         let path = rsing_platform::config::display_path(view.root);
-        let hint = message(
-            "Add song folders to {path} and restart the game",
-            &[("path", path)],
-        );
+        let hint = message("Put song folders into {path}", &[("path", path)]);
         (tr("No songs found"), Some(hint))
     } else {
         let hint = pad::hint("Esc clears the search").to_string();
@@ -1115,13 +1118,23 @@ fn draw_empty(pen: &mut Pen, view: &SongSelectView) {
         FontSpec::heading(ui_height(w, h, 0.05)),
         TEXT_DIM,
     );
+    let font = FontSpec::body(ui_height(w, h, 0.028));
     if let Some(hint) = hint {
-        centered(
-            &hint,
-            h * 0.57,
-            FontSpec::body(ui_height(w, h, 0.028)),
-            TEXT_DIM,
-        );
+        centered(&hint, h * 0.57, font, TEXT_DIM);
+    }
+    if missing {
+        // Enter does it here, too: that is a button of a controller.
+        let key = if pad::active() { "Enter" } else { "Ctrl+R" };
+        let words = pad::caption(key, tr("Read the songs again"));
+        let room = w * 0.8;
+        let button_h = font.size * 2.2;
+        let button_w = (pen.width(&words, font) + button_h).min(room);
+        let button = Rect::new((w - button_w) / 2.0, h * 0.63, button_w, button_h);
+        let command = Action::Command(Command::ReadSongs);
+        pen.pill(button, SURFACE, Some(BORDER), command);
+        let text_w = pen.width(&words, font).min(room - button_h);
+        let x = (w - text_w) / 2.0;
+        pen.line(&words, x, button.centery(), font, TEXT, text_w + 0.5);
     }
 }
 
@@ -1147,7 +1160,7 @@ fn draw_captions(pen: &mut Pen, view: &SongSelectView, selected: usize) {
 fn draw_caption(pen: &mut Pen, caption: &ui_motion::SongCaption) {
     let (w, h, s) = (pen.w, pen.h, pen.scale);
     for (line, y, font, color) in [
-        (0, 0.635, FontSpec::body(21.0 * s), TEXT_DIM),
+        (0, 0.641, FontSpec::body(21.0 * s), TEXT_DIM),
         (1, 0.70, FontSpec::heading(38.0 * s), TEXT),
         (2, 0.773, FontSpec::body(23.0 * s), TEXT_DIM),
         (3, 0.825, FontSpec::body(20.0 * s), TEXT_DIM),

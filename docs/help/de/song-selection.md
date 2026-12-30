@@ -2,7 +2,7 @@
 
 ![Die Songauswahl mit Covern in der Mitte, Gruppen oben links und der Suche oben rechts](pictures/song-selection.jpg)
 
-1. **Gruppen** von Songs. `↑` und `↓` wechseln die Gruppe.
+1. **Gruppen** von Songs. `↑` und `↓` wechseln die Gruppe. Halte die Taste, um schneller zu werden.
 2. **Suche.** Tippe einfach los, ein Klick ist nicht nötig.
 3. **Reihenfolge** der Songs in einer Gruppe. `F6` ändert sie.
 4. **Der gewählte Song.** `Enter` startet ihn, `F3` merkt ihn als Favorit, und `F5` nimmt ihn in eine
@@ -19,7 +19,8 @@
 
 - `←` und `→` gehen durch die Cover. Halte die Taste, um schneller zu werden.
 - `Umschalt+←` und `Umschalt+→` springen zum vorherigen oder nächsten Buchstaben, `Pos1` und `Ende` zum
-  ersten oder letzten Song.
+  ersten oder letzten Song. `Umschalt+↑` und `Umschalt+↓` machen dasselbe mit den Gruppen. Das hilft, wenn du nach
+  Interpreten gruppierst.
 - `Tab` wählt einen zufälligen Song der Gruppe. Jeder kommt einmal dran, bevor sich einer
   wiederholt. `Umschalt+Tab` wählt einen aus allen Gruppen.
 - Bleibst du auf einem Song, spielt eine Vorschau. `Bild ↑` und `Bild ↓` ändern ihre Lautstärke.
@@ -28,13 +29,30 @@
 - `F7` [spielt Songs nur ab](#nur-anhören), ohne Singen.
 - Ein Zeichen mit zwei Personen auf dem Cover steht für ein [Duett](duets.md). Dort siehst du den
   Rekord jeder Stimme.
+- `Strg+R` [liest die Songs neu ein](songs.md#neue-songs), am Mac auch `Cmd+R`.
 
 ## Suche
 
-Tippe einen Teil von Titel, Interpret oder Liedtext. Die Suche schaut in alle Gruppen. Akzente und
-Apostrophe sind egal. Du kannst auch mehrere Wörter aus Titel und Interpret tippen, in beliebiger
-Reihenfolge. Die Zahl der Treffer steht neben deinem Text. Wurde ein Song über seinen Liedtext
-gefunden, steht die Zeile unter dem Cover. `Esc` löscht die Suche.
+Tippe einfach, was du über den Song weißt. Die Suche schaut in alle Gruppen. Mehrere Wörter können in
+beliebiger Reihenfolge stehen, und jedes davon kann etwas anderes sein:
+
+| Tippe | Das findet |
+|---|---|
+| `queen 1984` | einen Interpreten und ein Jahr |
+| `deutsch 80er rock` | eine Sprache, ein Jahrzehnt und ein Genre |
+| `pop 1990-1999` | ein Genre und einen Zeitraum |
+| `weihnachten englisch` | ein Wort aus Titel, Schlagwort oder Liedtext und eine Sprache |
+
+- **Jahrzehnte** kannst du als `80er`, `80s` oder `1980er` schreiben.
+- **Sprachen** findest du über ihren deutschen, ihren englischen und ihren eigenen Namen.
+- Auch Titel, Interpret, Edition, Schlagwörter und Liedtext zählen. Akzente, Großschreibung und Apostrophe
+  sind egal.
+- Songs mit deinem Text in Titel oder Interpret stehen vorn, Songs, die ihn nur im Liedtext haben, am Ende.
+- Die Zahl der Treffer steht neben deinem Text. Was gefunden wurde, ist farbig. Eine Edition, ein Schlagwort
+  oder Wörter aus dem Liedtext erscheinen unter dem Cover.
+- `Esc` löscht die Suche.
+
+In den Einstellungen kannst du [den Liedtext weglassen](settings.md#auch-im-liedtext-suchen).
 
 <!-- id: SongMenu -->
 ## Das Songmenü
@@ -55,6 +73,7 @@ gefunden, steht die Zeile unter dem Cover. `Esc` löscht die Suche.
 | **Rangliste** | zeigt [alle, die den Song gesungen haben](#die-rangliste) |
 | **Zufälliger Song aus allen Gruppen** | geht zu einem anderen Song, wie `Umschalt+Tab` |
 | **Nur anhören** | [spielt zufällige Songs](#nur-anhören), wie `F7` |
+| **Songs neu einlesen** | sucht in deinen Ordnern nach [neuen Songs](songs.md#neue-songs), wie `Strg+R` |
 | **Songdatei prüfen** | [sucht Fehler](editor.md#eine-songdatei-prüfen) in den Noten |
 | **Song bearbeiten** | öffnet den [Song-Editor](editor.md) |
 
@@ -102,6 +121,7 @@ Danach kommen deine [Playlists](playlists.md) und die Gruppen deiner Sammlung. `
 | **Genre**, **Sprache**, **Edition** | aus den Angaben im Song. Ein Song mit zwei Genres ist in beiden Gruppen. |
 | **Jahrzehnt** | aus seinem Jahr |
 | **Anfangsbuchstabe** | vom Interpreten |
+| **Interpret** | vom Interpreten selbst. Jeder hat eine eigene Gruppe. |
 | **Medley** | woher der [Ausschnitt für ein Medley](medley.md#die-ausschnitte) kommt: **Mit Marken**, **Automatisch gefunden** oder **Ohne Medley-Teil** |
 
 Songs ohne diese Angabe stehen am Ende in der Gruppe **Unbekannt**.

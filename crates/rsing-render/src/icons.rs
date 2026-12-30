@@ -354,20 +354,23 @@ fn arc(
     point(PARTS)
 }
 
-/// Undo: an arrow that turns back to the left.
-fn undo(l: &mut DrawList, r: Rect, color: Color) {
+/// Undo: an arrow that turns back to the left. To the right it means "once more".
+fn turning(l: &mut DrawList, r: Rect, color: Color, right: bool) {
     use std::f32::consts::PI;
+    let side = if right { -1.0 } else { 1.0 };
+    let angle = |angle: f32| if right { PI - angle } else { angle };
     let size = r.w.min(r.h);
     let lw = (size * 0.12).max(1.5);
-    let (cx, cy) = (r.centerx() + size * 0.02, r.centery() + size * 0.08);
+    let (cx, cy) = (r.centerx() + side * size * 0.02, r.centery() + size * 0.08);
     let radius = size * 0.34;
     // Once around from below over the right, up to where the arrow comes out.
-    let (x, y) = arc(l, (cx, cy), radius, (0.75 * PI, -0.8 * PI), lw, color);
+    let around = (angle(0.75 * PI), angle(-0.8 * PI));
+    let (x, y) = arc(l, (cx, cy), radius, around, lw, color);
     let head = size * 0.24;
     l.tri(
-        (x - 0.75 * head, y - 0.95 * head),
-        (x - 0.55 * head, y + 0.9 * head),
-        (x + 1.1 * head, y + 0.25 * head),
+        (x - side * 0.75 * head, y - 0.95 * head),
+        (x - side * 0.55 * head, y + 0.9 * head),
+        (x + side * 1.1 * head, y + 0.25 * head),
         color,
     );
 }
@@ -903,7 +906,8 @@ pub fn draw_icon(l: &mut DrawList, name: &str, rect: Rect, color: Color) {
         "lock" => lock(l, rect, color),
         "waveform" => waveform(l, rect, color, 5),
         "gear" => gear(l, rect, color),
-        "undo" => undo(l, rect, color),
+        "undo" => turning(l, rect, color, false),
+        "reload" => turning(l, rect, color, true),
         "save" => save(l, rect, color),
         "help" => help(l, rect, color),
         "camera" => camera(l, rect, color),
@@ -974,6 +978,7 @@ mod tests {
             "waveform",
             "gear",
             "undo",
+            "reload",
             "save",
             "help",
             "camera",

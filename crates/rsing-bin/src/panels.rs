@@ -131,7 +131,18 @@ impl Panels {
         if self.lists.connect(songs, certain) {
             self.save();
         }
-        // The others point into the old library.
+        if self.point_at_songs() {
+            self.close();
+        }
+        for panel in &mut self.open {
+            if let Panel::Skipped(cursor) = panel {
+                cursor.go(cursor.at, self.skipped.len());
+            }
+        }
+    }
+
+    /// Whether an open list knows songs by their places in the library.
+    pub fn point_at_songs(&self) -> bool {
         let settings = |panel: &Panel| {
             matches!(
                 panel,
@@ -143,14 +154,7 @@ impl Panels {
                     | Panel::Erase(_)
             )
         };
-        if !self.open.iter().all(settings) {
-            self.close();
-        }
-        for panel in &mut self.open {
-            if let Panel::Skipped(cursor) = panel {
-                cursor.go(cursor.at, self.skipped.len());
-            }
-        }
+        !self.open.iter().all(settings)
     }
 
     pub fn close(&mut self) {
@@ -553,6 +557,7 @@ impl App {
             Entry::Favourite => self.toggle_favourite(),
             Entry::RandomSong => self.random_song_anywhere(),
             Entry::Playback => self.start_jukebox(),
+            Entry::ReadSongs => self.ask_for_songs(),
             // The menu was opened with the keyboard or the mouse.
             Entry::Editor if self.gamepad.in_use() => {}
             Entry::Editor => self.editor_button(rsing_ui::editor::Command::Open),
@@ -1278,14 +1283,20 @@ pub(super) mod tests {
         ];
         let mut lists = PlaylistPanel::new(Some(0), &panels.lists, library);
         let panel = match name {
-            "menu" => Panel::Menu(SongMenu::new(Offers {
-                song: "Canti & the Embers – Dragonlight".into(),
-                favourite: false,
-                medley: true,
-                queueing: false,
-                group_songs: 42,
-                gamepad: false,
-            })),
+            "menu" | "menu-end" => {
+                let mut menu = SongMenu::new(Offers {
+                    song: "Canti & the Embers – Dragonlight".into(),
+                    favourite: false,
+                    medley: true,
+                    queueing: false,
+                    group_songs: 42,
+                    gamepad: false,
+                });
+                if name == "menu-end" {
+                    menu.press(Press::Up);
+                }
+                Panel::Menu(menu)
+            }
             "playlist" => {
                 lists.press(Press::Into, &mut panels.lists, library);
                 Panel::Playlists(lists)
@@ -1490,6 +1501,17 @@ pub(super) mod tests {
         };
         let at = menu.entries().iter().position(|entry| *entry == wanted);
         app.mouse_action(Action::Panel(Target::Row(at.expect("the menu offers it"))));
+    }
+
+    #[test]
+    fn the_song_menu_reads_the_songs_again_and_medleys_offer_it_too() {
+        for medley in [false, true] {
+            let mut app = app();
+            app.game.state = AppState::SongSelect;
+            app.medley.enabled = medley;
+            choose(&mut app, Entry::ReadSongs);
+            assert!(!app.panel_open() && app.library_reading.is_some());
+        }
     }
 
     fn group(app: &App) -> &str {

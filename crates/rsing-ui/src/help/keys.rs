@@ -42,8 +42,15 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["←", "→"], "Browse through the songs"),
             (&["↑", "↓"], "Change the group"),
             (&["Shift+←", "Shift+→"], "Previous or next letter"),
+            (
+                &["Shift+↑", "Shift+↓"],
+                "Previous or next letter of the groups",
+            ),
             (&["Home", "End"], "First or last song"),
-            (&["A–Z"], "Search in titles, artists and lyrics"),
+            (
+                &["A–Z"],
+                "Search for title, artist, year, genre, language or lyrics",
+            ),
             (&["Tab"], "Random song"),
             (&["Shift+Tab"], "Random song from all groups"),
             (&["F2"], "Medley of 5 random songs"),
@@ -58,6 +65,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["Enter"], "Sing"),
             (&["Ctrl+E"], "Edit the song"),
             (&["Ctrl+M"], "Song from a MIDI file"),
+            (&["Ctrl+R"], "Read the songs again"),
         ],
     ),
     (

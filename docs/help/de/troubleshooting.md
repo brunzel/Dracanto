@@ -2,8 +2,8 @@
 
 ## Das Spiel zeigt keine Songs
 
-Die Songauswahl nennt den Ordner, in dem sie gesucht hat. Prüfe, ob deine Songs dort liegen, und starte das Spiel
-neu, oder füge unter **Einstellungen → Songauswahl → Songordner** den richtigen Ordner hinzu. Die üblichen
+Die Songauswahl nennt den Ordner, in dem sie gesucht hat. Prüfe, ob deine Songs dort liegen, und drücke
+`Strg+R`, oder füge unter **Einstellungen → Songauswahl → Songordner** den richtigen Ordner hinzu. Die üblichen
 Ordner stehen unter [Songs](songs.md#die-songsammlung).
 
 ## Ein Song fehlt

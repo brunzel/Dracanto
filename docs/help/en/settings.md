@@ -31,7 +31,7 @@ that you already have stay.
 
 - These count only from the next song on: **Line bonus**, **Sing together**, **Same loudness
   for all songs**, **Hardware video decoding**, and switching on **Record the voices**.
-- Song folders, the game modes and the page of Canti open only after the song.
+- Song folders, reading the songs again, the game modes and the page of Canti wait for the end of the song.
 - Another difficulty counts from the place where you are. The result is no record then.
 
 <!-- id: Category-General -->
@@ -80,8 +80,8 @@ language, players, microphones, song folders and favorites stay.
 ### Group songs by
 
 What the groups in the song selection stand for: **Folder**, **Genre**, **Decade**,
-**Language**, **Edition**, **Letter** or **Medley**. `F4` in the song selection changes it as well. See
-[Groups](song-selection.md#groups).
+**Language**, **Edition**, **Letter**, **Artist** or **Medley**. `F4` in the song selection changes it as well.
+See [Groups](song-selection.md#groups).
 
 <!-- id: SongSort -->
 ### Order of the songs
@@ -99,8 +99,8 @@ again. Normally it is off.
 <!-- id: SearchLyrics -->
 ### Search the lyrics, too
 
-**On:** what you type is also looked for in the lyrics. **Off:** only in the title and the
-artist.
+**On:** what you type is also looked for in the lyrics. **Off:** only the lyrics are left out. Title, artist,
+year, language, genre, edition and tags always [count](song-selection.md#search).
 
 <!-- id: BestList -->
 ### Best results of a song
@@ -150,6 +150,12 @@ Opens the list of your song folders. The first one is the main folder. `Enter` o
 row, or `F3`, adds another one, and `Delete` takes one out of the list. You can also
 drop a folder on the window while the list is open. Your files stay where they are. The game
 reads the songs again at once.
+
+<!-- id: ReadSongs -->
+### Read the songs again
+
+Looks for new, changed and deleted songs in all folders, without a restart of the game. See
+[New songs](songs.md#new-songs).
 
 <!-- id: EveryVersion -->
 ### All versions of a song
