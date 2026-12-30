@@ -220,7 +220,7 @@ fn export_motion_scenes() {
         let mut selection = rsing_ui::SongSelectState::new(&songs.library);
         songs.refresh(&mut selection);
         let mut browsing = song_select::Browsing::default();
-        browsing.held.press(1);
+        browsing.held.press(1, false);
         for &time in &times {
             let mut remaining = time - last;
             while remaining > 0. {
@@ -228,7 +228,7 @@ fn export_motion_scenes() {
                 motion.update(state, false, 0, dt, false, policy);
                 if case == "browse" {
                     if time - remaining >= 3000. {
-                        browsing.held.release(1);
+                        browsing.held.release(1, false);
                     }
                     selection.browse(browsing.held.advance(dt));
                 }

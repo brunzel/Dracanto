@@ -195,6 +195,14 @@ fn initial(name: &str) -> String {
     }
 }
 
+/// The same with one letter for all Chinese characters: a group for each would be no help.
+fn letter(name: &str) -> String {
+    match initial(name) {
+        letter if is_han(&letter) => "漢".into(),
+        letter => letter,
+    }
+}
+
 fn is_han(heading: &str) -> bool {
     heading
         .chars()
@@ -705,26 +713,10 @@ impl SongSelectState {
     /// Page keys: to the next heading of the index, or back to the start of
     /// the current one and then to the one before.
     pub fn jump(&mut self, direction: i32, songs: &[SongIndexEntry]) {
-        let starts = self.sections(songs);
-        let (Some(&first), Some(&last)) = (starts.first(), starts.last()) else {
-            return;
-        };
-        let target = if direction > 0 {
-            starts
-                .iter()
-                .copied()
-                .find(|&s| s > self.cursor)
-                .unwrap_or(first)
-        } else {
-            starts
-                .iter()
-                .rev()
-                .copied()
-                .find(|&s| s < self.cursor)
-                .unwrap_or(last)
-        };
-        self.travel = direction.signum();
-        self.go_to(target);
+        if let Some(target) = next_start(&self.sections(songs), self.cursor, direction) {
+            self.travel = direction.signum();
+            self.go_to(target);
+        }
     }
 
     fn sections(&self, songs: &[SongIndexEntry]) -> Vec<usize> {
@@ -877,7 +869,45 @@ impl SongSelectState {
             return;
         }
         let wanted = (self.group_index as i64 + i64::from(delta)).rem_euclid(n) as usize;
-        if wanted == self.group_index {
+        self.show_tab(wanted, songs);
+    }
+
+    /// Steps of a held key. As among the songs, they end at the first and last group.
+    pub fn browse_categories(&mut self, steps: i32, songs: &[SongIndexEntry]) {
+        if let Some(last) = self.tabs.len().checked_sub(1) {
+            let wanted = self.group_index as i64 + i64::from(steps);
+            self.show_tab(wanted.clamp(0, last as i64) as usize, songs);
+        }
+    }
+
+    /// Shift and up/down: to the first group with the next letter, or back to the start
+    /// of this letter and then to the one before.
+    pub fn jump_category(&mut self, direction: i32, songs: &[SongIndexEntry]) {
+        let mut starts = Vec::new();
+        let mut current = None;
+        for (at, tab) in self.tabs.iter().enumerate() {
+            // The groups that the game fills stand together, and so do the playlists.
+            let kind = (tab.group.shares_library(), tab.group.is_playlist());
+            let section = Some((kind, group_letter(&tab.group)));
+            if section != current {
+                starts.push(at);
+                current = section;
+            }
+        }
+        if let Some(target) = next_start(&starts, self.group_index, direction) {
+            self.show_tab(target, songs);
+        }
+    }
+
+    /// The letter of the shown group for a glance. Years and medley parts have none.
+    pub fn category_heading(&self) -> String {
+        let letters = !matches!(self.group_by, GroupBy::Decade | GroupBy::Medley);
+        let group = self.group().filter(|_| letters);
+        group.map_or(String::new(), group_letter)
+    }
+
+    fn show_tab(&mut self, wanted: usize, songs: &[SongIndexEntry]) {
+        if wanted == self.group_index || !self.filter.is_empty() {
             return;
         }
         let song = self.selected(songs);
@@ -1026,6 +1056,18 @@ impl SongSelectState {
     }
 }
 
+/// The start of the next section, or of this one and then of the one before. After the last
+/// one comes the first.
+fn next_start(starts: &[usize], at: usize, direction: i32) -> Option<usize> {
+    if direction > 0 {
+        let next = starts.iter().find(|&&start| start > at);
+        next.or(starts.first()).copied()
+    } else {
+        let before = starts.iter().rev().find(|&&start| start < at);
+        before.or(starts.last()).copied()
+    }
+}
+
 /// Songs with the same value, by its folded name: how the first of them writes it,
 /// and all of them. Songs that do not say it come last.
 fn shared_groups(
@@ -1044,7 +1086,8 @@ fn shared_groups(
         }
     }
     let mut groups: Vec<_> = groups.into_iter().collect();
-    groups.sort_by(|(a, _), (b, _)| (a.is_empty(), a).cmp(&(b.is_empty(), b)));
+    // As the songs are ordered: a quotation mark in front is no letter.
+    groups.sort_by_cached_key(|(name, _)| (name.is_empty(), order_name(name), name.clone()));
     groups
 }
 
@@ -1116,11 +1159,8 @@ fn shared_values(by: GroupBy, song: &SongIndexEntry, artist: &str) -> Vec<String
             let decade = song_year(data).map(|year| (year / 10 * 10).to_string());
             decade.into_iter().collect()
         }
-        // One group for every Chinese character would be no help.
-        GroupBy::Letter => match initial(artist) {
-            letter if is_han(&letter) => vec!["漢".into()],
-            letter => vec![letter],
-        },
+        GroupBy::Letter => vec![letter(artist)],
+        GroupBy::Artist => listed(std::slice::from_ref(&song.artist)),
         GroupBy::Medley => {
             let part = song.medley.map_or(2, |part| usize::from(part.automatic));
             vec![MEDLEY_PARTS[part].0.into()]
@@ -1210,21 +1250,27 @@ const HEADING_MS: f64 = 600.0;
 #[derive(Debug, Default)]
 pub struct HeldBrowse {
     direction: i32,
+    /// It goes through the groups, or did so last, and not through the songs.
+    groups: bool,
     held_ms: f64,
-    steps: f64,
     heading_ms: f64,
 }
 
 impl HeldBrowse {
     /// The key went down. The first step is the caller's.
-    pub fn press(&mut self, direction: i32) {
-        (self.direction, self.held_ms, self.steps) = (direction, 0.0, 0.0);
+    pub fn press(&mut self, direction: i32, groups: bool) {
+        (self.direction, self.groups) = (direction, groups);
+        self.held_ms = 0.0;
     }
 
-    pub fn release(&mut self, direction: i32) {
-        if self.direction == direction {
+    pub fn release(&mut self, direction: i32, groups: bool) {
+        if (self.direction, self.groups) == (direction, groups) {
             self.stop();
         }
+    }
+
+    pub fn groups(&self) -> bool {
+        self.groups
     }
 
     pub fn stop(&mut self) {
@@ -1233,8 +1279,8 @@ impl HeldBrowse {
     }
 
     /// Show the heading for a moment, as after a jump.
-    pub fn show_heading(&mut self) {
-        self.heading_ms = HEADING_MS;
+    pub fn show_heading(&mut self, groups: bool) {
+        (self.heading_ms, self.groups) = (HEADING_MS, groups);
     }
 
     /// Steps that are due, with their direction.
@@ -1251,7 +1297,7 @@ impl HeldBrowse {
         let before = held_steps(self.held_ms);
         self.held_ms += dt_ms;
         if self.songs_per_second() >= 12.0 {
-            self.show_heading();
+            self.show_heading(self.groups);
         }
         (held_steps(self.held_ms) - before) as i32 * self.direction
     }
@@ -1282,6 +1328,20 @@ fn held_steps(held_ms: f64) -> f64 {
         steps += (held_ms.min(until) - from).max(0.0) / 1000.0 * speed;
     }
     steps.floor()
+}
+
+/// The first letter of a group of the library; empty for the others, and for the songs that
+/// do not say it.
+fn group_letter(group: &Group) -> String {
+    let name = match group {
+        Group::Folder(name) if name != UNCATEGORIZED => name,
+        Group::Shared { label, .. } => label,
+        _ => return String::new(),
+    };
+    match order_name(&fold(name)) {
+        name if name.is_empty() => name,
+        name => letter(&name),
+    }
 }
 
 /// Whether the list returns to this group with the song that was selected there.
@@ -1923,6 +1983,91 @@ mod tests {
     }
 
     #[test]
+    fn artists_have_groups_and_shift_leads_from_letter_to_letter() {
+        let mut lib: Vec<_> = [
+            "\"Ärzte\"",
+            "Anna",
+            "ben",
+            "Cleo",
+            "Clio",
+            "anna",
+            "王菲",
+            "周杰倫",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, artist)| keyed(&format!("Song {i}"), artist, "Pop"))
+        .collect();
+        lib.push(keyed("Nameless", " ", "Pop"));
+        let none = BTreeSet::new();
+        let context = ListContext {
+            favourites: &none,
+            history: None,
+            level: 0,
+            now: 0,
+        };
+        let mut ss = SongSelectState::new(&lib);
+        ss.group_by = GroupBy::Artist;
+        ss.playlists = vec![("Party".into(), vec![1]), ("Zebra".into(), vec![2])];
+        ss.refresh(&lib, &context);
+        let labels: Vec<_> = ss.groups().map(Group::label).collect();
+        assert_eq!(
+            labels,
+            [
+                "All songs",
+                "Party",
+                "Zebra",
+                "Anna",
+                "\"Ärzte\"",
+                "ben",
+                "Cleo",
+                "Clio",
+                "周杰倫",
+                "王菲",
+                "Unknown"
+            ]
+        );
+        assert_eq!(ss.tabs[3].songs, [1, 5], "both spellings");
+
+        let mut jump = |direction| {
+            ss.jump_category(direction, &lib);
+            let label = ss.group().map_or("", Group::label).to_string();
+            (label, ss.category_heading())
+        };
+        for (label, heading) in [
+            ("Party", ""),
+            ("Anna", "A"),
+            ("ben", "B"),
+            ("Cleo", "C"),
+            ("周杰倫", "漢"),
+            ("Unknown", ""),
+            ("All songs", ""),
+        ] {
+            assert_eq!(jump(1), (label.to_string(), heading.to_string()));
+        }
+        assert_eq!(jump(-1).0, "Unknown");
+        assert_eq!(jump(-1).0, "周杰倫");
+        assert_eq!(jump(-1).0, "Cleo");
+        ss.move_category(1, &lib);
+        ss.jump_category(-1, &lib);
+        assert_eq!(
+            folder(&ss),
+            "/artist/cleo",
+            "first to the start of the letter"
+        );
+
+        // A held key stops at both ends, and a search has no groups.
+        ss.browse_categories(99, &lib);
+        assert_eq!(ss.group_index, ss.groups().len() - 1);
+        ss.browse_categories(-99, &lib);
+        assert_eq!(ss.group_index, 0);
+        ss.set_filter("song".into(), &lib);
+        ss.jump_category(1, &lib);
+        ss.browse_categories(1, &lib);
+        assert_eq!(ss.group_index, 0);
+    }
+
+    #[test]
     fn a_playlist_is_a_group_in_its_own_order() {
         let lib: Vec<_> = ["A", "B", "C", "D"]
             .map(|title| keyed(title, title, if title < "C" { "Pop" } else { "Rock" }))
@@ -2377,7 +2522,7 @@ mod tests {
     #[test]
     fn a_held_key_speeds_up_and_ends_at_the_last_song() {
         let mut held = HeldBrowse::default();
-        held.press(1);
+        held.press(1, false);
         let mut total = 0;
         let mut at = |held: &mut HeldBrowse, ms: usize| {
             for _ in 0..ms / 10 {
@@ -2393,14 +2538,15 @@ mod tests {
         assert_eq!(at(&mut held, 1400), (19, 24.0));
         assert_eq!(at(&mut held, 1000), (43, 24.0));
         assert_eq!(held.heading_alpha(), 1.0);
-        held.release(-1); // the other key
+        held.release(-1, false); // the other key
+        held.release(1, true);
         assert!(held.flying());
-        held.release(1);
+        held.release(1, false);
         assert!(!held.flying());
         assert_eq!(held.advance(1000.0), 0);
         assert_eq!(held.heading_alpha(), 0.0);
         // The same steps arrive however long the frames are.
-        held.press(-1);
+        held.press(-1, false);
         assert_eq!(held.advance(2000.0), -19);
 
         let lib = library();

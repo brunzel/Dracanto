@@ -330,7 +330,10 @@ impl App {
             return;
         }
         let steps = self.browsing.held.advance(dt_ms);
-        if steps != 0 {
+        if steps != 0 && self.browsing.held.groups() {
+            self.song_select
+                .browse_categories(steps, &self.game.library);
+        } else if steps != 0 {
             self.song_select.browse(steps);
         }
         self.update_shuffle(dt_ms);
@@ -504,13 +507,20 @@ impl App {
                 let direction = if key == KeyCode::ArrowLeft { -1 } else { 1 };
                 if self.modifiers.shift_key() {
                     self.song_select.jump(direction, songs);
-                    self.browsing.held.show_heading();
+                    self.browsing.held.show_heading(false);
                 } else {
                     self.song_select.move_cursor(direction, songs);
                 }
             }
-            KeyCode::ArrowUp => self.song_select.move_category(-1, songs),
-            KeyCode::ArrowDown => self.song_select.move_category(1, songs),
+            KeyCode::ArrowUp | KeyCode::ArrowDown => {
+                let direction = if key == KeyCode::ArrowUp { -1 } else { 1 };
+                if self.modifiers.shift_key() {
+                    self.song_select.jump_category(direction, songs);
+                    self.browsing.held.show_heading(true);
+                } else {
+                    self.song_select.move_category(direction, songs);
+                }
+            }
             KeyCode::Home | KeyCode::End => self.song_select.go_to_end(key == KeyCode::End),
             KeyCode::F2 => self.quick_medley(),
             KeyCode::F3 => self.toggle_favourite(),
@@ -557,8 +567,10 @@ impl App {
         match key {
             // From letter to letter once per press.
             _ if self.modifiers.shift_key() => self.browsing.held.stop(),
-            KeyCode::ArrowLeft => self.browsing.held.press(-1),
-            KeyCode::ArrowRight => self.browsing.held.press(1),
+            KeyCode::ArrowLeft => self.browsing.held.press(-1, false),
+            KeyCode::ArrowRight => self.browsing.held.press(1, false),
+            KeyCode::ArrowUp => self.browsing.held.press(-1, true),
+            KeyCode::ArrowDown => self.browsing.held.press(1, true),
             // Any other key wants the song that is selected now.
             _ => self.browsing.held.stop(),
         }
@@ -567,8 +579,10 @@ impl App {
     pub(super) fn key_up(&mut self, key: KeyCode) {
         self.editor_key_up(key);
         match key {
-            KeyCode::ArrowLeft => self.browsing.held.release(-1),
-            KeyCode::ArrowRight => self.browsing.held.release(1),
+            KeyCode::ArrowLeft => self.browsing.held.release(-1, false),
+            KeyCode::ArrowRight => self.browsing.held.release(1, false),
+            KeyCode::ArrowUp => self.browsing.held.release(-1, true),
+            KeyCode::ArrowDown => self.browsing.held.release(1, true),
             _ => {}
         }
     }
@@ -807,14 +821,19 @@ pub(super) fn draw_song_select<'a>(
     draw_playlists(&mut pen, &view.browsing.listed.all);
     draw_keys(&mut pen, view);
     let mut layers = draw_cards(&mut pen, view, covers);
+    let heading = if view.browsing.held.groups() {
+        view.state.category_heading()
+    } else {
+        view.state.heading(view.library)
+    };
     let heading_alpha = view.browsing.held.heading_alpha();
-    if heading_alpha > 0.0 {
+    if heading_alpha > 0.0 && !heading.is_empty() {
         let mut bubble = DrawList::new();
         let mut pen = Pen {
             list: &mut bubble,
             ..pen
         };
-        draw_heading(&mut pen, &view.state.heading(view.library));
+        draw_heading(&mut pen, &heading);
         bubble.present_since(0, [0.0; 2], heading_alpha);
         layers.push(SongSelectCardLayer {
             image: None,
@@ -2083,6 +2102,41 @@ mod tests {
     }
 
     #[test]
+    fn up_and_down_lead_through_the_groups_like_the_other_arrows_through_the_songs() {
+        let mut app = app_with(Settings::default());
+        for (i, song) in app.game.library.iter_mut().enumerate() {
+            let letter = (b'A' + (i / 4) as u8) as char;
+            song.artist = format!("{letter}{}", i % 4);
+        }
+        app.settings.group_by = GroupBy::Artist;
+        app.browsing.open_again();
+        app.update_song_select(16.0);
+        let songs = &app.game.library;
+        assert!(app.song_select.show_group(songs, "/artist/a0"));
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(group(&app), "/artist/a1");
+        app.modifiers = ModifiersState::SHIFT;
+        press(&mut app, KeyCode::ArrowDown);
+        assert_eq!(group(&app), "/artist/b0");
+        assert_eq!(app.song_select.category_heading(), "B");
+        assert!(app.browsing.held.heading_alpha() > 0.0);
+        press(&mut app, KeyCode::ArrowUp);
+        assert_eq!(group(&app), "/artist/a0");
+
+        app.modifiers = ModifiersState::empty();
+        app.key_down(KeyCode::ArrowDown, None);
+        app.hold_key(KeyCode::ArrowDown);
+        // The release of a key that was pressed before means nothing.
+        app.key_up(KeyCode::ArrowRight);
+        for _ in 0..1000 {
+            app.update_song_select(10.0);
+        }
+        assert_eq!(group(&app), "/artist/j3", "the last one");
+        app.key_up(KeyCode::ArrowDown);
+        assert!(!app.browsing.held.flying());
+    }
+
+    #[test]
     fn favourites_are_kept_by_chart_and_get_their_own_group() {
         let mut app = app_with(Settings::default());
         press(&mut app, KeyCode::ArrowRight);
@@ -2996,18 +3050,23 @@ mod tests {
         let mut text = TextRenderer::new();
         for (i, song) in fixture.library.iter_mut().enumerate() {
             song.metadata.edition = vec![format!("Edition {:03}", i / 5)];
+            song.artist = format!("{} {}", song.artist, i / 2);
         }
         for (name, search) in [
             ("folder", ""),
             ("search", "la"),
             ("no hits", "qqq"),
             ("1000 groups", ""),
+            ("artists", ""),
         ] {
             let mut state = SongSelectState::new(&fixture.library);
             fixture.refresh(&mut state);
             if name == "1000 groups" {
                 state.set_grouping(GroupBy::Edition, &fixture.library);
                 assert!(state.show_group(&fixture.library, "/edition/edition 999"));
+            }
+            if name == "artists" {
+                state.set_grouping(GroupBy::Artist, &fixture.library);
             }
             state.set_filter(search.into(), &fixture.library);
             let browsing = Browsing {
@@ -3020,7 +3079,12 @@ mod tests {
                 fixture.covers.begin_frame(&gpu, 16.0);
                 let start = std::time::Instant::now();
                 // Every tenth frame shows a new song.
-                state.browse(i32::from(frame % 10 == 0));
+                if name == "artists" {
+                    // As fast as a held key ever goes.
+                    state.browse_categories(i32::from(frame % 3 == 0), &fixture.library);
+                } else {
+                    state.browse(i32::from(frame % 10 == 0));
+                }
                 state.carousel.scroll = state.cursor as f64;
                 let (mut list, mut hits) = (DrawList::new(), Vec::new());
                 let view = fixture.view(&state, &browsing);

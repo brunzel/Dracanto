@@ -38,6 +38,8 @@ struct Place {
     paused: bool,
     /// The song selection fills the queue of a medley.
     medley: bool,
+    /// The songs are grouped by artist: there are too many groups to go one by one.
+    artists: bool,
     /// The screen says that results could not be saved, and two keys say what to
     /// do about it.
     unsaved: bool,
@@ -101,6 +103,8 @@ fn meaning(place: Place, button: Button) -> Meaning {
         (AppState::Splash, _) => Key(KeyCode::Enter),
         (AppState::SongSelect, West) => Key(KeyCode::Tab),
         (AppState::SongSelect, North) => Key(KeyCode::F3),
+        (AppState::SongSelect, LeftShoulder) if place.artists => Letter(KeyCode::ArrowUp),
+        (AppState::SongSelect, RightShoulder) if place.artists => Letter(KeyCode::ArrowDown),
         (AppState::SongSelect, LeftShoulder) => Key(KeyCode::ArrowUp),
         (AppState::SongSelect, RightShoulder) => Key(KeyCode::ArrowDown),
         (AppState::SongSelect, Start) if place.medley => Key(KeyCode::F9),
@@ -303,6 +307,8 @@ impl App {
             Event::Release { button, .. } => match button {
                 Button::Left => self.key_up(KeyCode::ArrowLeft),
                 Button::Right => self.key_up(KeyCode::ArrowRight),
+                Button::Up | Button::LeftShoulder => self.key_up(KeyCode::ArrowUp),
+                Button::Down | Button::RightShoulder => self.key_up(KeyCode::ArrowDown),
                 _ => {}
             },
             Event::Lost(pad) => {
@@ -328,6 +334,7 @@ impl App {
             state: self.game.state,
             paused: self.user_paused(),
             medley: self.medley.enabled,
+            artists: self.song_select.group_by == rsing_library::GroupBy::Artist,
             unsaved: self.statistics.asks()
                 && stats::shows_save_status(self.game.state, self.medley.enabled),
             help: self.help.is_some(),
@@ -379,6 +386,13 @@ impl App {
                 }
                 _ => true,
             },
+            KeyCode::ArrowUp | KeyCode::ArrowDown
+                if self.game.state == AppState::SongSelect
+                    && self.help.is_none()
+                    && !self.panel_open() =>
+            {
+                false
+            }
             KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::PageUp | KeyCode::PageDown => true,
             _ => false,
         }
@@ -542,6 +556,7 @@ mod tests {
             state,
             paused: false,
             medley: false,
+            artists: false,
             unsaved: false,
             help: false,
             list: false,
@@ -597,6 +612,15 @@ mod tests {
         let songs = place(AppState::SongSelect);
         let letter = Meaning::Letter(KeyCode::ArrowRight);
         assert_eq!(meaning(songs, RightTrigger), letter);
+        let group = Meaning::Key(KeyCode::ArrowDown);
+        assert_eq!(meaning(songs, RightShoulder), group);
+        let artists = Place {
+            artists: true,
+            ..songs
+        };
+        let letter = Meaning::Letter(KeyCode::ArrowDown);
+        assert_eq!(meaning(artists, RightShoulder), letter);
+        assert_eq!(meaning(artists, Down), group);
     }
 
     #[test]

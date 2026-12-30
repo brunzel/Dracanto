@@ -405,7 +405,7 @@ pub(super) fn draw<'a>(
     let mut browsing = Browsing::default();
     if scene.starts_with("songs-fast") {
         // The arrow key is held for three seconds.
-        browsing.held.press(1);
+        browsing.held.press(1, false);
         for _ in 0..180 {
             state.browse(browsing.held.advance(1000.0 / 60.0));
         }
