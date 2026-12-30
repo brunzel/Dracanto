@@ -124,6 +124,7 @@ mod tests {
 
     #[test]
     fn what_stands_nowhere_else_is_named_above_the_title() {
+        let cheese = 4..9;
         let reasons = Reasons {
             facts: vec![
                 fact(FactKind::Year, "1984", 0..4),
@@ -131,7 +132,7 @@ mod tests {
                 fact(FactKind::Edition, "Party Hits", 6..10),
                 fact(FactKind::Tag, "Weihnachten", 0..5),
             ],
-            lyrics: Some(("... Käse und Brot ...".into(), vec![4..9])),
+            lyrics: Some(("... Käse und Brot ...".into(), vec![cheese])),
             ..Default::default()
         };
         let line = reasons_line(&reasons, false);
