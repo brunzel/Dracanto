@@ -167,6 +167,10 @@ impl Challenge {
         }
     }
 
+    pub(crate) fn bag(&self) -> &[Mode] {
+        &self.bag
+    }
+
     /// Singers in each round to come, as long as there are enough people or teams.
     pub fn at_once(&self) -> usize {
         self.at_once

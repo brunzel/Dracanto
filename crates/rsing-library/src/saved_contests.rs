@@ -59,6 +59,9 @@ pub struct SavedMember {
     /// How many songs were sung from this place.
     #[serde(default)]
     pub sung: usize,
+    /// So many songs count as sung for somebody who joined a team later.
+    #[serde(default)]
+    pub head_start: usize,
 }
 
 impl SavedMember {

@@ -14,6 +14,7 @@ mod neighbors;
 pub(crate) mod people;
 pub(crate) mod plan;
 pub mod points;
+mod saved;
 mod singers;
 pub use core::{Core, Member, NotRecorded, Round, Seat, Side, Standing};
 pub use game::{Call, Game, Start};
@@ -123,6 +124,16 @@ impl ChooseBy {
             Self::Group(by) => crate::settings_page::group_name(by),
             Self::Year => "Year",
             Self::Playlist => "Playlists",
+        }
+    }
+
+    /// Name in the file of a contest.
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::All => "",
+            Self::Group(by) => by.code(),
+            Self::Year => "year",
+            Self::Playlist => "playlist",
         }
     }
 }
@@ -465,6 +476,10 @@ impl Songs {
         self.others.retain(|i| Some(*i) != song);
     }
 }
+
+/// Whole evenings of chance.
+#[cfg(test)]
+mod evening_tests;
 
 #[cfg(test)]
 mod tests {
