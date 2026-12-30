@@ -16,7 +16,7 @@ pub use contest_query::{
 };
 pub use contests::{
     ContestPeople, ContestPlace, ContestRound, ContestSinger, ContestStart, ContestState,
-    ContestStatus, Holder, PlaceChange,
+    ContestStatus, Holder, PlaceChange, RoundStage,
 };
 pub use erase::{Erasable, Erase, EraseError, ResultId, Subject};
 pub use library::library_page;

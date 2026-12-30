@@ -266,7 +266,7 @@ impl App {
         let drawn = match state {
             AppState::ChallengeRound => {
                 let round = self.contest.challenge().and_then(|c| c.current());
-                round.is_some_and(|round| round.song.is_some())
+                round.is_some_and(|round| round.song().is_some())
             }
             _ => self.party_song().is_some(),
         };

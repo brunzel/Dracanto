@@ -110,7 +110,7 @@ In these modes the highest score wins, but not everybody gets the same points fo
 |---|---|
 | **Handicap 5000** | Whoever has 5000 points first gets 10% less from then on. |
 | **Handicap 1000** | Whoever leads by 1000 points gets 10% less from then on. |
-| **Regulator** | Whoever is alone at the end of the standings gets 10% more. |
+| **Regulator** | Of the singers of the round, whoever is alone at the bottom of the standings gets 10% more. |
 | **Joker Bonus** | Whoever has four or more jokers left gets 5% more. In a Challenge that can only be the singer who draws the song. |
 
 ## Special
@@ -119,7 +119,7 @@ In these modes the highest score wins, but not everybody gets the same points fo
 |---|---|
 | **Thousand Marks** | Whoever reaches a new thousand first gets a mark. The most marks win. |
 | **Score Swap** | Every 12 to 40 seconds two scores change places. The highest score wins. |
-| **Team Singing** | Pass the microphone to the next one of your team after every 7 lines. The next name appears two lines before. The highest score wins. |
+| **Team Singing** | Pass the microphone to the next one of your team when the game says so: after 7 lines, or earlier if a big team has a short song. The next name appears two lines before. The highest score wins. |
 | **Music Off** | The song is silent for a line now and then, and you go on singing. The highest score wins. |
 
 In **Music Off** the original vocals and the [clicks](settings.md#clicks) are silent too; notes, lyrics and

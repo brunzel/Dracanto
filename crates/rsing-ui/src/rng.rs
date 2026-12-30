@@ -29,6 +29,13 @@ impl Lcg {
         (self.next_u64() >> 32) as usize % upper.max(1)
     }
 
+    /// Every order is equally likely.
+    pub fn shuffle<T>(&mut self, values: &mut [T]) {
+        for last in (1..values.len()).rev() {
+            values.swap(last, self.below(last + 1));
+        }
+    }
+
     pub fn sign(&mut self) -> f64 {
         if self.below(2) == 0 {
             -1.0

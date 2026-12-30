@@ -24,6 +24,7 @@ fn member(names: &[&str], presence: Presence) -> SavedMember {
         holders: names.iter().enumerate().map(holder).collect(),
         presence,
         sung: 2,
+        head_start: 1,
     }
 }
 
@@ -168,6 +169,7 @@ fn bracket() -> SavedBracket {
         third_place: true,
         best_of_three: true,
         consolation: true,
+        bag: vec!["blind".into(), "from_a_later_version".into()],
     }
 }
 

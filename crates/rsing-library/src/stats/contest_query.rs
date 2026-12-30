@@ -65,7 +65,8 @@ pub struct RoundPast {
     /// Code of the mode.
     pub mode: String,
     pub category: String,
-    pub stage: Option<String>,
+    /// None in a contest with a table.
+    pub stage: Option<RoundStage>,
     /// Jokers that were left. Old Challenges do not know them.
     pub jokers: Option<usize>,
     pub ended: i64,
@@ -238,6 +239,7 @@ impl Store {
             contest,
             |r| {
                 let attempt: Option<String> = r.get(6)?;
+                let stage: Option<String> = r.get(3)?;
                 let song = |attempt| -> rusqlite::Result<SongPlayed> {
                     Ok(SongPlayed {
                         attempt,
@@ -251,7 +253,7 @@ impl Store {
                     song: attempt.map(song).transpose()?,
                     mode: r.get(1)?,
                     category: r.get(2)?,
-                    stage: r.get(3)?,
+                    stage: stage.as_deref().and_then(RoundStage::from_code),
                     jokers: r.get(4)?,
                     ended: r.get(5)?,
                     singers: Vec::new(),

@@ -200,6 +200,8 @@ impl App {
             _ if self.medley.enabled => "Medley",
             Some(contest::Game::Teams(_)) => "Teams",
             Some(contest::Game::Challenge(_)) => "Challenge",
+            Some(contest::Game::TicTacToe(_)) => "Tic Tac Toe",
+            Some(contest::Game::Tournament(_)) => "Tournament",
             None => "Sing",
         };
         let singers = self.logged_singers(session);
@@ -216,11 +218,10 @@ impl App {
         let points = points.unwrap_or_default();
         let team = |index: usize| {
             referee?.turn(index)?;
-            let party = self.contest.party()?;
-            let members = party.teams.get(index)?.members.iter();
-            let names: Vec<_> = members
-                .map(|&member| party.names[member].as_str())
-                .collect();
+            let core = self.contest.game.as_ref()?.core();
+            let side = core.current()?.seats.get(index)?.side;
+            let members = core.present(side).into_iter();
+            let names: Vec<_> = members.map(|place| core.name(place)).collect();
             Some(names.join(" & "))
         };
         self.results

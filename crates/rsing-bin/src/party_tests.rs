@@ -195,7 +195,7 @@ fn leaving_the_countdown_leads_back_to_the_round() {
     app.refuse_song("unused");
     let party = app.contest.party().unwrap();
     assert!(!party.ready(), "a broken song is taken back");
-    assert_eq!(party.teams[0].jokers, 1, "and costs nothing");
+    assert_eq!(party.sides[0].jokers, 1, "and costs nothing");
     assert_eq!(app.contest.notice, Some(BROKEN_SONG));
 }
 
@@ -216,7 +216,7 @@ fn the_mode_decides_what_is_visible_and_when_the_song_ends() {
     let verdict = app.contest.last.clone().unwrap();
     assert_eq!(verdict.winners, [true, false]);
     assert!(!verdict.unchanged, "half a song gives no record");
-    let round = contest_round(app.contest.game.as_ref().unwrap(), "party").unwrap();
+    let round = contest_round(app.contest.game.as_ref().unwrap(), 0).unwrap();
     assert_eq!(round.mode, Mode::Lead1000.code());
     assert_eq!(round.singers[0].points, 1_700);
     assert!(!app.counts_as_record());
@@ -251,7 +251,7 @@ fn a_challenge_with_normal_duels_is_recorded_as_ever() {
     app.finish_song();
     assert_eq!(app.game.state, AppState::ChallengeTable);
     assert!(app.counts_as_record());
-    let round = contest_round(app.contest.game.as_ref().unwrap(), "challenge").unwrap();
+    let round = contest_round(app.contest.game.as_ref().unwrap(), 0).unwrap();
     assert_eq!((round.mode.as_str(), round.jokers), ("duel", Some(5)));
 }
 
@@ -275,7 +275,9 @@ fn a_round_that_is_left_is_sung_again_or_counts() {
         app.abort_song();
         let party = app.contest.party().unwrap();
         assert_eq!(party.completed, usize::from(counts));
-        assert_eq!(party.teams[1].points, usize::from(counts));
+        assert_eq!(party.standings()[1].points, usize::from(counts));
+        // Every new attempt has other chance.
+        assert_eq!(party.rounds[0].attempt, if counts { 1 } else { 2 });
         assert_eq!(app.contest.page == Page::Table, counts);
         if counts {
             assert!(!app.counts_as_record());
@@ -391,10 +393,14 @@ fn the_microphone_goes_through_the_whole_team() {
     let Screen::Gameplay(session) = &app.screen else {
         panic!("nobody sings");
     };
-    assert_eq!(session.names[0], party.names[party.member_at(0, 0)]);
+    assert_eq!(session.names[0], party.name(party.member_at(0, 0).unwrap()));
     assert_eq!(app.contest.next_singers().len(), 2);
     app.finish_song();
-    assert_eq!(app.contest.party().unwrap().sung, [1; 4]);
+    let people = app.contest.party().unwrap().people.iter();
+    assert!(
+        people.map(|member| member.sung).eq([0; 4]),
+        "all of them, so it does not count"
+    );
 }
 
 /// Name and points of everybody in the session log for these scores of the
@@ -461,11 +467,11 @@ fn the_session_log_names_the_whole_team() {
     let singers = logged(&mut app, &[700, 600], &[false; 2]);
     let party = app.contest.party().unwrap();
     let names = |team: usize| {
-        let members = party.teams[team].members.iter();
-        let names: Vec<_> = members.map(|&m| party.names[m].clone()).collect();
+        let members = party.sides[team].members.iter();
+        let names: Vec<_> = members.map(|&place| party.name(place)).collect();
         names.join(" & ")
     };
-    assert_eq!(party.teams[0].members.len(), 3);
+    assert_eq!(party.sides[0].members.len(), 3);
     assert_eq!(singers, [(names(0), 700), (names(1), 600)]);
 }
 
@@ -495,7 +501,7 @@ fn a_medley_belongs_to_its_round() {
     app.results[1].score = 5_000;
     app.finish_contest_medley();
     let party = app.contest.party().unwrap();
-    assert_eq!((party.completed, party.teams[1].points), (1, 1));
+    assert_eq!((party.completed, party.standings()[1].points), (1, 1));
     assert_eq!(app.game.state, AppState::Party);
 }
 
@@ -647,7 +653,7 @@ fn a_challenge_takes_its_rules_from_the_settings() {
     app.finish_song();
     let challenge = app.contest.challenge().unwrap();
     assert!(challenge.rounds[0].verdict.as_ref().unwrap().nobody_won());
-    assert!(challenge.standings.iter().all(|row| row.points == 0));
+    assert!(challenge.standings().iter().all(|row| row.points == 0));
 }
 
 #[test]
@@ -682,7 +688,10 @@ fn averages_reach_only_the_contest_that_asked() {
     let id = app.contest.averages_request;
     app.accept_averages(id.wrapping_sub(1), vec![Some(1.0), Some(2.0)]);
     app.accept_averages(id, vec![Some(1.0)]);
-    let party = |app: &App| app.contest.party().unwrap().averages.clone();
+    let party = |app: &App| {
+        let people = app.contest.party().unwrap().people.iter();
+        people.map(|member| member.average).collect::<Vec<_>>()
+    };
     assert_eq!(party(&app), [None, None]);
     app.accept_averages(id, vec![Some(8_000.0), Some(4_500.0)]);
     assert_eq!(party(&app), [Some(8_000.0), Some(4_500.0)]);
@@ -732,7 +741,8 @@ fn a_contest_promises_only_records_that_it_can_keep() {
     party(&mut app, Mode::Duel, &[1, 1]);
     assert!(app.round_is_ranked(2), "the averages are not known");
     let party = app.contest.party_mut().unwrap();
-    party.averages = vec![Some(8_000.0), Some(4_500.0)];
+    party.people[0].average = Some(8_000.0);
+    party.people[1].average = Some(4_500.0);
     assert!(!app.round_is_ranked(2));
 }
 
@@ -764,10 +774,10 @@ fn the_statistics_have_the_winner_of_the_table() {
         app.results[1].score = 3_000;
         app.finish_contest_round();
         let challenge = app.contest.challenge().unwrap();
-        let players = challenge.rounds[0].players;
-        let table = players.map(|p| challenge.standings[p].wins == 1);
-        assert_eq!(table, won);
-        let round = contest_round(app.contest.game.as_ref().unwrap(), "challenge").unwrap();
+        let standings = challenge.standings();
+        let singers = challenge.rounds[0].singers().into_iter();
+        assert!(singers.map(|place| standings[place].wins == 1).eq(won));
+        let round = contest_round(app.contest.game.as_ref().unwrap(), 0).unwrap();
         assert_eq!([0, 1].map(|side| round.singers[side].beaten == 1), won);
     }
 }
@@ -794,6 +804,90 @@ fn a_contest_shows_nothing_that_follows_other_points() {
         let crown = session.show.crown.expect("everybody has finished a line");
         assert_eq!(crown.player, 1);
     }
+}
+
+/// A Challenge with one mode in every round.
+fn challenge(app: &mut App, mode: Mode) {
+    contest::save_modes(&mut app.settings, false, &[mode]);
+    app.contest.game = None;
+    app.game.state = AppState::ChallengeSetup;
+    app.challenge_setup.players.focus = app.challenge_setup.players.start_focus();
+    press(app, &[KeyCode::Enter]);
+    assert_eq!(app.round_mode(), Some(mode));
+}
+
+#[test]
+fn the_crown_after_the_last_note_goes_to_whoever_wins_the_round() {
+    // Less than 50 points are a draw, but only in the Challenge.
+    for (teams, scores, winner) in [
+        (false, [5_000, 4_960], None),
+        (false, [5_000, 4_950], Some(0)),
+        (true, [5_000, 4_960], Some(0)),
+    ] {
+        let mut app = app();
+        if teams {
+            party(&mut app, Mode::Blind, &[1, 1]);
+        } else {
+            challenge(&mut app, Mode::Blind);
+        }
+        begin(&mut app);
+        for now_ms in [0.0, 60_000.0] {
+            let Screen::Gameplay(session) = &mut app.screen else {
+                panic!("nobody sings");
+            };
+            session.audio.clock().set_position_ms(now_ms);
+            for player in 0..2 {
+                session.engine.record_pitch(player, None);
+            }
+            judge(&mut app, now_ms, &scores);
+            let Screen::Gameplay(session) = &mut app.screen else {
+                panic!("nobody sings");
+            };
+            session.present(16.0, &scores, false);
+        }
+        let Screen::Gameplay(session) = &app.screen else {
+            panic!("nobody sings");
+        };
+        assert_eq!(session.show.crown.map(|crown| crown.player), winner);
+        app.results = session.result_rows();
+        for (row, score) in app.results.iter_mut().zip(scores) {
+            row.score = score;
+        }
+        app.finish_contest_round();
+        // The table says the same.
+        let round = &app.contest.game.as_ref().unwrap().core().rounds[0];
+        let alone = round.winners() == [true, false];
+        assert_eq!(alone, winner.is_some());
+    }
+}
+
+#[test]
+fn a_result_counts_once() {
+    let mut app = app();
+    challenge(&mut app, Mode::Duel);
+    begin(&mut app);
+    app.results = session(&app).result_rows();
+    for _ in 0..2 {
+        app.finish_contest_round();
+        assert_eq!(app.game.state, AppState::ChallengeTable);
+        assert_eq!(app.contest.challenge().unwrap().completed, 1);
+    }
+}
+
+/// Nobody knows how that can happen, so a debug build stops.
+#[test]
+#[cfg_attr(debug_assertions, should_panic(expected = "round 0: Singers"))]
+fn a_result_that_is_lost_leaves_the_round_open() {
+    let mut app = app();
+    challenge(&mut app, Mode::Duel);
+    begin(&mut app);
+    let song = app.game.session.song_index;
+    app.contest.challenge_mut().unwrap().rounds[0].seats[1].singer = None;
+    app.finish_song();
+    assert_eq!(app.game.state, AppState::ChallengeRound);
+    assert_eq!(app.contest.notice, Some(NO_RESULT));
+    let challenge = app.contest.challenge().unwrap();
+    assert_eq!((challenge.completed, challenge.rounds[0].song()), (0, song));
 }
 
 #[test]
@@ -960,7 +1054,9 @@ pub(crate) fn scene(
         let missing = Songs::wanted(mode).saturating_sub(party.rounds[round].songs.drawn.len());
         party.rounds[round].songs.drawn.extend(vec![0; missing]);
         let scores = [7_310, 6_880, 8_040].map(|score| (score * (round as i64 + 3)) % 9_000);
-        party.record(round, Verdict::of_scores(mode, &scores));
+        let teams = party.sides.len();
+        let verdict = Verdict::of_scores(mode, &scores[..teams]);
+        party.record(round, verdict).unwrap();
     }
     if name == "party-round" || name == "party-round-medley" {
         party.draw_song(&all, 0.2, None);

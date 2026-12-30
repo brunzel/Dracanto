@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Person;
+use crate::saved_contests::Stage;
 use crate::ContestKind;
 
 /// Somebody who holds a place.
@@ -71,7 +72,7 @@ pub struct ContestRound {
     pub mode: String,
     /// What the song was chosen by; empty without a choice.
     pub category: String,
-    /// The field of a board or the stage of a bracket.
+    /// Code of a [`RoundStage`]. None in a contest with a table.
     pub stage: Option<String>,
     /// Jokers that are left. None if they belong to the teams or people instead of the round.
     pub jokers: Option<usize>,
@@ -97,6 +98,50 @@ pub struct ContestSinger {
     pub award: usize,
     /// The sum of all differences to the points of the others.
     pub difference: i64,
+}
+
+/// What a round on a board or in a bracket is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoundStage {
+    /// A field, row after row, from 0 on.
+    Field(usize),
+    /// The whole board.
+    Board,
+    Duel {
+        stage: Stage,
+        consolation: bool,
+    },
+}
+
+impl RoundStage {
+    const FIELD: &str = "field:";
+    const CONSOLATION: &str = "consolation:";
+
+    pub fn code(self) -> String {
+        match self {
+            Self::Field(at) => format!("{}{at}", Self::FIELD),
+            Self::Board => "board".into(),
+            Self::Duel { stage, consolation } => {
+                let beside = if consolation { Self::CONSOLATION } else { "" };
+                format!("{beside}{}", stage.code())
+            }
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        if code == "board" {
+            return Some(Self::Board);
+        }
+        if let Some(field) = code.strip_prefix(Self::FIELD) {
+            return field.parse().ok().map(Self::Field);
+        }
+        let name = code.strip_prefix(Self::CONSOLATION);
+        let stage = |stage: &Stage| stage.code() == name.unwrap_or(code);
+        Stage::ALL.into_iter().find(stage).map(|stage| Self::Duel {
+            stage,
+            consolation: name.is_some(),
+        })
+    }
 }
 
 /// A contest that pauses, goes on or ends.
@@ -138,5 +183,32 @@ impl ContestStatus {
 
     pub fn from_code(code: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|status| status.code() == code)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stage_of_a_round_is_found_by_its_code() {
+        let duel = |stage| [false, true].map(|consolation| RoundStage::Duel { stage, consolation });
+        let duels = Stage::ALL.into_iter().flat_map(duel);
+        let fields = [
+            RoundStage::Field(0),
+            RoundStage::Field(24),
+            RoundStage::Board,
+        ];
+        for stage in duels.chain(fields) {
+            assert_eq!(RoundStage::from_code(&stage.code()), Some(stage));
+        }
+        for unknown in ["", "field:", "field:x", "consolation:", "consolation:board"] {
+            assert_eq!(RoundStage::from_code(unknown), None, "{unknown}");
+        }
+        // The files of the contests use the same names.
+        for stage in Stage::ALL {
+            let name = serde_json::to_string(&stage).unwrap();
+            assert_eq!(name, format!("\"{}\"", stage.code()));
+        }
     }
 }

@@ -41,9 +41,11 @@ vorzeitig verlassene Runde zählen lassen und bestimmen, wer eine Runde gewinnt.
 
 ## Regeln
 
-- Ein Sieg bringt 2 Punkte, ein Unentschieden 1. Erfüllt niemand die Regel eines Modus, bekommt niemand
-  Punkte. Bei gleichen Punkten entscheidet die Differenz der
-  Songpunkte. Ist auch die gleich, teilen sich die Spieler den Platz.
+- Ein Sieg bringt 2 Punkte, ein Unentschieden 1. Liegen weniger als 50 Punkte zwischen euch, ist es
+  unentschieden: 5000 zu 4960 also ja, 5000 zu 4950 nicht mehr. Wo Treffer, Marken oder der Balken
+  zählen, reicht schon einer mehr. Erfüllt niemand die Regel eines Modus, bekommt niemand Punkte.
+- Bei gleichen Punkten entscheidet die Differenz der Songpunkte. Ist auch die gleich, teilen sich die
+  Spieler den Platz.
 - Beide singen immer mit derselben Schwierigkeit. `D` ändert sie während des Songs. `N` und `L` bewirken
   nichts, weil der Modus bestimmt, was ihr seht.
 - Ein gesungener Song kommt erst wieder, wenn alle anderen dran waren.

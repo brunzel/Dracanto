@@ -42,9 +42,11 @@ that was left early, and choose who wins a round.
 
 ## Rules
 
-- A win gives 2 points, a draw 1. If nobody fulfills the rule of a mode, nobody gets points. With
-  equal points, the difference of the song scores
-  decides. If that is equal too, the players share the rank.
+- A win gives 2 points, a draw 1. With less than 50 points between you it is a draw: 5000 to 4960 is
+  one, 5000 to 4950 is not. Where hits, marks or the bar count, one more is enough to win. If nobody
+  fulfills the rule of a mode, nobody gets points.
+- With equal points, the difference of the song scores decides. If that is equal too, the players share
+  the rank.
 - Both singers always have the same difficulty. `D` changes it during the song. `N` and `L` do
   nothing, because the mode decides what you see.
 - A song that was sung does not return until all others had their turn.

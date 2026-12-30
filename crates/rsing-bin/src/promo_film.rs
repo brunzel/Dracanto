@@ -1226,7 +1226,8 @@ fn the_game_films_itself() {
     {
         let pool: Vec<usize> = (round..songs).collect();
         assert!(challenge.draw_song(&pool, 0.0));
-        assert!(challenge.record(round, scores));
+        let verdict = rsing_ui::rules::Verdict::of_scores(Default::default(), &scores);
+        challenge.record(round, verdict).unwrap();
     }
     challenge.draw_song(&(4..songs).collect::<Vec<_>>(), 0.3);
     app.contest.game = Some(challenge.into());

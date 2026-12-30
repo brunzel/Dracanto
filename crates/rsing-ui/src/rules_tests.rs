@@ -487,7 +487,7 @@ fn swapped_points_go_on_from_the_new_score() {
 }
 
 #[test]
-fn the_microphone_goes_round_after_seven_lines() {
+fn the_microphone_goes_round_after_a_turn_of_lines() {
     let team = |members| Entrant {
         members,
         ..Default::default()
@@ -508,6 +508,19 @@ fn the_microphone_goes_round_after_seven_lines() {
         [vec![0; 7], vec![1; 7], vec![2; 7], vec![0; 1]].concat()
     );
     assert!(!r.verdict().unchanged, "several people sang it");
+    // In a big team everybody has a turn, too, and every team has its own length.
+    for (total, members, length) in [(22, 4, 5), (22, 3, 7), (30, 23, 2), (5, 4, 2), (0, 1, 2)] {
+        assert_eq!(lines_per_turn(total, members), length);
+    }
+    let mut r = Referee::new(Mode::TeamSinging, &[team(10), team(2)], 40, 1);
+    let mut turns = Vec::new();
+    for _ in 0..40 {
+        turns.push([0, 1].map(|team| r.turn(team).unwrap().0));
+        lines(&mut r, &[(0, 1.0), (1, 1.0)]);
+    }
+    let of = |member| turns.iter().filter(|turn| turn[0] == member).count();
+    assert!((0..10).all(|member| of(member) == 4));
+    assert_eq!(turns.iter().filter(|turn| turn[1] == 0).count(), 21);
     assert_eq!(referee(Mode::Duel).turn(0), None);
 }
 
@@ -603,9 +616,12 @@ fn only_modes_that_can_be_played_are_offered() {
         team_size: 1,
         jokers: 5,
         medley_songs: 5,
+        table: true,
     };
     let count = |with| Mode::ALL.iter().filter(|m| m.playable(with)).count();
-    assert_eq!(count(usual), 38);
+    for singers in 2..=6 {
+        assert_eq!(count(Conditions { singers, ..usual }), 38, "{singers}");
+    }
     assert_eq!(
         count(Conditions {
             team_size: 2,
@@ -621,13 +637,73 @@ fn only_modes_that_can_be_played_are_offered() {
         }),
         31
     );
-    assert_eq!(
-        count(Conditions {
+    for singers in [0, 1, 7] {
+        assert_eq!(count(Conditions { singers, ..usual }), 0, "{singers}");
+    }
+}
+
+#[test]
+fn a_mode_says_why_it_cannot_be_offered() {
+    let nothing = Conditions {
+        singers: 2,
+        team_size: 1,
+        jokers: 3,
+        medley_songs: 4,
+        table: false,
+    };
+    let songs = Obstacle::Songs {
+        needed: 5,
+        found: 4,
+    };
+    for mode in Mode::ALL {
+        let expected = match mode {
+            Mode::TeamSinging => Some(Obstacle::Team),
+            Mode::Joker => Some(Obstacle::Jokers),
+            Mode::Regulator => Some(Obstacle::Table),
+            _ if mode.medley().is_some() => Some(songs),
+            _ => None,
+        };
+        assert_eq!(mode.obstacle(nothing), expected, "{mode:?}");
+        let alone = Conditions {
             singers: 1,
-            ..usual
-        }),
-        0
-    );
+            ..nothing
+        };
+        assert_eq!(mode.obstacle(alone), Some(Obstacle::Singers));
+    }
+}
+
+#[test]
+fn added_rounds_go_on_with_the_modes_that_are_left() {
+    let modes = Mode::standard_selection();
+    for seed in 0..50 {
+        let count = seed as usize % 19;
+        let (mut drawn, mut bag) = deal_modes(&modes, 0, count, seed);
+        assert_eq!(bag.len(), (19 - count) % 19, "the rest of the set");
+        let mut rng = seeded(seed);
+        while drawn.len() < 57 {
+            let last = drawn.last().copied();
+            drawn.push(another_mode(&modes, 0, &mut bag, last, &mut rng));
+        }
+        for set in drawn.chunks(19) {
+            assert_eq!(set.iter().collect::<HashSet<_>>().len(), 19);
+        }
+        assert!(drawn.windows(2).all(|w| w[0] != w[1]));
+        // What cannot be played any more leaves the bag, too.
+        let mut bag = vec![Mode::Medley; 3];
+        let next = another_mode(&[Mode::Blind], 0, &mut bag, None, &mut rng);
+        assert_eq!((next, bag.len()), (Mode::Blind, 0));
+    }
+    let mut rng = seeded(1);
+    let mut added = |modes: &[Mode], share| -> Vec<Mode> {
+        let mut bag = Vec::new();
+        let mut one = |_| another_mode(modes, share, &mut bag, None, &mut rng);
+        (0..400).map(&mut one).collect()
+    };
+    assert_eq!(added(&[], 0), [Mode::Duel; 400]);
+    assert_eq!(added(&modes, 100), [Mode::Duel; 400]);
+    let half = added(&[Mode::Blind], 50);
+    let duels = half.iter().filter(|mode| **mode == Mode::Duel).count();
+    assert!((150..250).contains(&duels), "{duels}");
 }
 
 /// The list locks the same modes that a contest leaves out.

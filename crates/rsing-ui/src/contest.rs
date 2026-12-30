@@ -1,15 +1,31 @@
-//! What a Challenge and a team party share: the choices before the start and
-//! the drawing of songs.
+//! What all contests share: the choices before the start and the drawing of songs.
 
 use std::collections::HashSet;
 
-use rsing_library::{GroupBy, Settings, SongIndexEntry};
+use rsing_library::{ContestKind, GroupBy, Settings, SongIndexEntry};
 
 use crate::rng::Lcg;
-use crate::rules::Mode;
+use crate::rules::{Conditions, Mode};
 
+mod board;
+mod bracket;
+mod core;
 mod game;
-pub use game::{Call, Game};
+mod neighbors;
+pub(crate) mod people;
+pub(crate) mod plan;
+pub mod points;
+mod saved;
+mod singers;
+pub use board::{Board, BoardRules, Field};
+pub use bracket::{Bracket, BracketRules, Duel, Stage};
+pub use core::{Core, Member, NotRecorded, Round, Seat, Side, Stake, Standing};
+pub use game::{Call, Game, Start};
+pub use neighbors::Neighbors;
+pub use people::{Exchange, Refusal};
+pub use plan::{Lineup, SingerLimit, MAX_ROUNDS};
+pub use points::Outcome;
+pub use singers::Candidate;
 
 /// Where the songs of a contest come from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -79,6 +95,21 @@ pub fn sources(library: &[SongIndexEntry], playlists: Vec<(String, Vec<usize>)>)
     sources
 }
 
+/// Whether the rounds of a kind give points for standings. On a board and in a bracket each of
+/// them decides about a field or a duel.
+fn has_table(kind: ContestKind) -> bool {
+    !matches!(kind, ContestKind::TicTacToe | ContestKind::Tournament)
+}
+
+/// Jokers that decide whether the Joker Bonus can be offered: those of a round, or in Teams
+/// those of a team for so many rounds.
+fn jokers_for_modes(kind: ContestKind, options: &Options, rounds: usize) -> usize {
+    match kind {
+        ContestKind::Teams => crate::party::jokers_for(rounds),
+        _ => options.jokers,
+    }
+}
+
 /// By what the players can choose the songs of a round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChooseBy {
@@ -96,6 +127,16 @@ impl ChooseBy {
             Self::Group(by) => crate::settings_page::group_name(by),
             Self::Year => "Year",
             Self::Playlist => "Playlists",
+        }
+    }
+
+    /// Name in the file of a contest.
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::All => "",
+            Self::Group(by) => by.code(),
+            Self::Year => "year",
+            Self::Playlist => "playlist",
         }
     }
 }
@@ -178,6 +219,13 @@ pub struct Options {
     pub points_by_score: bool,
     /// Medleys use only songs whose chart names the excerpt.
     pub medley_tagged: bool,
+    /// The teams choose who of them sings. Otherwise it is whoever has sung least.
+    pub choose_singers: bool,
+    /// Only for Tic Tac Toe, and only for the Tournament.
+    pub board: BoardRules,
+    pub bracket: BracketRules,
+    /// Code of the difficulty, the same for everybody.
+    pub difficulty: String,
     pub source: Source,
 }
 
@@ -192,6 +240,10 @@ impl Default for Options {
             aborted_counts: false,
             points_by_score: false,
             medley_tagged: false,
+            choose_singers: false,
+            board: BoardRules::default(),
+            bracket: BracketRules::default(),
+            difficulty: rsing_library::DEFAULT_DIFFICULTY.to_string(),
             source: Source::All,
         }
     }
@@ -209,15 +261,30 @@ impl Options {
             aborted_counts: settings.aborted_counts,
             points_by_score: settings.points_by_score,
             medley_tagged: settings.medley_tagged,
+            choose_singers: false,
+            board: BoardRules::default(),
+            bracket: BracketRules::default(),
+            difficulty: settings.difficulty.clone(),
             source: Source::All,
         }
     }
 
-    /// The modes of `count` rounds, as far as they can be played.
-    pub fn draw_modes(&self, with: crate::rules::Conditions, count: usize, seed: u64) -> Vec<Mode> {
+    /// The selected modes that a contest can offer. Without any of them, every round is a
+    /// normal duel.
+    pub fn playable_modes(&self, with: Conditions) -> Vec<Mode> {
         let modes = self.modes.iter().copied();
-        let modes: Vec<_> = modes.filter(|mode| mode.playable(with)).collect();
-        crate::rules::draw_modes(&modes, self.duel_share, count, seed)
+        modes.filter(|mode| mode.playable(with)).collect()
+    }
+
+    /// The modes of `count` rounds, as far as they can be played, and the ones that added
+    /// rounds get before one comes a second time.
+    pub(crate) fn deal_modes(
+        &self,
+        with: Conditions,
+        count: usize,
+        seed: u64,
+    ) -> (Vec<Mode>, Vec<Mode>) {
+        crate::rules::deal_modes(&self.playable_modes(with), self.duel_share, count, seed)
     }
 }
 
@@ -373,6 +440,12 @@ impl Songs {
         true
     }
 
+    /// Sing this song instead of the drawn one.
+    fn exchange(&mut self, song: usize) {
+        self.drawn = vec![song];
+        self.offered.insert(song);
+    }
+
     /// All songs of a medley, with the surprises. They stay the same if the
     /// round is started again. A surprise is a song that nobody has sung yet, as
     /// long as there is one, and never one that could not be played.
@@ -414,56 +487,9 @@ impl Songs {
     }
 }
 
-/// Pairings that nobody can foresee. Every pair meets once before one meets
-/// again. Inside of that, nobody sings three times in a row if it can be
-/// avoided, whoever has sung less comes first, and rests are shared.
-pub fn draw_pairs(players: usize, count: usize, seed: u64) -> Vec<[usize; 2]> {
-    let mut rng = crate::rules::seeded(seed);
-    let mut met = vec![vec![0; players]; players];
-    let mut sung = vec![0; players];
-    let mut chose = vec![0; players];
-    let mut rounds: Vec<[usize; 2]> = Vec::with_capacity(count);
-    for _ in 0..count {
-        let mut best = Vec::new();
-        let mut least = None;
-        let sang = |back: usize, player: usize| {
-            let round = rounds.len().checked_sub(back).map(|i| rounds[i]);
-            round.is_some_and(|pair| pair.contains(&player))
-        };
-        for a in 0..players {
-            for b in a + 1..players {
-                let third = |p| usize::from(players > 2 && sang(1, p) && sang(2, p));
-                let cost = (
-                    met[a][b],
-                    third(a) + third(b),
-                    sung[a] + sung[b],
-                    usize::from(sang(1, a)) + usize::from(sang(1, b)),
-                );
-                if least.is_none_or(|least| cost < least) {
-                    least = Some(cost);
-                    best.clear();
-                }
-                if least == Some(cost) {
-                    best.push([a, b]);
-                }
-            }
-        }
-        let [a, b] = best[rng.below(best.len())];
-        met[a][b] += 1;
-        sung[a] += 1;
-        sung[b] += 1;
-        // Choosing the song goes round as well.
-        let second_first = match usize::cmp(&chose[a], &chose[b]) {
-            std::cmp::Ordering::Less => false,
-            std::cmp::Ordering::Greater => true,
-            std::cmp::Ordering::Equal => rng.below(2) == 1,
-        };
-        let pair = if second_first { [b, a] } else { [a, b] };
-        chose[pair[0]] += 1;
-        rounds.push(pair);
-    }
-    rounds
-}
+/// Whole evenings of chance.
+#[cfg(test)]
+mod evening_tests;
 
 #[cfg(test)]
 mod tests {
@@ -475,14 +501,18 @@ mod tests {
         assert_eq!(Options::from_settings(&settings, false), Options::default());
         let party = Options::from_settings(&settings, true);
         assert_eq!(party.modes.len(), 19);
-        let with = crate::rules::Conditions {
+        let with = Conditions {
             singers: 2,
             team_size: 1,
             jokers: 5,
             medley_songs: 0,
+            table: true,
         };
-        assert_eq!(Options::default().draw_modes(with, 40, 1), [Mode::Duel; 40]);
-        let drawn = party.draw_modes(with, 40, 1);
+        assert_eq!(
+            Options::default().deal_modes(with, 40, 1).0,
+            [Mode::Duel; 40]
+        );
+        let drawn = party.deal_modes(with, 40, 1).0;
         assert!(drawn.iter().all(|mode| mode.medley().is_none()));
         assert_eq!(drawn.iter().collect::<HashSet<_>>().len(), 12);
     }
@@ -567,37 +597,16 @@ mod tests {
         for party in [false, true] {
             save_modes(&mut settings, party, &one);
             assert!(selected_modes(&settings, party).is_empty());
-            let with = crate::rules::Conditions {
+            let with = Conditions {
                 singers: 2,
                 team_size: 1,
                 jokers: 5,
                 medley_songs: 20,
+                table: true,
             };
             let options = Options::from_settings(&settings, party);
-            assert_eq!(options.draw_modes(with, 9, 1), [Mode::Duel; 9]);
+            assert_eq!(options.deal_modes(with, 9, 1).0, [Mode::Duel; 9]);
         }
-    }
-
-    #[test]
-    fn drawn_pairs_are_fair() {
-        for players in 2..=9 {
-            let season = players * (players - 1) / 2;
-            for seed in 0..20 {
-                let rounds = draw_pairs(players, season * 2, seed);
-                assert_eq!(rounds, draw_pairs(players, season * 2, seed));
-                for half in rounds.chunks(season) {
-                    let pairs: HashSet<_> =
-                        half.iter().map(|[a, b]| (*a.min(b), *a.max(b))).collect();
-                    assert_eq!(pairs.len(), season, "every pair once");
-                }
-                assert!(rounds.iter().all(|[a, b]| a != b));
-                let chose = |p| rounds.iter().filter(|r| r[0] == p).count();
-                let chose: Vec<_> = (0..players).map(chose).collect();
-                let spread = chose.iter().max().unwrap() - chose.iter().min().unwrap();
-                assert!(spread <= 4, "{players}: {chose:?}");
-            }
-        }
-        assert_ne!(draw_pairs(6, 15, 1), draw_pairs(6, 15, 2));
     }
 
     #[test]
@@ -724,7 +733,7 @@ mod tests {
         }
     }
 
-    fn song() -> SongIndexEntry {
+    pub(super) fn song() -> SongIndexEntry {
         SongIndexEntry {
             medley: None,
             title: "Synthetic".into(),

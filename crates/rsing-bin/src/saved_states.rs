@@ -58,10 +58,10 @@ impl App {
 
     /// Whoever has no profile any more stays in every contest as a guest of the same name.
     pub(super) fn make_guests(&mut self, deleted: &[String]) {
-        let gone = |id: &mut String| deleted.contains(id);
-        for person in &mut self.contest.people {
-            person.id.take_if(gone);
+        if let Some(game) = &mut self.contest.game {
+            game.core_mut().make_guests(deleted);
         }
+        let gone = |id: &mut String| deleted.contains(id);
         for mut contest in self.saved_states.contests() {
             let members = contest.people.iter_mut();
             let people = members.flat_map(|member| &mut member.holders);
@@ -82,6 +82,7 @@ mod tests {
     use rsing_library::saved_contests::{SavedMember, SavedPlan};
     use rsing_library::stats::worker::{Read, Reply, Worker};
     use rsing_library::stats::{self as data, ContestStatus, Holder, Person, Store};
+    use rsing_ui::contest::Game;
     use std::path::Path;
     use std::time::{Duration, Instant};
 
@@ -175,6 +176,7 @@ mod tests {
                 .collect(),
             presence: Default::default(),
             sung: 0,
+            head_start: 0,
         };
         let file = file_of(ContestKind::Teams);
         let saved = SavedContest {
@@ -205,11 +207,22 @@ mod tests {
         assert_eq!(ids(&app), ["", "ben", "cleo"]);
 
         // And now while the contest is open.
-        app.contest.people = vec![ben, cleo.clone()];
+        let challenge = rsing_ui::contest::Start {
+            kind: ContestKind::Single,
+            people: vec![ben, cleo.clone()],
+            teams: Vec::new(),
+            at_once: 2,
+            rounds: 1,
+            options: Default::default(),
+            medley_songs: 0,
+            seed: 1,
+        };
+        app.contest.begin(Game::start(challenge).unwrap());
         app.statistics.write(Write::DeleteProfile("ben".into()));
         drain(&mut app);
         assert_eq!(ids(&app), ["", "", "cleo"]);
-        assert_eq!(app.contest.people, [Person::guest("Ben".into()), cleo]);
+        let people = app.contest.game.as_ref().unwrap().core().persons();
+        assert_eq!(people, [Person::guest("Ben".into()), cleo]);
     }
 
     #[test]

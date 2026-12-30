@@ -2048,20 +2048,12 @@ pub(super) mod tests {
         let mut app = app();
         app.statistics.roster = vec![Person::named("A".into()), Person::named("B".into())];
         let challenge = rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0);
-        let people = app.statistics.roster.clone();
-        app.contest.begin(challenge.unwrap().into(), people);
+        app.contest.begin(challenge.unwrap().into());
         app.record_contest_start();
         for _ in 0..2 {
             let c = app.contest.challenge_mut().unwrap();
             c.draw_song(&[0], 0.0);
-            let names = c
-                .current()
-                .unwrap()
-                .players
-                .iter()
-                .map(|&i| c.standings[i].name.clone())
-                .collect();
-            app.game.confirm_players(names);
+            app.start_contest_round();
             app.game.state = AppState::Gameplay;
             let s = session(&mut app, true);
             app.screen = Screen::Gameplay(Box::new(s));
