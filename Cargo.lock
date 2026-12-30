@@ -3479,6 +3479,7 @@ dependencies = [
 name = "rsing-library"
 version = "1.4.2"
 dependencies = [
+ "memchr",
  "rsing-format",
  "rsing-platform",
  "rusqlite",

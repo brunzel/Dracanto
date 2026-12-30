@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rsing_library::search::{fold, Hit, SongQuery};
+use rsing_library::search::{fold, song_year, FactWords, Hit, Reasons, SongQuery};
 use rsing_library::stats::SongHistory;
 use rsing_library::{GroupBy, SongIndexEntry, SongSort, UNCATEGORIZED};
 
@@ -124,7 +124,7 @@ pub struct ListContext<'a> {
     pub now: i64,
 }
 
-/// Names of one song, prepared once per library.
+/// Names and facts of one song, prepared once per library.
 #[derive(Clone, Debug)]
 struct Names {
     /// Folded for the search.
@@ -133,6 +133,7 @@ struct Names {
     /// Folded for the order: without leading signs, kana in one alphabet.
     by_title: String,
     by_artist: String,
+    facts: FactWords,
 }
 
 impl Names {
@@ -141,6 +142,7 @@ impl Names {
         Self {
             by_title: order_name(&title),
             by_artist: order_name(&artist),
+            facts: FactWords::new(&song.metadata),
             title,
             artist,
         }
@@ -201,7 +203,7 @@ fn is_han(heading: &str) -> bool {
 }
 
 /// Song-select navigation model: one group at a time in the chosen order, an
-/// optional title/artist/lyrics search across all groups, and shuffle-bag
+/// optional search in names, facts and lyrics across all groups, and shuffle-bag
 /// random selection. The visible songs are kept until something changes them,
 /// so a frame costs the same for ten songs as for ten thousand.
 #[derive(Default)]
@@ -226,7 +228,7 @@ pub struct SongSelectState {
     /// The playlists with their songs, for the next [`Self::refresh`].
     pub playlists: Vec<(String, Vec<usize>)>,
     /// The search leaves the lyrics alone.
-    pub names_only: bool,
+    pub without_lyrics: bool,
     /// Only songs whose chart names its medley excerpt, see [`suits_medley`].
     tagged_only: bool,
     /// Where the songs stand in a random order.
@@ -554,6 +556,16 @@ impl SongSelectState {
     pub fn search_hits(&self) -> Option<usize> {
         let searching = !SongQuery::new(&self.filter).is_empty();
         searching.then_some(self.visible.len())
+    }
+
+    /// Why the search has found this song, to color it.
+    pub fn reasons(&self, song: &SongIndexEntry) -> Reasons {
+        if self.filter.is_empty() {
+            return Reasons::default();
+        }
+        let lyrics = Some(&song.lyrics).filter(|_| !self.without_lyrics);
+        let query = SongQuery::new(&self.filter);
+        query.reasons(&song.title, &song.artist, &song.metadata, lyrics)
     }
 
     /// Show the group with this code, if there is one, and stay on the song.
@@ -934,24 +946,16 @@ impl SongSelectState {
             // Whoever types a title wants that song before all the songs that
             // only sing the word.
             let query = SongQuery::new(&self.filter);
-            let mut found = [Vec::new(), Vec::new(), Vec::new()];
+            let mut found = Hit::ALL.map(|_| Vec::new());
             for index in (0..songs.len()).filter(free) {
                 let (song, names) = (&songs[index], &self.names[index]);
                 if query.is_empty() || !self.offers(song) {
                     continue;
                 }
-                let lyrics = || {
-                    if self.names_only {
-                        return None;
-                    }
-                    query.in_lyrics(&song.lyrics)
-                };
-                let hit = query.in_names(&names.title, &names.artist);
-                match hit.or_else(lyrics) {
-                    Some(Hit::Name) => found[0].push(index),
-                    Some(Hit::Words) => found[1].push(index),
-                    Some(Hit::Lyrics) => found[2].push(index),
-                    None => {}
+                let lyrics = Some(&song.lyrics).filter(|_| !self.without_lyrics);
+                let hit = query.find(&names.title, &names.artist, &names.facts, lyrics);
+                if let Some(hit) = hit {
+                    found[hit as usize].push(index);
                 }
             }
             for list in &mut found {
@@ -1052,19 +1056,13 @@ pub fn challenge_shelves(
     }
     let values = |song: &SongIndexEntry| match by {
         Some(by) => shared_values(by, song, &song.artist),
-        None => vec![year(song).map_or_else(String::new, |year| year.to_string())],
+        None => vec![song_year(&song.metadata).map_or_else(String::new, |year| year.to_string())],
     };
     let groups = shared_groups(suited().map(|(index, song)| (index, values(song))));
     let shelf = |(_, (value, songs)): (String, (String, Vec<usize>))| {
         (by.map_or(value.clone(), |by| value_label(by, value)), songs)
     };
     groups.into_iter().map(shelf).collect()
-}
-
-/// The year of a song, if it can be one.
-fn year(song: &SongIndexEntry) -> Option<i64> {
-    let year = song.metadata.year?;
-    (1000..10_000).contains(&year).then_some(year)
 }
 
 /// The values of a song that it is grouped by; one empty value if it has none.
@@ -1080,7 +1078,7 @@ fn shared_values(by: GroupBy, song: &SongIndexEntry, artist: &str) -> Vec<String
         GroupBy::Language => listed(&data.language),
         GroupBy::Edition => listed(&data.edition),
         GroupBy::Decade => {
-            let decade = year(song).map(|year| (year / 10 * 10).to_string());
+            let decade = song_year(data).map(|year| (year / 10 * 10).to_string());
             decade.into_iter().collect()
         }
         // One group for every Chinese character would be no help.
@@ -1779,14 +1777,46 @@ mod tests {
         ss.set_filter("blue moon".into(), &lib);
         assert_eq!(ss.visible_indices(), [1, 0, 2]);
         assert_eq!(ss.search_hits(), Some(3));
+        // The words of the lyrics count too, at the very end.
         ss.set_filter("moon blue ".into(), &lib);
-        assert_eq!(ss.visible_indices(), [1, 0]);
+        assert_eq!(ss.visible_indices(), [1, 0, 2]);
         // The setting leaves the lyrics alone.
-        ss.names_only = true;
+        ss.without_lyrics = true;
         ss.set_filter("blue moon".into(), &lib);
         assert_eq!(ss.visible_indices(), [1, 0]);
         ss.set_filter("nothing".into(), &lib);
         assert_eq!(ss.search_hits(), Some(0));
+    }
+
+    #[test]
+    fn facts_are_found_behind_the_names_and_before_the_lyrics() {
+        let mut lib = vec![
+            entry("Song", "Dora", "Pop"),
+            entry("Rock It", "Ann", "Pop"),
+            entry("Other", "Ben", "Pop"),
+            entry("Rock", "Cleo", "Pop"),
+            entry("Slow Tune", "Eve", "Pop"),
+        ];
+        lib[0].metadata.genre = vec!["Soft Rock".into()];
+        lib[0].metadata.year = Some(1984);
+        lib[2].lyrics = rsing_library::search::SearchText::new("we rock the 80s".into());
+        lib[3].metadata.year = Some(1987);
+        lib[4].metadata.tags = vec!["Rock".into()];
+        lib[4].metadata.language = vec!["German".into()];
+        let mut ss = SongSelectState::new(&lib);
+        let mut found = |typed: &str, without_lyrics| {
+            ss.without_lyrics = without_lyrics;
+            ss.set_filter(String::new(), &lib);
+            ss.set_filter(typed.into(), &lib);
+            ss.visible_indices().to_vec()
+        };
+        assert_eq!(found("rock", false), [1, 3, 0, 4, 2]);
+        assert_eq!(found("80er rock", false), [3, 0]);
+        assert_eq!(found("rock 80s", false), [3, 0, 2]);
+        assert_eq!(found("deutsch rock", false), [4]);
+        // The setting leaves out the lyrics and nothing else.
+        assert_eq!(found("rock 80s", true), [3, 0]);
+        assert_eq!(found("deutsch rock", true), [4]);
     }
 
     #[test]

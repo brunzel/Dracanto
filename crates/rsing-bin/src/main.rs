@@ -33,6 +33,7 @@ mod frame_stats;
 mod gamepad;
 mod help;
 mod jukebox;
+mod marked;
 mod medley;
 mod microphones;
 mod model_test;
@@ -2693,11 +2694,7 @@ impl App {
                 let selected = song_select.selected(&game.library);
                 self.browsing.rest(selected, self.ui_motion.dt);
                 let selected = selected.and_then(|i| game.library.get(i));
-                if self.ui_motion.captions.update(
-                    selected,
-                    &song_select.filter,
-                    song_select.medley_only,
-                ) {
+                if self.ui_motion.captions.update(selected, song_select) {
                     self.pointer.cancel();
                 }
                 self.ui_motion

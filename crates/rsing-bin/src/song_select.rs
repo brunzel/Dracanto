@@ -5,7 +5,9 @@ use std::sync::mpsc;
 
 use super::*;
 use crate::covers::Covers;
+use crate::marked::{self, Marked, DOT};
 use rsing_format::Part;
+use rsing_library::search::{FactKind, FoundFact};
 use rsing_library::stats::ultrastar::SongNames;
 use rsing_library::stats::worker::Write;
 use rsing_library::stats::{BestResult, PartRecords, SongHistory, SongPast};
@@ -430,7 +432,7 @@ impl App {
 
     pub(super) fn enter_song_list(&mut self) {
         self.song_select.playlists = self.listed_songs();
-        self.song_select.names_only = !self.settings.search_lyrics;
+        self.song_select.without_lyrics = !self.settings.search_lyrics;
         let context = ListContext {
             favourites: &self.settings.favourites,
             history: self.statistics.songs.as_ref(),
@@ -1106,11 +1108,9 @@ fn draw_empty(pen: &mut Pen, view: &SongSelectView) {
 
 fn draw_captions(pen: &mut Pen, view: &SongSelectView, selected: usize) {
     let Some((captions, motion)) = view.motion else {
-        let caption = ui_motion::SongCaption::new(
-            &view.library[selected],
-            &view.state.filter,
-            view.state.medley_only,
-        );
+        let song = &view.library[selected];
+        let reasons = view.state.reasons(song);
+        let caption = ui_motion::SongCaption::new(song, reasons, view.state.medley_only);
         draw_caption(pen, &caption);
         return;
     };
@@ -1127,19 +1127,15 @@ fn draw_captions(pen: &mut Pen, view: &SongSelectView, selected: usize) {
 
 fn draw_caption(pen: &mut Pen, caption: &ui_motion::SongCaption) {
     let (w, h, s) = (pen.w, pen.h, pen.scale);
-    let query = caption.filter.as_str();
-    let [lyrics, title, artist, _] = &caption.lines;
-    let names = |name: &str| rsing_library::search::name_ranges(name, query, title, artist);
-    let lyrics = rsing_library::search::match_ranges(lyrics, query);
-    for (line, y, font, color, found) in [
-        (0, 0.635, FontSpec::body(21.0 * s), TEXT_DIM, lyrics),
-        (1, 0.70, FontSpec::heading(38.0 * s), TEXT, names(title)),
-        (2, 0.773, FontSpec::body(23.0 * s), TEXT_DIM, names(artist)),
-        (3, 0.825, FontSpec::body(20.0 * s), TEXT_DIM, Vec::new()),
+    for (line, y, font, color) in [
+        (0, 0.635, FontSpec::body(21.0 * s), TEXT_DIM),
+        (1, 0.70, FontSpec::heading(38.0 * s), TEXT),
+        (2, 0.773, FontSpec::body(23.0 * s), TEXT_DIM),
+        (3, 0.825, FontSpec::body(20.0 * s), TEXT_DIM),
     ] {
-        let content = &caption.lines[line];
-        if !content.is_empty() {
-            draw_search_label(pen, content, found, w / 2.0, h * y, font, color, w * 0.56);
+        let line = &caption.lines[line];
+        if !line.text.is_empty() {
+            draw_search_label(pen, line, w / 2.0, h * y, font, color, w * 0.56);
         }
     }
 }
@@ -1149,22 +1145,21 @@ const SMALLEST_LABEL: f32 = 0.65;
 
 /// Fit a centered label and color the found characters in the same shaped line.
 /// Returns its width and height.
-#[allow(clippy::too_many_arguments)]
 fn draw_search_label(
     pen: &mut Pen,
-    content: &str,
-    found: Vec<std::ops::Range<usize>>,
+    line: &Marked,
     cx: f32,
     y: f32,
     font: FontSpec,
     color: Color,
     max_w: f32,
 ) -> (f32, f32) {
-    let (fitted, font) = pen.fit(content, font, max_w, SMALLEST_LABEL);
-    let ranges = found
-        .into_iter()
+    let (fitted, font) = pen.fit(&line.text, font, max_w, SMALLEST_LABEL);
+    let ranges = line
+        .found
+        .iter()
         .filter_map(|r| {
-            let end = r.end.min(if fitted == content {
+            let end = r.end.min(if fitted == line.text {
                 fitted.len()
             } else {
                 fitted.len() - '…'.len_utf8()
@@ -1191,24 +1186,27 @@ fn draw_search_label(
 
 /// Year, language, genres and length, as far as the chart tells them. A duet says
 /// first that it is one. If there is no room for all `genres`, a mark stands for the rest.
-fn facts_line(song: &SongIndexEntry, genres: usize) -> String {
+fn facts_line(song: &SongIndexEntry, genres: usize, found: &[FoundFact]) -> Marked {
     let meta = &song.metadata;
-    let mut facts = Vec::new();
-    facts.extend(song.facts.duet.then(|| duet_sign().to_string()));
-    facts.extend(meta.year.filter(|&y| y > 0).map(|year| year.to_string()));
-    if !meta.language.is_empty() {
-        let shown = meta.language.len().min(2);
-        facts.push(meta.language[..shown].join(" / "));
+    let mut line = Marked::default();
+    if song.facts.duet {
+        line.add_text(DOT, duet_sign());
     }
-    if !meta.genre.is_empty() {
-        let shown = meta.genre.len().min(genres);
-        let more = if shown < meta.genre.len() { " …" } else { "" };
-        facts.push(meta.genre[..shown].join(" / ") + more);
+    if let Some(year) = meta.year.filter(|&year| year > 0) {
+        let year = [year.to_string()];
+        line.add(DOT, &marked::values(&year, FactKind::Year, 1, found));
     }
+    let languages = marked::values(&meta.language, FactKind::Language, 2, found);
+    line.add(DOT, &languages);
+    let mut shown = marked::values(&meta.genre, FactKind::Genre, genres, found);
+    if genres < meta.genre.len() {
+        shown.add_text(" ", "…");
+    }
+    line.add(DOT, &shown);
     if song.facts.length_ms > 0.0 {
-        facts.push(clock(song.facts.length_ms));
+        line.add_text(DOT, &clock(song.facts.length_ms));
     }
-    facts.join("  ·  ")
+    line
 }
 
 /// The line about the song with as many genres as fit, so that the length and the version
@@ -1216,18 +1214,16 @@ fn facts_line(song: &SongIndexEntry, genres: usize) -> String {
 fn fitting_facts(
     pen: &mut Pen,
     song: &SongIndexEntry,
-    version: Option<String>,
+    version: Option<&str>,
+    found: &[FoundFact],
     font: FontSpec,
     max_w: f32,
-) -> String {
+) -> Marked {
     let mut genres = song.metadata.genre.len();
     loop {
-        let facts = facts_line(song, genres);
-        let line = match &version {
-            Some(version) => [&facts, version.as_str()].join("  ·  "),
-            None => facts,
-        };
-        if genres < 2 || pen.fit(&line, font, max_w, SMALLEST_LABEL).0 == line {
+        let mut line = facts_line(song, genres, found);
+        line.add_text(DOT, version.unwrap_or_default());
+        if genres < 2 || pen.fit(&line.text, font, max_w, SMALLEST_LABEL).0 == line.text {
             return line;
         }
         genres -= 1;
@@ -1268,9 +1264,9 @@ fn draw_facts(pen: &mut Pen, view: &SongSelectView, song: &SongIndexEntry) {
     let sign_w = if song.facts.duet { 28.0 * s } else { 0.0 };
     let middle = (w + sign_w) / 2.0;
     let max_w = w * 0.56 - sign_w;
-    let line = fitting_facts(pen, song, version, font, max_w);
-    let (width, height) =
-        draw_search_label(pen, &line, Vec::new(), middle, y, font, TEXT_DIM, max_w);
+    let found = view.state.reasons(song).facts;
+    let line = fitting_facts(pen, song, version.as_deref(), &found, font, max_w);
+    let (width, height) = draw_search_label(pen, &line, middle, y, font, TEXT_DIM, max_w);
     if song.facts.duet {
         let left = middle - width / 2.0 - sign_w;
         let (x, y, size) = (left + 10.0 * s, y + height / 2.0, 20.0 * s);
@@ -1652,7 +1648,7 @@ fn draw_cards<'a>(
                 hits: &mut *pen.hits,
                 ..*pen
             };
-            draw_record_card(&mut pen, card, radius, song, &state.filter);
+            draw_record_card(&mut pen, card, radius, song, state.reasons(song).title);
             layers.push(SongSelectCardLayer {
                 image: None,
                 chrome,
@@ -1861,8 +1857,13 @@ fn draw_playlist_sign(pen: &mut Pen, card: Rect, listed: &Listed) -> Rect {
 }
 
 /// Stands for a cover that is missing or still loading.
-fn draw_record_card(pen: &mut Pen, card: Rect, radius: f32, song: &SongIndexEntry, query: &str) {
-    let (title, artist) = (&song.title, &song.artist);
+fn draw_record_card(
+    pen: &mut Pen,
+    card: Rect,
+    radius: f32,
+    song: &SongIndexEntry,
+    found: Vec<std::ops::Range<usize>>,
+) {
     let Rect { x, y, w, h } = card;
     let top = ACCENT.lerp(SURFACE, 0.15);
     pen.list.gradient(x, y, w, h, radius, top, SURFACE, false);
@@ -1876,8 +1877,7 @@ fn draw_record_card(pen: &mut Pen, card: Rect, radius: f32, song: &SongIndexEntr
     let font = FontSpec::heading(w * 0.10);
     draw_search_label(
         pen,
-        title,
-        rsing_library::search::name_ranges(title, query, title, artist),
+        &Marked::new(&song.title, found),
         x + w * 0.5,
         y + h * 0.70,
         font,
@@ -2488,21 +2488,21 @@ mod tests {
     #[test]
     fn facts_name_what_the_chart_tells() {
         let mut song = library().remove(0);
-        assert_eq!(facts_line(&song, 9), "");
+        assert_eq!(facts_line(&song, 9, &[]).text, "");
         song.metadata.year = Some(1984);
         song.metadata.language = ["English", "French", "German"].map(String::from).into();
         song.metadata.genre = ["Pop", "Rock"].map(String::from).into();
         song.facts.length_ms = 222_000.0;
         assert_eq!(
-            facts_line(&song, 9),
+            facts_line(&song, 9, &[]).text,
             "1984  ·  English / French  ·  Pop / Rock  ·  3:42"
         );
         song.metadata.year = None;
         song.metadata.genre.clear();
-        assert_eq!(facts_line(&song, 9), "English / French  ·  3:42");
+        assert_eq!(facts_line(&song, 9, &[]).text, "English / French  ·  3:42");
         song.facts.duet = true;
         let expected = format!("{}  ·  English / French  ·  3:42", duet_sign());
-        assert_eq!(facts_line(&song, 9), expected);
+        assert_eq!(facts_line(&song, 9, &[]).text, expected);
     }
 
     /// The groups name every genre of a song, so the line about it does, too. A very long list
@@ -2521,7 +2521,7 @@ mod tests {
             let (mut list, mut hits) = (DrawList::new(), Vec::new());
             let mut pen = Pen::new(&gpu, &mut text, &mut list, &mut hits, 1280.0, 720.0);
             let (font, room) = (FontSpec::body(20.0 * pen.scale), 1280.0 * 0.56);
-            let line = fitting_facts(&mut pen, &song, version.map(Into::into), font, room);
+            let line = fitting_facts(&mut pen, &song, version, &[], font, room).text;
             let whole = pen.fit(&line, font, room, SMALLEST_LABEL).0 == line;
             (line, whole)
         };

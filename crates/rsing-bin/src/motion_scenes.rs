@@ -348,7 +348,7 @@ fn export_motion_scenes() {
                     browsing.rest(selected, 0.);
                     motion
                         .captions
-                        .update(selected.map(|i| &songs.library[i]), "", false);
+                        .update(selected.map(|i| &songs.library[i]), &selection);
                     motion
                         .carousel
                         .select(motion.captions.revision(), selection.cursor);

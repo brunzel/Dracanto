@@ -1,4 +1,6 @@
 use super::*;
+use crate::marked::{reasons_line, Marked, DOT};
+use rsing_library::search::{FactKind, Reasons};
 use rsing_render::TEXT;
 use rsing_ui::motion::*;
 #[derive(Default)]
@@ -304,11 +306,11 @@ fn apply_entry(
 /// Text only: no cover, audio, atlas UV or worker survives a selection change.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct SongCaption {
-    pub lines: [String; 4],
-    pub filter: String,
+    /// What a search has found, the title, the artist and the part for a medley.
+    pub lines: [Marked; 4],
 }
 impl SongCaption {
-    pub fn new(song: &rsing_library::SongIndexEntry, filter: &str, medley: bool) -> Self {
+    pub fn new(song: &rsing_library::SongIndexEntry, reasons: Reasons, medley: bool) -> Self {
         // A song by itself shows its facts there, once the selection rests.
         let part = song.medley.filter(|_| medley).map(|m| {
             let beats = m.end_beat - m.start_beat;
@@ -320,19 +322,23 @@ impl SongCaption {
             };
             let clock = rsing_ui::song_list::clock(ms);
             let part = rsing_ui::i18n::message(key, &[("duration", clock)]);
-            match song.metadata.year.filter(|&year| year > 0) {
-                Some(year) => format!("{year}  ·  {part}"),
-                None => part,
+            let mut line = Marked::default();
+            if let Some(year) = song.metadata.year.filter(|&year| year > 0) {
+                let mut facts = reasons.facts.iter();
+                let found = facts.find(|fact| fact.kind == FactKind::Year);
+                let found = found.map_or_else(Vec::new, |fact| fact.ranges.clone());
+                line.add(DOT, &Marked::new(&year.to_string(), found));
             }
+            line.add_text(DOT, &part);
+            line
         });
         Self {
             lines: [
-                song.lyrics.excerpt(filter, 32).unwrap_or_default(),
-                song.title.clone(),
-                song.artist.clone(),
+                reasons_line(&reasons, medley),
+                Marked::new(&song.title, reasons.title),
+                Marked::new(&song.artist, reasons.artist),
                 part.unwrap_or_default(),
             ],
-            filter: filter.into(),
         }
     }
 }
@@ -344,14 +350,15 @@ pub(super) struct CaptionDeck {
     revision: u64,
 }
 impl CaptionDeck {
+    /// The selected song of the list.
     pub fn update(
         &mut self,
         song: Option<&rsing_library::SongIndexEntry>,
-        filter: &str,
-        medley: bool,
+        list: &rsing_ui::SongSelectState,
     ) -> bool {
-        let key = song.map(|s| (s.txt_path.clone(), filter.to_owned(), medley));
-        let next = song.map(|s| SongCaption::new(s, filter, medley));
+        let medley = list.medley_only;
+        let key = song.map(|s| (s.txt_path.clone(), list.filter.clone(), medley));
+        let next = song.map(|s| SongCaption::new(s, list.reasons(s), medley));
         let changed = self.key != key;
         if changed {
             self.previous = self.current.take();
@@ -375,7 +382,10 @@ mod tests {
     fn the_choice_for_a_medley_shows_the_year_too() {
         let mut song = crate::medley::tests::entry(0);
         song.metadata.bpm = 120.0;
-        let line = |song: &_, medley| SongCaption::new(song, "", medley).lines[3].clone();
+        let line = |song: &_, medley| {
+            let caption = SongCaption::new(song, Reasons::default(), medley);
+            caption.lines[3].text.clone()
+        };
         let without = line(&song, true);
         assert!(!without.is_empty() && !without.contains('·'), "{without}");
         song.metadata.year = Some(1984);
