@@ -1,5 +1,6 @@
 //! Who is connected, and what their phones have reported.
 
+mod evening;
 mod reference;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -13,6 +14,7 @@ use rsing_scoring::delay_tones::{evaluate, median, quantile, Heard, Outcome};
 
 use crate::songs::Songs;
 use crate::sounds::{Shrink, Sounds};
+use crate::stage::{Stage, Turn, Voice};
 use crate::wishes::{Board, Check, Group, Guest, Microphone, Singer, Wishes};
 
 /// Enough for everybody at the largest party. Only some of them sing at once.
@@ -125,8 +127,22 @@ pub enum Order {
     Dissolve {
         group: u64,
     },
-    /// The first group goes on the stage.
+    /// The first group goes on the stage, or the song of the one on the stage begins.
     Start,
+    /// The group on the stage sings behind the next one.
+    Later,
+    /// The songs begin by themselves, or not any more.
+    Automatic {
+        on: bool,
+    },
+}
+
+/// What the organizer wants from the game, see [`Room::wanted`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    Start,
+    Later,
+    Automatic(bool),
 }
 
 /// The answer to a ping.
@@ -153,6 +169,9 @@ pub struct Pong {
     /// The own name, which got a number if somebody else had it before.
     #[serde(default)]
     pub name: String,
+    /// This person sings now or next, in whatever mode.
+    #[serde(default)]
+    pub turn: Option<Turn>,
     /// All wishes, if the phone does not know them yet.
     #[serde(default)]
     pub board: Option<Board>,
@@ -201,6 +220,8 @@ struct Phone {
     registered: bool,
     /// Known from an earlier evening and not seen since.
     absent: bool,
+    /// Belongs to this evening, but was not seen since the game was started again.
+    awaited: bool,
     /// Who chose this phone. Without a choice, the own name counts.
     person: Option<String>,
     readings: VecDeque<Reading>,
@@ -229,6 +250,7 @@ impl Phone {
             sings: false,
             registered: false,
             absent: false,
+            awaited: false,
             organizer: false,
             microphone: None,
             person: None,
@@ -241,6 +263,12 @@ impl Phone {
     /// The place is free. The places of the others are numbers and must not move.
     fn vacant(&self) -> bool {
         self.id.is_empty()
+    }
+
+    /// It has not come yet, so another phone with its name may be the same one: a new
+    /// address of the computer or another browser gives a phone a new id.
+    fn unseen(&self) -> bool {
+        self.absent || self.awaited
     }
 
     fn vacate(&mut self) {
@@ -300,6 +328,10 @@ struct Inside {
     /// organizer decides anew at a phone, and changes nothing else about the phones.
     given: Vec<(String, Microphone)>,
     check: Option<Vec<Check>>,
+    /// Who sings now and next, as the game tells it.
+    stage: Stage,
+    /// The songs of this evening begin by themselves.
+    automatic: bool,
     theme: String,
     /// Everything on the board that is no wish.
     others_revision: u64,
@@ -308,8 +340,8 @@ struct Inside {
     entered: u64,
     /// The profiles of the statistics.
     profiles: Vec<Person>,
-    /// The organizer wants the next song to begin.
-    start: bool,
+    /// What the organizer has asked for, until the game has read it.
+    wanted: Vec<Wanted>,
     /// The game is in the mode for wishes.
     accepting: bool,
 }
@@ -472,7 +504,9 @@ impl Inside {
             }
             Order::Prefer { group } => self.wishes.prefer(group),
             Order::Dissolve { group } => self.wishes.dissolve(group),
-            Order::Start => self.start = true,
+            Order::Start => self.wanted.push(Wanted::Start),
+            Order::Later => self.wanted.push(Wanted::Later),
+            Order::Automatic { on } => self.wanted.push(Wanted::Automatic(on)),
         }
     }
 
@@ -496,6 +530,7 @@ impl Inside {
             organizer: phone.organizer && self.accepting,
             accepting: self.accepting,
             check: self.check.clone(),
+            automatic: self.automatic,
             theme: self.theme.clone(),
             singers: match phone.organizer {
                 true => self.everybody(),
@@ -571,6 +606,30 @@ impl Inside {
         chosen.and_then(named).or_else(|| named(&phone.name))
     }
 
+    fn voice(&self, person: &str) -> Voice {
+        let mut chosen = self.chosen().into_iter();
+        let chosen = chosen.find(|(other, _)| other == person);
+        let chosen = chosen.map(|(_, input)| (self.phone_of(&input), input));
+        let phone = match chosen {
+            Some((None, input)) => return Voice::Wired(input),
+            Some((phone, _)) => phone,
+            None => None,
+        };
+        let own = |phone: &&Phone| {
+            let known = !phone.vacant() && !phone.absent;
+            known && self.person(phone).unwrap_or(&phone.name) == person
+        };
+        // Of several phones, one that is here.
+        let gone = |phone: &&Phone| phone.connection.is_none();
+        let phones = self.phones.iter().filter(own);
+        match phone.or_else(|| phones.min_by_key(gone)) {
+            None => Voice::NoPhone,
+            Some(phone) if gone(&phone) => Voice::Away,
+            Some(phone) if phone.sings => Voice::On,
+            Some(_) => Voice::Off,
+        }
+    }
+
     fn remove(&mut self, place: usize) {
         let phone = &mut self.phones[place];
         let own = phone.input.name().to_string();
@@ -597,14 +656,20 @@ impl Inside {
         // by now: the game may have this singer on the stage.
         let stays = known
             .filter(|phone| !phone.absent && phone.signed.to_lowercase() == name.to_lowercase());
-        if let Some(phone) = stays {
-            return phone.name.clone();
+        match stays {
+            Some(phone) => phone.name.clone(),
+            None => self.free_name(id, name),
         }
+    }
+
+    /// This name, or with a number if somebody else has it.
+    fn free_name(&self, id: &str, name: &str) -> String {
+        let known = self.phones.iter().any(|phone| phone.id == id);
         let taken = |wanted: &str| {
             // Who has not come yet gives way to a new phone, see [`Room::enter`], but not
             // to another one that is known.
             let phones = self.phones.iter();
-            let phones = phones.filter(|phone| known.is_some() || !phone.absent);
+            let phones = phones.filter(|phone| known || !phone.unseen());
             let phones = phones.map(|phone| (&phone.id, &phone.name));
             let entered = self.singers.iter().map(|s| (&s.guest.id, &s.guest.name));
             let mut others = phones.chain(entered).filter(|(other, _)| *other != id);
@@ -699,11 +764,9 @@ impl Room {
         let needed: Vec<String> = needed.map(|phone| phone.id.clone()).collect();
         let phones = &mut inside.phones;
         let find = |wanted: &dyn Fn(&Phone) -> bool| phones.iter().position(wanted);
-        // A new address of the computer or another browser gives a phone a new id. The
-        // name tells whose phone it is, as long as the old one has not come.
         let wanted = name.to_lowercase();
         let same_name = |phone: &Phone| {
-            phone.absent && !wanted.is_empty() && phone.name.to_lowercase() == wanted
+            phone.unseen() && !wanted.is_empty() && phone.name.to_lowercase() == wanted
         };
         let free = |phone: &Phone| phone.connection.is_none() && !needed.contains(&phone.id);
         let place = find(&|phone| phone.id == id)
@@ -739,9 +802,13 @@ impl Room {
                 known.organizer &= known.id == phone.id;
                 known.signed = phone.signed;
                 known.input.set_here(true);
+                if known.id != phone.id {
+                    inside.wishes.change_id(&known.id, &phone.id);
+                    inside.wishes.rename(&phone.id, &phone.name);
+                }
                 known.id = phone.id;
                 known.name = phone.name;
-                known.absent = false;
+                (known.absent, known.awaited) = (false, false);
                 known.device = phone.device;
                 known.connection = phone.connection;
                 known.entered_ms = phone.entered_ms;
@@ -819,9 +886,24 @@ impl Room {
         allowed.is_some()
     }
 
-    /// Whether the organizer has asked for the next song since the last call.
-    pub fn wants_start(&self) -> bool {
-        std::mem::take(&mut self.inside().start)
+    /// What the organizer has asked for since the last call.
+    pub fn wanted(&self) -> Vec<Wanted> {
+        std::mem::take(&mut self.inside().wanted)
+    }
+
+    /// Whether the songs begin by themselves, for the organizer.
+    pub fn set_automatic(&self, automatic: bool) {
+        let mut inside = self.inside();
+        if inside.automatic != automatic {
+            inside.automatic = automatic;
+            inside.others_revision += 1;
+        }
+    }
+
+    /// Who sings now and next. Every mode can tell it, and the phones of these people say
+    /// so. The names are those of [`Room::set_people`].
+    pub fn announce(&self, stage: Stage) {
+        self.inside().stage = stage;
     }
 
     /// Everybody's wishes, as somebody without a part in them sees it.
@@ -1081,25 +1163,21 @@ impl Room {
         self.inside().wishes.dissolve(id);
     }
 
+    /// What `person` would sing into now, for the pages before a round.
+    pub fn voice(&self, person: &str) -> Voice {
+        self.inside().voice(person)
+    }
+
     /// Who of `singers` has a phone but no microphone that is on: neither this phone nor
     /// another one. The phone is off, or away.
     pub fn undecided(&self, singers: &[String]) -> Vec<(String, MicState)> {
         let inside = self.inside();
-        let mut decided = inside.chosen();
-        decided.retain(|(_, input)| inside.phone_of(input).is_none_or(|phone| phone.sings));
-        let phones = inside.phones.iter().filter(|p| !p.vacant() && !p.absent);
-        let waits = |phone: &&Phone| {
-            let decided = decided.iter().any(|(person, _)| *person == phone.name);
-            singers.contains(&phone.name) && !decided
+        let missing = |singer: &String| match inside.voice(singer) {
+            Voice::Off => Some((singer.clone(), MicState::Off)),
+            Voice::Away => Some((singer.clone(), MicState::Away)),
+            Voice::NoPhone | Voice::Wired(_) | Voice::On => None,
         };
-        let state = |phone: &Phone| match phone.connection {
-            Some(_) => MicState::Off,
-            None => MicState::Away,
-        };
-        phones
-            .filter(waits)
-            .map(|phone| (phone.name.clone(), state(phone)))
-            .collect()
+        singers.iter().filter_map(missing).collect()
     }
 
     pub fn leave_stage(&self) {
@@ -1238,6 +1316,7 @@ impl Room {
             name: phone.name.clone(),
             board: news.then(board),
             people,
+            turn: inside.stage.turn(person.unwrap_or(&phone.name)),
             person: person.cloned(),
             singer,
             instead: given.map(|(_, input)| input.0.clone()),
@@ -1317,7 +1396,7 @@ fn clean(text: &str, longest: usize) -> String {
 mod tests {
     use super::*;
 
-    fn hello<'a>(id: &'a str, name: &'a str) -> Hello<'a> {
+    pub(super) fn hello<'a>(id: &'a str, name: &'a str) -> Hello<'a> {
         Hello {
             id,
             name,
@@ -1414,6 +1493,57 @@ mod tests {
     }
 
     #[test]
+    fn the_pages_before_a_round_know_what_everybody_sings_into() {
+        let room = Room::default();
+        room.set_people(["Ada", "Bob", "Cleo"].map(String::from).to_vec());
+        let wired = ("Karaoke".to_string(), 0);
+        room.offer_microphones(vec![wired.clone()]);
+        let (ada, one) = room.enter(hello("a", "Ada")).unwrap();
+        let voices = || ["Ada", "Bob", "Cleo"].map(|name| room.voice(name));
+        let nobody = Voice::NoPhone;
+        assert_eq!(voices(), [Voice::Off, nobody.clone(), nobody.clone()]);
+        room.hear(ada, one, &[]);
+        assert_eq!(voices(), [Voice::On, nobody.clone(), nobody.clone()]);
+        // In a contest somebody else can sing into a phone.
+        room.choose(ada, one, "Bob".into());
+        assert_eq!(voices(), [nobody.clone(), Voice::On, nobody.clone()]);
+        room.leave(ada, one);
+        assert_eq!(voices(), [nobody.clone(), Voice::Away, nobody.clone()]);
+        assert!(room.give("Bob", &wired));
+        assert_eq!(voices(), [nobody.clone(), Voice::Wired(wired), nobody]);
+    }
+
+    #[test]
+    fn the_phones_of_whoever_sings_now_and_next_say_so_in_every_mode() {
+        use crate::stage::Act;
+        let room = Room::default();
+        room.set_people(["Ada", "Bob"].map(String::from).to_vec());
+        let ada = room.enter(hello("a", " ada")).unwrap();
+        let guest = room.enter(hello("b", "Somebody")).unwrap();
+        let act = |name: &str| Act {
+            names: vec![name.into()],
+            song: "One".into(),
+            begins_in: Some(7.5),
+        };
+        room.announce(Stage {
+            mode: "Teams".into(),
+            now: Some(act("Ada")),
+            next: Some(act("Bob")),
+        });
+        let turn = |(place, connection)| {
+            let pong = room.answer(place, connection, 0.0, None, None);
+            let turn = pong.unwrap().turn;
+            turn.map(|turn| (turn.mode, turn.now, turn.begins_in))
+        };
+        assert_eq!(turn(ada), Some(("Teams".into(), true, Some(7.5))));
+        assert_eq!(turn(guest), None);
+        room.choose(guest.0, guest.1, "Bob".into());
+        assert_eq!(turn(guest), Some(("Teams".into(), false, Some(7.5))));
+        room.announce(Stage::default());
+        assert_eq!(turn(ada), None);
+    }
+
+    #[test]
     fn only_the_organizer_enters_singers_and_assigns_songs() {
         let room = Room::default();
         let x = crate::songs::Song {
@@ -1434,7 +1564,7 @@ mod tests {
         };
         assert!(send(r#""order":"add","name":"Opa""#) && send(r#""order":"start""#));
         assert_eq!(room.everybody().len(), 1, "a guest may not do that");
-        assert!(!room.wants_start());
+        assert!(room.wanted().is_empty());
         let board = || {
             room.answer(place, connection, 0.0, None, None)
                 .unwrap()
@@ -1478,7 +1608,11 @@ mod tests {
         assert_eq!(room.queue()[0].names(), ["Opa", "Ada", "Oma"]);
         send(&format!(r#""order":"remove","singer":"{oma}""#));
         send(r#""order":"start""#);
-        assert!(room.wants_start() && !room.wants_start());
+        assert_eq!(room.wanted(), [Wanted::Start]);
+        assert!(room.wanted().is_empty(), "asked for once");
+        send(r#""order":"automatic","on":true"#);
+        send(r#""order":"later""#);
+        assert_eq!(room.wanted(), [Wanted::Automatic(true), Wanted::Later]);
         send(&format!(r#""order":"remove","singer":"{opa}""#));
         assert_eq!(room.everybody().len(), 2);
         assert_eq!(room.board().open[0].names, ["Ada"]);

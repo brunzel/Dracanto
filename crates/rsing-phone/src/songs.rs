@@ -10,7 +10,8 @@ use std::time::Duration;
 use serde::Serialize;
 
 use rsing_format::beat_to_ms;
-use rsing_library::search::{fold, SearchText, SongQuery};
+use rsing_library::saved_contests::SavedSong;
+use rsing_library::search::{fold, Hit, SearchText, SongQuery};
 
 use crate::covers::Covers;
 use crate::http::respond;
@@ -64,6 +65,8 @@ pub struct Shelves {
 }
 
 struct Files {
+    /// Its names, which find the song again if its chart changes.
+    names: SavedSong,
     audio: Option<PathBuf>,
     video: Option<PathBuf>,
     cover: Option<PathBuf>,
@@ -101,11 +104,11 @@ pub struct Words {
 /// space before it.
 type Bar = (f64, f64, i32, char, String);
 
-/// Songs with the text somewhere in their lyrics.
+/// Songs that only the computer finds.
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Found {
     pub count: usize,
-    /// Ids of the first ones, and the words around the hit.
+    /// Ids of the best ones, and why: the words of the lyrics around the hit.
     pub songs: Vec<(String, String)>,
 }
 
@@ -161,9 +164,15 @@ impl Songs {
                 lyrics: song.lyrics,
             });
             let (audio, cover, chart) = (song.audio, song.cover, song.chart);
+            let names = SavedSong {
+                key: song.id.clone(),
+                artist: song.artist,
+                title: song.title,
+            };
             files.insert(
                 song.id,
                 Files {
+                    names,
                     audio,
                     video,
                     cover,
@@ -213,6 +222,12 @@ impl Songs {
         }
     }
 
+    /// The songs of a wish, as they are written down for another day.
+    pub fn saved(&self, wish: &str) -> Vec<SavedSong> {
+        let song = |id| Some(self.files.get(id)?.names.clone());
+        parts(wish).filter_map(song).collect()
+    }
+
     /// Only files of songs in the list ever leave the computer.
     pub fn audio(&self, id: &str) -> Option<PathBuf> {
         self.files.get(id)?.audio.clone()
@@ -228,25 +243,29 @@ impl Songs {
         self.covers.get(id, path, sings)
     }
 
-    /// Songs with the typed text in their lyrics. The pages themselves find those with
-    /// a matching title or artist.
+    /// Songs that are found by more than their title and artist, in the order of the game.
+    /// The pages themselves find those with a matching name.
     pub fn search(&self, typed: &str) -> Found {
-        let query = SongQuery::new(typed.trim());
-        let hits = self.texts.iter().filter(|song| {
-            query.in_names(&song.title, &song.artist).is_none()
-                && query.in_lyrics(&song.lyrics).is_some()
-        });
-        let mut found = Found::default();
-        for song in hits {
-            found.count += 1;
-            if found.songs.len() < MAX_FOUND {
-                let words = song.lyrics.excerpt(typed.trim(), AROUND);
-                found
-                    .songs
-                    .push((song.id.clone(), words.unwrap_or_default()));
-            }
+        let typed = typed.trim();
+        let query = SongQuery::new(typed);
+        let hit = |song: &Texts| {
+            let named = query.in_names(&song.title, &song.artist);
+            named.or_else(|| query.in_lyrics(&song.lyrics))
+        };
+        let hits = self
+            .texts
+            .iter()
+            .filter_map(|song| Some((hit(song)?, song)));
+        let mut hits: Vec<_> = hits.filter(|(hit, _)| *hit > Hit::Words).collect();
+        hits.sort_by_key(|(hit, _)| *hit);
+        let found = |(_, song): &(Hit, &Texts)| {
+            let words = song.lyrics.excerpt(typed, AROUND);
+            (song.id.clone(), words.unwrap_or_default())
+        };
+        Found {
+            count: hits.len(),
+            songs: hits.iter().take(MAX_FOUND).map(found).collect(),
         }
-        found
     }
 
     /// The lyrics line by line, in the order of their times.

@@ -12,6 +12,7 @@ pub mod room;
 pub mod server;
 pub mod songs;
 pub mod sounds;
+pub mod stage;
 pub mod wishes;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
