@@ -161,6 +161,7 @@
     ("failed", "失败"),
     ("interrupted", "已中断"),
     ("in_progress", "进行中"),
+    ("paused", "已暂停"),
     ("Recording paused · F5: retry", "记录已暂停 · F5：重试"),
     ("F5: retry saving · F6: continue without recording", "F5：重新保存 · F6：不记录继续"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "已完成回合会保留在统计中。这场 Challenge 无法继续。"),

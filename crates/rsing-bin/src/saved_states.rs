@@ -1,6 +1,10 @@
 //! The files of contests and evenings that go on another day.
 
-use rsing_library::saved_states::Keeper;
+use super::App;
+use rsing_library::saved_contests::{file_of, SavedContest};
+use rsing_library::saved_states::{Found, Keeper};
+use rsing_library::stats::worker::Write;
+use rsing_library::ContestKind;
 use std::path::PathBuf;
 
 /// Two games can run at the same time, but only one of them owns the statistics. The files
@@ -26,16 +30,58 @@ impl SavedStates {
             self.keeper = Keeper::new(folder);
         }
     }
+
+    /// All contests that can go on.
+    fn contests(&self) -> impl Iterator<Item = SavedContest> + '_ {
+        let found = ContestKind::ALL.map(|kind| self.keeper.load(&file_of(kind)));
+        found.into_iter().filter_map(|found| match found {
+            Found::State(contest) => Some(contest),
+            _ => None,
+        })
+    }
+}
+
+impl App {
+    /// The statistics are open. They learn which contests can go on, and answer with the
+    /// profiles that are gone.
+    pub(super) fn report_saved_states(&mut self) {
+        self.saved_states.own();
+        let (mut contests, mut profiles) = (Vec::new(), Vec::new());
+        for contest in self.saved_states.contests() {
+            let holders = contest.people.into_iter().flat_map(|member| member.holders);
+            profiles.extend(holders.filter_map(|holder| holder.person.id));
+            contests.push(contest.id);
+        }
+        self.statistics
+            .write(Write::SavedStates { contests, profiles });
+    }
+
+    /// Whoever has no profile any more stays in every contest as a guest of the same name.
+    pub(super) fn make_guests(&mut self, deleted: &[String]) {
+        let gone = |id: &mut String| deleted.contains(id);
+        for person in &mut self.contest.people {
+            person.id.take_if(gone);
+        }
+        for mut contest in self.saved_states.contests() {
+            let members = contest.people.iter_mut();
+            let people = members.flat_map(|member| &mut member.holders);
+            let changed = people.filter_map(|holder| holder.person.id.take_if(gone));
+            if changed.count() > 0 {
+                let file = file_of(contest.kind());
+                self.saved_states.keeper.save(&file, &contest);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{theme_catalog, App};
-    use rsing_library::saved_contests::{file_of, SavedContest, SavedPlan};
-    use rsing_library::saved_states::Found;
-    use rsing_library::stats::worker::Worker;
-    use rsing_library::ContestKind;
+    use crate::stats::tests::drain;
+    use crate::theme_catalog;
+    use rsing_library::saved_contests::{SavedMember, SavedPlan};
+    use rsing_library::stats::worker::{Read, Reply, Worker};
+    use rsing_library::stats::{self as data, ContestStatus, Holder, Person, Store};
     use std::path::Path;
     use std::time::{Duration, Instant};
 
@@ -102,5 +148,130 @@ mod tests {
         assert!(home.path().join(&file).exists());
         let keeper = Keeper::new(home.path().to_path_buf());
         assert_eq!(keeper.load(&file), Found::State(contest("first")));
+    }
+
+    /// Rule 30: nobody loses a place because a profile goes.
+    #[test]
+    fn whoever_has_no_profile_any_more_stays_as_a_guest() {
+        let home = tempfile::tempdir().unwrap();
+        let [ann, ben, cleo] = ["Ann", "Ben", "Cleo"].map(|name| Person {
+            id: Some(name.to_lowercase()),
+            name: name.into(),
+        });
+        let mut statistics = Store::open(&home.path().join("statistics.sqlite3")).unwrap();
+        for person in [&ann, &ben, &cleo] {
+            statistics.profile(person).unwrap();
+        }
+        // This happened while the file was somewhere else.
+        statistics.delete_profile("ann").unwrap();
+        drop(statistics);
+        let member = |holders: &[&Person]| SavedMember {
+            holders: (0..)
+                .zip(holders)
+                .map(|(since, person)| Holder {
+                    since,
+                    person: (*person).clone(),
+                })
+                .collect(),
+            presence: Default::default(),
+            sung: 0,
+        };
+        let file = file_of(ContestKind::Teams);
+        let saved = SavedContest {
+            people: vec![member(&[&ann, &ben]), member(&[&cleo])],
+            ..contest("saved")
+        };
+        let keeper = Keeper::new(home.path().to_path_buf());
+        keeper.save(&file, &saved);
+        assert!(keeper.wait(Duration::from_secs(5)));
+
+        let mut app = game(home.path());
+        answered(&mut app);
+        let ids = |app: &App| {
+            let Found::State(contest) = app.saved_states.keeper.load::<SavedContest>(&file) else {
+                panic!("the contest is gone");
+            };
+            let names: Vec<_> = contest
+                .people
+                .iter()
+                .map(|m| m.name().to_string())
+                .collect();
+            assert_eq!(names, ["Ben", "Cleo"]);
+            let holders = contest.people.into_iter().flat_map(|m| m.holders);
+            let ids = holders.map(|holder| holder.person.id.unwrap_or_default());
+            ids.collect::<Vec<_>>()
+        };
+        drain(&mut app);
+        assert_eq!(ids(&app), ["", "ben", "cleo"]);
+
+        // And now while the contest is open.
+        app.contest.people = vec![ben, cleo.clone()];
+        app.statistics.write(Write::DeleteProfile("ben".into()));
+        drain(&mut app);
+        assert_eq!(ids(&app), ["", "", "cleo"]);
+        assert_eq!(app.contest.people, [Person::guest("Ben".into()), cleo]);
+    }
+
+    #[test]
+    fn only_a_contest_with_a_saved_state_goes_on() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("statistics.sqlite3");
+        let mut statistics = Store::open(&file).unwrap();
+        for (id, kind) in [
+            ("saved", ContestKind::Teams),
+            ("lost", ContestKind::Tournament),
+        ] {
+            let place = data::ContestPlace {
+                team: None,
+                holders: vec![Holder {
+                    since: 0,
+                    person: Person::guest("Ann".into()),
+                }],
+            };
+            let start = data::ContestStart {
+                id: id.into(),
+                kind,
+                started: 1,
+                planned: None,
+                teams: Vec::new(),
+                places: vec![place],
+            };
+            statistics.contest(&start).unwrap();
+            let round = data::ContestRound {
+                contest: id.into(),
+                number: 0,
+                mode: "medley".into(),
+                category: String::new(),
+                stage: None,
+                jokers: None,
+                ended: 2,
+                singers: vec![Default::default()],
+            };
+            statistics.contest_round(&round).unwrap();
+        }
+        drop(statistics);
+        let keeper = Keeper::new(home.path().to_path_buf());
+        keeper.save(&file_of(ContestKind::Teams), &contest("saved"));
+        assert!(keeper.wait(Duration::from_secs(5)));
+
+        let mut app = game(home.path());
+        answered(&mut app);
+        drain(&mut app);
+        let worker = app.statistics.worker.as_mut().unwrap();
+        let status = |worker: &mut Worker, id: &str| {
+            worker.read(0, Read::Contest(id.into()));
+            let started = Instant::now();
+            loop {
+                assert!(started.elapsed() < Duration::from_secs(5));
+                for reply in worker.poll() {
+                    if let Reply::Contest(_, past) = reply {
+                        return past.unwrap().unwrap().status;
+                    }
+                }
+                std::thread::yield_now();
+            }
+        };
+        assert_eq!(status(worker, "saved"), ContestStatus::Paused);
+        assert_eq!(status(worker, "lost"), ContestStatus::Aborted);
     }
 }

@@ -337,7 +337,7 @@ mod tests {
         };
         assert_eq!(bar_column(&page, View::Highscores), Some((2, 10_000)));
         assert_eq!(bar_column(&page, View::Songs), None, "nobody has sung");
-        // These are the points of a tournament.
+        // These are the points of a contest.
         assert_eq!(bar_column(&page, View::Standings), None);
     }
 

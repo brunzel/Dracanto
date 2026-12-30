@@ -2085,8 +2085,6 @@ pub(super) mod tests {
                 scored: 1,
                 streak: 1,
             }],
-            round: None,
-            by_mode: None,
             contest: None,
         };
         store.finish(&finish).unwrap();
@@ -2374,8 +2372,6 @@ pub(super) mod tests {
                 difficulties: vec!["easy".into(); 2],
                 changed: false,
                 scores: points.map(score).to_vec(),
-                round: None,
-                by_mode: None,
                 contest: None,
             };
             app.statistics.write(Write::Start(Box::new(start)));

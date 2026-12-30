@@ -161,6 +161,7 @@
     ("failed", "nabigo"),
     ("interrupted", "naputol"),
     ("in_progress", "nagpapatuloy"),
+    ("paused", "nakahinto muna"),
     ("Recording paused · F5: retry", "Nakahinto ang pagtatala · F5: subukang muli"),
     ("F5: retry saving · F6: continue without recording", "F5: i-save muli · F6: ituloy nang walang pagtatala"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "Mananatili sa estadistika ang natapos na round. Hindi na maitutuloy ang Challenge na ito."),

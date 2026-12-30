@@ -656,6 +656,7 @@ impl App {
             return;
         };
         self.contest.begin(party.into(), people);
+        self.record_contest_start();
         self.contest.page = Page::Round;
         self.request_averages();
     }

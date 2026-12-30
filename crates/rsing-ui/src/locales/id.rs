@@ -161,6 +161,7 @@
     ("failed", "gagal"),
     ("interrupted", "terhenti"),
     ("in_progress", "berlangsung"),
+    ("paused", "dijeda"),
     ("Recording paused · F5: retry", "Pencatatan dijeda · F5: coba lagi"),
     ("F5: retry saving · F6: continue without recording", "F5: coba simpan lagi · F6: lanjut tanpa mencatat"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "Putaran selesai tetap dalam statistik. Challenge ini tidak dapat dilanjutkan."),

@@ -279,6 +279,7 @@ const MESSAGES: &[[&str; 5]] = &[
     ["failed", "Fehlgeschlagen", "Fallido", "Échec", "Fallito"],
     ["interrupted", "Unterbrochen", "Interrumpido", "Interrompu", "Interrotto"],
     ["in_progress", "Läuft", "En curso", "En cours", "In corso"],
+    ["paused", "Pausiert", "En pausa", "En pause", "In pausa"],
     ["Recording paused · F5: retry", "Erfassung pausiert · F5: erneut versuchen", "Registro pausado · F5: reintentar", "Enregistrement suspendu · F5 : réessayer", "Registrazione sospesa · F5: riprova"],
     ["F5: retry saving · F6: continue without recording", "F5: Speichern erneut versuchen · F6: ohne Aufzeichnung weitermachen", "F5: reintentar · F6: continuar sin registrar", "F5 : réessayer · F6 : continuer sans enregistrer", "F5: riprova · F6: continua senza registrare"],
     ["Completed rounds stay in statistics. This Challenge cannot be resumed.", "Abgeschlossene Runden bleiben gespeichert. Die Challenge kann nicht fortgesetzt werden.", "Las rondas completadas quedan guardadas. No se puede reanudar este Challenge.", "Les manches terminées restent enregistrées. Ce Challenge ne pourra pas reprendre.", "I turni completati restano salvati. Il Challenge non può essere ripreso."],

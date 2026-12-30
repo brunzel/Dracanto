@@ -161,6 +161,7 @@
     ("failed", "विफल"),
     ("interrupted", "बाधित"),
     ("in_progress", "जारी"),
+    ("paused", "रुका हुआ"),
     ("Recording paused · F5: retry", "रिकॉर्ड रुका है · F5: फिर कोशिश"),
     ("F5: retry saving · F6: continue without recording", "F5: फिर सहेजें · F6: बिना रिकॉर्ड जारी रखें"),
     ("Completed rounds stay in statistics. This Challenge cannot be resumed.", "पूरे दौर आँकड़ों में रहेंगे। यह Challenge फिर जारी नहीं किया जा सकेगा।"),
