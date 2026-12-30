@@ -12,6 +12,8 @@ pub mod facts;
 mod files;
 pub mod folders;
 pub mod playlists;
+pub mod saved_contests;
+pub mod saved_states;
 pub mod scanner;
 pub mod search;
 pub mod settings;

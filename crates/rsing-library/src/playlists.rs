@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::search::fold;
@@ -28,7 +29,8 @@ const NAMELESS: &str = "Playlist";
 /// The extension of the files of UltraStar.
 pub const EXTENSION: &str = "upl";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PlaylistSong {
     /// [`crate::SongFacts::key`]; empty for a song that was never seen.
     pub key: String,
