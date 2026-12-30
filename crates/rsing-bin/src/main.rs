@@ -172,11 +172,12 @@ const NO_GRAPHICS: &str =
 fn configure_surface(
     surface: &wgpu::Surface,
     device: &wgpu::Device,
+    frames: &whole_frame::WholeFrames,
     format: wgpu::TextureFormat,
     alpha_mode: wgpu::CompositeAlphaMode,
     size: winit::dpi::PhysicalSize<u32>,
 ) {
-    surface.configure(device, &whole_frame::window_setup(format, alpha_mode, size));
+    surface.configure(device, &frames.window_setup(format, alpha_mode, size));
 }
 
 /// What a frame is drawn on.
@@ -218,7 +219,7 @@ impl Canvas {
                     wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated
                 ) {
                     let alpha = wgpu::CompositeAlphaMode::Auto;
-                    configure_surface(surface, device, format, alpha, window.inner_size());
+                    configure_surface(surface, device, frames, format, alpha, window.inner_size());
                 }
                 None
             }
@@ -699,7 +700,7 @@ impl App {
             video_renderer: None,
             surface: None,
             surface_format: wgpu::TextureFormat::Rgba8Unorm,
-            whole_frames: Default::default(),
+            whole_frames: whole_frame::WholeFrames::new(wgpu::TextureUsages::RENDER_ATTACHMENT),
             game: Game::new(library),
             settings,
             #[cfg(test)]
@@ -3614,9 +3615,11 @@ impl ApplicationHandler for AppHolder {
             .copied()
             .unwrap_or(caps.formats[0]);
         let pipeline_format = format;
+        app.whole_frames = whole_frame::WholeFrames::new(caps.usages);
         configure_surface(
             &surface,
             &gpu.device,
+            &app.whole_frames,
             format,
             caps.alpha_modes[0],
             window.inner_size(),
@@ -3658,6 +3661,7 @@ impl ApplicationHandler for AppHolder {
                     configure_surface(
                         surface,
                         &renderer.gpu().device,
+                        &app.whole_frames,
                         app.surface_format,
                         wgpu::CompositeAlphaMode::Auto,
                         size,

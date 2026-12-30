@@ -10,29 +10,10 @@ use rsing_render::Gpu;
 use std::sync::Arc;
 use wgpu::util::TextureBlitter;
 
-/// How the window is set up. `Fifo` exists everywhere and never shows parts of two
-/// frames. `AutoVsync` would take `FifoRelaxed` where the driver offers it, which
-/// shows a late frame in the middle of the picture.
-pub(crate) fn window_setup(
-    format: wgpu::TextureFormat,
-    alpha_mode: wgpu::CompositeAlphaMode,
-    size: winit::dpi::PhysicalSize<u32>,
-) -> wgpu::SurfaceConfiguration {
-    wgpu::SurfaceConfiguration {
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        format,
-        width: size.width.max(1),
-        height: size.height.max(1),
-        present_mode: wgpu::PresentMode::Fifo,
-        alpha_mode,
-        view_formats: vec![],
-        desired_maximum_frame_latency: 2,
-    }
-}
-
-/// Keeps the sheet from frame to frame, as long as the window stays the same.
-#[derive(Default)]
+/// Knows how the window takes a frame, and keeps the sheet from frame to frame as
+/// long as the window stays the same.
 pub(crate) struct WholeFrames {
+    offered: wgpu::TextureUsages,
     sheet: Option<Sheet>,
 }
 
@@ -40,14 +21,48 @@ pub(crate) struct WholeFrames {
 #[derive(Clone)]
 pub(crate) struct Sheet {
     texture: wgpu::Texture,
-    copy: Arc<TextureBlitter>,
+    /// Draws the frame on a window that takes no copies.
+    painter: Option<Arc<TextureBlitter>>,
 }
 
 impl WholeFrames {
+    /// For a window whose images offer these usages.
+    pub(crate) fn new(offered: wgpu::TextureUsages) -> Self {
+        Self {
+            offered,
+            sheet: None,
+        }
+    }
+
+    /// How the window is set up. `Fifo` exists everywhere and never shows parts of
+    /// two frames. `AutoVsync` would take `FifoRelaxed` where the driver offers it,
+    /// which shows a late frame in the middle of the picture.
+    pub(crate) fn window_setup(
+        &self,
+        format: wgpu::TextureFormat,
+        alpha_mode: wgpu::CompositeAlphaMode,
+        size: winit::dpi::PhysicalSize<u32>,
+    ) -> wgpu::SurfaceConfiguration {
+        wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (self.offered & wgpu::TextureUsages::COPY_DST),
+            format,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode: wgpu::PresentMode::Fifo,
+            alpha_mode,
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+        }
+    }
+
     /// A sheet in the size and format of the image that the window shows next.
     pub(crate) fn sheet(&mut self, device: &wgpu::Device, window: &wgpu::Texture) -> Sheet {
+        let copies = window.usage().contains(wgpu::TextureUsages::COPY_DST);
         let fits = |sheet: &Sheet| {
-            sheet.texture.size() == window.size() && sheet.texture.format() == window.format()
+            sheet.texture.size() == window.size()
+                && sheet.texture.format() == window.format()
+                && sheet.painter.is_none() == copies
         };
         if let Some(sheet) = self.sheet.as_ref().filter(|sheet| fits(sheet)) {
             return sheet.clone();
@@ -61,10 +76,14 @@ impl WholeFrames {
                 dimension: wgpu::TextureDimension::D2,
                 format: window.format(),
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                    | if copies {
+                        wgpu::TextureUsages::COPY_SRC
+                    } else {
+                        wgpu::TextureUsages::TEXTURE_BINDING
+                    },
                 view_formats: &[],
             }),
-            copy: Arc::new(TextureBlitter::new(device, window.format())),
+            painter: (!copies).then(|| Arc::new(TextureBlitter::new(device, window.format()))),
         };
         self.sheet.insert(sheet).clone()
     }
@@ -75,23 +94,32 @@ impl Sheet {
         &self.texture
     }
 
-    /// Puts the finished frame on the image of the window. It is drawn and not
-    /// copied, because OpenGL allows nothing else there, and nothing is cleared
-    /// before.
+    /// Puts the finished frame on the image of the window. A copy of the whole image
+    /// needs no clearing before. OpenGL takes no copies there; the frame is drawn
+    /// then, and wgpu makes the image black in the same submission just before.
     pub(crate) fn hand_over(&self, gpu: &Gpu, window: &wgpu::Texture) {
-        let view =
-            |texture: &wgpu::Texture| texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("rsing-whole-frame"),
             });
-        self.copy.copy(
-            &gpu.device,
-            &mut encoder,
-            &view(&self.texture),
-            &view(window),
-        );
+        if let Some(painter) = &self.painter {
+            let view = |texture: &wgpu::Texture| {
+                texture.create_view(&wgpu::TextureViewDescriptor::default())
+            };
+            painter.copy(
+                &gpu.device,
+                &mut encoder,
+                &view(&self.texture),
+                &view(window),
+            );
+        } else {
+            encoder.copy_texture_to_texture(
+                self.texture.as_image_copy(),
+                window.as_image_copy(),
+                window.size(),
+            );
+        }
         gpu.queue.submit([encoder.finish()]);
     }
 }
@@ -100,9 +128,9 @@ impl Sheet {
 mod tests {
     use super::*;
     use rsing_render::{
-        create_gpu, offscreen_target, readback_rgba8, Color, DrawList, Renderer, Target,
-        TextRenderer,
+        create_gpu, readback_rgba8, Color, DrawList, Renderer, Target, TextRenderer,
     };
+    use wgpu::TextureUsages;
 
     const RED: Color = Color::rgb8(255, 0, 0);
     const GREEN: Color = Color::rgb8(0, 255, 0);
@@ -117,8 +145,40 @@ mod tests {
         }
     }
 
+    /// An image as a window gives it: one that takes copies, or one that does not.
+    fn window_image(gpu: &Gpu, [width, height]: [u32; 2], copies: bool) -> wgpu::Texture {
+        let copied = if copies {
+            TextureUsages::COPY_DST
+        } else {
+            TextureUsages::empty()
+        };
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC | copied,
+            view_formats: &[],
+        })
+    }
+
     #[test]
-    fn the_window_shows_a_frame_only_when_it_is_finished() {
+    fn a_window_that_takes_copies_shows_a_frame_only_when_it_is_finished() {
+        shows_only_finished_frames(true);
+    }
+
+    #[test]
+    fn a_window_without_copies_shows_a_frame_only_when_it_is_finished() {
+        shows_only_finished_frames(false);
+    }
+
+    fn shows_only_finished_frames(copies: bool) {
         let Some(gpu) = create_gpu() else {
             eprintln!("skipped: no GPU");
             return;
@@ -136,11 +196,12 @@ mod tests {
             pixels[at..at + 4].to_vec()
         };
         // It still shows the frame before.
-        let (window, _) = offscreen_target(&gpu.device, w, h);
+        let window = window_image(&gpu, [w, h], copies);
         draw(&window, Some(RED), &DrawList::new());
         let before = readback_rgba8(&gpu, &window, w, h);
 
-        let sheet = WholeFrames::default().sheet(&gpu.device, &window);
+        let sheet = WholeFrames::new(TextureUsages::RENDER_ATTACHMENT).sheet(&gpu.device, &window);
+        assert_eq!(sheet.painter.is_none(), copies);
         draw(sheet.texture(), Some(BLUE), &DrawList::new());
         assert_eq!(
             readback_rgba8(&gpu, &window, w, h),
@@ -166,8 +227,8 @@ mod tests {
             eprintln!("skipped: no GPU");
             return;
         };
-        let window = |w, h| offscreen_target(&gpu.device, w, h).0;
-        let mut frames = WholeFrames::default();
+        let window = |w, h| window_image(&gpu, [w, h], true);
+        let mut frames = WholeFrames::new(TextureUsages::RENDER_ATTACHMENT);
         let first = frames.sheet(&gpu.device, &window(64, 40)).texture;
         assert_eq!(
             first,
@@ -177,19 +238,33 @@ mod tests {
         let larger = frames.sheet(&gpu.device, &window(80, 40)).texture;
         assert_ne!(first, larger);
         assert_eq!((larger.width(), larger.height()), (80, 40));
+        let painted = frames.sheet(&gpu.device, &window_image(&gpu, [80, 40], false));
+        assert_ne!(larger, painted.texture, "it has to be drawn and not copied");
+    }
+
+    fn setup(offered: TextureUsages, w: u32, h: u32) -> wgpu::SurfaceConfiguration {
+        WholeFrames::new(offered).window_setup(
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::CompositeAlphaMode::Auto,
+            winit::dpi::PhysicalSize::new(w, h),
+        )
     }
 
     #[test]
     fn a_late_frame_never_cuts_the_picture() {
-        let setup = |w, h| {
-            window_setup(
-                wgpu::TextureFormat::Bgra8Unorm,
-                wgpu::CompositeAlphaMode::Auto,
-                winit::dpi::PhysicalSize::new(w, h),
-            )
-        };
-        assert_eq!(setup(1920, 1200).present_mode, wgpu::PresentMode::Fifo);
+        let window = setup(TextureUsages::RENDER_ATTACHMENT, 1920, 1200);
+        assert_eq!(window.present_mode, wgpu::PresentMode::Fifo);
         // A minimized window has no size, and a surface needs one.
-        assert_eq!((setup(0, 0).width, setup(0, 0).height), (1, 1));
+        let minimized = setup(TextureUsages::RENDER_ATTACHMENT, 0, 0);
+        assert_eq!((minimized.width, minimized.height), (1, 1));
+    }
+
+    #[test]
+    fn the_window_is_asked_for_copies_only_where_it_offers_them() {
+        let drawn = TextureUsages::RENDER_ATTACHMENT;
+        assert_eq!(setup(drawn, 64, 40).usage, drawn);
+        let copied = drawn | TextureUsages::COPY_DST;
+        let offered = copied | TextureUsages::COPY_SRC | TextureUsages::TEXTURE_BINDING;
+        assert_eq!(setup(offered, 64, 40).usage, copied);
     }
 }

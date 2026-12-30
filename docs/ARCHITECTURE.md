@@ -588,9 +588,11 @@ The camera takes the place of the song video. The rest of the game knows a `Came
 - **Layout.** Screens are designed for 1280x720 and scaled by the smaller side. The window cannot
   become smaller than half of that, because texts would cover each other.
 - **The window gets whole frames only.** A frame takes several submissions, first the background
-  alone. It is drawn on a texture of its own and handed to the window in one step that clears nothing
-  before (`whole_frame.rs` in `rsing-bin`). Drawn straight on the image of the window, unfinished frames
-  can be seen as a short veil in the color of the theme where a system shows that image too early.
+  alone. It is drawn on a texture of its own and handed to the window in one step (`whole_frame.rs` in
+  `rsing-bin`). Drawn straight on the image of the window, unfinished frames can be seen as a short veil
+  in the color of the theme where a system shows that image too early. The finished frame is copied:
+  wgpu clears an image before anything is drawn on it, but not before a copy of the whole image. OpenGL
+  takes no copies there, so the frame is drawn after that clearing, in the same submission.
 - **The window waits for the screen with `Fifo`.** `AutoVsync` of wgpu becomes `FifoRelaxed` where the
   driver offers it, as on AMD with Vulkan, and a late frame then cuts the picture.
 - **At most 60 frames per second,** without catching up after a delay. Faster drawing would
