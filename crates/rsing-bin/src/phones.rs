@@ -294,11 +294,12 @@ impl App {
             let everybody = self.phone_desk.room().map(Room::everybody);
             let names = everybody.into_iter().flatten().map(|singer| singer.name);
             names.collect()
-        } else if let Some(party) = &self.contest.party {
-            named(&party.names)
-        } else if let Some(challenge) = &self.challenge {
-            let mut names: Vec<_> = challenge.standings.iter().map(|s| s.name.clone()).collect();
-            names.sort();
+        } else if let Some(game) = &self.contest.game {
+            let mut names = game.names();
+            // Teams keep theirs together.
+            if game.kind() != rsing_library::ContestKind::Teams {
+                names.sort();
+            }
             named(&names)
         } else {
             match self.singers() {

@@ -520,10 +520,8 @@ impl App {
 
     /// The song that is counted in has a chart or audio that does not work.
     pub(super) fn refuse_song(&mut self, notice: &'static str) {
-        if self.challenge.is_some() {
-            self.discard_challenge_song();
-        } else if self.contest.party.is_some() {
-            self.discard_party_song();
+        if self.in_contest() {
+            self.discard_contest_song();
         } else if self.open_mic.page.running {
             self.open_mic.page.notice = Some(notice);
         } else {

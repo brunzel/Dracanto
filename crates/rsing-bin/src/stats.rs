@@ -1290,22 +1290,23 @@ impl App {
         engine: &rsing_ui::GameplayEngine,
     ) -> Option<Recording> {
         if self.statistics.suspended
-            || (self.challenge.is_some() && self.statistics.tournament.is_none())
+            || (self.contest.challenge().is_some() && self.statistics.tournament.is_none())
         {
             return None;
         }
         self.statistics.worker.as_ref()?;
-        let players = if let (Some(t), Some(c)) = (&self.statistics.tournament, &self.challenge) {
-            c.current()?
-                .players
-                .iter()
-                .map(|&p| t.players[p].clone())
-                .collect()
-        } else if let Some(singers) = self.party_singers() {
-            singers
-        } else {
-            self.statistics.roster.clone()
-        };
+        let players =
+            if let (Some(t), Some(c)) = (&self.statistics.tournament, self.contest.challenge()) {
+                c.current()?
+                    .players
+                    .iter()
+                    .map(|&p| t.players[p].clone())
+                    .collect()
+            } else if let Some(singers) = self.party_singers() {
+                singers
+            } else {
+                self.statistics.roster.clone()
+            };
         let id = data::new_id();
         let difficulties = engine.difficulties();
         let part = |player| part_number(engine.part(player));
@@ -1316,7 +1317,7 @@ impl App {
             players,
             difficulties: level_names(difficulties),
             parts: (0..engine.num_players).map(part).collect(),
-            mode: if self.challenge.is_some() {
+            mode: if self.contest.challenge().is_some() {
                 "challenge"
             } else {
                 "sing"
@@ -1361,7 +1362,7 @@ impl App {
             .collect();
         let recorded = |round: &rsing_ui::challenge::Round| round.mode.medley().is_none();
         let round = if status == "completed" {
-            if let (Some(t), Some(c)) = (&self.statistics.tournament, &self.challenge) {
+            if let (Some(t), Some(c)) = (&self.statistics.tournament, self.contest.challenge()) {
                 c.completed.checked_sub(1).and_then(|n| {
                     c.rounds.get(n).map(|r| data::RoundResult {
                         tournament: t.id.clone(),
@@ -2144,9 +2145,10 @@ mod tests {
         };
         app.statistics.write(Write::Tournament(t.clone()));
         app.statistics.tournament = Some(t);
-        app.challenge = rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0);
+        app.contest.game =
+            rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0).map(Into::into);
         for _ in 0..2 {
-            let c = app.challenge.as_mut().unwrap();
+            let c = app.contest.challenge_mut().unwrap();
             c.draw_song(&[0], 0.0);
             let names = c
                 .current()
@@ -2162,7 +2164,7 @@ mod tests {
             app.finish_song();
             app.finish_song();
         }
-        assert_eq!(app.challenge.as_ref().unwrap().completed, 2);
+        assert_eq!(app.contest.challenge().unwrap().completed, 2);
         drain(&mut app);
         app.statistics.ui.query.view = View::Party;
         app.open_stats();

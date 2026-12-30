@@ -516,10 +516,10 @@ impl App {
         };
         session.state.field = MicField::Delay;
         // Nobody could be quiet for it during a party.
-        let party = self.challenge.is_some() || self.contest.party.is_some();
+        let party = self.contest.game.is_some() || self.open_mic.page.running;
         if session.delay_test.is_some() {
             session.stop_delay_test();
-        } else if session.can_measure() && !party && !self.open_mic.page.running {
+        } else if session.can_measure() && !party {
             session.start_delay_test();
         }
     }

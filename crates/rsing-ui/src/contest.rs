@@ -8,6 +8,9 @@ use rsing_library::{GroupBy, Settings, SongIndexEntry};
 use crate::rng::Lcg;
 use crate::rules::Mode;
 
+mod game;
+pub use game::{Call, Game};
+
 /// Where the songs of a contest come from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Source {

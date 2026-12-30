@@ -393,14 +393,14 @@ mod tests {
         app.settings.stage_view = Lyrics;
         assert_eq!(app.stage_view(), Lyrics);
         let names = vec!["A".into(), "B".into()];
-        app.challenge = rsing_ui::challenge::Challenge::new(names, 1, 0);
+        app.contest.game = rsing_ui::challenge::Challenge::new(names, 1, 0).map(Into::into);
         assert_eq!(app.stage_view(), Focus);
         assert_eq!(app.settings.stage_view, Lyrics, "for the next song");
         for expected in [Full, Focus, Full] {
             app.key_down(KeyCode::KeyV, None);
             assert_eq!(app.stage_view(), expected);
         }
-        app.challenge = None;
+        app.contest.game = None;
         app.settings.stage_view = Focus;
         app.key_down(KeyCode::KeyV, None);
         assert_eq!(app.stage_view(), Lyrics);
@@ -414,7 +414,7 @@ mod tests {
                 (app.medley.enabled, app.medley.played, app.medley.total) = (true, 1, 5);
             } else {
                 let names = vec!["A".into(), "B".into()];
-                app.challenge = rsing_ui::challenge::Challenge::new(names, 1, 0);
+                app.contest.game = rsing_ui::challenge::Challenge::new(names, 1, 0).map(Into::into);
             }
             if let Screen::Gameplay(session) = &mut app.screen {
                 session.playback.restartable = false;

@@ -529,9 +529,7 @@ struct App {
     party_menu: rsing_ui::mode_cards::CardPage,
     medley: medley::MedleyMode,
     challenge_setup: rsing_ui::challenge::Setup,
-    challenge: Option<rsing_ui::challenge::Challenge>,
-    challenge_error: Option<&'static str>,
-    /// Team party, options and rules of contests.
+    /// The contest that is running, its people and its rules.
     contest: party::Contest,
     statistics: stats::Statistics,
     settings_page: rsing_ui::SettingsPage,
@@ -728,8 +726,6 @@ impl App {
             party_menu,
             medley: medley::MedleyMode::new(),
             challenge_setup,
-            challenge: None,
-            challenge_error: None,
             contest,
             statistics: Default::default(),
             settings_page: Default::default(),
@@ -1475,7 +1471,7 @@ impl App {
     /// each other without an end.
     /// The video collage, whose song is heard, plays behind this screen.
     fn shows_collage(&self) -> bool {
-        let drawn = self.challenge.as_ref().and_then(|c| c.current());
+        let drawn = self.contest.challenge().and_then(|c| c.current());
         let drawn = drawn.is_some_and(|round| round.song.is_some());
         let party = self.game.state == AppState::Party && !self.party_shows_collage();
         self.settings.background_mode == "collage"
@@ -2093,8 +2089,8 @@ impl App {
                 .and_then(|index| self.game.library.get(index))
                 .cloned()
         } else if self.game.state == AppState::ChallengeRound {
-            self.challenge
-                .as_ref()
+            self.contest
+                .challenge()
                 .and_then(|c| c.current())
                 .and_then(|r| r.song)
                 .and_then(|index| self.game.library.get(index))
@@ -2109,7 +2105,7 @@ impl App {
             entry
         });
         self.song_preview.update(preview_entry.as_ref(), dt_ms);
-        if let Some(challenge) = &mut self.challenge {
+        if let Some(challenge) = self.contest.challenge_mut() {
             let audio_ms = preview_entry
                 .as_ref()
                 .and_then(|entry| self.song_preview.audio_position_ms(&entry.txt_path));
@@ -2139,26 +2135,18 @@ impl App {
             self.model_test.occluded,
             motion_policy,
         );
-        if matches!(
-            self.game.state,
-            AppState::ChallengeRound | AppState::ChallengeTable
-        ) {
-            if let Some(challenge) = &mut self.challenge {
-                if motion_policy.reduced() {
-                    challenge.presentation_ms = 60_000.;
-                }
-                challenge.presentation_ms =
-                    (challenge.presentation_ms + self.ui_motion.dt).min(60_000.0);
+        // A Challenge moves only on its own pages.
+        let moves = self.contest.challenge().is_none()
+            || matches!(
+                self.game.state,
+                AppState::ChallengeRound | AppState::ChallengeTable
+            );
+        if let Some(game) = self.contest.game.as_mut().filter(|_| moves) {
+            let shown_ms = game.presentation_ms();
+            if motion_policy.reduced() {
+                *shown_ms = 60_000.;
             }
-        }
-
-        if let Some(party) = &mut self.contest.party {
-            let shown = if motion_policy.reduced() {
-                60_000.
-            } else {
-                party.presentation_ms
-            };
-            party.presentation_ms = (shown + self.ui_motion.dt).min(60_000.0);
+            *shown_ms = (*shown_ms + self.ui_motion.dt).min(60_000.0);
         }
 
         self.ui_motion.countdown.observe(
@@ -2177,8 +2165,8 @@ impl App {
                     | u64::from(self.statistics.profile_deleting)
             }
             AppState::ChallengeRound | AppState::ChallengeTable => self
-                .challenge
-                .as_ref()
+                .contest
+                .challenge()
                 .map_or(0, |c| (c.rounds.len() as u64) << 32 | c.completed as u64),
             AppState::Party => self.contest.page_key(),
             _ => 0,
@@ -2486,7 +2474,7 @@ impl App {
         }
         let has_challenge_cover = game.state == AppState::ChallengeRound
             && image_renderer.is_some()
-            && self.challenge.as_ref().is_some_and(|challenge| {
+            && self.contest.challenge().is_some_and(|challenge| {
                 challenge
                     .current()
                     .and_then(|r| r.song)
@@ -2577,16 +2565,16 @@ impl App {
             | AppState::ChallengeTable
             | AppState::ConfirmChallengeExit => {
                 let drawn = self
-                    .challenge
-                    .as_ref()
+                    .contest
+                    .challenge()
                     .and_then(|challenge| challenge.current()?.song)
                     .and_then(|index| game.library.get(index));
                 rsing_ui::challenge_screen::draw(
                     game.state,
                     &self.challenge_setup,
-                    self.challenge.as_ref(),
+                    self.contest.challenge(),
                     &game.library,
-                    self.challenge_error,
+                    self.contest.notice,
                     has_challenge_cover,
                     drawn.and_then(|song| song_preview.audio_duration_ms(&song.txt_path)),
                     drawn.and_then(|song| song_preview.words(&song.txt_path)),
@@ -3212,7 +3200,7 @@ impl App {
         }
         if game.state == AppState::ChallengeRound {
             if let (Some(challenge), Some(images)) =
-                (self.challenge.as_ref(), image_renderer.as_mut())
+                (self.contest.challenge(), image_renderer.as_mut())
             {
                 if let Some(song) = challenge
                     .current()

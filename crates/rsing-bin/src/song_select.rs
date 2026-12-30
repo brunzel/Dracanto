@@ -240,7 +240,7 @@ impl App {
             return;
         };
         let singing = matches!(self.screen, Screen::Gameplay(_));
-        if !library_may_change(self.game.state) || self.contest.party.is_some() || singing {
+        if !library_may_change(self.game.state) || self.contest.party().is_some() || singing {
             return;
         }
         match reading.try_recv() {
@@ -261,7 +261,7 @@ impl App {
                 self.panels.skipped = library.skipped;
                 // These knew the songs by their places.
                 self.medley.queue.clear();
-                self.challenge = None;
+                self.contest.game = None;
                 self.background_collage.refresh();
                 self.panels.library_changed(&self.game.library);
                 self.renew_contest_source();

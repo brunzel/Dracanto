@@ -237,7 +237,7 @@ impl App {
         let (typed, panels) = self.panels.seen();
         let stats = &self.statistics;
         let page = &stats.ui;
-        let round = self.challenge.as_ref().map(|c| {
+        let round = self.contest.challenge().map(|c| {
             let round = c.current().map(|r| (r.song, r.choice, r.jokers));
             (c.focus as u8, c.completed, round)
         });

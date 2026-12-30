@@ -253,7 +253,7 @@ impl App {
                     players.focus = players.start_focus();
                 }
                 if self.game.state == AppState::ChallengeRound && command == Command::Confirm {
-                    if let Some(c) = &mut self.challenge {
+                    if let Some(c) = self.contest.challenge_mut() {
                         c.focus = rsing_ui::challenge::RoundFocus::Primary;
                     }
                 }
@@ -336,7 +336,7 @@ impl App {
             }
             Action::Party(target) => self.party_click(target),
             Action::ChallengeChoice(field, steps) => {
-                if let Some(c) = self.challenge.as_mut().filter(|c| c.chooses()) {
+                if let Some(c) = self.contest.challenge_mut().filter(|c| c.chooses()) {
                     c.focus = field;
                     c.change_choice(field, steps);
                 }
@@ -500,7 +500,7 @@ impl App {
                     Some(Action::ChallengeChoice(field, _)) => Some(field),
                     _ => None,
                 };
-                if let Some(c) = &mut self.challenge {
+                if let Some(c) = self.contest.challenge_mut() {
                     c.change_choice(below.unwrap_or(c.focus), steps);
                 }
             }
@@ -863,7 +863,9 @@ mod tests {
             (AppState::ChallengeTable, AppState::ConfirmChallengeExit),
         ] {
             let mut app = app();
-            app.challenge = rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0);
+            app.contest.game =
+                rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0)
+                    .map(Into::into);
             app.game.state = parent;
             for cancel in [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Escape] {
                 app.dialog_focus = Abort;
@@ -984,16 +986,17 @@ mod tests {
         use rsing_ui::challenge::RoundFocus;
         let mut app = app();
         app.game.state = AppState::ChallengeRound;
-        app.challenge = rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0);
-        app.challenge.as_mut().unwrap().choices =
+        app.contest.game =
+            rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0).map(Into::into);
+        app.contest.challenge_mut().unwrap().choices =
             rsing_ui::contest::choices(&app.game.library, Vec::new());
         app.key_down(KeyCode::ArrowUp, None);
-        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Kind);
+        assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Kind);
         app.key_down(KeyCode::ArrowRight, None);
-        let choice = |app: &App| app.challenge.as_ref().unwrap().current().unwrap().choice;
+        let choice = |app: &App| app.contest.challenge().unwrap().current().unwrap().choice;
         assert_eq!(choice(&app), [1, 0]);
         app.key_down(KeyCode::Enter, None);
-        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Value);
+        assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Value);
         app.key_down(KeyCode::ArrowRight, None);
         assert_eq!(choice(&app), [1, 1]);
         // The wheel turns the field below the pointer, or else the one with the focus.
@@ -1003,22 +1006,25 @@ mod tests {
         target(&mut app, Action::ChallengeChoice(RoundFocus::Kind, 1));
         app.mouse_wheel(winit::event::MouseScrollDelta::LineDelta(0.0, 1.0));
         assert_eq!(choice(&app), [0, 0]);
-        app.challenge.as_mut().unwrap().focus = RoundFocus::Kind;
+        app.contest.challenge_mut().unwrap().focus = RoundFocus::Kind;
         app.key_down(KeyCode::ArrowUp, None);
-        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Table);
+        assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Table);
         app.key_down(KeyCode::ArrowDown, None);
         app.key_down(KeyCode::ArrowDown, None);
-        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Primary);
+        assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Primary);
         assert_eq!(
-            app.challenge.as_ref().unwrap().current().unwrap().song,
+            app.contest.challenge().unwrap().current().unwrap().song,
             None
         );
         app.key_down(KeyCode::Enter, None);
         app.key_down(KeyCode::ArrowUp, None);
-        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Table);
+        assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Table);
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ChallengeTable);
-        assert_eq!(app.challenge.as_ref().unwrap().current().unwrap().jokers, 5);
+        assert_eq!(
+            app.contest.challenge().unwrap().current().unwrap().jokers,
+            5
+        );
     }
 
     #[test]
@@ -1057,24 +1063,27 @@ mod tests {
         // By folders, and of these the first one.
         app.mouse_action(Action::ChallengeChoice(RoundFocus::Kind, 1));
         app.mouse_action(Action::Command(Command::Random));
-        let round = app.challenge.as_ref().unwrap().current().unwrap();
+        let round = app.contest.challenge().unwrap().current().unwrap();
         let pair = round.players;
         let selected = round.song.unwrap();
         assert_eq!(app.game.library[selected].category, "A");
         assert_eq!(round.jokers, 5);
         // Tab selects the table; it must never silently spend a joker.
         app.key_down(KeyCode::Tab, None);
-        assert_eq!(app.challenge.as_ref().unwrap().current().unwrap().jokers, 5);
+        assert_eq!(
+            app.contest.challenge().unwrap().current().unwrap().jokers,
+            5
+        );
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ChallengeTable);
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ChallengeRound);
         // Left selects the joker, but a direct Sing click still means Sing.
         app.key_down(KeyCode::ArrowLeft, None);
-        assert_eq!(app.challenge.as_ref().unwrap().focus, RoundFocus::Joker);
+        assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Joker);
         // Another choice changes neither the song nor the jokers.
         app.mouse_action(Action::ChallengeChoice(RoundFocus::Value, 1));
-        let round = app.challenge.as_ref().unwrap().current().unwrap();
+        let round = app.contest.challenge().unwrap().current().unwrap();
         assert_eq!((round.choice, round.jokers), ([1, 1], 5));
         assert_eq!(round.song, Some(selected));
         app.mouse_action(Action::Command(Command::Confirm));
@@ -1082,26 +1091,26 @@ mod tests {
         assert_eq!(app.game.session.num_players, 2);
         assert_eq!(
             app.game.players.names[0],
-            app.challenge.as_ref().unwrap().standings[pair[0]].name
+            app.contest.challenge().unwrap().standings[pair[0]].name
         );
         app.mouse_button(winit::event::MouseButton::Right, true);
         assert_eq!(app.game.state, AppState::ChallengeRound);
         app.key_down(KeyCode::Enter, None);
         app.begin_gameplay(); // Missing synthetic chart must not award a draw.
         assert_eq!(app.game.state, AppState::ChallengeRound);
-        assert!(app.challenge_error.is_some());
-        assert_eq!(app.challenge.as_ref().unwrap().completed, 0);
-        let jokers = |app: &App| app.challenge.as_ref().unwrap().current().unwrap().jokers;
+        assert!(app.contest.notice.is_some());
+        assert_eq!(app.contest.challenge().unwrap().completed, 0);
+        let jokers = |app: &App| app.contest.challenge().unwrap().current().unwrap().jokers;
         let before = jokers(&app);
         assert_eq!(
-            app.challenge.as_ref().unwrap().current().unwrap().song,
+            app.contest.challenge().unwrap().current().unwrap().song,
             None
         );
         app.mouse_action(Action::Command(Command::Random));
-        let redrawn = app.challenge.as_ref().unwrap().current().unwrap().song;
+        let redrawn = app.contest.challenge().unwrap().current().unwrap().song;
         assert!(redrawn.is_some_and(|song| song != selected));
         assert_eq!(jokers(&app), before);
-        assert!(app.challenge_error.is_none());
+        assert!(app.contest.notice.is_none());
         app.game.state = AppState::ConfirmExit;
         app.key_down(KeyCode::ArrowRight, None);
         app.key_down(KeyCode::Enter, None);
@@ -1112,12 +1121,12 @@ mod tests {
         assert_eq!(app.game.state, AppState::ConfirmChallengeExit);
         app.key_down(KeyCode::Escape, None);
         assert_eq!(app.game.state, AppState::ChallengeTable);
-        assert!(app.challenge.is_some());
+        assert!(app.contest.game.is_some());
         app.key_down(KeyCode::Escape, None);
         app.key_down(KeyCode::ArrowRight, None);
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::PartyMenu);
-        assert!(app.challenge.is_none());
+        assert!(app.contest.game.is_none());
         app.start_sing();
         assert_eq!(app.game.state, AppState::PlayerSelect);
     }
@@ -1163,12 +1172,12 @@ mod tests {
             }));
             app.finish_song();
             assert_eq!(app.game.state, AppState::ChallengeTable);
-            assert_eq!(app.challenge.as_ref().unwrap().completed, completed + 1);
+            assert_eq!(app.contest.challenge().unwrap().completed, completed + 1);
             assert!(matches!(app.screen, Screen::None));
             assert!(app.results_media.is_none());
             app.finish_song(); // Duplicate completion has no session to consume.
             assert_eq!(app.game.state, AppState::ChallengeTable);
-            assert_eq!(app.challenge.as_ref().unwrap().completed, completed + 1);
+            assert_eq!(app.contest.challenge().unwrap().completed, completed + 1);
             if completed == 1 {
                 // A second press that waited while the song closed, and one
                 // right after the first frame, leave the final standings.
@@ -1181,7 +1190,7 @@ mod tests {
             app.key_down(KeyCode::Enter, None);
         }
         assert_eq!(app.game.state, AppState::PartyMenu);
-        assert!(app.challenge.is_none());
+        assert!(app.contest.game.is_none());
     }
 
     #[test]

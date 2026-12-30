@@ -1229,7 +1229,7 @@ fn the_game_films_itself() {
         assert!(challenge.record(round, scores));
     }
     challenge.draw_song(&(4..songs).collect::<Vec<_>>(), 0.3);
-    app.challenge = Some(challenge);
+    app.contest.game = Some(challenge.into());
     app.game.state = AppState::ChallengeRound;
     film.wait_ms(900);
     film.cut(Look::Framed);
@@ -1237,7 +1237,7 @@ fn the_game_films_itself() {
     film.shoot(41.0, |_, _| {});
     film.app.game.state = AppState::ChallengeTable;
     film.shoot(42.0, |_, _| {});
-    film.app.challenge = None;
+    film.app.contest.game = None;
     film.app.medley.enabled = true;
     film.app.medley.queue = (0..5).collect();
     film.app.game.state = AppState::Medley;

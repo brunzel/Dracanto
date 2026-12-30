@@ -33,7 +33,6 @@ impl App {
     pub(super) fn leave_modes(&mut self) {
         self.medley.enabled = false;
         self.medley.cancel();
-        self.challenge = None;
         self.contest.end();
         self.open_mic.page.running = false;
         self.panels.next_song = None;

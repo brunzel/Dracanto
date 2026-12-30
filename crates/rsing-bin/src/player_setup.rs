@@ -517,11 +517,11 @@ mod tests {
         assert_eq!(stage.app.round_difficulties(2), [Medium, Hard]);
         stage.sing();
         let players = ["A", "B"].map(String::from).to_vec();
-        stage.app.challenge = rsing_ui::challenge::Challenge::new(players, 1, 1);
+        stage.app.contest.game = rsing_ui::challenge::Challenge::new(players, 1, 1).map(Into::into);
         assert_eq!(stage.app.round_difficulties(2), [Medium; 2]);
         // Even while singing, the duel only moves the common level.
         stage.app.change_round_difficulty();
-        stage.app.challenge = None;
+        stage.app.contest.game = None;
         assert_eq!(stage.app.settings.player_difficulties, ["", "hard"]);
     }
 

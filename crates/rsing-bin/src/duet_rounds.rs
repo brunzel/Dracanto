@@ -421,12 +421,13 @@ P2\n: 0 16 4 li\n- 16\n: 480 16 5 le\n- 496\nE\n";
 #[test]
 fn a_challenge_draws_another_song_instead_of_a_duet() {
     let mut app = counting("challenge", &["Ann", "Ben"]);
-    app.challenge = rsing_ui::challenge::Challenge::new(vec!["Ann".into(), "Ben".into()], 1, 0);
-    app.challenge.as_mut().unwrap().draw_song(&[0], 0.0);
+    app.contest.game =
+        rsing_ui::challenge::Challenge::new(vec!["Ann".into(), "Ben".into()], 1, 0).map(Into::into);
+    app.contest.challenge_mut().unwrap().draw_song(&[0], 0.0);
     read_chart(&mut app);
     assert_ne!(app.game.state, AppState::Countdown);
     assert!(matches!(app.screen, Screen::None));
-    assert!(app.challenge_error.is_some());
+    assert!(app.contest.notice.is_some());
 }
 
 #[test]
@@ -718,14 +719,14 @@ fn a_challenge_never_draws_a_duet() {
     assert_eq!(app.song_select.categories, ["Pop", "Rock"]);
 
     let names = vec!["Ann".into(), "Ben".into()];
-    app.challenge = rsing_ui::challenge::Challenge::new(names, 1, 0);
+    app.contest.game = rsing_ui::challenge::Challenge::new(names, 1, 0).map(Into::into);
     let everywhere = vec![("List".to_string(), vec![0, 1, 2, 3])];
-    app.challenge.as_mut().unwrap().choices =
+    app.contest.challenge_mut().unwrap().choices =
         rsing_ui::contest::choices(&app.game.library, everywhere);
     app.game.state = AppState::ChallengeRound;
-    let round = |app: &App| app.challenge.as_ref().unwrap().current().cloned().unwrap();
+    let round = |app: &App| app.contest.challenge().unwrap().current().cloned().unwrap();
     // All songs, then one folder after the other, and a playlist with duets.
-    let lists = app.challenge.as_ref().unwrap().choices.len() - 1;
+    let lists = app.contest.challenge().unwrap().choices.len() - 1;
     for (choice, expected) in [
         ([0, 0], [1, 3]),
         ([1, 0], [1, 1]),
@@ -735,7 +736,7 @@ fn a_challenge_never_draws_a_duet() {
         use rsing_ui::challenge::RoundFocus;
         for (field, place) in [(RoundFocus::Kind, 0), (RoundFocus::Value, 1)] {
             while round(&app).choice[place] != choice[place] {
-                app.challenge.as_mut().unwrap().focus = field;
+                app.contest.challenge_mut().unwrap().focus = field;
                 app.key_down(KeyCode::ArrowRight, None);
             }
         }
@@ -743,7 +744,7 @@ fn a_challenge_never_draws_a_duet() {
             app.key_down(KeyCode::KeyR, None);
             let song = round(&app).song.expect("there is a song to draw");
             assert!(expected.contains(&song), "{choice:?}: {song}");
-            app.discard_challenge_song();
+            app.discard_contest_song();
         }
     }
 }

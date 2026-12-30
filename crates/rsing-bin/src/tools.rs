@@ -3,6 +3,7 @@
 
 use super::*;
 use rsing_render::{DANGER, SURFACE, TEXT};
+use rsing_ui::contest;
 
 pub(super) mod chart_check;
 pub(super) mod converter;
@@ -195,14 +196,11 @@ impl App {
         if !self.settings.session_log {
             return;
         }
-        let mode = if self.medley.enabled {
-            "Medley"
-        } else if self.contest.party.is_some() {
-            "Teams"
-        } else if self.challenge.is_some() {
-            "Challenge"
-        } else {
-            "Sing"
+        let mode = match &self.contest.game {
+            _ if self.medley.enabled => "Medley",
+            Some(contest::Game::Teams(_)) => "Teams",
+            Some(contest::Game::Challenge(_)) => "Challenge",
+            None => "Sing",
         };
         let singers = self.logged_singers(session);
         let folder = rsing_platform::folders::output_dir(&self.settings.output_folder);
@@ -218,7 +216,7 @@ impl App {
         let points = points.unwrap_or_default();
         let team = |index: usize| {
             referee?.turn(index)?;
-            let party = self.contest.party.as_ref()?;
+            let party = self.contest.party()?;
             let members = party.teams.get(index)?.members.iter();
             let names: Vec<_> = members
                 .map(|&member| party.names[member].as_str())

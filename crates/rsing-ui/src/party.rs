@@ -9,6 +9,7 @@ use crate::PlayerSelectState;
 use rsing_library::settings::{
     PARTY_ROUNDS_MAX, PARTY_ROUNDS_MIN, PARTY_TEAMS_MAX, PARTY_TEAMS_MIN, PARTY_TEAM_SIZE_MAX,
 };
+use rsing_library::SongIndexEntry;
 use rsing_render::Rect;
 
 const TEAM_SIZE: usize = PARTY_TEAM_SIZE_MAX as usize;
@@ -440,6 +441,15 @@ impl Party {
         }
         self.focus = RoundFocus::Primary;
         self.presentation_ms = 0.0;
+    }
+
+    /// The songs of the next draw.
+    pub fn pool(&self, library: &[SongIndexEntry]) -> Vec<usize> {
+        let (options, source) = (&self.options, &self.options.source);
+        match self.current().and_then(|round| round.mode.medley()) {
+            Some(_) => source.medley_pool(library, None, options.medley_tagged),
+            None => source.pool(library, None),
+        }
     }
 
     /// All songs of a medley round, with its surprises.
