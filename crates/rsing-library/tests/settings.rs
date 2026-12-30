@@ -260,6 +260,8 @@ fn stage_and_song_choices_round_trip() {
         song_sort: SongSort::Year,
         last_category: "Demo".into(),
         last_song: "Demo/One".into(),
+        last_sing_mode: "medley".into(),
+        last_party_mode: "teams".into(),
         ..Default::default()
     };
     save_settings(&settings, Some(&path)).unwrap();
@@ -283,7 +285,8 @@ fn damaged_stage_and_song_choices_fall_back() {
             "favourites": ["Demo/One", 4], "song_sort": "colour",
             "medley_lead": 99, "medley_pause": 99, "medley_applause": "loud", "canti": "attic",
             "sheet_mode": 2, "note_size": "huge",
-            "last_category": [], "last_song": null
+            "last_category": [], "last_song": null,
+            "last_sing_mode": 3, "last_party_mode": ["teams"]
         }"#,
     )
     .unwrap();

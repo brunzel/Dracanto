@@ -257,6 +257,10 @@ pub struct Settings {
     /// Where the song selection was left: category name and song key.
     pub last_category: String,
     pub last_song: String,
+    /// The mode that was opened last on the page behind Sing and on the page
+    /// behind Party, as codes that only the menus know.
+    pub last_sing_mode: String,
+    pub last_party_mode: String,
     /// Singing screen, song sound, song picture and microphones.
     pub singing: crate::SingingPrefs,
 }
@@ -408,6 +412,8 @@ impl Default for Settings {
             medley_tagged: false,
             last_category: String::new(),
             last_song: String::new(),
+            last_sing_mode: String::new(),
+            last_party_mode: String::new(),
             singing: crate::SingingPrefs::default(),
         }
     }
@@ -716,6 +722,12 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Pa
     if let Some(song) = data.get("last_song").and_then(|v| v.as_str()) {
         settings.last_song = song.to_string();
     }
+    if let Some(mode) = data.get("last_sing_mode").and_then(|v| v.as_str()) {
+        settings.last_sing_mode = mode.to_string();
+    }
+    if let Some(mode) = data.get("last_party_mode").and_then(|v| v.as_str()) {
+        settings.last_party_mode = mode.to_string();
+    }
     settings.singing = crate::SingingPrefs::from_json(data);
     // A file without `appearance_version` moves from one of these built-in
     // themes to the default theme once. Every save writes the version, so a
@@ -893,8 +905,8 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
     replace(&path, text.as_bytes())
 }
 
-/// The choices of Challenge and party. One macro call with all settings would
-/// be too deep for the compiler.
+/// The choices of Challenge and Teams, and which mode was opened last. One macro
+/// call with all settings would be too deep for the compiler.
 fn save_contest(settings: &Settings, data: &mut serde_json::Value) {
     let contest = serde_json::json!({
         "challenge_modes": settings.challenge_modes,
@@ -910,6 +922,8 @@ fn save_contest(settings: &Settings, data: &mut serde_json::Value) {
         "party_player_ids": settings.party_player_ids,
         "party_teams": settings.party_teams,
         "party_rounds": settings.party_rounds,
+        "last_sing_mode": settings.last_sing_mode,
+        "last_party_mode": settings.last_party_mode,
     });
     if let (Some(data), serde_json::Value::Object(contest)) = (data.as_object_mut(), contest) {
         data.extend(contest);
