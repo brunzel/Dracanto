@@ -273,7 +273,7 @@ impl Core {
         self.revision
     }
 
-    pub(super) fn changed(&mut self) {
+    pub(crate) fn changed(&mut self) {
         self.revision += 1;
     }
 

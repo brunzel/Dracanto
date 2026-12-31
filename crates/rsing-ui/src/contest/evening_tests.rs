@@ -367,9 +367,12 @@ fn an_evening_of_chance_ends_as_it_should() {
                 let core = game.core();
                 let (before, completed) = (past(core), core.completed);
                 let numbers: Vec<_> = (0..core.sides.len()).map(|s| to_come(core, s)).collect();
+                let (saved, revision) = (game.to_saved(&library, 0), core.revision());
                 act(&mut game, &mut rng, &library);
                 check(&game);
                 let core = game.core();
+                let same = game.to_saved(&library, 0) == saved;
+                assert!(same || core.revision() > revision, "{kind:?}, seed {seed}");
                 if core.completed == completed {
                     let (mut rows, singers) = past(core);
                     // Somebody new has a new row, and the others are untouched.

@@ -197,6 +197,7 @@ impl Challenge {
             self.at_once = singers;
             self.plan_anew(None);
             self.settle();
+            self.core.changed();
         }
     }
 
