@@ -61,8 +61,11 @@ fn team_of(game: &Game, place: usize) -> Option<usize> {
     game.core().side_of(place).filter(|_| has_teams(game))
 }
 
-/// The final rank of every place and of every team.
+/// The final rank of every place and of every team. Nothing if nobody has won.
 fn ranks(game: &Game) -> (Vec<usize>, Vec<usize>) {
+    if game.leaders().is_empty() {
+        return Default::default();
+    }
     let sides = game.ranks();
     let places = 0..game.core().people.len();
     let rank = |place| sides.get(game.core().side_of(place)?).copied();

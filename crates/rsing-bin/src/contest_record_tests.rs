@@ -415,6 +415,31 @@ fn a_contest_that_is_left_has_no_winner() {
     assert!(store.contest_past(&empty).unwrap().is_none(), "no song");
 }
 
+/// The table, Canti and the statistics mean the same: without a point, nobody has won.
+#[test]
+fn nobody_wins_a_contest_without_a_point() {
+    for kind in [ContestKind::Single, ContestKind::League, ContestKind::Teams] {
+        for (best, won) in [(4_900, false), (5_100, true)] {
+            let home = tempfile::tempdir().unwrap();
+            let file = home.path().join("statistics.sqlite3");
+            let mut app = app(&file);
+            let contest = begin(&mut app, game(kind, options(&[Mode::AtLeast5000])));
+            assert!(!app.shows_contest_winner());
+            while !running(&mut app).finished() {
+                assert!(!app.shows_contest_winner());
+                sing_medley(&mut app, &[best, 3_000, 2_000]);
+            }
+            assert_eq!(app.shows_contest_winner(), won, "{kind:?}");
+            let leaders = running(&mut app).leaders();
+            assert_eq!(!leaders.is_empty(), won);
+            let past = written(app, &file, &contest).unwrap();
+            assert_eq!(past.status, ContestStatus::Completed);
+            let first = past.places.iter().filter(|place| place.rank == Some(1));
+            assert_eq!(first.count() > 0, won, "{kind:?}");
+        }
+    }
+}
+
 /// Somebody plays without the statistics for a while, and turns them on again.
 #[test]
 fn a_contest_is_recorded_from_the_moment_when_it_can_be() {

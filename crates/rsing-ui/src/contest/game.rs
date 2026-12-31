@@ -200,6 +200,19 @@ impl Game {
         }
     }
 
+    /// The sides that lead; at the end they have won. The crown of the table, the statistics
+    /// and Canti ask here. Empty if nobody has won.
+    pub fn leaders(&self) -> Vec<usize> {
+        match self {
+            Self::Challenge(_) | Self::Teams(_) => self.core().leaders(),
+            Self::TicTacToe(_) | Self::Tournament(_) => {
+                let ranks = self.ranks().into_iter().enumerate();
+                let first = ranks.filter(|(_, rank)| *rank == 1);
+                first.map(|(side, _)| side).collect()
+            }
+        }
+    }
+
     /// How far it has got, from 0 to 1.
     pub fn progress(&self) -> f32 {
         match self {

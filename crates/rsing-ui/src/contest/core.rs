@@ -727,6 +727,14 @@ impl Core {
         self.ranks()[side]
     }
 
+    /// The sides at the top of the standings; at the end they have won the contest. Without
+    /// any point, nobody leads. See [`super::Game::leaders`] for all kinds.
+    pub fn leaders(&self) -> Vec<usize> {
+        let (standings, ranks) = (self.standings(), self.ranks());
+        let leads = |&side: &usize| ranks[side] == 1 && standings[side].points > 0;
+        (0..self.sides.len()).filter(leads).collect()
+    }
+
     /// The sides from the best to the last. Teams with equal points stand in the order of the
     /// points of all their songs. Whoever shares a rank stays in the order of the start.
     pub fn order(&self) -> Vec<usize> {

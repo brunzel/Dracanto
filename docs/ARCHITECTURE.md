@@ -976,7 +976,8 @@ people come and go, when it is over, and the focus of their pages.
   a table cannot contradict its rounds.
 - **One function decides the points of a round** (`contest/points.rs`). In a Challenge it compares pairs, in all other kinds places. The
   table, the winner of the round, the crown after the last note and the statistics read its answer. If several share
-  the victory, nobody wears the crown.
+  the victory, nobody wears the crown. `Game::leaders` says the same for the whole contest: the table marks them, the
+  statistics give them the first rank and Canti runs his lap. Without a point, nobody has won.
 - **A result needs the number of its round** and counts once. `record` returns this number or the reason why the result
   does not count. The page then asks for the song again, because a round without a result would be lost.
 - **Who of a team sings** (`contest/singers.rs`) is drawn or chosen. Chance takes whoever has sung least, and it draws one

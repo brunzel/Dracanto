@@ -736,11 +736,12 @@ fn draw_table(c: &mut Canvas<'_>, challenge: &Challenge) {
         c.label(tr(label), x, 250.0, 17.0, width, TEXT_DIM);
     }
     let (standings, ranks) = (challenge.standings(), challenge.ranks());
+    let leaders = challenge.leaders();
     for (position, index) in challenge.order().into_iter().enumerate() {
         let row = &standings[index];
         let y = 282.0 + position as f32 * 35.0;
         let rank = ranks[index];
-        let leader = rank == 1 && challenge.completed > 0;
+        let leader = leaders.contains(&index);
         let r = c.rect([75.0, y, 1130.0, 33.0]);
         c.list.rrect(
             r.x,

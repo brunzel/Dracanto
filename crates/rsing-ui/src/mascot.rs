@@ -71,7 +71,8 @@ pub struct Context {
     pub results_ready: bool,
     pub profile_confirmation: Option<u64>,
     pub motion_mode: rsing_library::MotionMode,
-    pub challenge_finished: bool,
+    /// The final standings of a contest are shown, and somebody has won it.
+    pub contest_won: bool,
     pub streak: Option<(usize, usize)>,
     /// Singers of the song that is counted in or sung (0 on other screens).
     pub players: usize,
@@ -390,8 +391,7 @@ impl Mascot {
             self.result_step += 1;
             self.start(antic);
         }
-        if screen == AppState::ChallengeTable && context.challenge_finished && self.result_step == 0
-        {
+        if context.contest_won && self.result_step == 0 {
             self.result_step = 1;
             self.start(Antic::Lap);
         }
@@ -997,7 +997,7 @@ mod tests {
             }
             assert!(m.visit.is_none());
             let c = Context {
-                challenge_finished: true,
+                contest_won: true,
                 ..Context::default()
             };
             m.tick_context(AppState::ChallengeTable, 0., true, c);

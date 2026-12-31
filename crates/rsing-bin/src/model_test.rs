@@ -456,7 +456,7 @@ impl App {
                 paused || self.model_test.occluded,
             ),
             motion_mode: self.settings.motion_mode,
-            challenge_finished: self.contest.challenge().is_some_and(|c| c.finished()),
+            contest_won: self.shows_contest_winner(),
             streak,
             players: match &self.screen {
                 Screen::Gameplay(session) => session.num_players,

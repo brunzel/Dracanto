@@ -864,6 +864,17 @@ impl App {
         };
     }
 
+    /// Whether the table says who has won the contest.
+    pub(super) fn shows_contest_winner(&self) -> bool {
+        let table = match self.game.state {
+            AppState::ChallengeTable => true,
+            AppState::Party => self.contest.page == Page::Table,
+            _ => false,
+        };
+        let game = self.contest.game.as_ref().filter(|_| table);
+        game.is_some_and(|game| game.finished() && !game.leaders().is_empty())
+    }
+
     /// The last excerpt of a medley in a contest was sung.
     pub(super) fn finish_contest_medley(&mut self) {
         self.finish_contest_round();

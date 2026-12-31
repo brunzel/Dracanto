@@ -513,18 +513,11 @@ fn points_text(points: usize) -> String {
     counted("1 point", "{n} points", points)
 }
 
-/// The teams with the most points. Without any point, nobody leads.
-fn leaders(party: &Party) -> Vec<usize> {
-    let (standings, ranks) = (party.standings(), party.ranks());
-    let leads = |&t: &usize| ranks[t] == 1 && standings[t].points > 0;
-    (0..party.sides.len()).filter(leads).collect()
-}
-
 fn table_title(party: &Party) -> String {
     if !party.finished() {
         return tr("The spotlight so far").to_string();
     }
-    let winners = leaders(party);
+    let winners = party.leaders();
     let text = match winners.len() {
         0 => return tr("Nobody wins!").to_string(),
         1 => "{name} wins!",
@@ -539,7 +532,7 @@ fn draw_table(scene: &Scene<'_>, c: &mut Canvas<'_>) {
         return;
     };
     let finished = party.finished();
-    let leaders = leaders(party);
+    let leaders = party.leaders();
     head(c, "Teams", &table_title(party));
     progress(c, party.progress());
     let (standings, ranks) = (party.standings(), party.ranks());
@@ -702,7 +695,7 @@ mod tests {
             party
         };
         let party = sing([5_000, 4_000]);
-        assert!(party.finished() && leaders(&party).is_empty());
+        assert!(party.finished() && party.leaders().is_empty());
         assert_eq!(table_title(&party), "Nobody wins!");
         assert_eq!(table_title(&sing([5_000, 8_000])), "Team 2 wins!");
         assert_eq!(table_title(&sing([7_000, 8_000])), "Team 1 & Team 2 win!");
