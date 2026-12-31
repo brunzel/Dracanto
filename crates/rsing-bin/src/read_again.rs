@@ -226,6 +226,37 @@ mod tests {
         assert_ne!(selected(&app), "Dogs");
     }
 
+    /// Its queue knows the songs by their places, so new ones wait for its end.
+    #[test]
+    fn karaoke_gets_new_songs_between_two_queues() {
+        let root = tempfile::tempdir().unwrap();
+        for title in ["Bees", "Cats"] {
+            song(root.path(), "Pop", title);
+        }
+        let mut app = app(root.path(), &[]);
+        app.open_cards(AppState::SingMenu);
+        app.update_song_select(16.0);
+        app.open_karaoke();
+        app.update_song_select(16.0);
+        select(&mut app, "Cats");
+        song(root.path(), "Pop", "Ants");
+        ctrl_r(&mut app);
+        assert!(app.library_reading.is_some());
+        app.karaoke.queue = rsing_ui::karaoke::Queue::new(&[1], 0, true);
+        for _ in 0..20 {
+            app.poll_library();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(app.game.library.len(), 2, "a song is being sung");
+        app.karaoke.queue = Default::default();
+        read(&mut app);
+        assert_eq!(app.game.library.len(), 3);
+        assert_eq!(selected(&app), "Cats");
+        assert!(app.game.session.karaoke, "the mode goes on");
+        app.leave_modes();
+        assert!(!app.game.session.karaoke && app.library_may_change());
+    }
+
     #[test]
     fn the_songs_of_a_folder_that_cannot_be_read_stay() {
         let (root, disk) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
