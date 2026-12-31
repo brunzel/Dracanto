@@ -540,7 +540,10 @@ setInterval(() => {
   }
 }, 10_000);
 
-const plain = (words) => words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// The form in which texts are compared, as `fold` of the game has it.
+const SIGNS = { "’": "'", "‘": "'", "´": "'", "`": "'", "ʼ": "'", "′": "'", "“": '"', "”": '"', "„": '"', "–": "-", "—": "-", "‐": "-", "‑": "-",
+  "\u00a0": " ", "\u202f": " ", đ: "d", ı: "i", ł: "l", ø: "o", ß: "ss", æ: "ae", œ: "oe" };
+const plain = (words) => words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^ -_a-~]/g, (sign) => SIGNS[sign] ?? sign);
 const withYou = ({ names, mine }) => names.map((name) => mine && name === me ? text.you : name).join(" & ");
 
 // A sheet from the lower edge. `content` is made anew when the computer tells news,
@@ -899,11 +902,18 @@ function sorted(list) {
   return [...list].sort((a, b) => value(a, b) || names(a, b));
 }
 
+// The words of the search. The dash in "Artist - Title" is none, unless there is nothing else.
+function wantedWords() {
+  const words = plain($("search").value).split(/\s+/).map((word) => word.replace(/^[,;]+|[,;]+$/g, "")).filter(Boolean);
+  const said = words.filter((word) => /[\p{L}\p{N}]/u.test(word));
+  return said.length ? said : words;
+}
+
 // Rows are made as far as somebody scrolls.
 const STEP = 60;
 let rows = [], made = 0;
 function showSongs() {
-  const words = plain($("search").value).split(/\s+/).filter(Boolean);
+  const words = wantedWords();
   // The search goes through all songs, whatever shelf is chosen.
   let found;
   if (words.length) {
@@ -913,10 +923,10 @@ function showSongs() {
     const all = sorted(songs.filter((song) => words.every((word) => song.plain.includes(word))));
     const hits = [...all.filter(whole), ...all.filter((song) => !whole(song))];
     // Then what else the computer has found, if the answer belongs to these words.
-    const sung = inLyrics.words === $("search").value.trim() ? inLyrics.songs : [];
+    const known = fromComputer.words === $("search").value.trim() ? fromComputer.songs : [];
     const names = new Set(hits.map((song) => song.id));
-    const more = sung.filter(([id]) => byId.has(id) && !names.has(id));
-    found = [...hits.map((song) => [song]), ...more.map(([id, excerpt]) => [byId.get(id), excerpt])];
+    const more = known.filter(([id]) => byId.has(id) && !names.has(id));
+    found = [...hits.map((song) => [song]), ...more.map(([id, why]) => [byId.get(id), why])];
   } else {
     found = (ranked() ? shelf.songs : sorted(shelf?.songs ?? songs)).map((song) => [song]);
   }
@@ -935,7 +945,7 @@ function showSongs() {
 }
 
 function showMore(count = STEP) {
-  $("found").append(...rows.slice(made, made + count).map(([song, excerpt]) => songRow(song, excerpt)));
+  $("found").append(...rows.slice(made, made + count).map(([song, why]) => songRow(song, why)));
   made = Math.min(made + count, rows.length);
 }
 new IntersectionObserver(([end]) => { if (end.isIntersecting && made < rows.length) showMore(); },
@@ -943,7 +953,7 @@ new IntersectionObserver(([end]) => { if (end.isIntersecting && made < rows.leng
 function fromTop() { made = 0; showSongs(); }
 
 const sungChip = (id) => board.sung[id] && chip("check", text.sung(board.sung[id]));
-function songRow(song, excerpt) {
+function songRow(song, why) {
   const { id } = song;
   // Also somebody's medley with this song.
   const has = (entry) => parts(entry.song).includes(id);
@@ -954,7 +964,7 @@ function songRow(song, excerpt) {
   const value = { year: song.year, length: clock(song.length), best: song.best }[sort];
   const mine = mix ? mix.includes(id) : own;
   const last = mix ? icon(mine ? "check" : "plus") : value != null ? make("span", "small", String(value)) : icon("next");
-  const line = row(cover(song), song.title, [song.artist, excerpt].filter(Boolean).join(" · "), last,
+  const line = row(cover(song), song.title, [song.artist, why].filter(Boolean).join(" · "), last,
     mix ? () => mixed(id) : () => show(() => songSheet(id)), mine);
   line.querySelector("div").append(chips(own && chip("sing", text.in, "mine"), state && chip("lead", state, "wanted"), sungChip(id)) || "");
   if (chosen) line.classList.add("wanted");
@@ -988,8 +998,8 @@ $("sort").onchange = () => {
   fromTop();
 };
 
-// The computer looks where the phone cannot: it knows the lyrics.
-let inLyrics = { words: "", songs: [] }, typing;
+// The computer looks where the phone cannot: it knows the facts and the lyrics.
+let fromComputer = { words: "", songs: [] }, typing;
 $("search").oninput = () => {
   fromTop();
   clearTimeout(typing);
@@ -998,9 +1008,9 @@ $("search").oninput = () => {
   if (words.length < 2) return;
   typing = setTimeout(async () => {
     try {
-      const answer = await fetch(from("search", { words }));
-      if (!answer.ok) return;
-      inLyrics = { words, ...await answer.json() };
+      const found = await fetch(from("search", { words }));
+      if (!found.ok) return;
+      fromComputer = { words, ...await found.json() };
       if (words === $("search").value.trim()) showSongs();
     } catch { /* Titles and artists are found without the computer. */ }
   }, 250);

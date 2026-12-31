@@ -1092,8 +1092,9 @@ Guests choose songs on their phones, and whoever wants the same one sings togeth
   before, then the first guest who has not sung for longest, then the older first wish. This happens once
   for each change of the wishes, so pictures and phones only read the result. The turns belong to the ids
   of the phones and last until the evening begins again.
-- **The computer searches the lyrics,** with the same rules as in the song selection. Titles and artists
-  are found by the page itself, without a wait.
+- **The computer searches facts and lyrics** with the `SongQuery` of the song selection, and says in one line
+  what was found. Titles and artists are found by the page itself, without a wait; its `plain` folds letters
+  and signs as `fold` does.
 - **Phones browse the shelves of the song list.** `SongSelectState` makes them, so the folders, groups and
   playlists are the same as in the game. They are read when the mode opens and never written.
 - **The preview on the phone follows its player,** not the clock of the game: only this phone plays it. The

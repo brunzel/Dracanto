@@ -33,8 +33,9 @@ Spiel, und oben in der Ecke siehst du, ob das Handy verbunden ist.
 
 Die Seite **Songs** hat die ganze Bibliothek:
 
-- Suche nach Titel, Interpret oder Wörtern aus dem Liedtext. Mehrere Wörter aus Titel und Interpret
-  dürfen in beliebiger Reihenfolge stehen.
+- Suche nach dem, was du über den Song weißt, wie in der [Songauswahl](song-selection.md#suche): Titel,
+  Interpret, Jahr, Sprache, Genre oder Wörter aus dem Liedtext, in beliebiger Reihenfolge. Songs, die nicht
+  über ihren Namen gefunden werden, zeigen, was passt.
 - Der Knopf unter der Suche zeigt, was auch die Songliste im Spiel zeigt: Favoriten, neue Songs, deine
   Playlists und die Songs nach Ordner, Genre, Jahrzehnt, Sprache, Edition oder Interpret. Die Liste
   daneben sortiert sie. Im Spiel ändert sich dadurch nichts.

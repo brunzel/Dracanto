@@ -32,8 +32,8 @@ of the game, and in its upper corner you see whether the phone is connected.
 
 The page **Songs** has the whole library:
 
-- Search for a title, an artist or words from the lyrics. Several words of title and artist may stand in
-  any order.
+- Search for what you know about the song, as in the [song selection](song-selection.md#search): title, artist,
+  year, language, genre or words from the lyrics, in any order. A song that is not found by its names says why.
 - The button below the search shows what the song list of the game shows: favorites, new songs, your
   playlists, and the songs by folder, genre, decade, language, edition or artist. The list beside it
   sorts them. This changes nothing in the game.

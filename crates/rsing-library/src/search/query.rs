@@ -212,7 +212,7 @@ impl SongQuery {
     }
 
     /// Look at title and artist alone, both already folded.
-    pub fn in_names(&self, title: &str, artist: &str) -> Option<Hit> {
+    fn in_names(&self, title: &str, artist: &str) -> Option<Hit> {
         if self.is_empty() {
             None
         } else if title.contains(&self.phrase) || artist.contains(&self.phrase) {
@@ -223,7 +223,7 @@ impl SongQuery {
     }
 
     /// Look for the text as it was typed in the lyrics alone.
-    pub fn in_lyrics(&self, lyrics: &SearchText) -> Option<Hit> {
+    fn in_lyrics(&self, lyrics: &SearchText) -> Option<Hit> {
         lyrics.contains_folded(&self.phrase).then_some(Hit::Lyrics)
     }
 

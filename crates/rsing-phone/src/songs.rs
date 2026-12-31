@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use rsing_format::beat_to_ms;
+use rsing_format::{beat_to_ms, SongMetadata};
 use rsing_library::saved_contests::SavedSong;
-use rsing_library::search::{fold, Hit, SearchText, SongQuery};
+use rsing_library::search::{fold, song_year, FactWords, Hit, SearchText, SongQuery};
 
 use crate::covers::Covers;
 use crate::http::respond;
@@ -36,7 +36,8 @@ pub struct Song {
     /// The file with the notes, for the preview.
     pub chart: PathBuf,
     pub lyrics: SearchText,
-    pub year: Option<i64>,
+    /// The search knows its facts: year, language, genre, edition and tags.
+    pub metadata: SongMetadata,
     pub length_ms: f64,
     /// The best result at the difficulty of the game.
     pub best: Option<i64>,
@@ -73,11 +74,13 @@ struct Files {
     chart: PathBuf,
 }
 
-/// Folded, for the search.
+/// For the search. The names are folded.
 struct Texts {
     id: String,
     title: String,
     artist: String,
+    facts: FactWords,
+    metadata: SongMetadata,
     lyrics: SearchText,
 }
 
@@ -108,14 +111,12 @@ type Bar = (f64, f64, i32, char, String);
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Found {
     pub count: usize,
-    /// Ids of the best ones, and why: the words of the lyrics around the hit.
+    /// Ids of the best ones, and why: the facts and the words of the lyrics that were found.
     pub songs: Vec<(String, String)>,
 }
 
 /// More songs do not help anybody on a small screen.
 const MAX_FOUND: usize = 60;
-/// Letters around the hit.
-const AROUND: usize = 24;
 
 /// The parts of a medley, or the only song. Guests wish for a medley as "id+id+id".
 pub fn parts(wish: &str) -> impl Iterator<Item = &str> {
@@ -148,7 +149,7 @@ impl Songs {
                 song.duet,
                 song.preview,
                 song.medley,
-                song.year,
+                song_year(&song.metadata),
                 song.length_ms.round(),
                 song.best,
                 video.as_ref().map(|_| song.video_gap),
@@ -161,6 +162,8 @@ impl Songs {
                 id: song.id.clone(),
                 title: fold(&song.title),
                 artist: fold(&song.artist),
+                facts: FactWords::new(&song.metadata),
+                metadata: song.metadata,
                 lyrics: song.lyrics,
             });
             let (audio, cover, chart) = (song.audio, song.cover, song.chart);
@@ -246,26 +249,28 @@ impl Songs {
     /// Songs that are found by more than their title and artist, in the order of the game.
     /// The pages themselves find those with a matching name.
     pub fn search(&self, typed: &str) -> Found {
-        let typed = typed.trim();
-        let query = SongQuery::new(typed);
-        let hit = |song: &Texts| {
-            let named = query.in_names(&song.title, &song.artist);
-            named.or_else(|| query.in_lyrics(&song.lyrics))
-        };
-        let hits = self
-            .texts
-            .iter()
-            .filter_map(|song| Some((hit(song)?, song)));
-        let mut hits: Vec<_> = hits.filter(|(hit, _)| *hit > Hit::Words).collect();
+        let query = SongQuery::new(typed.trim());
+        let hits = self.texts.iter().filter_map(|song| {
+            let hit = query.find(&song.title, &song.artist, &song.facts, Some(&song.lyrics))?;
+            (hit > Hit::Words).then_some((hit, song))
+        });
+        let mut hits: Vec<_> = hits.collect();
         hits.sort_by_key(|(hit, _)| *hit);
-        let found = |(_, song): &(Hit, &Texts)| {
-            let words = song.lyrics.excerpt(typed, AROUND);
-            (song.id.clone(), words.unwrap_or_default())
-        };
+        let found = |(_, song): &(Hit, &Texts)| (song.id.clone(), self.reasons(&query, song));
         Found {
             count: hits.len(),
             songs: hits.iter().take(MAX_FOUND).map(found).collect(),
         }
+    }
+
+    /// What was found in this song, in one line.
+    fn reasons(&self, query: &SongQuery, song: &Texts) -> String {
+        let names = &self.files[&song.id].names;
+        let lyrics = Some(&song.lyrics);
+        let found = query.reasons(&names.title, &names.artist, &song.metadata, lyrics);
+        let facts = found.facts.into_iter().map(|fact| fact.value);
+        let words = found.lyrics.map(|(words, _)| words);
+        facts.chain(words).collect::<Vec<_>>().join(" · ")
     }
 
     /// The lyrics line by line, in the order of their times.
@@ -468,8 +473,9 @@ mod tests {
         let titles = titles.map(|(id, title)| song(id, title)).to_vec();
         let songs = Songs::new(titles, Shelves::default());
         assert!(songs.has("1+2+3+4+5") && songs.has("5+1+2+3+4") && songs.has("6"));
+        // The others have one word in their lyrics and the other one in their artist.
         let found = songs.search(" About Á ");
-        assert_eq!(found.count, 1);
+        assert_eq!(found.count, 6);
         assert_eq!(found.songs[0].0, "1");
         assert!(found.songs[0].1.contains("about a"), "{found:?}");
         assert_eq!(songs.search("words").songs.len(), 6);
@@ -477,6 +483,54 @@ mod tests {
         assert_eq!(songs.search(" "), Found::default());
         for wrong in ["1+2+3+4+6", "1+1+2+3+4", "1+2", "+", "1+2+3+4+9"] {
             assert!(!songs.has(wrong), "{wrong}");
+        }
+    }
+
+    /// The same words find the same songs as in the game, and say why.
+    #[test]
+    fn songs_are_found_by_their_facts_and_by_words_from_everywhere() {
+        let song = |id: &str, year: i64, language: &str, genre: &str| Song {
+            id: id.into(),
+            title: format!("Harbor {id}"),
+            artist: "The Synthetics".into(),
+            metadata: SongMetadata {
+                year: Some(year),
+                language: vec![language.into()],
+                genre: vec![genre.into()],
+                ..Default::default()
+            },
+            lyrics: SearchText::new("snow is falling on the pier".into()),
+            ..Default::default()
+        };
+        let songs = vec![
+            song("a", 1984, "German", "Rock"),
+            song("b", 1991, "English", "Pop"),
+            song("c", 0, "English", "Rock"),
+        ];
+        let songs = Songs::new(songs, Shelves::default());
+        let list: serde_json::Value = serde_json::from_slice(songs.list()).unwrap();
+        assert_eq!(list["songs"][0][6], 1984);
+        assert!(list["songs"][2][6].is_null(), "no year at all");
+        for (typed, found) in [
+            ("deutsch 80er", &[("a", "1984 · German")][..]),
+            ("rock", &[("a", "Rock"), ("c", "Rock")]),
+            ("harbor 1991", &[("b", "1991")]),
+            // The game finds it by its names, and so does the page.
+            ("synthetics - harbor", &[]),
+            (
+                "pop snow",
+                &[("b", "Pop · ... snow is falling on the pier ...")],
+            ),
+            ("polka", &[]),
+        ] {
+            let songs = songs.search(typed);
+            let these: Vec<_> = songs
+                .songs
+                .iter()
+                .map(|(id, why)| (&**id, &**why))
+                .collect();
+            assert_eq!(these, found, "{typed}");
+            assert_eq!(songs.count, found.len());
         }
     }
 

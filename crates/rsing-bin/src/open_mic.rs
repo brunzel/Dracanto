@@ -145,7 +145,7 @@ impl App {
             video: song.video.as_ref().map(|name| song.folder.join(name)),
             cover: song.cover.clone(),
             video_gap: song.metadata.video_gap,
-            year: song.metadata.year,
+            metadata: song.metadata.clone(),
             length_ms: song.facts.length_ms,
             best: best(&song.facts.key),
             chart: song.txt_path.clone(),

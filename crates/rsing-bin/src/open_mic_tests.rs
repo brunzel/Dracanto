@@ -501,6 +501,7 @@ fn phones_browse_like_the_song_list_and_playlists_stay_as_they_are() {
         "phones offer no duets"
     );
     assert_eq!(songs("genre", "", "Any"), "keyOne keyTwo keyThree");
+    assert_eq!(songs("artist", "", "Artist"), "keyOne keyTwo keyThree");
     assert_eq!(songs("decade", "", ""), "keyOne keyTwo keyThree");
     assert_eq!(songs("", "favourites", ""), "keyTwo");
     assert_eq!(songs("", "playlist", "Party"), "keyThree keyOne");
