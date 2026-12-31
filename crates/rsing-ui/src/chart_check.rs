@@ -61,11 +61,10 @@ impl ChartCheck {
         self.top = 0;
     }
 
-    /// Whether the chart can be opened in the song editor from here. Like the
-    /// song menu, a controller does not offer it.
+    /// Whether the chart can be opened in the song editor from here.
     pub fn offers_editor(&self) -> bool {
         let readable = matches!(&self.report, Some(Ok(_))) && self.refusal.is_none();
-        readable && !self.for_medley && !crate::pad::active()
+        readable && !self.for_medley
     }
 
     pub fn scroll(&mut self, lines: i32) {
@@ -158,11 +157,25 @@ pub fn draw(
         }
     }
     let back = Action::ChartCheck(Target::Back);
-    c.button(tr("Back"), [60.0, 640.0, 200.0, 44.0], back, false);
+    c.button(
+        &crate::pad::caption("Esc", tr("Back")),
+        [60.0, 640.0, 200.0, 44.0],
+        back,
+        false,
+    );
     if check.offers_editor() {
         let edit = Action::ChartCheck(Target::Edit);
         let place = [280.0, 640.0, 340.0, 44.0];
-        c.button(tr("Open the song editor"), place, edit, true);
+        c.button(
+            &crate::pad::caption("Enter", tr("Open the song editor")),
+            place,
+            edit,
+            true,
+        );
+    }
+    if check.lines.len() > LINES {
+        let hint = crate::pad::hint("Up/Down = scroll   PgUp/PgDn = page");
+        c.label(&hint, 650.0, 653.0, 16.0, 570.0, TEXT_DIM);
     }
 }
 
@@ -292,7 +305,7 @@ mod tests {
         check.show(Ok(report(chart)), None, &[]);
         assert!(check.offers_editor());
         crate::pad::set_look(Some(crate::pad::Look::default()));
-        assert!(!check.offers_editor(), "not for controllers");
+        assert!(check.offers_editor(), "a controller can edit too");
         crate::pad::set_look(None);
         check.for_medley = true;
         assert!(!check.offers_editor(), "not for a medley");

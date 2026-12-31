@@ -12,7 +12,7 @@ use crate::navigation::Direction;
 use crate::pointer::Action;
 use crate::starlight;
 use crate::stats::Canvas;
-use rsing_library::saved_contests::{Stage, SummaryState};
+use rsing_library::saved_contests::SummaryState;
 use rsing_render::*;
 
 /// What can be chosen, with the place of the game in [`SavedPage::games`].
@@ -66,18 +66,18 @@ pub fn state_text(state: SummaryState) -> String {
         SummaryState::Round { round, of } => numbers("Round {n} of {total}", round, of),
         SummaryState::Fields { taken, of } => numbers("{n} of {total} fields taken", taken, of),
         SummaryState::Stage { stage, consolation } => {
-            let stage = match stage {
-                Stage::RoundOf16 => tr("Round of 16"),
-                Stage::Quarterfinal => tr("Quarterfinal"),
-                Stage::Semifinal => tr("Semifinal"),
-                Stage::ThirdPlace => tr("Match for third place"),
-                Stage::Final => tr("Final"),
-            };
-            match consolation {
-                true => format!("{} · {stage}", tr("Consolation round")),
-                false => stage.into(),
-            }
+            crate::board_screen::stage_name(stage, consolation)
         }
+        SummaryState::Groups {
+            phase,
+            number,
+            finale,
+            tiebreak,
+        } => format!(
+            "{} · {}",
+            tr("Group tournament"),
+            crate::board_screen::group_title(phase, number, finale, tiebreak)
+        ),
         SummaryState::Songs(0) => tr("No song sung yet").into(),
         SummaryState::Songs(songs) => counted("1 song sung", "{n} songs sung", songs),
         SummaryState::Finished => tr("Final standings").into(),
@@ -231,7 +231,14 @@ pub fn draw(page: &SavedPage, c: &mut Canvas<'_>) {
     };
     c.label(tr(note), 424.0, 634.0, 17.0, 776.0, TEXT);
     let hint = crate::pad::hint("Arrows / Tab: choose · Enter: select · Esc: back");
-    c.label(&hint, 80.0, 681.0, 17.0, 1_120.0, TEXT_DIM);
+    c.label(
+        &crate::pad::with_actions(&hint),
+        80.0,
+        681.0,
+        17.0,
+        1_120.0,
+        TEXT_DIM,
+    );
 }
 
 fn draw_game(page: &SavedPage, at: usize, place: Rect, c: &mut Canvas<'_>) {
@@ -313,6 +320,7 @@ fn draw_question(page: &SavedPage, at: usize, place: Rect, c: &mut Canvas<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rsing_library::saved_contests::Stage;
 
     fn game(usable: bool, lost: &[&str]) -> Game {
         Game {
@@ -382,6 +390,24 @@ mod tests {
             (
                 SummaryState::Fields { taken: 4, of: 9 },
                 "4 of 9 fields taken",
+            ),
+            (
+                SummaryState::Groups {
+                    phase: 2,
+                    number: 3,
+                    finale: false,
+                    tiebreak: true,
+                },
+                "Group tournament · Stage 2 · Group 3 · Tiebreak",
+            ),
+            (
+                SummaryState::Groups {
+                    phase: 3,
+                    number: 1,
+                    finale: true,
+                    tiebreak: false,
+                },
+                "Group tournament · Final",
             ),
             (stage(Stage::Semifinal, false), "Semifinal"),
             (stage(Stage::Final, true), "Consolation round · Final"),

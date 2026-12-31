@@ -106,8 +106,8 @@ fn shared_play_counts_highscores_mixed_and_failures() {
         overview.summary,
         [
             ("Song plays", 1),
-            ("Performances", 4),
-            ("Players", 4),
+            ("Performances", 3),
+            ("Players", 3),
             ("Songs", 1),
             ("Finished", 0),
         ]
@@ -119,7 +119,7 @@ fn shared_play_counts_highscores_mixed_and_failures() {
         ..Default::default()
     };
     let table = db.query(&q).unwrap();
-    assert_eq!(table.total, 4);
+    assert_eq!(table.total, 3);
     assert_eq!(table.rows[0].cells[0].text(), "1");
     assert_eq!(table.rows[1].cells[0].text(), "1");
     assert_eq!(table.rows[2].cells[0].text(), "3");
@@ -151,6 +151,86 @@ fn shared_play_counts_highscores_mixed_and_failures() {
         .unwrap();
     }
 }
+#[test]
+fn each_singer_needs_a_hundred_points_including_the_last_two_slots() {
+    let mut db = Store::memory().unwrap();
+    let people = crowd();
+    let alex = people[0].id.as_deref().unwrap();
+    let fay = people[5].id.as_deref().unwrap();
+    let round = start("mixed", people.clone());
+    let key = fingerprint(&round.song).unwrap();
+    sing(&mut db, &round, &[99, 100, 0, 500, 99, 100]);
+    sing(
+        &mut db,
+        &start("sixth", people.clone()),
+        &[0, 1, 2, 3, 4, 200],
+    );
+    let overview = db.query(&Query::default()).unwrap();
+    let totals: Vec<_> = overview.summary.iter().map(|(_, n)| *n).collect();
+    assert_eq!(totals, [2, 4, 3, 1, 0]);
+    assert_eq!(table(&db, View::History, "").len(), 4);
+    assert_eq!(table(&db, View::Songs, "")[0][3..5], ["2", "4"]);
+    assert_eq!(db.average(alex, 10, 1), Ok(None));
+    assert_eq!(db.average(fay, 10, 2), Ok(Some(150.0)));
+    assert_eq!(db.top_lists("mixed").unwrap()[0].rows.len(), 4);
+    assert_eq!(db.ranking(&key).unwrap()[0][0].len(), 3);
+    let history = db.song_history(Some(alex)).unwrap();
+    let seen = history.get(&key).unwrap();
+    assert_eq!(seen.plays, 2);
+    assert_eq!(seen.own, PartRecords::default());
+    assert_eq!(seen.top(0).unwrap().score, 500);
+    for view in [
+        View::History,
+        View::Songs,
+        View::PlayerScores,
+        View::Players,
+        View::Highscores,
+    ] {
+        let query = Query {
+            view,
+            player: alex.to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(db.query(&query).unwrap().total, 0, "{view:?}");
+    }
+    // A previous record stays aligned with its microphone even after writing.
+    assert_eq!(db.records_before("sixth").unwrap(), [Some(500); 6]);
+}
+
+#[test]
+fn low_rounds_have_no_song_statistics_and_leave_earlier_versions_alone() {
+    let mut db = Store::memory().unwrap();
+    let ada = Person::named("Ada".into());
+    let kim = Person::guest("Kim".into());
+    let key = fingerprint(&start("a", vec![]).song).unwrap();
+    for status in ["completed", "aborted", "failed"] {
+        db.start(&start(status, vec![ada.clone(), kim.clone()]))
+            .unwrap();
+        let mut end = finish(status, &[99, 0]);
+        end.status = status.into();
+        db.finish(&end).unwrap();
+        db.finish(&end).unwrap();
+        assert!(db.top_lists(status).unwrap().is_empty());
+        assert!(table(&db, View::History, "").is_empty());
+    }
+    assert_eq!(db.song_history(None).unwrap(), SongHistory::default());
+    assert_eq!(db.record_holder(&key, 0, "easy"), Ok(None));
+    assert_eq!(db.leaders(&key, 3).unwrap(), Leaders::default());
+    assert_eq!(db.profiles("Ada", 0).unwrap(), std::slice::from_ref(&ada));
+    old(&mut db).round("older", &key, &[(&ada, 42)], 80);
+    sing(&mut db, &start("later", vec![ada.clone()]), &[99]);
+    assert_eq!(
+        db.record_holder(&key, 0, "easy"),
+        Ok(Some((42, "Ada".into())))
+    );
+    assert_eq!(
+        db.average(ada.id.as_deref().unwrap(), 10, 1),
+        Ok(Some(42.0))
+    );
+    assert_eq!(db.song_history(None).unwrap().get(&key).unwrap().plays, 1);
+    assert_eq!(table(&db, View::History, "").len(), 1);
+}
+
 #[test]
 fn every_singer_competes_at_the_own_difficulty() {
     let mut db = Store::memory().unwrap();
@@ -723,6 +803,27 @@ fn disk_full_and_read_only_leave_existing_history_intact() {
 }
 
 #[test]
+fn phones_precede_other_profiles_across_pages_without_duplicating_known_guests() {
+    let mut store = Store::memory().unwrap();
+    let phones = vec!["Sam".into(), "Kim".into()];
+    let known = Person::named("Sam".into());
+    store.profile(&known).unwrap();
+    for i in 0..15 {
+        store.profile(&Person::named(format!("Other {i}"))).unwrap();
+    }
+    let first = store.profiles_with_phones("", 0, false, &phones).unwrap();
+    assert!(first[..2].contains(&known));
+    assert!(first[..2].contains(&Person::guest("Kim".into())));
+    let second = store
+        .profiles_with_phones("", PROFILE_PAGE_SIZE, false, &phones)
+        .unwrap();
+    assert_eq!(second.len() + PROFILE_PAGE_SIZE, 17);
+    assert_eq!(
+        store.profiles_with_phones("im", 0, false, &phones).unwrap(),
+        vec![Person::guest("Kim".into())]
+    );
+}
+#[test]
 fn profiles_order_recent_sing_and_challenge_use_then_creation_with_bounded_pages() {
     let mut db = Store::memory().unwrap();
     let people: Vec<_> = (0..28)
@@ -1130,14 +1231,15 @@ fn players_five_and_six_count_like_the_others() {
     next.started = 200;
     db.start(&next).unwrap();
     assert_eq!(db.records_before("next").unwrap(), [Some(9000); 5]);
-    db.finish(&finish("next", &[1, 2, 3, 4, 9500])).unwrap();
+    db.finish(&finish("next", &[100, 200, 300, 400, 9500]))
+        .unwrap();
     assert_eq!(
         db.record_holder(&key, 0, "easy"),
         Ok(Some((9500, "Cleo".into())))
     );
     let mut alone = start("alone", vec![Person::named("Gil".into())]);
     alone.started = 150;
-    sing(&mut db, &alone, &[10]);
+    sing(&mut db, &alone, &[100]);
     let offered = db.profiles("", 0).unwrap();
     let latest: Vec<_> = offered[5..].iter().map(|p| p.name.as_str()).collect();
     assert_eq!(latest, ["Gil", "Dana"], "after the five of the last round");
@@ -1177,7 +1279,7 @@ fn a_round_of_six_is_written_completely_or_not_at_all() {
         .finish(&finish("guests", &[1, 1, 1, 1, 1, 10001]))
         .is_err());
     assert_eq!(db.query(&Query::default()).unwrap().summary[0].1, 0);
-    db.finish(&finish("guests", &[1; 6])).unwrap();
+    db.finish(&finish("guests", &[100; 6])).unwrap();
     assert_eq!(db.query(&Query::default()).unwrap().summary[1].1, 6);
 }
 
@@ -1210,7 +1312,11 @@ fn a_file_of_version_one_one_gets_room_for_six_after_one_copy() {
     let people = crowd();
     let solo = start("solo", people[..4].to_vec());
     let key = fingerprint(&solo.song).unwrap();
-    sing(&mut Store::open(&path).unwrap(), &solo, &[1, 2, 3, 7000]);
+    sing(
+        &mut Store::open(&path).unwrap(),
+        &solo,
+        &[100, 200, 300, 7000],
+    );
     let file = rusqlite::Connection::open(&path).unwrap();
     file.execute_batch("DROP TABLE more_performances").unwrap();
     drop(file);
@@ -1219,7 +1325,7 @@ fn a_file_of_version_one_one_gets_room_for_six_after_one_copy() {
     assert_eq!(columns(&db.db), columns(&Store::memory().unwrap().db));
     assert_eq!(copies(dir.path(), "before-six-players-").len(), 1);
     let six = start("six", people.clone());
-    sing(&mut db, &six, &[10, 20, 30, 40, 50, 9000]);
+    sing(&mut db, &six, &[100, 200, 300, 400, 500, 9000]);
     drop(db);
 
     // 1.0 finds the first four, and nothing of this round is in its way.
@@ -2016,8 +2122,11 @@ fn reads_of_different_kinds_do_not_drop_each_other() {
     let mut worker = worker::Worker::open(None);
     // Asked before the database is even open, so nothing is answered in between.
     worker.read(1, worker::Read::Songs(None));
-    worker.read(2, worker::Read::Profiles(String::new(), 0, false));
-    worker.read(3, worker::Read::Profiles("a".into(), 0, false));
+    worker.read(
+        2,
+        worker::Read::Profiles(String::new(), 0, false, Vec::new()),
+    );
+    worker.read(3, worker::Read::Profiles("a".into(), 0, false, Vec::new()));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let (mut songs, mut profiles) = (Vec::new(), Vec::new());
     while (songs.is_empty() || !profiles.contains(&3)) && std::time::Instant::now() < deadline {
@@ -2217,11 +2326,11 @@ fn the_charts_follow_the_results_and_the_singer() {
     let overview = db.query(&Query::default()).unwrap();
     let days = &overview.charts.activity;
     let results: Vec<_> = days.iter().map(|day| day.results.here).collect();
-    assert_eq!(results, [0, 0, 0, 0, 2, 2, 2]);
+    assert_eq!(results, [0, 0, 0, 0, 2, 2, 1]);
     let points = overview.charts.points.map(|share| share.here);
     assert_eq!(
         points,
-        [2, 0, 0, 0, 1, 0, 2, 0, 0, 1],
+        [1, 0, 0, 0, 1, 0, 2, 0, 0, 1],
         "10,000 is in the last"
     );
     assert!(overview.charts.progress.is_empty());

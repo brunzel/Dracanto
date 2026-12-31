@@ -205,9 +205,6 @@ fn a_duet_is_scored_shown_and_stored_part_by_part() {
     assert_eq!(app.game.state, AppState::ConfirmExit);
     app.key_down(KeyCode::KeyN, None);
     assert_eq!(app.game.state, AppState::Gameplay);
-    // Without the count and the run-up, on the clock of the test.
-    singing(&mut app).playback.count_ms = None;
-    singing(&mut app).playback.continues_at_ms = None;
     sing(&mut app, 53_000.0, &[]);
     assert!(singing(&mut app).engine.all_decided());
     app.key_down(KeyCode::Escape, None);
@@ -719,33 +716,45 @@ fn a_challenge_never_draws_a_duet() {
     assert_eq!(app.song_select.categories, ["Pop", "Rock"]);
 
     let names = vec!["Ann".into(), "Ben".into()];
-    app.contest.game = rsing_ui::challenge::Challenge::new(names, 1, 0).map(Into::into);
     let everywhere = vec![("List".to_string(), vec![0, 1, 2, 3])];
-    app.contest.challenge_mut().unwrap().choices =
-        rsing_ui::contest::choices(&app.game.library, everywhere);
+    let choices = rsing_ui::contest::choices(&app.game.library, everywhere);
     app.game.state = AppState::ChallengeRound;
     let round = |app: &App| app.contest.challenge().unwrap().current().cloned().unwrap();
     // All songs, then one folder after the other, and a playlist with duets.
-    let lists = app.contest.challenge().unwrap().choices.len() - 1;
+    let lists = choices.len() - 1;
     for (choice, expected) in [
         ([0, 0], [1, 3]),
         ([1, 0], [1, 1]),
         ([1, 1], [3, 3]),
         ([lists, 0], [1, 3]),
     ] {
-        use rsing_ui::challenge::RoundFocus;
-        for (field, place) in [(RoundFocus::Kind, 0), (RoundFocus::Value, 1)] {
-            while round(&app).choice[place] != choice[place] {
-                app.contest.challenge_mut().unwrap().focus = field;
+        use rsing_ui::contest_screen::Focus;
+        // A broken song stays out for the whole contest. Check each source afresh.
+        let mut game = rsing_ui::challenge::Challenge::new(names.clone(), 1, 0).unwrap();
+        game.choices.clone_from(&choices);
+        app.contest.begin(game.into());
+        for (field, place) in [(Focus::Kind, 0), (Focus::Shelf, 1)] {
+            for _ in 0..=lists {
+                if round(&app).choice[place] == choice[place] {
+                    break;
+                }
+                app.set_round_focus(field);
                 app.key_down(KeyCode::ArrowRight, None);
             }
+            assert_eq!(round(&app).choice[place], choice[place]);
         }
-        for _ in 0..12 {
+        let mut singles: std::collections::HashSet<_> = expected.into_iter().collect();
+        while !singles.is_empty() {
             app.key_down(KeyCode::KeyR, None);
             let song = round(&app).song().expect("there is a song to draw");
-            assert!(expected.contains(&song), "{choice:?}: {song}");
+            assert!(singles.remove(&song), "{choice:?}: {song}");
             app.discard_contest_song();
         }
+        app.key_down(KeyCode::KeyR, None);
+        assert!(
+            round(&app).song().is_none(),
+            "only duets or broken songs remain"
+        );
     }
 }
 

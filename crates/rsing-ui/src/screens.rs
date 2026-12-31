@@ -53,7 +53,7 @@ impl PlayerSelectState {
     }
 
     pub fn start_focus(&self) -> usize {
-        self.num_players + if self.max_players > MAX_PLAYERS { 2 } else { 1 }
+        self.num_players + if self.max_players > MAX_PLAYERS { 4 } else { 1 }
     }
 
     pub fn navigate_setup(&mut self, delta: i32, wrap: bool) {
@@ -486,45 +486,41 @@ pub fn star_count(score: i64) -> usize {
     STAR_POINTS.iter().filter(|&&star| score >= star).count()
 }
 
-/// Headline and Canti's remark for a round. Several singers share one headline:
+/// Headline and optional explanation for a round. Several singers share one headline:
 /// it addresses all of them and follows the best one, so it never talks a good
-/// result down. A round without a single point earns sarcasm instead of praise,
-/// unless a microphone failed or was muted: then nobody is to blame.
+/// result down. A failed or muted microphone gets its own explanation.
 pub fn verdict(results: &[ResultRow]) -> (&'static str, &'static str) {
+    if results.iter().any(|row| row.together) {
+        return (
+            "Sing together",
+            "Share the average score for this song. No records.",
+        );
+    }
     let counted = results.iter().filter(|r| !r.mic_failed);
     let stars = counted.map(|r| star_count(r.score)).max().unwrap_or(0);
     let heard = results.iter().all(|r| r.mic_notice().is_none());
     let silent = stars == 0 && !results.is_empty() && heard;
     if silent {
         let headline = if results.len() > 1 {
-            "Perfect harmony, in total silence."
+            "No points this round"
         } else {
-            "Silence can be art, too."
+            "No points this time"
         };
-        return (headline, "Canti is still waiting for the first note.");
+        return (headline, "Check the microphone and try again.");
     }
     if results.len() > 1 {
         match stars {
-            4.. => ("You all made it shine.", "Canti cheers you all on!"),
-            2.. => ("Nicely sung, everyone!", "Canti cheers you all on!"),
-            1 => (
-                "Together you can do even more!",
-                "Canti believes in you all!",
-            ),
-            _ => (
-                "The stage is still waiting for you all.",
-                "Canti believes in you all!",
-            ),
+            4.. => ("You rocked the stage!", ""),
+            2.. => ("Nicely sung, everyone!", ""),
+            1 => ("Try singing it again!", ""),
+            _ => ("Check your microphones", ""),
         }
     } else {
         match stars {
-            4.. => ("You made it shine.", "Canti cheers you on!"),
-            2.. => ("Nicely sung!", "Canti cheers you on!"),
-            1 => ("There is more in you!", "Canti believes in you!"),
-            _ => (
-                "The stage is still waiting for you.",
-                "Canti believes in you!",
-            ),
+            4.. => ("You rocked it!", ""),
+            2.. => ("Nicely sung!", ""),
+            1 => ("Give it another try!", ""),
+            _ => ("Check your microphone", ""),
         }
     }
 }
@@ -539,7 +535,8 @@ pub fn new_records(results: &[ResultRow], records: &[Option<i64>]) -> Vec<bool> 
         let own = &results[row];
         let same = |r: &&ResultRow| (r.part, r.difficulty) == (own.part, own.difficulty);
         let mut rivals = results.iter().filter(same).filter(|r| !r.mic_failed);
-        record(row).is_some_and(|record| record > 0 && own.score > record)
+        own.score >= rsing_library::stats::MIN_SONG_SCORE
+            && record(row).is_some_and(|record| record > 0 && own.score > record)
             && !own.mic_failed
             && rivals.all(|r| r.score <= own.score)
     };
@@ -618,29 +615,26 @@ mod tests {
     #[test]
     fn the_headline_follows_the_best_counted_singer_and_addresses_all() {
         let headline = |scores: &[i64]| verdict(&rows(scores)).0;
-        assert_eq!(headline(&[0]), "Silence can be art, too.");
-        assert_eq!(headline(&[1]), "There is more in you!");
+        assert_eq!(headline(&[0]), "No points this time");
+        assert_eq!(headline(&[1]), "Give it another try!");
         assert_eq!(headline(&[2500]), "Nicely sung!");
-        assert_eq!(headline(&[7000]), "You made it shine.");
-        assert_eq!(headline(&[0, 0]), "Perfect harmony, in total silence.");
-        assert_eq!(headline(&[0, 900]), "Together you can do even more!");
+        assert_eq!(headline(&[7000]), "You rocked it!");
+        assert_eq!(headline(&[0, 0]), "No points this round");
+        assert_eq!(headline(&[0, 900]), "Try singing it again!");
         assert_eq!(headline(&[6999, 0, 10]), "Nicely sung, everyone!");
-        assert_eq!(headline(&[0, 0, 9500]), "You all made it shine.");
-        // Only a round with points is cheered.
+        assert_eq!(headline(&[0, 0, 9500]), "You rocked the stage!");
+        // A score already speaks for itself.
         assert_eq!(
             verdict(&rows(&[0])).1,
-            "Canti is still waiting for the first note."
+            "Check the microphone and try again."
         );
-        assert_eq!(verdict(&rows(&[1])).1, "Canti believes in you!");
-        assert_eq!(verdict(&rows(&[0, 5000])).1, "Canti cheers you all on!");
-        // A failed microphone says nothing about the singing: no sarcasm.
+        assert_eq!(verdict(&rows(&[1])).1, "");
+        assert_eq!(verdict(&rows(&[0, 5000])).1, "");
+        // A failed microphone says nothing about the singing.
         let mut failed = rows(&[9000, 0]);
         failed[0].mic_failed = true;
-        assert_eq!(
-            verdict(&failed).0,
-            "The stage is still waiting for you all."
-        );
-        assert_eq!(verdict(&[]).0, "The stage is still waiting for you.");
+        assert_eq!(verdict(&failed).0, "Check your microphones");
+        assert_eq!(verdict(&[]).0, "Check your microphone");
     }
 
     #[test]
@@ -649,10 +643,10 @@ mod tests {
         rows[0].mic_muted = true;
         assert_eq!(rows[0].mic_notice(), Some("Microphone is muted"));
         assert_eq!(rows[1].mic_notice(), None);
-        // Silence was not their choice: no sarcasm.
-        assert_eq!(verdict(&rows[..1]).0, "The stage is still waiting for you.");
-        assert_eq!(verdict(&rows).0, "The stage is still waiting for you all.");
-        assert_eq!(verdict(&rows[1..]).0, "Silence can be art, too.");
+        // Muted microphones have their own notice.
+        assert_eq!(verdict(&rows[..1]).0, "Check your microphone");
+        assert_eq!(verdict(&rows).0, "Check your microphones");
+        assert_eq!(verdict(&rows[1..]).0, "No points this time");
         // The result still counts, unlike that of a failed microphone.
         rows[1].score = 10;
         assert_eq!(result_winners(&rows), [false, true]);
@@ -661,6 +655,17 @@ mod tests {
         assert_eq!(rows[0].mic_notice(), None, "somebody was heard");
         rows[0].mic_failed = true;
         assert_eq!(rows[0].mic_notice(), Some("Microphone not working"));
+    }
+
+    #[test]
+    fn a_low_score_can_win_the_round_without_beating_a_legacy_record() {
+        let low = rows(&[98, 99]);
+        assert_eq!(result_winners(&low), [false, true]);
+        assert_eq!(new_records(&low, &[Some(50); 2]), [false, false]);
+        assert_eq!(
+            new_records(&rows(&[99, 100]), &[Some(50); 2]),
+            [false, true]
+        );
     }
 
     #[test]
@@ -704,6 +709,13 @@ mod tests {
         // Whoever sings together shares the points and does not compete.
         let mut together = rows.clone();
         together.iter_mut().for_each(|row| row.together = true);
+        assert_eq!(
+            verdict(&together),
+            (
+                "Sing together",
+                "Share the average score for this song. No records."
+            )
+        );
         assert!(!is_contest(&together));
         assert!(duet_average(&together).is_some());
         assert!(!result_winners(&together).contains(&true));

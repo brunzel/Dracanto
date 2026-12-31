@@ -213,7 +213,7 @@ impl Fixture {
 fn open_key() -> String {
     let keys = rsing_ui::editor::Keymap::default();
     let own = &keys.chords(rsing_ui::editor::Command::Open)[0];
-    own.shown(|_| None, false)
+    own.shown(|_| None, cfg!(target_os = "macos"))
 }
 
 fn past(i: usize) -> SongPast {

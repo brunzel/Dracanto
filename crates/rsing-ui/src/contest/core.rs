@@ -73,6 +73,8 @@ impl Member {
 /// A team, or somebody who sings alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Side {
+    /// Only a name chosen by the players, never the translated team number.
+    pub name: String,
     /// Places in [`Core::people`].
     pub members: Vec<usize>,
     /// Jokers that are left, if they do not belong to the round.
@@ -102,6 +104,8 @@ pub enum Stake {
     Board,
     /// A duel of the bracket.
     Duel(usize),
+    /// A group or a tiebreak of that group.
+    Group(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -133,7 +137,9 @@ impl Round {
             mode,
             seats,
             songs: Songs::default(),
-            jokers,
+            // Only a Challenge has round jokers. Its medleys never have any,
+            // including when a round comes from an older saved game.
+            jokers: if mode.medley().is_some() { 0 } else { jokers },
             choice: [0; 2],
             drawn_from: [0; 2],
             verdict: None,
@@ -242,7 +248,11 @@ pub struct Core {
 impl Core {
     /// `sides` holds the members of each side, as places in the people.
     pub(crate) fn new(start: Start, sides: Vec<Vec<usize>>) -> Self {
-        let side = |members| Side { members, jokers: 0 };
+        let side = |members| Side {
+            name: String::new(),
+            members,
+            jokers: 0,
+        };
         let people = start.people.into_iter();
         Self {
             kind: start.kind,
@@ -271,6 +281,14 @@ impl Core {
     /// Another number after every change that a saved state would show.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// A change during a song belongs to this contest, including after a restart.
+    pub fn set_difficulty(&mut self, level: rsing_scoring::Difficulty) {
+        if self.options.difficulty != level.as_str() {
+            self.options.difficulty = level.as_str().into();
+            self.changed();
+        }
     }
 
     pub(crate) fn changed(&mut self) {
@@ -317,6 +335,31 @@ impl Core {
 
     pub fn name(&self, place: usize) -> &str {
         self.people.get(place).map_or("", Member::name)
+    }
+
+    /// Copy the team's name at the start. Later setup changes cannot rename a saved game.
+    pub fn set_team_names(&mut self, names: &[String]) {
+        if self.kind.limits().teams.is_none() {
+            return;
+        }
+        let mut changed = false;
+        for (i, side) in self.sides.iter_mut().enumerate() {
+            let name = names.get(i).map_or("", |name| name.trim());
+            if side.name != name {
+                name.clone_into(&mut side.name);
+                changed = true;
+            }
+        }
+        if changed {
+            self.changed();
+        }
+    }
+
+    pub fn team_name(&self, side: usize) -> String {
+        match self.sides.get(side) {
+            Some(side) if !side.name.is_empty() => side.name.clone(),
+            _ => crate::i18n::numbered("Team {n}", side + 1),
+        }
     }
 
     /// The name of whoever sings on this seat of a round, or has sung there. Empty if nobody
@@ -383,7 +426,8 @@ impl Core {
 
     /// Planned rounds whose mode the people of now cannot sing get another one: Team Singing
     /// without a team of two. The open round stays as it is.
-    pub(crate) fn renew_modes(&mut self, singers: usize, bag: &mut Vec<Mode>) {
+    pub(crate) fn renew_modes(&mut self, singers: usize, bag: &mut Vec<Mode>) -> bool {
+        let mut changed = false;
         let modes = self.options.playable_modes(self.conditions(singers));
         for number in self.completed + 1..self.rounds.len() {
             let mode = self.rounds[number].mode;
@@ -392,8 +436,13 @@ impl Core {
                 let duels = self.options.duel_share;
                 let mode = another_mode(&modes, duels, bag, last, &mut self.rng);
                 self.rounds[number].mode = mode;
+                changed = true;
+                if mode.medley().is_some() {
+                    self.rounds[number].jokers = 0;
+                }
             }
         }
+        changed
     }
 
     /// What the songs can be chosen by. The players choose only in a Challenge, and only if
@@ -415,6 +464,16 @@ impl Core {
         matches!(self.kind, ContestKind::Single | ContestKind::League)
     }
 
+    /// The first seat chooses in an ordinary Challenge round. Medleys have
+    /// no picker. In a league the team is known even before it names a singer.
+    pub fn song_picker(&self) -> Option<usize> {
+        let round = self.current()?;
+        if !self.is_challenge() || round.mode.medley().is_some() {
+            return None;
+        }
+        Some(round.seats.first()?.side)
+    }
+
     /// Jokers for another song in the open round. Where they belong to the sides, `payer` says
     /// which one of the round pays.
     pub fn jokers(&self, payer: Option<usize>) -> usize {
@@ -422,7 +481,14 @@ impl Core {
             return 0;
         };
         if self.is_challenge() {
-            return round.jokers;
+            return if self
+                .song_picker()
+                .is_some_and(|side| payer.is_none_or(|p| p == side))
+            {
+                round.jokers
+            } else {
+                0
+            };
         }
         let payer = payer.filter(|&side| round.seat_of(side).is_some());
         payer.map_or(0, |side| self.sides[side].jokers)
@@ -452,14 +518,29 @@ impl Core {
 
     /// The songs that the open round can draw from this shelf, or from the source.
     pub(crate) fn pool(&self, library: &[SongIndexEntry]) -> Vec<usize> {
+        let Some(round) = self.current() else {
+            return Vec::new();
+        };
         let source = &self.options.source;
-        if self.current().is_some_and(|r| r.mode.medley().is_some()) {
-            return source.medley_pool(library, None, self.options.medley_tagged);
-        }
-        match self.shelf() {
-            Some(shelf) => shelf.songs.clone(),
-            None => source.pool(library, None),
-        }
+        let mut pool = if round.mode.medley().is_some() {
+            source.medley_pool(library, None, self.options.medley_tagged)
+        } else if let Some(shelf) = self.shelf() {
+            shelf.songs.clone()
+        } else {
+            source.pool(library, None)
+        };
+        let held = self.held();
+        pool.retain(|i| !held.contains(i) && round.songs.available(&self.deck, i));
+        pool
+    }
+
+    /// Is there a replacement for the current song, regardless of who can pay?
+    pub fn can_redraw(&self, library: &[SongIndexEntry]) -> bool {
+        self.current().is_some_and(|round| {
+            round.ready()
+                && (!self.is_challenge() || self.song_picker().is_some())
+                && round.songs.can_replace(round.mode, &self.pool(library))
+        })
     }
 
     /// By what the songs of the open round are chosen.
@@ -473,9 +554,19 @@ impl Core {
         self.chosen_kind()?.shelves.get(round.choice[1])
     }
 
+    pub(crate) fn can_choose_source(&self) -> bool {
+        self.choices.len() > 1
+            && self
+                .current()
+                .is_some_and(|r| r.mode.medley().is_none() && r.song().is_none())
+    }
+
     /// Choose the songs of the open round by something else: a place in
     /// [`Self::choices`], and one in its shelves.
     pub(crate) fn set_choice(&mut self, choice: [usize; 2]) {
+        if !self.can_choose_source() {
+            return;
+        }
         if let Some(round) = self.open_round() {
             round.choice = choice;
             self.changed();
@@ -518,12 +609,11 @@ impl Core {
         let held = self.held();
         let free = pool.iter().copied().filter(|song| !held.contains(song));
         let free: Vec<_> = free.collect();
-        let pool = if free.is_empty() { pool } else { &free };
         let spends = self.ready();
         let Some(round) = self.rounds.get_mut(self.completed) else {
             return false;
         };
-        if !round.songs.draw(round.mode, &mut self.deck, pool, random) {
+        if !round.songs.draw(round.mode, &self.deck, &free, random) {
             return false;
         }
         round.drawn_from = round.choice;
@@ -552,11 +642,13 @@ impl Core {
     /// All songs of the open round, for a medley with its surprises.
     pub fn round_songs(&mut self, pool: &[usize]) -> Vec<usize> {
         let mut rng = crate::rules::seeded(self.round_seed());
+        let held = self.held();
         let Some(round) = self.rounds.get_mut(self.completed) else {
             return Vec::new();
         };
         let known = round.songs.all().len();
-        let songs = round.songs.medley(round.mode, pool, &self.deck, &mut rng);
+        let free: Vec<_> = pool.iter().copied().filter(|i| !held.contains(i)).collect();
+        let songs = round.songs.medley(round.mode, &free, &self.deck, &mut rng);
         if songs.len() != known {
             self.changed();
         }
@@ -597,11 +689,7 @@ impl Core {
         let seats = round.seats.iter().enumerate();
         seats
             .map(|(i, seat)| Entrant {
-                jokers: match self.is_challenge() {
-                    true if i > 0 => 0,
-                    true => round.jokers,
-                    false => self.sides[seat.side].jokers,
-                },
+                jokers: self.jokers(Some(seat.side)),
                 last: last == Some(i),
                 handicap: handicap[i],
                 members: self.present(seat.side).len(),
@@ -730,6 +818,9 @@ impl Core {
     /// The sides at the top of the standings; at the end they have won the contest. Without
     /// any point, nobody leads. See [`super::Game::leaders`] for all kinds.
     pub fn leaders(&self) -> Vec<usize> {
+        if self.end == Some(SavedEnd::Early) {
+            return Vec::new();
+        }
         let (standings, ranks) = (self.standings(), self.ranks());
         let leads = |&side: &usize| ranks[side] == 1 && standings[side].points > 0;
         (0..self.sides.len()).filter(leads).collect()

@@ -419,6 +419,7 @@ impl App {
         let mut songs = self.game.library.iter();
         if let Some(index) = songs.position(|song| song.txt_path == chart) {
             self.game.select_song(index);
+            self.game.session.together = true;
         }
     }
 
@@ -818,7 +819,7 @@ pub(super) fn draw_song_select<'a>(
     let title = match view.karaoke {
         true => "Karaoke",
         false if view.state.medley_only => "Free choice",
-        false => "Find your next moment",
+        false => "Pick your next song",
     };
     draw_header(&mut pen, view.state, tr(title));
     draw_groups(&mut pen, view.state);
@@ -906,7 +907,7 @@ fn draw_header(pen: &mut Pen, state: &SongSelectState, title: &str) {
     }
     let (content, color) = if state.filter.is_empty() {
         // With a controller, a button opens the letters.
-        let sign = pad::sign(rsing_render::PadSign::Stick);
+        let sign = pad::sign(rsing_render::PadSign::LeftStick);
         let sign = sign.map_or(String::new(), |sign| sign + " ");
         (
             sign + tr("Type title, artist, year, genre, language …"),
@@ -959,9 +960,15 @@ fn draw_groups(pen: &mut Pen, state: &SongSelectState) {
             pen.width(groups[i].label(), font) + sign_w(i) + pad * 2.0 + divider
         });
     let first = window.start;
-    let more = |pen: &mut Pen, x: f32, icon: &str, command: Command| {
+    let more = |pen: &mut Pen, x: f32, icon: &str, command: Command, tab: usize| {
         let rect = Rect::new(x, y, tab_h, tab_h);
-        pen.pill(rect, SURFACE_SOFT, Some(BORDER), Action::Command(command));
+        // A click on a group can leave the search, unlike Up or Down.
+        let target = if searching {
+            Action::Category(tab)
+        } else {
+            Action::Command(command)
+        };
+        pen.pill(rect, SURFACE_SOFT, Some(BORDER), target);
         pen.icon(
             icon,
             rect.centerx(),
@@ -971,10 +978,17 @@ fn draw_groups(pen: &mut Pen, state: &SongSelectState) {
         );
     };
     if window.start > 0 {
-        more(pen, x, "arrow_left", Command::PreviousCategory);
+        more(
+            pen,
+            x,
+            "arrow_left",
+            Command::PreviousCategory,
+            window.start - 1,
+        );
         x += tab_h + gap;
     }
     let hidden_right = window.end < groups.len();
+    let next_group = window.end;
     let room = right - if hidden_right { tab_h + gap } else { 0.0 };
     for i in window {
         if divided(i) {
@@ -1015,7 +1029,7 @@ fn draw_groups(pen: &mut Pen, state: &SongSelectState) {
         x += pill_w + gap;
     }
     if hidden_right {
-        more(pen, x, "arrow_right", Command::NextCategory);
+        more(pen, x, "arrow_right", Command::NextCategory, next_group);
     }
 }
 
@@ -1082,7 +1096,9 @@ fn draw_choice(
 ) -> f32 {
     let key_font = FontSpec::body(font.size * 0.8);
     let (pad, icon) = (tab_h * 0.45, tab_h * 0.5);
-    let key_w = pen.width(choice.key, key_font);
+    let actions = pad::sign(rsing_render::PadSign::View);
+    let key = actions.as_deref().unwrap_or(choice.key);
+    let key_w = pen.width(key, key_font);
     let widest = choice
         .names
         .iter()
@@ -1098,7 +1114,7 @@ fn draw_choice(
         let x = rect.x + pad * 1.5 + icon;
         pen.line(tr(choice.chosen), x, cy, font, TEXT_DIM, widest + 0.5);
         let key_x = rect.right() - pad - key_w;
-        pen.line(choice.key, key_x, cy, key_font, TEXT_MUTED, key_w + 0.5);
+        pen.line(key, key_x, cy, key_font, TEXT_MUTED, key_w + 0.5);
     }
     width
 }
@@ -1543,41 +1559,56 @@ fn draw_keys(pen: &mut Pen, view: &SongSelectView) {
     });
     // The editor works on one song, not on a medley or a Challenge.
     let single = !state.medley_only && !state.challenge_only;
-    // No button of a controller opens it.
-    let edit = view.edit_hint.as_deref();
-    let edit = edit.filter(|_| single && !pad::active());
+    let edit = if pad::active() {
+        Some(tr("Edit song"))
+    } else {
+        view.edit_hint.as_deref()
+    };
+    let edit = edit.filter(|_| single);
     let menu = pad::hint("F8 menu");
-    let playlist = tr("F5 playlist");
+    let playlist = pad::hint_with(
+        "F5 playlist",
+        &[("F5", &[rsing_render::PadSign::RightStick])],
+    );
     let (random, favourite) = (pad::hint("Tab random"), pad::key("F3").unwrap_or_default());
     let command = |command| Some(Action::Command(command));
-    let mut runs = vec![
-        (Run::Icon("arrow_left"), command(Command::Previous)),
-        (Run::Icon("arrow_right"), command(Command::Next)),
-        (Run::Text(tr("browse")), None),
-        (Run::Icon("arrow_up"), command(Command::PreviousCategory)),
-        (Run::Icon("arrow_down"), command(Command::NextCategory)),
-        (Run::Text(tr("category")), None),
-        (Run::Text(&random), command(Command::Random)),
+    let mut runs = Vec::new();
+    let several = state.visible_indices().len() > 1;
+    if several {
+        runs.extend([
+            (Run::Icon("arrow_left"), command(Command::Previous)),
+            (Run::Icon("arrow_right"), command(Command::Next)),
+            (Run::Text(tr("browse")), None),
+        ]);
+    }
+    if state.can_change_group() {
+        runs.extend([
+            (Run::Icon("arrow_up"), command(Command::PreviousCategory)),
+            (Run::Icon("arrow_down"), command(Command::NextCategory)),
+            (Run::Text(tr("category")), None),
+        ]);
+    }
+    if several {
+        runs.push((Run::Text(&random), command(Command::Random)));
+    }
+    runs.extend([
         (Run::Key(&favourite), command(Command::Favourite)),
         (Run::Icon("heart"), command(Command::Favourite)),
+        (Run::Text(&playlist), command(Command::Playlist)),
         (Run::Text(&menu), command(Command::SongMenu)),
         (Run::Text(&enter), command(Command::Confirm)),
         (Run::Text(&escape), command(Command::Back)),
-    ];
+    ]);
     if state.medley_only && pad::active() {
         // That button starts the medley, as the queue says.
         runs.retain(|(_, action)| *action != command(Command::SongMenu));
     }
-    if !pad::active() {
-        // A stick does it on a controller, and has no sign of its own.
-        let after = runs
-            .iter()
-            .position(|(run, _)| matches!(run, Run::Icon("heart")));
-        let run = (Run::Text(playlist), command(Command::Playlist));
-        runs.insert(after.map_or(0, |at| at + 1), run);
-    }
     if let Some(edit) = edit {
         runs.insert(runs.len() - 1, (Run::Text(edit), Some(OPEN_EDITOR)));
+    }
+    let actions = pad::active().then(pad::actions_hint);
+    if let Some(actions) = &actions {
+        runs.push((Run::Text(actions), None));
     }
     let (w, h) = (pen.w, pen.h);
     let layout = |pen: &mut Pen, size: f32| {
@@ -1594,9 +1625,8 @@ fn draw_keys(pen: &mut Pen, view: &SongSelectView) {
         let gaps: Vec<f32> = runs
             .iter()
             .map(|(run, _)| match run {
-                Run::Icon("heart") => size * 1.8,
+                Run::Icon("heart") | Run::Text(_) => size * 1.55,
                 Run::Icon(_) | Run::Key(_) => size * 0.6,
-                Run::Text(_) => size * 1.8,
             })
             .collect();
         let total = widths.iter().sum::<f32>() + gaps[..gaps.len() - 1].iter().sum::<f32>();
@@ -1945,19 +1975,6 @@ fn draw_heading(pen: &mut Pen, heading: &str) {
 }
 
 /// The cover in a round of the Challenge.
-pub(super) fn party_cover<'a>(
-    song: &SongIndexEntry,
-    covers: &'a Covers,
-    w: f32,
-    h: f32,
-) -> Option<rsing_render::ImageDraw<'a>> {
-    let rect = rsing_ui::party_screen::song_cover(w, h);
-    Some(rsing_render::ImageDraw {
-        rect: [rect.x, rect.y, rect.w, rect.h],
-        ..challenge_cover(song, 0.0, covers, w, h)?
-    })
-}
-
 pub(super) fn challenge_cover<'a>(
     song: &SongIndexEntry,
     age_ms: f64,
@@ -2967,6 +2984,14 @@ mod tests {
                         scale: rsing_ui::viewport_scale(w, h),
                     };
                     draw_keys(&mut pen, &fixture.view(state, &browsing));
+                    for command in [Command::PreviousCategory, Command::NextCategory] {
+                        assert_eq!(
+                            hits.iter()
+                                .any(|hit| hit.action == Action::Command(command)),
+                            state.can_change_group(),
+                            "{language:?} {command:?}"
+                        );
+                    }
                     let edit = hits.iter().find(|hit| hit.action == OPEN_EDITOR).unwrap();
                     let size = edit.rect.h / (1.7 * ui_height(w, h, KEY_SIZE));
                     assert!(size > least - 0.001, "{language:?} {w}x{h}: {size}");
@@ -3013,6 +3038,18 @@ mod tests {
         assert_eq!(keys(&medley, Some("Ctrl+E edit")), None);
         let challenge = SongSelectState::for_challenge(&fixture.library);
         assert_eq!(keys(&challenge, Some("Ctrl+E edit")), None);
+        pad::set_look(Some(pad::Look {
+            style: rsing_render::PadStyle::Xbox,
+            swapped: false,
+        }));
+        let with_pad = [
+            keys(&list, None),
+            keys(&medley, None),
+            keys(&challenge, None),
+        ];
+        pad::set_look(None);
+        assert!(with_pad[0].is_some());
+        assert_eq!(with_pad[1..], [None, None]);
     }
 
     #[test]

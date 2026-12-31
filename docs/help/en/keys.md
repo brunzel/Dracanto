@@ -22,6 +22,7 @@
 | `F2` | Choose a profile |
 | `F3` | Create profile |
 | `F4` | Play as a guest |
+| `Delete` | Delete profile |
 | `Page Up` `Page Down` | Previous or next page |
 
 ## Song selection
@@ -31,24 +32,24 @@
 | `←` `→` | Browse through the songs |
 | `↑` `↓` | Change the group |
 | `Shift+←` `Shift+→` | Previous or next letter |
-| `Shift+↑` `Shift+↓` | Previous or next letter of the groups |
+| `Shift+↑` `Shift+↓` | Jump by group initial |
 | `Home` `End` | First or last song |
 | `A–Z` | Search for title, artist, year, genre, language or lyrics |
 | `Tab` | Random song |
 | `Shift+Tab` | Random song from all groups |
 | `F2` | Medley of 5 random songs |
 | `F3` | Favorite on or off |
-| `F4` | Change what the groups stand for |
+| `F4` | Change grouping |
 | `F5` | Put the song into the playlist or take it out |
-| `Shift+F5` | Choose the playlist for the song |
-| `F6` | Change the order |
+| `Shift+F5` | Choose playlist |
+| `F6` | Sort songs |
 | `F7` | Playback without singing |
 | `F8` | Song menu |
 | `F9` | Medley with this song |
 | `Enter` | Sing |
-| `Ctrl+E` | Edit the song |
+| `Ctrl+E` `Cmd+E` | Edit the song |
 | `Ctrl+M` | Song from a MIDI file |
-| `Ctrl+R` | Read the songs again |
+| `Ctrl+R` `Cmd+R` | Read the songs again |
 
 ## Playlists
 
@@ -82,10 +83,10 @@
 | `N` | Hide notes, points, lyrics and time, one after the other |
 | `L` | Hide or show the lyrics |
 | `U` `I` | Original vocals |
-| `K` | Remove the voice or bring it back |
+| `K` | Toggle vocals |
 | `W` | Camera on or off |
 | `A` | Picture format |
-| `E` | Settings, without losing the song |
+| `E` | Open settings |
 | `D` | Change the difficulty |
 | `Esc` | Leave the song |
 | `R` | Start again, during a pause |
@@ -100,10 +101,10 @@
 | `N` | Next song |
 | `S` | Skip a long break or the end |
 | `U` `I` | Original vocals |
-| `K` | Remove the voice or bring it back |
+| `K` | Toggle vocals |
 | `W` | Camera on or off |
 | `A` | Picture format |
-| `E` | Settings, without losing the song |
+| `E` | Open settings |
 | `R` | Start again, during a pause |
 | `Esc` | Pause, then Enter for the song selection |
 
@@ -123,17 +124,51 @@
 |---|---|
 | `O` | Options |
 | `←` `→` | Change the value |
+| `M` | Microphones |
+| `T` | Standings |
 | `R` `J` | Draw a song or use a joker |
-| `Esc` | Standings |
+| `Esc` | Save and return to Party |
 
 ## Teams
 
 | Key | Effect |
 |---|---|
-| `R` | Draw a song |
+| `M` | Microphones |
+| `T` | Standings |
+| `R` `J` | Draw a song or use a joker |
 | `1–3` | Use a joker of this team |
 | `F2` | Choose a profile |
-| `Esc` | Standings |
+| `Esc` | Save and return to Party |
+
+## Tic Tac Toe
+
+| Key | Effect |
+|---|---|
+| `M` | Microphones |
+| `T` | Game board |
+| `R` `J` | Draw a song or use a joker |
+| `1–2` | Use a joker of this team |
+| `Esc` | Back |
+
+## Knockout tournament
+
+| Key | Effect |
+|---|---|
+| `M` | Microphones |
+| `T` | Tournament bracket |
+| `R` `J` | Draw a song or use a joker |
+| `1–2` | Use that singer’s joker |
+| `Esc` | Back |
+
+## Group tournament
+
+| Key | Effect |
+|---|---|
+| `M` | Microphones |
+| `T` | Group tournament |
+| `R` `J` | Draw a song or use a joker |
+| `1–6` | Use that singer’s joker |
+| `Esc` | Back |
 
 ## Open Mic
 
@@ -142,12 +177,14 @@
 | `Enter` | Sing now |
 | `Tab` | Standings |
 | `←` `→` | Rounds |
-| `Space` | Make a guest the organizer |
+| `Space` | Choose an organizer |
 | `F2` | Choose a profile |
 | `Delete` | Take the next group off the queue |
-| `A` | Start the songs automatically, or stop that |
+| `M` | Microphones |
+| `A` | Toggle auto-start |
 | `L` | Let the next group sing first |
-| `P` | Print the picture |
+| `P` | Print QR code |
+| `Esc` | Save and return to Party |
 
 ## Medley
 
@@ -156,8 +193,8 @@
 | `Enter` | Add to the queue |
 | `F9` | Sing now |
 | `Shift+F9` | Sing shuffled |
-| `Shift+Page Up` `Shift+Page Down` | Turn the pages of the queue |
-| `Delete` | Take the last song out of the queue |
+| `Shift+Page Up` `Shift+Page Down` | Page through the queue |
+| `Delete` | Remove last song |
 
 ## Statistics
 
@@ -165,7 +202,7 @@
 |---|---|
 | `Enter` | Open, or sort by this column |
 | `A–Z` | Search |
-| `F2` | Show one player only |
+| `F2` | Filter by player |
 | `Delete` | Delete results |
 | `Page Up` `Page Down` | Previous or next page |
 | `F5` | Retry saving |
@@ -175,6 +212,7 @@
 
 | Key | Effect |
 |---|---|
+| `Home` `End` | Jump to the beginning or end |
 | `Tab` `Shift+Tab` | Previous or next category |
 | `←` `→` | Change the value |
 | `Delete` | Take the change back |
@@ -196,10 +234,11 @@
 | Key | Effect |
 |---|---|
 | `A–Z` | Search |
-| `↑` `↓` | Previous or next page |
+| `↑` `↓` | Scroll |
 | `→` `Enter` | Into the page; ↑ and ↓ scroll there |
 | `←` | Back to the list of pages |
 | `Page Up` `Page Down` | Scroll |
+| `Home` `End` | Jump to the beginning or end |
 | `Tab` | Next link or picture |
 | `Esc` | Back |
 | `F1` | Close |
@@ -209,6 +248,12 @@
 | Key | Effect |
 |---|---|
 | `F1` `Tab` | Commands and keys |
+
+On a Mac use `Cmd+F` for full screen, `Cmd+R` to read the songs again and `Cmd+E` to edit a song.
+For MIDI import use `Ctrl+M` on all platforms. The game shows your current editor shortcut if
+you have changed it.
+
+Challenge medleys have no jokers. In Teams, press `R` or `J` to choose which team spends a joker.
 
 ---
 

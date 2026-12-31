@@ -28,6 +28,8 @@ pub enum PadSign {
     View,
     /// Pressing a stick.
     Stick,
+    LeftStick,
+    RightStick,
 }
 
 /// Whose signs.
@@ -54,7 +56,7 @@ pub(crate) fn is_sign(ch: char) -> bool {
 }
 
 impl PadSign {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Cross,
         Self::Vertical,
         Self::Horizontal,
@@ -69,13 +71,15 @@ impl PadSign {
         Self::Start,
         Self::View,
         Self::Stick,
+        Self::LeftStick,
+        Self::RightStick,
     ];
 
-    fn wide(self) -> bool {
+    fn wide(self, style: PadStyle) -> bool {
         matches!(
             self,
             Self::LeftShoulder | Self::RightShoulder | Self::LeftTrigger | Self::RightTrigger
-        )
+        ) || (style == PadStyle::PlayStation && matches!(self, Self::View | Self::Start))
     }
 
     /// The sign as a piece of text.
@@ -83,7 +87,7 @@ impl PadSign {
         let code = FIRST + style as u32 * PER_STYLE + self as u32;
         let sign = char::from_u32(code).expect("private character");
         let mut text = String::from(sign);
-        if self.wide() {
+        if self.wide(style) {
             text.push(WIDE);
         }
         text
@@ -107,7 +111,7 @@ pub(crate) fn draw(list: &mut DrawList, code: usize, at: [f32; 2], size: f32, co
     let Some((style, sign)) = named(code) else {
         return;
     };
-    let width = if sign.wide() { 2.0 * size } else { size };
+    let width = if sign.wide(style) { 2.0 * size } else { size };
     let (w, h) = (width * 0.96, size * 0.96);
     // The middle of the capital letters.
     let cy = at[1] - size * 0.35;
@@ -266,6 +270,9 @@ fn draw_in(list: &mut DrawList, style: PadStyle, sign: PadSign, r: Rect, color: 
             pen.letter(side, part(body, (0.24, 0.42), (0.27, 0.73)));
             pen.letter(kind, part(body, (0.56, 0.75), (0.27, 0.73)));
         }
+        PadSign::View | PadSign::Start if style == PadStyle::PlayStation => {
+            touchpad(&mut pen, r, sign);
+        }
         PadSign::Start => {
             for y in [0.28, 0.5, 0.72] {
                 pen.path(r, &[(0.18, y), (0.82, y)]);
@@ -275,23 +282,55 @@ fn draw_in(list: &mut DrawList, style: PadStyle, sign: PadSign, r: Rect, color: 
             let back = part(r, (0.12, 0.66), (0.16, 0.62));
             let front = part(r, (0.36, 0.9), (0.4, 0.86));
             let around = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)];
-            if style == PadStyle::PlayStation {
-                // Three rays, as beside the touch pad.
-                for x in [0.2, 0.5, 0.8] {
-                    pen.path(r, &[(0.5 + (x - 0.5) * 0.35, 0.72), (x, 0.24)]);
-                }
-            } else {
-                pen.path(front, &around);
-                pen.path(
-                    back,
-                    &[(0.35, 1.0), (0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (1.0, 0.4)],
-                );
-            }
+            pen.path(front, &around);
+            pen.path(
+                back,
+                &[(0.35, 1.0), (0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (1.0, 0.4)],
+            );
+        }
+        PadSign::LeftStick | PadSign::RightStick => {
+            pen.list.circle_stroke(r.x, r.y, r.h, thickness, color);
+            let side = if sign == PadSign::LeftStick { 'L' } else { 'R' };
+            pen.letter(side, part(r, (0.34, 0.66), (0.27, 0.73)));
         }
         PadSign::Stick => {
             pen.list.circle_stroke(r.x, r.y, r.h, thickness, color);
             let head = part(r, (0.28, 0.72), (0.28, 0.72));
             pen.list.circle(head.x, head.y, head.h, color);
+        }
+    }
+}
+
+/// Share/Create is left of the touchpad, Options is on its right. Show their
+/// positions even on controllers whose buttons have words instead of symbols.
+fn touchpad(pen: &mut Pen, r: Rect, sign: PadSign) {
+    let pad = part(r, (0.265, 0.735), (0.12, 0.70));
+    let stroke = (r.h * 0.07).max(1.0);
+    if sign == PadSign::Start {
+        // The three horizontal bars printed above Options.
+        for y in [0.08, 0.5, 0.92] {
+            pen.path(pad, &[(0.10, y), (0.90, y)]);
+        }
+    } else {
+        pen.list
+            .rrect_stroke(pad.x, pad.y, pad.w, pad.h, r.h * 0.1, stroke, pen.color);
+    }
+    // The small speaker below the pad.
+    let dot = r.h * 0.085;
+    for x in [0.42, 0.5, 0.58] {
+        pen.list
+            .circle(r.x + r.w * x - dot / 2.0, r.y + r.h * 0.83, dot, pen.color);
+    }
+    for (button, x) in [
+        (PadSign::View, (0.04, 0.18)),
+        (PadSign::Start, (0.82, 0.96)),
+    ] {
+        let b = part(r, x, (0.15, 0.66));
+        if button == sign {
+            pen.list.rrect(b.x, b.y, b.w, b.h, b.w / 2.0, pen.color);
+        } else {
+            pen.list
+                .rrect_stroke(b.x, b.y, b.w, b.h, b.w / 2.0, stroke, pen.color);
         }
     }
 }
@@ -374,6 +413,30 @@ mod tests {
     }
 
     #[test]
+    fn playstation_buttons_flank_the_touchpad_with_only_the_requested_one_filled() {
+        for (sign, left) in [(PadSign::View, true), (PadSign::Start, false)] {
+            assert_eq!(sign.text(PadStyle::Xbox).chars().count(), 1);
+            assert_eq!(sign.text(PadStyle::Plain).chars().count(), 1);
+            let symbol = sign.text(PadStyle::PlayStation);
+            assert!(symbol.ends_with(WIDE));
+            let mut list = DrawList::new();
+            let code = symbol.chars().next().unwrap() as usize;
+            draw(&mut list, code, [0.0, 20.0], 16.0, Color::WHITE);
+            let mut buttons = list.items.iter().filter(|item| {
+                let [_, _, w, h] = item.pos_size;
+                item.params[0] == crate::draw::KIND_RRECT && h > w
+            });
+            let [x, _, w, _] = buttons.next().expect("filled button").pos_size;
+            assert!(buttons.next().is_none());
+            if left {
+                assert!(x + w < 8.0, "Share/Create");
+            } else {
+                assert!(x > 24.0, "Options");
+            }
+        }
+    }
+
+    #[test]
     fn every_sign_is_drawn_inside_its_room() {
         for style in STYLES {
             for sign in PadSign::ALL {
@@ -381,7 +444,7 @@ mod tests {
                 let code = sign.text(style).chars().next().unwrap() as usize;
                 draw(&mut list, code, [100.0, 50.0], 40.0, Color::WHITE);
                 assert!(!list.items.is_empty(), "{style:?} {sign:?}");
-                let right = if sign.wide() { 180.0 } else { 140.0 };
+                let right = if sign.wide(style) { 180.0 } else { 140.0 };
                 for item in &list.items {
                     let [x, y, w, h] = item.pos_size;
                     // A stroke has room for its smooth edge.

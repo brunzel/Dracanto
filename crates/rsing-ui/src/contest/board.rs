@@ -44,9 +44,14 @@ impl BoardRules {
         2 * members <= self.fields()
     }
 
+    /// Number of fields needed to win with a line.
+    pub fn in_a_row(self) -> usize {
+        self.size.min(ROW)
+    }
+
     /// Every row of fields that wins: across, down, and both ways aslant.
     fn rows(self) -> Vec<Vec<usize>> {
-        let (size, steps) = (self.size as i32, self.size.min(ROW) as i32 - 1);
+        let (size, steps) = (self.size as i32, self.in_a_row() as i32 - 1);
         let mut rows = Vec::new();
         for from in 0..size * size {
             let (x, y) = (from % size, from / size);
@@ -127,7 +132,11 @@ impl Board {
         let rules = core.options.board;
         let fits = BoardRules::SIZES.contains(&rules.size)
             && fields.len() == rules.fields()
-            && core.sides.len() == 2;
+            && core.sides.len() == 2
+            && core
+                .rounds
+                .iter()
+                .all(|round| round.seats.iter().map(|seat| seat.side).eq(0..2));
         let mut board = Self { core, fields, turn };
         fits.then(|| {
             board.settle();
@@ -252,6 +261,25 @@ impl Board {
         line.sort_unstable();
         line.dedup();
         line
+    }
+
+    /// Which teams could end the game by winning this field? The last
+    /// free field can also decide the game by a majority without a line.
+    pub(crate) fn wins_on(&self, at: usize) -> [bool; 2] {
+        if self.finished() || self.fields.get(at).is_none_or(|f| f.owner.is_some()) {
+            return [false; 2];
+        }
+        let last = self.fields.iter().filter(|f| f.owner.is_none()).count() == 1;
+        let rows = self.options.board.rows();
+        [0, 1].map(|side| {
+            let completes = |row: &Vec<usize>| {
+                row.contains(&at)
+                    && row
+                        .iter()
+                        .all(|&i| i == at || self.fields[i].owner == Some(side))
+            };
+            rows.iter().any(completes) || (last && self.taken(side) + 1 > self.taken(1 - side))
+        })
     }
 
     /// How many fields a side has.

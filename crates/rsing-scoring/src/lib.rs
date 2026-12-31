@@ -427,6 +427,18 @@ impl ScoringEngine {
         self.over = false;
     }
 
+    /// Seal the old take without letting a new pitch repair an earlier beat.
+    /// The beat exactly at the cut belongs to the resumed take.
+    pub fn finish_before(&mut self, cut_ms: f64) {
+        self.settle();
+        while let Some(mid) = self.midpoint().filter(|mid| *mid < cut_ms) {
+            let remaining = self.notes[self.cursor].length - self.offset;
+            let full = ((cut_ms - mid) / self.beat_ms).ceil().max(1.0);
+            self.close_beats(full.min(remaining));
+        }
+        self.recent.clear();
+    }
+
     /// Decide every beat that nothing can change any more. Skip whole runs without input
     /// arithmetically, including huge notes.
     fn decide(&mut self) {

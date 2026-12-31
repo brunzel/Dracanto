@@ -21,6 +21,33 @@ fn close(actual: f64, expected: f64) {
 }
 
 #[test]
+fn a_pause_separates_beats_exactly_at_the_cut() {
+    let song = song(": 0 4 0 test\n- 4");
+    let mut engine = ScoringEngine::new(&song, Difficulty::Hard);
+    sample(&mut engine, 0.0, Some(0.0));
+    let earned = engine.live_score();
+    // The second beat was missed, the third starts counting at its midpoint.
+    let cut = 2.5 * 125.0;
+    engine.finish_before(cut);
+    assert_eq!(engine.live_score(), earned);
+    assert_eq!(engine.line_progress(0).unwrap().open, 0.5);
+    sample(&mut engine, 2.0, Some(0.0));
+    sample(&mut engine, 3.0, Some(0.0));
+    assert_eq!(engine.line_coverage(0), Some(0.75));
+
+    // Even a pitch within the normal timing window cannot fix a beat
+    // whose midpoint preceded the pause by one millisecond.
+    let mut missed = ScoringEngine::new(&song, Difficulty::Easy);
+    missed.finish_before(cut + 1.0);
+    missed.process_sample(PitchSample {
+        time_ms: cut + 2.0,
+        pitch: Some(0.0),
+    });
+    assert_eq!(missed.live_score(), 0);
+    assert_eq!(missed.line_progress(0).unwrap().open, 0.25);
+}
+
+#[test]
 fn duration_weighting_and_live_points_before_note_end() {
     let song = song(": 0 1 0 short\n: 1 9 7 long\n- 10");
     let mut engine = ScoringEngine::new(&song, Difficulty::Hard);

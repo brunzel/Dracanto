@@ -11,11 +11,19 @@ START
 SONGS
   Dracanto comes without music. Put your UltraStar song folders into the
   folder Songs beside the program, or name another folder as shown above.
+  Press Ctrl-R in song selection after adding songs.
+
+UPDATING
+  Close the game and unpack the new version into a separate folder. Keep
+  your Songs folder. For a portable copy, also keep portable.txt and Data
+  beside the new program.
 
 KEYS
   Arrows choose, Enter selects, Esc goes back, P pauses a song, F11 switches
   full screen. The mouse works everywhere.
+  F1 shows the keys and gamepad buttons for the current screen.
   With a gamepad, the lower button selects and the right one goes back.
+  View or Share/Create opens the actions and help.
 
 VIDEO
   Videos are decoded by the graphics card if its driver offers this: NVIDIA

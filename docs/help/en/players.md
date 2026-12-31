@@ -21,20 +21,26 @@ With **Settings → Notes and lyrics → Note sheets** every singer can have not
 <!-- id: Profiles -->
 ## Profiles
 
-A profile is a name with a history. Records, personal bests and wins belong to it. The
-profile page shows the players who sang last first.
+The heading shows which player you are choosing a profile for. Select a name to assign that
+profile. The most recent singers appear first. If the current profile is on the first page,
+it is already selected. Start typing to search.
 
 | Key | Effect |
 |---|---|
 | typing | search |
-| `F3` | create a profile |
-| `F4` | sing as a guest |
+| `F3` | create a profile using the name you typed |
+| `F4` | sing as a guest with an optional name |
+| `Delete` | ask to delete the selected profile |
 | `Page Up` `Page Down` | previous or next page |
 
-A name has up to 24 characters.
+A name has up to 24 characters. Press `Esc` to clear the search or to go back if the search
+is empty. **Back** leaves the list immediately.
 
-**Delete profile** removes the name from the selection. The
-[statistics](statistics.md) of that player are kept.
+To delete a profile, select the bin beside the name. On a controller, highlight the name,
+press **View** or **Share/Create** and choose **Delete profile**. Check the name in the
+confirmation. **Cancel** is selected by default. Confirming removes the profile from the
+list and the roster for new games. In ongoing and saved games the singer stays as a guest.
+All [statistics](statistics.md) are kept.
 
 ## Guests
 

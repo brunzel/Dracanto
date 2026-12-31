@@ -136,7 +136,7 @@ impl App {
                 String::new()
             },
             has_cover: self.song_pictures.has_cover(),
-            elapsed_ms: session.audio.position_ms() - start,
+            elapsed_ms: session.playback.stage_ms(session.audio.position_ms()) - start,
             total_ms: end - start,
             singers: names.zip(points).collect(),
             // Not those of the stopped stage: the notice goes when it is solved.
@@ -173,10 +173,11 @@ pub(super) fn draw(
     rsing_ui::motion::mark_dialog(list.items.len());
     pause::draw(scene, text, gpu, list, w, h, hits);
     let selected = (scene.row == PauseRow::Buttons).then_some(focus);
+    let resume = rsing_ui::pad::caption("P", tr("Resume"));
     let buttons: Vec<_> = choices(controls)
         .into_iter()
         .map(|choice| match choice {
-            ConfirmChoice::Resume => (tr("Resume"), Command::Pause, choice),
+            ConfirmChoice::Resume => (resume.as_str(), Command::Pause, choice),
             ConfirmChoice::Restart => (tr("Restart"), Command::Restart, choice),
             ConfirmChoice::NextSong => (tr("Next song"), Command::NextSong, choice),
             ConfirmChoice::Settings => (tr("Settings"), Command::Settings, choice),

@@ -8,10 +8,16 @@ use rsing_ui::help::{self, draw::Placed, pages, Help, Key, Outcome, Target};
 use rsing_ui::pointer::hit_test;
 use rsing_ui::scroll_bar::Grab;
 use std::sync::mpsc;
+mod contests;
+mod menus;
+mod shortcuts;
+mod songs;
+use shortcuts::Shortcuts;
 
 /// The help while it is open.
 pub(super) struct Open {
     help: Help,
+    from_phone: bool,
     pictures: Pictures,
     /// Controls of the last frame, for the one under the pointer.
     hits: Vec<HitRegion>,
@@ -93,6 +99,7 @@ impl App {
             self.splash.skip();
             self.game.state = AppState::MainMenu;
         }
+        let (controls, controller) = self.screen_controls();
         if state == AppState::Gameplay && !self.user_paused() {
             self.reset_dialog_focus();
             if let Screen::Gameplay(session) = &mut self.screen {
@@ -101,8 +108,15 @@ impl App {
         }
         self.browsing.held.stop();
         let (page, heading) = self.page_here();
+        let from_phone = self.phone_desk.card().is_some();
+        if from_phone {
+            self.phone_desk.show_card(false);
+        }
         self.help = Some(Box::new(Open {
-            help: Help::new(page, heading.as_deref()),
+            from_phone,
+            help: Help::new(page, heading.as_deref())
+                .with_controls(controls, controller)
+                .with_editor_key(self.editor_setup.keys_of(rsing_ui::editor::Command::Open)),
             pictures: Pictures::default(),
             hits: Vec::new(),
         }));
@@ -112,6 +126,12 @@ impl App {
     /// comes before the screen.
     fn page_here(&self) -> (&'static str, Option<String>) {
         let state = self.game.state;
+        if self.phone_desk.invitation().is_some() {
+            return ("party", Some("PhoneInvite".into()));
+        }
+        if self.phone_desk.card().is_some() {
+            return ("microphones", Some("Phones".into()));
+        }
         if let Some(about) = self.panels.help(state) {
             return about;
         }
@@ -133,6 +153,10 @@ impl App {
             _ => help::page_for(state),
         };
         (page, heading.map(String::from))
+    }
+
+    pub(super) fn helping_phones(&self) -> bool {
+        self.help.as_ref().is_some_and(|open| open.from_phone)
     }
 
     /// Returns whether the key belongs to the help.
@@ -184,8 +208,8 @@ impl App {
     }
 
     fn pages_outcome(&mut self, outcome: Outcome) {
-        if outcome == Outcome::Closed {
-            self.help = None;
+        if outcome == Outcome::Closed && self.help.take().is_some_and(|open| open.from_phone) {
+            self.phone_desk.show_card(true);
         }
     }
 
@@ -281,8 +305,156 @@ mod tests {
         app
     }
 
+    #[test]
+    #[ignore = "manual help screenshots with synthetic data; set RSING_SCENE_OUTPUT"]
+    fn export_control_help() {
+        let out = PathBuf::from(std::env::var_os("RSING_SCENE_OUTPUT").unwrap());
+        std::fs::create_dir_all(&out).unwrap();
+        let mut renderer = Renderer::new(rsing_render::create_gpu().expect("GPU required"));
+        let mut text = TextRenderer::new();
+        let gpu = renderer.gpu();
+        let mut images = rsing_render::ImageRenderer::new(Gpu {
+            instance: gpu.instance.clone(),
+            adapter: gpu.adapter.clone(),
+            device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+        });
+        for (w, h) in [(1280, 720), (1920, 1080)] {
+            let (texture, view) = rsing_render::offscreen_target(&renderer.gpu().device, w, h);
+            let target = rsing_render::Target::from_texture(&view, &texture);
+            for lang in [Language::German, Language::English] {
+                for state in [
+                    AppState::MainMenu,
+                    AppState::SongSelect,
+                    AppState::PartyMenu,
+                    AppState::ChallengeSetup,
+                    AppState::Settings,
+                    AppState::Results,
+                    AppState::OpenMic,
+                    AppState::PitchTest,
+                    AppState::Stats,
+                    AppState::Converter,
+                ] {
+                    let mut app = App::from_library(
+                        crate::party::tests::library(6),
+                        Default::default(),
+                        crate::theme_catalog(),
+                    );
+                    app.game.state = state;
+                    rsing_ui::i18n::set_language(lang);
+                    app.key_down(KeyCode::F1, None);
+                    let open = app.help.as_mut().unwrap();
+                    // Wait for the article illustrations in this offline export.
+                    open.pictures.update(&open.help, renderer.gpu());
+                    if let Some(reading) = open.pictures.reading.take() {
+                        open.pictures
+                            .ready
+                            .extend(reading.into_iter().map(|(name, data)| {
+                                (name, ImageTexture::from_rgba8(renderer.gpu(), &data))
+                            }));
+                    }
+                    text.atlas
+                        .begin_frame(&renderer.gpu().device, &renderer.gpu().queue);
+                    open.draw(None, &mut renderer, Some(&mut images), &mut text, &target);
+                    let image = rsing_render::readback_rgba8(renderer.gpu(), &texture, w, h);
+                    let path = out.join(format!("{}-help-{state:?}-{w}x{h}.png", lang.code()));
+                    rsing_render::save_rgba8_png(&path, w, h, &image).unwrap();
+                }
+            }
+        }
+    }
+
     fn page(app: &App) -> Option<&'static str> {
         app.help.as_ref().map(|open| open.help.page())
+    }
+
+    #[test]
+    fn help_returns_to_the_phone_card_or_invitation_without_reopening_it() {
+        for (state, expected) in [
+            (AppState::MainMenu, "microphones"),
+            (AppState::ChallengeSetup, "party"),
+        ] {
+            let mut app = app(state);
+            app.phone_desk.expect();
+            app.key_down(KeyCode::F10, None);
+            let invite = state == AppState::ChallengeSetup;
+            assert_eq!(app.phone_desk.invitation().is_some(), invite);
+            let (rows, _) = app.screen_controls();
+            assert!(rows
+                .iter()
+                .any(|r| r.keys == ["F1"] && !r.buttons.is_empty()));
+            assert!(!rows.iter().any(|r| r.keys.contains(&"F2".into())));
+            app.key_down(KeyCode::F1, None);
+            assert_eq!(page(&app), Some(expected));
+            assert!(app.phone_desk.card().is_none());
+            assert!(app.phone_desk.invitation().is_none());
+            app.key_down(if invite { KeyCode::F10 } else { KeyCode::F1 }, None);
+            assert!(app.help.is_none());
+            assert!(app.phone_desk.card().is_some());
+            assert_eq!(app.phone_desk.invitation().is_some(), invite);
+            app.key_down(KeyCode::Escape, None);
+            assert!(app.phone_desk.card().is_none());
+        }
+    }
+
+    #[test]
+    fn direct_stage_buttons_replace_the_actions_menu_in_the_guide() {
+        use rsing_render::{PadSign, PadStyle};
+        let session = long_session();
+        let mut app = app_with(&session.song);
+        app.screen = Screen::Gameplay(Box::new(session));
+        for (family, style) in [
+            (rsing_library::PadSigns::PlayStation, PadStyle::PlayStation),
+            (rsing_library::PadSigns::Xbox, PadStyle::Xbox),
+        ] {
+            app.settings.pad_signs = family;
+            let (rows, _) = app.screen_controls();
+            for (key, button) in [
+                ("V", PadSign::LeftShoulder),
+                ("K", PadSign::RightShoulder),
+                ("U", PadSign::LeftTrigger),
+                ("I", PadSign::RightTrigger),
+                ("P", PadSign::Start),
+            ] {
+                let row = rows
+                    .iter()
+                    .find(|r| r.keys.iter().any(|k| k == key))
+                    .unwrap();
+                assert!(row.buttons.contains(&button.text(style)), "{key}");
+                assert!(!row.buttons.contains(&PadSign::View.text(style)));
+            }
+        }
+        app.game.session.karaoke = true;
+        let (rows, _) = app.screen_controls();
+        assert!(!rows.iter().any(|r| r.keys.iter().any(|k| k == "V")));
+        assert!(rows.iter().any(|r| r.keys.iter().any(|k| k == "K")));
+    }
+
+    #[test]
+    fn help_shows_controller_families_swapped_buttons_and_the_actions_menu() {
+        use rsing_library::PadSigns;
+        use rsing_render::{PadSign, PadStyle};
+        let mut app = app(AppState::SongSelect);
+        app.settings.pad_signs = PadSigns::Automatic;
+        assert_eq!(app.help_bindings().title(), "Xbox / PlayStation");
+        app.settings.pad_swapped = true;
+        app.settings.pad_signs = PadSigns::PlayStation;
+        let (rows, title) = app.screen_controls();
+        assert_eq!(title, "PlayStation");
+        let sign = |s: PadSign| s.text(PadStyle::PlayStation);
+        let back = rows
+            .iter()
+            .find(|r| r.keys.iter().any(|k| k == "Esc"))
+            .unwrap();
+        assert!(back.buttons.contains(&sign(PadSign::South)));
+        let reload = rows
+            .iter()
+            .find(|r| r.keys.iter().any(|k| k.ends_with("+R")))
+            .unwrap();
+        assert!(reload.buttons.contains(&sign(PadSign::View)));
+        if cfg!(target_os = "macos") {
+            assert_eq!(reload.keys, ["Cmd+R"]);
+        }
     }
 
     #[test]
@@ -318,6 +490,9 @@ mod tests {
     fn escape_goes_back_through_the_pages_and_then_to_the_screen() {
         let mut app = app(AppState::MainMenu);
         app.key_down(KeyCode::F1, None);
+        app.key_down(KeyCode::ArrowDown, None);
+        assert_eq!(page(&app), Some("getting-started"));
+        app.key_down(KeyCode::ArrowLeft, None);
         app.key_down(KeyCode::ArrowDown, None);
         assert_eq!(page(&app), Some("songs"));
         app.pages_click(Target::Page(5));
@@ -431,6 +606,7 @@ mod tests {
             SingMenu,
             PartyMenu,
             SavedGame,
+            ContestBreak,
             Medley,
             Stats,
             Profiles,

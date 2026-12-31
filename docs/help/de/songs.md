@@ -16,7 +16,8 @@ Findet das Spiel keine Songs, zeigt die Songauswahl, in welchem Ordner es gesuch
 
 ## Neue Songs
 
-Songs, die du hinzufügst, während das Spiel läuft, erscheinen, wenn du in der Songauswahl `Strg+R` drückst.
+Songs, die du hinzufügst, während das Spiel läuft, erscheinen, wenn du in der Songauswahl `Strg+R`
+(am Mac `Cmd+R`) drückst.
 Dasselbe macht **Songs neu einlesen** im [Songmenü](song-selection.md#das-songmenü) und in den Einstellungen.
 Die alte Liste bleibt, bis die neue da ist. Dein Song bleibt gewählt, und eine Liste für ein Medley behält
 ihre Songs. Danach sagt das Spiel, wie viele Songs es gibt und wie viele davon neu sind.

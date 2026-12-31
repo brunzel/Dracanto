@@ -18,6 +18,7 @@ pub enum AppState {
     PartyMenu,
     /// A mode with a saved game asks whether it goes on, see [`crate::saved_page`].
     SavedGame,
+    ContestBreak,
     Medley,
     Stats,
     Profiles,
@@ -90,6 +91,8 @@ pub struct Session {
     /// Everybody sings along and nobody is a player: no microphones, no points, and
     /// both parts of a duet are on the screen.
     pub karaoke: bool,
+    /// A shared score for this selection only.
+    pub together: bool,
 }
 
 impl Session {
@@ -136,6 +139,7 @@ impl Game {
     /// was made for the song before.
     pub fn select_song(&mut self, index: usize) {
         if index < self.library.len() {
+            self.session.together = false;
             self.session.chosen_parts.clear();
             self.session.song_index = Some(index);
             self.count_in();

@@ -16,8 +16,8 @@ If the game finds no songs, the song selection shows the folder in which it look
 
 ## New songs
 
-Songs that you add while the game runs appear when you press `Ctrl+R` in the song selection. **Read the songs
-again** in the [song menu](song-selection.md#the-song-menu) and in the settings does the same.
+Songs that you add while the game runs appear when you press `Ctrl+R` (`Cmd+R` on a Mac) in the song selection.
+**Read the songs again** in the [song menu](song-selection.md#the-song-menu) and in the settings does the same.
 The list of now stays until the new one is there. Your song stays selected, and a list for a medley
 keeps its songs. Then the game says how many songs there are and how many are new.
 

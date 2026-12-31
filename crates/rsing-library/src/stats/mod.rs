@@ -149,6 +149,10 @@ pub struct Start {
     pub mode: String,
     pub started: i64,
 }
+/// Minimum for a new individual song result. The game still awards points
+/// and decides winners at any score. Older results and imports stand as sung.
+pub const MIN_SONG_SCORE: i64 = 100;
+
 fn counted() -> bool {
     true
 }

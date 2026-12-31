@@ -158,6 +158,14 @@ impl PlayerInput {
         *source = Some((device.to_string(), channel as i64));
     }
 
+    fn clear_source(&self) {
+        *self.source.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.known.lock().unwrap_or_else(PoisonError::into_inner) = Default::default();
+        *self.ended.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.take();
+        self.health.lost();
+    }
+
     /// The microphone in the network that this player has.
     pub fn remote(&self) -> Option<Arc<RemoteInput>> {
         crate::mic::remote_input(&self.source()?.0)
@@ -190,8 +198,13 @@ impl PlayerInput {
         all.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
-    /// A block that ended `age_ms` ago.
-    pub fn put(&self, mut block: Vec<f32>, age_ms: f64) {
+    #[cfg(test)]
+    pub fn put(&self, block: Vec<f32>, age_ms: f64) {
+        self.put_at(block, age_ms, Instant::now());
+    }
+
+    /// The block ended `age_ms` before the callback delivered its packet.
+    pub fn put_at(&self, mut block: Vec<f32>, age_ms: f64, now: Instant) {
         let db = f32::from_bits(self.gain_db.load(Ordering::Relaxed));
         if db != 0.0 {
             let gain = 10f32.powf(db / 20.0);
@@ -204,7 +217,6 @@ impl PlayerInput {
                 all.extend_from_slice(&block);
             }
         }
-        let now = Instant::now();
         let age = Duration::from_secs_f64(age_ms.clamp(0.0, 1_000.0) / 1000.0);
         let ended = now.checked_sub(age).unwrap_or(now);
         *self.ended.lock().unwrap_or_else(PoisonError::into_inner) = Some(ended);
@@ -224,13 +236,13 @@ impl PlayerInput {
     }
 
     /// Every block that was not read yet, the oldest first.
-    pub fn take_blocks(&self) -> Vec<Block> {
+    pub fn take_blocks(&self, now: Instant) -> Vec<Block> {
         let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
         let blocks = waiting.drain(..);
         blocks
             .map(|(ended, sound)| Block {
                 sound,
-                age_ms: ended.elapsed().as_secs_f64() * 1000.0,
+                age_ms: now.saturating_duration_since(ended).as_secs_f64() * 1000.0,
             })
             .collect()
     }
@@ -399,9 +411,6 @@ impl<S> Job<S> {
         let mut served = false;
         for (player, &assigned) in assigned.iter().enumerate() {
             let Some((index, channel)) = assigned else {
-                if let Some(input) = self.capture.players.get(player) {
-                    input.health.lost();
-                }
                 continue;
             };
             served = true;
@@ -445,7 +454,18 @@ impl<S> Job<S> {
         let unused = old.into_iter().filter_map(|input| input.stream);
         unused.for_each(|stream| backend.close(stream));
 
-        self.planned = served || self.players == 0;
+        // Close old streams before discarding their last buffered samples.
+        for (input, assignment) in self.capture.players.iter().zip(&assigned) {
+            if assignment.is_none() {
+                input.clear_source();
+            }
+        }
+        self.planned = served
+            || (0..self.players).all(|p| {
+                self.saved
+                    .get(&(p as i64))
+                    .is_some_and(|(name, _)| name.is_empty())
+            });
         if !self.planned {
             let players = self.capture.players.iter().take(self.players);
             players.for_each(|player| player.health.lost());
@@ -735,6 +755,23 @@ mod tests {
         fn mute(&self, player: usize) -> bool {
             self.capture.players[player].health.mute(self.now_ms)
         }
+    }
+
+    #[test]
+    fn giving_up_a_channel_clears_its_source_and_queued_sound() {
+        let mut stage = Stage::new(&[("Stereo", 2)]);
+        stage.start(2, &[]);
+        stage.run(300, |_, _| Some(0.5));
+        stage.start(2, &[(0, "", 0), (1, "Stereo", 0)]);
+        stage.run(300, |_, _| Some(0.5));
+        let inputs = &stage.capture.players;
+        assert_eq!(inputs[0].source(), None);
+        assert!(inputs[0].take().is_empty());
+        assert!(stage.failed(0));
+        assert_eq!(inputs[1].source(), Some(("Stereo".into(), 0)));
+        assert!(!inputs[1].take().is_empty());
+        stage.start(1, &[(0, "", 0)]);
+        assert!(stage.world.open_devices().is_empty());
     }
 
     #[test]

@@ -6,7 +6,7 @@
 use rsing_library::stats::Person;
 use rsing_library::{ContestKind, SongIndexEntry};
 
-use super::{Board, Bracket, Core, NotRecorded, Options, Stake};
+use super::{Board, Bracket, Core, Groups, NotRecorded, Options, Stake};
 use crate::challenge::Challenge;
 use crate::party::Party;
 use crate::rules::{Conditions, Entrant, Mode, Verdict};
@@ -17,6 +17,7 @@ pub enum Game {
     Teams(Party),
     TicTacToe(Board),
     Tournament(Bracket),
+    Groups(Groups),
 }
 
 /// All that a contest needs to begin.
@@ -114,6 +115,12 @@ impl From<Bracket> for Game {
     }
 }
 
+impl From<Groups> for Game {
+    fn from(groups: Groups) -> Self {
+        Self::Groups(groups)
+    }
+}
+
 impl Game {
     /// None if the kind does not allow these numbers.
     pub fn start(start: Start) -> Option<Self> {
@@ -121,6 +128,7 @@ impl Game {
             ContestKind::Single | ContestKind::League => Challenge::start(start).map(Self::from),
             ContestKind::Teams => Party::start(start).map(Self::from),
             ContestKind::TicTacToe => Board::start(start).map(Self::from),
+            ContestKind::Tournament if start.options.groups => Groups::start(start).map(Self::from),
             ContestKind::Tournament => Bracket::start(start).map(Self::from),
         }
     }
@@ -132,6 +140,7 @@ impl Game {
             Self::Teams(party) => party,
             Self::TicTacToe(board) => board,
             Self::Tournament(bracket) => bracket,
+            Self::Groups(groups) => groups,
         }
     }
 
@@ -141,6 +150,7 @@ impl Game {
             Self::Teams(party) => party,
             Self::TicTacToe(board) => board,
             Self::Tournament(bracket) => bracket,
+            Self::Groups(groups) => groups,
         }
     }
 
@@ -197,6 +207,7 @@ impl Game {
             Self::Challenge(_) | Self::Teams(_) => self.core().ranks(),
             Self::TicTacToe(board) => board.ranks(),
             Self::Tournament(bracket) => bracket.ranks(),
+            Self::Groups(groups) => groups.ranks(),
         }
     }
 
@@ -205,7 +216,7 @@ impl Game {
     pub fn leaders(&self) -> Vec<usize> {
         match self {
             Self::Challenge(_) | Self::Teams(_) => self.core().leaders(),
-            Self::TicTacToe(_) | Self::Tournament(_) => {
+            Self::TicTacToe(_) | Self::Tournament(_) | Self::Groups(_) => {
                 let ranks = self.ranks().into_iter().enumerate();
                 let first = ranks.filter(|(_, rank)| *rank == 1);
                 first.map(|(side, _)| side).collect()
@@ -219,6 +230,7 @@ impl Game {
             Self::Challenge(_) | Self::Teams(_) => self.core().progress(),
             Self::TicTacToe(board) => board.progress(),
             Self::Tournament(bracket) => bracket.progress(),
+            Self::Groups(groups) => groups.progress(),
         }
     }
 
@@ -254,7 +266,7 @@ impl Game {
             && !match self {
                 Self::Challenge(challenge) => challenge.draw_song(pool, random),
                 Self::Teams(party) => party.draw_song(pool, random, side),
-                Self::TicTacToe(_) | Self::Tournament(_) => {
+                Self::TicTacToe(_) | Self::Tournament(_) | Self::Groups(_) => {
                     self.core_mut().draw(pool, random, side)
                 }
             }
@@ -265,7 +277,9 @@ impl Game {
         match self {
             Self::Challenge(challenge) => challenge.discard_song(song),
             Self::Teams(party) => party.discard_song(song),
-            Self::TicTacToe(_) | Self::Tournament(_) => self.core_mut().discard(song),
+            Self::TicTacToe(_) | Self::Tournament(_) | Self::Groups(_) => {
+                self.core_mut().discard(song)
+            }
         }
     }
 
@@ -294,6 +308,7 @@ impl Game {
             Self::Teams(party) => party.record(round, verdict),
             Self::TicTacToe(board) => board.record(round, verdict),
             Self::Tournament(bracket) => bracket.record(round, verdict),
+            Self::Groups(groups) => groups.record(round, verdict),
         }
     }
 

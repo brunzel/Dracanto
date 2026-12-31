@@ -48,18 +48,18 @@ impl Automatic {
     }
 
     pub fn runs(&self) -> bool {
-        self.on && !self.held
+        self.on && !self.held && !self.stays
     }
 
     /// One key for both: what runs stops, and what stands goes on.
     pub fn switch(&mut self) {
-        *self = Self::new(!self.runs() || self.stays);
+        *self = Self::new(!self.runs());
     }
 
     /// The organizer says it on the phone.
     pub fn set(&mut self, on: bool) {
-        if on != self.runs() || (on && self.stays) {
-            self.switch();
+        if on != self.on || on != self.runs() {
+            *self = Self::new(on);
         }
     }
 
@@ -69,7 +69,7 @@ impl Automatic {
     }
 
     pub fn go_on(&mut self) {
-        self.held = false;
+        (self.held, self.stays) = (false, false);
     }
 
     /// The results stay open until somebody closes them.
@@ -83,7 +83,7 @@ impl Automatic {
         if next != Some(Step::Leave) && next.is_some() {
             self.stays = false;
         }
-        let next = next.filter(|step| self.runs() && !(self.stays && *step == Step::Leave));
+        let next = next.filter(|_| self.runs());
         if next != self.step {
             (self.step, self.waited_ms) = (next, 0.0);
             return None;
@@ -184,6 +184,18 @@ mod tests {
         assert!(automatic.runs(), "the key goes on, it does not switch off");
         automatic.hold();
         automatic.go_on();
+        assert_eq!(seconds(&mut automatic, Step::Call), Some(10));
+    }
+
+    #[test]
+    fn the_organizer_can_stop_the_evening_while_results_stay_open() {
+        let mut automatic = Automatic::new(true);
+        automatic.stay();
+        assert!(!automatic.runs());
+        automatic.set(false);
+        assert!(!automatic.on);
+        assert_eq!(seconds(&mut automatic, Step::Call), None);
+        automatic.set(true);
         assert_eq!(seconds(&mut automatic, Step::Call), Some(10));
     }
 

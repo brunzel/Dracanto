@@ -22,6 +22,7 @@ read their lyrics.
 | `settings.json` | settings, favorites, the choice of microphones and their delays |
 | `playlists.json` | your [playlists](playlists.md) |
 | `statistics.sqlite3` | profiles, history and records |
+| `contests` | saved games for Challenge, League, Teams, Tic Tac Toe and tournaments. Each has its own file. [How to continue](party.md#continue-later) |
 | `statistics.before-….sqlite3` | a copy from before a newer version of the game changed the statistics; you can delete it when everything works |
 | `statistics.before-delete.sqlite3` | a copy from before you [deleted results](statistics.md#deleting-results) |
 | `song-files.json` | which songs your files held when the game read them the last time; with it, your results stay with a song that you change in another program |

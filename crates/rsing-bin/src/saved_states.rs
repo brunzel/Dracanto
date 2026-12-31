@@ -1,11 +1,15 @@
 //! The files of contests and evenings that go on another day.
 
 use super::App;
-use rsing_library::saved_contests::{file_of, SavedContest};
-use rsing_library::saved_states::{Found, Keeper};
+use rsing_library::saved_contests::{file_of, SavedContest, Summary};
+use rsing_library::saved_states::{Found, Keeper, Progress};
 use rsing_library::stats::worker::Write;
 use rsing_library::ContestKind;
+use rsing_ui::contest::{Game, Stake};
+use rsing_ui::{party_screen::Page, AppState};
 use std::path::PathBuf;
+
+const SESSION_EVENING: &str = "You can continue this evening until you quit the game.";
 
 /// Two games can run at the same time, but only one of them owns the statistics. The files
 /// belong to the same one, so they are neither read nor written before that is known.
@@ -14,13 +18,27 @@ pub(super) struct SavedStates {
     /// The folder of the settings, until the files belong to this game.
     folder: Option<PathBuf>,
     pub keeper: Keeper,
+    pub summaries: Vec<Summary>,
+    written: Option<(String, u64)>,
+    invalid: bool,
+    leaving: Option<Leaving>,
+    // The final table and the database can finish in either order. Never
+    // remove a newer contest that has already taken the same file.
+    dismissed: Vec<(ContestKind, String)>,
+    confirmed: Vec<String>,
+}
+
+/// Only finish a pending Back action while the same page and game are open.
+enum Leaving {
+    Contest(AppState, Page, String, u64),
+    Evening,
 }
 
 impl SavedStates {
     pub fn wait_in(folder: PathBuf) -> Self {
         Self {
             folder: Some(folder),
-            keeper: Keeper::default(),
+            ..Default::default()
         }
     }
 
@@ -46,6 +64,11 @@ impl App {
     /// profiles that are gone.
     pub(super) fn report_saved_states(&mut self) {
         self.saved_states.own();
+        self.saved_states.written = None;
+        self.saved_states.summaries = ContestKind::ALL
+            .into_iter()
+            .filter_map(|kind| Summary::of(kind, &self.saved_states.keeper.load(&file_of(kind))))
+            .collect();
         let (mut contests, mut profiles) = (Vec::new(), Vec::new());
         for contest in self.saved_states.contests() {
             let holders = contest.people.into_iter().flat_map(|member| member.holders);
@@ -54,6 +77,234 @@ impl App {
         }
         self.statistics
             .write(Write::SavedStates { contests, profiles });
+    }
+
+    pub(super) fn keep_contest(&mut self) {
+        let files = &mut self.saved_states;
+        if let Some(problem) = files.keeper.take_problem() {
+            eprintln!("[rsing] {problem}");
+            self.tools.say(
+                rsing_ui::i18n::tr("The game could not be saved.").into(),
+                true,
+            );
+        }
+        let Some(game) = &self.contest.game else {
+            return;
+        };
+        let core = game.core();
+        if files
+            .written
+            .as_ref()
+            .is_some_and(|(id, r)| id == &core.id && *r == core.revision())
+        {
+            return;
+        }
+        if files.folder.is_some() || !files.keeper.owns_files() {
+            return;
+        }
+        let kind = game.kind();
+        let state = game.to_saved(&self.game.library, rsing_library::stats::now());
+        files.written = Some((core.id.clone(), core.revision()));
+        files.invalid = !files.keeper.save(&file_of(kind), &state);
+        if files.invalid {
+            return;
+        }
+        files.summaries.retain(|s| s.kind != Some(kind));
+        files.summaries.push(state.summary());
+        files.dismissed.retain(|(k, _)| *k != kind);
+    }
+
+    /// Back must not throw away the only copy of the running game. Usually
+    /// the last move has already reached disk and we can leave immediately.
+    pub(super) fn pause_or_close_contest(&mut self) {
+        self.keep_contest();
+        let Some(game) = &self.contest.game else {
+            return;
+        };
+        if game.finished() {
+            return self.leave_contest();
+        }
+        let files = &mut self.saved_states;
+        if files.folder.is_some() || files.invalid {
+            return self.cannot_pause();
+        }
+        let core = game.core();
+        files.leaving = Some(Leaving::Contest(
+            self.game.state,
+            self.contest.page,
+            core.id.clone(),
+            core.revision(),
+        ));
+        self.follow_party_return();
+    }
+
+    pub(super) fn pause_evening(&mut self) {
+        self.open_mic.page.automatic.hold();
+        if !self.write_evening() {
+            if self.saved_states.keeper.owns_files() {
+                return self.cannot_pause();
+            }
+            self.return_from_evening();
+            self.tools
+                .say(rsing_ui::i18n::tr(SESSION_EVENING).into(), true);
+            return;
+        }
+        self.saved_states.leaving = Some(Leaving::Evening);
+        self.follow_party_return();
+    }
+
+    fn return_from_evening(&mut self) {
+        self.open_mic.page.running = false;
+        self.open_cards(AppState::PartyMenu);
+    }
+
+    fn cannot_pause(&mut self) {
+        self.saved_states.leaving = None;
+        self.tools.say(
+            rsing_ui::i18n::tr("The game could not be saved.").into(),
+            true,
+        );
+    }
+
+    /// Called once per frame. Never wait for a disk or a retry on the UI
+    /// thread. A refused write stays queued and the player can try again.
+    pub(super) fn follow_party_return(&mut self) {
+        if self.tools.toast.is_some() {
+            let session = rsing_ui::i18n::tr(SESSION_EVENING);
+            if self.game.state == AppState::PartyMenu {
+                self.tools.keep_saying(session);
+            } else {
+                self.tools.toast.take_if(|toast| toast.text == session);
+            }
+        }
+        let Some(leaving) = self.saved_states.leaving.take() else {
+            return;
+        };
+        if self.covers_page() {
+            return;
+        }
+        let keeper = &self.saved_states.keeper;
+        let progress = match &leaving {
+            Leaving::Contest(state, page, id, revision) => {
+                let Some(game) = &self.contest.game else {
+                    return;
+                };
+                let core = game.core();
+                if *state != self.game.state
+                    || *page != self.contest.page
+                    || id != &core.id
+                    || *revision != core.revision()
+                {
+                    return;
+                }
+                keeper.progress(&file_of(game.kind()))
+            }
+            Leaving::Evening => {
+                if self.game.state != AppState::OpenMic
+                    || self.open_mic.check.is_some()
+                    || self.open_mic.page.table
+                {
+                    return;
+                }
+                keeper.progress(rsing_library::saved_evening::FILE)
+            }
+        };
+        match progress {
+            Progress::Writing => self.saved_states.leaving = Some(leaving),
+            Progress::Refused => self.cannot_pause(),
+            Progress::Idle => match leaving {
+                Leaving::Contest(..) => self.leave_contest(),
+                Leaving::Evening => self.return_from_evening(),
+            },
+        }
+    }
+
+    pub(super) fn continue_contest(&mut self, kind: ContestKind) {
+        let found = self
+            .saved_states
+            .keeper
+            .load::<SavedContest>(&file_of(kind));
+        let library = &self.game.library;
+        let finder = rsing_library::playlists::SongFinder::new(library);
+        let game = match found {
+            Found::State(state) if state.kind() == kind => {
+                Game::from_saved(state, library, &finder, self.playlists())
+            }
+            _ => None,
+        };
+        let Some(game) = game else {
+            self.tools.say(
+                rsing_ui::i18n::tr("The saved game cannot be read").into(),
+                true,
+            );
+            self.open_cards(rsing_ui::AppState::PartyMenu);
+            return;
+        };
+        self.leave_modes();
+        self.song_select = rsing_ui::SongSelectState::for_challenge(&self.game.library);
+        let table = game.finished()
+            || matches!(game, Game::Tournament(_) | Game::Groups(_))
+            || game
+                .core()
+                .current()
+                .is_some_and(|r| r.stake == Stake::AnyField);
+        let finished = game.finished();
+        self.statistics.roster = game.core().persons();
+        self.contest.last = game
+            .core()
+            .completed
+            .checked_sub(1)
+            .and_then(|i| game.core().rounds[i].verdict.clone());
+        self.contest.for_party = !game.core().is_challenge();
+        self.contest.begin(game);
+        self.remember_people();
+        self.record_contest_start();
+        self.show_contest(if table { Page::Table } else { Page::Round });
+        if finished {
+            self.record_contest_end()
+        } else {
+            self.request_averages();
+            self.open_people(None);
+        }
+    }
+
+    pub(super) fn dismiss_contest(&mut self) {
+        let Some(game) = self.contest.game.as_ref().filter(|g| g.finished()) else {
+            return;
+        };
+        let id = game.core().id.clone();
+        let files = &mut self.saved_states;
+        files.dismissed.retain(|(kind, _)| *kind != game.kind());
+        files.dismissed.push((game.kind(), id));
+        self.retire_contests();
+    }
+
+    pub(super) fn contest_closed(&mut self, id: String) {
+        let files = &mut self.saved_states;
+        if files.dismissed.iter().any(|(_, i)| i == &id)
+            || self
+                .contest
+                .game
+                .as_ref()
+                .is_some_and(|g| g.core().id == id)
+        {
+            files.confirmed.push(id);
+            self.retire_contests();
+        }
+    }
+
+    fn retire_contests(&mut self) {
+        let files = &mut self.saved_states;
+        files.dismissed.retain(|(kind, id)| {
+            if !files.confirmed.contains(id) {
+                return true;
+            }
+            files.confirmed.retain(|i| i != id);
+            files.keeper.delete::<SavedContest>(&file_of(*kind));
+            files.summaries.retain(|s| s.kind != Some(*kind));
+            false
+        });
+        self.refresh_cards();
     }
 
     /// Whoever has no profile any more stays in every contest as a guest of the same name.
@@ -124,6 +375,17 @@ mod tests {
             app.poll_statistics();
             std::thread::yield_now();
         }
+    }
+
+    #[test]
+    fn opening_help_cancels_the_pending_return_to_party() {
+        let mut app = App::from_library(Vec::new(), Default::default(), theme_catalog());
+        app.game.state = AppState::OpenMic;
+        app.saved_states.leaving = Some(Leaving::Evening);
+        app.key_down(crate::KeyCode::F1, None);
+        app.follow_saved_page();
+        assert_eq!(app.game.state, AppState::OpenMic);
+        assert!(app.saved_states.leaving.is_none());
     }
 
     #[test]
@@ -245,6 +507,7 @@ mod tests {
                 id: id.into(),
                 kind,
                 started: 1,
+                resume_at: None,
                 planned: None,
                 teams: Vec::new(),
                 places: vec![place],

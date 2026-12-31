@@ -67,9 +67,18 @@ at the bottom shows the sung parts and how well they went, as on the normal scre
 | `D` | change the difficulty for everybody; the result is no record then |
 | `Esc` | leave the song |
 
-`N` and `L` are for those who know the song by heart. They last until the song is over. In a
-[Challenge](challenge.md) and in [Teams](party.md) they do nothing, and `V` leaves out the view with
-lyrics only.
+On a [gamepad](gamepad.md#while-singing), press **Menu/Options** to pause or continue.
+**LB/L1** changes the view. **RB/R1** toggles the original vocals. **LT/L2** lowers
+their level and **RT/R2** raises it, even while paused.
+
+The buttons at the top show the current view and the original vocal level as a percentage.
+**Normal** and **Retro** cycle through the same views in the same order. **Everything**
+shows the full score displays and effects. **Notes and lyrics** puts each singer's name
+and score on one compact line. **Lyrics only** hides notes and scores. Scoring continues
+in every view.
+
+`N` and `L` apply until the song ends. Contests disable both keys. In a contest,
+`V` switches between **Everything** and **Notes and lyrics**.
 
 When vocal reduction first takes effect, the lower left shows the source and **Original
 vocals** level for five seconds. Each change restarts the five seconds. The indicator
@@ -90,12 +99,14 @@ or select the row with `↑` and `↓` and adjust with `←` and `→`. The shor
 The song stays paused. Dracanto saves the slider level. The stereo filter has no effect
 on mono songs without separate tracks.
 
-In the pause you can change the mic delay of every singer and the size of the lyrics, go to the
-[settings](settings.md#in-the-middle-of-a-song), start again or leave. In a Challenge, in Teams and in a medley you cannot start again. When you
-continue, a number counts from 3 while the song still stands. Then it goes on three seconds
-earlier, so that you find your way back; the notes that you have sung already are dimmed. Points
-that you already have stay, and the repeated part does not count twice. If the points are hidden,
-the pause does not show them either.
+When you pause, scoring stops immediately and the sound fades out. You can change each singer's
+mic delay and the size of the lyrics, open [settings](settings.md#in-the-middle-of-a-song)
+or leave the song. You can also restart except in Challenge, Teams and Medley. Hidden scores stay hidden.
+
+When you resume, the video replays up to three seconds and the sound fades in. The lyrics,
+highlighted syllable and notes stay where you paused. Start singing there when the countdown
+ends. The mic is already listening. Scoring resumes exactly where you paused. All previous
+hits and misses stay on your record for this song.
 
 If headphones or loudspeakers are unplugged, the song goes on with the current output of
 your system.

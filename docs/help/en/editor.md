@@ -1,11 +1,12 @@
 # Song editor
 
 The editor corrects the notes and the lyrics of a song. Choose the song in the song
-selection and press `Ctrl+E`, on a Mac also `Cmd+E`, or click **Ctrl+E edit** at the
-bottom. This does not work in the lists of Medley and Challenge.
+selection and press `Ctrl+E` (`Cmd+E` on a Mac) or choose **edit** at the bottom of the screen.
+With a controller, choose **Song menu → Edit song**. You cannot edit songs from the Medley or Challenge lists.
 
 It works like the editor of the *UltraStar Deluxe Challenge, Medley & Duet Mod*, with the
-same keys. `F1` or `Tab` in the editor shows all commands with their keys.
+same keys. `F1` or `Tab` shows the commands, keyboard shortcuts and controller buttons.
+The View or Share/Create symbol marks commands in **Actions and help**.
 
 In the [song menu](song-selection.md#the-song-menu), it is **Edit song**. You can edit while the music is
 still loading, and also if it cannot be played.
@@ -25,6 +26,33 @@ still loading, and also if it cannot be played.
 - **At the bottom:** buttons with their keys, and messages.
 
 ![The song editor with the notes of a line and the tools around them](pictures/editor.jpg)
+
+## With a controller
+
+Open **Edit song** in the song menu. **View** on Xbox or **Share/Create** on PlayStation opens
+the list of actions. Pick a command and confirm. The buttons shown in the editor follow your
+[controller settings](gamepad.md).
+
+| Xbox | PlayStation | Effect |
+|---|---|---|
+| D-pad, left stick | D-pad, left stick | move between notes and lines |
+| A | Cross | play the note |
+| X | Square | play the line |
+| LT, RT | L2, R2 | lower or raise the pitch, or adjust VideoGap while watching the video |
+| LB, RB | L1, R1 | undo, redo |
+| Press either stick | Press either stick | type the syllable |
+| Y | Triangle | open **Commands and keys** |
+| Menu | Options | save |
+| B | Circle | cancel or leave |
+
+For the tempo, choose **Type the BPM** from the actions. **Menu** or **Options** finishes typing.
+Back hides the keyboard. Press a stick to keep typing, confirm to accept the text or number,
+or go back again to cancel the change.
+
+In **Commands and keys**, confirm to run the selected command. To change its keyboard shortcut,
+choose **Change** or **Add**. Left and right select a key, up and down jump ten keys.
+The signs at the top show how to toggle Shift, Ctrl and Alt. Confirm the combination to assign it.
+Changing a keyboard shortcut leaves the controller buttons as they are.
 
 ## Move around
 
@@ -145,8 +173,9 @@ again, until you have brought them back once.
 <!-- id: Midi -->
 ## Songs from MIDI files
 
-A MIDI file with a melody can become a song. `Ctrl+M` in the song selection opens the page, on a Mac as well
-with `Ctrl`. You can also drop a file with the ending `.mid`, `.midi` or `.kar` on the window.
+A MIDI file with a melody can become a song. Choose **Song from a MIDI file** in the song menu or press
+`Ctrl+M` in the song selection. Use `Ctrl+M` on a Mac too, because macOS reserves `Cmd+M`. You can also
+drop a file with the ending `.mid`, `.midi` or `.kar` on the window.
 
 1. **Choose the file.** The arrow keys move, `Enter` opens a file or a folder, `Backspace` goes to the folder
    above. Above the topmost folder you find your own folders and the disks.
@@ -155,6 +184,9 @@ with `Ctrl`. You can also drop a file with the ending `.mid`, `.midi` or `.kar` 
    the words. The game marks what fits best. **Play** lets you hear a single track, **Play the melody** what the song
    will have.
 4. **Save as a song** writes the text file beside the MIDI file. It never replaces a file.
+
+On a controller, **X** or **Square** goes up one folder. The triggers turn pages and the shoulder
+buttons jump to the beginning or end. To type, select the artist or title and confirm or press a stick.
 
 The song still needs a recording in the same folder, with the name of the MIDI file, for example as MP3. If it is
 there and the folder is in your song folder, the song is in the song list at once. Then open it here and set the
@@ -178,7 +210,8 @@ A singer can only sing one note at a time: of a chord, the highest one stays. Th
   that the game does not know.
 
 `↑` `↓` and `Page Up` `Page Down` scroll. `Enter` opens the song in the editor, and `Esc` leads back to the song
-list. While you put a medley together, or with a gamepad, the editor is not offered.
+list. On a controller, use the triggers to turn pages and confirm to edit. The editor is unavailable
+while you put together a medley.
 
 ## All keys
 

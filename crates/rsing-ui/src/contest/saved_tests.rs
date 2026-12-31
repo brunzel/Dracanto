@@ -107,7 +107,8 @@ fn a_shelf_that_is_gone_gives_way_to_all_songs() {
     for (i, song) in songs.iter_mut().enumerate() {
         song.metadata.genre = vec![if i < 5 { "Pop" } else { "Rock" }.to_string()];
     }
-    let mut game = begun(Options::default(), &songs);
+    let mut game = game(ContestKind::Single, 6, Options::default(), 1);
+    game.core_mut().offer_choices(&songs, Vec::new());
     let kinds = game.core().choices.iter();
     let mut kinds = kinds
         .enumerate()
@@ -125,13 +126,17 @@ fn a_shelf_that_is_gone_gives_way_to_all_songs() {
     let saved = game.to_saved(&songs, 1);
     let shelf = |game: &Game| game.core().shelf().unwrap().name.clone();
     assert_eq!(shelf(&load(saved.clone(), &songs)), "Rock");
+    assert!(!game.draw(&game.pool(&songs), 0.0, None));
+    // Older versions saved whatever the singer browsed last.
+    game.core_mut().open_round().unwrap().choice = [0, 0];
+    assert_eq!(shelf(&load(game.to_saved(&songs, 1), &songs)), "Rock");
     for song in &mut songs {
         song.metadata.genre = vec!["Pop".into()];
     }
     let loaded = load(saved, &songs);
     assert_eq!(
         (shelf(&loaded), loaded.pool(&songs).len()),
-        (String::new(), 9)
+        (String::new(), songs.len())
     );
 }
 
@@ -202,8 +207,28 @@ fn a_board_that_makes_no_sense_is_not_opened() {
         Game::from_saved(saved, &songs, &finder, Vec::new()).is_some()
     };
     assert!(opens(saved.clone(), 3, 9) && opens(saved.clone(), 5, 25));
+    let mut broken = saved.clone();
+    broken.rounds[0].seats.clear();
+    assert!(!opens(broken, 3, 9), "every field needs both teams");
     assert!(!opens(saved.clone(), 3, 8) && !opens(saved.clone(), 2, 4));
     assert!(!opens(saved, 6, 36));
     let four = start(ContestKind::Single, Vec::new());
     assert!(!opens(four, 3, 9), "a board is for two sides");
+}
+
+#[test]
+fn an_old_file_that_refilled_the_deck_remembers_sung_songs_from_the_results() {
+    let songs = library();
+    let mut saved = begun(Options::default(), &songs).to_saved(&songs, 1);
+    saved.deck.played.clear();
+    saved.rounds[1].songs.drawn = saved.rounds[0].songs.drawn.clone();
+    saved.rounds[1].songs.offered.clear();
+    let mut game = load(saved, &songs);
+    let sung = game.core().rounds[0].song().unwrap();
+    assert!(!game.core().ready());
+    assert!(!game.pool(&songs).contains(&sung));
+    assert!(game.draw(&[sung], 0.0, None));
+    let left = game.core().jokers(None);
+    assert!(!game.draw(&[sung, 2], 0.0, None));
+    assert_eq!(game.core().jokers(None), left);
 }

@@ -1,10 +1,12 @@
 # Song-Editor
 
-Der Editor verbessert Noten und Text eines Songs. Wähle den Song in der Songauswahl und drücke `Strg+E`, am Mac auch
-`Cmd+E`, oder klicke unten auf **Strg+E bearbeiten**. In den Listen von Medley und Challenge geht das nicht.
+Der Editor verbessert Noten und Text eines Songs. Wähle den Song in der Songauswahl und drücke
+`Strg+E` (am Mac `Cmd+E`) oder wähle unten **bearbeiten**. Auch mit dem Controller kommst du über
+**Songmenü → Song bearbeiten** in den Editor. In den Listen von Medley und Challenge geht das nicht.
 
 Er funktioniert wie der Editor der *UltraStar Deluxe Challenge, Medley & Duet Mod*, mit denselben Tasten. `F1` oder
-`Tab` zeigt im Editor alle Befehle mit ihren Tasten.
+`Tab` zeigt die Befehle mit ihren Tastenkürzeln und Gamepad-Tasten. Das Symbol für
+Ansicht oder Share/Create steht für Befehle im Menü **Aktionen und Hilfe**.
 
 Im [Songmenü](song-selection.md#das-songmenü) heißt er **Song bearbeiten**. Du kannst schon bearbeiten, während
 die Musik noch
@@ -24,6 +26,34 @@ lädt, und auch, wenn sie sich nicht abspielen lässt.
 - **Ganz unten:** Knöpfe mit ihren Tasten und Meldungen.
 
 ![Der Song-Editor mit den Noten einer Zeile und den Werkzeugen darum herum](pictures/editor.jpg)
+
+## Mit dem Gamepad
+
+Wähle im Songmenü **Song bearbeiten**. **View** auf der Xbox oder **Share/Create** auf der PlayStation
+öffnet die Aktionen. Wähle einen Befehl und bestätige ihn. Welche Tasten der Editor anzeigt,
+richtet sich nach deinen [Gamepad-Einstellungen](gamepad.md).
+
+| Xbox | PlayStation | Wirkung |
+|---|---|---|
+| Steuerkreuz, linker Stick | Steuerkreuz, linker Stick | zwischen Noten und Zeilen wechseln |
+| A | Kreuz | Note abspielen |
+| X | Quadrat | Zeile abspielen |
+| LT, RT | L2, R2 | Tonhöhe senken oder anheben, beim Anschauen des Videos den VideoGap ändern |
+| LB, RB | L1, R1 | rückgängig machen, wiederholen |
+| Einen Stick drücken | Einen Stick drücken | Silbe eingeben |
+| Menü | Options | speichern |
+| Y | Dreieck | **Befehle und Tasten** öffnen |
+| B | Kreis | abbrechen oder verlassen |
+
+Für das Tempo wählst du in den Aktionen **BPM eintippen**. **Menü** oder **Options** schließt
+die Eingabe ab. Zurück blendet die Tastatur aus. Drücke einen Stick zum Weitertippen, bestätige
+zum Übernehmen oder gehe noch einmal zurück, um die Änderung zu verwerfen.
+
+In **Befehle und Tasten** führt die Bestätigung den gewählten Befehl aus. Mit **Ändern** oder
+**Hinzufügen** legst du seine Tastenkombination fest. Links und rechts wählen eine Taste,
+auf und ab springen zehn Tasten weiter. Die Zeichen oben zeigen, wie du Umschalt, Strg und
+Alt ein- und ausschaltest. Bestätige die Kombination zum Zuweisen. Die Belegung des Gamepads
+bleibt dabei gleich.
 
 ## Navigation
 
@@ -139,9 +169,10 @@ sie zurück, bietet der Editor die älteren wieder an, bis du sie einmal zurück
 <!-- id: Midi -->
 ## Songs aus MIDI-Dateien
 
-Aus einer MIDI-Datei mit einer Melodie kann ein Song werden. `Strg+M` in der Songauswahl öffnet die Seite, auch am Mac mit
-`Strg` (dort heißt die Taste `Ctrl`). Du kannst auch eine Datei mit der Endung `.mid`, `.midi` oder `.kar` auf
-das Fenster ziehen.
+Aus einer MIDI-Datei mit einer Melodie kann ein Song werden. Wähle **Song aus einer MIDI-Datei** im
+Songmenü oder drücke in der Songauswahl `Strg+M`. Am Mac heißt die Taste `Ctrl`. Drücke dort `Ctrl+M`,
+weil macOS `Cmd+M` reserviert. Du kannst auch eine Datei mit der Endung `.mid`, `.midi` oder `.kar`
+auf das Fenster ziehen.
 
 1. **Datei wählen.** Die Pfeiltasten bewegen die Auswahl, `Enter` öffnet eine Datei oder einen Ordner, `Rücktaste` geht zum
    Ordner darüber. Über dem obersten Ordner findest du deine eigenen Ordner und die Laufwerke.
@@ -150,6 +181,10 @@ das Fenster ziehen.
    Text. Das Spiel markiert, was am besten passt. **Abspielen** spielt eine einzelne Spur, **Melodie
    abspielen** das, was im Song stehen wird.
 4. **Als Song speichern** schreibt die Textdatei neben die MIDI-Datei. Eine vorhandene Datei ersetzt das Spiel nie.
+
+Am Gamepad geht **X** oder **Quadrat** zum Ordner darüber. Mit den Triggern blätterst du, mit
+den Schultertasten springst du zum Anfang oder Ende. Zum Eingeben wählst du den Interpreten
+oder Titel und bestätigst oder drückst einen Stick.
 
 Der Song braucht noch eine Aufnahme im selben Ordner, die wie die MIDI-Datei heißt, zum Beispiel als MP3. Ist
 sie da und liegt
@@ -175,7 +210,8 @@ und 1 bis 16 MB.
   kennt.
 
 `↑` `↓` und `Bild ↑` `Bild ↓` blättern. `Enter` öffnet den Song im Editor, und `Esc` führt zurück zur Songliste.
-Während du ein Medley zusammenstellst oder mit einem Gamepad spielst, wird der Editor nicht angeboten.
+Am Gamepad blätterst du mit den Triggern und bestätigst zum Bearbeiten. Während du ein Medley
+zusammenstellst, ist der Editor nicht verfügbar.
 
 ## Alle Tasten
 

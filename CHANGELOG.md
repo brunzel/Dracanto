@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.5.0
+
+### Singing and song selection
+
+- Choose Normal, Medley or Karaoke under **Sing**. Karaoke plays a queue with large lyrics and needs no microphones. You can add songs while someone sings.
+- Search by title, artist, year, genre, language or lyrics, including on phones. Group songs by artist. The song menu can share the average score for a single song.
+- Press `Cmd+R` on macOS or `Ctrl+R` on Windows and Linux to rescan the library. Shortcuts shown in the `F8` song menu also work while it is open.
+- Pausing fades the sound out. On resume, sound and video replay up to three seconds together as the sound fades in. Lyrics, notes and scoring pick up exactly where you paused.
+- Normal and Retro show the current view and original vocal level. `V` changes the view in both layouts. Retro keeps the picture clear behind the notes after a pause.
+
+### Party
+
+- Challenge supports 2 to 24 people or a league of 2 to 8 teams, with up to 6 simultaneous singers. Improved schedules balance the pairings for 5, 7 and 9 people.
+- Players or teams take turns choosing songs in Challenge. Confirm the filter before drawing. It stays locked for that round. Challenge medleys use no jokers.
+- Play Tic Tac Toe or run a knockout tournament for up to 16 players. Group tournaments support up to 32 players and show how many songs extra microphones save in the first stage.
+- Teams and Tic Tac Toe allow up to 10 players per team. Give each team a name, invite players by QR code and see who has joined. Teams can choose singers after the draw.
+- A joker can also buy the song next to the draw. Skipped songs stay out of that draw. Songs already sung stay out of the rest of the contest.
+- Change the lineup during a contest, repeat a round if a voice was missing or save the game for another day. Back closes one screen at a time. Returning from the standings keeps the current song and its preview.
+- Open Mic remembers the evening and can start the next group automatically.
+
+### Controls, profiles and statistics
+
+- `F1` opens the current screen’s keyboard and gamepad controls above the instructions. Scroll immediately with the arrows or D-pad. **View** or **Share/Create** opens the actions for the current screen.
+- During a song, **Menu/Options** pauses, **LB/L1** changes the view and **RB/R1** toggles the original vocals. The triggers adjust the vocal level.
+- Check microphone assignments during party setup and before a song. Singer cards show the note, pitch curve and volume. Reassigning an occupied channel requires confirmation and leaves the previous player without an assignment.
+- Search for a profile, use the typed name for a new profile or sing as a guest. Deleting a profile asks for confirmation by name and keeps its past results.
+- Statistics show all five contest types. New individual song results count from 100 points. Contest scores, imports and previous results are unchanged.
+- Choose the theme under **General**. Retro Blue keeps the stars and removes lines behind headings.
+
 ## 1.4.2
 
 - Song selection: a click on the results beside a song, or **Ranking** in the song menu, shows everybody who sang it

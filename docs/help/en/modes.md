@@ -8,7 +8,7 @@ before one comes again. The name and the rule stand on the page of the round.
 
 ## Choose the modes
 
-Open **Options → Choose modes** in a Challenge or in Teams. In **Settings → Party**,
+Open **Options → Choose modes** when you set up a contest. In **Settings → Party**,
 the rows are **Modes of a Challenge** and **Modes for Teams**. Both have a
 selection of their own, and the title of the page says which one you change.
 
@@ -30,7 +30,9 @@ selection of their own, and the title of the page says which one you change.
 
 Modes that cannot be played are left out:
 
-- **Team Singing** needs [Teams](party.md) with at least two singers in one of them.
+- **Team Singing** needs at least two people on one team. You can play it in
+  [Teams](party.md), [League](challenge.md) and [Tic Tac Toe](party.md#tic-tac-toe).
+- **Regulator** needs standings. It is unavailable in Tic Tac Toe and the Tournament.
 - **The medleys** need five songs with a suitable excerpt. With
   [Only songs with medley tags](settings.md#only-songs-with-medley-tags), the song file has to name it.
   If there are fewer, the list shows the medleys in gray with a lock, and you cannot select them. What you had
@@ -46,7 +48,7 @@ Higher score**, the higher score always wins.
 
 Rounds whose mode or handicap changes the result do not count for records and best results, and
 neither do Team Singing and rounds that ended early. They are in the
-[history](statistics.md). Medley rounds are not in the statistics at all. If a mode can end the
+[history](statistics.md). Medley rounds count in the contest standings, without individual song records. If a mode can end the
 song early, you see no record to beat, but a
 song that you sing to its end still counts.
 
@@ -119,7 +121,7 @@ In these modes the highest score wins, but not everybody gets the same points fo
 |---|---|
 | **Thousand Marks** | Whoever reaches a new thousand first gets a mark. The most marks win. |
 | **Score Swap** | Every 12 to 40 seconds two scores change places. The highest score wins. |
-| **Team Singing** | Pass the microphone to the next one of your team when the game says so: after 7 lines, or earlier if a big team has a short song. The next name appears two lines before. The highest score wins. |
+| **Team Singing** | Pass the microphone to the next one of your team when the game says so: after 2 to 7 lines, depending on the length of the song and the size of your team. The next name appears two lines before. The highest score wins. |
 | **Music Off** | The song is silent for a line now and then, and you go on singing. The highest score wins. |
 
 In **Music Off** the original vocals and the [clicks](settings.md#clicks) are silent too; notes, lyrics and

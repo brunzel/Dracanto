@@ -170,7 +170,7 @@ impl App {
 
     /// In a contest everybody sings for themselves.
     pub(super) fn sings_together(&self) -> bool {
-        self.settings.singing.sing_together && !self.in_contest()
+        (self.game.session.together || self.settings.singing.sing_together) && !self.in_contest()
     }
 
     /// How loud the original voice is. Karaoke has a level of its own.
@@ -233,7 +233,8 @@ impl App {
         let Screen::Gameplay(session) = &mut self.screen else {
             return;
         };
-        let running = self.game.state == AppState::Gameplay && session.runs();
+        let running =
+            self.game.state == AppState::Gameplay && session.runs() && !session.resuming();
         let recording = &mut self.stage_extras.recording;
         if let Some(writer) = recording {
             let heard = session.mic.take_all();
@@ -272,13 +273,6 @@ impl App {
     /// down to nothing.
     pub(super) fn music(&self) -> Option<Music> {
         let state = self.game.state;
-        let drawn = match state {
-            AppState::ChallengeRound => {
-                let round = self.contest.challenge().and_then(|c| c.current());
-                round.is_some_and(|round| round.song().is_some())
-            }
-            _ => self.party_song().is_some(),
-        };
         if self.on_stage() || (state == AppState::SongSelect && self.jukebox.on()) {
             Some(Music::Song)
         } else if state == AppState::Results {
@@ -287,7 +281,7 @@ impl App {
             }
             let media = self.results_media.as_ref();
             media.and_then(|m| m.audio.as_ref()).map(|_| Music::Collage)
-        } else if state == AppState::SongSelect || drawn {
+        } else if state == AppState::SongSelect || self.contest_preview().is_some() {
             Some(Music::Preview)
         } else {
             self.shows_collage().then_some(Music::Collage)
@@ -766,8 +760,11 @@ mod tests {
         app.modifiers = ModifiersState::empty();
         app.key_down(KeyCode::KeyK, None);
         assert!(app.stage_extras.without_voice);
+        // The control responds even while the backing is still loading.
+        assert_eq!(app.gameplay_controls().vocals.level, 0);
         app.key_down(KeyCode::KeyK, None);
         assert!(!app.stage_extras.without_voice);
+        assert_eq!(app.gameplay_controls().vocals.level, 95);
         assert_eq!(app.settings.singing.vocal_level, 95);
     }
 
@@ -800,6 +797,7 @@ mod tests {
             app.key_down(key, None);
             let status = feed(&mut app);
             assert_eq!(status.level, level);
+            assert_eq!(app.gameplay_controls().vocals.level, level);
             assert_eq!(
                 status.source == rsing_audio::VocalSource::StereoCenter,
                 level < 100

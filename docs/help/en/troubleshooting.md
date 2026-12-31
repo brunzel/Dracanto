@@ -3,7 +3,7 @@
 ## The game shows no songs
 
 The song selection names the folder in which it looked. Check that your songs are there
-and press `Ctrl+R`, or add the right folder under **Settings → Song selection → Song folders**.
+and press `Ctrl+R` (`Cmd+R` on a Mac), or add the right folder under **Settings → Song selection → Song folders**.
 [Songs](songs.md#the-song-library) names the usual folders.
 
 ## One song is missing
@@ -54,7 +54,7 @@ televisions, set the [picture offset](settings.md#picture-offset).
 
 - The computer and the phone must be in the same Wi-Fi. Guest networks often keep devices apart from each other.
 - The firewall of the computer must let Dracanto in.
-- The phone warns once, because the computer signs its page itself. Go on anyway.
+- The game signs its own local certificate. If you see a warning, check that the address matches the QR code you just scanned.
 - Without sound from the phone, its browser must be allowed to use the microphone. Reload the page and allow it.
 - If the computer is in another network now, scan the new picture. Names and wishes stay.
 

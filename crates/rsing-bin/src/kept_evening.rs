@@ -184,11 +184,11 @@ impl App {
     }
 
     /// Also the last step before the end of the game.
-    pub(super) fn write_evening(&mut self) {
+    pub(super) fn write_evening(&mut self) -> bool {
         let page = &self.open_mic.page;
         let kept = &mut self.open_mic.kept;
         if !kept.lives {
-            return;
+            return true;
         }
         kept.since_ms = 0.0;
         let standing = |standing: &Standing| SavedStanding {
@@ -209,11 +209,20 @@ impl App {
             party: party.unwrap_or_default(),
         };
         if !evening.is_empty() {
-            self.saved_states.keeper.save(FILE, &evening);
+            if !self.saved_states.keeper.owns_files() {
+                // This copy of the game has no file. The Open Mic card can
+                // still reopen the live queue and standings in this session.
+                kept.summary = Some(evening.summary());
+                return false;
+            }
+            if !self.saved_states.keeper.save(FILE, &evening) {
+                return false;
+            }
             kept.summary = Some(evening.summary());
         } else if kept.summary.take().is_some() {
             self.saved_states.keeper.delete::<SavedEvening>(FILE);
         }
+        true
     }
 }
 

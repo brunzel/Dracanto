@@ -272,9 +272,17 @@ impl Converter {
 
     /// Whether letters go into the title or the artist.
     pub fn writes(&self) -> bool {
-        self.parts
-            .as_ref()
-            .is_some_and(|parts| matches!(parts.focus, Target::Title | Target::Artist))
+        self.typing_text().is_some()
+    }
+
+    /// The name that the on-screen keyboard edits.
+    pub fn typing_text(&self) -> Option<&str> {
+        let parts = self.parts.as_ref()?;
+        match parts.focus {
+            Target::Title => Some(&parts.title),
+            Target::Artist => Some(&parts.artist),
+            _ => None,
+        }
     }
 
     pub fn input(&mut self, input: Input) -> Effect {
@@ -482,17 +490,31 @@ impl Parts {
         let row = row.min(buttons);
         self.focus = if row == 0 {
             [Target::Artist, Target::Title][column.min(1)]
+        } else if row == buttons && self.chart.is_none() {
+            // Until a melody is selected, Listen and Save have no buttons.
+            Target::Back
         } else if row == buttons {
             [Target::Listen, Target::Save, Target::Back][column.min(2)]
         } else {
             let part = row - 1;
-            // Without notes there is nothing to hear, and no button.
-            let last = 2 - usize::from(self.file.parts[part].notes.is_empty());
-            [
-                Target::Notes(part),
-                Target::Lyrics(part),
-                Target::Hear(part),
-            ][column.min(last)]
+            let track = &self.file.parts[part];
+            if track.notes.is_empty() {
+                Target::Lyrics(part)
+            } else if track.lyrics.is_empty() {
+                // Skip the empty middle column in the direction of travel.
+                let hear = column >= 2 || (column == 1 && self.focus == Target::Notes(part));
+                if hear {
+                    Target::Hear(part)
+                } else {
+                    Target::Notes(part)
+                }
+            } else {
+                [
+                    Target::Notes(part),
+                    Target::Lyrics(part),
+                    Target::Hear(part),
+                ][column.min(2)]
+            }
         };
         self.follow();
     }
@@ -656,7 +678,12 @@ fn draw_files(c: &mut Canvas<'_>, converter: &Converter) {
     }
     let back = Action::Converter(Target::Back);
     c.button(tr("Back"), [60.0, 640.0, 200.0, 40.0], back, false);
-    let hint = crate::pad::hint("Enter = open   Backspace = folder above   Esc = back");
+    let open = crate::pad::hint_with(
+        "Enter = open   Backspace = folder above   Esc = back",
+        &[("Backspace", &[PadSign::West])],
+    );
+    let scroll = crate::pad::hint("Up/Down = scroll   PgUp/PgDn = page");
+    let hint = format!("{scroll}   {open}");
     c.label(&hint, 290.0, 650.0, 15.0, 930.0, TEXT_MUTED);
 }
 
@@ -677,7 +704,12 @@ fn draw_parts(c: &mut Canvas<'_>, parts: &Parts) {
         let border = if focus { ACCENT } else { PANEL_BORDER };
         c.list
             .rrect_stroke(place.x, place.y, place.w, place.h, 8.0 * s, s, border);
-        c.label(tr(name), x + 14.0, 138.0, 14.0, 90.0, TEXT_DIM);
+        let label = if focus && crate::pad::active() {
+            crate::pad::caption("Type", tr(name))
+        } else {
+            tr(name).to_string()
+        };
+        c.label(&label, x + 14.0, 138.0, 14.0, 90.0, TEXT_DIM);
         let shown = if focus {
             format!("{value}|")
         } else {
@@ -817,9 +849,17 @@ fn draw_chart(c: &mut Canvas<'_>, parts: &Parts) {
         if ready || target == Target::Back {
             let action = Action::Converter(target);
             let place = [x, 634.0, width, 44.0];
-            c.button(name, place, action, parts.focus == target);
+            let focus = parts.focus == target;
+            let name = match target {
+                Target::Back => crate::pad::caption("Esc", name),
+                _ if focus => crate::pad::caption("Enter", name),
+                _ => name.into(),
+            };
+            c.button(&name, place, action, focus);
         }
     }
+    let hint = crate::pad::hint("Arrows = move   Enter = select   Esc = back");
+    c.label(&hint, 908.0, 647.0, 14.0, 310.0, TEXT_DIM);
 }
 
 #[cfg(test)]
@@ -979,6 +1019,24 @@ mod tests {
         assert_eq!(focus(&converter), Target::Save);
         converter.input(Input::Last);
         assert_eq!(focus(&converter), Target::Save);
+    }
+
+    #[test]
+    fn the_controller_skips_empty_columns_and_missing_buttons() {
+        let mut converter = opened();
+        let focus = |c: &Converter| c.parts.as_ref().unwrap().focus;
+        converter.target(Target::Notes(0));
+        assert!(converter.chart().is_none());
+        converter.input(Input::Last);
+        assert_eq!(focus(&converter), Target::Back);
+        converter.input(Input::Left);
+        assert_eq!(focus(&converter), Target::Back);
+        converter.input(Input::Up);
+        assert_eq!(focus(&converter), Target::Hear(1));
+        converter.input(Input::Left);
+        assert_eq!(focus(&converter), Target::Notes(1));
+        converter.input(Input::Right);
+        assert_eq!(focus(&converter), Target::Hear(1));
     }
 
     #[test]

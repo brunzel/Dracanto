@@ -22,12 +22,21 @@ pub const MAX_MEMBERS: usize = PARTY_TEAMS_MAX * TEAM_SIZE;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Control {
     Teams,
+    AddTeam,
+    ChallengeKind,
+    TournamentKind,
+    Singers,
+    Songs,
+    Phones,
     Rounds,
     Shuffle,
+    /// Name on the team card. An empty name restores "Team 1", etc.
+    TeamName(usize),
     /// Number of members of a team.
     Size(usize),
     Player(usize),
     Options,
+    Microphones,
     #[default]
     Start,
     Back,
@@ -35,9 +44,14 @@ pub enum Control {
 
 /// Who takes part. The players stand in one row, team after team.
 pub struct Setup {
+    pub groups: bool,
+    pub kind: ContestKind,
+    pub singers: usize,
     pub players: PlayerSelectState,
     /// Members of each team.
     pub sizes: Vec<usize>,
+    /// A name stays with its team even when members are shuffled.
+    pub team_names: Vec<String>,
     pub rounds: usize,
     focus: Control,
 }
@@ -62,13 +76,138 @@ impl Setup {
             .collect();
         sizes.resize(sizes.len().max(PARTY_TEAMS_MIN), 1);
         let mut setup = Self {
+            kind: ContestKind::Teams,
+            groups: false,
+            singers: 2,
             players,
             sizes,
+            team_names: Vec::new(),
             rounds: rounds.clamp(PARTY_ROUNDS_MIN, PARTY_ROUNDS_MAX) as usize,
             focus: Control::Start,
         };
         setup.recount(true);
         setup
+    }
+
+    /// Reuse the last lineup, keeping teams together wherever the new rules allow.
+    pub fn from_settings(kind: ContestKind, settings: &rsing_library::Settings) -> Self {
+        let saved = &settings.contest_setups;
+        let prefs = saved.kinds.get(kind.code());
+        let limits = kind.limits();
+        let lower = *limits.people.start();
+        let upper = *limits.people.end();
+        let names = if saved.names.is_empty() {
+            &settings.party_player_names
+        } else {
+            &saved.names
+        };
+        let ids = if saved.names.is_empty() {
+            &settings.party_player_ids
+        } else {
+            &saved.ids
+        };
+        let prior = &saved.teams;
+        let fallback: Vec<_> = settings.party_teams.iter().map(|&n| n as usize).collect();
+        let sizes = prefs
+            .map(|p| &p.teams)
+            .filter(|v| !v.is_empty())
+            .unwrap_or(&fallback);
+        let count = if names.is_empty() {
+            sizes.iter().sum::<usize>()
+        } else {
+            names.len()
+        }
+        .clamp(lower, upper);
+        let sizes = if let Some(teams) = limits.teams {
+            let suits = |sizes: &Vec<usize>| {
+                teams.contains(&sizes.len())
+                    && sizes.iter().sum::<usize>() == count
+                    && sizes.iter().all(|n| limits.members.contains(n))
+            };
+            if suits(prior) {
+                prior.clone()
+            } else if suits(sizes) {
+                sizes.clone()
+            } else {
+                let min = count.div_ceil(*limits.members.end()).max(*teams.start());
+                let n = sizes.len().clamp(min, (*teams.end()).min(count));
+                (0..n)
+                    .map(|i| count / n + usize::from(i < count % n))
+                    .collect()
+            }
+        } else {
+            vec![1; count]
+        };
+        let mut players = PlayerSelectState::new(names);
+        players.max_players = upper;
+        players.names.resize(upper, String::new());
+        players.profile_ids.resize(upper, None);
+        players.numbers = (0..upper).collect();
+        for (slot, name) in players.names.iter_mut().zip(names) {
+            slot.clone_from(name);
+        }
+        for (slot, id) in players.profile_ids.iter_mut().zip(ids) {
+            slot.clone_from(id);
+        }
+        let singers = prefs
+            .and_then(|p| p.singers)
+            .unwrap_or(2)
+            .clamp(2, sizes.len().min(6));
+        let mut setup = Self {
+            kind,
+            // A large roster carried over from Teams or a League must not
+            // silently lose people when the last tournament used a bracket.
+            groups: kind == ContestKind::Tournament
+                && (count > ContestKind::KNOCKOUT_MAX || prefs.is_some_and(|p| p.groups)),
+            singers,
+            players,
+            sizes,
+            team_names: prefs.map(|p| p.team_names.clone()).unwrap_or_default(),
+            rounds: 1,
+            focus: Control::Start,
+        };
+        setup.recount(true);
+        setup.reset_rounds();
+        let rounds = prefs.and_then(|p| p.rounds);
+        if kind == ContestKind::Teams {
+            setup.rounds = rounds
+                .unwrap_or(settings.party_rounds as usize)
+                .clamp(PARTY_ROUNDS_MIN as usize, PARTY_ROUNDS_MAX as usize);
+        } else if kind == ContestKind::League && prefs.is_some_and(|p| p.teams == setup.sizes) {
+            setup.rounds = rounds
+                .unwrap_or(setup.rounds)
+                .clamp(1, crate::contest::MAX_ROUNDS);
+        }
+        setup
+    }
+    pub fn lineup(&self) -> crate::contest::Lineup {
+        crate::contest::Lineup {
+            kind: self.kind,
+            members: self.sizes.clone(),
+            at_once: self.singers,
+        }
+    }
+    pub fn reset_rounds(&mut self) {
+        self.singers = self.singers.min(self.sizes.len());
+        if self.kind == ContestKind::League {
+            let lineup = self.lineup();
+            self.rounds = lineup.rounds(lineup.usual_songs());
+        }
+    }
+
+    /// Only modes with a variable number of simultaneous singers use this setting.
+    pub fn limit_singers(&mut self, microphones: Option<usize>) {
+        if !(self.kind == ContestKind::League
+            || self.kind == ContestKind::Tournament && self.groups)
+        {
+            return;
+        }
+        let limit = crate::contest::SingerLimit::of(self.kind, self.sizes.len(), microphones);
+        let count = self.singers.clamp(2, limit.most);
+        if self.singers != count {
+            self.singers = count;
+            self.reset_rounds();
+        }
     }
 
     /// Whether the guests are still numbered as they stand, because nobody has
@@ -80,6 +219,9 @@ impl Setup {
     /// The teams have other sizes. Guests that were `in_order` before stay it; those
     /// that were mixed keep their numbers, and who joins gets the lowest free one.
     fn recount(&mut self, in_order: bool) {
+        if self.kind.limits().teams.is_some() && self.team_names.len() < self.sizes.len() {
+            self.team_names.resize(self.sizes.len(), String::new());
+        }
         self.players.num_players = self.sizes.iter().sum();
         let mixed = if in_order {
             0
@@ -88,11 +230,20 @@ impl Setup {
         };
         self.players.numbers[mixed..].sort_unstable();
         // Nobody who is not there can block a profile for somebody else.
-        for slot in self.players.num_players..MAX_MEMBERS {
+        for slot in self.players.num_players..self.players.max_players {
             self.players.names[slot].clear();
             self.players.profile_ids[slot] = None;
         }
         self.players.editing = self.players.editing.min(self.players.num_players - 1);
+    }
+
+    pub fn team_name(&self, team: usize) -> String {
+        self.team_names
+            .get(team)
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| crate::i18n::numbered("Team {n}", team + 1))
     }
 
     /// The first place in the row that belongs to a team.
@@ -118,7 +269,13 @@ impl Setup {
         let Some(&size) = self.sizes.get(team) else {
             return;
         };
-        let wanted = (size as i32 + delta).clamp(1, TEAM_SIZE as i32) as usize;
+        let limit = (*self.kind.limits().members.end())
+            .min(size + self.players.max_players - self.players.num_players);
+        let wanted = (size as i32 + delta).clamp(1, limit as i32) as usize;
+        if size == wanted {
+            self.set_focus(Control::Size(team));
+            return;
+        }
         let in_order = self.in_order();
         while self.sizes[team] < wanted {
             // An empty place from behind the last player.
@@ -134,22 +291,49 @@ impl Setup {
             self.players.num_players -= 1;
         }
         self.recount(in_order);
+        self.reset_rounds();
         self.set_focus(Control::Size(team));
     }
 
+    pub fn large_tournament(&self) -> bool {
+        self.kind == ContestKind::Tournament && self.players.num_players > ContestKind::KNOCKOUT_MAX
+    }
+
     pub fn change_teams(&mut self, delta: i32) {
-        let span = (PARTY_TEAMS_MAX - PARTY_TEAMS_MIN + 1) as i32;
-        let at = self.sizes.len() as i32 - PARTY_TEAMS_MIN as i32;
-        let count = (at + delta).rem_euclid(span) as usize + PARTY_TEAMS_MIN;
+        let limits = self.kind.limits();
+        let sizes = if self.kind == ContestKind::Tournament && !self.groups {
+            *limits.people.start()..=ContestKind::KNOCKOUT_MAX
+        } else {
+            limits.teams.unwrap_or(limits.people)
+        };
+        let min = *sizes.start() as i32;
+        let span = *sizes.end() as i32 - min + 1;
+        let count =
+            (self.sizes.len() as i32 - min + delta).rem_euclid(span) as usize + min as usize;
         let in_order = self.in_order();
-        self.sizes.resize(count, self.sizes[0]);
+        self.sizes.truncate(count);
+        while self.sizes.len() < count {
+            let left = self.players.max_players - self.sizes.iter().sum::<usize>();
+            if left == 0 {
+                let largest = self.sizes.iter_mut().max().unwrap();
+                *largest -= 1;
+                self.sizes.push(1);
+            } else {
+                self.sizes.push(left.min(self.sizes[0]));
+            }
+        }
         self.recount(in_order);
+        self.reset_rounds();
         self.set_focus(Control::Teams);
     }
 
     pub fn change_rounds(&mut self, delta: i32) {
         let rounds = self.rounds as i64 + i64::from(delta);
-        self.rounds = rounds.clamp(PARTY_ROUNDS_MIN, PARTY_ROUNDS_MAX) as usize;
+        self.rounds = if self.kind == ContestKind::League {
+            rounds.clamp(1, crate::contest::MAX_ROUNDS as i64)
+        } else {
+            rounds.clamp(PARTY_ROUNDS_MIN, PARTY_ROUNDS_MAX)
+        } as usize;
         self.set_focus(Control::Rounds);
     }
 
@@ -201,37 +385,183 @@ impl Setup {
         self.focus = focus;
     }
 
-    /// All controls in Tab order, in the authored 1280x720 coordinates.
-    pub fn controls(&self) -> Vec<(Control, Rect)> {
-        let mut controls = vec![
-            (Control::Teams, Rect::new(80.0, 138.0, 350.0, 46.0)),
-            (Control::Rounds, Rect::new(465.0, 138.0, 350.0, 46.0)),
-            (Control::Shuffle, Rect::new(850.0, 138.0, 350.0, 46.0)),
-        ];
-        for team in 0..self.sizes.len() {
-            let r = self.column(team);
-            let size = Rect::new(r.right() - 192.0, r.y + 14.0, 176.0, 42.0);
-            controls.push((Control::Size(team), size));
-            for i in 0..self.sizes[team] {
-                let y = r.y + 74.0 + i as f32 * 62.0;
-                let place = Rect::new(r.x + 16.0, y, r.w - 32.0, 50.0);
-                controls.push((Control::Player(self.first(team) + i), place));
+    /// Keep the names under their own team. Up to four teams share one row.
+    /// With more teams, reserve three lines of names on each side of the gap.
+    /// Only a team with more than six people can need extra room in that grid.
+    fn league_card(&self, team: usize) -> (Rect, usize) {
+        let count = self.sizes.len();
+        let across = if count <= 4 { count } else { count.div_ceil(2) };
+        let (top, bottom) = self.sizes.split_at(across);
+        // Reserve two name widths for the title and size controls even for a
+        // team of one. A very uneven roster can need more columns, up to 23:1.
+        let span = |sizes: &[usize], lines| {
+            sizes
+                .iter()
+                .map(|n| n.div_ceil(lines).max(2))
+                .sum::<usize>()
+        };
+        let (row, index, y, h, lines) = if bottom.is_empty() {
+            (top, team, 230.0, 316.0, 6)
+        } else {
+            let first = [3, 4, 2, 5, 1]
+                .into_iter()
+                .min_by_key(|&n| span(top, n).max(span(bottom, 6 - n)))
+                .unwrap();
+            let height = |n| 45.0 + n as f32 * 36.0;
+            if team < across {
+                (top, team, 230.0, height(first), first)
+            } else {
+                (
+                    bottom,
+                    team - across,
+                    240.0 + height(first),
+                    height(6 - first),
+                    6 - first,
+                )
             }
-        }
-        controls.extend([
-            (Control::Options, Rect::new(80.0, 612.0, 350.0, 48.0)),
-            (Control::Start, Rect::new(465.0, 612.0, 350.0, 48.0)),
-            (Control::Back, Rect::new(850.0, 612.0, 350.0, 48.0)),
-        ]);
-        controls
+        };
+        let widths = span(row, lines).max(across * 2);
+        let unit = 1136.0 / widths as f32;
+        let x = 80.0 + span(&row[..index], lines) as f32 * unit;
+        let needed = row[index].div_ceil(lines);
+        let w = needed.max(2) as f32 * unit - 16.0;
+        let columns = needed.max(if w >= 350.0 { 2 } else { 1 });
+        (Rect::new(x, y, w, h), columns)
     }
 
-    /// The panel of a team.
-    pub fn column(&self, team: usize) -> Rect {
-        const GAP: f32 = 24.0;
-        let count = self.sizes.len() as f32;
-        let w = (1120.0 - GAP * (count - 1.0)) / count;
-        Rect::new(80.0 + team as f32 * (w + GAP), 204.0, w, 328.0)
+    pub(crate) fn card(&self, team: usize) -> Rect {
+        match self.kind {
+            ContestKind::TicTacToe => Rect::new(80.0 + 692.0 * team as f32, 198.0, 428.0, 334.0),
+            ContestKind::League => self.league_card(team).0,
+            _ => Rect::new(80.0 + 380.0 * team as f32, 198.0, 360.0, 334.0),
+        }
+    }
+
+    pub(crate) fn setting_slot(&self, index: usize) -> Rect {
+        let columns = match self.kind {
+            ContestKind::TicTacToe => 2,
+            ContestKind::Tournament => 3,
+            _ => 4,
+        };
+        let step = 1136.0 / columns as f32;
+        Rect::new(80.0 + index as f32 * step, 128.0, step - 16.0, 42.0)
+    }
+
+    /// All controls in Tab order, in the authored 1280x720 coordinates.
+    pub fn controls(&self) -> Vec<(Control, Rect)> {
+        let mut controls = vec![];
+        let row: &[Control] = match self.kind {
+            ContestKind::League => &[
+                Control::Teams,
+                Control::Singers,
+                Control::Songs,
+                Control::Rounds,
+            ],
+            ContestKind::TicTacToe => &[Control::Shuffle, Control::Phones],
+            ContestKind::Tournament => &[Control::Teams, Control::Singers, Control::Phones],
+            _ => &[
+                Control::Teams,
+                Control::Rounds,
+                Control::Shuffle,
+                Control::Phones,
+            ],
+        };
+        for (i, &item) in row.iter().enumerate() {
+            if self.kind == ContestKind::Tournament && !self.groups && item == Control::Singers {
+                continue; // A duel always has two singers.
+            }
+            controls.push((item, self.setting_slot(i)));
+        }
+        if self.kind == ContestKind::League {
+            controls.extend([
+                (Control::ChallengeKind, Rect::new(840.0, 16.0, 360.0, 42.0)),
+                (Control::Shuffle, Rect::new(648.0, 181.0, 268.0, 38.0)),
+                (Control::Phones, Rect::new(932.0, 181.0, 268.0, 38.0)),
+            ]);
+        }
+        if self.kind == ContestKind::Tournament {
+            controls.push((Control::TournamentKind, Rect::new(840.0, 16.0, 360.0, 42.0)));
+        }
+        let header = |team, rect: Rect| {
+            let w = (rect.w * 0.30).clamp(60.0, 104.0);
+            let h = rect.h.min(42.0);
+            let y = rect.centery() - h * 0.5;
+            [
+                (
+                    Control::TeamName(team),
+                    Rect::new(rect.x, y, rect.w - w - 6.0, h),
+                ),
+                (Control::Size(team), Rect::new(rect.right() - w, y, w, h)),
+            ]
+        };
+        if self.kind.limits().teams.is_some() {
+            for team in 0..self.sizes.len() {
+                let league = self.kind == ContestKind::League;
+                let (r, columns) = if league {
+                    self.league_card(team)
+                } else {
+                    (self.card(team), 2)
+                };
+                // In the single row the League has a little less height than
+                // Teams. Leave the header and the names aligned across cards.
+                let (pad, title, first, pitch, height) = if !league {
+                    (10.0, 42.0, 63.0, 53.0, 46.0)
+                } else if self.sizes.len() <= 4 {
+                    (10.0, 42.0, 62.0, 41.0, 36.0)
+                } else {
+                    (6.0, 32.0, 43.0, 36.0, 32.0)
+                };
+                controls.extend(header(
+                    team,
+                    Rect::new(r.x + pad, r.y + pad, r.w - 2.0 * pad, title),
+                ));
+                let step = (r.w - 2.0 * pad + 6.0) / columns as f32;
+                for i in 0..self.sizes[team] {
+                    controls.push((
+                        Control::Player(self.first(team) + i),
+                        Rect::new(
+                            r.x + pad + (i % columns) as f32 * step,
+                            r.y + first + (i / columns) as f32 * pitch,
+                            step - 6.0,
+                            height,
+                        ),
+                    ));
+                }
+            }
+            if self.kind == ContestKind::Teams && self.sizes.len() < PARTY_TEAMS_MAX {
+                let r = self.card(self.sizes.len());
+                controls.push((
+                    Control::AddTeam,
+                    Rect::new(r.x + 20.0, r.y + 174.0, r.w - 40.0, 46.0),
+                ));
+            }
+        } else {
+            // Keep the full name width until eight rows on each side are full.
+            let columns = if self.large_tournament() { 2 } else { 1 };
+            let width = 376.0 / columns as f32;
+            for i in 0..self.players.num_players {
+                let column = i % (2 * columns);
+                controls.push((
+                    Control::Player(i),
+                    Rect::new(
+                        80.0 + (column / columns) as f32 * 752.0
+                            + (column % columns) as f32 * width,
+                        197.0 + (i / (2 * columns)) as f32 * 42.0,
+                        width - 8.0,
+                        37.0,
+                    ),
+                ));
+            }
+        }
+        // Start must overlap the roster on either side of the preview so
+        // pressing Up reaches a name, even with just three entrants.
+        controls.extend([
+            (Control::Options, Rect::new(80.0, 612.0, 146.0, 48.0)),
+            (Control::Microphones, Rect::new(242.0, 612.0, 176.0, 48.0)),
+            (Control::Start, Rect::new(434.0, 612.0, 412.0, 48.0)),
+            (Control::Back, Rect::new(862.0, 612.0, 338.0, 48.0)),
+        ]);
+        controls
     }
 
     pub fn navigate(&mut self, delta: i32) {
@@ -465,7 +795,7 @@ mod tests {
 
     fn sing(party: &mut Party, scores: &[i64]) {
         while !party.ready() {
-            assert!(party.draw_song(&(0..40).collect::<Vec<_>>(), 0.4, None));
+            assert!(party.draw_song(&(0..128).collect::<Vec<_>>(), 0.4, None));
         }
         let mode = party.current().unwrap().mode;
         let round = party.completed;
@@ -637,7 +967,8 @@ mod tests {
         assert!(new(2, vec![vec![0], vec![7]], 2).is_none());
         assert!(new(2, vec![vec![0], vec![1]], 1).is_none());
         assert!(new(2, vec![vec![0], vec![1]], 33).is_none());
-        assert!(new(6, vec![vec![0], vec![1, 2, 3, 4, 5]], 9).is_none());
+        assert!(new(11, vec![vec![0], (1..=10).collect()], 9).is_some());
+        assert!(new(12, vec![vec![0], (1..=11).collect()], 9).is_none());
         assert!(
             new(3, vec![vec![0], vec![1]], 9).is_none(),
             "somebody is left"
@@ -663,6 +994,42 @@ mod tests {
     }
 
     #[test]
+    fn team_names_survive_shuffling_and_reducing_the_number_of_teams() {
+        for kind in [
+            ContestKind::Teams,
+            ContestKind::League,
+            ContestKind::TicTacToe,
+        ] {
+            let mut settings = rsing_library::Settings::default();
+            let saved = settings
+                .contest_setups
+                .kinds
+                .entry(kind.code().into())
+                .or_default();
+            saved.team_names = vec!["Fire".into(), "Ice".into()];
+            let mut setup = Setup::from_settings(kind, &settings);
+            assert_eq!(setup.team_name(0), "Fire");
+            assert_eq!(setup.team_name(1), "Ice");
+            if kind != ContestKind::TicTacToe {
+                setup.change_teams(1);
+                assert!(setup.team_names[2].is_empty());
+                setup.team_names[2] = "Wind".into();
+                setup.change_teams(-1);
+                setup.change_teams(1);
+                assert_eq!(setup.team_name(2), "Wind");
+            }
+            setup.shuffle(91);
+            assert_eq!(setup.team_name(0), "Fire");
+            assert_eq!(setup.team_name(1), "Ice");
+            for team in 0..setup.sizes.len() {
+                setup.set_focus(Control::TeamName(team));
+                setup.navigate_direction(Direction::Right);
+                assert_eq!(setup.focus(), Control::Size(team));
+            }
+        }
+    }
+
+    #[test]
     fn teams_grow_and_shrink_without_moving_anybody_else() {
         let mut s = setup();
         s.change_size(0, 1);
@@ -683,7 +1050,7 @@ mod tests {
             s.change_size(1, 1);
             s.change_rounds(20);
         }
-        assert_eq!((s.sizes[1], s.rounds), (4, 32));
+        assert_eq!((s.sizes[1], s.rounds), (10, 32));
         s.change_rounds(-99);
         assert_eq!(s.rounds, 2);
     }
@@ -759,7 +1126,15 @@ mod tests {
 
     #[test]
     fn every_control_of_the_setup_is_reachable_with_arrows() {
-        for sizes in [&[1, 1][..], &[4, 1], &[4, 4, 4], &[1, 4, 2]] {
+        for sizes in [
+            &[1, 1][..],
+            &[4, 1],
+            &[4, 4, 4],
+            &[1, 4, 2],
+            &[10, 10, 10],
+            &[1, 10],
+            &[10, 1, 4],
+        ] {
             let mut s = Setup::new(&[], &[], sizes, 10);
             let all: HashSet<_> = s.controls().iter().map(|(c, _)| *c).collect();
             assert_eq!(all.len(), s.controls().len());
@@ -797,5 +1172,309 @@ mod tests {
         assert_eq!(s.focus(), Control::Player(3));
         s.players.selected_profile();
         assert_eq!(s.focus(), Control::Start);
+    }
+}
+
+#[cfg(test)]
+mod large_setups {
+    use super::*;
+
+    #[test]
+    fn setup_controls_stay_put_when_teams_or_singers_are_added() {
+        let geometry = |r: Rect| [r.x, r.y, r.w, r.h];
+        for (kind, groups) in [
+            (ContestKind::TicTacToe, false),
+            (ContestKind::Teams, false),
+            (ContestKind::League, false),
+            (ContestKind::Tournament, false),
+            (ContestKind::Tournament, true),
+        ] {
+            let mut setup = Setup::from_settings(kind, &Default::default());
+            setup.groups = groups;
+            let has_teams = kind.limits().teams.is_some();
+            let mut original = std::collections::HashMap::new();
+            for step in 0..=32 {
+                if step != 0 {
+                    if has_teams && step <= 9 {
+                        setup.change_size(0, 1);
+                        setup.change_size(1, 1);
+                    } else if kind != ContestKind::TicTacToe {
+                        setup.change_teams(1);
+                    }
+                }
+                for (target, rect) in setup.controls() {
+                    // A larger first team changes the second team's indexes
+                    // in the roster. Compare those slots by their team and row.
+                    let slot = if let Control::Player(i) = target {
+                        if has_teams {
+                            let team = (0..setup.sizes.len())
+                                .rev()
+                                .find(|&t| setup.first(t) <= i)
+                                .unwrap();
+                            Control::Player(
+                                team * setup.players.max_players + i - setup.first(team),
+                            )
+                        } else {
+                            target
+                        }
+                    } else {
+                        target
+                    };
+                    // Reflow only when the team count changes or a team
+                    // exceeds the number of rows available to one column.
+                    let grid = if kind == ContestKind::League
+                        && matches!(
+                            slot,
+                            Control::Player(_) | Control::Size(_) | Control::TeamName(_)
+                        ) {
+                        let lines = if setup.sizes.len() <= 4 { 6 } else { 3 };
+                        setup
+                            .sizes
+                            .iter()
+                            .map(|n| n.div_ceil(lines))
+                            .collect::<Vec<_>>()
+                    } else {
+                        Vec::new()
+                    };
+                    let compact = setup.large_tournament() && matches!(slot, Control::Player(_));
+                    let before = original
+                        .entry((slot, compact, grid))
+                        .or_insert_with(|| geometry(rect));
+                    assert_eq!(*before, geometry(rect), "{kind:?}: {slot:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn group_tournament_uses_wide_names_until_the_seventeenth_player() {
+        let mut setup = Setup::from_settings(ContestKind::Tournament, &Default::default());
+        setup.groups = true;
+        let width = |setup: &Setup| {
+            setup
+                .controls()
+                .into_iter()
+                .find(|(target, _)| *target == Control::Player(0))
+                .unwrap()
+                .1
+                .w
+        };
+        setup.change_teams(16 - setup.players.num_players as i32);
+        assert_eq!(width(&setup), 368.0);
+        setup.change_teams(1);
+        assert_eq!(width(&setup), 180.0);
+        setup.change_teams(-1);
+        assert_eq!(width(&setup), 368.0);
+    }
+
+    #[test]
+    fn tournament_limits_change_with_the_draw_and_large_rosters_keep_every_name() {
+        let kind = ContestKind::Tournament;
+        let mut settings = rsing_library::Settings::default();
+        settings.contest_setups.names.resize(3, String::new());
+        let mut setup = Setup::from_settings(kind, &settings);
+        setup.change_teams(-1);
+        assert_eq!(setup.players.num_players, 16);
+        setup.change_teams(1);
+        assert_eq!(setup.players.num_players, 3);
+        setup.groups = true;
+        setup.change_teams(-1);
+        assert_eq!(setup.players.num_players, 32);
+        setup.change_teams(1);
+        assert_eq!(setup.players.num_players, 3);
+
+        settings.contest_setups.names = (1..=32).map(|i| format!("Player {i}")).collect();
+        settings.contest_setups.ids = (1..=32).map(|i| Some(format!("id{i}"))).collect();
+        let setup = Setup::from_settings(kind, &settings);
+        assert!(setup.groups && setup.large_tournament());
+        assert_eq!(setup.players.names, settings.contest_setups.names);
+        assert_eq!(setup.players.profile_ids, settings.contest_setups.ids);
+        assert_eq!(
+            setup
+                .controls()
+                .iter()
+                .filter(|(t, _)| matches!(t, Control::Player(_)))
+                .count(),
+            32
+        );
+    }
+
+    #[test]
+    fn tournament_duels_show_a_fixed_singer_count_in_the_group_control_slot() {
+        let mut setup = Setup::from_settings(ContestKind::Tournament, &Default::default());
+        assert!(!setup.controls().iter().any(|(c, _)| *c == Control::Singers));
+        let fixed = setup.setting_slot(1);
+        setup.groups = true;
+        let controls = setup.controls();
+        let (_, slot) = controls
+            .iter()
+            .find(|(c, _)| *c == Control::Singers)
+            .unwrap();
+        assert_eq!(
+            [fixed.x, fixed.y, fixed.w, fixed.h],
+            [slot.x, slot.y, slot.w, slot.h]
+        );
+    }
+
+    #[test]
+    fn league_cards_keep_teams_in_reading_order_and_every_field_reachable() {
+        use std::collections::HashSet;
+        for teams in [
+            vec![1; 3],
+            vec![3, 3, 2],
+            vec![6; 4],
+            vec![3, 2, 1, 2, 3],
+            vec![3; 8],
+            vec![1, 10],
+            vec![10, 10],
+            vec![10, 1],
+            vec![2, 1, 7, 3, 5, 6],
+            vec![23, 1],
+            vec![1, 1, 1, 16, 1, 1, 1, 2],
+            vec![1, 4, 1, 4, 1, 4, 1, 4],
+        ] {
+            let mut settings = rsing_library::Settings::default();
+            settings
+                .contest_setups
+                .names
+                .resize(teams.iter().sum(), String::new());
+            settings.contest_setups.teams = teams.clone();
+            let kind = if teams.len() == 2 && teams.iter().all(|&n| n <= 10) {
+                ContestKind::TicTacToe
+            } else {
+                ContestKind::League
+            };
+            let mut setup = Setup::from_settings(kind, &settings);
+            let controls = setup.controls();
+            for (team, &count) in teams.iter().enumerate() {
+                let card = setup.card(team);
+                if team > 0 {
+                    let before = setup.card(team - 1);
+                    assert!(card.y >= before.bottom() || card.x >= before.right());
+                }
+                for i in 0..count {
+                    let find = Control::Player(setup.first(team) + i);
+                    let (_, field) = controls.iter().find(|(target, _)| *target == find).unwrap();
+                    assert!(field.x > card.x && field.y > card.y);
+                    assert!(field.right() < card.right() && field.bottom() < card.bottom());
+                    let min_width = if teams.len() >= 4 && count > 3 {
+                        96.0
+                    } else {
+                        165.0
+                    };
+                    assert!(
+                        field.h >= 32.0 && field.w >= min_width,
+                        "{teams:?}: {field:?}"
+                    );
+                }
+            }
+            let mut reached = HashSet::from([Control::Start]);
+            let mut open = vec![Control::Start];
+            while let Some(from) = open.pop() {
+                use Direction::*;
+                for direction in [Up, Down, Left, Right] {
+                    setup.set_focus(from);
+                    setup.navigate_direction(direction);
+                    if reached.insert(setup.focus()) {
+                        open.push(setup.focus());
+                    }
+                }
+            }
+            for (target, _) in setup.controls() {
+                assert!(reached.contains(&target), "{teams:?}: {target:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn preview_leaves_every_board_and_tournament_name_reachable() {
+        use std::collections::HashSet;
+        for (kind, groups) in [
+            (ContestKind::TicTacToe, false),
+            (ContestKind::Tournament, false),
+            (ContestKind::Tournament, true),
+        ] {
+            for n in kind.limits().people {
+                if kind == ContestKind::Tournament && !groups && n > ContestKind::KNOCKOUT_MAX {
+                    break;
+                }
+                let mut settings = rsing_library::Settings::default();
+                settings.contest_setups.names.resize(n, String::new());
+                settings
+                    .contest_setups
+                    .edit(kind, |prefs| prefs.groups = groups);
+                let mut setup = Setup::from_settings(kind, &settings);
+                assert_eq!(setup.players.num_players, n);
+                assert_eq!(setup.groups, groups);
+                let mut reached = HashSet::from([Control::Start]);
+                let mut open = vec![Control::Start];
+                setup.navigate_direction(Direction::Up);
+                assert!(matches!(setup.focus(), Control::Player(_)), "{kind:?}: {n}");
+                while let Some(from) = open.pop() {
+                    use Direction::*;
+                    for direction in [Up, Down, Left, Right] {
+                        setup.set_focus(from);
+                        setup.navigate_direction(direction);
+                        if reached.insert(setup.focus()) {
+                            open.push(setup.focus());
+                        }
+                    }
+                }
+                for (target, r) in setup.controls() {
+                    if matches!(target, Control::Player(_)) {
+                        let left = if kind == ContestKind::Tournament {
+                            470.0
+                        } else {
+                            518.0
+                        };
+                        assert!(r.right() < left || r.x > 1280.0 - left);
+                        assert!(r.bottom() < 548.0 && r.w >= 165.0);
+                    }
+                    assert!(reached.contains(&target), "{kind:?} {n}: {target:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_person_and_team_has_a_button_even_with_all_places_filled() {
+        for kind in [
+            ContestKind::League,
+            ContestKind::Tournament,
+            ContestKind::TicTacToe,
+            ContestKind::Teams,
+        ] {
+            let limits = kind.limits();
+            let count = *limits.people.end();
+            let mut settings = rsing_library::Settings::default();
+            settings.contest_setups.names = (0..count).map(|i| i.to_string()).collect();
+            let mut setup = Setup::from_settings(kind, &settings);
+            for _ in 0..10 {
+                let targets = setup.controls();
+                let players = targets
+                    .iter()
+                    .filter(|(t, _)| matches!(t, Control::Player(_)))
+                    .count();
+                assert_eq!(players, setup.players.num_players);
+                for (i, (target, r)) in targets.iter().enumerate() {
+                    assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= 1201.0 && r.bottom() <= 670.0);
+                    for (other, s) in &targets[..i] {
+                        assert!(
+                            r.right() <= s.x
+                                || s.right() <= r.x
+                                || r.bottom() <= s.y
+                                || s.bottom() <= r.y,
+                            "{kind:?}: {target:?} and {other:?}"
+                        );
+                    }
+                }
+                setup.change_teams(1);
+                if kind.limits().teams.is_some() {
+                    setup.change_size(0, 30);
+                }
+                assert!(limits.people.contains(&setup.players.num_players));
+                assert!(setup.sizes.iter().all(|n| limits.members.contains(n)));
+            }
+        }
     }
 }

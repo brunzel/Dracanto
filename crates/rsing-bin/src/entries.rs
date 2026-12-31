@@ -21,13 +21,14 @@ impl App {
             Entry::Settings => self.game.state = AppState::Settings,
             Entry::Normal => self.start_sing(),
             Entry::Medley => self.open_medley(),
-            Entry::Challenge => self.open_challenge(),
-            Entry::Teams => self.open_party(),
+            Entry::Challenge | Entry::Teams | Entry::TicTacToe | Entry::Tournament => {
+                if !self.open_saved_page(entry) {
+                    self.open_contest_setup(super::saved_page::kinds(entry)[0]);
+                }
+            }
             Entry::OpenMic if self.open_saved_page(entry) => {}
             Entry::OpenMic => self.open_open_mic(),
             Entry::Karaoke => self.open_karaoke(),
-            // No page has a card of these yet.
-            Entry::TicTacToe | Entry::Tournament => {}
         }
     }
 
@@ -39,6 +40,7 @@ impl App {
         self.open_mic.page.running = false;
         self.panels.next_song = None;
         self.game.session.karaoke = false;
+        self.game.session.together = false;
         self.karaoke = Default::default();
     }
 
@@ -119,7 +121,7 @@ mod tests {
                 let opened = match card.entry {
                     Entry::Normal | Entry::Medley => AppState::PlayerSelect,
                     Entry::Challenge => AppState::ChallengeSetup,
-                    Entry::Teams => AppState::Party,
+                    Entry::Teams | Entry::TicTacToe | Entry::Tournament => AppState::Party,
                     Entry::OpenMic => AppState::OpenMic,
                     Entry::Karaoke => AppState::SongSelect,
                     entry => panic!("{entry:?} has a card and opens nothing"),
@@ -194,7 +196,7 @@ mod tests {
         assert_eq!(selected(&mut app), Some(Entry::Teams));
         point(&mut app, Action::Command(Command::Back));
         assert_eq!(selected(&mut app), None);
-        point(&mut app, Action::Card(2));
+        point(&mut app, Action::Card(4));
         app.mouse_button(MouseButton::Left, true);
         app.mouse_button(MouseButton::Left, false);
         assert_eq!(app.game.state, AppState::OpenMic);

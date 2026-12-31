@@ -11,7 +11,7 @@ and 1,000 for the line bonus.
 - Silence costs nothing but the points of the note. Consonants and short breaths cost nothing at all.
 - The line bonus starts when 40 % of a line are hit and is complete at 90 %. Without the
   [line bonus](settings.md#line-bonus), the notes alone give the 10,000 points.
-- With [Sing together](settings.md#sing-together), all singers of a song share their average.
+- With [Sing together](settings.md#sing-together), all singers of a song share their average. **Sing together** in the song menu applies to the selected song only and leaves the saved setting unchanged.
 
 ## Difficulty
 

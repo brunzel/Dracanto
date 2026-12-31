@@ -22,6 +22,7 @@ Texte lesen.
 | `settings.json` | Einstellungen, Favoriten, die Wahl der Mikrofone und ihre Verzögerungen |
 | `playlists.json` | deine [Playlists](playlists.md) |
 | `statistics.sqlite3` | Profile, Verlauf und Rekorde |
+| `contests` | Spielstände für Challenge, Liga, Teams, Tic Tac Toe und Turnier. Jede Spielart hat eine eigene Datei. [So spielst du weiter](party.md#später-weiterspielen) |
 | `statistics.before-….sqlite3` | eine Kopie aus der Zeit, bevor eine neuere Version des Spiels die Statistiken geändert hat; du kannst sie löschen, wenn alles funktioniert |
 | `statistics.before-delete.sqlite3` | eine Kopie aus der Zeit, bevor du [Ergebnisse gelöscht](statistics.md#ergebnisse-löschen) hast |
 | `song-files.json` | welche Songs in deinen Dateien standen, als das Spiel sie zuletzt gelesen hat; damit bleiben deine Ergebnisse bei einem Song, den du in einem anderen Programm änderst |

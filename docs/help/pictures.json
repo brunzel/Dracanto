@@ -1,5 +1,5 @@
 {
-  "note": "Pictures of the help. tools/help-pictures.py renews them from the scenes of rsing-bin. The marks are in points of the finished picture, 1280 wide.",
+  "note": "Pictures of the help, made with AI using synthetic scenes. tools/help-pictures.py renews them from the scenes of rsing-bin. The marks are in points of the finished picture, 1280 wide.",
   "width": 1280,
   "pictures": [
     {
@@ -56,6 +56,70 @@
       "variable": "RSING_SCENE_OUTPUT",
       "scene": "players4-levels",
       "file": "{language}-players4-levels-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "people-list",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "people-list",
+      "file": "{language}-people-list-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "party-menu",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-menu-complete",
+      "file": "{language}-party-menu-complete-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "party-ttt",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-ttt",
+      "file": "{language}-party-ttt-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "party-bracket",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-bracket",
+      "file": "{language}-party-bracket-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "party-groups",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-groups",
+      "file": "{language}-party-groups-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "party-league",
+      "exporter": "export_starlight_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "party-league-three",
+      "file": "{language}-party-league-three-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "contests",
+      "exporter": "export_stats_scenes",
+      "variable": "RSING_STATS_SCENES",
+      "scene": "contests",
+      "file": "{language}-contests-1920x1080.png",
+      "marks": []
+    },
+    {
+      "name": "karaoke-solo",
+      "exporter": "export_karaoke_scenes",
+      "variable": "RSING_SCENE_OUTPUT",
+      "scene": "solo",
+      "file": "karaoke-solo-{language}-1920x1080.png",
       "marks": []
     },
     {

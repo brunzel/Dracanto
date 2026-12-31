@@ -96,6 +96,11 @@ impl Core {
     /// all singers are known.
     pub fn chooser(&self) -> Option<usize> {
         let round = self.current().filter(|round| round.ready())?;
+        // A paused team with nobody here cannot choose a singer. Keep
+        // People accessible on the round page until it has someone again.
+        if !self.waits_for().is_empty() {
+            return None;
+        }
         let mut seats = self.choosing_order().into_iter();
         seats.find(|&seat| round.seats[seat].singer.is_none())
     }
@@ -117,18 +122,21 @@ impl Core {
         true
     }
 
-    /// Back to the last team that has chosen: it chooses again. False if there is none.
-    pub fn choose_again(&mut self) -> bool {
-        let Some(round) = self.current().filter(|_| self.options.choose_singers) else {
-            return false;
-        };
+    /// The last choice that Back can undo. Use this for the hint as well as the action.
+    pub fn previous_choice(&self) -> Option<usize> {
+        let round = self.current().filter(|_| self.options.choose_singers)?;
         let several = |seat: &usize| {
             let seat = round.seats[*seat];
             let candidates = self.candidates(seat.side).into_iter();
             let possible = candidates.filter(Candidate::may_sing).count();
             seat.singer.is_some() && possible > 1 && round.mode != Mode::TeamSinging
         };
-        let Some(seat) = self.choosing_order().into_iter().rev().find(several) else {
+        self.choosing_order().into_iter().rev().find(several)
+    }
+
+    /// Back to the last team that has chosen: it chooses again. False if there is none.
+    pub fn choose_again(&mut self) -> bool {
+        let Some(seat) = self.previous_choice() else {
             return false;
         };
         self.rounds[self.completed].seats[seat].singer = None;
@@ -137,7 +145,8 @@ impl Core {
     }
 
     /// Fill the seats of the open round, and of the one behind it, so that everybody knows who
-    /// comes next. Singers who are known stay, as long as they are here.
+    /// comes next. Keep an announced singer if still eligible. Choosing a field for
+    /// Team Singing or a teammate returning from a pause can change who is due.
     pub(super) fn call_singers(&mut self) {
         if self.kind.limits().teams.is_none() {
             return;
@@ -147,11 +156,10 @@ impl Core {
             for seat in 0..self.rounds[number].seats.len() {
                 let side = self.rounds[number].seats[seat].side;
                 let singer = self.rounds[number].seats[seat].singer;
-                let stays = singer.filter(|_| number <= next);
-                let stays = stays.filter(|place| self.present(side).contains(place));
-                self.rounds[number].seats[seat].singer = match stays {
-                    None if number <= next => self.call(number, side),
-                    known => known,
+                self.rounds[number].seats[seat].singer = if number <= next {
+                    self.call(number, side, singer)
+                } else {
+                    None
                 };
             }
         }
@@ -159,8 +167,14 @@ impl Core {
 
     /// Who sings for a side in a round, if nobody chooses. The team does it itself where the
     /// options say so, unless there is no choice.
-    fn call(&mut self, number: usize, side: usize) -> Option<usize> {
+    fn call(&mut self, number: usize, side: usize, announced: Option<usize>) -> Option<usize> {
         let present = self.present(side);
+        let announced = announced.filter(|place| present.contains(place));
+        // Once the first song has been offered the singers stay, even if a
+        // broken file had to be discarded and the round is awaiting a redraw.
+        if !self.rounds[number].songs.offered.is_empty() && announced.is_some() {
+            return announced;
+        }
         let everybody = self.rounds[number].mode == Mode::TeamSinging;
         if self.options.choose_singers && !everybody {
             let possible = if number == self.completed {
@@ -172,7 +186,7 @@ impl Core {
             };
             return match possible[..] {
                 [only] => Some(only),
-                _ => None,
+                _ => announced.filter(|place| possible.contains(place)),
             };
         }
         // Whoever has sung least sings, with the rounds that are called already.
@@ -185,7 +199,11 @@ impl Core {
         let least = present.iter().map(|&place| called(place)).min()?;
         let next = present.iter().copied().filter(|&p| called(p) == least);
         let next: Vec<_> = next.collect();
-        Some(next[self.rng.below(next.len())])
+        Some(
+            announced
+                .filter(|p| next.contains(p))
+                .unwrap_or_else(|| next[self.rng.below(next.len())]),
+        )
     }
 }
 

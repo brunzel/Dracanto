@@ -59,6 +59,23 @@ impl Lineup {
         (songs * self.members.len()).div_ceil(self.at_once.max(1))
     }
 
+    /// The next complete schedule in either direction, including when a hand-set
+    /// number of rounds currently falls between two complete schedules.
+    pub fn change_songs(&self, rounds: usize, delta: i32) -> usize {
+        let offered: Vec<_> = self.songs().into_iter().map(|n| self.rounds(n)).collect();
+        if delta < 0 {
+            offered
+                .iter()
+                .rev()
+                .find(|&&n| n < rounds)
+                .or(offered.first())
+        } else {
+            offered.iter().find(|&&n| n > rounds).or(offered.last())
+        }
+        .copied()
+        .unwrap_or(rounds)
+    }
+
     /// How often every side sings in so many rounds, for a number that was set by hand.
     pub fn songs_of(&self, rounds: usize) -> RangeInclusive<usize> {
         shared(rounds * self.at_once, self.members.len())
@@ -228,26 +245,100 @@ impl Plan<'_> {
         (most - least, thirds.sum(), squares)
     }
 
-    /// Whoever stands first chooses the song. That goes round: the first ones of the rounds
-    /// change places with others until the numbers differ by one at most, as far as that is
-    /// possible.
+    /// Whoever stands first chooses the song. Give everybody one turn before
+    /// starting another pass. Within a round prefer whoever has waited longest,
+    /// keeping the drawn order for ties. Never change who sings together.
     fn share_first(&self, planned: &mut [Vec<usize>]) {
-        let mut first = vec![0_usize; self.to_come.len()];
-        for round in self.sung.iter().chain(planned.iter()) {
+        let kept = usize::from(!self.open.is_empty()).min(planned.len());
+        let (open, planned) = planned.split_at_mut(kept);
+        let mut first = vec![0; self.to_come.len()];
+        let mut last = vec![0; first.len()];
+        for (i, round) in self.sung.iter().chain(open.iter()).enumerate() {
             if let Some(&side) = round.first() {
                 first[side] += 1;
+                last[side] = i + 1;
             }
         }
-        // Whoever has the first place of the open round has it already.
-        let kept = usize::from(!self.open.is_empty()).min(planned.len());
-        let planned = &mut planned[kept..];
-        while let Some(way) = way_to_fewer(planned, &first) {
-            for (round, side) in way {
-                let at = planned[round].iter().position(|&s| s == side).unwrap_or(0);
-                first[planned[round][0]] -= 1;
-                first[side] += 1;
-                planned[round].swap(0, at);
+        let active = (0..first.len()).filter(|&side| self.to_come[side].is_some());
+        let mut start = 0;
+        while start < planned.len() {
+            let least = active.clone().map(|side| first[side]).min().unwrap_or(0);
+            let due = active.clone().filter(|&side| first[side] == least).count();
+            let end = (start + due.max(1)).min(planned.len());
+            let pass = &mut planned[start..end];
+            for round in pass.iter_mut() {
+                if let Some(at) = (0..round.len()).min_by_key(|&at| {
+                    let side = round[at];
+                    (first[side], last[side])
+                }) {
+                    round.swap(0, at);
+                    first[round[0]] += 1;
+                }
             }
+            // A later pairing may leave no choice. Trade earlier turns within
+            // this pass. Keep its first pick if all started level, so the last
+            // chooser of the previous pass need not choose again right away.
+            let keep = usize::from(due == active.clone().count());
+            balance(&mut pass[keep..], &mut first);
+            for (i, round) in pass.iter().enumerate() {
+                if let Some(&side) = round.first() {
+                    last[side] = self.sung.len() + kept + start + i + 1;
+                }
+            }
+            start = end;
+        }
+        // After someone joins or leaves, uneven appearances can require a
+        // trade across passes. The open round and completed rounds stay put.
+        balance(planned, &mut first);
+    }
+}
+
+/// The pairing plan counts every appearance. Medleys have no song picker, so
+/// in a mixed contest share just the remaining turns, keeping every pairing
+/// and every choice that has already been announced.
+pub(crate) fn share_non_medleys(core: &mut super::Core, at_once: usize, keep_open: bool) {
+    if !core.rounds.iter().any(|r| r.mode.medley().is_some()) {
+        return;
+    }
+    let active: Vec<_> = (0..core.sides.len())
+        .map(|i| core.active(i).then_some(0))
+        .collect();
+    let keep = core.completed + usize::from(keep_open);
+    let mut previous = Vec::new();
+    let mut next = Vec::new();
+    for (number, round) in core.rounds.iter_mut().enumerate() {
+        if round.mode.medley().is_some() {
+            continue;
+        }
+        if number < keep || round.song().is_some() {
+            previous.push(round.sides());
+        } else {
+            next.push(round);
+        }
+    }
+    let mut turns: Vec<_> = next.iter().map(|round| round.sides()).collect();
+    let plan = Plan {
+        to_come: &active,
+        at_once,
+        count: turns.len(),
+        sung: &previous,
+        open: &[],
+    };
+    plan.share_first(&mut turns);
+    for (round, sides) in next.into_iter().zip(turns) {
+        if let Some(at) = sides.first().and_then(|&side| round.seat_of(side)) {
+            round.seats.swap(0, at);
+        }
+    }
+}
+
+fn balance(planned: &mut [Vec<usize>], first: &mut [usize]) {
+    while let Some(way) = way_to_fewer(planned, first) {
+        for (round, side) in way {
+            let at = planned[round].iter().position(|&s| s == side).unwrap_or(0);
+            first[planned[round][0]] -= 1;
+            first[side] += 1;
+            planned[round].swap(0, at);
         }
     }
 }
@@ -366,9 +457,80 @@ fn circle(sides: usize, count: usize, seed: u64) -> Option<Vec<Vec<usize>>> {
         }
         ring[1..].rotate_right(1);
     }
-    let returned = half.iter().map(|pair| vec![pair[1], pair[0]]);
+    // With five, seven and nine, the bye of the circle can put somebody two
+    // songs behind. Each block below pairs the least busy people first. Each
+    // digit is a place, and every two digits are one duel.
+    let pairs = match sides {
+        5 => "01230412340213240314",
+        7 => "012345061234560213460514253604152603162435",
+        9 => "012345670812345678021346571803254768041526372805173648061435273807162458",
+        _ => "",
+    };
+    let pair = |digits: &[u8]| {
+        digits
+            .iter()
+            .map(|d| ring[(d - b'0') as usize].unwrap())
+            .collect()
+    };
+    if !pairs.is_empty() {
+        half = pairs.as_bytes().chunks_exact(2).map(pair).collect();
+    }
+    // With five the last duel and the first would share a person. Permute
+    // the second half, preserving both the pairings and their reverse order.
+    let second = if sides == 5 {
+        let map = [2, 3, 0, 1, 4];
+        pairs
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|p| {
+                let mut indices = [map[(p[0] - b'0') as usize], map[(p[1] - b'0') as usize]];
+                indices.sort();
+                indices.map(|i| ring[i].unwrap()).to_vec()
+            })
+            .collect()
+    } else {
+        half.clone()
+    };
+    let songs = vec![Some(0); sides];
+    let turns = Plan {
+        to_come: &songs,
+        at_once: 2,
+        count,
+        sung: &[],
+        open: &[],
+    };
+    // Choose the order of the first meetings before reversing the roles in
+    // their return matches, including the permuted second half for five.
+    turns.share_first(&mut half);
+    // With four, adjacent matches can share the second singer. Switch roles
+    // there so that singer won't pick twice in a row in the return matches.
+    for i in sides..half.len() {
+        if half[i - 1][1] == half[i][1] {
+            half[i].swap(0, 1);
+        }
+    }
+    // With three, one of the two ways around the triangle repeats a chooser
+    // at half time. The other way gives everyone the same number of turns.
+    if half.last().is_some_and(|last| last[0] == half[0][1]) {
+        for pair in &mut half {
+            pair.swap(0, 1);
+        }
+    }
+    let returned = second.into_iter().map(|mut pair| {
+        if half.contains(&pair) {
+            pair.swap(0, 1);
+        }
+        pair
+    });
     let season: Vec<_> = half.iter().cloned().chain(returned).collect();
-    let plan: Vec<_> = season.into_iter().cycle().take(count).collect();
+    let mut plan: Vec<_> = season.into_iter().cycle().take(count).collect();
+    let partial = count % (sides * (sides - 1));
+    if partial != 0 {
+        // Only the shortened last season can lack return matches. Earlier
+        // seasons already give every pair one turn in each order.
+        let (sung, rest) = plan.split_at_mut(count - partial);
+        Plan { sung, ..turns }.share_first(rest);
+    }
     let songs = |side| plan.iter().filter(|round| round.contains(&side)).count();
     let songs: Vec<_> = (0..sides).map(songs).collect();
     let spread = songs.iter().max()? - songs.iter().min()?;

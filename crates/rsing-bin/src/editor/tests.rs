@@ -1,6 +1,7 @@
 //! The editor through the keys and clicks of the whole program, with invented
 //! songs in temporary folders.
 
+mod controller;
 mod duets;
 mod film;
 mod help;
@@ -1596,9 +1597,9 @@ fn the_hints_name_the_printed_keys() {
     let hint = setup.hint(&Mode::Normal, false);
     assert_eq!(hint, "F4 = text   F5 = BPM   Esc = back");
     // While something plays, only one thing matters.
-    assert_eq!(setup.hint(&Mode::Normal, true), "←/→ = stop");
-    assert_eq!(setup.video_hint(), "7/8 = VideoGap   ←/→ = stop");
-    let recorded = "Your voice is being recorded   ←/→ = stop";
+    assert_eq!(setup.hint(&Mode::Normal, true), "←/→ stop");
+    assert_eq!(setup.video_hint(), "7/8 = VideoGap   ←/→ stop");
+    let recorded = "Your voice is being recorded   ←/→ stop";
     assert_eq!(setup.recording_hint(), recorded);
 }
 
@@ -1614,9 +1615,9 @@ fn the_hint_names_only_arrows_that_stop() {
         (hints, setup.video_hint())
     };
     let ([playing, recording], video) = assign(Edit::Golden, "Right");
-    assert_eq!(playing, "← = stop");
-    assert_eq!(recording, "Your voice is being recorded   ← = stop");
-    assert_eq!(video, "7/8 = VideoGap   ← = stop");
+    assert_eq!(playing, "← stop");
+    assert_eq!(recording, "Your voice is being recorded   ← stop");
+    assert_eq!(video, "7/8 = VideoGap   ← stop");
     let ([playing, recording], _) = assign(Edit::NextNote, "F2");
     assert_eq!(playing, "←/F2 = stop");
     assert_eq!(recording, "Your voice is being recorded   ←/F2 = stop");
@@ -1627,7 +1628,7 @@ fn the_hint_names_only_arrows_that_stop() {
     ] {
         assign(command, chord);
     }
-    assert_eq!(setup.hint(&Mode::Normal, true), "↓ = stop");
+    assert_eq!(setup.hint(&Mode::Normal, true), "↓ stop");
     // Only the mouse is left.
     setup
         .keymap

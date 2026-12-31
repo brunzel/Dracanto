@@ -54,7 +54,7 @@ pub const CHALLENGE_JOKERS_MAX: i64 = 5;
 /// Bounds of a team party.
 pub const PARTY_TEAMS_MIN: usize = 2;
 pub const PARTY_TEAMS_MAX: usize = 3;
-pub const PARTY_TEAM_SIZE_MAX: i64 = 4;
+pub const PARTY_TEAM_SIZE_MAX: i64 = 10;
 pub const PARTY_ROUNDS_MIN: i64 = 2;
 pub const PARTY_ROUNDS_MAX: i64 = 32;
 /// Standard of [`Settings::party_rounds`].
@@ -104,6 +104,148 @@ pub struct DemucsBenchmark {
     pub load_seconds: f64,
 }
 
+/// The people move between contests. The rules stay with their kind.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ContestSetups {
+    pub names: Vec<String>,
+    pub ids: Vec<Option<String>>,
+    pub teams: Vec<usize>,
+    pub kinds: BTreeMap<String, ContestSetup>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ContestSetup {
+    pub teams: Vec<usize>,
+    /// By team index, independent of the people currently on each team.
+    /// Empty and missing entries use the localized team number.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub team_names: Vec<String>,
+    pub rounds: Option<usize>,
+    pub singers: Option<usize>,
+    pub choose_singers: bool,
+    pub jokers: Option<usize>,
+    pub handicap: Option<bool>,
+    pub difficulty: Option<String>,
+    pub modes: Option<Vec<String>>,
+    pub board_size: Option<usize>,
+    pub hidden_modes: bool,
+    /// Use new groups at each stage instead of the knockout bracket.
+    pub groups: bool,
+    pub third_place: Option<bool>,
+    pub best_of_three: bool,
+    pub consolation: bool,
+    pub folder: Option<String>,
+    pub playlist: Option<String>,
+}
+
+impl ContestSetups {
+    /// Before there was one roster, Teams and Challenge had separate
+    /// lists and no date. Prefer a named team roster so the teams survive;
+    /// otherwise use the individual players. Keep the old fields for 1.4.2.
+    fn from_legacy(settings: &Settings) -> Self {
+        use crate::ContestKind;
+        let mut setups = Self::default();
+        let teams: Vec<_> = settings.party_teams.iter().map(|&n| n as usize).collect();
+        let use_teams = !settings.party_player_names.is_empty()
+            && (settings
+                .party_player_names
+                .iter()
+                .any(|name| !name.trim().is_empty())
+                || settings.challenge_player_names.is_empty());
+        if use_teams {
+            setups.names.clone_from(&settings.party_player_names);
+            setups.ids.clone_from(&settings.party_player_ids);
+            setups.teams.clone_from(&teams);
+        } else {
+            setups.names.clone_from(&settings.challenge_player_names);
+            setups.ids.clone_from(&settings.challenge_player_ids);
+        }
+        setups.ids.resize(setups.names.len(), None);
+        let single = ContestSetup {
+            modes: Some(settings.challenge_modes.clone()),
+            jokers: Some(settings.challenge_jokers as usize),
+            handicap: Some(settings.contest_handicap),
+            difficulty: Some(settings.difficulty.clone()),
+            ..Default::default()
+        };
+        let party = ContestSetup {
+            teams,
+            rounds: Some(settings.party_rounds as usize),
+            modes: settings.party_modes.clone(),
+            handicap: Some(settings.contest_handicap),
+            difficulty: Some(settings.difficulty.clone()),
+            ..Default::default()
+        };
+        setups
+            .kinds
+            .insert(ContestKind::Single.code().into(), single);
+        setups.kinds.insert(ContestKind::Teams.code().into(), party);
+        setups
+    }
+
+    /// Keep a contest's preferences independent of the legacy settings.
+    /// No need to save an empty record when changing back to defaults.
+    pub fn edit(&mut self, kind: crate::ContestKind, edit: impl FnOnce(&mut ContestSetup)) {
+        let setup = self.kinds.entry(kind.code().into()).or_default();
+        edit(setup);
+        if *setup == ContestSetup::default() {
+            self.kinds.remove(kind.code());
+        }
+    }
+
+    fn read(value: &serde_json::Value) -> Self {
+        let mut setups: Self = serde_json::from_value(value.clone()).unwrap_or_default();
+        let limit = crate::ContestKind::ALL
+            .iter()
+            .map(|kind| *kind.limits().people.end())
+            .max()
+            .unwrap();
+        setups.names.truncate(limit);
+        setups.ids.resize(setups.names.len(), None);
+        let valid = |sizes: &mut Vec<usize>, limit| {
+            if sizes.len() > limit
+                || sizes.iter().any(|&v| v == 0 || v > limit)
+                || sizes.iter().sum::<usize>() > limit
+            {
+                sizes.clear();
+            }
+        };
+        // The shared roster also holds the larger group tournament, but
+        // the saved team sizes only apply to contests with teams.
+        let team_limit = crate::ContestKind::ALL
+            .iter()
+            .filter(|kind| kind.limits().teams.is_some())
+            .map(|kind| *kind.limits().people.end())
+            .max()
+            .unwrap();
+        valid(&mut setups.teams, team_limit);
+        setups.kinds.retain(|code, setup| {
+            let Some(kind) = crate::ContestKind::from_code(code) else {
+                return false;
+            };
+            let limit = if kind == crate::ContestKind::Tournament && !setup.groups {
+                crate::ContestKind::KNOCKOUT_MAX
+            } else {
+                *kind.limits().people.end()
+            };
+            valid(&mut setup.teams, limit);
+            let teams = kind.limits().teams.map_or(0, |range| *range.end());
+            setup.team_names.truncate(teams);
+            if let Some(modes) = &mut setup.modes {
+                modes.truncate(64);
+            }
+            setup.difficulty = setup
+                .difficulty
+                .take()
+                .filter(|d| DIFFICULTIES.contains(&d.as_str()));
+            true
+        });
+        setups
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub motion_mode: crate::MotionMode,
@@ -129,6 +271,7 @@ pub struct Settings {
     /// Challenge keeps its own roster (up to nine players). Empty uses Sing's
     /// saved roster until the first Challenge selection is saved.
     pub challenge_player_names: Vec<String>,
+    pub contest_setups: ContestSetups,
     pub challenge_player_ids: Vec<Option<String>>,
     pub difficulty: String,
     /// Menu background: "animation" (drifting dots) or "collage" (a few
@@ -349,6 +492,7 @@ impl Default for Settings {
             player_names: Vec::new(),
             player_ids: Vec::new(),
             challenge_player_names: Vec::new(),
+            contest_setups: ContestSetups::default(),
             challenge_player_ids: Vec::new(),
             difficulty: DEFAULT_DIFFICULTY.to_string(),
             background_mode: "animation".to_string(),
@@ -745,6 +889,13 @@ fn from_json(data: &serde_json::Map<String, serde_json::Value>, home: Option<&Pa
     {
         settings.theme = DEFAULT_THEME.into();
     }
+    if let Some(setups) = data.get("contest_setups") {
+        settings.contest_setups = ContestSetups::read(setups);
+    } else if data.keys().any(|key| {
+        key.starts_with("challenge_") || key.starts_with("party_") || key == "contest_handicap"
+    }) {
+        settings.contest_setups = ContestSetups::from_legacy(&settings);
+    }
     if let Some(home) = home {
         find_folders(&mut settings, data, home);
     }
@@ -914,6 +1065,7 @@ pub fn save_settings(settings: &Settings, path: Option<&Path>) -> std::io::Resul
 /// call with all settings would be too deep for the compiler.
 fn save_contest(settings: &Settings, data: &mut serde_json::Value) {
     let contest = serde_json::json!({
+        "contest_setups": settings.contest_setups,
         "challenge_modes": settings.challenge_modes,
         "party_modes": settings.party_modes,
         "duel_share": settings.duel_share,
@@ -939,6 +1091,121 @@ fn save_contest(settings: &Settings, data: &mut serde_json::Value) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn old_contest_settings_are_copied_once_and_survive_new_preferences() {
+        let json = serde_json::json!({
+            "challenge_player_names": ["Kim", "Robin"],
+            "challenge_modes": ["blind"], "challenge_jokers": 3,
+            "party_player_names": ["Alex", "Sam", "Jules"],
+            "party_player_ids": ["one", null, "three"],
+            "party_teams": [1, 2], "party_rounds": 8, "party_modes": [],
+            "contest_handicap": true, "difficulty": "hard"
+        });
+        let mut settings = from_json(json.as_object().unwrap(), None);
+        let setups = &mut settings.contest_setups;
+        assert_eq!(setups.names, ["Alex", "Sam", "Jules"]);
+        assert_eq!(setups.ids, settings.party_player_ids);
+        assert_eq!(setups.teams, [1, 2]);
+        assert_eq!(setups.kinds["teams"].rounds, Some(8));
+        assert!(setups.kinds["teams"].team_names.is_empty());
+        assert_eq!(setups.kinds["teams"].modes.as_ref().unwrap().len(), 0);
+        assert_eq!(setups.kinds["single"].jokers, Some(3));
+        assert_eq!(setups.kinds["single"].handicap, Some(true));
+        assert_eq!(setups.kinds["single"].difficulty.as_deref(), Some("hard"));
+        setups.names[0] = "Taylor".into();
+        setups.edit(crate::ContestKind::Single, |setup| setup.jokers = Some(2));
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("settings.json");
+        save_settings(&settings, Some(&path)).unwrap();
+        let after = load_settings(Some(&path));
+        assert_eq!(after.contest_setups, settings.contest_setups);
+        assert_eq!(after.challenge_jokers, 3);
+        assert_eq!(after.challenge_player_names, ["Kim", "Robin"]);
+        assert_eq!(after.party_player_names, ["Alex", "Sam", "Jules"]);
+        let only = serde_json::json!({"challenge_player_names":["Kim", "Robin"]});
+        let one = from_json(only.as_object().unwrap(), None);
+        assert_eq!(one.contest_setups.names, ["Kim", "Robin"]);
+    }
+
+    #[test]
+    fn teams_keep_thirty_profiles_while_each_mode_keeps_its_own_limit() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("settings.json");
+        let mut settings = Settings::default();
+        let saved = &mut settings.contest_setups;
+        saved.names = (1..=30).map(|p| format!("Player {p}")).collect();
+        saved.ids = (1..=30).map(|p| Some(format!("id{p}"))).collect();
+        saved.teams = vec![10; 3];
+        saved.edit(crate::ContestKind::Teams, |s| s.teams = vec![10; 3]);
+        save_settings(&settings, Some(&path)).unwrap();
+        let after = load_settings(Some(&path));
+        assert_eq!(after.contest_setups, settings.contest_setups);
+        let invalid = serde_json::json!({
+            "names": vec!["Guest"; 33],
+            "teams": [10, 10, 11],
+            "kinds": {"league": {"teams": [10, 10, 5]}}
+        });
+        let read = ContestSetups::read(&invalid);
+        assert_eq!(read.names.len(), 32);
+        assert_eq!(read.ids.len(), 32);
+        assert!(read.teams.is_empty());
+        assert!(read.kinds["league"].teams.is_empty());
+    }
+
+    #[test]
+    fn a_full_group_tournament_keeps_all_names_and_profile_ids() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("settings.json");
+        let mut settings = Settings::default();
+        let saved = &mut settings.contest_setups;
+        saved.names = (1..=32).map(|p| format!("Player {p}")).collect();
+        saved.ids = (1..=32).map(|p| Some(format!("id{p}"))).collect();
+        saved.edit(crate::ContestKind::Tournament, |s| {
+            s.groups = true;
+            s.teams = vec![1; 32];
+            s.singers = Some(6);
+        });
+        save_settings(&settings, Some(&path)).unwrap();
+        let after = load_settings(Some(&path));
+        assert_eq!(after.contest_setups, settings.contest_setups);
+    }
+
+    #[test]
+    fn contests_remember_one_roster_and_separate_rules() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("settings.json");
+        let mut settings = Settings::default();
+        settings.contest_setups.names = (1..=24).map(|p| format!("Person {p}")).collect();
+        settings.contest_setups.ids = vec![None; 24];
+        settings.contest_setups.teams = vec![3; 8];
+        for (i, kind) in crate::ContestKind::ALL.into_iter().enumerate() {
+            let setup = ContestSetup {
+                team_names: kind
+                    .limits()
+                    .teams
+                    .map_or_else(Vec::new, |_| vec![String::new(), format!("Voices {i}")]),
+                rounds: Some(i + 1),
+                singers: Some(2),
+                choose_singers: i % 2 == 0,
+                ..Default::default()
+            };
+            settings
+                .contest_setups
+                .kinds
+                .insert(kind.code().into(), setup);
+        }
+        save_settings(&settings, Some(&path)).unwrap();
+        assert_eq!(
+            settings.contest_setups,
+            load_settings(Some(&path)).contest_setups
+        );
+        let invalid = serde_json::json!({"teams":[1,usize::MAX],"names":["Kim"],"kinds":{"single":{"teams":[0]},"unknown":{}}});
+        let read = ContestSetups::read(&invalid);
+        assert!(read.teams.is_empty());
+        assert_eq!(read.ids, vec![None]);
+        assert_eq!(read.kinds.len(), 1);
+        assert!(read.kinds["single"].teams.is_empty());
+    }
     #[test]
     fn the_portable_game_finds_its_folders_on_a_disk_with_another_name() {
         let disks = tempfile::tempdir().unwrap();

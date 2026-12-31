@@ -165,7 +165,7 @@ pub(super) fn overview(state: &StatsState, c: &mut Canvas<'_>) {
         let x = LEFT + i as f32 * slot;
         c.label(&value.to_string(), x, 94.0, 32.0, slot - 14.0, TEXT);
         let name = if *name == "Finished" {
-            "Finished challenges"
+            "Finished contests"
         } else {
             name
         };
@@ -189,7 +189,7 @@ pub(super) fn overview(state: &StatsState, c: &mut Canvas<'_>) {
         .collect();
     columns(c, inside(POINTS), &thousands);
 
-    for (i, title) in ["Most sung", "Singing stars", "Song records"]
+    for (i, title) in ["Most sung", "Most active singers", "Song records"]
         .into_iter()
         .enumerate()
     {

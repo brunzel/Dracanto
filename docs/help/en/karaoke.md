@@ -25,6 +25,8 @@ Before each song you see its cover, title and artist for five seconds, in a play
 
 ## The lyrics
 
+![The current line and the next line in Karaoke](pictures/karaoke-solo.jpg)
+
 The line that is sung now stands in the middle and fills with color as the song goes on. The next line stands
 below it. Long lines are wrapped. After a longer rest dots count down to your entry, and if a song begins with
 singing, it waits until you have read the first words.

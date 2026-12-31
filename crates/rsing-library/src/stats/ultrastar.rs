@@ -376,7 +376,7 @@ impl Store {
             let mut results = tx.prepare(&both(
                 "SELECT p.score,p.difficulty,a.ended,a.song,a.artist,a.title,p.player,p.name
                  FROM attempts a JOIN known_performances p ON p.attempt=a.id
-                 WHERE a.status='completed'",
+                 WHERE a.status='completed' AND p.score IS NOT NULL",
             ))?;
             let mut results = results.query([])?;
             let mut own: HashMap<(i64, String), Vec<Own>> = HashMap::new();

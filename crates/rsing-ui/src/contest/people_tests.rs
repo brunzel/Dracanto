@@ -5,7 +5,7 @@ use crate::contest::core::tests::{dealt, game, people, sing, KINDS};
 use crate::contest::{Options, Start};
 use crate::rules::Mode;
 
-const POOL: [usize; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+use crate::contest::tests::POOL;
 
 /// Draw and sing the open round. The first singer wins.
 fn round(game: &mut Game) {
@@ -137,6 +137,8 @@ fn rounds_wait_for_somebody_who_pauses() {
     assert_eq!(sorted, planned);
     assert!(game.core().waits_for().is_empty());
     // The round that waits keeps its song, so nobody else gets it.
+    assert!(game.draw(&[kept.unwrap()], 0.0, None), "no alternative");
+    assert!(!game.core().ready());
     for i in 0..20 {
         game.discard(None);
         let _ = game.draw(&POOL, i as f64 / 20.0, None);
@@ -346,9 +348,10 @@ fn whoever_joins_a_team_does_not_have_to_catch_up() {
         [12..=12, 12..=12, 8..=8],
         "18 more songs, six for each"
     );
-    // Four people are in a team at most.
-    assert_eq!(game.join(guest("Newer"), Some(1)), Ok(7));
-    assert_eq!(game.join(guest("Newest"), Some(1)), Err(Refusal::Full(4)));
+    for i in 7..14 {
+        assert_eq!(game.join(guest(&format!("New {i}")), Some(1)), Ok(i));
+    }
+    assert_eq!(game.join(guest("Newest"), Some(1)), Err(Refusal::Full(10)));
 }
 
 #[test]
@@ -426,4 +429,23 @@ fn whoever_loses_the_profile_stays_as_a_guest() {
     assert!(after > revision);
     game.core_mut().make_guests(&deleted);
     assert_eq!(game.core().revision(), after, "nothing is new");
+}
+
+#[test]
+fn the_team_welcomes_back_somebody_due_without_changing_a_drawn_song() {
+    for drawn in [false, true] {
+        let mut game = game(ContestKind::Teams, 8, Options::default(), 4);
+        game.pause(0).unwrap();
+        for _ in 0..3 {
+            round(&mut game);
+        }
+        let singer = |game: &Game| game.core().current().unwrap().seats[0].singer;
+        assert_eq!(singer(&game), Some(3));
+        if drawn {
+            assert!(!game.draw(&POOL, 0.1, None));
+        }
+        game.come_back(0).unwrap();
+        assert_eq!(singer(&game), Some(if drawn { 3 } else { 0 }));
+        assert_eq!(game.next_singers()[0], 0);
+    }
 }

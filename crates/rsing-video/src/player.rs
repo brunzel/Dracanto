@@ -1,8 +1,8 @@
 //! Video player: background decode thread feeding a sliding frame window,
 //! frame selection driven by the master song clock (+ `VIDEOGAP`).
 //!
-//! Each player has one decode-ahead thread; a seek opens a new player. Only the
-//! gap can change while it runs: that moves the picture within the window.
+//! Each player has one decode-ahead thread; a seek opens a new player. The
+//! gap can change while it runs to move the picture within the window.
 //! Without a frame to show, `frame_for` returns `None` (the UI renders a
 //! background image instead).
 
@@ -19,6 +19,7 @@ use crate::window::{FrameWindow, Reach, WindowConfig};
 
 struct PlayerShared {
     window: FrameWindow,
+    clock: Arc<SongClock>,
     /// Set when the decoder has no more frames.
     done: bool,
     /// There was none at all, and the file is to blame.
@@ -90,6 +91,7 @@ impl VideoPlayer {
         let (width, height, duration_ms) = (decoder.width, decoder.height, decoder.duration_ms);
         let shared = Arc::new(Mutex::new(PlayerShared {
             window: FrameWindow::new(window_config),
+            clock,
             done: false,
             broken: false,
         }));
@@ -112,11 +114,11 @@ impl VideoPlayer {
                     // NOTE: the guard must be dropped before sleeping — an
                     // `if let` scrutinee temporary would live through the
                     // whole statement (incl. the sleep) and starve readers.
-                    let has_room = decode_shared
-                        .lock()
-                        .expect("video shared")
-                        .window
-                        .has_room(clock.position_ms() + decode_gap.ms());
+                    let has_room = {
+                        let mut sh = decode_shared.lock().expect("video shared");
+                        let at_ms = sh.clock.position_ms() + decode_gap.ms();
+                        sh.window.has_room(at_ms)
+                    };
                     if !has_room {
                         std::thread::sleep(Duration::from_millis(4));
                         continue;
@@ -132,7 +134,8 @@ impl VideoPlayer {
                     };
                     let mut sh = decode_shared.lock().expect("video shared");
                     let frame = Arc::new(frame);
-                    sh.window.push(frame, clock.position_ms() + decode_gap.ms());
+                    let at_ms = sh.clock.position_ms() + decode_gap.ms();
+                    sh.window.push(frame, at_ms);
                 }
             })
             .map_err(|e| format!("spawn decode thread: {e}"))?;
@@ -146,6 +149,11 @@ impl VideoPlayer {
             height,
             duration_ms,
         })
+    }
+
+    /// Hand a preloaded window over to the live song at the same position.
+    pub fn follow_clock(&self, clock: Arc<SongClock>) {
+        self.shared.lock().expect("video shared").clock = clock;
     }
 
     pub fn video_gap_ms(&self) -> f64 {

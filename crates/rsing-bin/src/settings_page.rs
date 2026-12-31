@@ -64,6 +64,19 @@ impl App {
             }
             KeyCode::ArrowUp => page.move_cursor(-1),
             KeyCode::ArrowDown => page.move_cursor(1),
+            KeyCode::Home | KeyCode::End => {
+                let last = key == KeyCode::End;
+                if page.inside {
+                    page.row = if last {
+                        page.category().rows().count().saturating_sub(1)
+                    } else {
+                        0
+                    };
+                } else {
+                    let categories = rsing_ui::settings_page::Category::ALL;
+                    page.show(if last { categories.len() - 1 } else { 0 });
+                }
+            }
             KeyCode::PageUp => page.change_category(-1),
             KeyCode::PageDown => page.change_category(1),
             KeyCode::Tab => {

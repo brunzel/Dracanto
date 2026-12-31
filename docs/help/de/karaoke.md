@@ -26,6 +26,8 @@ fest, bis alle so weit sind.
 
 ## Der Text
 
+![Die aktuelle und die nächste Zeile bei Karaoke](pictures/karaoke-solo.jpg)
+
 Die Zeile, die gerade gesungen wird, steht in der Mitte und füllt sich mit Farbe. Darunter steht die nächste.
 Lange Zeilen werden umbrochen. Nach einer längeren Gesangspause zählen Punkte bis zu eurem Einsatz, und wenn ein
 Song gleich mit Gesang beginnt, wartet er, bis ihr die ersten Wörter gelesen habt.

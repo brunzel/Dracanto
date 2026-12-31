@@ -25,12 +25,13 @@ pub enum Entry {
     Playback,
     /// Read all song folders again.
     ReadSongs,
+    Midi,
     CheckFile,
     Editor,
 }
 
 impl Entry {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Sing,
         Self::Together,
         Self::Medley,
@@ -43,9 +44,27 @@ impl Entry {
         Self::RandomSong,
         Self::Playback,
         Self::ReadSongs,
+        Self::Midi,
         Self::CheckFile,
         Self::Editor,
     ];
+
+    /// Also used by F1 and input dispatch. The editor's standard key stands
+    /// for the user's current binding. Enter selects the highlighted row.
+    fn shortcut(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Favourite => "F3",
+            Self::Playlist => "Shift+F5",
+            Self::RandomSong => "Shift+Tab",
+            Self::Playback => "F7",
+            Self::ReadSongs => "Ctrl+R",
+            Self::Midi => "Ctrl+M",
+            Self::Editor => "Ctrl+E",
+            Self::QuickMedley => "F2",
+            Self::Medley => "F9",
+            _ => return None,
+        })
+    }
 }
 
 /// What the menu has to know about the song and the screen.
@@ -62,8 +81,8 @@ pub struct Offers {
     pub group_songs: usize,
     /// Karaoke: nobody chooses who sings, and a medley is another mode.
     pub karaoke: bool,
-    /// A controller is used. The song editor needs a keyboard and a mouse.
-    pub gamepad: bool,
+    /// The player can give the editor more than one shortcut.
+    pub editor_keys: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -88,8 +107,9 @@ impl SongMenu {
             {
                 false
             }
-            Entry::Sing | Entry::Together | Entry::Playback => !offers.queueing,
-            Entry::Editor => !offers.queueing && !offers.gamepad,
+            Entry::Sing | Entry::Together | Entry::Playback | Entry::Editor | Entry::Midi => {
+                !offers.queueing
+            }
             Entry::Medley => offers.medley && !offers.queueing,
             Entry::Queue => offers.medley && offers.queueing,
             Entry::QuickMedley => offers.group_songs > 1 && !offers.queueing,
@@ -106,6 +126,19 @@ impl SongMenu {
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// A key can only choose something that the menu actually offers.
+    pub fn shortcut(&self, key: &str) -> Option<Entry> {
+        // The editor can take F2 or F7 away from the song list. Keep the
+        // command available as a row, but do not advertise a conflicting key.
+        if key != "Ctrl+E" && self.offers.editor_keys.iter().any(|editor| editor == key) {
+            return None;
+        }
+        self.entries
+            .iter()
+            .copied()
+            .find(|entry| entry.shortcut() == Some(key))
     }
 
     pub fn press(&mut self, press: Press) -> Outcome {
@@ -137,23 +170,22 @@ impl SongMenu {
                 Entry::RandomSong => ("dice", "Random song from all groups"),
                 Entry::Playback => ("play", "Playback without singing"),
                 Entry::ReadSongs => ("reload", "Read the songs again"),
+                Entry::Midi => ("music_note", "Song from a MIDI file"),
                 Entry::CheckFile => ("check", "Check song file"),
                 Entry::Editor => ("gear", "Edit song"),
             };
             let detail = match self.entries[i] {
-                Entry::Sing | Entry::Queue => crate::pad::key_name("Enter"),
-                Entry::Together => tr("Choose who sings").into(),
+                Entry::Together => tr("Share the average score for this song. No records.").into(),
                 Entry::GroupMedley => {
                     crate::i18n::counted("1 song", "{n} songs", offers.group_songs)
                 }
-                Entry::Favourite => "F3".into(),
-                Entry::Playlist => crate::pad::key_name("Shift+F5"),
-                Entry::RandomSong => crate::pad::key_name("Shift+Tab"),
-                Entry::Playback => "F7".into(),
-                Entry::ReadSongs => crate::pad::key_name("Ctrl+R"),
-                Entry::QuickMedley => "F2".into(),
-                Entry::Medley => "F9".into(),
-                _ => String::new(),
+                _ if crate::pad::active() => String::new(),
+                Entry::Editor => offers.editor_keys.first().cloned().unwrap_or_default(),
+                entry => entry
+                    .shortcut()
+                    .filter(|key| self.shortcut(key).is_some())
+                    .map(crate::pad::key_name)
+                    .unwrap_or_default(),
             };
             Line::new(icon, tr(text)).detail(detail)
         };
@@ -206,6 +238,7 @@ mod tests {
             Entry::Medley,
             Entry::QuickMedley,
             Entry::Playback,
+            Entry::Midi,
             Entry::Editor,
         ] {
             assert!(!queue.entries().contains(&entry));
@@ -229,11 +262,53 @@ mod tests {
                 &Entry::GroupMedley
             ]
         );
-        let gamepad = SongMenu::new(Offers {
-            gamepad: true,
+    }
+
+    #[test]
+    fn a_controller_keeps_the_editor_and_midi_without_keyboard_hints() {
+        let mut menu = SongMenu::new(Offers {
+            editor_keys: vec!["Ctrl+G".into()],
             ..Default::default()
         });
-        assert!(!gamepad.entries().contains(&Entry::Editor));
+        menu.press(Press::Up);
+        assert_eq!(menu.view().lines.last().unwrap().detail, "Ctrl+G");
+        crate::pad::set_look(Some(crate::pad::Look {
+            style: rsing_render::PadStyle::Xbox,
+            swapped: false,
+        }));
+        let view = menu.view();
+        crate::pad::set_look(None);
+        for entry in [Entry::Editor, Entry::Midi, Entry::ReadSongs] {
+            let index = menu.entries().iter().position(|&e| e == entry).unwrap();
+            assert!(view.lines[index - view.first].detail.is_empty());
+        }
+    }
+
+    #[test]
+    fn each_menu_key_names_only_one_action_and_enter_always_follows_the_cursor() {
+        let mut menu = SongMenu::new(Offers {
+            editor_keys: vec!["Ctrl+G".into(), "F7".into()],
+            group_songs: 4,
+            ..Default::default()
+        });
+        assert!(menu.view().lines[0].detail.is_empty());
+        for i in 0..menu.entries().len() {
+            let entry = menu.entries()[i];
+            menu.cursor.go(i, menu.entries.len());
+            let view = menu.view();
+            let detail = &view.lines[i - view.first].detail;
+            match entry {
+                Entry::Playback => assert!(detail.is_empty()),
+                Entry::Editor => assert_eq!(detail, "Ctrl+G"),
+                _ => {
+                    if let Some(key) = entry.shortcut() {
+                        assert_eq!(detail, &crate::pad::key_name(key));
+                        assert_eq!(menu.shortcut(key), Some(entry));
+                    }
+                }
+            }
+            assert_eq!(menu.press(Press::Enter), Outcome::Chosen(entry));
+        }
     }
 
     #[test]

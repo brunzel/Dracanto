@@ -139,18 +139,9 @@ pub fn set_gone(gone: bool) {
 /// The line under the name of the game.
 pub fn tagline() -> &'static str {
     crate::i18n::tr(if gone() {
-        "The song brings the fire. You bring the voice."
+        "Karaoke for up to six singers"
     } else {
-        "Canti brings the fire. You bring the voice."
-    })
-}
-
-/// The line above the main menu.
-pub fn greeting() -> &'static str {
-    crate::i18n::tr(if gone() {
-        "The microphone is ready. Are you?"
-    } else {
-        "Canti is ready. Are you?"
+        "Karaoke with Canti"
     })
 }
 
@@ -1275,7 +1266,6 @@ mod tests {
             for here in [true, false] {
                 set_gone(!here);
                 assert_eq!(tagline().contains("Canti"), here, "{language:?}");
-                assert_eq!(greeting().contains("Canti"), here, "{language:?}");
             }
         }
         set_gone(false);

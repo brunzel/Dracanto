@@ -16,10 +16,24 @@ The bar on the left leads to every page:
 | **Most sung** | songs by number of plays |
 | **Artists** | artists by number of plays |
 | **Never sung** | songs that nobody has sung to the end |
-| **Singing stars** | players by number of performances; open one for the details |
+| **Most active singers** | players by number of performances; open one for the details |
 | **Best average** | players by their average, for each difficulty |
-| **Challenge** | wins in Challenges and in [Teams](party.md), and every contest with its standings |
+| **Contests** | wins, paused and finished contests and their standings |
 | **History** | everything that was sung |
+
+## Contests
+
+![Contest history with the filters for kind and status](pictures/contests.jpg)
+
+**Contests** lists the singers. Select a name to see that singer’s contests, or choose **Contest history**
+for the whole list. Open a contest to see its standings. You can filter both lists by mode and status.
+Click a filter to cycle through it, or press `Enter`, choose with `←` and `→`, then press `Enter` again.
+
+- The five modes are Everybody against everybody, League, Teams, Tic Tac Toe and Tournament.
+- The standings for League, Teams and Tic Tac Toe keep the team names you used in that contest.
+- Earlier Challenges appear under Everybody against everybody and keep their original results.
+- A paused contest can be continued from **Party**. A contest ended early gives nobody a win.
+- When someone takes over a place, the place keeps its points. Each song stays with the person who sang it.
 
 ## The charts
 
@@ -45,7 +59,11 @@ Select a chart in the overview to open the page about it.
 
 ## How it counts
 
-- One song with four singers is one play and four performances.
+- A new result counts toward song statistics from **100 points** per singer.
+  Previous results and imports stay as they are.
+- If four people sing and one scores only 99 points, that counts as one play and three
+  performances. If everyone scores below 100, the song does not count as a play either.
+- Party standings and contest results still use the rules of the mode you are playing.
 - When two results are equal, the earlier one holds the record.
 - In a [duet](duets.md), each part has its own records.
 - The history belongs to the song, not to its place on the disk. You can move and rename
@@ -58,8 +76,7 @@ These results are no records:
 - the result of a player whose microphone was not working
 - a song without the [line bonus](settings.md#line-bonus), or with
   [Sing together](settings.md#sing-together)
-- a round of a Challenge or of [Teams](party.md) that was changed by its [mode](modes.md) or the handicap, or
-  that was left early
+- a contest round changed by its [mode](modes.md) or handicap, or left early
 
 ## Results from UltraStar
 

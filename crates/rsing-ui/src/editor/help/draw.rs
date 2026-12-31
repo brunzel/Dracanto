@@ -11,6 +11,7 @@ use super::super::draw::{sign, Canvas};
 use super::super::{Cap, Command, Key, Keymap, Reach, Shortcut};
 use super::{guessed, items, Help, Item, Keyboard, State, Step, Target};
 use crate::i18n::{language, tr};
+use crate::pad;
 use crate::pointer::{Action, HitRegion};
 use crate::starlight::{fit, panel, paragraph};
 use crate::viewport_scale;
@@ -75,7 +76,7 @@ impl Frame {
 /// measured once per size, when it is seen for the first time.
 #[derive(Debug, Default)]
 pub(super) struct Laid {
-    key: Option<(Frame, rsing_library::Language)>,
+    key: Option<(Frame, rsing_library::Language, Option<String>)>,
     /// The signs that can be drawn, by key.
     labels: HashMap<Key, char>,
     /// Some keys have the names of a US keyboard.
@@ -184,7 +185,8 @@ pub(super) fn fitting(widths: &[f32], gap: f32, room: f32, marked: usize) -> (f3
 impl Laid {
     /// Forget everything if it was for another picture.
     fn prepare(&mut self, view: &HelpView, text: &mut TextRenderer, frame: Frame) {
-        let key = Some((frame, language()));
+        // The confirm sign changes on both a style change and a button swap.
+        let key = Some((frame, language(), pad::sign(PadSign::South)));
         if self.key == key {
             return;
         }
@@ -224,7 +226,7 @@ impl Laid {
             measure_keys(text, caps, reach == Reach::Works, s)
         });
         let shortcuts: Vec<Keys> = shortcuts.collect();
-        let room = frame.row(0).w - frame.keys - 28.0 * s;
+        let room = frame.row(0).w - frame.keys - 28.0 * s - pad_column(view.help, s);
         let (content, font) = fit(text, &command.help(), FontSpec::body(16.0 * s), room, 0.65);
         let line = Rc::new(Line {
             text: content,
@@ -245,8 +247,20 @@ impl Laid {
         if let Some((_, button)) = self.buttons.iter().find(|(own, _)| *own == step) {
             return button.clone();
         }
-        let shortcut: Shortcut = chord.parse().expect("the table is tested");
-        let keys = measure_keys(text, self.caps(&shortcut, mac), true, s);
+        let sign = match step {
+            Step::Replace => PadSign::LeftShoulder,
+            Step::Add => PadSign::RightShoulder,
+            Step::Remove => PadSign::West,
+            Step::Reset => PadSign::North,
+            Step::ResetAll => PadSign::Start,
+            Step::Close | Step::Cancel => PadSign::East,
+            Step::Accept => PadSign::South,
+        };
+        let caps = match pad::sign(sign) {
+            Some(button) => vec![Cap::Name(button)],
+            None => self.caps(&chord.parse().expect("the table is tested"), mac),
+        };
+        let keys = measure_keys(text, caps, true, s);
         let font = FontSpec::body(15.0 * s);
         let (content, font) = fit(text, tr(name), font, 150.0 * s, 0.65);
         let width = text.measure(&content, font, None).0 + keys.width + 34.0 * s;
@@ -288,8 +302,16 @@ pub fn draw(
     };
     let c = &mut canvas;
     panel(c.list, frame.panel, frame.scale, ACCENT);
-    draw_title(c, laid.guessed, frame.title);
+    draw_title(c, laid.guessed, frame.title, help);
     let pressed = match &help.state {
+        State::Waiting { .. } if pad::active() => {
+            let shortcut = Shortcut {
+                chord: help.pad_chord,
+                printed: false,
+            };
+            let caps = laid.caps(&shortcut, view.keyboard.mac);
+            Some(Pressed::Keys(measure_keys(c.text, caps, true, c.s)))
+        }
         State::Waiting { .. } => Some(Pressed::Nothing),
         State::Taken { press, owners, .. } => {
             let taken = view.keymap.meant(owners[0], *press);
@@ -316,19 +338,65 @@ pub fn draw(
     draw_buttons(c, view, laid, frame.buttons, hits);
 }
 
-fn draw_title(c: &mut Canvas, guessed: bool, rect: Rect) {
+fn draw_title(c: &mut Canvas, guessed: bool, rect: Rect, help: &Help) {
     let s = c.s;
     let y = rect.centery();
     let font = FontSpec::heading(25.0 * s);
     let (title, font) = fit(c.text, tr("Commands and keys"), font, rect.w * 0.45, 0.65);
     let width = c.line(&title, rect.x, y, font, TEXT);
-    if guessed {
-        let note = tr("Keys that you have not pressed yet are named as on a US keyboard.");
+    let note = if pad::active() {
+        controller_hint(help)
+    } else if guessed {
+        Some(tr("Keys that you have not pressed yet are named as on a US keyboard.").to_string())
+    } else {
+        None
+    };
+    if let Some(note) = note {
         let room = rect.w - width - 40.0 * s;
-        let (note, font) = fit(c.text, note, FontSpec::body(14.0 * s), room, 0.65);
+        let (note, font) = fit(c.text, &note, FontSpec::body(14.0 * s), room, 0.65);
         let width = c.text.measure(&note, font, None).0;
         c.line(&note, rect.right() - width, y, font, TEXT_DIM);
     }
+}
+
+fn controller_hint(help: &Help) -> Option<String> {
+    use PadSign::*;
+    if help.question() {
+        return None;
+    }
+    let parts: &[(PadSign, &str)] = if help.listens() {
+        &[
+            (Horizontal, "Key"),
+            (Vertical, "±10"),
+            (West, "Shift"),
+            (North, "Ctrl"),
+            (RightShoulder, "Alt"),
+            (South, "Done"),
+        ]
+    } else {
+        let confirm = match help.to_run() {
+            None => "Close",
+            Some(Command::Leave) if help.typing_bpm => "Cancel",
+            Some(Command::EditBpm) if help.typing_bpm => "Done",
+            Some(_) => "Run command",
+        };
+        return Some(format!(
+            "{}    {}    {}",
+            pad::caption("Up/Down", tr("Select")),
+            pad::caption("PgUp/PgDn", tr("Previous or next page")),
+            pad::caption("Enter", tr(confirm))
+        ));
+    };
+    Some(
+        parts
+            .iter()
+            .map(|(sign, text)| {
+                let text = if *text == "±10" { *text } else { tr(text) };
+                format!("{} {text}", pad::sign(*sign).unwrap_or_default())
+            })
+            .collect::<Vec<_>>()
+            .join("    "),
+    )
 }
 
 fn draw_group(c: &mut Canvas, title: &str, rect: Rect) {
@@ -340,6 +408,14 @@ fn draw_group(c: &mut Canvas, title: &str, rect: Rect) {
     let right = rect.right() - 10.0 * s;
     if x < right {
         c.list.line(x, y, right, y, s.max(1.0), PANEL_BORDER);
+    }
+}
+
+fn pad_column(help: &Help, scale: f32) -> f32 {
+    if help.pad_labels.is_empty() {
+        0.0
+    } else {
+        96.0 * scale
     }
 }
 
@@ -373,7 +449,18 @@ fn draw_command(
     }
     let left = x + 18.0 * s;
     let text = left + frame.keys;
-    c.line(&line.text, text, middle, line.font, TEXT);
+    let width = pad_column(help, s);
+    if let Some((_, label)) = help.pad_labels.iter().find(|(own, _)| *own == command) {
+        let (label, font) = fit(
+            c.text,
+            label,
+            FontSpec::body(17.0 * s),
+            width - 8.0 * s,
+            0.65,
+        );
+        c.line(&label, text, middle, font, TEXT);
+    }
+    c.line(&line.text, text + width, middle, line.font, TEXT);
     let field = Rect::new(left, y, frame.keys - 14.0 * s, h);
     match pressed {
         Some(pressed) if marked => return draw_waiting(c, pressed, field),

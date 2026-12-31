@@ -85,12 +85,15 @@ impl Default for Query {
 pub enum Cell {
     Text(String),
     Label(String),
+    /// A team without a name. The display language supplies the label.
+    TeamNumber(usize),
     Date(i64),
 }
 impl Cell {
     pub fn text(&self) -> String {
         match self {
             Self::Text(s) | Self::Label(s) => s.clone(),
+            Self::TeamNumber(n) => format!("Team {n}"),
             Self::Date(t) => t.to_string(),
         }
     }
@@ -218,6 +221,7 @@ pub(super) const HOLDS_RECORD: &str = "(part!=2 OR song NOT IN (SELECT song FROM
 const RESULTS: &str = "SELECT a.id,a.song,a.title,a.artist,a.category,a.mode,a.started,a.ended,a.status,a.version,p.slot,p.player,p.name,p.difficulty,p.score,p.hit,p.scored,p.streak,p.initial,p.final,p.changed,p.part
     FROM attempts a JOIN known_performances p ON p.attempt=a.id
     WHERE COALESCE(a.ended,a.started)>=?1 AND COALESCE(a.ended,a.started)<?2
+    AND (p.score IS NOT NULL OR a.status IN ('in_progress','interrupted'))
     AND (?3='' OR a.mode=?3) AND (?4='' OR p.difficulty=?4)
     AND (?5='' OR a.song=?5) AND (?6='' OR p.player=?6)
     AND (?7='' OR a.category=?7) AND (?8='' OR instr(lower(a.title||' '||a.artist||' '||p.name),lower(?8))>0)
@@ -225,9 +229,6 @@ const RESULTS: &str = "SELECT a.id,a.song,a.title,a.artist,a.category,a.mode,a.s
 
 /// The mode of the attempts of a contest `c`. The column has only two of them since 1.0.
 const SUNG_AS: &str = "CASE c.kind WHEN 'teams' THEN 'sing' ELSE 'challenge' END";
-/// The name of a contest `c` on the pages: a text of the catalog.
-const KIND_NAME: &str = "CASE c.kind WHEN 'single' THEN 'Challenge' WHEN 'league' THEN 'League'
- WHEN 'teams' THEN 'Teams' WHEN 'tic_tac_toe' THEN 'Tic Tac Toe' WHEN 'tournament' THEN 'Tournament' ELSE c.kind END";
 
 impl Store {
     /// The best score that anybody reached in the song of
@@ -287,11 +288,14 @@ impl Store {
     }
     fn read_songs(&self, profile: Option<&str>) -> rusqlite::Result<SongHistory> {
         let mut history = SongHistory::default();
+        let played = both(
+            "SELECT 1 FROM performances p WHERE p.attempt=attempts.id AND p.score IS NOT NULL",
+        );
         let mut plays = self
             .db
             .prepare(&format!(
                 "SELECT song,sum(plays) FROM (
-                   SELECT song,count(*) AS plays FROM attempts WHERE status='completed' GROUP BY song
+                   SELECT song,count(*) AS plays FROM attempts WHERE status='completed' AND EXISTS({played}) GROUP BY song
                    UNION ALL SELECT song,count(DISTINCT round) FROM ({ROUNDS})
                    WHERE song IS NOT NULL GROUP BY song) GROUP BY song"
             ))?;
@@ -511,7 +515,7 @@ impl Store {
                 LEFT JOIN (SELECT contest,player,max(shared) AS shared FROM every_place WHERE rank=1 GROUP BY contest,player) w ON w.contest=o.contest AND w.player=o.player AND o.status='completed'
                 GROUP BY o.player".into(),"4 DESC,2 DESC,1,key",vec![],vec![]),
             View::Contests => (vec!["Date","Mode","Status","Rounds","Players"],
-                format!("SELECT c.id AS key,COALESCE(c.ended,c.started),{KIND_NAME},c.status,
+                format!("SELECT c.id AS key,COALESCE(c.ended,c.started),c.kind,c.status,
                 ((SELECT count(*) FROM contest_rounds r WHERE r.contest=c.id)+(SELECT count(*) FROM tournament_rounds r WHERE r.tournament=c.id))||coalesce(' / '||c.planned,''),
                 (SELECT group_concat(name,', ') FROM (SELECT p.name FROM contest_people p WHERE p.contest=c.id AND p.since=(SELECT max(since) FROM contest_people l WHERE l.contest=c.id AND l.place=p.place)
                  UNION ALL SELECT name FROM tournament_players WHERE tournament=c.id))
@@ -519,14 +523,31 @@ impl Store {
                 AND (?6='' OR c.id IN (SELECT contest FROM known_contest_people WHERE player=?6 UNION ALL SELECT tournament FROM known_tournament_players WHERE player=?6))
                 AND (?8='' OR c.id IN (SELECT contest FROM contest_people WHERE instr(lower(name),lower(?8))>0 UNION ALL SELECT tournament FROM tournament_players WHERE instr(lower(name),lower(?8))>0))
                 AND ((?4='' AND ?5='' AND ?7='' AND ?9 IN (0,1)) OR c.id IN (SELECT contest FROM selected_turns))"),"1 DESC,key",vec![0],vec![1,2]),
+            // Only a running table can be ordered by points in the absence of final ranks.
+            // A board or a bracket has no such order, nor does a contest without a winner.
             // In a contest of teams everybody has the points of the team, and else the own values.
-            View::Standings => (vec!["Rank","Player","Played","W / D / L","Difference","Points"],
-                "SELECT player AS key,COALESCE(rank,CASE WHEN team IS NULL THEN RANK() OVER best ELSE DENSE_RANK() OVER best END),name,played,beaten||' / '||drawn||' / '||lost,own,points
+            View::Standings => {
+                let teams: bool = self.db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM contest_teams WHERE contest=?1)",
+                    [&q.contest], |row| row.get(0),
+                ).map_err(|e| e.to_string())?;
+                let mut headers = vec!["Rank","Player","Played","W / D / L","Difference","Points"];
+                // Text includes numeric names chosen by the players. Only a fallback is an integer.
+                let team = if teams {
+                    headers.insert(2, "Team");
+                    "coalesce((SELECT nullif(t.name,'') FROM contest_teams t WHERE t.contest=?10 AND t.team=results.team),team+1),"
+                } else {
+                    ""
+                };
+                (headers, format!("SELECT player AS key,COALESCE(rank,CASE WHEN EXISTS (SELECT 1 FROM every_contest WHERE id=?10
+                    AND kind IN ('single','league','teams') AND status IN ('paused','in_progress'))
+                    THEN CASE WHEN team IS NULL THEN RANK() OVER best ELSE DENSE_RANK() OVER best END END),name,{team}played,beaten||' / '||drawn||' / '||lost,own,points
                 FROM (SELECT player,name,team,rank,count(number) AS played,coalesce(sum(beaten),0) AS beaten,coalesce(sum(drawn),0) AS drawn,coalesce(sum(lost),0) AS lost,coalesce(sum(difference),0) AS own,
                  sum(coalesce(sum(difference),0)) OVER side AS difference,sum(coalesce(sum(award),0)) OVER side AS points
                  FROM (SELECT p.*,t.number,t.beaten,t.drawn,t.lost,t.difference,t.award FROM every_place p LEFT JOIN every_turn t ON t.contest=?10 AND t.place=p.place WHERE p.contest=?10)
-                 GROUP BY place WINDOW side AS (PARTITION BY coalesce(team,-1-place)))
-                WINDOW best AS (ORDER BY points DESC,difference DESC)".into(),"1,2,key",vec![],vec![]),
+                 GROUP BY place WINDOW side AS (PARTITION BY coalesce(team,-1-place))) results
+                WINDOW best AS (ORDER BY points DESC,difference DESC)"),"1,2,key",vec![],vec![])
+            },
             // The page about a singer or a song also lists what comes from UltraStar.
             _ => (vec!["Player","Song","Points","Difficulty","Mode","Status","Date",PART],
                 "SELECT json_array(id,player,id||' '||slot,song) AS key,name,title,CASE WHEN status='completed' AND hit IS NULL THEN NULL ELSE score END,difficulty,mode,status,COALESCE(ended,started),nullif(part,0) AS part FROM filtered WHERE (?11='' OR id=?11) AND (?10='' OR id IN (SELECT attempt FROM contest_rounds WHERE contest=?10 AND attempt IS NOT NULL UNION ALL SELECT attempt FROM tournament_rounds WHERE tournament=?10))
@@ -601,7 +622,7 @@ impl Store {
             .map(|i| match page.headers[i] {
                 // Texts that begin with the number to sort by.
                 "W / D / L" | "Win rate" | "Rounds" => format!("c{i}+0,key"),
-                "Song" | "Artist" | "Player" | "Players" => format!("lower(c{i}),key"),
+                "Song" | "Artist" | "Player" | "Players" | "Team" => format!("lower(c{i}),key"),
                 _ => format!("c{i},key"),
             })
             .unwrap_or(order);
@@ -668,6 +689,10 @@ impl Store {
                             None | Some(0) => Cell::Text("—".into()),
                             Some(date) => Cell::Date(date),
                         }
+                    } else if page.headers[i] == "Team"
+                        && matches!(r.get_ref(i + 1)?, ValueRef::Integer(_))
+                    {
+                        Cell::TeamNumber(r.get(i + 1)?)
                     } else {
                         let value = match r.get_ref(i + 1)? {
                             ValueRef::Null => "—".into(),
@@ -676,7 +701,12 @@ impl Store {
                             ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
                             ValueRef::Blob(_) => "—".into(),
                         };
-                        if label_columns.contains(&i) {
+                        if q.view == View::Contests && page.headers[i] == "Mode" {
+                            match ContestKind::from_code(&value) {
+                                Some(kind) => Cell::Label(kind.title().into()),
+                                None => Cell::Text(value),
+                            }
+                        } else if label_columns.contains(&i) {
                             Cell::Label(value)
                         } else {
                             Cell::Text(value)

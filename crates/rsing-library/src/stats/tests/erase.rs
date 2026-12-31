@@ -90,6 +90,27 @@ fn example() -> (Store, Person, [String; 2]) {
 }
 
 #[test]
+fn empty_slots_go_with_the_song_without_inflating_the_result_count() {
+    let mut db = Store::memory().unwrap();
+    let people = crowd();
+    let round = start("mixed", people.clone());
+    let key = fingerprint(&round.song).unwrap();
+    sing_at(&mut db, &round, &[99, 100, 0, 0, 99, 100], MONDAY);
+    sing_at(&mut db, &start("low", people), &[0; 6], TUESDAY);
+    let subject = Subject {
+        song: key.clone(),
+        ..Default::default()
+    };
+    let song = Erase::Song(key);
+    let choices = db.erasable(&subject).unwrap().choices;
+    assert_eq!(choices, [(song.clone(), 2), (Erase::All, 2)]);
+    assert_eq!(db.erase(&song), Ok(2));
+    assert!(all(&db).is_empty());
+    assert_eq!(number(&db, "SELECT count(*) FROM attempts"), 0);
+    assert_tidy(&db);
+}
+
+#[test]
 fn every_choice_deletes_exactly_what_it_counts() {
     let (db, alex, [solo, both]) = example();
     let singer = alex.id.clone().unwrap();

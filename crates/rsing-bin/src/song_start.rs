@@ -404,7 +404,7 @@ impl App {
         }
         let left = self.game.countdown_ms;
         // Files are read on in a pause, only the time stands still.
-        let paused = self.counting.paused || self.help.is_some();
+        let paused = self.counting.paused || self.help.is_some() || self.gamepad.actions_open();
         if !paused && !ready && left - dt_ms <= HANDOVER_MS {
             self.game.countdown_ms = left.min(HANDOVER_MS);
             *self.counting.waiting_ms.get_or_insert(0.0) += dt_ms;

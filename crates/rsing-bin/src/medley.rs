@@ -939,7 +939,7 @@ pub(super) fn draw(
         text,
         gpu,
         list,
-        tr("Your songs. Your medley."),
+        tr("Build a medley"),
         left + 80.0 * scale,
         116.0 * scale,
         FontSpec::body(24.0 * scale),
@@ -1048,7 +1048,7 @@ pub(super) fn draw(
                 text,
                 gpu,
                 list,
-                tr("Let the music surprise you"),
+                tr("Draw songs at random"),
                 r.x + 28.0 * scale,
                 r.y + 155.0 * scale,
                 FontSpec::body(18.0 * scale),
@@ -1276,11 +1276,11 @@ pub(super) fn draw_queue(
         mode.browser_focus == Some(1),
     );
     c.label(
-        &pad::hint(if several {
+        &pad::with_actions(&pad::hint(if several {
             "F9: sing now · Shift+F9: shuffled"
         } else {
             "F9: sing now"
-        }),
+        })),
         22.0,
         694.0,
         14.0,

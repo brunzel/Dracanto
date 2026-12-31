@@ -39,8 +39,8 @@ impl GameplaySession {
 
     /// Let the song play as soon as its first words have stood there long enough.
     pub(super) fn play_with_lead(&mut self) {
-        self.playback.count_ms = self.lead_ms();
-        if self.playback.count_ms.is_some() {
+        self.playback.karaoke_wait_ms = self.lead_ms();
+        if self.playback.karaoke_wait_ms.is_some() {
             self.audio.pause();
         } else {
             self.audio.resume();
@@ -563,13 +563,13 @@ mod tests {
         // The first word is sung after 20 s.
         let session = song(&mut app);
         session.play_with_lead();
-        assert_eq!(session.playback.count_ms, None);
+        assert_eq!(session.playback.karaoke_wait_ms, None);
         session.audio.seek(19_000.0);
         session.play_with_lead();
-        assert_eq!(session.playback.count_ms, Some(2_000.0));
+        assert_eq!(session.playback.karaoke_wait_ms, Some(2_000.0));
         assert!(!session.runs());
-        session.count(100.0);
-        assert_eq!(session.playback.count_ms, Some(1_900.0));
+        session.wait_for_words(100.0);
+        assert_eq!(session.playback.karaoke_wait_ms, Some(1_900.0));
         // A pause in the middle of the song waits for nothing.
         session.audio.seek(30_000.0);
         session.play_with_lead();
@@ -632,7 +632,7 @@ mod tests {
             assert_eq!((session.num_players, session.names.len()), (0, 0));
             assert_eq!(session.voices.len(), i + 1);
             // The first word comes after a second, so it is shown before the song starts.
-            assert_eq!(session.playback.count_ms, Some(2_000.0));
+            assert_eq!(session.playback.karaoke_wait_ms, Some(2_000.0));
             assert!(session.recording.is_none());
         }
         app.leave_karaoke_song();

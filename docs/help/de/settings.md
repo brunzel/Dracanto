@@ -42,6 +42,11 @@ hast, bleiben.
 Die Sprache aller Texte im Spiel. Es gibt 21. Songtitel, Liedtexte und Namen bleiben, wie sie sind. Diese
 Hilfe gibt es auf Deutsch und Englisch; die anderen Sprachen zeigen die englischen Seiten.
 
+<!-- id: Theme -->
+### Design
+
+Die Farben des Spiels, sein Hintergrund und Cantis Kostüm. Siehe [Designs und Canti](themes.md).
+
 <!-- id: Canti -->
 ### Canti
 
@@ -57,7 +62,7 @@ bevor er geht. Änderst du die Zeile noch einmal, ist er sofort wieder da.
 ### Vor dem Verlassen fragen
 
 **An:** Das Spiel fragt nach, bevor du einen Song verlässt oder das Spiel beendest. **Aus:** `Esc` macht es
-sofort. In einer Challenge und bei Teams fragt das Spiel immer.
+sofort. Im Wettkampf fragt das Spiel immer.
 
 <!-- id: Fullscreen -->
 ### Im Vollbild starten
@@ -189,7 +194,7 @@ Was du beim Singen siehst. Während eines Songs ändert es `V`.
 
 - **Alles:** Noten, Text und alle Anzeigen
 - **Noten und Text**
-- **Nur Text:** nicht in einer Challenge und bei Teams
+- **Nur Text** ist im Wettkampf nicht verfügbar.
 
 <!-- id: Streaks -->
 ### Trefferserie
@@ -322,8 +327,8 @@ oder **Japanisch** (am Ende shi). Wörter ohne Punkte bleiben stehen. Normalerwe
 <!-- id: Difficulty -->
 ### Schwierigkeit
 
-Die Stufe für alle, die keine eigene gewählt haben: **Leicht**, **Mittel** oder **Schwer**. In einer
-Challenge und bei Teams gilt sie für alle Sänger. Was die Stufen bedeuten, steht auf der Seite
+Die Stufe für alle, die keine eigene gewählt haben: **Leicht**, **Mittel** oder **Schwer**.
+Jeder Wettkampf hat eine gemeinsame Stufe. Ändert sie in den Optionen oder beim Singen mit `D`. Was die Stufen bedeuten, steht auf der Seite
 [Wertung](scoring.md#schwierigkeit).
 
 <!-- id: LineBonus -->
@@ -335,8 +340,8 @@ Challenge und bei Teams gilt sie für alle Sänger. Was die Stufen bedeuten, ste
 <!-- id: SingTogether -->
 ### Gemeinsam singen
 
-Alle Sänger eines Songs teilen sich den Durchschnitt ihrer Punkte, und kein Ergebnis wird ein Rekord. In einer
-Challenge und bei Teams gilt die Einstellung nicht. Normalerweise ist sie aus.
+Alle Sänger eines Songs teilen sich den Durchschnitt ihrer Punkte, und kein Ergebnis wird ein Rekord.
+Im Wettkampf gilt die Einstellung nicht. Normalerweise ist sie aus. Im Songmenü gilt **Gemeinsam singen** nur für den gewählten Song. Die gespeicherte Einstellung bleibt gleich.
 
 <!-- id: Category-Sound -->
 ## Ton
@@ -434,11 +439,6 @@ bleibt bis zum Ende der Note gleich laut. Damit lassen sich lange Noten besser m
 
 <!-- id: Category-Picture -->
 ## Bild und Video
-
-<!-- id: Theme -->
-### Design
-
-Die Farben des Spiels, sein Hintergrund und Cantis Kostüm. Siehe [Designs und Canti](themes.md).
 
 <!-- id: Motion -->
 ### Bewegung
@@ -609,22 +609,23 @@ Wie oft ihr in einer Runde der [Challenge](challenge.md) einen anderen Song zieh
 <!-- id: Handicap -->
 ### Handicap
 
-**An:** Wer in den letzten 10 Songs besser war, bekommt in einer Challenge und bei Teams weniger Punkte.
+Mit **An** bekommt weniger Punkte, wer in den letzten 10 Songs besser war.
+Das Handicap könnt ihr auch in den Optionen des jeweiligen Wettkampfs ändern.
 Dafür braucht jeder in der Runde vier Ergebnisse, bei Gästen bewirkt es also nichts. Normalerweise ist es
 aus.
 
 <!-- id: Pairings -->
 ### Wer gegen wen
 
-Wer in einer Challenge auf wen trifft. **Fester Plan:** Jeder singt gegen jeden. **Gelost:** Der Zufall
-entscheidet.
+Mit **Fester Plan** trifft bei bis zu neun Einzelspielern und zwei Sängern pro Runde jeder
+reihum auf jeden. Bei **Gelost**, größeren Gruppen und in der Liga verteilt das Los die Einsätze gleichmäßig.
 
 <!-- id: AbortedDuel -->
 ### Vorzeitig verlassene Runde
 
 Was passiert, wenn ihr in einer Challenge oder bei Teams einen Song vor dem Ende verlasst: **Noch einmal
 singen** wiederholt die Runde, **Zählt** nimmt die Punkte bis dahin, wenn jemand schon eine Zeile fertig
-hat. Medley-Runden werden immer wiederholt.
+hat. Medleys, Tic Tac Toe und Turnier wiederholen abgebrochene Runden immer. Beim Schließen des Fensters zählt eine laufende Runde erst, wenn alle Noten vorbei sind.
 
 <!-- id: PointsBy -->
 ### Wer eine Runde gewinnt

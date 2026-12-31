@@ -476,6 +476,77 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn opening_the_standings_keeps_the_collage_or_the_same_preview_clock() {
+        use crate::stage_settings::Music;
+        use rsing_library::{stats::Person, ContestKind};
+        use rsing_ui::{
+            contest::Options,
+            contest_screen::Focus,
+            party_screen::{Page, Target},
+            pointer::Action,
+            AppState,
+        };
+        use winit::keyboard::KeyCode;
+
+        for kind in [ContestKind::Single, ContestKind::League, ContestKind::Teams] {
+            let themes =
+                rsing_render::ThemeCatalog::from_dir(std::path::Path::new("/nonexistent-themes"));
+            let mut app = crate::App::from_library(
+                crate::party::tests::library(12),
+                Default::default(),
+                themes,
+            );
+            app.settings.background_mode = "collage".into();
+            app.statistics.roster = (0..4)
+                .map(|p| Person::guest(format!("Guest {p}")))
+                .collect();
+            let teams = if kind == ContestKind::Single {
+                vec![]
+            } else {
+                vec![vec![0, 1], vec![2, 3]]
+            };
+            assert!(app.start_contest(kind, teams, 2, 3, Options::default()));
+            app.show_contest(Page::Round);
+            let table = |app: &mut crate::App| {
+                app.mouse_action(Action::Party(Target::Action(Focus::Table)));
+                assert!(
+                    app.game.state == AppState::ChallengeTable
+                        || (app.game.state == AppState::Party && app.contest.page == Page::Table)
+                );
+            };
+            for mode in ["collage", "off"] {
+                app.settings.background_mode = mode.into();
+                let expected = (mode == "collage").then_some(Music::Collage);
+                assert_eq!(app.music(), expected);
+                table(&mut app);
+                assert_eq!(app.music(), expected);
+                app.key_down(KeyCode::Enter, None);
+                assert_eq!(app.music(), expected);
+            }
+            app.settings.background_mode = "collage".into();
+            app.key_down(KeyCode::KeyR, None);
+            let tick = |app: &mut crate::App| {
+                assert_eq!(app.music(), Some(Music::Preview));
+                assert!(!app.shows_collage());
+                let song = app.contest_preview().cloned();
+                app.song_preview.update(song.as_ref(), 1.0);
+            };
+            tick(&mut app);
+            let clock = Arc::clone(&app.song_preview.clock);
+            table(&mut app);
+            tick(&mut app);
+            assert!(Arc::ptr_eq(&clock, &app.song_preview.clock));
+            app.key_down(KeyCode::Enter, None);
+            tick(&mut app);
+            assert!(Arc::ptr_eq(&clock, &app.song_preview.clock));
+            app.key_down(KeyCode::Enter, None);
+            assert_eq!(app.game.state, AppState::Countdown);
+            assert_eq!(app.music(), Some(Music::Song));
+            assert!(app.contest_preview().is_none() && !app.shows_collage());
+        }
+    }
+
+    #[test]
     fn a_wish_decides_where_the_next_song_begins() {
         let mut entry = rsing_library::SongIndexEntry {
             medley: None,

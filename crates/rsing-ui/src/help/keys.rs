@@ -33,6 +33,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["F2"], "Choose a profile"),
             (&["F3"], "Create profile"),
             (&["F4"], "Play as a guest"),
+            (&["Delete"], "Delete profile"),
             (&["PageUp", "PageDown"], "Previous or next page"),
         ],
     ),
@@ -42,10 +43,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["←", "→"], "Browse through the songs"),
             (&["↑", "↓"], "Change the group"),
             (&["Shift+←", "Shift+→"], "Previous or next letter"),
-            (
-                &["Shift+↑", "Shift+↓"],
-                "Previous or next letter of the groups",
-            ),
+            (&["Shift+↑", "Shift+↓"], "Jump by group initial"),
             (&["Home", "End"], "First or last song"),
             (
                 &["A–Z"],
@@ -55,17 +53,17 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["Shift+Tab"], "Random song from all groups"),
             (&["F2"], "Medley of 5 random songs"),
             (&["F3"], "Favorite on or off"),
-            (&["F4"], "Change what the groups stand for"),
+            (&["F4"], "Change grouping"),
             (&["F5"], "Put the song into the playlist or take it out"),
-            (&["Shift+F5"], "Choose the playlist for the song"),
-            (&["F6"], "Change the order"),
+            (&["Shift+F5"], "Choose playlist"),
+            (&["F6"], "Sort songs"),
             (&["F7"], "Playback without singing"),
             (&["F8"], "Song menu"),
             (&["F9"], "Medley with this song"),
             (&["Enter"], "Sing"),
-            (&["Ctrl+E"], "Edit the song"),
+            (&["Ctrl+E", "Cmd+E"], "Edit the song"),
             (&["Ctrl+M"], "Song from a MIDI file"),
-            (&["Ctrl+R"], "Read the songs again"),
+            (&["Ctrl+R", "Cmd+R"], "Read the songs again"),
         ],
     ),
     (
@@ -102,10 +100,10 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             ),
             (&["L"], "Hide or show the lyrics"),
             (&["U", "I"], "Original vocals"),
-            (&["K"], "Remove the voice or bring it back"),
+            (&["K"], "Toggle vocals"),
             (&["W"], "Camera on or off"),
             (&["A"], "Picture format"),
-            (&["E"], "Settings, without losing the song"),
+            (&["E"], "Open settings"),
             (&["D"], "Change the difficulty"),
             (&["Esc"], "Leave the song"),
             (&["R"], "Start again, during a pause"),
@@ -120,10 +118,10 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["N"], "Next song"),
             (&["S"], "Skip a long break or the end"),
             (&["U", "I"], "Original vocals"),
-            (&["K"], "Remove the voice or bring it back"),
+            (&["K"], "Toggle vocals"),
             (&["W"], "Camera on or off"),
             (&["A"], "Picture format"),
-            (&["E"], "Settings, without losing the song"),
+            (&["E"], "Open settings"),
             (&["R"], "Start again, during a pause"),
             (&["Esc"], "Pause, then Enter for the song selection"),
         ],
@@ -143,17 +141,51 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         &[
             (&["O"], "Options"),
             (&["←", "→"], "Change the value"),
+            (&["M"], "Microphones"),
+            (&["T"], "Standings"),
             (&["R", "J"], "Draw a song or use a joker"),
-            (&["Esc"], "Standings"),
+            (&["Esc"], "Save and return to Party"),
         ],
     ),
     (
         "Teams",
         &[
-            (&["R"], "Draw a song"),
+            (&["M"], "Microphones"),
+            (&["T"], "Standings"),
+            (&["R", "J"], "Draw a song or use a joker"),
             (&["1–3"], "Use a joker of this team"),
             (&["F2"], "Choose a profile"),
-            (&["Esc"], "Standings"),
+            (&["Esc"], "Save and return to Party"),
+        ],
+    ),
+    (
+        "Tic Tac Toe",
+        &[
+            (&["M"], "Microphones"),
+            (&["T"], "Game board"),
+            (&["R", "J"], "Draw a song or use a joker"),
+            (&["1–2"], "Use a joker of this team"),
+            (&["Esc"], "Back"),
+        ],
+    ),
+    (
+        "Knockout tournament",
+        &[
+            (&["M"], "Microphones"),
+            (&["T"], "Tournament bracket"),
+            (&["R", "J"], "Draw a song or use a joker"),
+            (&["1–2"], "Use that singer’s joker"),
+            (&["Esc"], "Back"),
+        ],
+    ),
+    (
+        "Group tournament",
+        &[
+            (&["M"], "Microphones"),
+            (&["T"], "Group tournament"),
+            (&["R", "J"], "Draw a song or use a joker"),
+            (&["1–6"], "Use that singer’s joker"),
+            (&["Esc"], "Back"),
         ],
     ),
     (
@@ -162,12 +194,14 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["Enter"], "Sing now"),
             (&["Tab"], "Standings"),
             (&["←", "→"], "Rounds"),
-            (&["Space"], "Make a guest the organizer"),
+            (&["Space"], "Choose an organizer"),
             (&["F2"], "Choose a profile"),
             (&["Delete"], "Take the next group off the queue"),
-            (&["A"], "Start the songs automatically, or stop that"),
+            (&["M"], "Microphones"),
+            (&["A"], "Toggle auto-start"),
             (&["L"], "Let the next group sing first"),
-            (&["P"], "Print the picture"),
+            (&["P"], "Print QR code"),
+            (&["Esc"], "Save and return to Party"),
         ],
     ),
     (
@@ -178,9 +212,9 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
             (&["Shift+F9"], "Sing shuffled"),
             (
                 &["Shift+PageUp", "Shift+PageDown"],
-                "Turn the pages of the queue",
+                "Page through the queue",
             ),
-            (&["Delete"], "Take the last song out of the queue"),
+            (&["Delete"], "Remove last song"),
         ],
     ),
     (
@@ -188,7 +222,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         &[
             (&["Enter"], "Open, or sort by this column"),
             (&["A–Z"], "Search"),
-            (&["F2"], "Show one player only"),
+            (&["F2"], "Filter by player"),
             (&["Delete"], "Delete results"),
             (&["PageUp", "PageDown"], "Previous or next page"),
             (&["F5"], "Retry saving"),
@@ -198,6 +232,7 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
     (
         "Settings",
         &[
+            (&["Home", "End"], "Jump to the beginning or end"),
             (&["Tab", "Shift+Tab"], "Previous or next category"),
             (&["←", "→"], "Change the value"),
             (&["Delete"], "Take the change back"),
@@ -219,10 +254,11 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
         "Help",
         &[
             (&["A–Z"], "Search"),
-            (&["↑", "↓"], "Previous or next page"),
+            (&["↑", "↓"], "Scroll"),
             (&["→", "Enter"], "Into the page; ↑ and ↓ scroll there"),
             (&["←"], "Back to the list of pages"),
             (&["PageUp", "PageDown"], "Scroll"),
+            (&["Home", "End"], "Jump to the beginning or end"),
             (&["Tab"], "Next link or picture"),
             (&["Esc"], "Back"),
             (&["F1"], "Close"),
@@ -233,19 +269,13 @@ pub const SECTIONS: &[(&str, &[Row])] = &[
 
 pub const TITLE: &str = "Keys at a glance";
 
-/// `Ctrl+E` as it is printed on the keys of this language.
-fn printed(keys: &str, language: Language) -> String {
-    let names = keys.split('+').map(|name| match (name, language) {
-        // Written as one word, it is a key of the catalog.
-        ("PageUp", Language::English) => "Page Up",
-        ("PageDown", Language::English) => "Page Down",
-        _ => translate(language, name),
-    });
-    names.collect::<Vec<_>>().join("+")
+pub fn markdown(language: Language) -> String {
+    table(language, Some(cfg!(target_os = "macos")))
 }
 
-/// The page, as it stands in `docs/help`, without the notice at its end.
-pub fn markdown(language: Language) -> String {
+/// The wiki names both keyboards. In the game the first key is the
+/// one offered on the player's keyboard, including Ctrl for MIDI on a Mac.
+pub(super) fn table(language: Language, mac: Option<bool>) -> String {
     let tr = |text| translate(language, text);
     let mut page = format!("# {}\n", tr(TITLE));
     for (title, rows) in SECTIONS {
@@ -257,9 +287,18 @@ pub fn markdown(language: Language) -> String {
             heads.1
         );
         for (keys, effect) in *rows {
-            let keys = keys.iter().map(|k| format!("`{}`", printed(k, language)));
+            let shown = |key: &&str| match mac {
+                None => true,
+                Some(true) => !matches!(*key, "F11" | "Ctrl+E" | "Ctrl+R"),
+                Some(false) => !key.starts_with("Cmd+"),
+            };
+            let keys = keys.iter().copied().filter(shown).map(|key| {
+                let name = crate::pad::keyboard_name(key, language, mac == Some(true));
+                format!("`{name}`")
+            });
             let keys = keys.collect::<Vec<_>>().join(" ");
-            page += &format!("| {keys} | {} |\n", tr(effect));
+            let action = tr(effect);
+            page += &format!("| {keys} | {action} |\n");
         }
     }
     page

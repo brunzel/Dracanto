@@ -67,13 +67,23 @@ Die Leiste ganz unten zeigt wie auf dem normalen Bildschirm die Gesangsstellen u
 | `D` | die Schwierigkeit für alle ändern; das Ergebnis ist dann kein Rekord |
 | `Esc` | den Song verlassen |
 
-`N` und `L` sind für alle, die den Song auswendig können. Sie gelten, bis der Song vorbei ist. In einer
-[Challenge](challenge.md) und bei [Teams](party.md) bewirken sie nichts, und `V` lässt die Ansicht aus,
-die nur den Text zeigt.
+Auf dem [Gamepad](gamepad.md#beim-singen) pausierst du mit **Menü/Options** und
+setzt den Song damit auch fort. **LB/L1** wechselt die Ansicht. **RB/R1** schaltet
+den Originalgesang aus und wieder ein. **LT/L2** macht ihn leiser, **RT/R2** lauter.
+Den Gesang kannst du auch in der Pause anpassen.
+
+Oben siehst du die aktuelle Ansicht und den Anteil des Originalgesangs in Prozent.
+Die Ansichten wechseln in **Normal** und **Retro** in derselben Reihenfolge.
+**Alles** zeigt die großen Punktefelder und Effekte. Bei **Noten und Text** stehen
+Name und Punkte in einer schmalen Zeile. **Nur Text** blendet Noten und Punkte aus.
+Die Wertung läuft in jeder Ansicht weiter.
+
+`N` und `L` gelten bis zum Ende des Songs. Im Wettkampf sind beide Tasten gesperrt.
+Mit `V` wechselst du dort zwischen **Alles** und **Noten und Text**.
 
 Sobald die Gesangsreduktion beim Songstart greift, erscheinen unten links für fünf
 Sekunden die Quelle und der Anteil **Originalgesang**. Jede Änderung startet die fünf
-Sekunden neu. Beim Originalmix (100 %) und während des Ladens bleibt die Anzeige aus.
+Sekunden neu. Beim Originalmix (100 %) und während des Ladens entfällt dieser Hinweis.
 
 Mit `U` und `I` stellst du den Gesang in Schritten von fünf Prozentpunkten leiser oder
 lauter. Die Songlautstärke bleibt gleich. Auch `Umschalt+Bild ↓` und `Umschalt+Bild ↑`
@@ -92,12 +102,15 @@ Pfeile oder wähle die Zeile mit `↑` und `↓` und ändere den Wert mit `←` 
 funktionieren auch hier. Der Song bleibt pausiert. Dracanto merkt sich den Reglerwert.
 Bei Mono ohne getrennte Spuren hat der Stereofilter keine Wirkung.
 
-In der Pause kannst du die Mikrofonverzögerung jedes Sängers und die Größe des Textes ändern, in die
-[Einstellungen](settings.md#mitten-in-einem-song) gehen, neu anfangen oder den Song verlassen. In einer Challenge, bei Teams und in einem Medley kannst du nicht neu anfangen. Machst
-du weiter, zählt eine Zahl von 3 herunter, und der Song steht so lange still. Danach geht er drei
-Sekunden früher weiter, damit du wieder hineinfindest; was du schon gesungen hast, ist abgedunkelt. Punkte,
-die du schon hast, bleiben, und der wiederholte Teil zählt nicht doppelt. Sind die Punkte ausgeblendet,
-zeigt sie auch die Pause nicht.
+Beim Pausieren stoppt die Wertung sofort. Der Ton klingt kurz aus. In der Pause kannst du die
+Mikrofonverzögerung für jeden Sänger und die Textgröße ändern, die
+[Einstellungen](settings.md#mitten-in-einem-song) öffnen oder den Song verlassen. Außer in
+Challenge, Teams und Medley kannst du auch neu anfangen. Ausgeblendete Punkte bleiben verborgen.
+
+Beim Fortsetzen spielen Ton und Video die letzten drei Sekunden noch einmal ab. Der Ton blendet
+sanft ein. Text, Silbenmarkierung und Noten bleiben an der Pausenstelle stehen. Sing dort weiter,
+sobald der Countdown endet. Das Mikrofon hört schon beim Einzählen mit. Die Wertung setzt genau
+an der Pausenstelle wieder ein. Alle bisherigen Treffer und Fehler bleiben erhalten.
 
 Werden Kopfhörer oder Lautsprecher abgezogen, läuft der Song über den aktuellen Ausgang deines
 Systems weiter.

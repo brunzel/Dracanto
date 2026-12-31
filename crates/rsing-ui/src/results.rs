@@ -43,9 +43,10 @@ impl NextStep {
         steps[(at + delta).clamp(0, last) as usize]
     }
 
-    fn label(self) -> &'static str {
+    fn label(self, open_mic: bool) -> &'static str {
         match self {
             Self::Restart => "Restart",
+            Self::Songs if open_mic => "Open Mic",
             Self::Songs => "Choose another song",
             Self::Players => "Players",
         }
@@ -113,6 +114,7 @@ pub struct ResultsView<'a> {
     pub records: &'a [Option<i64>],
     pub motion: &'a ResultsMotion,
     pub over_video: bool,
+    pub open_mic: bool,
     pub steps: &'a [NextStep],
     pub focus: NextStep,
     pub delay: Option<&'a DelayOffer>,
@@ -423,7 +425,7 @@ fn draw_header(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32) {
     }
     let start = c.list.items.len();
     let (headline, note) = crate::verdict(view.rows);
-    if !crate::mascot::gone() {
+    if !note.is_empty() {
         c.line(
             tr(note),
             [w / 2.0, 26.0 * s],
@@ -1128,7 +1130,7 @@ fn draw_buttons(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32, h: f32) -> V
     let mut widths: Vec<f32> = view
         .steps
         .iter()
-        .map(|step| c.text.measure(tr(step.label()), font, None).0 + 76.0 * s)
+        .map(|step| c.text.measure(tr(step.label(view.open_mic)), font, None).0 + 76.0 * s)
         .collect();
     // Canti stands in the lower right corner.
     let room = 860.0 * s - gap * widths.len().saturating_sub(1) as f32;
@@ -1171,7 +1173,7 @@ fn draw_buttons(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32, h: f32) -> V
             c.text,
             c.gpu,
             c.list,
-            tr(step.label()),
+            tr(step.label(view.open_mic)),
             rect,
             font,
             if fill > 0.75 { SCRIM } else { TEXT },
@@ -1186,9 +1188,10 @@ fn draw_buttons(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32, h: f32) -> V
 fn draw_delay(c: &mut Canvas<'_>, offer: &DelayOffer, w: f32, h: f32) -> Option<HitRegion> {
     let s = c.s;
     let hint = offer.text();
-    let value = match crate::pad::key("F7").filter(|_| !offer.applied) {
-        Some(key) => format!("{key}  ·  {hint}"),
-        None => hint,
+    let value = if offer.applied {
+        hint
+    } else {
+        crate::pad::caption_with("F7", &hint, &[], "  ·  ")
     };
     let font = c.body(16.0);
     let max = 860.0 * s;
@@ -1320,6 +1323,8 @@ mod tests {
         assert_eq!(Songs.moved(1, steps), Players);
         assert_eq!(Players.moved(1, steps), Players);
         assert_eq!(Songs.moved(1, NextStep::available(false)), Songs);
+        assert_eq!(Songs.label(false), "Choose another song");
+        assert_eq!(Songs.label(true), "Open Mic");
     }
 
     #[test]
@@ -1362,6 +1367,7 @@ mod tests {
             records: &records.map(Some),
             motion: &motion,
             over_video: false,
+            open_mic: false,
             steps: NextStep::available(true),
             focus: NextStep::default(),
             delay: None,

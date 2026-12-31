@@ -301,8 +301,10 @@ have no second copy. All functions here block, so they run on a worker.
 - **Overlapping analysis windows** were tried and rejected: twice the work, no better scores.
 - **No block is lost.** A device may deliver several blocks at once, and a picture may take longer than a
   block. Each block waits in a queue of 32 with its age, and gets the time at which it ended
-  (`MicCapture::read_blocks`, `GameplayEngine::process_sound`). The newest block alone would cost
-  hundreds of points on a slow computer.
+  (`MicCapture::read_blocks`, `GameplayEngine::process_sound`). Each input callback takes one
+  timestamp for the whole packet. Each read also takes one timestamp for all singers. The sample
+  count determines the spacing between blocks even if the system interrupts the callback.
+  Keeping only the newest block would cost hundreds of points on a slow computer.
 - **Voice detection.** A 2048-sample window at 32 to 48 kHz gives possible tones, from the peaks of
   the autocorrelation and from the strongest partials. Five features and the tones of the window
   before decide between them and "nobody sings". No notes of the song and no later sound are used.
@@ -459,6 +461,9 @@ the same reason: they hear better, but the rules stayed. Rules that change what 
 - **Assignment.** Up to 6 singers (`MAX_PLAYERS`), up to 8 channels per device. A saved choice is used while its
   device is present and kept while it is missing. Otherwise every device gives its first channel
   before any device gives its second one, starting with the default device.
+  The microphone page asks before transferring a channel. An empty device name in
+  `channel_map` keeps the previous seat unassigned across restarts. A missing entry
+  allows automatic selection. A manually reserved channel cannot be a shared fallback.
 - **Names, not numbers.** Devices are remembered by name, since their order changes. Two devices
   with one name are numbered. Swapping two identical ones cannot be detected.
 - **The gate applies to all singers.** People in one room share the loudspeakers that it keeps out.
@@ -568,12 +573,13 @@ There are three ways from the file to the screen.
 - **The decoder never holds the shared lock** while it decodes or sleeps, so drawing never waits.
 - **Colors.** Matrix and range come from the file. Without a statement, HD sizes use BT.709 and
   smaller ones BT.601. The pixel aspect ratio is applied when the picture is cropped.
-- **`#VIDEOGAP`** counts from the first picture of the video, not from the zero of its container. It
-  is the only thing that can change while a video runs, and only the editor does that. The decoder
+- **`#VIDEOGAP`** counts from the first picture of the video. The editor can change this offset
+  during playback. The decoder
   keeps its distance from the new place, and `reach` tells whether the picture is in the window,
   comes soon, is a long way ahead of the decoder, or needs the video to be opened again.
-- **A video is never a condition.** Opening happens on a worker during the count-in, and the song
-  starts without it if necessary.
+- **A video is never a condition.** A worker opens it during the count-in and again during a pause
+  for the rewind. On resume, `VideoPlayer::follow_clock` switches the prepared decoder to the song
+  clock without discarding buffered frames. A slow decoder catches up while the sound plays.
 
 Only `rsing-video` and `rsing-bin` need FFmpeg, and they do not build without it.
 
@@ -710,12 +716,18 @@ The camera takes the place of the song video. The rest of the game knows a `Came
   and `Space` stops it for groups that have to talk. A solo song has none of these keys. Every
   singer sees the record of the own part and level; only one that everybody can beat stands beside
   the title, with the name of its holder.
-- **Pause** goes back to 3 seconds before the last decided position. The engine ignores input until
-  that position, so no beat counts twice and none is lost. The song stands there while a number
-  counts (`Playback::count_ms`): a count over a running song would say "not yet" while people
-  already hear their notes. `GameplaySession::runs` says whether the song moves. In a long rest and
-  in the outro nobody has to get ready, so nothing is counted. Only the lead-in of a medley excerpt
-  has a number over the running song, which counts to the first note.
+- **Pause** freezes the clock and score immediately. A separate 160 ms fade-out feeds only the
+  speakers. The last picture stays on screen while the decoder prepares the rewind. On resume,
+  the sound fades in over 300 ms. Video and countdown follow the output clock for up to three
+  seconds before the cut. `Playback::stage_ms` holds lyrics, notes and progress at the cut until
+  that clock catches up. The display offset applies after this limit. Only the original output
+  position determines where scoring resumes, regardless of the delay of any microphone.
+  Delayed input from before the cut keeps its original calibration. At the entry the scorer
+  accounts for those pitches and closes only beats whose midpoint precedes the cut. Earlier
+  scores stay final. The microphone and echo processing run through the count without a reset
+  at the entry.
+  The contest and skip controls wait for the entry. Only the initial karaoke lyrics can hold
+  playback still (`Playback::karaoke_wait_ms`).
 - **The page keys are the volume wherever music plays** (`App::music`). Every kind of music keeps
   the volume that it has in the settings. Pages and letters have other keys on these screens.
 - **Settings in the middle of a song** (`song_settings.rs`). The state is the settings page while the
@@ -884,7 +896,7 @@ mode (`mode_cards.rs` in `rsing-ui`, `entries.rs` in `rsing-bin`).
 
 ## Challenge
 
-Planned duels for 2 to 9 people and 1 to 99 rounds. The rules follow the Challenge mode of
+Planned rounds for 2 to 24 people and 1 to 99 rounds. The rules follow the Challenge mode of
 a mod for UltraStar Deluxe, see [Credits](#credits).
 
 - **Rules.** The first singer of a duel chooses where the song comes from and draws one. Five jokers
@@ -896,14 +908,16 @@ a mod for UltraStar Deluxe, see [Credits](#credits).
 - **All other rounds are planned by chance with rules** (`contest/plan.rs`). First sings whoever has most songs to
   come, then whoever has met those of the round least, then whoever would not sing for the third time in a row. The
   fairest of 200 such plans counts. The number of songs always goes before the other rules, so it differs by one at most.
-- **The model can do more than the pages show.** It plays with 2 to 24 people or 2 to 8 teams (the League) and with 2
-  to 6 singers at once. The setup page offers two singers and 9 people, until the new setup pages are built.
+- **The setup counts sides.** In the League each of 2 to 8 teams is one side. A round has 2 to 6 singers.
+  With 5, 7 or 9 single players the fixed plan uses special pairings to avoid back-to-back songs. A shortened
+  schedule reassigns first places so that the choice of songs is shared.
 - **The choice has two steps:** a kind, such as genre or year, and one of its shelves. `contest::choices`
   puts the shelves together once, when the Challenge starts, with the same grouping as the song selection.
   A kind that leaves no choice is not there. The choice may change as long as a draw is possible. It costs
   nothing by itself, since only the draw spends a joker.
-- **Songs do not repeat** until the chosen shelf is used up. A song that cannot be played is replaced
-  without a joker, and the choice may change, since nobody is to blame.
+- **Jokers belong to the first side** in each regular round. The plan distributes these turns
+  among the available singers or teams. Medleys in both kinds of Challenge have no joker
+  and do not consume a turn in the rotation. An unplayable song is replaced free of charge.
 - **No duets.** Their parts have different notes, so points would not decide a duel. One rule
   (`suits_challenge`) keeps them out of the draw and out of the shelves, so nobody can choose a
   folder that holds nothing else. The countdown looks at the chart again, which may have become a
@@ -958,13 +972,15 @@ selection. Most follow the party modes of the mod, as its descriptions state the
 - **The handicap** compares the averages of the last ten results. The weakest keeps all points, the
   others a factor of `1 − difference / 10,000 / 1.75`. It needs four results of everybody in the
   round; with less, it stays off. A guess would be worse than none.
-- **Songs come from a `Deck`** (`contest.rs`): none twice before all others of the source were sung,
-  and one that cannot be played comes last. The source is everything, a folder or a playlist. The
-  surprises of a medley respect the deck, too.
+- **Songs come from a `Deck`** (`contest.rs`). Sung and broken songs stay out for the whole contest.
+  A round also excludes its previous offers from both draws and neighbor cards, across all sources.
+  A Challenge draw locks its source until the next round. Restoring an older save prefers the
+  source that actually supplied the song over any later browsing.
+  A paid change can never shorten a medley. With no replacement the song and the joker stay put.
 
 ### What all contests share
 
-`Challenge`, `Party` (Teams), `Board` (Tic Tac Toe) and `Bracket` (Tournament) each hold a `Core` (`contest/core.rs`) and
+`Challenge`, `Party` (Teams), `Board` (Tic Tac Toe) and either `Bracket` or `Groups` (Tournament) each hold a `Core` (`contest/core.rs`) and
 look like one through `Deref`. They add only what belongs to them: who sings in which round, what is planned anew when
 people come and go, when it is over, and the focus of their pages.
 
@@ -972,6 +988,9 @@ people come and go, when it is over, and the focus of their pages.
   before (`Member::holders`). A `Side` is what competes: a team, or somebody who sings alone. In a contest of
   single people both numbers are the same. A `Seat` is a microphone of a round.
 - **A round knows what it decides** (`Stake`): points for the standings, a field, the whole board or a duel.
+- **Back retraces the current route.** The microphone test remembers its caller, including
+  setup and Open Mic. Standings opened from a round lead back to that round. Leaving a running
+  contest for the Party menu waits for the save of that revision to finish.
 - **The standings are never stored.** `Core::standings` adds up what the rounds gave (`Round::outcomes`), so
   a table cannot contradict its rounds.
 - **One function decides the points of a round** (`contest/points.rs`). In a Challenge it compares pairs, in all other kinds places. The
@@ -986,7 +1005,7 @@ people come and go, when it is over, and the focus of their pages.
 - **People come and go** (`contest/people.rs`). Points, jokers, counters and planned rounds stay with the place. Whether somebody is
   here, and the average for the handicap, go with the person when two swap. Rounds of somebody who pauses wait behind
   the others with their songs. If somebody leaves or joins, the rounds to come are planned anew. Everybody keeps the number
-  of songs, and the open round its mode, song and jokers. No page offers this yet.
+  of songs, and the open round its mode, song and jokers. The People page opens here after Continue or from a running contest.
 - **The songs beside the drawn one** (`contest/neighbors.rs`) are those before and after it by artist and title, among all that
   the round can draw. The function reads the whole pool, so a page asks it only when `Core::revision` has changed.
 - **`Core::revision` changes with everything that a file would hold,** and with nothing else.
@@ -999,8 +1018,10 @@ people come and go, when it is over, and the focus of their pages.
 
 ### Tic Tac Toe and Tournament
 
-Both are finished as models, with tests for every rule. They have no pages yet, so nobody can start them. Every point
-counts here, without the 50 points of the Challenge, and a round without exactly one winner decides nothing.
+The board, knockout bracket and group draw have their own overviews and share the round page.
+Every point counts here. A board or knockout duel needs exactly one winner.
+Knockout brackets take 3 to 16 players. Group tournaments take 3 to 32. Only a group
+tournament with 17 or more players uses the compact four-column setup grid.
 
 - **A board plans no rounds** (`contest/board.rs`). There is the open round and the one behind it, so that everybody can see who
   sings next. The open one has no mode and no song until the team whose turn it is has chosen a field (`Board::chooses`).
@@ -1016,9 +1037,15 @@ counts here, without the 50 points of the Challenge, and a round without exactly
   after the first stage. If somebody went on there without a song, it waits for the quarterfinals too: whoever loses
   there has lost the first duel.
 
+- **Group tournaments** (`contest/groups.rs`) use the same contest kind and save slot as knockout tournaments.
+  Each stage draws balanced groups from the remaining singers. Groups of two or three advance one singer,
+  larger groups advance two. The last group is a final for one winner. A tie across the cutoff inserts
+  a normal song for the tied singers only. Saved group indices refer to the complete draw history,
+  so a resumed song keeps its stake, its qualified singers and its random state.
+
 ### Teams
 
-Two or three teams of one to four singers, 2 to 32 rounds.
+Two or three teams of one to ten singers, 2 to 32 rounds.
 
 - **Who sings is not chosen yet.** Each team sends the member who has sung least; chance decides between
   equals. In Team Singing the whole team sings, and the referee says who gets the microphone next.
@@ -1026,19 +1053,31 @@ Two or three teams of one to four singers, 2 to 32 rounds.
   the better place, and without a winner nobody gets any. A setting takes the places from the score
   instead of the rule of the mode.
 - **`ContestKind` names the five kinds of a contest** (`rsing-library`), with a code that never changes and the
-  limits for people, teams, members and jokers in one place. Two of them can be played so far.
+  limits for people, teams, members and jokers in one place. The menus show both kinds of Challenge on one card.
 - **The page of the profiles knows for whom it is open** (`ProfileTarget`): a slot of a setup, a place in
   the running contest, a guest of Open Mic or the filter of the statistics. The choice reaches only this
   target, and the page leads back to where it was opened.
 - **A guest without a name has a number that goes along** when the teams are mixed (`numbers` in
   `PlayerSelectState`). With the number of the place, mixing guests would change nothing that anybody
   sees. Mixing always puts somebody into another team.
+- **Team names** are stored by contest kind and team position. A saved game keeps a copy,
+  and the statistics keep the names used at the time. A blank name uses the localized number.
+- **Pre-song monitoring** uses the same `SetupMic` as Open Mic and the countdown. A seat displays
+  the level and five seconds of pitch only for its current input. Gaps in the lineup preserve seat order.
 - **Teams and rounds are in the settings.** The code and the settings call this mode `party`, its name up to 1.4.
 
 ### Saved contests
 
-The files for contests that another day goes on with. No contest is saved or resumed yet; the types, the
-rules of the files and the way from a contest to its file and back are there.
+The game saves a contest when its revision changes. The statistics worker acknowledges the end
+with its id. Only after both that reply and dismissal of the final table can the file go. A late reply
+for an earlier contest must leave the new one intact.
+
+- **Closing the window** keeps the open round even if a deliberate abort would count. A song whose notes
+  are over goes to the standings. If a voice is missing, the game waits for a decision before recording
+  the round. A medley collects voices across all excerpts. Closing that question repeats the round.
+- **The shared roster** and per-kind choices live in `contest_setups`. The old setup keys remain for 1.4.2.
+  On first import, a named Teams roster keeps its grouping. Otherwise the Challenge roster supplies
+  the names. The old settings carry no date that could tell which roster was used last.
 
 - **`SavedContest` is plain data** (`saved_contests.rs` in `rsing-library`): people, sides, started rounds with
   their results, options, the deck, the chance and the plan of the kind. Everything points to the place of
@@ -1369,6 +1408,9 @@ SQLite, bundled with the program, in the folder of the settings.
   same columns for the slots from 4 on. Every query of results goes through `store::both`, which asks
   both with `UNION ALL`. The versions 1.0 and 1.1 do not see it: they show the first four singers of
   such a round and go on reading and writing the file.
+- **New song statistics require 100 points per singer.** Only qualifying performances
+  contribute to a play. Empty places still identify the participants of the contest and
+  support retries. The rule leaves historical and imported results intact.
 - **A song and its contest are two questions** (`rsing-bin/src/contest_record.rs`). `counts_as_record` tells whether
   the points are those of a whole normal song. What the contest gets, such as the winner by the rule of
   the mode, is said in every case.
@@ -1386,8 +1428,9 @@ SQLite, bundled with the program, in the folder of the settings.
   change. A place of the table can have several people one after the other (`since`, `until`): the points
   belong to the place, a song to whoever sang it, and the final rank to whoever holds the place at the end.
 - **Nothing in these tables uses `REPLACE`.** It would delete the old row, and with it by the cascade all
-  rounds. A contest that begins again under its old id is brought up to date, and a round whose number is
-  there already leaves the contest and stays in the history.
+  rounds. A contest that begins again under its old id is brought up to date. If the statistics
+  were written before the saved game when the program stopped, the saved game decides where
+  to continue. Only later rounds and new places leave the contest. The songs stay in the history.
 - **The scores do not depend on the contest.** Both come in one record, but the part of the contest has a savepoint of
   its own. If it is refused, the scores are saved, and the reason goes to the terminal (`Reply::ContestRefused`).
 - **Of each kind one contest can be open.** One that was cut off is paused at the next start. Then the game names the
@@ -1514,8 +1557,9 @@ moved aside like a damaged one instead of being misread.
   signs that nobody writes.
 - **The help lies over a screen and is no state of the game.** What is below keeps its state. A running
   song pauses, and goes on only when a singer says so.
-- **The list of pages or the page has the focus,** as in the settings. The arrows walk through the list
-  first. Pages that were only passed are no steps back; links, results of the search and clicks are.
+- **Help opens with focus on the text.** Up and Down scroll immediately. Left selects the list
+  and Right returns to the text. Back closes a freshly opened page and follows link history first.
+  After entering from the list, Back returns to that list.
 - **A scroll bar that can be dragged is one piece of code,** `scroll_bar.rs` in `rsing-ui`: statistics,
   help and the commands of the editor only say where their thumb is. `Bar` in `rsing-bin/src/mouse.rs`
   remembers whose bar the mouse holds, so the mouse may leave it.
@@ -1523,9 +1567,13 @@ moved aside like a damaged one instead of being misread.
 
 ## Gamepads
 
-- **A button becomes the key that does the same.** `meaning` in `rsing-bin/src/gamepad.rs` is the
-  table; a screen that is not in it works with arrows, Enter and Esc. So no screen has code for gamepads,
-  and a rule for a key holds for its button.
+- **Direct buttons** use `meaning` in `rsing-bin/src/gamepad.rs`. Menus default to arrows, Enter and Esc.
+  View or Share opens `gamepad/actions.rs` for context-specific actions. It checks the screen and
+  available commands again when the player confirms. Typed fields can open the on-screen keyboard.
+- **Stage controls** keep the duet part selectors until the song starts. During playback
+  the shoulders change view and toggle original vocals. The triggers adjust vocal level,
+  including in the pause menu. They never send the master volume keys. The contest setup
+  and round pages reuse the triggers to open the existing microphone and board controls.
 - **A thread listens,** `rsing-gamepad`, and sleeps in the system until something moves. The search
   for controllers takes time at the start, and their sticks send a stream of small movements. The game
   empties a bounded queue once per frame. If the queue was full, a release may be lost, so all buttons
@@ -1539,8 +1587,8 @@ moved aside like a damaged one instead of being misread.
 - **Signs are own drawings** in the private area of Unicode, so every text can hold one. They are no
   logos.
 - **A lost controller pauses the song,** if it was used last. Otherwise it was only put away.
-- **The song editor listens to keyboard and mouse only.** Its commands need more keys than a controller
-  has buttons.
+- **The editor** uses its existing commands for controller actions. File selection, chart
+  checks and MIDI conversion have their own context. Keyboard remapping leaves pad actions intact.
 
 ## Localization
 

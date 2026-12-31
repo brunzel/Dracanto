@@ -244,13 +244,13 @@ Options, all optional:
 |---|---|---|
 | `RSING_SCENE_LANGUAGE` | starlight, singing, karaoke, motion, editor | language code, default `en` |
 | | stats | language code, default all languages |
-| `RSING_SCENE_FILTER` | starlight, stats | beginning of the scene name, `loading-and-errors`, or `acceptance` for the set of `tools/localization-scenes.py` |
+| `RSING_SCENE_FILTER` | starlight, stats | beginning of the scene name (starlight also accepts comma-separated prefixes), `loading-and-errors`, or `acceptance` for the set of `tools/localization-scenes.py` |
 | | starlight | also `branding`, `dialogs` or `medley-session` |
 | | singing | parts of scene names, separated by commas, such as `golden,duel`; `duet` selects everything with two parts |
 | | editor | whole scene names, separated by commas, such as `editor-text,editor-leave` |
 | | karaoke | a part of the scene names, such as `duet` |
 | `RSING_SCENE_THEME` | starlight, singing, karaoke, editor, stats | theme, default `starlight` |
-| `RSING_SCENE_SIZES` | singing, editor | `WIDTHxHEIGHT`, separated by commas, default `1280x720` |
+| `RSING_SCENE_SIZES` | singing, editor, Starlight, statistics | `WIDTHxHEIGHT`, separated by commas. Starlight and statistics filter their supported resolutions. |
 | | starlight | a selection of `1280x720,1920x1080,2560x1440`, default all three |
 | | karaoke | one size, default `1280x720` |
 | `RSING_SCENE_MASCOT` | starlight, stats | adds a visit of Canti at this second, such as `1.5` |
@@ -321,7 +321,11 @@ be made from them too; there is none at present. The game embeds them, so a chan
 - **A new row of the settings** needs a heading in both files `settings.md`, with
   `<!-- id: Row -->` above it. A new category has `<!-- id: Category-Name -->`.
 - **A new key** needs a row in `crates/rsing-ui/src/help/keys.rs` and in both files `keys.md`.
-- **A new screen** needs an arm in `help::page_for`.
+- **A new screen** needs an arm in `help::page_for` and its own keyboard actions in
+  `crates/rsing-bin/src/help`. Opening help captures the current screen before a song
+  pauses. The controller column uses the input mapping and the actions menu.
+- Keep the column positions of the shortcut tables independent of the labels and button
+  symbols. `rsing-ui/src/help/layout.rs` sets their widths for the entire help window.
 
 `cargo test -p rsing-ui help` finds what is missing, dead links and signs that the fonts lack.
 

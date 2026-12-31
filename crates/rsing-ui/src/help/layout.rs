@@ -308,6 +308,43 @@ impl Flow<'_> {
             ink: Ink::Dim,
             ..body
         };
+        let room = w - gap * head.len().saturating_sub(1) as f32;
+        let fixed = binding_columns(head, self.language, w, gap);
+        let bindings = fixed.is_some();
+        let widths = fixed.unwrap_or_else(|| self.article_columns(head, rows, titles, room));
+        let titled = head.iter().any(|cell| !cell.is_empty());
+        let head = titled.then_some((head, titles));
+        for (cells, setting) in head
+            .into_iter()
+            .chain(rows.iter().map(|row| (row.as_slice(), body)))
+        {
+            let mut x = 0.0;
+            let mut below = y;
+            for (cell, width) in cells.iter().zip(&widths) {
+                let style = if bindings {
+                    self.binding_style(cell, setting, *width)
+                } else {
+                    setting
+                };
+                below = below.max(self.text(cell, style, x, y + 5.0 * s, *width));
+                x += width + gap;
+            }
+            y = below + 5.0 * s;
+            let across = (widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32).min(w);
+            self.put(Rect::new(0.0, y, across, s.max(1.0)), Kind::Rule);
+            y += s.max(1.0);
+        }
+        y
+    }
+
+    fn article_columns(
+        &mut self,
+        head: &[Vec<Span>],
+        rows: &[Vec<Vec<Span>>],
+        titles: Setting,
+        room: f32,
+    ) -> Vec<f32> {
+        let body = self.body();
         // Width of every column in one line, and of its longest word.
         let mut wide = vec![0.0_f32; head.len()];
         let mut least = wide.clone();
@@ -326,25 +363,24 @@ impl Flow<'_> {
                 }
             }
         }
-        let widths = share(&wide, &least, w - gap * (head.len().max(1) - 1) as f32);
-        let titled = head.iter().any(|cell| !cell.is_empty());
-        let head = titled.then_some((head, titles));
-        for (cells, setting) in head
-            .into_iter()
-            .chain(rows.iter().map(|row| (row.as_slice(), body)))
-        {
-            let mut x = 0.0;
-            let mut below = y;
-            for (cell, width) in cells.iter().zip(&widths) {
-                below = below.max(self.text(cell, setting, x, y + 5.0 * s, *width));
-                x += width + gap;
+        share(&wide, &least, room)
+    }
+
+    /// Wrap between shortcuts first. Only a single unbreakable chord, group
+    /// of controller signs or long word can require a smaller font.
+    fn binding_style(&mut self, cell: &[Span], mut setting: Setting, width: f32) -> Setting {
+        for _ in 0..3 {
+            let tokens = self.tokens(cell, setting, &[]);
+            let widest = chunks(&tokens)
+                .into_iter()
+                .map(|range| tokens[range].iter().map(|token| token.width).sum::<f32>())
+                .fold(0.0, f32::max);
+            if widest <= width + 0.5 {
+                break;
             }
-            y = below + 5.0 * s;
-            let across = (widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32).min(w);
-            self.put(Rect::new(0.0, y, across, s.max(1.0)), Kind::Rule);
-            y += s.max(1.0);
+            setting.size *= (width / widest * 0.96).clamp(0.1, 0.97);
         }
-        y
+        setting
     }
 
     fn put(&mut self, rect: Rect, kind: Kind) {
@@ -523,6 +559,36 @@ fn chunks(tokens: &[Token]) -> Vec<std::ops::Range<usize>> {
     chunks
 }
 
+/// Binding tables use the same grid at a given window size. The screen
+/// guide, the key reference and the controller article use different orders.
+/// The reference is localized even when the article falls back to English.
+fn binding_columns(
+    head: &[Vec<Span>],
+    language: Language,
+    width: f32,
+    gap: f32,
+) -> Option<Vec<f32>> {
+    use super::markdown::plain;
+    use crate::i18n::translate;
+    let key = |cell: &[Span]| {
+        let label = plain(cell);
+        [language, pages::written(language)]
+            .into_iter()
+            .any(|lang| label == translate(lang, "Key"))
+    };
+    let room = (width - 2.0 * gap).max(0.0);
+    let keys = room * 0.32;
+    let pad = room * 0.26;
+    match head {
+        [_, middle, _] if key(middle) => Some(vec![room - keys - pad, keys, pad]),
+        [first, _] if key(first) => Some(vec![keys, room + gap - keys]),
+        [a, b, _] if plain(a) == "Xbox" && plain(b) == "PlayStation" => {
+            Some(vec![pad, pad, room - 2.0 * pad])
+        }
+        _ => None,
+    }
+}
+
 /// Widths of columns that want `wide` and need `least`.
 fn share(wide: &[f32], least: &[f32], room: f32) -> Vec<f32> {
     let sum = |widths: &[f32]| widths.iter().sum::<f32>();
@@ -622,6 +688,45 @@ mod tests {
         assert!(item.top() < item.bottom());
         let two = laid("[a](x.md) [b](y.md)", 900.0);
         assert_eq!(two.items.len(), 2);
+    }
+
+    #[test]
+    fn shortcut_columns_stay_put_when_the_screen_and_controller_change() {
+        for width in [572.0, 860.0] {
+            let table = |header: &str, body: &str| {
+                let page = laid(&format!("| {header} |\n|---|---|---|\n| {body} |"), width);
+                let mut columns = Vec::new();
+                for piece in page.pieces {
+                    assert!(piece.rect.right() <= width + 1.0, "{piece:?}");
+                    if piece.kind == Kind::Rule {
+                        assert!((piece.rect.w - width).abs() < 0.5);
+                        continue;
+                    }
+                    if piece.rect.y <= 5.0 {
+                        columns.push(piece.rect.x);
+                    }
+                }
+                columns
+            };
+            let menu = table("Effect | Key | Xbox", "Back | `Esc` | B");
+            let songs = table("Effect | Key | Xbox / PlayStation", "Search by title, lyrics or artist | `Shift+PageDown` `Shift+PageUp` | View / Share");
+            assert_eq!(menu.len(), 3);
+            assert_eq!(menu, songs);
+            assert_eq!(
+                table("Key | Effect", "`F1` | Help"),
+                table(
+                    "Key | Effect",
+                    "`Ctrl+Shift+PageDown` | Page through the queue"
+                )
+            );
+            assert_eq!(
+                table("Xbox | PlayStation | Effect", "A | Cross | Select"),
+                table(
+                    "Xbox | PlayStation | Effect",
+                    "Right shoulder | R1 | Next player"
+                )
+            );
+        }
     }
 
     #[test]

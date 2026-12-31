@@ -13,10 +13,12 @@
 mod accompaniment;
 #[cfg(test)]
 mod app_icon;
+mod board_screen;
 mod camera;
 mod challenge;
 mod collage;
 mod command_line;
+mod contest_break;
 mod contest_record;
 mod covers;
 mod delay_test;
@@ -272,7 +274,7 @@ fn theme_screen(state: AppState) -> &'static str {
         | AppState::ConfirmQuit
         | AppState::ConfirmCopy => "main_menu",
         AppState::Stats => "stats",
-        AppState::Profiles => "player_select",
+        AppState::Profiles | AppState::ContestBreak => "player_select",
         AppState::Settings | AppState::ConfirmCanti | AppState::ConfirmReset => "settings",
         AppState::PitchTest => "pitch_test",
         AppState::ModelTest => "settings",
@@ -291,7 +293,7 @@ fn theme_screen(state: AppState) -> &'static str {
     }
 }
 
-fn collage_visible(state: AppState, challenge_song_selected: bool) -> bool {
+fn collage_visible(state: AppState, contest_song_selected: bool) -> bool {
     matches!(
         state,
         AppState::MainMenu
@@ -306,7 +308,10 @@ fn collage_visible(state: AppState, challenge_song_selected: bool) -> bool {
             | AppState::ConfirmCopy
             | AppState::ChallengeSetup
             | AppState::OpenMic
-    ) || (matches!(state, AppState::ChallengeRound | AppState::Party) && !challenge_song_selected)
+    ) || (matches!(
+        state,
+        AppState::ChallengeRound | AppState::ChallengeTable | AppState::Party
+    ) && !contest_song_selected)
 }
 
 /// Per-gameplay media + engine state (created on countdown end).
@@ -358,11 +363,15 @@ struct Playback {
     video_path: Option<PathBuf>,
     video_gap_ms: f64,
     picture: song_video::Picture,
+    /// Decode the start of the run-up while the pause still shows the last frame.
+    resume_video: bool,
+    /// Exact audio position at the last pause, independent of input latency.
+    paused_at_ms: Option<f64>,
     /// Where singing begins after the lead-in of a medley excerpt, or goes on
     /// after the run-up that follows a pause.
     continues_at_ms: Option<f64>,
-    /// After a pause: how long the song still stands while a number counts.
-    count_ms: Option<f64>,
+    /// Only karaoke can wait for its opening words before the song starts.
+    karaoke_wait_ms: Option<f64>,
     /// The lead-in of a medley excerpt, until somebody pauses: its title is shown, and
     /// a number counts to the first note.
     lead_in: bool,
@@ -408,7 +417,7 @@ impl GameplaySession {
     }
 
     fn skip_target(&self) -> Option<rsing_ui::Skip> {
-        (self.playback.skippable && self.runs() && self.audio_started)
+        (self.playback.skippable && self.runs() && self.audio_started && !self.resuming())
             .then(|| self.engine.skip(&self.voices, self.audio.position_ms()))
             .flatten()
     }
@@ -416,7 +425,7 @@ impl GameplaySession {
     /// What Canti notices of the song. He has a solo only while all voices
     /// rest that somebody sings.
     fn mood(&self) -> rsing_ui::mascot::SongMood {
-        let now_ms = self.audio.display_ms();
+        let now_ms = self.playback.stage_ms(self.audio.display_ms());
         let sung = || self.engine.sung(&self.voices).map(|voice| &voice.model);
         let rest = rsing_ui::song_model::common_rest(sung(), now_ms);
         let lively = rest.is_some() || sung().any(|voice| voice.chorus_level(now_ms) > 0.5);
@@ -452,7 +461,7 @@ impl GameplaySession {
         }
         // Scoring used the exact position; the picture moves evenly between
         // two audio buffers.
-        let now_ms = self.audio.display_ms();
+        let now_ms = self.playback.stage_ms(self.audio.display_ms());
         let engine = &mut self.engine;
         self.show.points = Some(scores.to_vec());
         self.show
@@ -475,6 +484,7 @@ impl GameplaySession {
         let _ = self.mic.read_available();
         self.engine.interrupt();
         if let Some(path) = &self.playback.video_path {
+            self.playback.resume_video = false;
             self.playback.picture.skip(ms);
             self.video = Some(videos.open(
                 path.clone(),
@@ -587,6 +597,8 @@ struct App {
     phone_desk: phones::PhoneDesk,
     open_mic: open_mic::OpenMic,
     /// Behind the card of a mode with a saved game.
+    intermission: contest_break::Intermission,
+    closing_window: bool,
     saved_page: Option<rsing_ui::saved_page::SavedPage>,
     /// Just-sung song replaying behind the results screen.
     results_media: Option<ResultsMedia>,
@@ -695,6 +707,7 @@ impl App {
             .iter()
             .chain(&app.settings.challenge_player_ids)
             .chain(&app.settings.party_player_ids)
+            .chain(&app.settings.contest_setups.ids)
             .flatten()
             .cloned()
             .collect();
@@ -779,6 +792,8 @@ impl App {
             player_inputs: Default::default(),
             phone_desk: Default::default(),
             open_mic: Default::default(),
+            intermission: Default::default(),
+            closing_window: false,
             saved_page: None,
             results_media: None,
             equalizer: rsing_ui::EqualizerBars::default(),
@@ -829,7 +844,10 @@ impl App {
     }
 
     fn saved_challenge_setup(settings: &rsing_library::Settings) -> rsing_ui::challenge::Setup {
-        let (names, ids) = if settings.challenge_player_names.is_empty() {
+        let shared = &settings.contest_setups;
+        let (names, ids) = if !shared.names.is_empty() {
+            (&shared.names, &shared.ids)
+        } else if settings.challenge_player_names.is_empty() {
             (&settings.player_names, &settings.player_ids)
         } else {
             (
@@ -840,6 +858,14 @@ impl App {
         let mut challenge_setup = rsing_ui::challenge::Setup::new(names);
         for (slot, id) in challenge_setup.players.profile_ids.iter_mut().zip(ids) {
             *slot = id.clone();
+        }
+        if let Some(prefs) = shared.kinds.get(rsing_library::ContestKind::Single.code()) {
+            challenge_setup.singers = prefs.singers.unwrap_or(2).clamp(2, 6);
+            challenge_setup.reset_rounds();
+            if prefs.teams.len() == challenge_setup.players.num_players {
+                challenge_setup.rounds =
+                    prefs.rounds.unwrap_or(challenge_setup.rounds).clamp(1, 99);
+            }
         }
         challenge_setup
     }
@@ -962,6 +988,10 @@ impl App {
         if *meaning == Key::Named(NamedKey::Process) {
             return;
         }
+        if self.gamepad.actions_open() {
+            self.gamepad.leave();
+            return;
+        }
         self.gamepad.leave();
         let mut text = text.chars();
         match key {
@@ -998,6 +1028,13 @@ impl App {
     }
 
     fn key_down(&mut self, key: KeyCode, typed: Option<char>) {
+        // Even a global key such as help keeps Open Mic results on the screen.
+        if self.game.state == AppState::Results
+            && self.open_mic.page.running
+            && key != KeyCode::KeyA
+        {
+            self.open_mic.page.automatic.stay();
+        }
         // Before anything on the screen changes.
         if self.tools_key(key) {
             return;
@@ -1012,6 +1049,9 @@ impl App {
         }
         self.pointer.cancel();
         self.hit_screen = None;
+        if self.mic_transfer_open() {
+            return self.mic_transfer_key(key);
+        }
         if self.phones_key(key) {
             return;
         }
@@ -1081,6 +1121,25 @@ impl App {
             self.statistics.suspended = false;
             return;
         }
+        if (self.game.state == AppState::ChallengeSetup || self.party_setup_open())
+            && typed.is_some_and(|c| !c.is_control())
+        {
+            if self.game.state == AppState::ChallengeSetup {
+                let players = &self.challenge_setup.players;
+                if players.focus < players.num_players {
+                    self.open_profiles();
+                    self.profiles_key(key, typed);
+                    return;
+                }
+            } else if matches!(
+                self.contest.setup.focus(),
+                rsing_ui::party::Control::Player(_)
+            ) {
+                self.open_profiles();
+                self.profiles_key(key, typed);
+                return;
+            }
+        }
         if self.medley_browser_key(key) {
             return;
         }
@@ -1143,11 +1202,12 @@ impl App {
             },
             AppState::SingMenu | AppState::PartyMenu => self.card_key(key),
             AppState::SavedGame => self.saved_page_key(key),
-            AppState::ChallengeSetup
-            | AppState::ChallengeRound
-            | AppState::ChallengeTable
-            | AppState::ConfirmChallengeExit => self.challenge_key(key),
-            AppState::Party | AppState::ConfirmPartyExit => self.party_key(key),
+            AppState::ContestBreak => self.intermission_key(key, typed),
+            AppState::ConfirmPartyExit | AppState::ConfirmChallengeExit => self.leave_key(key),
+            AppState::ChallengeSetup | AppState::ChallengeRound | AppState::ChallengeTable => {
+                self.challenge_key(key)
+            }
+            AppState::Party => self.party_key(key),
             AppState::ModelTest => self.model_test_key(key),
             AppState::Settings => self.settings_key(key),
             AppState::ConfirmReset => self.confirm_reset_key(key),
@@ -1330,7 +1390,8 @@ impl App {
                 | AppState::ConfirmChallengeExit
                 | AppState::ConfirmPartyExit
                 | AppState::ConfirmEditor
-        ) || (self.game.state == AppState::Gameplay && self.user_paused())
+        ) || self.mic_transfer_open()
+            || (self.game.state == AppState::Gameplay && self.user_paused())
     }
 
     fn user_paused(&self) -> bool {
@@ -1340,10 +1401,16 @@ impl App {
     fn open_confirmation(&mut self, state: AppState) {
         if state == AppState::ConfirmExit {
             if let Screen::Gameplay(session) = &mut self.screen {
-                session.pause_for_exit_confirmation();
+                session.pause_for_exit_confirmation(&self.song_videos);
             }
         }
         self.reset_dialog_focus();
+        if matches!(
+            state,
+            AppState::ConfirmPartyExit | AppState::ConfirmChallengeExit
+        ) {
+            self.dialog_focus = rsing_ui::ConfirmChoice::Abort;
+        }
         if state == AppState::ConfirmCopy {
             self.dialog_focus = rsing_ui::ConfirmChoice::Abort;
         }
@@ -1389,6 +1456,9 @@ impl App {
         };
         use rsing_ui::ConfirmChoice::{Abort, Restart, Resume};
         let choices = match self.game.state {
+            AppState::ConfirmPartyExit | AppState::ConfirmChallengeExit => {
+                vec![Abort, Restart, Resume]
+            }
             AppState::ConfirmCanti => vec![Resume, Restart, Abort],
             AppState::ConfirmCopy => vec![Restart, Abort],
             AppState::Gameplay => pause_screen::choices(self.gameplay_controls()),
@@ -1412,6 +1482,8 @@ impl App {
                     paused: session.paused,
                     skip: session.skip_target().is_some(),
                     visible: session.show.controls_alpha() > 0.0,
+                    view: session.show.selected_view(),
+                    vocals: session.audio.vocal_status(),
                     restart: session.paused && session.playback.restartable,
                     karaoke: self.game.session.karaoke,
                     next: self.karaoke.queue.next().is_some(),
@@ -1490,18 +1562,15 @@ impl App {
         }
     }
 
-    /// From the count-in until the song is left. The excerpts of a Medley follow
-    /// each other without an end.
     /// The video collage, whose song is heard, plays behind this screen.
     fn shows_collage(&self) -> bool {
-        let drawn = self.contest.challenge().and_then(|c| c.current());
-        let drawn = drawn.is_some_and(|round| round.song().is_some());
-        let party = self.game.state == AppState::Party && !self.party_shows_collage();
         self.settings.background_mode == "collage"
-            && collage_visible(self.game.state, drawn || party)
+            && collage_visible(self.game.state, self.contest_preview().is_some())
             && !self.song_rests()
     }
 
+    /// From the count-in until the song is left. The excerpts of a Medley follow
+    /// each other without an end.
     fn on_stage(&self) -> bool {
         matches!(
             self.game.state,
@@ -1722,6 +1791,16 @@ impl App {
             return self.finish_karaoke_song(&session);
         }
         session.engine.settle();
+        if self.in_contest() && session.audio_started {
+            if let Some(names) = self.unheard(&session) {
+                self.ask_about_silence(session, names);
+                return;
+            }
+        }
+        self.accept_song(session);
+    }
+
+    fn accept_song(&mut self, mut session: Box<GameplaySession>) {
         if self.medley.enabled {
             self.finish_medley(session);
             return;
@@ -1938,7 +2017,7 @@ impl App {
                 self.leave_medley(None, false);
                 return;
             }
-            if self.abandoned_round_counts() {
+            if !self.closing_window && self.abandoned_round_counts() {
                 self.record_finish(&session, "completed");
                 session.mic.stop();
                 return;
@@ -2012,6 +2091,8 @@ impl App {
         self.follow_phones(dt_ms);
         self.follow_open_mic(dt_ms);
         self.follow_saved_page();
+        self.keep_contest();
+        self.contest_devices();
         self.follow_song_mics();
         if let Some(room) = self.phone_desk.room() {
             if !gameplay_screen_active
@@ -2027,7 +2108,7 @@ impl App {
                 if let Screen::Gameplay(session) = &mut self.screen {
                     let on_stage = gameplay_screen_active && !session.paused;
                     if on_stage {
-                        session.count(dt_ms);
+                        session.wait_for_words(dt_ms);
                         session.engine.observe_mics(&session.mic.states());
                     }
                     let gameplay_running = on_stage && session.runs();
@@ -2050,12 +2131,9 @@ impl App {
                         let sound = session.mic.read_blocks();
                         #[cfg(test)]
                         let sound = promo_film::sung(session).unwrap_or(sound);
-                        session.hear_phones();
-                        session.engine.process_sound(&sound);
+                        session.hear_inputs(&sound);
                     } else {
-                        // Keep the capture queue bounded and ensure microphone
-                        // input during a pause or dialog is never scored.
-                        let _ = (session.mic.read_available(), session.mic.read_remote());
+                        session.drain_pause();
                     }
                     if gameplay_running {
                         let clock_ms = session.audio.position_ms();
@@ -2065,9 +2143,8 @@ impl App {
                     }
                     let clock_ms = session.audio.position_ms();
                     let mut live = session.engine.live_scores();
-                    let decided =
-                        self.contest
-                            .judge(session, clock_ms, &mut live, gameplay_running);
+                    let judging = gameplay_running && !session.resuming();
+                    let decided = self.contest.judge(session, clock_ms, &mut live, judging);
                     // Natural end: play the outro — the song ends only once the
                     // audio finished (or died early); no-audio songs finish
                     // immediately instead of hanging without a clock driver.
@@ -2092,7 +2169,9 @@ impl App {
                         let offset_ms = self.settings.picture_offset_ms;
                         session.show.set_picture_offset(offset_ms);
                         session.show.streaks = self.settings.show_streaks;
-                        session.present(dt_ms, &live, hidden);
+                        if !session.resuming() {
+                            session.present(dt_ms, &live, hidden);
+                        }
                     }
                     // Scoring used the exact position; pictures and lyrics move
                     // evenly between two audio buffers.
@@ -2106,7 +2185,13 @@ impl App {
         // Notes, lyrics and lights may run ahead of a television that shows the
         // picture late. The video has the same offset in its gap.
         let offset_ms = self.settings.picture_offset_ms;
-        let clock_ms = video_ms.map(|ms| rsing_ui::mic_test::picture_time_ms(ms, offset_ms));
+        let clock_ms = video_ms.map(|ms| {
+            let stage_ms = match &self.screen {
+                Screen::Gameplay(session) => session.playback.stage_ms(ms),
+                Screen::None => ms,
+            };
+            rsing_ui::mic_test::picture_time_ms(stage_ms, offset_ms)
+        });
         if should_finish {
             self.finish_song();
         }
@@ -2142,15 +2227,8 @@ impl App {
                 .selected(&self.game.library)
                 .and_then(|index| self.game.library.get(index))
                 .cloned()
-        } else if self.game.state == AppState::ChallengeRound {
-            self.contest
-                .challenge()
-                .and_then(|c| c.current())
-                .and_then(|r| r.song())
-                .and_then(|index| self.game.library.get(index))
-                .cloned()
         } else {
-            self.party_song().cloned()
+            self.contest_preview().cloned()
         };
         let preview_entry = preview_entry.map(|mut entry| {
             if !self.settings.singing.video.in_preview() {
@@ -2183,7 +2261,10 @@ impl App {
         });
         self.ui_motion.update(
             self.game.state,
-            (motion_paused && !self.song_rests()) || self.panel_open() || self.setting_list_open(),
+            (motion_paused && !self.song_rests())
+                || self.panel_open()
+                || self.setting_list_open()
+                || self.mic_transfer_open(),
             layout,
             dt_ms,
             self.model_test.occluded,
@@ -2216,7 +2297,8 @@ impl App {
             AppState::Profiles => {
                 (self.statistics.profile_page as u64) << 2
                     | u64::from(self.statistics.profile_creating) << 1
-                    | u64::from(self.statistics.profile_deleting)
+                    | u64::from(self.statistics.profile_delete_target.is_some())
+                    | u64::from(self.statistics.profile_pending_delete.is_some()) << 32
             }
             AppState::ChallengeRound | AppState::ChallengeTable => self
                 .contest
@@ -2231,7 +2313,9 @@ impl App {
         rsing_ui::motion::begin_frame();
         let stage_role = match self.game.state {
             AppState::SongSelect | AppState::ChallengeRound => rsing_ui::stage::StageRole::Preview,
-            AppState::Party if self.party_song().is_some() => rsing_ui::stage::StageRole::Preview,
+            AppState::Party | AppState::ChallengeTable if self.contest_preview().is_some() => {
+                rsing_ui::stage::StageRole::Preview
+            }
             // The count-in already shows the stage of the song.
             AppState::Countdown | AppState::Gameplay | AppState::ConfirmExit => {
                 rsing_ui::stage::StageRole::Singing
@@ -2306,10 +2390,10 @@ impl App {
         let pause = self.update_pause(dt_ms);
         let written = self.letters_text();
         self.song_pictures.look = self.video_look();
-        let party_song = self.party_song().cloned();
+        self.update_neighbors();
         let open_mic_party = self.open_mic_party();
         let contest_options = match self.game.state {
-            AppState::Party => self.shown_contest_options(),
+            AppState::Party | AppState::ChallengeSetup => self.shown_contest_options(),
             _ => Default::default(),
         };
         let App {
@@ -2392,7 +2476,13 @@ impl App {
             let images = image_renderer.as_mut();
             self.hit_regions = open.draw(pointer, renderer, images, text, &target);
             self.hit_screen = Some(game.state);
-            draw_phones(&self.phone_desk, renderer, text, &target);
+            draw_phones(
+                &self.phone_desk,
+                renderer,
+                text,
+                &target,
+                &mut self.hit_regions,
+            );
             draw_letters(&self.gamepad, &written, renderer, text, &target);
             self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
             frame.present(renderer.gpu());
@@ -2471,7 +2561,7 @@ impl App {
         ) {
             let video = match (video_ms, &mut *screen) {
                 (Some(clock), Screen::Gameplay(session)) => {
-                    session.playback.picture.layer(&mut session.video, clock)
+                    session.video_layer(clock, game.state == AppState::Gameplay && !session.paused)
                 }
                 _ => None,
             };
@@ -2526,24 +2616,7 @@ impl App {
                 hf,
             );
         }
-        let has_challenge_cover = game.state == AppState::ChallengeRound
-            && image_renderer.is_some()
-            && self.contest.challenge().is_some_and(|challenge| {
-                challenge
-                    .current()
-                    .and_then(|r| r.song())
-                    .and_then(|i| game.library.get(i))
-                    .is_some_and(|song| {
-                        song_select::challenge_cover(
-                            song,
-                            challenge.presentation_ms,
-                            covers,
-                            wf,
-                            hf,
-                        )
-                        .is_some_and(|cover| cover.alpha >= 1.0)
-                    })
-            });
+
         let mut list = DrawList::new();
         // Place and visibility of the song's cover; it lies over the list.
         let mut song_cover: Option<(Rect, f32)> = None;
@@ -2614,33 +2687,68 @@ impl App {
                     &mut self.hit_regions,
                 );
             }
-            AppState::ChallengeSetup
-            | AppState::ChallengeRound
-            | AppState::ChallengeTable
-            | AppState::ConfirmChallengeExit => {
-                let drawn = self
-                    .contest
-                    .challenge()
-                    .and_then(|challenge| challenge.current()?.song())
-                    .and_then(|index| game.library.get(index));
-                rsing_ui::challenge_screen::draw(
-                    game.state,
-                    &self.challenge_setup,
-                    self.contest.challenge(),
-                    &game.library,
-                    self.contest.notice,
-                    has_challenge_cover,
-                    drawn.and_then(|song| song_preview.audio_duration_ms(&song.txt_path)),
-                    drawn.and_then(|song| song_preview.words(&song.txt_path)),
+            AppState::ChallengeSetup => {
+                let scale = rsing_ui::viewport_scale(wf, hf);
+                let mut canvas = rsing_ui::stats::Canvas {
                     gpu,
                     text,
-                    &mut list,
-                    wf,
-                    hf,
-                    &mut self.hit_regions,
+                    list: &mut list,
+                    hits: &mut self.hit_regions,
+                    scale,
+                    left: (wf - 1280.0 * scale) / 2.0,
+                };
+                let inactive = !contest_options.modes.is_empty()
+                    && contest_options
+                        .playable_modes(self.contest.conditions(&contest_options))
+                        .is_empty();
+                let warning = self
+                    .contest
+                    .notice
+                    .or(inactive.then_some("None of the selected modes are available."));
+                rsing_ui::challenge_screen::setup_page(
+                    &self.challenge_setup,
+                    self.contest.microphones,
+                    &self.contest.phones,
+                    warning,
+                    &mut canvas,
                 );
+            }
+            AppState::ChallengeRound
+            | AppState::ChallengeTable
+            | AppState::ConfirmChallengeExit => {
+                if let Some(contest) = &self.contest.game {
+                    let scale = rsing_ui::viewport_scale(wf, hf);
+                    let mut canvas = rsing_ui::stats::Canvas {
+                        gpu,
+                        text,
+                        list: &mut list,
+                        hits: &mut self.hit_regions,
+                        scale,
+                        left: (wf - 1280.0 * scale) / 2.0,
+                    };
+                    let view = self
+                        .contest
+                        .round_view(contest, &game.library, Some(song_preview));
+                    view.draw(game.state != AppState::ChallengeRound, &mut canvas);
+                }
                 if game.state == AppState::ConfirmChallengeExit {
                     draw_confirmation(AppState::ConfirmChallengeExit, gpu, text, &mut list, wf, hf);
+                }
+            }
+            AppState::ContestBreak => {
+                let scale = rsing_ui::viewport_scale(wf, hf);
+                if let Some(game) = &self.contest.game {
+                    self.intermission.page.draw(
+                        game,
+                        &mut rsing_ui::stats::Canvas {
+                            gpu,
+                            text,
+                            list: &mut list,
+                            hits: &mut self.hit_regions,
+                            scale,
+                            left: (wf - 1280.0 * scale) / 2.0,
+                        },
+                    );
                 }
             }
             AppState::SavedGame => {
@@ -2675,14 +2783,11 @@ impl App {
                 rsing_ui::open_mic::draw(&scene, &mut canvas);
             }
             AppState::Party | AppState::ConfirmPartyExit => {
-                let cover = party_song.as_ref();
-                let cover = cover.and_then(|song| song_select::party_cover(song, covers, wf, hf));
                 party::draw(
                     &self.contest,
                     &contest_options,
-                    &self.settings.difficulty,
+                    Some(song_preview),
                     &game.library,
-                    cover.is_some_and(|cover| cover.alpha >= 1.0) && image_renderer.is_some(),
                     self.settings.background_mode == "collage",
                     gpu,
                     text,
@@ -2693,6 +2798,16 @@ impl App {
                 );
                 if game.state == AppState::ConfirmPartyExit {
                     draw_confirmation(AppState::ConfirmPartyExit, gpu, text, &mut list, wf, hf);
+                } else if let Some(view) = &panel_view {
+                    rsing_ui::list_panel::draw(
+                        view,
+                        gpu,
+                        text,
+                        &mut list,
+                        wf,
+                        hf,
+                        &mut self.hit_regions,
+                    );
                 }
             }
             AppState::ModelTest => {
@@ -2730,12 +2845,25 @@ impl App {
                         hf,
                         &mut self.hit_regions,
                     );
+                    if let Some(request) = session.state.transfer() {
+                        microphones::draw_transfer(
+                            request,
+                            self.dialog_focus,
+                            gpu,
+                            text,
+                            &mut list,
+                            wf,
+                            hf,
+                            &mut self.hit_regions,
+                        );
+                    }
                 } else {
                     game.state = AppState::Settings;
                 }
             }
             AppState::PlayerSelect => player_setup::draw_player_select(
                 &self.player_select,
+                self.panels.next_song.is_some(),
                 &rsing_ui::difficulty::of_players(&self.settings, self.player_select.num_players),
                 self.setup_mic.as_ref(),
                 gpu,
@@ -2928,7 +3056,13 @@ impl App {
                 if !dialog.items.is_empty() {
                     renderer.render(&mut text.atlas, &target, None, &dialog);
                 }
-                draw_phones(&self.phone_desk, renderer, text, &target);
+                draw_phones(
+                    &self.phone_desk,
+                    renderer,
+                    text,
+                    &target,
+                    &mut self.hit_regions,
+                );
                 draw_letters(&self.gamepad, &written, renderer, text, &target);
                 self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
                 frame.present(renderer.gpu());
@@ -3033,12 +3167,14 @@ impl App {
                     let title_ms = self.medley.title_ms(&session.playback);
                     let age_ms = clock_ms.unwrap_or(0.0) - session.playback.start_ms;
                     // Number and title of a new excerpt would share one place.
-                    let count_ms = session.playback.count_ms;
-                    let titled = singing && age_ms < title_ms && count_ms.is_none();
-                    let run_up = session.run_up().filter(|_| singing && !titled);
-                    let lead_ms = run_up
-                        .filter(|_| session.playback.lead_in)
-                        .map(|goal| goal - clock_ms.unwrap_or(0.0));
+                    let titled = singing && age_ms < title_ms;
+                    let countdown = if session.playback.paused_at_ms.is_some() {
+                        video_ms
+                    } else {
+                        clock_ms
+                    };
+                    let (run_up, lead_ms) =
+                        session.entry(countdown.unwrap_or(0.0), singing && !titled);
                     let GameplaySession {
                         audio,
                         voices,
@@ -3071,10 +3207,11 @@ impl App {
                         sheet_mode,
                         note_size: self.settings.note_size,
                         pitch_letters: self.settings.singing.pitch_letters,
-                        continues_at_ms: run_up,
-                        counted_ms: count_ms.filter(|_| singing).or(lead_ms),
+                        continues_at_ms: run_up.filter(|_| playback.lead_in),
+                        counted_ms: lead_ms,
                         points_stay: self.medley.is_sung(clock_ms.unwrap_or(0.0)),
-                        vocals: if singing {
+                        vocal_level: gameplay_controls.vocals.level,
+                        vocal_hint: if singing {
                             self.stage_extras
                                 .vocal_hint(audio.active_vocal_status(), std::time::Instant::now())
                         } else {
@@ -3086,13 +3223,20 @@ impl App {
                     if gameplay_controls.karaoke {
                         self.karaoke.shown_ms += self.ui_motion.dt;
                         let mouse::GameplayControls { skip, next, .. } = gameplay_controls;
-                        let buttons = rsing_ui::singing::karaoke_controls(text, skip, next, wf, hf);
+                        let buttons = rsing_ui::singing::karaoke_controls(
+                            text,
+                            skip,
+                            next,
+                            view.vocal_level,
+                            wf,
+                            hf,
+                        );
                         rsing_ui::singing::draw_karaoke(
                             text,
                             gpu,
                             &mut list,
                             // The words are ahead of a song that waits for them.
-                            clock_ms - count_ms.unwrap_or(0.0),
+                            clock_ms - playback.karaoke_wait_ms.unwrap_or(0.0),
                             &view,
                             buttons,
                             self.karaoke.entered(),
@@ -3188,6 +3332,7 @@ impl App {
                     },
                     motion: &self.ui_motion.results,
                     over_video: video_drawn,
+                    open_mic: self.open_mic.page.running,
                     steps: rsing_ui::results::NextStep::available(
                         single && !self.open_mic.page.running,
                     ),
@@ -3222,8 +3367,10 @@ impl App {
                     scale,
                     left: 0.0,
                 };
-                let automatic = &self.open_mic.page.automatic;
-                rsing_ui::open_mic::draw_closing(automatic, &mut canvas);
+                if self.open_mic.page.running {
+                    let automatic = &self.open_mic.page.automatic;
+                    rsing_ui::open_mic::draw_closing(automatic, &mut canvas);
+                }
             }
             AppState::Converter => {
                 if let Some(session) = &self.tools.converter {
@@ -3307,41 +3454,42 @@ impl App {
                 renderer.render(&mut text.atlas, &target, None, &list);
             }
         }
-        if game.state == AppState::ChallengeRound {
-            if let (Some(challenge), Some(images)) =
-                (self.contest.challenge(), image_renderer.as_mut())
-            {
-                if let Some(song) = challenge
-                    .current()
-                    .and_then(|r| r.song())
-                    .and_then(|i| game.library.get(i))
-                {
-                    if let Some(mut cover) = song_select::challenge_cover(
-                        song,
-                        challenge.presentation_ms,
-                        covers,
-                        wf,
-                        hf,
-                    ) {
-                        let pose = self.ui_motion.entry.pose(0, rsing_ui::motion::policy());
-                        cover.rect[0] +=
-                            (pose.offset[0] * rsing_ui::viewport_scale(wf, hf)).round();
-                        cover.rect[1] +=
-                            (pose.offset[1] * rsing_ui::viewport_scale(wf, hf)).round();
-                        cover.alpha *= pose.alpha;
-                        images.draw(&target, None, &[cover]);
+        let round = game.state == AppState::ChallengeRound
+            || (game.state == AppState::Party
+                && self.contest.page == rsing_ui::party_screen::Page::Round);
+        if round && self.contest.controls.payment.is_none() {
+            if let (Some(contest), Some(images)) = (&self.contest.game, image_renderer.as_mut()) {
+                let core = contest.core();
+                if core.chooser().is_none() {
+                    let single = core
+                        .current()
+                        .filter(|r| r.mode.medley().is_none())
+                        .and_then(|r| r.song());
+                    let [before, after] = self.contest.controls.neighbors();
+                    let s = rsing_ui::viewport_scale(wf, hf);
+                    let pose = self.ui_motion.entry.pose(0, rsing_ui::motion::policy());
+                    for (at, song) in [(None, single), (Some(0), before), (Some(1), after)] {
+                        let Some(song) = song.and_then(|i| game.library.get(i)) else {
+                            continue;
+                        };
+                        if let Some(mut cover) =
+                            song_select::challenge_cover(song, 0.0, covers, wf, hf)
+                        {
+                            let r = rsing_ui::contest_screen::cover(at);
+                            cover.rect = [
+                                (wf - 1280.0 * s) / 2.0 + (r.x + pose.offset[0]) * s,
+                                (r.y + pose.offset[1]) * s,
+                                r.w * s,
+                                r.h * s,
+                            ];
+                            cover.alpha *= pose.alpha;
+                            if at.is_some() && rsing_ui::contest_screen::payers(core).is_empty() {
+                                cover.alpha *= 0.35;
+                            }
+                            images.draw(&target, None, &[cover]);
+                        }
                     }
                 }
-            }
-        }
-        if let (Some(song), Some(images)) = (party_song, image_renderer.as_mut()) {
-            if let Some(mut cover) = song_select::party_cover(&song, covers, wf, hf) {
-                let s = rsing_ui::viewport_scale(wf, hf);
-                let pose = self.ui_motion.entry.pose(0, rsing_ui::motion::policy());
-                cover.rect[0] += (pose.offset[0] * s).round();
-                cover.rect[1] += (pose.offset[1] * s).round();
-                cover.alpha *= pose.alpha;
-                images.draw(&target, None, &[cover]);
             }
         }
         if let (Some((place, alpha)), Some(images)) = (song_cover, image_renderer.as_mut()) {
@@ -3377,7 +3525,17 @@ impl App {
                 images.draw(&target, None, &[cover]);
             }
         }
-        draw_phones(&self.phone_desk, renderer, text, &target);
+        if let Some(invite) = self.phone_desk.invitation() {
+            phones::draw_invitation(invite, renderer, text, &target, &mut self.hit_regions);
+        } else {
+            draw_phones(
+                &self.phone_desk,
+                renderer,
+                text,
+                &target,
+                &mut self.hit_regions,
+            );
+        }
         draw_letters(&self.gamepad, &written, renderer, text, &target);
         self.tools.draw(&frame, renderer, text, &target, [wf, hf]);
         frame.present(renderer.gpu());
@@ -3390,13 +3548,14 @@ fn draw_phones(
     renderer: &mut Renderer,
     text: &mut TextRenderer,
     target: &Target,
+    hits: &mut Vec<HitRegion>,
 ) {
     let Some(card) = desk.card() else {
         return;
     };
     let mut list = DrawList::new();
     let (w, h) = (target.width as f32, target.height as f32);
-    phones::draw(&card, renderer.gpu(), text, &mut list, w, h);
+    phones::draw(&card, renderer.gpu(), text, &mut list, w, h, hits);
     renderer.render(&mut text.atlas, target, None, &list);
 }
 
@@ -3408,6 +3567,21 @@ fn draw_letters(
     text: &mut TextRenderer,
     target: &Target,
 ) {
+    if let Some(view) = gamepad.action_view() {
+        let mut list = DrawList::new();
+        let (w, h) = (target.width as f32, target.height as f32);
+        rsing_ui::list_panel::draw(
+            &view,
+            renderer.gpu(),
+            text,
+            &mut list,
+            w,
+            h,
+            &mut Vec::new(),
+        );
+        renderer.render(&mut text.atlas, target, None, &list);
+        return;
+    }
     let Some(keyboard) = gamepad.letters() else {
         return;
     };
@@ -3520,11 +3694,11 @@ fn confirmation_copy(state: AppState) -> (&'static str, &'static str) {
     match state {
         AppState::ConfirmChallengeExit => (
             tr("Leave challenge?"),
-            tr("Completed rounds stay in statistics. This Challenge cannot be resumed."),
+            tr("You can continue later or end the contest without a winner."),
         ),
         AppState::ConfirmPartyExit => (
-            tr("Leave Teams?"),
-            tr("This contest cannot be resumed. The songs that were sung stay in the statistics."),
+            tr("Leave the contest?"),
+            tr("You can continue later or end the contest without a winner."),
         ),
         AppState::ConfirmQuit => (tr("Quit Dracanto?"), ""),
         AppState::ConfirmCopy => (
@@ -3924,6 +4098,10 @@ mod tests {
         assert!(collage_visible(AppState::ChallengeSetup, false));
         assert!(collage_visible(AppState::ChallengeRound, false));
         assert!(!collage_visible(AppState::ChallengeRound, true));
+        for state in [AppState::Party, AppState::ChallengeTable] {
+            assert!(collage_visible(state, false));
+            assert!(!collage_visible(state, true));
+        }
         assert!(!collage_visible(AppState::Countdown, true));
         assert!(!collage_visible(AppState::Gameplay, true));
         assert!(!collage_visible(AppState::Stats, false));
@@ -4335,13 +4513,13 @@ mod tests {
         session.toggle_pause(&videos);
         assert!(session.paused);
 
-        session.pause_for_exit_confirmation();
+        session.pause_for_exit_confirmation(&videos);
         session.resume_from_exit_confirmation(&videos);
         assert!(session.paused, "canceling exit must return to user pause");
 
         session.toggle_pause(&videos);
         assert!(!session.paused);
-        session.pause_for_exit_confirmation();
+        session.pause_for_exit_confirmation(&videos);
         session.resume_from_exit_confirmation(&videos);
         assert!(
             !session.paused,
@@ -4485,6 +4663,12 @@ mod starlight_visual_tests {
                 "saved-game",
                 "saved-game-new",
                 "saved-game-two",
+                "people-list",
+                "people-member",
+                "people-exchange",
+                "people-silence",
+                "people-join",
+                "people-teams",
                 "saved-game-broken",
                 "saved-game-waits",
                 "challenge-setup",
@@ -4494,6 +4678,7 @@ mod starlight_visual_tests {
                 "challenge-setup-edit",
                 "challenge-setup-rounds-edit",
                 "challenge-round-empty",
+                "challenge-round-confirmed",
                 "challenge-round-kind",
                 "challenge-round-collage",
                 "challenge-round",
@@ -4502,11 +4687,15 @@ mod starlight_visual_tests {
                 "challenge-round-lyrics",
                 "challenge-round-lyrics-later",
                 "challenge-round-no-jokers",
+                "challenge-round-medley",
+                "challenge-standings-back",
+                "controller-actions",
                 "challenge-round-error",
                 "challenge-table",
                 "challenge-final",
                 "challenge-exit",
                 "settings",
+                "settings-theme",
                 "settings-in-song",
                 "settings-collage",
                 "settings-picture-collage",
@@ -4539,6 +4728,8 @@ mod starlight_visual_tests {
                 "challenge-exit-action",
                 "play-paused-action",
                 "mic-test",
+                "mic-test-transfer",
+                "mic-test-unassigned",
                 "mic-test-empty",
                 "mic-test-sing",
                 "mic-test-hidden",
@@ -4646,6 +4837,7 @@ mod starlight_visual_tests {
                                 | "challenge-setup-small"
                                 | "challenge-setup-edit"
                                 | "challenge-round-empty"
+                                | "challenge-round-confirmed"
                                 | "challenge-round-kind"
                                 | "challenge-round"
                                 | "challenge-round-error"
@@ -4670,7 +4862,7 @@ mod starlight_visual_tests {
                                 | "challenge-round-error"
                         )
                     } else {
-                        !scene.starts_with(&filter)
+                        !filter.split(',').any(|prefix| scene.starts_with(prefix))
                     }
                 }) {
                     continue;
@@ -4682,10 +4874,9 @@ mod starlight_visual_tests {
                     rsing_ui::ConfirmChoice::Resume
                 };
                 let scene = scene.strip_suffix("-action").unwrap_or(scene);
-                rsing_render::set_active_palette(rsing_render::palette_for(
-                    &std::env::var("RSING_SCENE_THEME").unwrap_or_else(|_| "starlight".into()),
-                    "main_menu",
-                ));
+                let theme =
+                    std::env::var("RSING_SCENE_THEME").unwrap_or_else(|_| "starlight".into());
+                rsing_render::set_active_palette(rsing_render::palette_for(&theme, "main_menu"));
                 // Each snapshot is independent of glyphs cached by earlier scenes.
                 text.atlas = rsing_render::text::GlyphAtlas::new();
                 text.atlas.begin_frame(&gpu.device, &gpu.queue);
@@ -4705,6 +4896,7 @@ mod starlight_visual_tests {
                     name if name.starts_with("players") => AppState::PlayerSelect,
                     name if name.starts_with("party") => AppState::Party,
                     name if name.starts_with("open-mic") => AppState::OpenMic,
+                    name if name.starts_with("people-") => AppState::ContestBreak,
                     name if name.starts_with("saved-game") => AppState::SavedGame,
                     _ => AppState::Settings,
                 };
@@ -4724,6 +4916,21 @@ mod starlight_visual_tests {
                 let names_str: Vec<&str> = names.iter().map(String::as_str).collect();
                 let rows = |n: usize| results::fixtures::rows(&names_str[..n], 46);
                 match scene {
+                    "controller-actions" => {
+                        let mut app = crate::medley::tests::app();
+                        app.game.state = AppState::SongSelect;
+                        app.open_pad_actions();
+                        let view = app.gamepad.action_view().unwrap();
+                        rsing_ui::list_panel::draw(
+                            &view,
+                            &gpu,
+                            &mut text,
+                            &mut list,
+                            wf,
+                            hf,
+                            &mut regions,
+                        );
+                    }
                     "letters" => {
                         layers = song_scenes::draw(
                             "songs-letters",
@@ -4815,15 +5022,41 @@ mod starlight_visual_tests {
                             setup.rounds = 2;
                             if name != "challenge-setup-small" {
                                 setup.players.focus = setup.players.num_players
-                                    + usize::from(name == "challenge-setup-rounds-edit");
+                                    + if name == "challenge-setup-rounds-edit" {
+                                        3
+                                    } else {
+                                        0
+                                    };
                                 setup.players.adjusting = name.ends_with("edit");
                             }
                         }
-                        let mut challenge =
-                            rsing_ui::challenge::Challenge::new(setup.players.result(), 12, 0)
-                                .unwrap();
-                        // The songs say more about themselves than in the other scenes.
+                        let medley = name == "challenge-round-medley";
+                        let mut options = rsing_ui::contest::Options::default();
+                        if medley {
+                            options.modes = vec![rsing_ui::rules::Mode::Medley];
+                        }
+                        let mut challenge = rsing_ui::challenge::Challenge::with_options(
+                            setup.players.result(),
+                            12,
+                            0,
+                            options,
+                            12,
+                        )
+                        .unwrap();
+                        // One distinct title per round, including in the final standings.
                         let mut songs = entries.clone();
+                        if medley
+                            || matches!(
+                                name,
+                                "challenge-round-no-jokers"
+                                    | "challenge-final"
+                                    | "challenge-table"
+                                    | "challenge-exit"
+                            )
+                        {
+                            songs = party::tests::library(12);
+                        }
+                        let pool: Vec<_> = (0..songs.len()).collect();
                         for (i, song) in songs.iter_mut().enumerate() {
                             song.metadata.genre = vec![["Pop", "Rock"][i % 2].into()];
                             song.metadata.year = Some(1984 + 7 * i as i64);
@@ -4851,20 +5084,24 @@ mod starlight_visual_tests {
                             if !matches!(
                                 name,
                                 "challenge-round-empty"
+                                    | "challenge-round-confirmed"
                                     | "challenge-round-kind"
                                     | "challenge-round-collage"
                             ) {
-                                for _ in 0..if name == "challenge-round-no-jokers" {
-                                    6
-                                } else {
-                                    1
-                                } {
-                                    challenge.draw_song(&[0, 1, 2], 0.0);
+                                let draws = match name {
+                                    "challenge-round-no-jokers" => 6,
+                                    "challenge-round-medley" => 5,
+                                    _ => 1,
+                                };
+                                for _ in 0..draws {
+                                    assert!(challenge.draw_song(&pool, 0.0));
                                 }
                             }
+                        } else if name == "challenge-standings-back" {
+                            assert!(challenge.draw_song(&pool, 0.0));
                         } else if state != AppState::ChallengeSetup {
                             for i in 0..if name == "challenge-final" { 12 } else { 5 } {
-                                challenge.draw_song(&[0, 1, 2], 0.0);
+                                assert!(challenge.draw_song(&pool, 0.0));
                                 let verdict = rsing_ui::rules::Verdict::of_scores(
                                     Default::default(),
                                     &[8321, 5217],
@@ -4888,24 +5125,53 @@ mod starlight_visual_tests {
                             } else {
                                 1200.0
                             };
-                        rsing_ui::challenge_screen::draw(
-                            state,
-                            &setup,
-                            Some(&challenge),
-                            &entries,
-                            (name == "challenge-round-error").then_some(
-                                "This song can't be played. Draw another one without a joker.",
-                            ),
-                            name == "challenge-round-cover",
-                            Some(201000.0),
-                            Some(&words),
-                            &gpu,
-                            &mut text,
-                            &mut list,
-                            wf,
-                            hf,
-                            &mut regions,
-                        );
+                        let scale = rsing_ui::viewport_scale(wf, hf);
+                        let mut canvas = rsing_ui::stats::Canvas {
+                            gpu: &gpu,
+                            text: &mut text,
+                            list: &mut list,
+                            hits: &mut regions,
+                            scale,
+                            left: (wf - 1280.0 * scale) / 2.0,
+                        };
+                        if state == AppState::ChallengeSetup {
+                            rsing_ui::challenge_screen::setup_page(
+                                &setup,
+                                Some(3),
+                                &[],
+                                None,
+                                &mut canvas,
+                            );
+                        } else {
+                            use rsing_ui::contest_screen::{Controls, Focus, Scene};
+                            let controls = Controls {
+                                filter_confirmed: name == "challenge-round-confirmed",
+                                focus: match name {
+                                    "challenge-round-empty" => Focus::Kind,
+                                    "challenge-round-kind" => Focus::Shelf,
+                                    _ => Focus::Start,
+                                },
+                                from_round: name == "challenge-standings-back",
+                                neighbors: challenge.neighbors(&songs),
+                                ..Default::default()
+                            };
+                            let position = challenge.preview_position_ms;
+                            let game = challenge.into();
+                            let view = Scene {
+                                game: &game,
+                                controls: &controls,
+                                library: &songs,
+                                microphones: Some(2),
+                                mic_labels: &[("USB 1".into(), true), ("USB 2".into(), true)],
+                                mic_signals: &party::tests::mic_signals(2),
+                                notice: (name == "challenge-round-error").then_some(
+                                    "This song can't be played. Draw a replacement for free.",
+                                ),
+                                duration: Some(201000.0),
+                                words: position.map(|ms| (&words, ms)),
+                            };
+                            view.draw(state != AppState::ChallengeRound, &mut canvas);
+                        }
                         if state == AppState::ConfirmChallengeExit {
                             draw_confirmation(
                                 AppState::ConfirmChallengeExit,
@@ -4918,7 +5184,10 @@ mod starlight_visual_tests {
                         }
                     }
 
-                    name if name.starts_with("open-mic") || name.starts_with("saved-game") => {
+                    name if name.starts_with("open-mic")
+                        || name.starts_with("saved-game")
+                        || name.starts_with("people-") =>
+                    {
                         let scale = rsing_ui::viewport_scale(wf, hf);
                         let canvas = &mut rsing_ui::stats::Canvas {
                             gpu: &gpu,
@@ -4930,6 +5199,9 @@ mod starlight_visual_tests {
                         };
                         match name.starts_with("open-mic") {
                             true => open_mic::tests::scene(name, canvas),
+                            false if name.starts_with("people-") => {
+                                contest_break::scene(name, canvas)
+                            }
                             false => saved_page::tests::scene(name, canvas),
                         }
                     }
@@ -4946,9 +5218,11 @@ mod starlight_visual_tests {
                             CardPage::new(parent, "")
                         };
                         if name.ends_with("-saved") {
-                            // The second card has a saved game, and the last one too.
+                            // Include both kinds of Challenge on the first card.
                             let round = [("n", "7".into()), ("total", "16".into())];
                             let round = message("Round {n} of {total}", &round);
+                            page.cards[0].challenge = Some(rsing_library::ContestKind::Single);
+                            page.cards[0].saved = Some(format!("{round} +1"));
                             page.cards[1].saved = Some(round);
                             let last = page.cards.len() - 1;
                             let songs = rsing_library::saved_contests::SummaryState::Songs(12);
@@ -5020,6 +5294,7 @@ mod starlight_visual_tests {
                         }
                         let settings = rsing_library::Settings {
                             language,
+                            theme,
                             background_mode: if name.ends_with("-collage") {
                                 "collage".into()
                             } else {
@@ -5036,6 +5311,7 @@ mod starlight_visual_tests {
                                 page.inside = true;
                                 page.song = Some("Paper Lanterns".into());
                             }
+                            "settings-theme" => page.focus(rsing_ui::settings_page::Row::Theme),
                             "settings-list" => page.focus(rsing_ui::settings_page::Row::GroupBy),
                             "settings-list-long" => {
                                 page.focus(rsing_ui::settings_page::Row::Language)
@@ -5117,6 +5393,7 @@ mod starlight_visual_tests {
                         };
                         player_setup::draw_player_select(
                             &players,
+                            false,
                             &levels,
                             Some(&mic),
                             &gpu,
@@ -5190,6 +5467,14 @@ mod starlight_visual_tests {
                         if scene == "mic-test-muted" {
                             state.observe_mics(&[Muted]);
                         }
+                        if matches!(scene, "mic-test-transfer" | "mic-test-unassigned") {
+                            state.select_player(5);
+                            state.select_input(0, Some(1));
+                            if scene == "mic-test-unassigned" {
+                                let transfer = state.resolve_transfer(true).unwrap();
+                                state.select_player(transfer.owners[0]);
+                            }
+                        }
                         let findings = delay_test::samples();
                         let delay_card = match scene {
                             "mic-test-delay" => Some(delay_test::Card::Offer),
@@ -5224,7 +5509,20 @@ mod starlight_visual_tests {
                             wf,
                             hf,
                             &mut regions,
-                        )
+                        );
+                        if let Some(request) = state.transfer() {
+                            microphones::draw_transfer(
+                                request,
+                                dialog_focus,
+                                &gpu,
+                                &mut text,
+                                &mut list,
+                                wf,
+                                hf,
+                                &mut regions,
+                            );
+                            assert_eq!(regions.len(), 2);
+                        }
                     }
                     "medley-results" => results::fixtures::Scene {
                         rows: rows(4),
@@ -5352,6 +5650,7 @@ mod starlight_visual_tests {
                                 6000.0
                             },
                             single: scene != "results-auto",
+                            open_mic: scene == "results-auto",
                             ..Default::default()
                         }
                         .draw(
@@ -5388,9 +5687,12 @@ mod starlight_visual_tests {
                     name if name.starts_with("challenge-setup") => AppState::ChallengeSetup,
                     name if name.starts_with("challenge-round") => AppState::ChallengeRound,
                     "challenge-exit" => AppState::ConfirmChallengeExit,
-                    "challenge-table" | "challenge-final" => AppState::ChallengeTable,
+                    "challenge-table" | "challenge-final" | "challenge-standings-back" => {
+                        AppState::ChallengeTable
+                    }
                     name if name.starts_with("party") => AppState::Party,
                     name if name.starts_with("open-mic") => AppState::OpenMic,
+                    name if name.starts_with("people-") => AppState::ContestBreak,
                     name if name.starts_with("saved-game") => AppState::SavedGame,
                     name if name.starts_with("players") => AppState::PlayerSelect,
                     "confirm-quit" => AppState::ConfirmQuit,
@@ -5438,7 +5740,14 @@ mod starlight_visual_tests {
                     state,
                     AppState::ConfirmQuit | AppState::ConfirmExit | AppState::ConfirmChallengeExit
                 ) {
-                    assert_eq!(regions.len(), 2);
+                    assert_eq!(
+                        regions.len(),
+                        if state == AppState::ConfirmChallengeExit {
+                            3
+                        } else {
+                            2
+                        }
+                    );
                 }
                 // The focus ring at rest, exactly as the game adds it.
                 let mut motion = ui_motion::UiMotion::default();

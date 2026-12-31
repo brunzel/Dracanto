@@ -7,6 +7,7 @@ mod files;
 mod film;
 pub(super) mod help;
 mod keys;
+pub(crate) use keys::key_of;
 #[cfg(test)]
 mod promo;
 mod singer;
@@ -22,11 +23,13 @@ pub(super) use film::Window as VideoWindow;
 use keys::{Held, Labels};
 use rsing_audio::DecodedAudio;
 use rsing_library::{SaveError, SongIndexEntry};
+use rsing_render::PadSign;
 use rsing_ui::editor::{
     draw, Command as Edit, Editor, EditorView, Effect, Grip, Hold, Key, Keymap, Level, Mode,
     Notice, Place, Press, Shortcut, SongState, Target,
 };
 use rsing_ui::i18n::sentences;
+use rsing_ui::pad;
 use rsing_ui::pointer::{Clicks, DOUBLE_CLICK};
 use rsing_ui::ConfirmChoice;
 use singer::Singer;
@@ -85,11 +88,19 @@ impl Setup {
     }
 
     /// What is printed on the keys of a command.
-    fn keys_of(&self, command: Edit) -> Option<String> {
+    pub(super) fn keys_of(&self, command: Edit) -> Option<String> {
         self.keymap
             .chords(command)
             .first()
             .map(|own| self.shown(own))
+    }
+
+    pub(super) fn all_keys_of(&self, command: Edit) -> Vec<String> {
+        self.keymap
+            .chords(command)
+            .iter()
+            .map(|own| self.shown(own))
+            .collect()
     }
 
     fn shown(&self, shortcut: &Shortcut) -> String {
@@ -99,6 +110,10 @@ impl Setup {
     /// For the keys of the song list: which one opens the song here.
     pub fn song_list_hint(&self) -> Option<String> {
         self.keys_of(Edit::Open).map(song_list_hint)
+    }
+
+    pub(super) fn opens(&self, key: KeyCode, held: ModifiersState, typed: Option<char>) -> bool {
+        keys::press(key, held, typed, &self.labels).is_some_and(|press| self.keymap.opens(press))
     }
 
     /// Name the keys that stop what is playing. The texts have the arrows, which
@@ -111,7 +126,7 @@ impl Setup {
             return parts.collect();
         }
         let keys: Vec<_> = keys.iter().map(|key| self.shown(key)).collect();
-        text.replace(ARROWS, &keys.join("/"))
+        pad::arrow_hint(&text.replace(ARROWS, &keys.join("/"))).into_owned()
     }
 
     fn recording_hint(&self) -> String {
@@ -128,7 +143,10 @@ impl Setup {
                 (Edit::EditBpm, "BPM"),
                 (Edit::Leave, "back"),
             ],
-            Mode::Text => return tr("Type the text   ←/→ = other note   Enter = done").to_string(),
+            Mode::Text => {
+                return pad::arrow_hint(tr("Type the text   ←/→ = other note   Enter = done"))
+                    .into_owned()
+            }
             Mode::Bpm(_) => return tr("Type the BPM   Enter = done   Esc = cancel").to_string(),
         };
         let parts = commands.iter().filter_map(|(command, does)| {
@@ -147,6 +165,54 @@ impl Setup {
         };
         let args = [("key", format!("{down}/{up}")), ("does", "VideoGap".into())];
         format!("{}   {stop}", message("{key} = {does}", &args))
+    }
+
+    fn button_key(&self, command: Edit) -> String {
+        let sign = match command {
+            Edit::PlayLineSong => PadSign::West,
+            Edit::Undo => PadSign::LeftShoulder,
+            Edit::Save => PadSign::Start,
+            Edit::Help => PadSign::North,
+            _ => return String::new(),
+        };
+        pad::sign(sign)
+            .or_else(|| self.keys_of(command))
+            .unwrap_or_default()
+    }
+
+    fn controller_hint(editor: &Editor, video: bool) -> String {
+        let pair = |does: &str| pad::caption("PgUp/PgDn", does);
+        let stop = pad::hint("←/→ = stop");
+        if editor.records() {
+            return pad::hint("Your voice is being recorded   ←/→ = stop").into_owned();
+        }
+        if video {
+            return format!("{}    {stop}", pair("VideoGap"));
+        }
+        if editor.playing().is_some() {
+            return stop.into_owned();
+        }
+        if editor.typing_text().is_some() {
+            let field = if editor.mode() == &Mode::Text {
+                tr("Text")
+            } else {
+                "BPM"
+            };
+            return [
+                pad::caption("Type", field),
+                pad::caption("Enter", tr("Done")),
+                pad::caption("Esc", tr("Cancel")),
+            ]
+            .join("    ");
+        }
+        [
+            pad::caption("Enter", tr("Play note")),
+            pair(tr("Pitch")),
+            pad::caption("Type", tr("Text")),
+            pad::actions_hint(),
+            pad::caption("Esc", tr("Back")),
+        ]
+        .join("    ")
     }
 }
 
@@ -269,6 +335,17 @@ impl Session {
         }
     }
 
+    pub(super) fn for_controller(&self) -> Option<&Editor> {
+        if self.busy() || self.question.is_some() || self.help.is_some() || self.composing {
+            return None;
+        }
+        self.editor().filter(|editor| !editor.dragging())
+    }
+
+    pub(super) fn video_visible(&self) -> bool {
+        self.film.layer().is_some()
+    }
+
     fn editor_mut(&mut self) -> Option<&mut Editor> {
         match &mut self.stage {
             Stage::Ready(editor) => Some(editor),
@@ -345,8 +422,7 @@ impl App {
         let now = self.pointer_epoch.elapsed();
         match self.game.state {
             AppState::SongSelect => {
-                let press = keys::press(code, self.modifiers, typed, &self.editor_setup.labels);
-                let opens = press.is_some_and(|press| self.editor_setup.keymap.opens(press));
+                let opens = self.editor_setup.opens(code, self.modifiers, typed);
                 // In a medley the keys do nothing, but they are no search either.
                 if opens && !self.medley.enabled {
                     self.open_editor(now);
@@ -512,6 +588,24 @@ impl App {
             }
             _ => editor.select(target.place()),
         });
+    }
+
+    /// Like the mouse, a controller runs a command independently of the
+    /// player's keyboard layout. Held buttons count as one undo step.
+    pub(super) fn controller_edit(&mut self, command: Edit, repeat: bool) {
+        if self.game.state != AppState::Editor || command == Edit::Open {
+            return;
+        }
+        let Some(session) = self.editor.as_mut() else {
+            return;
+        };
+        if session
+            .for_controller()
+            .is_some_and(|editor| editor.offers(command))
+        {
+            (session.pressed, session.held, session.hold, session.still) = (None, None, None, None);
+            self.run_editor_command(|editor, _| editor.command(command, repeat));
+        }
     }
 
     /// A button does what its key does, but nothing holds it down.
@@ -1196,10 +1290,12 @@ pub(super) fn draw(
         }
     };
     session.size.set(Some((w, h)));
-    let keys = |(command, _)| setup.keys_of(command).unwrap_or_default();
+    let keys = |(command, _)| setup.button_key(command);
     let hold = session.hold.as_ref();
     let video = session.film.layer();
-    let hint = if editor.records() {
+    let hint = if pad::active() {
+        Setup::controller_hint(editor, video.is_some())
+    } else if editor.records() {
         setup.recording_hint()
     } else if video.is_some() {
         setup.video_hint()

@@ -288,8 +288,7 @@ impl Scene<'_> {
             "run-up" | "duet-run-up" => {
                 // Paused in the second line; the notes before it are sung.
                 const GOAL_MS: f64 = 5_400.0;
-                // The number counts first, and then the song runs up to that place.
-                let clock = GOAL_MS - 3_000.0 + (time - 3_000.0).max(0.0);
+                let clock = GOAL_MS + (time - 3_000.0).max(0.0);
                 self.gameplay(
                     clock,
                     GOAL_MS,

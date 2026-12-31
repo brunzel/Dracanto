@@ -142,8 +142,8 @@ fn a_file_that_cannot_be_used_is_kept_once_when_something_new_begins() {
 #[test]
 fn a_state_that_nobody_can_go_on_with_does_not_replace_the_last_one() {
     let (_folder, keeper) = keeper();
-    keeper.save(FILE, &state(12));
-    keeper.save(FILE, &state(13));
+    assert!(keeper.save(FILE, &state(12)));
+    assert!(!keeper.save(FILE, &state(13)));
     assert!(keeper.wait(LONG));
     assert_eq!(found(&keeper), Found::State(state(12)));
     assert!(keeper.take_problem().unwrap().contains("go on"));
@@ -152,7 +152,7 @@ fn a_state_that_nobody_can_go_on_with_does_not_replace_the_last_one() {
 #[test]
 fn whoever_does_not_own_the_files_leaves_them_alone() {
     let nowhere = Keeper::default();
-    nowhere.save(FILE, &state(1));
+    assert!(!nowhere.save(FILE, &state(1)));
     nowhere.delete::<State>(FILE);
     assert_eq!(found(&nowhere), Found::Nothing);
     assert!(nowhere.wait(Duration::ZERO), "nothing to wait for");
@@ -167,6 +167,7 @@ fn what_the_disk_refuses_is_tried_again() {
     fs::write(&obstacle, "in the way").unwrap();
     keeper.save(FILE, &state(1));
     assert!(!keeper.wait(Duration::from_millis(100)));
+    assert_eq!(keeper.progress(FILE), Progress::Refused);
     assert_eq!(found(&keeper), Found::State(state(1)), "not forgotten");
     let problem = keeper.take_problem().unwrap();
     assert!(problem.starts_with(FILE), "{problem}");
@@ -180,6 +181,7 @@ fn what_the_disk_refuses_is_tried_again() {
     assert_eq!(keeper.take_problem(), None, "it is said once");
     fs::remove_file(&obstacle).unwrap();
     assert!(keeper.wait(LONG));
+    assert_eq!(keeper.progress(FILE), Progress::Idle);
     assert_eq!(found(&keeper), Found::State(state(1)));
     assert!(folder.path().join(FILE).exists());
 }

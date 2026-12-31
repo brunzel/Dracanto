@@ -48,7 +48,7 @@ The English text is the key. `crates/rsing-ui/src/i18n.rs` offers:
 | `message("{name} picks the song", &[("name", name)])` | a text with named placeholders |
 | `pad::hint("Enter = select   Esc = back")` | a line with keys, see [Hints with keys](#hints-with-keys) |
 
-Each of the 21 catalogs holds 1,298 texts. A text that is in none of them appears in
+All 21 catalogs have the same keys. A text that is in none of them appears in
 English. Tests report that for the menus and the hints with keys only.
 
 What goes through the catalog:
@@ -108,6 +108,7 @@ one key alone there are `pad::key` and `pad::caption`.
 - A translation has the same parts in the same order, with the same separator: three spaces or
   ` · `.
 - Each part keeps its form, `key = words` or `key: words`. The words are free.
+  The renderer replaces the separator with a space after controller symbols and arrow keys.
 - A new hint names its keys as the table `buttons` in `pad.rs` does. A key that is missing there
   is left out for gamepads.
 - Add it to the list `HINTS` in the tests of `pad.rs`. They check it in all languages.
@@ -117,7 +118,17 @@ one key alone there are `pad::key` and `pad::caption`.
 The pages of the help are whole texts in `docs/help/en` and `docs/help/de`. All other languages
 show the English ones. The page with the keys is the exception: the game makes it from
 `crates/rsing-ui/src/help/keys.rs` through the catalogs, so it speaks every language. Change both
-folders together; a test compares their headings, links and pictures.
+folders together. A test compares their headings, links and pictures.
+
+When F1 opens a page, the game inserts a table of keyboard and controller bindings after
+the target heading. The actions come from `rsing-bin/src/help`, the controller symbols from
+`rsing-bin/src/gamepad/guide.rs`. Descriptions use the regular catalogs where available
+and the article language for additional instructions.
+
+**Planned for later** — Translate the full help into Spanish and French from the English pages.
+Keep the same section IDs, links and pictures. Add both languages to the page and wiki
+checks when their translations are ready. Until then, these two languages use the English
+articles.
 
 ## Adding a language
 
@@ -145,17 +156,19 @@ The layout runs from left to right. No language written from right to left has b
 | Term | Meaning | Translation |
 |---|---|---|
 | Dracanto, Canti | the game and its dragon (KAN-tee) | never |
-| Party | everything for a group: Challenge, Teams, Open Mic | the usual word for it, otherwise "Party" |
-| Challenge | planned duels between friends, never called a tournament | stays "Challenge" in all languages |
+| Party | everything for a group, including Open Mic | the usual word for it, otherwise "Party" |
+| Challenge | planned duels for individuals or teams, never called a tournament | stays "Challenge" in all languages |
+| Everybody against everybody | the individual Challenge | as in sports |
+| League | the Challenge for teams | as in sports |
 | Teams | mode for two or three teams | the word for teams |
-| Tournament | knockout duels up to a final | the word from sports; no other mode has this name |
-| Tic Tac Toe | the game with nine fields | its usual name |
+| Tournament | knockout duels or groups with a fresh draw after each stage | the word from sports; no other mode has this name |
+| Tic Tac Toe | two teams on a board of 9, 16 or 25 fields | its usual name |
 | Open Mic | mode in which guests sing into their phones | never |
-| Contest | Challenge and Teams together, wherever a text means both | the general word, not the one for Tournament |
+| Contest | Everybody against everybody, League, Teams, Tic Tac Toe and Tournament | the general word, not the one for Tournament |
 | VS | between the two names of a duel | stays "VS" |
 | Medley | short parts of several songs in a row | the usual word for it, otherwise "Medley" |
-| Joker | draws another song for a round of a Challenge or of Teams | the word for a wild card |
-| Mode | the rule of one round of a Challenge or of Teams | as in games |
+| Joker | draws another song in a contest | the word for a wild card |
+| Mode | the rule of a contest round | as in games |
 | Standings | table of a Challenge or of Teams | as in sports |
 | Line | one line of the lyrics | not a queue |
 | Line bonus | additional points for well sung lines | |
@@ -174,7 +187,8 @@ Tone and form:
 
 - Talk to the singers directly, warmly and briefly, as a friend would. One person gets the
   informal singular where the language has one. Texts with "you all" or "everyone" address
-  the whole group.
+  the whole group. In German, use “du” for the player at the controls and “ihr” for a
+  group of singers. Keep the same informal tone in the help, dialogs and phone interface.
 - Buttons are one or two words. Explanations are whole, simple sentences.
 - Keys have the names that the catalog of the language already uses. Most keep `Enter`,
   `Esc` and `PgUp`; French has Entrée and Échap, Spanish Intro, Italian Invio, German

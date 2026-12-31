@@ -10,7 +10,7 @@ Mit Dracanto stellt der Entwickler der CMD-Version von [UltraStar Deluxe](https:
 (Challenge, Medley & Duet Mod) diese Version auf eine neue technische Stufe: als neues
 Programm in Rust.
 
-![Version](https://img.shields.io/badge/Version-1.4.2-FF82BD)
+![Version](https://img.shields.io/badge/Version-1.5.0-FF82BD)
 ![Systeme](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Sprachen](https://img.shields.io/badge/Sprachen-21-71E9CF)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-FFC857)
@@ -32,10 +32,17 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 
 ## Funktionen
 
+**Neu in 1.5.0** · Richte eine [Liga](docs/help/de/challenge.md) oder ein
+[Gruppenturnier](docs/help/de/party.md#gruppenturnier) ein und spiele an einem anderen Tag weiter.
+Wenn du ohne Mikrofon mitsingen möchtest, wähle [Singen → Karaoke](docs/help/de/karaoke.md).
+[Alle Änderungen auf Englisch](CHANGELOG.md#150)
+
 - 1 bis 6 Stimmen, Schwierigkeit pro Person
 - Duette
-- Challenge: Duelle nach Plan für 2 bis 9 Leute
-- Teams: 2 oder 3 Teams singen gegeneinander
+- Challenge für 2 bis 24 Spieler oder als Liga mit 2 bis 8 Teams und bis zu 6 Sängern gleichzeitig
+- Tic Tac Toe, K.-o.-Turniere für 3 bis 16 und Gruppenturniere für 3 bis 32 Spieler
+- Wettkämpfe speichern, Sänger auswechseln und an einem anderen Tag weiterspielen
+- 2 oder 3 Teams mit je bis zu 10 Spielern
 - Open Mic: Gäste suchen am Handy Songs aus
 - Handys als Mikrofone, ohne App
 - Filtert den Lautsprecherton aus den Mikrofonen und misst ihre Verzögerung beim Singen
@@ -57,8 +64,12 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
     <td width="50%"><img src="docs/screenshots/de/gameplay.jpg" alt="Zwei singen, mit Noten, Serien und Canti"><br><sub><b>Singen</b></sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/de/results.jpg" alt="Ergebnisse von vier Leuten"><br><sub><b>Ergebnisse</b></sub></td>
+    <td width="50%"><img src="docs/screenshots/de/results.jpg" alt="Ergebnisse von vier Spielern"><br><sub><b>Ergebnisse</b></sub></td>
     <td width="50%"><img src="docs/screenshots/de/themes.jpg" alt="Die sieben eingebauten Designs"><br><sub><b>Sieben Designs</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/help/de/pictures/party-league.jpg" alt="Drei Teams einer Liga mit ihren Spielern"><br><sub><b>Liga</b></sub></td>
+    <td width="50%"><img src="docs/help/de/pictures/party-groups.jpg" alt="Gruppen und Qualifizierte im Turnier"><br><sub><b>Gruppenturnier</b></sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/help/de/pictures/party-table.jpg" alt="Der Zwischenstand der Teams neben dem Plan aller Runden"><br><sub><b>Teams</b></sub></td>
@@ -87,14 +98,14 @@ Installation ist nicht nötig: entpacken und starten.
 
 | Dein Computer | Datei |
 |---|---|
-| Mac mit Apple Silicon, ab macOS 11 | `Dracanto-1.4.2-macos-arm64.zip` |
-| Mac mit Prozessor von Intel, ab macOS 11 | `Dracanto-1.4.2-macos-x64.zip` |
-| PC mit Prozessor von Intel oder AMD, ab Windows 10 | `Dracanto-1.4.2-windows-x64.zip` |
-| Windows 11 auf ARM | `Dracanto-1.4.2-windows-arm64.zip` |
-| Linux-PC mit Prozessor von Intel oder AMD | `Dracanto-1.4.2-linux-x64.tar.gz` |
-| Linux auf ARM mit 64 Bit | `Dracanto-1.4.2-linux-arm64.tar.gz` |
-| NVIDIA Jetson Xavier NX, JetPack 5 | `Dracanto-1.4.2-linux-jetson-r35.tar.gz` |
-| NVIDIA Jetson Orin NX, JetPack 7 | `Dracanto-1.4.2-linux-jetson-r39.tar.gz` |
+| Mac mit Apple Silicon, ab macOS 11 | `Dracanto-1.5.0-macos-arm64.zip` |
+| Mac mit Prozessor von Intel, ab macOS 11 | `Dracanto-1.5.0-macos-x64.zip` |
+| PC mit Prozessor von Intel oder AMD, ab Windows 10 | `Dracanto-1.5.0-windows-x64.zip` |
+| Windows 11 auf ARM | `Dracanto-1.5.0-windows-arm64.zip` |
+| Linux-PC mit Prozessor von Intel oder AMD | `Dracanto-1.5.0-linux-x64.tar.gz` |
+| Linux auf ARM mit 64 Bit | `Dracanto-1.5.0-linux-arm64.tar.gz` |
+| NVIDIA Jetson Xavier NX, JetPack 5 | `Dracanto-1.5.0-linux-jetson-r35.tar.gz` |
+| NVIDIA Jetson Orin NX, JetPack 7 | `Dracanto-1.5.0-linux-jetson-r39.tar.gz` |
 
 Linux braucht glibc ab 2.31, zum Beispiel Ubuntu 20.04.
 
@@ -151,7 +162,7 @@ Dracanto kommt ohne Musik.
   benutzen darfst.
 
 Passen Noten und Aufnahme nicht zusammen, korrigierst du das im
-[Song-Editor](docs/GUIDE.md#edit-a-song) (`Strg+E`).
+[Song-Editor](docs/GUIDE.md#edit-a-song) (`Cmd+E` auf dem Mac, sonst `Strg+E`).
 
 Musik und Texte gehören ihren Urhebern. Auch öffentliches Singen kann eine Erlaubnis brauchen, in
 Deutschland zum Beispiel von der GEMA. Bitte teile hier keine geschützten Dateien.
@@ -188,11 +199,13 @@ denselben Song will, singt zusammen. [Mehr dazu](docs/help/de/open-mic.md)
 | Wo | Tasten |
 |---|---|
 | Menüs | `↑` `↓` wählen · `Enter` bestätigen · `Esc` zurück |
-| Songauswahl | `←` `→` blättern · `↑` `↓` Gruppe · tippen zum Suchen · `Tab` Zufall · `Enter` singen · `Strg+E` Song bearbeiten |
+| Songauswahl | `←` `→` blättern · `↑` `↓` Gruppe · tippen zum Suchen · `Tab` Zufall · `Enter` singen · `Cmd+R` (Mac) oder `Strg+R` Songs neu einlesen · `Cmd+E` (Mac) oder `Strg+E` Song bearbeiten |
 | Beim Singen | `P` oder `Leertaste` Pause · `S` Gesangspause überspringen · `D` Schwierigkeit für alle · `Esc` beenden |
 | Überall | `F1` Hilfe · `F10` Handys · `F11`, am Mac `Cmd+F`: Vollbild · `Bild ↑` `Bild ↓` Lautstärke der Musik |
 
-Alle Tasten stehen in der [Tastenliste](docs/help/de/keys.md).
+Mit `F1` siehst du die Tasten und die Gamepad-Belegung für den aktuellen Bildschirm.
+Auf dem [Gamepad](docs/help/de/gamepad.md) öffnest du mit **View** oder **Share/Create** die Aktionen und die Hilfe.
+Hier findest du die [vollständige Tastenliste](docs/help/de/keys.md).
 
 Das Spiel startet auf Englisch. Deutsch stellst du unter
 **Settings → General → Language** ein.

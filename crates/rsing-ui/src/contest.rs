@@ -11,6 +11,7 @@ mod board;
 mod bracket;
 mod core;
 mod game;
+mod groups;
 mod neighbors;
 pub(crate) mod people;
 pub(crate) mod plan;
@@ -21,6 +22,7 @@ pub use board::{Board, BoardRules, Field};
 pub use bracket::{Bracket, BracketRules, Duel, Stage};
 pub use core::{Core, Member, NotRecorded, Round, Seat, Side, Stake, Standing};
 pub use game::{Call, Game, Start};
+pub use groups::{Group, Groups};
 pub use neighbors::Neighbors;
 pub use people::{Exchange, Refusal};
 pub use plan::{Lineup, SingerLimit, MAX_ROUNDS};
@@ -224,6 +226,8 @@ pub struct Options {
     /// Only for Tic Tac Toe, and only for the Tournament.
     pub board: BoardRules,
     pub bracket: BracketRules,
+    /// Tournament with fresh groups after each phase.
+    pub groups: bool,
     /// Code of the difficulty, the same for everybody.
     pub difficulty: String,
     pub source: Source,
@@ -243,6 +247,7 @@ impl Default for Options {
             choose_singers: false,
             board: BoardRules::default(),
             bracket: BracketRules::default(),
+            groups: false,
             difficulty: rsing_library::DEFAULT_DIFFICULTY.to_string(),
             source: Source::All,
         }
@@ -250,23 +255,48 @@ impl Default for Options {
 }
 
 impl Options {
-    /// The choices that the settings hold.
     pub fn from_settings(settings: &Settings, party: bool) -> Self {
-        Self {
-            modes: selected_modes(settings, party),
+        Self::for_kind(settings, settings_kind(party))
+    }
+
+    /// The independent choices of one contest, before its source is resolved
+    /// against the current folders and playlists.
+    pub fn for_kind(settings: &Settings, kind: ContestKind) -> Self {
+        let board = matches!(kind, ContestKind::Tournament | ContestKind::TicTacToe);
+        let mut options = Self {
+            modes: modes_for(settings, kind),
             duel_share: settings.duel_share,
-            jokers: settings.challenge_jokers as usize,
+            jokers: match kind {
+                ContestKind::Single => settings.challenge_jokers as usize,
+                _ => kind
+                    .jokers()
+                    .map_or(settings.challenge_jokers as usize, |(_, default)| default),
+            },
             handicap: settings.contest_handicap,
             drawn_pairs: settings.drawn_pairs,
-            aborted_counts: settings.aborted_counts,
+            aborted_counts: settings.aborted_counts && !board,
             points_by_score: settings.points_by_score,
             medley_tagged: settings.medley_tagged,
-            choose_singers: false,
-            board: BoardRules::default(),
-            bracket: BracketRules::default(),
             difficulty: settings.difficulty.clone(),
-            source: Source::All,
+            ..Default::default()
+        };
+        if let Some(prefs) = settings.contest_setups.kinds.get(kind.code()) {
+            if let Some((range, _)) = kind.jokers() {
+                options.jokers = prefs.jokers.unwrap_or(options.jokers).min(*range.end());
+            }
+            options.handicap = prefs.handicap.unwrap_or(options.handicap);
+            if let Some(code) = &prefs.difficulty {
+                options.difficulty.clone_from(code);
+            }
+            options.choose_singers = prefs.choose_singers && kind.limits().teams.is_some();
+            options.board.size = prefs.board_size.unwrap_or(3).clamp(3, 5);
+            options.board.hidden_modes = prefs.hidden_modes;
+            options.bracket.third_place = prefs.third_place.unwrap_or(true);
+            options.bracket.best_of_three = prefs.best_of_three;
+            options.bracket.consolation = prefs.consolation;
+            options.groups = kind == ContestKind::Tournament && prefs.groups;
         }
+        options
     }
 
     /// The selected modes that a contest can offer. Without any of them, every round is a
@@ -288,32 +318,61 @@ impl Options {
     }
 }
 
-/// The modes that the settings name. A Challenge and Teams have their own: at
-/// first a Challenge has none, and Teams have the standard selection.
+fn settings_kind(party: bool) -> ContestKind {
+    if party {
+        ContestKind::Teams
+    } else {
+        ContestKind::Single
+    }
+}
+
+/// The two mode selectors on the settings page.
 pub fn selected_modes(settings: &Settings, party: bool) -> Vec<Mode> {
-    let codes = match (&settings.party_modes, party) {
-        (_, false) => &settings.challenge_modes,
-        (Some(codes), true) => codes,
-        (None, true) => return Mode::standard_selection(),
+    modes_for(settings, settings_kind(party))
+}
+
+fn modes_for(settings: &Settings, kind: ContestKind) -> Vec<Mode> {
+    let own = settings
+        .contest_setups
+        .kinds
+        .get(kind.code())
+        .and_then(|setup| setup.modes.as_ref());
+    let codes = match (own, kind) {
+        (Some(codes), _) => codes,
+        (None, ContestKind::Single) => &settings.challenge_modes,
+        (None, ContestKind::Teams) => match &settings.party_modes {
+            Some(codes) => codes,
+            None => return Mode::standard_selection(),
+        },
+        _ => return Vec::new(),
     };
-    let modes = codes.iter().filter_map(|code| Mode::from_code(code));
-    let modes: Vec<_> = modes.collect();
+    let modes: Vec<_> = codes
+        .iter()
+        .filter_map(|code| Mode::from_code(code))
+        .collect();
     // Whoever chose only modes of a later version wants modes.
-    if party && modes.is_empty() && !codes.is_empty() {
+    if kind == ContestKind::Teams && modes.is_empty() && !codes.is_empty() {
         return Mode::standard_selection();
     }
     modes
 }
 
-/// Keep a selection in the settings. The standard one of Teams is not written
-/// out, so that a later version can add to it.
 pub fn save_modes(settings: &mut Settings, party: bool, modes: &[Mode]) {
-    let codes = modes.iter().map(|mode| mode.code().to_string()).collect();
-    if party {
-        settings.party_modes = (modes != Mode::standard_selection()).then_some(codes);
-    } else {
-        settings.challenge_modes = codes;
-    }
+    save_modes_for(settings, settings_kind(party), modes);
+}
+
+/// Preserve legacy values for 1.4.2. The standard selection of Teams can
+/// follow future additions when there is no older selection to override.
+pub fn save_modes_for(settings: &mut Settings, kind: ContestKind, modes: &[Mode]) {
+    let use_default = match kind {
+        ContestKind::Teams => settings.party_modes.is_none() && modes == Mode::standard_selection(),
+        ContestKind::Single => settings.challenge_modes.is_empty() && modes.is_empty(),
+        _ => modes.is_empty(),
+    };
+    let codes = (!use_default).then(|| modes.iter().map(|mode| mode.code().to_string()).collect());
+    settings
+        .contest_setups
+        .edit(kind, |setup| setup.modes = codes);
 }
 
 /// Switch a mode on or off. The order is that of the list.
@@ -323,7 +382,7 @@ pub fn toggle_mode(modes: &mut Vec<Mode>, mode: Mode) {
     *modes = Mode::ALL.into_iter().filter(chosen).collect();
 }
 
-/// Draws songs so that none comes twice before all others had their turn.
+/// Songs that stay out of every draw until the contest ends.
 #[derive(Clone, Debug, Default)]
 pub struct Deck {
     played: HashSet<usize>,
@@ -331,59 +390,6 @@ pub struct Deck {
 }
 
 impl Deck {
-    /// Another song than `current`. Played songs and `offered` alternatives are
-    /// exhausted before either repeats. None if there is no other one.
-    pub fn draw(
-        &mut self,
-        pool: &[usize],
-        current: Option<usize>,
-        offered: &mut HashSet<usize>,
-        random: f64,
-    ) -> Option<usize> {
-        if pool.is_empty() {
-            return None;
-        }
-        // If nothing else is left, try again: a network folder may be back.
-        if pool.iter().all(|i| self.broken.contains(i)) {
-            self.broken.retain(|i| !pool.contains(i));
-        }
-        let pool: Vec<_> = pool
-            .iter()
-            .copied()
-            .filter(|i| !self.broken.contains(i))
-            .collect();
-        if pool.iter().all(|i| self.played.contains(i)) {
-            for i in &pool {
-                self.played.remove(i);
-            }
-        }
-        let eligible: Vec<_> = pool
-            .iter()
-            .copied()
-            .filter(|i| !self.played.contains(i))
-            .collect();
-        if eligible.len() == 1 && current == Some(eligible[0]) {
-            return None;
-        }
-        let mut candidates: Vec<_> = eligible
-            .iter()
-            .copied()
-            .filter(|i| !offered.contains(i))
-            .collect();
-        if candidates.is_empty() {
-            offered.clear();
-            candidates = eligible;
-            if candidates.len() > 1 {
-                candidates.retain(|i| Some(*i) != current);
-            }
-        }
-        let pick =
-            ((random.clamp(0.0, 1.0) * candidates.len() as f64) as usize).min(candidates.len() - 1);
-        let song = candidates[pick];
-        offered.insert(song);
-        Some(song)
-    }
-
     pub fn play(&mut self, songs: impl IntoIterator<Item = usize>) {
         self.played.extend(songs);
     }
@@ -400,9 +406,10 @@ pub struct Songs {
     pub drawn: Vec<usize>,
     /// The rest of a medley, which nobody sees before it is sung.
     surprises: Vec<usize>,
+    /// Every visible proposal, including songs rejected by any side in this round.
     offered: HashSet<usize>,
-    /// What could be drawn beside the drawn ones.
-    others: Vec<usize>,
+    /// Whether a medley could be continued after the last draw.
+    has_others: bool,
 }
 
 impl Songs {
@@ -413,30 +420,49 @@ impl Songs {
 
     /// A medley is shorter if no other song can be played any more.
     pub fn complete(&self, mode: Mode) -> bool {
-        let last = mode.medley().is_some() && !self.drawn.is_empty() && self.others.is_empty();
+        let last = mode.medley().is_some() && !self.drawn.is_empty() && !self.has_others;
         last || self.drawn.len() >= Self::wanted(mode)
     }
 
-    /// Draw the next song, or another one instead of the last.
-    pub fn draw(&mut self, mode: Mode, deck: &mut Deck, pool: &[usize], random: f64) -> bool {
-        let current = if self.complete(mode) {
-            self.drawn.last().copied()
-        } else {
-            None
+    /// One rule for the visible neighbors, random draws and hidden medley tracks.
+    fn available(&self, deck: &Deck, song: &usize) -> bool {
+        !deck.played.contains(song)
+            && !deck.broken.contains(song)
+            && !self.offered.contains(song)
+            && !self.surprises.contains(song)
+    }
+
+    /// Keep the rest of the medley intact. A playlist may list a song more than once.
+    fn can_replace(&self, mode: Mode, pool: &[usize]) -> bool {
+        let Some(plan) = mode.medley() else {
+            return !pool.is_empty();
         };
-        let kept = self.drawn.len() - usize::from(current.is_some());
-        let kept = &self.drawn[..kept];
-        let pool: Vec<_> = pool.iter().copied().filter(|i| !kept.contains(i)).collect();
-        let Some(song) = deck.draw(&pool, current, &mut self.offered, random) else {
+        let kept = self.drawn.len().saturating_sub(1) + self.surprises.len();
+        let mut distinct = HashSet::new();
+        pool.iter()
+            .any(|song| distinct.insert(song) && kept + distinct.len() >= plan.songs)
+    }
+
+    /// Draw the next song, or another one instead of the last. Recheck even a pool
+    /// that was obtained before somebody else exchanged a song.
+    pub fn draw(&mut self, mode: Mode, deck: &Deck, pool: &[usize], random: f64) -> bool {
+        let pool: Vec<_> = pool
+            .iter()
+            .copied()
+            .filter(|i| self.available(deck, i))
+            .collect();
+        let replace = self.complete(mode);
+        if pool.is_empty() || (replace && !self.can_replace(mode, &pool)) {
             return false;
-        };
-        if current.is_some() {
+        }
+        let pick = ((random.clamp(0.0, 1.0) * pool.len() as f64) as usize).min(pool.len() - 1);
+        let song = pool[pick];
+        if replace {
             self.drawn.pop();
         }
         self.drawn.push(song);
-        let other = |i: &usize| *i != song && !deck.broken.contains(i);
-        self.others = pool.into_iter().filter(other).collect();
-        self.surprises.clear();
+        self.offered.insert(song);
+        self.has_others = pool.iter().any(|&i| i != song);
         true
     }
 
@@ -447,8 +473,7 @@ impl Songs {
     }
 
     /// All songs of a medley, with the surprises. They stay the same if the
-    /// round is started again. A surprise is a song that nobody has sung yet, as
-    /// long as there is one, and never one that could not be played.
+    /// round is started again. A small pool gives a shorter medley.
     pub(crate) fn medley(
         &mut self,
         mode: Mode,
@@ -460,16 +485,15 @@ impl Songs {
             return self.drawn.clone();
         };
         while self.drawn.len() + self.surprises.len() < plan.songs {
-            let known = |i: &usize| self.drawn.contains(i) || self.surprises.contains(i);
-            let usable = |i: &usize| !known(i) && !deck.broken.contains(i);
-            let new: Vec<_> = pool.iter().copied().filter(usable).collect();
-            if new.is_empty() {
+            let fresh: Vec<_> = pool
+                .iter()
+                .copied()
+                .filter(|i| self.available(deck, i))
+                .collect();
+            if fresh.is_empty() {
                 break;
             }
-            let fresh = new.iter().copied().filter(|i| !deck.played.contains(i));
-            let fresh: Vec<_> = fresh.collect();
-            let from = if fresh.is_empty() { &new } else { &fresh };
-            self.surprises.push(from[rng.below(from.len())]);
+            self.surprises.push(fresh[rng.below(fresh.len())]);
         }
         self.all()
     }
@@ -483,7 +507,6 @@ impl Songs {
     pub fn remove(&mut self, song: Option<usize>) {
         self.drawn.retain(|i| Some(*i) != song);
         self.surprises.retain(|i| Some(*i) != song);
-        self.others.retain(|i| Some(*i) != song);
     }
 }
 
@@ -492,8 +515,22 @@ impl Songs {
 mod evening_tests;
 
 #[cfg(test)]
+mod pool_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Enough unique songs even for a long tournament with a second bracket.
+    pub(super) const POOL: [usize; 128] = {
+        let mut pool = [0; 128];
+        let mut i = 0;
+        while i < pool.len() {
+            pool[i] = i;
+            i += 1;
+        }
+        pool
+    };
 
     #[test]
     fn a_contest_is_what_it_always_was_out_of_the_box() {
@@ -579,7 +616,15 @@ mod tests {
         toggle_mode(&mut modes, Mode::Joker);
         toggle_mode(&mut modes, Mode::Duel);
         save_modes(&mut settings, true, &modes);
-        assert_eq!(settings.party_modes.as_ref().unwrap().len(), 19);
+        assert_eq!(
+            settings.contest_setups.kinds["teams"]
+                .modes
+                .as_ref()
+                .unwrap()
+                .len(),
+            19
+        );
+        assert!(settings.party_modes.is_none());
         assert_eq!(selected_modes(&settings, true), modes);
         assert!(selected_modes(&settings, false).is_empty());
         toggle_mode(&mut modes, Mode::Duel);
@@ -591,6 +636,10 @@ mod tests {
         // A Challenge has its own, and the standard selection is one of many.
         save_modes(&mut settings, false, &Mode::standard_selection());
         assert_eq!(selected_modes(&settings, false).len(), 19);
+        assert!(settings.challenge_modes.is_empty());
+        assert!(Options::for_kind(&settings, ContestKind::League)
+            .modes
+            .is_empty());
         let mut one = vec![Mode::Blind];
         toggle_mode(&mut one, Mode::Blind);
         assert!(one.is_empty());
@@ -611,17 +660,17 @@ mod tests {
 
     #[test]
     fn a_medley_draws_its_songs_one_after_the_other() {
-        let (mut deck, mut songs) = (Deck::default(), Songs::default());
+        let (deck, mut songs) = (Deck::default(), Songs::default());
         let pool: Vec<_> = (0..9).collect();
         for i in 0..5 {
             assert!(!songs.complete(Mode::Medley), "{i}");
-            assert!(songs.draw(Mode::Medley, &mut deck, &pool, 0.5));
+            assert!(songs.draw(Mode::Medley, &deck, &pool, 0.5));
         }
         assert!(songs.complete(Mode::Medley));
         let before = songs.drawn.clone();
         assert_eq!(before.iter().collect::<HashSet<_>>().len(), 5);
         // Now the last one is replaced.
-        assert!(songs.draw(Mode::Medley, &mut deck, &pool, 0.5));
+        assert!(songs.draw(Mode::Medley, &deck, &pool, 0.5));
         assert_eq!(songs.drawn[..4], before[..4]);
         assert_ne!(songs.drawn[4], before[4]);
         assert_eq!(
@@ -632,9 +681,9 @@ mod tests {
 
     #[test]
     fn the_surprises_of_a_medley_stay_the_same() {
-        let (mut deck, mut songs) = (Deck::default(), Songs::default());
+        let (deck, mut songs) = (Deck::default(), Songs::default());
         let pool: Vec<_> = (0..9).collect();
-        assert!(songs.draw(Mode::MedleySurprise, &mut deck, &pool, 0.0));
+        assert!(songs.draw(Mode::MedleySurprise, &deck, &pool, 0.0));
         assert!(songs.complete(Mode::MedleySurprise));
         let queue = songs.medley(Mode::MedleySurprise, &pool, &deck, &mut Lcg(1));
         assert_eq!(queue.iter().collect::<HashSet<_>>().len(), 5);
@@ -653,7 +702,7 @@ mod tests {
     fn a_surprise_that_cannot_be_played_does_not_come_back() {
         let (mut deck, mut songs) = (Deck::default(), Songs::default());
         let pool: Vec<_> = (0..5).collect();
-        assert!(songs.draw(Mode::MedleySurprise, &mut deck, &pool, 0.0));
+        assert!(songs.draw(Mode::MedleySurprise, &deck, &pool, 0.0));
         let queue = songs.medley(Mode::MedleySurprise, &pool, &deck, &mut Lcg(1));
         assert_eq!(queue.len(), 5);
         let broken = Some(queue[2]);
@@ -667,13 +716,13 @@ mod tests {
     #[test]
     fn a_medley_begins_with_the_songs_that_can_be_played() {
         let (mut deck, pool) = (Deck::default(), [0, 1, 2, 3, 4]);
-        let draw = |songs: &mut Songs, deck: &mut Deck| {
+        let draw = |songs: &mut Songs, deck: &Deck| {
             while !songs.complete(Mode::Medley) {
                 assert!(songs.draw(Mode::Medley, deck, &pool, 0.3));
             }
         };
         let mut songs = Songs::default();
-        draw(&mut songs, &mut deck);
+        draw(&mut songs, &deck);
         assert_eq!(songs.drawn.len(), 5);
         for left in (1..5).rev() {
             let broken = Some(songs.drawn[0]);
@@ -681,21 +730,21 @@ mod tests {
             songs.remove(broken);
             assert!(songs.complete(Mode::Medley), "{left} songs");
             // There is no other one, not even for a joker.
-            assert!(!songs.draw(Mode::Medley, &mut deck, &pool, 0.3));
+            assert!(!songs.draw(Mode::Medley, &deck, &pool, 0.3));
             let queue = songs.medley(Mode::Medley, &pool, &deck, &mut Lcg(1));
             assert_eq!((queue.len(), queue), (left, songs.drawn.clone()));
             // The next round knows the broken ones already.
             let mut next = Songs::default();
-            draw(&mut next, &mut deck);
+            draw(&mut next, &deck);
             assert_eq!(next.drawn.len(), left);
         }
-        // Without a single one, everything is tried again.
+        // With no playable songs left the pool stays empty.
         let last = songs.drawn.first().copied();
         deck.discard(last);
         songs.remove(last);
         assert!(!songs.complete(Mode::Medley));
-        draw(&mut songs, &mut deck);
-        assert_eq!(songs.drawn.len(), 5);
+        assert!(!songs.draw(Mode::Medley, &deck, &pool, 0.3));
+        assert!(songs.drawn.is_empty());
     }
 
     #[test]
@@ -714,21 +763,20 @@ mod tests {
     }
 
     #[test]
-    fn surprises_repeat_no_song_before_the_others_were_sung() {
+    fn surprises_never_repeat_a_song_even_if_the_medley_becomes_shorter() {
         for seed in 0..20 {
             let (mut deck, mut songs) = (Deck::default(), Songs::default());
             let pool: Vec<_> = (0..10).collect();
             deck.play(5..10);
-            assert!(songs.draw(Mode::MedleySurprise, &mut deck, &pool, 0.0));
+            assert!(songs.draw(Mode::MedleySurprise, &deck, &pool, 0.0));
             let mut queue = songs.medley(Mode::MedleySurprise, &pool, &deck, &mut Lcg(seed));
             queue.sort_unstable();
             assert_eq!(queue, [0, 1, 2, 3, 4], "{seed}");
-            // With too few new songs, the others are better than nothing.
             deck.play([1, 2]);
             let mut songs = Songs::default();
-            assert!(songs.draw(Mode::MedleySurprise, &mut deck, &pool, 0.0));
+            assert!(songs.draw(Mode::MedleySurprise, &deck, &pool, 0.0));
             let queue = songs.medley(Mode::MedleySurprise, &pool, &deck, &mut Lcg(seed));
-            assert_eq!(queue.len(), 5);
+            assert_eq!(queue.len(), 3);
             assert!([0, 3, 4].iter().all(|song| queue.contains(song)));
         }
     }

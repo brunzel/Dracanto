@@ -12,7 +12,7 @@ den Zeilenbonus.
 - Der Zeilenbonus beginnt, wenn 40 % einer Zeile getroffen sind, und ist bei 90 % voll. Ohne den
   [Zeilenbonus](settings.md#zeilenbonus) bringen die Noten allein die 10.000 Punkte.
 - Mit [Gemeinsam singen](settings.md#gemeinsam-singen) teilen sich alle Sänger eines Songs ihren
-  Durchschnitt.
+  Durchschnitt. Im Songmenü gilt **Gemeinsam singen** nur für den gewählten Song. Die gespeicherte Einstellung bleibt gleich.
 
 ## Schwierigkeit
 

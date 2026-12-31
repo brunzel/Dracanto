@@ -57,13 +57,16 @@ In the settings you can [leave out the lyrics](settings.md#search-the-lyrics-too
 ## The song menu
 
 `F8` opens a menu for the selected song. It shows only what is possible.
+Use `↑` and `↓` or the shoulder buttons to move between entries. Press `Enter`, the
+confirm button or `Start` to choose the highlighted action. The keyboard shortcuts
+shown beside the entries also work while the menu is open.
 
 ![The song menu with everything that can be done with the selected song](pictures/song-menu.jpg)
 
 | Entry | What it does |
 |---|---|
-| **Sing** | starts the song, like `Enter` |
-| **Sing together** | first choose who sings, then this song starts |
+| **Sing** | starts the song |
+| **Sing together** | choose singers and share their average for this song only, without records |
 | **Medley with this song** | begins a list for a [medley](medley.md) with this song, like `F9` |
 | **Medley of 5 random songs** | sings [five songs of the group](medley.md#from-the-song-selection) at once, like `F2` |
 | **Medley from this group** | sings up to 90 songs of the group in random order, a playlist in its own order |
@@ -72,9 +75,10 @@ In the settings you can [leave out the lyrics](settings.md#search-the-lyrics-too
 | **Ranking** | shows [everybody who sang the song](#the-ranking) |
 | **Random song from all groups** | goes to another song, like `Shift+Tab` |
 | **Playback without singing** | [plays songs at random](#playback-without-singing), like `F7` |
-| **Read the songs again** | looks for [new songs](songs.md#new-songs) in your folders, like `Ctrl+R` |
+| **Read the songs again** | looks for [new songs](songs.md#new-songs) in your folders, like `Ctrl+R` (`Cmd+R` on a Mac) |
+| **Song from a MIDI file** | opens the [MIDI converter](editor.md#songs-from-midi-files) |
 | **Check song file** | [looks for mistakes](editor.md#check-a-song-file) in the notes |
-| **Edit song** | opens the [song editor](editor.md) |
+| **Edit song** | opens the [song editor](editor.md), like `Ctrl+E` (`Cmd+E` on a Mac) |
 
 <!-- id: Ranking -->
 ## The ranking
@@ -133,8 +137,9 @@ or puts them in a random order. **Most sung** and the playlists keep their own o
 
 ## Edit a song
 
-`Ctrl+E` opens the selected song in the [song editor](editor.md), on a Mac also
-`Cmd+E`. `Ctrl+M` opens the page for songs [from MIDI files](editor.md#songs-from-midi-files).
+`Ctrl+E` (`Cmd+E` on a Mac) opens the selected song in the [song editor](editor.md). The current
+shortcut appears at the bottom of the screen and in the song menu. `Ctrl+M` opens the
+[MIDI converter](editor.md#songs-from-midi-files), even on a Mac. macOS reserves `Cmd+M`.
 
 ---
 

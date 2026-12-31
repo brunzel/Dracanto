@@ -298,10 +298,39 @@ fn the_songs_begin_by_themselves_and_the_phones_count_down_with_the_pages() {
 }
 
 #[test]
+fn microphone_settings_pause_auto_start_and_keep_the_queue_table_and_check() {
+    use crate::gamepad::tests::{press as pad, KeysAgain};
+    use rsing_platform::gamepad::Button;
+
+    let _reset = KeysAgain;
+    let (mut app, _evening, _) = automatic(&["One"]);
+    for table in [false, true] {
+        app.open_mic.page.table = table;
+        pad(&mut app, Button::LeftShoulder);
+        assert_eq!(app.game.state, AppState::PitchTest);
+        wait(&mut app, 60);
+        assert!(app.open_mic.check.is_none());
+        assert_eq!(app.phone_desk.room().unwrap().queue().len(), 1);
+        pad(&mut app, Button::East);
+        assert_eq!(app.game.state, AppState::OpenMic);
+        assert_eq!(app.open_mic.page.table, table);
+    }
+    app.open_mic.page.table = false;
+    app.key_down(KeyCode::Enter, None);
+    assert_eq!(app.checked_players(), Some(2));
+    app.open_mic_target(Target::Microphones);
+    wait(&mut app, 60);
+    assert_eq!(app.game.state, AppState::PitchTest);
+    app.key_down(KeyCode::Escape, None);
+    assert_eq!(app.checked_players(), Some(2));
+    assert_eq!(app.game.players.names, ["Ada", "Bob"]);
+}
+
+#[test]
 fn nothing_begins_below_the_help_a_list_or_the_picture_and_never_after_the_last_round() {
     let (mut app, _evening, _) = automatic(&["One"]);
     wait(&mut app, 9);
-    for key in [KeyCode::F1, phones::KEY] {
+    for key in [KeyCode::F1, phones::KEY, KeyCode::KeyM] {
         app.key_down(key, None);
         wait(&mut app, 60);
         assert!(app.open_mic.check.is_none(), "{key:?}");
@@ -377,6 +406,77 @@ fn esc_puts_the_group_back_and_waits_until_somebody_goes_on() {
     app.key_down(KeyCode::Escape, None);
     wait(&mut app, 60);
     assert_eq!((waiting(&app), app.open_mic.check.is_none()), (1, true));
+}
+
+fn standings_with_waiting_pair() -> (App, Evening) {
+    let (mut app, evening) = evening(&["One"]);
+    for name in ["Ada", "Ben"] {
+        wish(&app, join(&app, name), "keyOne");
+    }
+    let scores = (0..20)
+        .map(|p| (format!("Singer {p}"), p * 100))
+        .collect::<Vec<_>>();
+    app.open_mic.page.record("One", &scores);
+    (app, evening)
+}
+
+#[test]
+fn cancelling_the_mic_check_returns_to_the_same_page_of_the_standings() {
+    use crate::gamepad::tests::{press as pad, KeysAgain};
+    use rsing_platform::gamepad::Button;
+    let _reset = KeysAgain;
+    let (mut app, _evening) = standings_with_waiting_pair();
+    app.key_down(KeyCode::ArrowDown, None);
+    for back in 0..4 {
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.checked_players(), Some(2));
+        match back {
+            0 => app.key_down(KeyCode::Escape, None),
+            1 => pad(&mut app, Button::East),
+            2 => app.mouse_button(winit::event::MouseButton::Right, true),
+            _ => app.open_mic_target(Target::Back),
+        }
+        assert!(app.open_mic.check.is_none());
+        assert!(app.open_mic.page.table);
+        assert_eq!(app.open_mic.page.table_page, 1);
+        assert_eq!(app.phone_desk.room().unwrap().queue().len(), 1);
+    }
+    app.key_down(KeyCode::Escape, None);
+    assert!(!app.open_mic.page.table);
+    assert_eq!(app.game.state, AppState::OpenMic);
+}
+
+#[test]
+fn the_standings_and_the_microphone_check_do_not_control_hidden_guests_or_wishes() {
+    let (mut app, _evening) = standings_with_waiting_pair();
+    for key in [
+        KeyCode::ArrowDown,
+        KeyCode::Space,
+        KeyCode::Delete,
+        KeyCode::F2,
+    ] {
+        app.key_down(key, None);
+    }
+    assert_eq!(app.game.state, AppState::OpenMic);
+    assert_eq!(app.open_mic.page.table_page, 1);
+    assert_eq!(app.open_mic.page.guest, 0);
+    assert!(!app.phone_guests()[0].organizer);
+    assert_eq!(app.phone_desk.room().unwrap().queue().len(), 1);
+    app.key_down(KeyCode::Escape, None);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    assert!(!app.open_mic.page.table);
+    app.open_mic_target(Target::StartOver);
+    assert_eq!(app.open_mic.page.played, 1);
+    app.key_down(KeyCode::Enter, None);
+    for key in [KeyCode::Tab, KeyCode::ArrowDown, KeyCode::F2] {
+        app.key_down(key, None);
+    }
+    assert_eq!(app.checked_players(), Some(2));
+    assert!(!app.open_mic.page.table);
+    assert_eq!(app.open_mic.page.guest, 0);
+    app.key_down(KeyCode::Escape, None);
+    app.key_down(KeyCode::Escape, None);
+    assert_eq!(app.game.state, AppState::PartyMenu);
 }
 
 #[test]
@@ -468,6 +568,69 @@ fn a_guest_stays_when_the_profile_is_deleted() {
         (guests[0].name.as_str(), &guests[0].profile),
         ("Papa", &None)
     );
+}
+
+#[test]
+fn the_phones_leave_lyrics_out_of_the_search_when_the_game_does() {
+    let (mut app, _evening) = evening(&["One"]);
+    app.game.library[0].metadata.genre = vec!["Swing".into()];
+    app.game.library[0].lyrics = rsing_library::search::SearchText::new("an amber lamp".into());
+    for enabled in [true, false, true] {
+        app.settings.search_lyrics = enabled;
+        app.offer_songs();
+        let songs = app.phone_desk.room().unwrap().songs();
+        assert_eq!(songs.search("amber").count, usize::from(enabled));
+        assert_eq!(songs.search("swing amber").count, usize::from(enabled));
+        assert_eq!(songs.search("swing").count, 1);
+    }
+}
+
+#[test]
+fn an_organizer_cannot_start_under_help_and_can_hold_the_results() {
+    use rsing_phone::room::Order;
+    let (mut app, _evening, [guest, _]) = automatic(&["One"]);
+    let order = |app: &App, order| {
+        assert!(app
+            .phone_desk
+            .room()
+            .unwrap()
+            .organize(guest.0, guest.1, order))
+    };
+    app.key_down(KeyCode::Space, None);
+    app.key_down(KeyCode::F1, None);
+    order(&app, Order::Start);
+    app.follow_open_mic(16.0);
+    assert!(app.open_mic.check.is_none());
+    app.key_down(KeyCode::Escape, None);
+    wait(&mut app, 11);
+    assert!(app.open_mic.check.is_some());
+    app.key_down(KeyCode::F1, None);
+    order(&app, Order::Start);
+    app.follow_open_mic(16.0);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    app.key_down(KeyCode::Escape, None);
+    hear(&mut app);
+    wait(&mut app, 21);
+    app.open_mic.page.rounds = Some(1);
+    sing(&mut app);
+    assert!(app.open_mic.page.finished());
+    wait(&mut app, 1);
+    order(&app, Order::Automatic { on: false });
+    wait(&mut app, 25);
+    assert_eq!(app.game.state, AppState::Results);
+    assert!(!app.open_mic.page.automatic.runs());
+    order(&app, Order::Automatic { on: true });
+    wait(&mut app, 1);
+    assert!(app.open_mic.page.automatic.runs());
+    app.key_down(KeyCode::F1, None);
+    app.key_down(KeyCode::Escape, None);
+    wait(&mut app, 25);
+    assert_eq!(app.game.state, AppState::Results);
+    app.key_down(KeyCode::KeyA, None);
+    wait(&mut app, 21);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    wait(&mut app, 11);
+    assert!(app.open_mic.check.is_none());
 }
 
 #[test]

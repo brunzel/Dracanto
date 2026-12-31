@@ -18,8 +18,8 @@ impl App {
         settings: &rsing_library::Settings,
         singers: usize,
     ) -> Vec<Difficulty> {
-        if self.in_contest() {
-            let common = Difficulty::parse(&settings.difficulty);
+        if let Some(game) = &self.contest.game {
+            let common = Difficulty::parse(&game.options().difficulty);
             vec![common.unwrap_or(Difficulty::Easy); singers]
         } else {
             rsing_ui::difficulty::of_players(settings, singers)
@@ -52,9 +52,12 @@ impl App {
         if stored.iter().any(|level| *level != stored[0]) {
             return;
         }
-        // A duel must not touch the levels chosen for the other modes.
-        let own = if self.in_contest() { 0 } else { singers };
-        rsing_ui::difficulty::set_for_all(&mut self.settings, own, next);
+        if let Some(game) = &mut self.contest.game {
+            game.core_mut().set_difficulty(next);
+            self.keep_contest();
+            return;
+        }
+        rsing_ui::difficulty::set_for_all(&mut self.settings, singers, next);
         self.save_settings();
     }
 }
@@ -100,10 +103,12 @@ impl LevelChip {
 
     fn label(level: Difficulty, key: bool) -> String {
         let name = tr(level.as_str());
-        if key {
-            format!("{name} · D")
-        } else {
-            name.to_string()
+        if !key {
+            return name.to_string();
+        }
+        match pad::sign(rsing_render::PadSign::West) {
+            Some(sign) => format!("{sign} {name}"),
+            None => format!("{name} · D"),
         }
     }
 
@@ -154,6 +159,7 @@ impl LevelChip {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_player_select(
     ps: &rsing_ui::PlayerSelectState,
+    together: bool,
     levels: &[Difficulty],
     mic: Option<&microphones::SetupMic>,
     gpu: &Gpu,
@@ -165,7 +171,7 @@ pub(super) fn draw_player_select(
 ) {
     let margin_x = w * 0.06;
     let title_y = h * 0.10;
-    let title = tr("Who is taking the stage?");
+    let title = tr("Who's singing?");
     let title_font = FontSpec::heading(ui_height(w, h, 0.085));
     let (_, th) = text.measure(title, title_font, None);
     text_draw(
@@ -188,7 +194,11 @@ pub(super) fn draw_player_select(
         rule_h / 2.0,
         ACCENT,
     );
-    let hint = tr("Select a player to choose a profile. Unassigned players are guests.");
+    let hint = if together {
+        tr("Share the average score for this song. No records.")
+    } else {
+        tr("Select a player to choose a profile. Unassigned players are guests.")
+    };
     let hint_font = FontSpec::body(ui_height(w, h, 0.032));
     let hint_y = title_y + th + h * 0.012 + rule_h + h * 0.02;
     text_draw(
@@ -363,7 +373,11 @@ pub(super) fn draw_player_select(
         ps.focus == ps.start_focus() + 1,
     );
     c.label(
-        &ps.setup_hint(),
+        &pad::with_actions(&format!(
+            "{}   {}",
+            ps.setup_hint(),
+            pad::caption("F10", tr("Phone QR code"))
+        )),
         80.0,
         676.0,
         17.0,
@@ -469,6 +483,19 @@ mod tests {
     }
 
     #[test]
+    fn the_difficulty_chip_uses_the_same_button_prefix_as_the_other_controls() {
+        let name = tr(Easy.as_str());
+        pad::set_look(None);
+        assert_eq!(LevelChip::label(Easy, true), format!("{name} · D"));
+        let look = pad::Look::default();
+        pad::set_look(Some(look));
+        let button = look.sign(rsing_render::PadSign::West);
+        assert_eq!(LevelChip::label(Easy, true), format!("{button} {name}"));
+        assert_eq!(LevelChip::label(Easy, false), name);
+        pad::set_look(None);
+    }
+
+    #[test]
     fn the_key_and_the_chip_change_the_selected_singer_only() {
         let mut stage = Stage::new("chip", 3);
         stage.app.key_down(KeyCode::ArrowRight, None);
@@ -518,10 +545,23 @@ mod tests {
         stage.sing();
         let players = ["A", "B"].map(String::from).to_vec();
         stage.app.contest.game = rsing_ui::challenge::Challenge::new(players, 1, 1).map(Into::into);
-        assert_eq!(stage.app.round_difficulties(2), [Medium; 2]);
-        // Even while singing, the duel only moves the common level.
+        let game = stage.app.contest.game.as_mut().unwrap();
+        game.core_mut().set_difficulty(Hard);
+        let before = game.core().revision();
+        assert_eq!(stage.app.round_difficulties(2), [Hard; 2]);
+        // Configure the synthetic stage directly. Contests refuse a chart without audio.
+        let Screen::Gameplay(mut session) = std::mem::replace(&mut stage.app.screen, Screen::None)
+        else {
+            unreachable!()
+        };
+        stage.app.configure_engine(&mut session.engine);
+        assert_eq!(session.engine.difficulties(), [Hard; 2]);
+        stage.app.screen = Screen::Gameplay(session);
         stage.app.change_round_difficulty();
+        assert_eq!(stage.app.round_difficulties(2), [Easy; 2]);
+        assert!(stage.app.contest.game.as_ref().unwrap().core().revision() > before);
         stage.app.contest.game = None;
+        assert_eq!(stage.app.round_difficulties(2), [Medium, Hard]);
         assert_eq!(stage.app.settings.player_difficulties, ["", "hard"]);
     }
 

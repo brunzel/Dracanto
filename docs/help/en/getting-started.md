@@ -6,7 +6,7 @@ up to six microphones and shows how well each of you hits the notes.
 ## Before the first song
 
 1. **Add songs.** Dracanto comes without music. Put your song folders into the
-   song library and press `Ctrl+R` in the song selection. [Songs](songs.md) says where the library
+   song library and press `Ctrl+R` (`Cmd+R` on a Mac) in the song selection. [Songs](songs.md) says where the library
    is and what belongs in a song folder.
 2. **Check the microphones.** Open **Settings → Microphones → Assign and test
    microphones** and speak into each microphone. The level of its player must move.
@@ -26,19 +26,21 @@ up to six microphones and shows how well each of you hits the notes.
 
 The version stands beside the name of the game.
 
-**Sing** and **Party** open a page with cards, one for each mode. A card says what the mode is and how many
-people and microphones you need. `←`, `→` or `Tab` choose a card, `Enter` opens it. The game remembers the
-card that you opened last, also after a restart. If that was **Normal**, `Enter` twice in the main menu leads
-to the players. `Esc` always leads back one level, from a mode to its page and from there to the main menu.
+Under **Sing** or **Party**, choose a mode with `←` and `→` or the D-pad. The numbers below
+each symbol show how many people can play and how many microphones you need. Press `Enter`
+to open the mode. Press `↓` for **Back** and `↑` to return to the same mode. The game remembers
+the last mode you opened, even after a restart.
 
-If a card says **Continue**, a game of another day is saved, and the card shows how far it is. `Enter`
-opens a small page with **Continue** and a new one. So far, [Open Mic](open-mic.md#go-on-another-day) keeps its
-evening.
+![Party menu showing the player and microphone counts for all five modes](pictures/party-menu.jpg)
+
+Look below a Party mode for your saved game. A **+1** under Challenge means you have a
+second saved game. Choose **Continue** to check the [players](party.md#players) and **Go on**
+when everyone is ready. [Open Mic](open-mic.md#go-on-another-day) saves the whole evening.
 
 <!-- id: Sing -->
 ### Sing
 
-| Card | What it is |
+| Mode | What it is |
 |---|---|
 | **Normal** | one song for 1–6 [players](players.md), with points |
 | **Medley** | [excerpts](medley.md) of several songs in a row |
@@ -47,10 +49,12 @@ evening.
 <!-- id: Party -->
 ### Party
 
-| Card | What it is |
+| Mode | What it is |
 |---|---|
-| **Challenge** | [planned duels](challenge.md) for 2–9 people with two microphones |
+| **Challenge** | [planned duels](challenge.md) for 2–24 people or 2–8 teams |
 | **Teams** | [two or three teams](party.md), and every team sings in every round |
+| **Tic Tac Toe** | [two teams sing for a line](party.md#tic-tac-toe) |
+| **Tournament** | [knockout duels](party.md#tournament) for 3–16 or [groups](party.md#group-tournament) for 3–32 people |
 | **Open Mic** | guests [choose songs on their phones](open-mic.md) and sing into them |
 
 ## Find your way
@@ -59,8 +63,9 @@ You can use the keyboard, the mouse or a [gamepad](gamepad.md).
 
 - The arrow keys choose something, `Enter` opens it.
 - `Esc` or a right-click goes back.
-- `F1` opens this help on every screen, with the page about that screen. A running song pauses. In the
-  [song editor](editor.md), `F1` shows all commands with their keys instead.
+- Press `F1` to see the keys and controller buttons for the current screen. The instructions
+  follow the table. Opening help pauses a song. In the [song editor](editor.md), you can
+  also change the keys in the list of commands.
 - `Page Up` and `Page Down` make the music louder and quieter wherever it plays: a song, a preview or
   the music behind the menus. In lists and in this help they turn pages.
 - `F11` turns the full screen on and off, on a Mac `Cmd+F`.
@@ -71,13 +76,13 @@ page [Keys at a glance](keys.md).
 
 ## This help
 
-`↑` and `↓` choose a page in the list on the left. `→` or `Enter` goes into the page:
-there `↑` and `↓` scroll, and `←` leads back to the list. `Page Up`, `Page Down`, the wheel
-of the mouse and the bar at the right edge scroll at any time.
+Help opens in the text on the right. Scroll with `↑` and `↓` or the D-pad.
+Press `←` to move to the page list, use `↑` and `↓` to pick a page, then press `→` or
+`Enter` to read it. You can also use `Page Up`, `Page Down`, the mouse wheel or the scroll bar.
 
-Type a word to search in all pages. `Tab` goes from link to link and to the pictures,
-`Enter` opens them. A picture then fills the window. `Esc` leads back from a link, then to
-the list and finally out of the help. `F1` closes it at once.
+Type a word to search all pages. Use `Tab` to select links and pictures and `Enter` to open
+them. `Esc` goes back one step. If you have just opened help, `Esc` closes it.
+`F1` closes help at any time.
 
 ---
 

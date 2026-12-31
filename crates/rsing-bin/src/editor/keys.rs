@@ -66,7 +66,7 @@ pub(super) fn keys() -> impl Iterator<Item = &'static (KeyCode, Key)> {
     KEYS.iter().chain(OTHERS)
 }
 
-fn key_of(code: KeyCode) -> Option<Key> {
+pub(crate) fn key_of(code: KeyCode) -> Option<Key> {
     keys().find(|(own, _)| *own == code).map(|(_, key)| *key)
 }
 
@@ -299,6 +299,7 @@ mod tests {
         for (code, more) in [
             (KeyCode::KeyQ, NONE),
             (KeyCode::KeyH, NONE),
+            (KeyCode::KeyM, NONE),
             (KeyCode::Space, NONE),
             (KeyCode::Digit4, shift),
         ] {

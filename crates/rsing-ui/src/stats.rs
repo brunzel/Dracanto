@@ -4,6 +4,7 @@ use crate::{
     starlight,
 };
 use rsing_library::stats::{Cell, Page, Query, Row, Subject, View, PAGE_SIZE, ROWS_READ};
+use rsing_library::{stats::ContestStatus, ContestKind};
 use rsing_render::*;
 
 use crate::scroll_bar::Grab;
@@ -36,11 +37,14 @@ pub const ENTRIES: [Entry; 10] = [
     entry(View::Songs, "Most sung", "music_note", true),
     entry(View::Artists, "Artists", "disc", false),
     entry(View::NeverSung, "Never sung", "search", false),
-    entry(View::Players, "Singing stars", "users", true),
+    entry(View::Players, "Most active singers", "users", true),
     entry(View::Averages, "Best average", "sparkle", false),
-    entry(View::Contestants, "Challenge", "crown", true),
+    entry(View::Contestants, "Contests", "crown", true),
     entry(View::History, "History", "playlist", false),
 ];
+/// Filters for the two pages of contests.
+pub const STATUS: usize = 10;
+pub const KIND: usize = 12;
 /// Id of the button that deletes results.
 pub const ERASE: usize = 43;
 /// Id of the button that opens the results from UltraStar.
@@ -166,8 +170,12 @@ impl StatsState {
                 )
             })
     }
+    fn about_contests(&self) -> bool {
+        matches!(self.query.view, View::Contestants | View::Contests)
+    }
     pub fn filters_active(&self) -> bool {
-        !self.query.search.is_empty()
+        (self.about_contests() && (self.query.kind.is_some() || self.query.status.is_some()))
+            || !self.query.search.is_empty()
             || !self.query.category.is_empty()
             || (!self.query.player.is_empty() && !self.player_detail())
             || !self.query.difficulty.is_empty()
@@ -190,6 +198,7 @@ impl StatsState {
         q.since = 0;
         q.until = i64::MAX;
         q.status = None;
+        q.kind = None;
         self.days = 0;
         self.rewind();
     }
@@ -245,11 +254,15 @@ impl StatsState {
             {
                 controls.push((19, [964.0, 28.0, 280.0, 38.0]));
             }
-            if matches!(self.query.view, View::Contestants | View::Contests) {
+            if self.about_contests() {
+                // Attempts before 1.4.2 know only "sing" and "challenge". Here we filter
+                // by the kind of contest instead, also on the page of a single singer.
+                controls.retain(|(id, _)| *id != 4);
                 if self.query.view == View::Contestants {
-                    controls.push((9, [784.0, 28.0, 250.0, 38.0]));
+                    controls.push((9, [570.0, 28.0, 200.0, 38.0]));
                 }
-                controls.push((10, [1044.0, 28.0, 200.0, 38.0]));
+                controls.push((KIND, [780.0, 28.0, 264.0, 38.0]));
+                controls.push((STATUS, [1054.0, 28.0, 190.0, 38.0]));
             }
             let top = self.table_top();
             if !self.page.headers.is_empty() {
@@ -392,6 +405,12 @@ impl StatsState {
         self.query.reverse = false;
         self.focus = 0;
         self.query.view = ENTRIES[self.tab].view;
+        if self.about_contests() {
+            self.query.mode.clear();
+        } else {
+            self.query.status = None;
+            self.query.kind = None;
+        }
         self.query.song.clear();
         self.query.player.clear();
         self.query.contest.clear();
@@ -408,6 +427,8 @@ impl StatsState {
                 delta,
             ),
             4 => cycle(&mut self.query.mode, &["", "sing", "challenge"], delta),
+            KIND => cycle_filter(&mut self.query.kind, &ContestKind::ALL, delta),
+            STATUS => cycle_filter(&mut self.query.status, &ContestStatus::ALL, delta),
             5 => {
                 self.days = (self.days as i32 + delta).rem_euclid(3) as usize;
                 self.query.until = if self.days == 0 {
@@ -693,8 +714,19 @@ impl StatsState {
         self.leave();
         self.query.sort_column = None;
         self.query.view = View::Contests;
+        self.query.reverse = false;
+        self.focus = KIND;
         self.rewind();
     }
+}
+/// The first choice leaves the list unfiltered.
+fn cycle_filter<T: PartialEq + Copy>(value: &mut Option<T>, choices: &[T], delta: i32) {
+    let index = choices
+        .iter()
+        .position(|v| Some(*v) == *value)
+        .map_or(0, |i| i + 1);
+    let next = (index as i32 + delta).rem_euclid(choices.len() as i32 + 1) as usize;
+    *value = next.checked_sub(1).map(|i| choices[i]);
 }
 fn cycle(value: &mut String, choices: &[&str], delta: i32) {
     let index = choices.iter().position(|s| s == value).unwrap_or(0);
@@ -925,6 +957,52 @@ mod tests {
             assert_eq!(hits.len(), ui.entries().count() + 2);
             ui.accept(id, Ok(arrived("song")));
         }
+    }
+    #[test]
+    fn kinds_and_status_filter_people_and_contests_without_changing_other_pages() {
+        let mut ui = StatsState::default();
+        ui.query.mode = "sing".into();
+        ui.show(View::Contestants);
+        assert!(ui.query.mode.is_empty());
+        ui.filters_open = true;
+        for view in [View::Contestants, View::Contests] {
+            assert_eq!(ui.query.view, view);
+            let controls = ui.controls();
+            assert!(controls.iter().all(|c| c.0 != 4));
+            for id in [STATUS, KIND] {
+                assert!(controls.iter().any(|c| c.0 == id));
+            }
+            ui.focus = KIND;
+            for kind in ContestKind::ALL {
+                ui.selected = 10;
+                ui.cycle(1);
+                assert_eq!(ui.query.kind, Some(kind));
+                assert_eq!(ui.selected, 0);
+                assert!(ui.filters_active());
+            }
+            ui.cycle(1);
+            assert!(!ui.filters_active());
+            ui.focus = STATUS;
+            for status in ContestStatus::ALL.into_iter().rev() {
+                ui.cycle(-1);
+                assert_eq!(ui.query.status, Some(status));
+                assert!(ui.filters_active());
+            }
+            ui.focus = KIND;
+            ui.cycle(2);
+            if view == View::Contestants {
+                ui.contests();
+                assert_eq!(ui.query.kind, Some(ContestKind::League));
+                assert_eq!(ui.query.status, Some(ContestStatus::InProgress));
+                ui.reset_filters();
+                assert!(!ui.filters_active());
+            }
+        }
+        assert!(ui.back());
+        assert_eq!(ui.query.kind, Some(ContestKind::League));
+        ui.show(View::Overview);
+        assert_eq!((ui.query.kind, ui.query.status), (None, None));
+        assert!(!ui.filters_active());
     }
     #[test]
     fn resetting_filters_preserves_the_player_whose_details_are_open() {
@@ -1230,7 +1308,7 @@ mod tests {
         ui.page = record_page(&["1", "2"]);
         assert!(description(&ui).contains("by part"));
         ui.query.song.clear();
-        assert!(description(&ui).contains("one per part"));
+        assert!(description(&ui).contains("duet part"));
         // Whoever sings no duets reads nothing about parts.
         assert!(![solo, solo_song].iter().any(|text| text.contains("part")));
     }

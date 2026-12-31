@@ -563,6 +563,40 @@ mod tests {
     }
 
     #[test]
+    fn a_controller_edits_the_title_and_saves_the_midi_chart() {
+        use crate::gamepad::tests::{press, KeysAgain};
+        use rsing_platform::gamepad::Button::*;
+        let _reset = KeysAgain;
+        let home = Home::new("controller-midi");
+        let file = home.file("Band - Song.mid");
+        std::fs::write(&file, midi()).unwrap();
+        let mut app = app(&home);
+        app.dropped(file);
+        wait(&mut app, |app| ui(app).chart().is_some());
+        for button in [LeftShoulder, Left, Right, South] {
+            press(&mut app, button);
+        }
+        assert_eq!(app.letters_text(), "Song");
+        for button in [West, Start] {
+            press(&mut app, button);
+        }
+        assert_eq!(ui(&app).typing_text(), Some("Son"));
+        // The title and Save are both in the second column.
+        for button in [RightShoulder, South] {
+            press(&mut app, button);
+        }
+        wait(&mut app, |app| ui(app).notice.is_some());
+        let saved = std::fs::read(home.file("Band - Song.txt")).unwrap();
+        assert_eq!(rsing_format::parse_song_bytes(&saved).metadata.title, "Son");
+        press(&mut app, East);
+        assert!(ui(&app).chart().is_none());
+        press(&mut app, West);
+        assert_eq!(app.game.state, AppState::Converter);
+        press(&mut app, East);
+        assert_eq!(app.game.state, AppState::MainMenu);
+    }
+
+    #[test]
     fn a_dropped_file_becomes_a_song_and_never_replaces_one() {
         let home = Home::new("midi");
         let file = home.file("Band - Song.mid");

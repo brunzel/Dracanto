@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, LazyLock};
+use std::time::Instant;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SupportedStreamConfig};
@@ -24,7 +25,8 @@ pub const MAX_INPUT_CHANNELS: usize = 8;
 /// other crates take the number from here.
 pub const MAX_PLAYERS: usize = 6;
 
-/// The input that each player chose: device name and channel.
+/// The input that each player chose: device name and channel. A missing key
+/// means automatic selection. An empty name explicitly leaves the seat silent.
 pub type Assignments = BTreeMap<i64, (String, i64)>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -171,7 +173,8 @@ fn search_input_devices(cache: &DeviceCache) {
 /// - A saved choice counts while its device is connected.
 /// - Everybody else gets an input nobody has: first one of each device,
 ///   beginning with the default device, then their further channels.
-/// - Without a free input, players share the first one.
+/// - Without a free input, players may share the first automatic one.
+/// - A seat that gave up its channel stays silent until assigned again.
 /// - A microphone in the network serves only who chose it: it belongs to a person.
 ///
 /// A player's input does not depend on how many others sing.
@@ -195,7 +198,6 @@ pub fn assign_inputs(
                 .map(move |d| (d.index, channel))
         })
         .collect();
-    let first = slots.first().copied();
     let chosen: BTreeMap<i64, (usize, usize)> = resolve_channel_map(saved, devices)
         .into_iter()
         .filter_map(|(player, (index, channel))| {
@@ -204,11 +206,22 @@ pub fn assign_inputs(
             Some((player, (index, (channel.max(0) as usize).min(last))))
         })
         .collect();
+    // A manually reserved channel cannot also be a fallback for other seats.
+    let first = slots
+        .first()
+        .copied()
+        .filter(|slot| !chosen.values().any(|v| v == slot));
     let mut free = slots
         .into_iter()
         .filter(|slot| !chosen.values().any(|taken| taken == slot));
     (0..num_players.min(MAX_PLAYERS))
         .map(|player| {
+            if saved
+                .get(&(player as i64))
+                .is_some_and(|(name, _)| name.is_empty())
+            {
+                return None;
+            }
             chosen
                 .get(&(player as i64))
                 .copied()
@@ -438,6 +451,9 @@ impl InputRouter {
         T: Sample,
         f32: FromSample<T>,
     {
+        // All channels and blocks in one callback share a timestamp. Resampling
+        // or a scheduling delay between blocks must not shift a singer's pitch.
+        let delivered = Instant::now();
         for route in &mut self.routes {
             let mono: Vec<f32> = data
                 .chunks_exact(self.input_channels)
@@ -452,7 +468,7 @@ impl InputRouter {
                 let block = std::mem::replace(&mut route.pending, tail);
                 // Several blocks can come at once. The rest was recorded after this one.
                 let age_ms = route.pending.len() as f64 * 1000.0 / self.output_rate;
-                route.route.input.put(block, age_ms);
+                route.route.input.put_at(block, age_ms, delivered);
             }
         }
     }
@@ -711,7 +727,8 @@ impl MicCapture {
     /// nothing.
     pub fn read_blocks(&self) -> Vec<Vec<Block>> {
         let players = self.capture.players.iter();
-        players.map(|input| input.take_blocks()).collect()
+        let now = Instant::now();
+        players.map(|input| input.take_blocks(now)).collect()
     }
 
     /// Per player how long ago the sound of [`Self::take_all`] ended.
@@ -879,6 +896,23 @@ mod tests {
         assert_eq!(capture.read_available(), vec![vec![0.0; 4], vec![0.2; 4]]);
         assert_eq!(capture.read_available(), vec![Vec::<f32>::new(); 2]);
         assert_eq!(capture.read(), vec![vec![0.0; 4]; 2]);
+    }
+
+    #[test]
+    fn channels_of_one_packet_have_the_same_clock_even_with_several_blocks() {
+        let capture = MicCapture::new(1_000, 4, 2);
+        let routes = [0, 1].map(|channel| Route {
+            channel,
+            input: capture.capture.players[channel].clone(),
+        });
+        let mut router = InputRouter::new(2, 1_000, 1_000, 4, &routes);
+        router.push(&[0.2_f32; 24], 1);
+        let blocks = capture.read_blocks();
+        assert_eq!(blocks[0].len(), 3);
+        assert_eq!(blocks[0], blocks[1]);
+        for pair in blocks[0].windows(2) {
+            assert!((pair[0].age_ms - pair[1].age_ms - 4.0).abs() < 1e-8);
+        }
     }
 
     #[test]

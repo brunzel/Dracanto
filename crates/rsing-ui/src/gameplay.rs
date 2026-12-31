@@ -24,6 +24,17 @@ pub const LATE_PITCH_MS: f64 = 150.0;
 /// Clocks may be this much apart. A pitch from further ahead is a mistake.
 const EARLY_PITCH_MS: f64 = 100.0;
 
+/// Pitches from before the cut that arrived after pressing Pause.
+struct PendingInput {
+    cut_ms: f64,
+    start_ms: f64,
+    captured_ms: f64,
+    timeline: SongTimeline,
+    delays: Vec<f64>,
+    stamped: Vec<bool>,
+    pitches: Vec<Vec<PitchSample>>,
+}
+
 pub struct GameplayEngine {
     pub num_players: usize,
     pub sample_rate: u32,
@@ -34,6 +45,9 @@ pub struct GameplayEngine {
     /// Whose pitches come through a network and carry their own time.
     stamped: Vec<bool>,
     timeline: SongTimeline,
+    /// Earliest song time that may count after a rewind, including late arrivals.
+    resume_at_ms: f64,
+    pending: Option<PendingInput>,
     block_duration_ms: f64,
     /// What the microphone of every player does right now.
     pub mics: Vec<MicState>,
@@ -157,6 +171,8 @@ impl GameplayEngine {
             mic_delays_ms: vec![MIC_DELAY_MS; num_players],
             stamped: vec![false; num_players],
             timeline: SongTimeline::default(),
+            resume_at_ms: f64::NEG_INFINITY,
+            pending: None,
             block_duration_ms,
             mics: vec![MicState::Works; num_players],
             uncounted: vec![false; num_players],
@@ -302,6 +318,92 @@ impl GameplayEngine {
         self.reset_reference();
     }
 
+    /// Keep the interrupted take's calibration even if the player changes
+    /// the microphone delay in the pause menu.
+    pub fn pause_at(&mut self, cut_ms: f64, captured_ms: f64) {
+        self.pending = Some(PendingInput {
+            cut_ms,
+            start_ms: self.resume_at_ms,
+            captured_ms,
+            timeline: self.timeline.clone(),
+            delays: (0..self.num_players)
+                .map(|i| self.mic_delay_of(i))
+                .collect(),
+            stamped: self.stamped.clone(),
+            pitches: vec![Vec::new(); self.num_players],
+        });
+    }
+
+    /// Account for microphone latency without moving the song clock or score.
+    /// Only samples recorded strictly before the cut belong to the old take.
+    pub fn pending_input(
+        &mut self,
+        now_ms: f64,
+        local: &[Vec<Block>],
+        remote: &[Vec<RemotePitch>],
+    ) {
+        let Some(mut pending) = self.pending.take() else {
+            return;
+        };
+        let elapsed = now_ms - pending.captured_ms;
+        let before = pending.start_ms..pending.cut_ms;
+        for (i, pitches) in pending.pitches.iter_mut().enumerate() {
+            let delay = pending.delays[i];
+            if pending.stamped[i] {
+                for p in remote.get(i).into_iter().flatten() {
+                    let Some(recorded) = pending.timeline.song_ms(p.recorded_ms) else {
+                        continue;
+                    };
+                    let time_ms = recorded - delay;
+                    if before.contains(&time_ms)
+                        && (-EARLY_PITCH_MS..=LATE_PITCH_MS).contains(&(now_ms - p.recorded_ms))
+                    {
+                        pitches.push(PitchSample {
+                            time_ms,
+                            pitch: p.pitch.filter(|_| p.level_db >= self.mic_gate_db),
+                        });
+                    }
+                }
+            } else {
+                for block in local.get(i).into_iter().flatten() {
+                    let end_ms = pending.cut_ms + elapsed - block.age_ms;
+                    let time_ms = end_ms - delay;
+                    if before.contains(&time_ms) && !block.sound.is_empty() {
+                        let pitch = self.detect(i, &block.sound, end_ms);
+                        pitches.push(PitchSample { time_ms, pitch });
+                    }
+                }
+            }
+        }
+        self.pending = Some(pending);
+    }
+
+    /// Resolve outstanding input once, at the entry. No sung sample from
+    /// the replay can fill a hole on the other side of the pause.
+    fn finish_pause(&mut self) {
+        if self.pending.is_none() || self.clock.position_ms() < self.resume_at_ms {
+            return;
+        }
+        let pending = self.pending.take().unwrap();
+        for (player, samples) in pending.pitches.into_iter().enumerate() {
+            for sample in samples {
+                self.store_sample(player, sample);
+            }
+            self.scoring[player].finish_before(pending.cut_ms);
+        }
+    }
+
+    /// Keep listening during the lead-in. Only the scorer waits, so the first
+    /// block at the entry uses the same detector, echo reference and phone clock.
+    pub fn resume_at(&mut self, song_ms: f64) {
+        self.resume_at_ms = song_ms;
+    }
+
+    fn can_score(&self, heard_ms: f64) -> bool {
+        // A stamped phone pitch can be slightly ahead of the song clock.
+        heard_ms >= self.resume_at_ms && self.clock.position_ms() >= self.resume_at_ms
+    }
+
     /// How long before the time of a sample the middle of its sound was: a phone stamps
     /// that, and a block has the time of its end.
     pub fn behind_ms(&self, player: usize) -> f64 {
@@ -362,20 +464,13 @@ impl GameplayEngine {
         if self.finished {
             return;
         }
+        self.finish_pause();
         for i in 0..self.num_players {
             let blocks = sound.get(i).filter(|_| !self.stamped[i]);
             let blocks = blocks.map(Vec::as_slice).unwrap_or_default();
             for Block { sound, age_ms } in blocks.iter().filter(|block| !block.sound.is_empty()) {
                 let end_ms = self.clock.position_ms() - age_ms;
-                self.cleaned.clone_from(sound);
-                self.echoes[i].process(
-                    &self.reference,
-                    self.sample_rate,
-                    end_ms,
-                    sound.len(),
-                    &mut self.cleaned,
-                );
-                let pitch = self.detectors[i].pitch_beside(&self.cleaned, self.echoes[i].rest());
+                let pitch = self.detect(i, sound, end_ms);
                 let level = rsing_pitch::level_db(&self.cleaned);
                 self.automatic_delay(i, self.echoes[i].delay_ms());
                 self.hear(i, crate::mic_test::level_fraction(level, self.mic_gate_db));
@@ -385,9 +480,24 @@ impl GameplayEngine {
             if blocks.iter().all(|block| block.sound.is_empty()) {
                 let waits_ms = self.mic_delay_of(i) + self.patience_of(i);
                 let heard_ms = self.clock.position_ms() - waits_ms;
-                self.scoring[i].advance_without_input(heard_ms);
+                if self.can_score(heard_ms) {
+                    self.scoring[i].advance_without_input(heard_ms);
+                }
             }
         }
+    }
+
+    fn detect(&mut self, player: usize, sound: &[f32], end_ms: f64) -> Option<f64> {
+        self.cleaned.clear();
+        self.cleaned.extend_from_slice(sound);
+        self.echoes[player].process(
+            &self.reference,
+            self.sample_rate,
+            end_ms,
+            sound.len(),
+            &mut self.cleaned,
+        );
+        self.detectors[player].pitch_beside(&self.cleaned, self.echoes[player].rest())
     }
 
     /// One block per player that ended just now, or an empty one.
@@ -443,13 +553,20 @@ impl GameplayEngine {
     }
 
     fn take_sample(&mut self, player: usize, time_ms: f64, pitch: Option<f64>) {
-        if self.finished || player >= self.num_players {
+        if self.finished || player >= self.num_players || !self.can_score(time_ms) {
             return;
         }
-        let sample = PitchSample {
-            time_ms,
-            pitch: pitch.filter(|p| p.is_finite()),
-        };
+        self.finish_pause();
+        self.store_sample(
+            player,
+            PitchSample {
+                time_ms,
+                pitch: pitch.filter(|p| p.is_finite()),
+            },
+        );
+    }
+
+    fn store_sample(&mut self, player: usize, sample: PitchSample) {
         if self.samples[player]
             .last()
             .is_some_and(|s| s.time_ms >= sample.time_ms)
@@ -464,7 +581,10 @@ impl GameplayEngine {
             // The right tone may close a gap before it.
             const REACH_MS: f64 = 250.0;
             let gap = judged.iter_mut().rev().skip(1);
-            for before in gap.take_while(|s| s.time_ms > sample.time_ms - REACH_MS) {
+            let lower = self.resume_at_ms;
+            for before in
+                gap.take_while(|s| s.time_ms >= lower && s.time_ms > sample.time_ms - REACH_MS)
+            {
                 if before.pitch.is_none() {
                     *before = scoring.judged(*before);
                 }

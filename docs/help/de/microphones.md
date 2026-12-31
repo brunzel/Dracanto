@@ -3,8 +3,8 @@
 Du kannst Mikrofone vor oder nach dem Start des Spiels anschließen. Dracanto sucht sie in der
 Spielerauswahl und auf der Mikrofonseite und teilt sie selbst zu: Jedes Gerät bekommt zuerst
 einen Spieler. Ein zweiter Kanal wird nur benutzt, wenn es mehr Spieler als Geräte gibt.
-Spieler ohne Mikrofon teilen sich das erste. Drei Funksets mit je zwei Mikrofonen reichen für
-sechs Sänger.
+Reichen die Kanäle nicht, können sich Spieler den ersten automatisch zugewiesenen Kanal teilen.
+Drei Funksets mit je zwei Mikrofonen reichen für sechs Sänger.
 
 ## Zuordnen und testen
 
@@ -20,6 +20,13 @@ sechs Sänger.
    neben einem sauberen Ton liegst, Gold höchstens 25. Ein Cent ist ein Hundertstel eines
    Halbtons.
 
+Ist ein Kanal belegt, fragt Dracanto vor dem Wechsel nach. **Abbrechen** lässt alles
+wie bisher. Mit **Übernehmen** bekommt der gewählte Spieler den Kanal. Beim bisherigen
+Spieler steht dann **Kein Mikrofon**, bis du ihm wieder einen Kanal zuweist.
+Das gilt auch nach einem Neustart.
+
+Mit **Esc**, Rechtsklick oder der Zurück-Taste am Gamepad brichst du die Übernahme ab.
+Mit den Pfeiltasten oder dem Steuerkreuz kannst du danach zum nächsten Kanal weitergehen.
 Das Spiel merkt sich deine Wahl, auch wenn ein Gerät gerade nicht angeschlossen ist.
 
 Auch in der Spielerauswahl kannst du die Mikrofone prüfen: Das Zeichen jedes Spielers füllt
@@ -81,11 +88,14 @@ Gerät und Kanal. Sie stimmt also auch, wenn ein anderer Spieler das Mikrofon ni
 Hört es zu wenige Töne, mache die [Klangeffekte](settings.md#klangeffekte) oder die Lautsprecher
 lauter oder geh näher heran.
 
+<!-- id: Phones -->
 ## Handys
 
-Auch ein Handy kann ein Mikrofon sein. `F10` zeigt auf jeder Seite ein Bild: Scanne es mit dem
-Handy, im selben WLAN, und wähle deinen Namen. Für einen ganzen Abend mit Handys gibt es das
-[Open Mic](open-mic.md).
+Mit `F10` öffnest du den QR-Code. Auf der Mikrofonseite und in der Vorbereitung geht das
+auch mit **Y** oder **Dreieck**. Verbinde dein Handy mit demselben WLAN, scanne den Code,
+gib deinen Namen ein und melde dich an. Zum Singen schaltest du auf dem Handy das Mikrofon ein.
+In der [Vorbereitung](party.md#spieler) siehst du die angemeldeten Spieler und kannst freie
+Plätze füllen. Für einen Abend mit Songwünschen gibt es [Open Mic](open-mic.md).
 
 Handys desselben Modells teilen sich den gespeicherten Wert. Er beträgt anfangs 120 ms.
 Du kannst ihn mit den Testtönen oben ändern. Während des Songs misst jedes Handy seine

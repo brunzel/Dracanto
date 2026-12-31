@@ -209,6 +209,7 @@ impl App {
             Some(contest::Game::Challenge(_)) => "Challenge",
             Some(contest::Game::TicTacToe(_)) => "Tic Tac Toe",
             Some(contest::Game::Tournament(_)) => "Tournament",
+            Some(contest::Game::Groups(_)) => "Group tournament",
             None => "Sing",
         };
         let singers = self.logged_singers(session);
@@ -253,6 +254,31 @@ mod tests {
 
     fn app() -> App {
         App::from_library(Vec::new(), Default::default(), theme_catalog())
+    }
+
+    #[test]
+    fn a_session_only_evening_warns_throughout_the_party_menu() {
+        let mut app = app();
+        app.evening_lives();
+        app.game.state = AppState::OpenMic;
+        app.open_mic.page.record("One", &[("Ada".into(), 5_000)]);
+        app.pause_evening();
+        assert_eq!(app.game.state, AppState::PartyMenu);
+        let toast = app.tools.toast.as_mut().unwrap();
+        let duration = std::time::Duration::from_millis(TOAST_MS as u64);
+        toast.since -= duration;
+        app.follow_saved_page();
+        let toast = app.tools.toast.as_ref().unwrap();
+        assert!(toast.bad);
+        assert_eq!(
+            toast.text,
+            tr("You can continue this evening until you quit the game.")
+        );
+        assert!(toast.since.elapsed() < duration);
+        app.key_down(KeyCode::Escape, None);
+        app.follow_saved_page();
+        assert_eq!(app.game.state, AppState::MainMenu);
+        assert!(app.tools.toast.is_none());
     }
 
     #[test]

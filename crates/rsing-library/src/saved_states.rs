@@ -138,12 +138,25 @@ pub struct Keeper {
     shared: Arc<Shared>,
 }
 
+/// Nonblocking state of the latest write to one file. Another file may be
+/// waiting on the same thread, or repeatedly failing on a read-only disk.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Progress {
+    Idle,
+    Writing,
+    Refused,
+}
+
 impl Keeper {
     pub fn new(folder: PathBuf) -> Self {
         Self {
             folder: Some(folder),
             shared: Arc::default(),
         }
+    }
+
+    pub fn owns_files(&self) -> bool {
+        self.folder.is_some()
     }
 
     /// What was saved last, also if the disk does not have it yet.
@@ -164,10 +177,27 @@ impl Keeper {
         }
     }
 
-    pub fn save<T: Keep>(&self, file: &str, state: &T) {
+    /// False if this process cannot write the files or the state is invalid.
+    /// An accepted request still needs to finish. See [`Self::progress`].
+    pub fn save<T: Keep>(&self, file: &str, state: &T) -> bool {
         match write(state) {
-            Ok(content) => self.queue::<T>(file, Some(content)),
-            Err(problem) => self.shared.jobs().problem = Some(format!("{file}: {problem}")),
+            Ok(content) => {
+                self.queue::<T>(file, Some(content));
+                self.owns_files()
+            }
+            Err(problem) => {
+                self.shared.jobs().problem = Some(format!("{file}: {problem}"));
+                false
+            }
+        }
+    }
+
+    pub fn progress(&self, file: &str) -> Progress {
+        let jobs = self.shared.jobs();
+        match jobs.last(file) {
+            None => Progress::Idle,
+            Some(job) if job.refused || !jobs.started => Progress::Refused,
+            Some(_) => Progress::Writing,
         }
     }
 

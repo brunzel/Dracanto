@@ -179,10 +179,22 @@ impl Store {
         offset: usize,
         include_deleted: bool,
     ) -> Result<Vec<Person>> {
+        self.profiles_with_phones(search, offset, include_deleted, &[])
+    }
+
+    /// The phone names are part of the ordering before pagination. A phone
+    /// without a matching profile can be selected as a named guest.
+    pub(super) fn profiles_with_phones(
+        &self,
+        search: &str,
+        offset: usize,
+        include_deleted: bool,
+        phones: &[String],
+    ) -> Result<Vec<Person>> {
         let deadline = Instant::now() + Duration::from_secs(2);
         self.db
             .progress_handler(1000, Some(move || Instant::now() > deadline));
-        let result = self.profiles_inner(search, offset, include_deleted);
+        let result = self.profiles_inner(search, offset, include_deleted, phones);
         self.db.progress_handler(0, None::<fn() -> bool>);
         result
     }
@@ -191,12 +203,17 @@ impl Store {
         search: &str,
         offset: usize,
         include_deleted: bool,
+        phones: &[String],
     ) -> Result<Vec<Person>> {
         // Recent use means entering a song or contest, not merely viewing
         // or selecting a profile. The indexed history tells it without a column.
-        let mut stmt = sql(self.db.prepare("SELECT p.id,p.name FROM players p
-            WHERE instr(lower(p.name),lower(?1))>0 AND (?4 OR NOT EXISTS(SELECT 1 FROM deleted_profiles d WHERE d.player=p.id))
-            ORDER BY max(
+        let mut stmt = sql(self.db.prepare("WITH phones(name) AS (SELECT DISTINCT value FROM json_each(?5)),
+            known AS (SELECT p.id,p.name,p.created FROM players p WHERE instr(lower(p.name),lower(?1))>0 AND
+                (?4 OR NOT EXISTS(SELECT 1 FROM deleted_profiles d WHERE d.player=p.id))),
+            choices AS (SELECT * FROM known UNION ALL SELECT NULL,name,0 FROM phones
+                WHERE instr(lower(name),lower(?1))>0 AND name NOT IN (SELECT name FROM known))
+            SELECT p.id,p.name FROM choices p
+            ORDER BY p.name IN (SELECT name FROM phones) DESC,max(
                 coalesce((SELECT max(a.started) FROM performances f JOIN attempts a ON a.id=f.attempt WHERE f.player=p.id),0),
                 coalesce((SELECT max(a.started) FROM more_performances f JOIN attempts a ON a.id=f.attempt WHERE f.player=p.id),0),
                 coalesce((SELECT max(t.started) FROM tournament_players r JOIN tournaments t ON t.id=r.tournament WHERE r.player=p.id),0),
@@ -207,11 +224,12 @@ impl Store {
                 search,
                 offset as i64,
                 PROFILE_PAGE_SIZE as i64 + 1,
-                include_deleted
+                include_deleted,
+                serde_json::json!(phones).to_string()
             ],
             |r| {
                 Ok(Person {
-                    id: Some(r.get(0)?),
+                    id: r.get(0)?,
                     name: r.get(1)?,
                 })
             },
@@ -351,12 +369,24 @@ impl Store {
             "UPDATE attempts SET status=?2,ended=?3,finish_payload=?4 WHERE id=?1",
             params![finish.id, finish.status, finish.ended, payload],
         ))?;
-        // A completed performance without hits is the mark for "not counted".
+        // Keep all slots for the contest and for matching previous records to
+        // singers. A finished slot without a score is not a song result at all.
+        // A score without hits still means "played, but no ranking".
         for (slot, s) in finish.scores.iter().enumerate() {
+            if !(0..=10_000).contains(&s.score) {
+                return Err("Invalid score".into());
+            }
             let table = performances(slot);
-            sql(tx.execute(&format!("UPDATE {table} SET final=?3,changed=?4,difficulty=CASE WHEN ?4 THEN 'mixed' ELSE initial END,score=?5,hit=?6,scored=?7,streak=?8 WHERE attempt=?1 AND slot=?2"),params![finish.id,slot as i64,finish.difficulties[slot],finish.changed,s.score,s.counted.then_some(s.hit as i64),s.scored as i64,s.streak as i64]))?;
+            let result = s.score >= MIN_SONG_SCORE;
+            sql(tx.execute(
+                &format!("UPDATE {table} SET final=?3,changed=?4,difficulty=CASE WHEN ?4 THEN 'mixed' ELSE initial END,
+                          score=?5,hit=?6,scored=?7,streak=?8 WHERE attempt=?1 AND slot=?2"),
+                params![finish.id,slot as i64,finish.difficulties[slot],finish.changed,
+                    result.then_some(s.score), (result && s.counted).then_some(s.hit as i64),
+                    result.then_some(s.scored as i64), result.then_some(s.streak as i64)]
+            ))?;
         }
-        // The scores are saved in every case.
+        // The contest gets its own scores independently of song statistics.
         self.refused = None;
         if let Some(round) = &finish.contest {
             let part = sql(tx.savepoint())?;

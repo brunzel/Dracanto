@@ -22,10 +22,10 @@ const RETRY_MS: f64 = 3_000.0;
 /// So long after the beginning of the check, a tap on a phone still meant the group.
 const CHECK_MS: f64 = 1_000.0;
 const GONE: &str = "This song is no longer in the library.";
-const PRINTED: &str = "The picture is open in your browser. Print it there.";
-const NOT_PRINTED: &str = "The picture could not be opened.";
+const PRINTED: &str = "Print the QR code from your browser.";
+const NOT_PRINTED: &str = "Could not open the QR code.";
 const SILENT: &str = "Nothing arrives yet";
-const UNDECIDED: &str = "Turn the microphone on, on the phone";
+const UNDECIDED: &str = "Turn on the microphone on your phone";
 const VOICELESS: &str = "Sing or say something";
 const ALONE: &str = "Nobody else is waiting.";
 /// The music behind the page fades so long.
@@ -149,7 +149,11 @@ impl App {
             length_ms: song.facts.length_ms,
             best: best(&song.facts.key),
             chart: song.txt_path.clone(),
-            lyrics: song.lyrics.clone(),
+            lyrics: if self.settings.search_lyrics {
+                song.lyrics.clone()
+            } else {
+                Default::default()
+            },
         });
         let songs = songs.collect();
         self.open_mic.songs.clear();
@@ -237,6 +241,10 @@ impl App {
             KeyCode::Tab => Target::Table,
             KeyCode::ArrowLeft => Target::Rounds(-1),
             KeyCode::ArrowRight => Target::Rounds(1),
+            KeyCode::ArrowUp | KeyCode::ArrowDown if self.open_mic.check.is_some() => return,
+            KeyCode::ArrowUp | KeyCode::ArrowDown if self.open_mic.page.table => {
+                Target::TablePage(if key == KeyCode::ArrowUp { -1 } else { 1 })
+            }
             KeyCode::ArrowUp | KeyCode::ArrowDown => {
                 let last = self.phone_guests().len().saturating_sub(1);
                 let guest = &mut self.open_mic.page.guest;
@@ -246,6 +254,7 @@ impl App {
                 };
                 return;
             }
+            KeyCode::KeyM => Target::Microphones,
             KeyCode::KeyA => Target::Automatic,
             KeyCode::Space if self.open_mic.check.is_some() => Target::Automatic,
             KeyCode::KeyL => Target::Later,
@@ -267,23 +276,49 @@ impl App {
     }
 
     pub(super) fn open_mic_target(&mut self, target: Target) {
+        let checking = self.open_mic.check.is_some();
+        let table = self.open_mic.page.table;
+        // An old click, a shortcut and the controller all obey the current page.
+        match target {
+            Target::Organizer(_) | Target::Profile(_) | Target::Dissolve if table || checking => {
+                return
+            }
+            Target::Table if checking => return,
+            Target::StartOver if !table || checking || self.open_mic.page.played == 0 => return,
+            Target::TablePage(_) if !table || checking => return,
+            Target::Print if self.phone_desk.phones().is_none() => return,
+            Target::Start
+                if !checking
+                    && !self.open_mic.page.finished()
+                    && self
+                        .phone_desk
+                        .room()
+                        .is_none_or(|room| room.queue().is_empty()) =>
+            {
+                return
+            }
+            _ => {}
+        }
         self.open_mic.page.notice = None;
         if target == Target::Start {
             self.open_mic.page.automatic.go_on();
         }
         match target {
             // Nothing starts after the last round.
-            Target::Automatic if self.open_mic.page.finished() => {}
+            Target::Automatic
+                if self.game.state == AppState::OpenMic && self.open_mic.page.finished() => {}
             Target::Automatic => {
                 self.open_mic.page.automatic.switch();
                 self.remember_automatic();
             }
+            Target::Microphones => self.open_contest_mics(),
             Target::Later => self.later(),
             Target::Start if self.open_mic.check.is_some() => self.start_group(),
             // Going on without an end is a decision of its own.
             Target::Start if self.open_mic.page.finished() => self.open_mic.page.rounds = None,
             Target::Start => self.check_next_group(),
             Target::Table => self.open_mic.page.table ^= true,
+            Target::TablePage(delta) => self.open_mic.page.turn_table(delta),
             Target::Rounds(delta) => self.open_mic.page.change_rounds(delta),
             Target::StartOver => {
                 self.open_mic.page.start_over();
@@ -293,28 +328,25 @@ impl App {
             }
             Target::Print => self.print_picture(),
             Target::Organizer(guest) => {
-                self.open_mic.page.guest = guest;
-                if let (Some(room), Some(guest)) =
+                if let (Some(room), Some(person)) =
                     (self.phone_desk.room(), self.phone_guests().get(guest))
                 {
-                    room.toggle_organizer(&guest.id);
+                    self.open_mic.page.guest = guest;
+                    room.toggle_organizer(&person.id);
                 }
             }
             Target::Profile(guest) => {
-                self.open_mic.page.guest = guest;
-                let guest = self.phone_guests().into_iter().nth(guest);
-                if let Some(guest) = guest.filter(|_| self.open_mic.check.is_none()) {
-                    let target = rsing_ui::ProfileTarget::Guest(guest.id);
-                    self.choose_profile_for(target, guest.name);
+                if let Some(person) = self.phone_guests().into_iter().nth(guest) {
+                    self.open_mic.page.guest = guest;
+                    let target = rsing_ui::ProfileTarget::Guest(person.id);
+                    self.choose_profile_for(target, person.name);
                 }
             }
             Target::Dissolve => {
                 if let Some(room) = self.phone_desk.room() {
-                    if self.open_mic.check.is_none() {
-                        room.queue()
-                            .first()
-                            .inspect(|group| room.dissolve_group(group.id));
-                    }
+                    room.queue()
+                        .first()
+                        .inspect(|group| room.dissolve_group(group.id));
                 }
             }
             Target::Back if self.open_mic.check.take().is_some() => {
@@ -323,11 +355,8 @@ impl App {
                     room.return_group();
                 }
             }
-            Target::Back => {
-                // Everything stays for whoever comes back.
-                self.open_mic.page.running = false;
-                self.open_cards(AppState::PartyMenu);
-            }
+            Target::Back if table => self.open_mic.page.table = false,
+            Target::Back => self.pause_evening(),
         }
     }
 
@@ -381,7 +410,8 @@ impl App {
         self.game.confirm_players(group.names());
         self.game.state = AppState::OpenMic;
         self.setup_mic = None;
-        self.open_mic.page.table = false;
+        // The check covers the queue or the standings. Keep that page and
+        // its position underneath, including when a group sings later.
         self.open_mic.check = Some((group, 0.0));
     }
 
@@ -438,12 +468,15 @@ impl App {
     /// Once per frame.
     pub(super) fn follow_open_mic(&mut self, dt_ms: f64) {
         self.tell_check();
-        let on_page = self.game.state == AppState::OpenMic;
         if let Some(room) = self.phone_desk.room() {
             room.accept(self.open_mic.page.running);
-            // What was wanted during a song is not kept for later.
+            // Only automation can change during a song or on the results page.
+            // A previous order in the same frame may already have started the song.
             for wanted in room.wanted() {
-                if on_page && !self.open_mic.page.finished() {
+                let ready = self.game.state == AppState::OpenMic
+                    && !self.open_mic.page.finished()
+                    && !self.covers_page();
+                if self.open_mic.page.running && (ready || matches!(wanted, Wanted::Automatic(_))) {
                     self.obey(wanted);
                 }
             }
@@ -507,22 +540,23 @@ impl App {
         };
         match self.game.state {
             AppState::Results => Some(Step::Leave),
+            AppState::OpenMic if self.open_mic.page.finished() => None,
             AppState::OpenMic if checks => {
                 let ready = self.checked().iter().all(|(_, check)| check.is_ok());
                 ready.then_some(Step::Start)
             }
-            AppState::OpenMic if self.open_mic.page.finished() => None,
             AppState::OpenMic => waits().then_some(Step::Call),
             _ => None,
         }
     }
 
     /// Somebody reads or changes something that lies over the page.
-    fn covers_page(&self) -> bool {
+    pub(super) fn covers_page(&self) -> bool {
         self.help.is_some()
             || self.panel_open()
             || self.phone_desk.card().is_some()
             || self.gamepad.letters().is_some()
+            || self.gamepad.actions_open()
             || self.dialog_open()
     }
 
@@ -554,8 +588,39 @@ impl App {
         room.set_automatic(running && self.open_mic.page.automatic.runs());
         room.announce(match running {
             true => self.open_stage(),
-            false => Stage::default(),
+            false => self.contest_stage(),
         });
+    }
+
+    pub(super) fn contest_stage(&self) -> Stage {
+        let Some(game) = self.contest.game.as_ref().filter(|game| !game.finished()) else {
+            return Stage::default();
+        };
+        let core = game.core();
+        let act = |places: Vec<usize>, number: usize| {
+            let names = places
+                .iter()
+                .map(|&place| core.name(place).to_owned())
+                .collect();
+            let song = core
+                .rounds
+                .get(number)
+                .and_then(|r| r.song())
+                .and_then(|i| self.game.library.get(i));
+            let song = song
+                .map(|s| format!("{} – {}", s.artist, s.title))
+                .unwrap_or_default();
+            (!places.is_empty()).then_some(Act {
+                names,
+                song,
+                begins_in: None,
+            })
+        };
+        Stage {
+            mode: tr(game.kind().title()).into(),
+            now: act(game.singers(), core.completed),
+            next: act(game.next_singers(), core.completed + 1),
+        }
     }
 
     fn open_stage(&self) -> Stage {

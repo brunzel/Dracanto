@@ -237,7 +237,7 @@ fn chance_of_a_round_never_repeats() {
             assert!(seeds.insert(game.round_seed()));
             game.core_mut().begin_again();
         }
-        assert!(!game.draw(&[0, 1, 2], 0.0, None));
+        assert!(!game.draw(&crate::contest::tests::POOL, 0.0, None));
         sing(&mut game, &[3_000, 2_000, 1_000]).unwrap();
     }
 }
@@ -280,6 +280,7 @@ fn every_offered_mode_can_be_sung_by_two_to_six() {
                     at_once,
                     rounds: 2,
                     options: Options {
+                        groups: kind == ContestKind::Tournament && at_once > 2,
                         modes: vec![mode],
                         duel_share: 0,
                         ..Options::default()
@@ -311,5 +312,104 @@ fn every_offered_mode_can_be_sung_by_two_to_six() {
                 }
             }
         }
+    }
+}
+
+/// The announced singer starts a rotation over the present members of each
+/// team. Neither the starting person nor the others spend a solo turn.
+#[test]
+fn team_singing_reaches_every_present_member_without_spending_a_solo_turn() {
+    use crate::rules::{Mode, Progress, Referee};
+    let modes = vec![Mode::TeamSinging];
+    for kind in [
+        ContestKind::Teams,
+        ContestKind::League,
+        ContestKind::TicTacToe,
+    ] {
+        let large = *kind.limits().members.end();
+        for choose_singers in [false, true] {
+            let options = Options {
+                modes: modes.clone(),
+                choose_singers,
+                ..Default::default()
+            };
+            let mut game = Game::start(Start {
+                kind,
+                people: people(large + 1),
+                teams: vec![(0..large).collect(), vec![large]],
+                at_once: 2,
+                rounds: 4,
+                options,
+                medley_songs: 0,
+                seed: 11,
+            })
+            .unwrap();
+            game.pause(1).unwrap();
+            if let Game::TicTacToe(board) = &mut game {
+                assert!(board.choose_field(0));
+            }
+            game.draw(&[1, 2], 0.3, None);
+            let core = game.core();
+            assert!(core.can_start() && core.chooser().is_none());
+            assert_eq!(game.mode(), Some(Mode::TeamSinging));
+            let mut referee = Referee::new(Mode::TeamSinging, &core.entrants(), 52, 1);
+            let mut heard = std::collections::HashSet::new();
+            for line in 0..52 {
+                for (seat, place) in game.singers().into_iter().enumerate() {
+                    let side = core.side_of(place).unwrap();
+                    let members = core.present(side);
+                    let index = members.iter().position(|&i| i == place).unwrap();
+                    let length = (52 / members.len()).clamp(2, 7);
+                    let expected = members[(index + line / length) % members.len()];
+                    let (turn, next) = referee.turn(seat).unwrap();
+                    assert_eq!(
+                        core.member_at(seat, turn),
+                        Some(expected),
+                        "{kind:?} {line}"
+                    );
+                    let until = length - line % length;
+                    assert_eq!(
+                        next.is_some(),
+                        members.len() > 1 && until <= 2 && line + until < 52
+                    );
+                    heard.insert(expected);
+                }
+                referee.update(Progress {
+                    lines: &[(0, 1.0), (1, 1.0)],
+                    ..Default::default()
+                });
+            }
+            assert_eq!(heard.len(), large);
+            assert!(!heard.contains(&1));
+            game.record(0, referee.verdict()).unwrap();
+            assert!(game.core().people.iter().all(|m| m.sung == 0));
+        }
+    }
+}
+
+#[test]
+fn the_first_side_alone_can_spend_the_rounds_jokers() {
+    for kind in [ContestKind::Single, ContestKind::League] {
+        let options = Options {
+            jokers: 3,
+            ..Default::default()
+        };
+        let mut game = game(kind, 6, options, 22);
+        let pool: Vec<_> = (0..24).collect();
+        for _ in 0..6 {
+            let round = game.core().current().unwrap();
+            let (picker, other) = (round.seats[0].side, round.seats[1].side);
+            assert_eq!(game.core().song_picker(), Some(picker));
+            assert_eq!(game.core().jokers(Some(picker)), 3);
+            assert_eq!(game.core().jokers(Some(other)), 0);
+            game.draw(&pool, 0.1, None);
+            assert!(!game.core().may_draw(Some(other)));
+            assert_eq!(crate::contest_screen::payers(game.core()), [picker]);
+            game.draw(&pool, 0.6, Some(picker));
+            assert_eq!(game.core().entrants()[0].jokers, 2);
+            assert_eq!(game.core().entrants()[1].jokers, 0);
+            sing(&mut game, &[4000; 3]).unwrap();
+        }
+        assert_eq!(game.core().song_picker(), None);
     }
 }

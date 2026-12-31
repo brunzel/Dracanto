@@ -5,15 +5,15 @@ use std::collections::HashSet;
 
 use rsing_library::playlists::SongFinder;
 use rsing_library::saved_contests::{
-    SavedBoard, SavedBracket, SavedChoice, SavedContest, SavedDeck, SavedField, SavedMember,
-    SavedOptions, SavedPlan, SavedRound, SavedSeat, SavedSide, SavedSong, SavedSongs, SavedSource,
-    SavedTable, SavedVerdict,
+    SavedBoard, SavedBracket, SavedChoice, SavedContest, SavedDeck, SavedField, SavedGroups,
+    SavedMember, SavedOptions, SavedPlan, SavedRound, SavedSeat, SavedSide, SavedSong, SavedSongs,
+    SavedSource, SavedTable, SavedVerdict,
 };
 use rsing_library::{ContestKind, SongIndexEntry};
 
 use super::{
-    Board, BoardRules, Bracket, BracketRules, Choice, ChooseBy, Core, Deck, Field, Game, Member,
-    Options, Round, Seat, Side, Songs, Source, Stake,
+    Board, BoardRules, Bracket, BracketRules, Choice, ChooseBy, Core, Deck, Field, Game, Groups,
+    Member, Options, Round, Seat, Side, Songs, Source, Stake,
 };
 use crate::challenge::Challenge;
 use crate::party::Party;
@@ -76,6 +76,7 @@ impl Core {
             head_start: member.head_start,
         };
         let side = |side: &Side| SavedSide {
+            name: side.name.clone(),
             members: side.members.clone(),
             jokers: side.jokers,
         };
@@ -155,7 +156,7 @@ impl Core {
                 .collect(),
             attempt: round.attempt,
             decides: match round.stake {
-                Stake::Field(at) | Stake::Duel(at) => Some(at),
+                Stake::Field(at) | Stake::Duel(at) | Stake::Group(at) => Some(at),
                 Stake::Points | Stake::AnyField | Stake::Board => None,
             },
         }
@@ -168,7 +169,8 @@ impl Core {
         playlists: Vec<(String, Vec<usize>)>,
     ) -> Self {
         let kind = saved.kind();
-        let options = find_options(saved.options, library, &playlists);
+        let mut options = find_options(saved.options, library, &playlists);
+        options.groups = matches!(saved.plan, SavedPlan::Groups(_));
         let tagged = options.medley_tagged;
         let medley_songs = options.source.medley_pool(library, None, tagged).len();
         let places = |songs: &[SavedSong]| -> Vec<usize> {
@@ -182,6 +184,7 @@ impl Core {
             average: None,
         };
         let side = |side: SavedSide| Side {
+            name: side.name,
             members: side.members,
             jokers: side.jokers,
         };
@@ -211,6 +214,21 @@ impl Core {
         core.rounds = rounds
             .map(|round| core.find_round(round, &places))
             .collect();
+        // Older versions reset the deck on exhaustion. The completed rounds
+        // still identify every song sung, including hidden medley tracks.
+        let sung = core
+            .rounds
+            .iter()
+            .take(core.completed)
+            .flat_map(|r| r.songs.all());
+        core.deck.play(sung);
+        for round in core.rounds.iter_mut().skip(core.completed) {
+            round.songs.drawn.retain(|i| !core.deck.played.contains(i));
+            round
+                .songs
+                .surprises
+                .retain(|i| !core.deck.played.contains(i));
+        }
         // A medley is complete with fewer songs if there are no others.
         let source = &core.options.source;
         let pool = source.medley_pool(library, None, tagged);
@@ -218,12 +236,9 @@ impl Core {
             let round = &core.rounds[number];
             if round.mode.medley().is_some() && !round.songs.drawn.is_empty() {
                 let beside = core.songs_beside(number);
-                let known = |song: &usize| {
-                    let drawn = round.songs.drawn.contains(song);
-                    drawn || beside.contains(song) || core.deck.broken.contains(song)
-                };
-                let others = pool.iter().copied().filter(|song| !known(song)).collect();
-                core.rounds[number].songs.others = others;
+                let available =
+                    |i: &usize| !beside.contains(i) && round.songs.available(&core.deck, i);
+                core.rounds[number].songs.has_others = pool.iter().any(available);
             }
         }
         core
@@ -241,6 +256,7 @@ impl Core {
             (ContestKind::TicTacToe, Some(at)) => Stake::Field(at),
             (ContestKind::TicTacToe, None) if saved.mode.is_empty() => Stake::AnyField,
             (ContestKind::TicTacToe, None) => Stake::Board,
+            (ContestKind::Tournament, Some(at)) if self.options.groups => Stake::Group(at),
             (ContestKind::Tournament, Some(at)) => Stake::Duel(at),
             _ => Stake::Points,
         };
@@ -251,8 +267,13 @@ impl Core {
             drawn: places(&saved.songs.drawn),
             surprises: places(&saved.songs.surprises),
             offered: places(&saved.songs.offered).into_iter().collect(),
-            others: Vec::new(),
+            has_others: false,
         };
+        // Older versions allowed browsing another shelf without redrawing.
+        if round.song().is_some() && self.is_challenge() {
+            round.choice = round.drawn_from;
+        }
+        round.songs.offered.extend(&round.songs.drawn);
         let verdict = saved.verdict.map(|verdict| Verdict {
             mode,
             winners: verdict.winners,
@@ -323,6 +344,11 @@ impl Game {
                 }
             }
             Self::Teams(_) => SavedPlan::Teams,
+            Self::Groups(groups) => SavedPlan::Groups(SavedGroups {
+                at_once: groups.at_once(),
+                groups: groups.groups().to_vec(),
+                bag: codes(groups.bag()),
+            }),
             Self::TicTacToe(board) => {
                 let rules = board.options.board;
                 let field = |field: &Field| SavedField {
@@ -362,6 +388,10 @@ impl Game {
         finder: &SongFinder<'_>,
         playlists: Vec<(String, Vec<usize>)>,
     ) -> Option<Self> {
+        if matches!(saved.plan, SavedPlan::Groups(_)) {
+            use rsing_library::saved_states::Keep;
+            saved.check().ok()?;
+        }
         let plan = saved.plan.clone();
         let mut core = Core::from_saved(saved, library, finder, playlists);
         Some(match plan {
@@ -369,6 +399,10 @@ impl Game {
                 Challenge::with_core(core, table.at_once, known_modes(&table.bag)).into()
             }
             SavedPlan::Teams => Party::with_core(core).into(),
+            SavedPlan::Groups(plan) => {
+                let bag = known_modes(&plan.bag);
+                Groups::with_core(core, plan.at_once, plan.groups, bag)?.into()
+            }
             SavedPlan::TicTacToe(board) => {
                 core.options.board = BoardRules {
                     size: board.size,

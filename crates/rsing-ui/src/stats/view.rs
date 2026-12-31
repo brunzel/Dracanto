@@ -1,6 +1,6 @@
 //! What the statistics look like: the bar on the left, tables and messages.
 use super::*;
-use crate::i18n::{message, tr};
+use crate::i18n::{message, numbered, tr};
 
 /// Where the last row of a table ends.
 pub(super) const ROWS_END: f32 = 620.0;
@@ -55,11 +55,11 @@ pub fn draw(
         draw_table(shown, &mut c);
     }
     c.label(
-        &crate::pad::hint(if state.adjusting {
+        &crate::pad::with_actions(&crate::pad::hint(if state.adjusting {
             "Left/Right: change value · Enter / Esc: done"
         } else {
             "Arrows / Tab: choose · Enter: select or edit · Esc: back"
-        }),
+        })),
         LEFT,
         673.0,
         15.0,
@@ -152,7 +152,7 @@ fn back_button(state: &StatsState, c: &mut Canvas<'_>, bounds: [f32; 4]) {
 fn draw_title(state: &StatsState, c: &mut Canvas<'_>) {
     let title = if state.detail_label.is_empty() {
         tr(match state.query.view {
-            View::Contests => "Challenge history",
+            View::Contests => "Contest history",
             View::Standings => "Standings",
             View::PlayerScores => "Personal score overview",
             view => match ENTRIES.iter().find(|entry| entry.view == view) {
@@ -188,7 +188,7 @@ fn draw_message(state: &StatsState, c: &mut Canvas<'_>, y: f32) {
     } else if state.filters_active() {
         "No matches yet. Try resetting your filters."
     } else {
-        "Your next song starts the story."
+        "No results yet."
     };
     let middle = (LEFT + RIGHT) / 2.0;
     let icon = c.rect(middle - 27.0, y - 74.0, 54.0, 54.0);
@@ -252,22 +252,20 @@ pub(super) fn description(state: &StatsState) -> &'static str {
     match state.query.view {
         View::Overview => "Completed songs count here. Unfinished sessions stay in History.",
         View::Highscores if parts && state.query.song.is_empty() => {
-            "One record per song, in duets one per part. Who set the bar?"
+            "Top score per song or duet part."
         }
-        View::Highscores if parts => {
-            "Personal bests by part and difficulty. Every voice can shine."
-        }
-        View::Highscores if state.query.song.is_empty() => "One song, one record. Who set the bar?",
-        View::Highscores => "Personal bests by difficulty. Every voice can shine.",
-        View::Songs => "The songs you keep coming back to.",
-        View::Players => "Every song counts. Meet your most active singers.",
+        View::Highscores if parts => "Personal bests by part and difficulty.",
+        View::Highscores if state.query.song.is_empty() => "Top score for each song.",
+        View::Highscores => "Personal bests by difficulty.",
+        View::Songs => "Songs ranked by number of performances.",
+        View::Players => "Players ranked by number of performances.",
         View::Artists => "Whose songs you sing most.",
-        View::Averages => "The average of all points, at every difficulty.",
-        View::NeverSung => "Songs that are still waiting for a voice.",
+        View::Averages => "Average score by difficulty.",
+        View::NeverSung => "Songs you haven't sung yet.",
         View::Imported => "Results from UltraStar. They have other rules.",
-        View::PlayerScores => "Personal bests by difficulty. Every voice can shine.",
-        View::Contestants | View::Contests | View::Standings => "Great rounds. Shared victories.",
-        _ => "Every session has a story. Find yours here.",
+        View::PlayerScores => "Personal bests by difficulty.",
+        View::Contestants | View::Contests | View::Standings => "Contest results and standings.",
+        _ => "Past sessions and results.",
     }
 }
 /// The controls above and below the rows.
@@ -329,13 +327,15 @@ fn draw_controls(state: &StatsState, c: &mut Canvas<'_>) {
                 "Sort ↓"
             })
             .into(),
-            9 => tr("Challenge history").into(),
-            10 => tr(if state.query.status.is_some() {
-                "Finished only"
-            } else {
-                "All Challenges"
-            })
-            .into(),
+            9 => tr("Contest history").into(),
+            KIND => match state.query.kind {
+                Some(kind) => tr(kind.title()).into(),
+                None => format!("{}: {}", tr("Mode"), tr("All")),
+            },
+            STATUS => match state.query.status {
+                Some(status) => tr(status.code()).into(),
+                None => format!("{}: {}", tr("Status"), tr("All")),
+            },
             11 => tr("Retry saving").into(),
             14 => format!(
                 "{}{}",
@@ -371,7 +371,7 @@ fn draw_controls(state: &StatsState, c: &mut Canvas<'_>) {
                 Action::Stats(id, 1)
             },
             (id == 14 && state.filters_open)
-                || (state.adjusting && state.focus == id && matches!(id, 3..=6)),
+                || (state.adjusting && state.focus == id && matches!(id, 3..=6 | KIND | STATUS)),
             state.focus == id,
         );
     }
@@ -404,10 +404,11 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
             "Part" => 0.7,
             "Song" => 1.9,
             "Artist" => 1.7,
-            "Player" => 1.5,
+            "Player" | "Team" => 1.5,
             "Players" => 2.4,
             "Performances" => 1.3,
             "Status" => 1.2,
+            "Mode" if state.query.view == View::Contests => 2.0,
             "Date" | "Last played" => 1.5,
             "W / D / L" => 1.3,
             _ => 1.0,
@@ -477,6 +478,7 @@ fn draw_table(state: &StatsState, c: &mut Canvas<'_>) {
                 let value = match cell {
                     Cell::Text(s) => s.clone(),
                     Cell::Label(s) => tr(s).into(),
+                    Cell::TeamNumber(n) => numbered("Team {n}", *n),
                     Cell::Date(t) => rsing_platform::config::format_local_date(*t),
                 };
                 let first = state.page.headers[i] == "Rank" && cell.text() == "1";

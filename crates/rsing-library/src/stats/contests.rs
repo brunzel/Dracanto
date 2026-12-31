@@ -20,12 +20,15 @@ pub struct Holder {
 }
 
 /// A contest that begins, or one that goes on. The same id again brings the number of rounds
-/// and the places up to date and takes nothing away.
+/// and the places up to date. A saved state also tells where to resume.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContestStart {
     pub id: String,
     pub kind: ContestKind,
     pub started: i64,
+    /// First round not yet sung in the saved state. A newer round stays in the history
+    /// but no longer belongs to the contest. None keeps the entire existing list.
+    pub resume_at: Option<usize>,
     /// Rounds altogether. None if only the contest itself can tell how many there will be.
     pub planned: Option<usize>,
     /// The names of the teams, without a text for one that is called by its number. Empty if
@@ -107,6 +110,10 @@ pub enum RoundStage {
     Field(usize),
     /// The whole board.
     Board,
+    Group {
+        phase: usize,
+        number: usize,
+    },
     Duel {
         stage: Stage,
         consolation: bool,
@@ -121,6 +128,7 @@ impl RoundStage {
         match self {
             Self::Field(at) => format!("{}{at}", Self::FIELD),
             Self::Board => "board".into(),
+            Self::Group { phase, number } => format!("group:{phase}:{number}"),
             Self::Duel { stage, consolation } => {
                 let beside = if consolation { Self::CONSOLATION } else { "" };
                 format!("{beside}{}", stage.code())
@@ -134,6 +142,11 @@ impl RoundStage {
         }
         if let Some(field) = code.strip_prefix(Self::FIELD) {
             return field.parse().ok().map(Self::Field);
+        }
+        if let Some(group) = code.strip_prefix("group:") {
+            let (phase, number) = group.split_once(':')?;
+            let (phase, number) = (phase.parse().ok()?, number.parse().ok()?);
+            return (phase > 0 && number > 0).then_some(Self::Group { phase, number });
         }
         let name = code.strip_prefix(Self::CONSOLATION);
         let stage = |stage: &Stage| stage.code() == name.unwrap_or(code);
@@ -195,6 +208,10 @@ mod tests {
         let duel = |stage| [false, true].map(|consolation| RoundStage::Duel { stage, consolation });
         let duels = Stage::ALL.into_iter().flat_map(duel);
         let fields = [
+            RoundStage::Group {
+                phase: 2,
+                number: 1,
+            },
             RoundStage::Field(0),
             RoundStage::Field(24),
             RoundStage::Board,

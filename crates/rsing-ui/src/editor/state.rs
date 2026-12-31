@@ -143,6 +143,15 @@ impl Editor {
         &self.mode
     }
 
+    /// What to mirror above the on-screen keyboard as the player types.
+    pub fn typing_text(&self) -> Option<&str> {
+        match &self.mode {
+            Mode::Normal => None,
+            Mode::Text => Some(&self.work.note().text),
+            Mode::Bpm(number) => Some(number),
+        }
+    }
+
     pub fn notice(&self) -> Option<&Notice> {
         self.notice.as_ref()
     }

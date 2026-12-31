@@ -11,8 +11,8 @@ use crate::stage_layout::{Field, StageLayout};
 use crate::starlight::{fit_width, label, name_and_part, panel, score_label};
 use rsing_platform::mic::{MicState, MAX_PLAYERS};
 use rsing_render::{
-    draw_icon, DrawList, FontSpec, Gpu, Rect, TextRenderer, DANGER, GOLD, ON_SCRIM, PANEL,
-    PANEL_BORDER, PLAYER_COLORS, SCRIM, TEXT, TEXT_DIM,
+    draw_icon, DrawList, FontSpec, Gpu, Rect, TextRenderer, DANGER, GOLD, ON_SCRIM, PLAYER_COLORS,
+    SCRIM, TEXT, TEXT_DIM,
 };
 
 /// The last moments: the title moves to where it stands during the song, and
@@ -236,25 +236,14 @@ pub fn draw(
     draw_count(scene, text, gpu, list, w, h);
 
     // The same button in the same place as during the song.
-    let buttons = crate::gameplay::hud_controls(text, "medium", false, w, h);
+    let buttons =
+        crate::gameplay::hud_controls(text, "medium", false, Default::default(), 100, w, h);
     let (rect, caption, _) = buttons
         .into_iter()
         .find(|(_, _, command)| *command == Command::Back)
         .expect("a song can be left");
     let s = crate::viewport_scale(w, h);
-    list.rrect(rect.x, rect.y, rect.w, rect.h, 12.0 * s, PANEL);
-    list.rrect_stroke(rect.x, rect.y, rect.w, rect.h, 12.0 * s, s, PANEL_BORDER);
-    label(
-        text,
-        gpu,
-        list,
-        &caption,
-        rect.x + 12.0 * s,
-        rect.y + 4.0 * s,
-        FontSpec::body(17.0 * s),
-        TEXT_DIM,
-        rect.w - 24.0 * s,
-    );
+    crate::singing::draw_hud_button(text, gpu, list, rect, &caption, s);
     controls.push(HitRegion::new(rect, Action::Command(Command::Back)).rounded(12.0 * s));
     controls
 }

@@ -575,7 +575,8 @@ impl Inside {
         let there = |input: &Microphone| self.microphones.contains(input);
         let given = self.given.iter();
         let given = given.filter(|(person, input)| {
-            self.people.contains(person) && (there(input) || self.phone_of(input).is_some())
+            self.people.contains(person)
+                && (input.0.is_empty() || there(input) || self.phone_of(input).is_some())
         });
         let mut found: Vec<(String, Microphone)> = given.cloned().collect();
         let mut phones: Vec<_> = self.phones.iter().collect();
@@ -621,6 +622,7 @@ impl Inside {
         let chosen = chosen.find(|(other, _)| other == person);
         let chosen = chosen.map(|(_, input)| (self.phone_of(&input), input));
         let phone = match chosen {
+            Some((None, input)) if input.0.is_empty() => return Voice::NoPhone,
             Some((None, input)) => return Voice::Wired(input),
             Some((phone, _)) => phone,
             None => None,
@@ -954,7 +956,10 @@ impl Room {
         let chosen = inside.chosen();
         let mut known = chosen.iter();
         let phone = inside.phone_of(input).is_some();
-        if !phone && !known.any(|(other, taken)| other == person || taken == input) {
+        if !phone
+            && !known
+                .any(|(other, taken)| other == person || (!input.0.is_empty() && taken == input))
+        {
             return false;
         }
         // A phone has one singer.
@@ -1444,6 +1449,22 @@ mod tests {
         room.set_people(vec!["Dora".into()]);
         assert!(mics(&room).is_empty());
         assert!(!room.choose(ada, connection + 9, "Dora".into()));
+    }
+
+    #[test]
+    fn releasing_a_channel_does_not_reactivate_the_phone() {
+        let room = Room::default();
+        room.set_people(vec!["Ada".into()]);
+        let left = ("USB".into(), 0);
+        room.offer_microphones(vec![left.clone()]);
+        let (ada, connection) = room.enter(hello("a", "Ada")).unwrap();
+        room.hear(ada, connection, &[]);
+        assert!(room.give("Ada", &left));
+        assert!(room.give("Ada", &Microphone::default()));
+        assert_eq!(room.microphones(), [("Ada".into(), Microphone::default())]);
+        assert_eq!(room.voice("Ada"), Voice::NoPhone);
+        assert!(room.give("Ada", &left));
+        assert_eq!(room.voice("Ada"), Voice::Wired(left));
     }
 
     #[test]

@@ -1,8 +1,11 @@
 # Dracanto player guide
 
-This page tells you how to install Dracanto and where to find the rest. The game
-explains itself: press `F1` on any screen, and the help opens at the page for it. In the
-song editor, `F1` shows all commands with their keys. The links below lead to the same pages.
+Press `F1` on any screen or choose **Help for this screen** from the controller's
+**Actions and help** menu. The table of keyboard shortcuts and controller buttons comes
+first, followed by instructions for the current screen. Scroll immediately with the arrows
+or D-pad. Press Left to browse the page list and Right to return to the text.
+In the song editor, `F1` opens
+the command list where you can also change the keys. The links below open the articles.
 
 For a short overview, see the [README](../README.md). To build the game from source, see
 [DEVELOPMENT.md](DEVELOPMENT.md).
@@ -31,6 +34,13 @@ Dracanto comes without music. You bring your own [songs](#song-library).
 
 On the page of the release, GitHub shows the SHA-256 checksum of each file. Compare it if
 you want to be sure that the download is complete and unchanged.
+
+### Updating
+
+Close Dracanto before replacing it. The new version reads your existing settings, profiles
+and results from the [data folder](help/en/data.md). If you keep your songs beside the game,
+keep the `Songs` folder. For a portable game, keep `portable.txt` and the whole `Data` folder
+there too. The `contests` folder inside it holds the games you can continue later.
 
 ### macOS
 
@@ -142,8 +152,11 @@ described in [SONG-FORMAT.md](SONG-FORMAT.md).
 
 | Page | What it explains |
 |---|---|
-| [Challenge](help/en/challenge.md) | planned duels for 2 to 9 people |
-| [Teams](help/en/party.md) | two or three teams of one to four people |
+| [Challenge](help/en/challenge.md) | 2 to 24 people, or a league of 2 to 8 teams |
+| [Players](help/en/party.md#players) | change singers and resume a contest |
+| [Tic Tac Toe](help/en/party.md#tic-tac-toe) | two teams sing for a line |
+| [Tournament](help/en/party.md#tournament) | knockout duels for 3 to 16 people or [groups of up to six](help/en/party.md#group-tournament) for 3 to 32 |
+| [Teams](help/en/party.md) | two or three teams of one to ten people |
 | [Open Mic](help/en/open-mic.md) | guests choose songs on their phones and sing with them |
 | [All modes](help/en/modes.md) | the rules of all 39 modes |
 | [Medley](help/en/medley.md) | short parts of several songs in a row |
@@ -175,7 +188,7 @@ The same pages exist in [German](help/de/getting-started.md).
 
 ## Edit a song
 
-Choose a song in the song selection and press `Ctrl+E`, on macOS also `Cmd+E`. The editor
+Choose a song in the song selection and press `Cmd+E` on macOS or `Ctrl+E` on Windows and Linux. The editor
 corrects notes, lyrics, line breaks, BPM, GAP, preview and medley, and makes duets. The
 page [Song editor](help/en/editor.md) explains it, with all its keys and how to change
 them.
@@ -186,7 +199,7 @@ them.
 
 ## Controls
 
-These keys work everywhere. [Keys at a glance](help/en/keys.md) lists all others.
+These are the most common controls. [Keys at a glance](help/en/keys.md) lists shortcuts by screen.
 
 | Key | Effect |
 |---|---|
@@ -199,8 +212,18 @@ These keys work everywhere. [Keys at a glance](help/en/keys.md) lists all others
 | `Cmd+F` (macOS), `F11` (Windows, Linux) | full screen on or off |
 
 With the mouse, click anything you see. The wheel scrolls lists and browses songs. The
-pointer hides after three seconds. A [gamepad](help/en/gamepad.md) works everywhere except
-in the song editor.
+pointer hides after three seconds. On a [gamepad](help/en/gamepad.md), **View** or **Share/Create**
+opens the actions for the current screen, including the [editor](help/en/editor.md#with-a-controller).
+Press Y or Triangle for the phone QR code in the main menu, Sing, Party and contest setup.
+In contests, LT/L2 opens microphone settings during setup and song selection. RT/R2 opens
+the standings or board from the round.
+On the round page, sing a note to check the pitch trace and input level beside each singer.
+While singing, Menu/Options pauses or resumes the song. LB/L1 changes the view where available.
+RB/R1 toggles the original vocals. LT/L2 and RT/R2 adjust their level even while paused.
+
+Pausing stops the score and fades out the sound. When you resume, video and sound play
+together during the countdown. The lyrics and notes stay where you paused. Singing and
+scoring continue from that exact position when the number disappears.
 
 The keys that you need most often:
 
@@ -213,17 +236,21 @@ The keys that you need most often:
 | | `F5` / `Shift+F5` | song into the playlist or out / choose the playlist |
 | | `F7` | playback without singing |
 | | `F8` | menu of the song |
-| | `Ctrl+R` | read the songs again |
+| | `Cmd+R` (macOS), `Ctrl+R` (Windows, Linux) | read the songs again |
 | | `F2` / `F9` | medley of 5 random songs / with this song |
 | Singing | `P` or `Space` | pause |
 | | `S` | skip a long break |
 | | `V` | view: everything, notes and lyrics, or lyrics only |
-| | `N` / `L` | hide more and more / hide the lyrics; not in a Challenge or in Teams |
+| | `N` / `L` | hide more and more / hide the lyrics; outside contests |
 | | `W` | camera on or off |
 | | `K` | toggle the backing or reduce the stereo center |
 | | `U` / `I` | less / more original singing (5 percentage points) |
 | | `E` | settings; the song waits |
 | | `Esc` | leave |
+
+The buttons at the top show the selected view and the original vocal level. In both
+Normal and Retro, `V` switches from full score displays to compact names and scores,
+then to lyrics only. Contests skip the last view.
 
 **Original vocals.** Open **Settings → Sound → Vocal separation** to enable the model
 or choose **Benchmark** to measure performance and compare two samples. Only an explicit

@@ -392,10 +392,10 @@ impl Press {
     /// the real Ctrl key reaches the editor.
     pub fn kept_by_macos(self) -> bool {
         use Key::*;
-        // Quit and hide go by the letter, and the key for the next window by its
+        // Quit, hide and minimize go by the letter, and the key for the next window by its
         // accent. The full screen of the game goes by the place.
         let letter = self.letter().unwrap_or(self.chord.key);
-        matches!(letter, Q | H)
+        matches!(letter, Q | H | M)
             || matches!(self.chord.key, Space | F)
             || matches!(self.label, Some('`' | '´'))
             || (self.chord.shift && matches!(self.chord.key, Digit3 | Digit4 | Digit5))
@@ -531,8 +531,9 @@ fn is_fixed(key: Key) -> bool {
 fn in_song_list(chord: Chord) -> bool {
     use Key::*;
     if chord.key.types() {
-        // Ctrl+F (Command+F) is the full screen on macOS.
-        return !chord.ctrl || chord.alt || chord.key == F;
+        // Full screen, MIDI import and reading the song folders again must
+        // still be reachable after changing the key that opens the editor.
+        return !chord.ctrl || chord.alt || matches!(chord.key, F | M | R);
     }
     matches!(
         chord.key,
@@ -1395,7 +1396,7 @@ mod tests {
         assert_eq!(shown("Numpad5", false), "Num 5");
         assert_eq!(shown("F4", false), "F4");
         // Command does not reach the editor there.
-        for kept in ["Ctrl+Q", "Ctrl+Space", "Ctrl+Shift+4"] {
+        for kept in ["Ctrl+Q", "Ctrl+M", "Ctrl+Space", "Ctrl+Shift+4"] {
             assert!(shown(kept, true).starts_with("Ctrl+"), "{kept}");
         }
         assert!(shown("Ctrl+4", true).starts_with("Cmd+"));
@@ -1500,6 +1501,8 @@ mod tests {
             "Numpad5",
             "Ctrl+Alt+Q",
             "Ctrl+F",
+            "Ctrl+M",
+            "Ctrl+R",
             "Up",
             "Ctrl+Up",
             "PageDown",

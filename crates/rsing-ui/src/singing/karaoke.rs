@@ -26,17 +26,18 @@ pub fn controls(
     text: &mut TextRenderer,
     can_skip: bool,
     more: bool,
+    vocal_level: i64,
     w: f32,
     h: f32,
 ) -> Vec<HudButton> {
-    let mut captions = vec![(caption("P", tr("Pause")), Command::Pause)];
+    let mut captions = vec![
+        (vocal_caption(vocal_level), Command::ToggleVocals),
+        (caption("P", tr("Pause")), Command::Pause),
+    ];
     if more {
         captions.insert(0, (caption("N", tr("Next song")), Command::NextSong));
     }
-    if can_skip {
-        captions.insert(0, (caption("S", tr("Skip")), Command::Skip));
-    }
-    hud_row(text, captions, w, h)
+    hud_row(text, captions, can_skip, w, h)
 }
 
 /// Where the words of every voice stand.
@@ -137,7 +138,7 @@ pub fn draw(
 
     let song = &view.voices[sung[0]].song;
     draw_header(text, gpu, list, song, buttons, show, w, w, h);
-    crate::stage_extras::draw_vocals(view.vocals, text, gpu, list, w, h);
+    crate::stage_extras::draw_vocals(view.vocal_hint, text, gpu, list, w, h);
     draw_time_bar(text, gpu, list, &layout, &sheets, view, show);
     if entered < 1.0 {
         list.present_since(start, [0.0, 0.0], entered);
@@ -196,7 +197,7 @@ mod tests {
         for (w, h) in SIZES {
             let s = sheet::viewport_scale(w, h);
             let mut text = TextRenderer::new();
-            let buttons = controls(&mut text, true, true, w, h);
+            let buttons = controls(&mut text, true, true, 100, w, h);
             let below = buttons.iter().map(|(rect, ..)| rect.bottom());
             let below = below.fold(0.0, f32::max);
             for voices in [1, 2] {
@@ -232,11 +233,11 @@ mod tests {
     fn the_buttons_offer_what_is_possible() {
         let mut text = TextRenderer::new();
         let mut commands = |skip, more| -> Vec<Command> {
-            let buttons = controls(&mut text, skip, more, 1280.0, 720.0);
+            let buttons = controls(&mut text, skip, more, 100, 1280.0, 720.0);
             buttons.into_iter().map(|(.., command)| command).collect()
         };
-        use Command::{NextSong, Pause, Skip};
-        assert_eq!(commands(false, false), [Pause]);
-        assert_eq!(commands(true, true), [Skip, NextSong, Pause]);
+        use Command::{NextSong, Pause, Skip, ToggleVocals};
+        assert_eq!(commands(false, false), [ToggleVocals, Pause]);
+        assert_eq!(commands(true, true), [Skip, NextSong, ToggleVocals, Pause]);
     }
 }

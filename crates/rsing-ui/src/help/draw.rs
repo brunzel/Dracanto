@@ -124,7 +124,11 @@ pub fn opener(
     let (key_font, font) = (FontSpec::body(13.0 * s), FontSpec::body(16.0 * s));
     let key = crate::pad::key("F1").unwrap_or_default();
     let key_w = text.measure(&key, key_font, None).0;
-    let caption = tr("Help");
+    let caption = tr(if crate::pad::active() {
+        "Actions and help"
+    } else {
+        "Help"
+    });
     let caption_w = text.measure(caption, font, None).0.min(160.0 * s);
     let width = pad * 2.0 + key_w + gap + caption_w;
     let r = Rect::new(right - width, y, width, h);
@@ -172,6 +176,20 @@ pub fn draw(
     };
     // Bars lie over the pictures, which have no clip of their own.
     contents(help, &frame, &mut pen);
+    // Keep focus visible even on short pages without a scroll bar.
+    if help.place.inside && !help.searching() {
+        let s = frame.s;
+        let left = frame.page.x - 20.0 * s;
+        pen.list.rrect_stroke(
+            left,
+            frame.page.y + 3.0 * s,
+            w - left - 4.0 * s,
+            frame.page.h - 6.0 * s,
+            12.0 * s,
+            2.0 * s,
+            ACCENT,
+        );
+    }
     bars(help, &frame, &mut pen);
     let mut pictures = Vec::new();
     if let Some(name) = &help.picture {
@@ -196,7 +214,7 @@ impl Help {
             scale: s,
         };
         if self.laid.basis != Some(basis) {
-            let blocks = pages::at(basis.page).blocks(basis.language);
+            let blocks = self.blocks(basis.page, basis.language);
             self.laid = lay(&blocks, basis, text);
         }
         self.view = frame.page.h / s;
@@ -519,20 +537,40 @@ fn bars(help: &Help, frame: &Frame, pen: &mut Pen) {
             ACCENT,
         );
     } else {
-        pen.line(tr("Type to search"), line, font, TEXT_DIM);
+        let search = crate::pad::sign(rsing_render::PadSign::Stick)
+            .map(|stick| format!("{stick} {}", tr("Search")));
+        pen.line(
+            search.as_deref().unwrap_or_else(|| tr("Type to search")),
+            line,
+            font,
+            TEXT_DIM,
+        );
     }
-    let hint = tr(if help.picture.is_some() {
-        "Esc = back"
-    } else if help.searching() {
-        "Up/Down = choose   Enter = open   Esc = back"
-    } else if help.place.inside {
-        "Up/Down = scroll   Left = pages   Tab = link   Esc = back   F1 = close"
+    let hint = crate::pad::hint_with(
+        if help.picture.is_some() {
+            "Esc = back"
+        } else if help.searching() {
+            "Up/Down = choose   Enter = open   Esc = back"
+        } else if help.place.inside {
+            "Up/Down = scroll   Left = pages   Tab = link   Esc = back   F1 = close"
+        } else {
+            "Up/Down = page   Right = read   Tab = link   Esc = back   F1 = close"
+        },
+        &[
+            ("Tab", &[rsing_render::PadSign::RightShoulder]),
+            ("Left", &[rsing_render::PadSign::Horizontal]),
+            ("Right", &[rsing_render::PadSign::Horizontal]),
+        ],
+    );
+    let hint = if help.picture.is_none() && crate::pad::active() {
+        use rsing_render::PadSign::{North, West};
+        format!("{hint}   {}", crate::pad::bounds_hint(West, North)).into()
     } else {
-        "Up/Down = page   Right = read   Tab = link   Esc = back   F1 = close"
-    });
+        hint
+    };
     let foot = frame.foot;
     let line = Rect::new(20.0 * s, foot.y, foot.w - 40.0 * s, foot.h);
-    pen.line(hint, line, FontSpec::body(16.0 * s), TEXT_DIM);
+    pen.line(&hint, line, FontSpec::body(16.0 * s), TEXT_DIM);
 }
 
 /// A picture as large as the window allows, over everything else.

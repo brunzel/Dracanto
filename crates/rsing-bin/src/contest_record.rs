@@ -81,13 +81,18 @@ fn contest_start(game: &Game) -> ContestStart {
         team: team_of(game, place),
         holders: member.holders.clone(),
     };
-    let teams = if has_teams(game) { core.sides.len() } else { 0 };
+    let teams = if has_teams(game) {
+        core.sides.iter().map(|side| side.name.clone()).collect()
+    } else {
+        Vec::new()
+    };
     ContestStart {
         id: core.id.clone(),
         kind: game.kind(),
         started: core.started,
+        resume_at: Some(core.completed),
         planned: planned(game),
-        teams: vec![String::new(); teams],
+        teams,
         places: core.people.iter().enumerate().map(place).collect(),
     }
 }
@@ -97,6 +102,16 @@ fn stage(game: &Game, stake: Stake) -> Option<RoundStage> {
         Stake::Points | Stake::AnyField => None,
         Stake::Field(at) => Some(RoundStage::Field(at)),
         Stake::Board => Some(RoundStage::Board),
+        Stake::Group(at) => {
+            let Game::Groups(groups) = game else {
+                return None;
+            };
+            let group = groups.groups().get(at)?;
+            Some(RoundStage::Group {
+                phase: group.phase,
+                number: group.number,
+            })
+        }
         Stake::Duel(at) => {
             let Game::Tournament(bracket) = game else {
                 return None;
@@ -143,6 +158,7 @@ impl App {
     pub(super) fn record_contest_start(&mut self) {
         self.statistics.contest = Some(RecordedContest::default());
         self.tell_contest();
+        self.keep_contest();
     }
 
     /// Tell the statistics who takes part, if they do not know it yet. The contest may have
@@ -186,13 +202,19 @@ impl App {
     /// Somebody leaves the contest, or the program ends.
     pub(super) fn record_contest_end(&mut self) {
         self.record_contest_winner();
-        self.close_contest(ContestStatus::Aborted);
+        let finished = self.contest.game.as_ref().is_some_and(Game::finished);
+        let can_resume = self.saved_states.keeper.owns_files();
+        self.close_contest(if finished || !can_resume {
+            ContestStatus::Aborted
+        } else {
+            ContestStatus::Paused
+        });
         self.statistics.contest = None;
     }
 
     /// The winner is known as soon as the last round has its result. A contest that somebody has
     /// ended before that has none.
-    fn record_contest_winner(&mut self) {
+    pub(super) fn record_contest_winner(&mut self) {
         let end = self.contest.game.as_ref().and_then(|game| game.core().end);
         if end == Some(SavedEnd::Complete) {
             self.close_contest(ContestStatus::Completed);

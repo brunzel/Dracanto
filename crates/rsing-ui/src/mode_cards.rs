@@ -5,7 +5,6 @@
 
 mod art;
 
-use crate::challenge::MAX_PARTICIPANTS;
 use crate::i18n::tr;
 use crate::inks::ink;
 use crate::menu::Entry;
@@ -14,30 +13,71 @@ use crate::pointer::{Action, Command, HitRegion};
 use crate::screens::MAX_PLAYERS;
 use crate::starlight;
 use crate::stats::Canvas;
+use rsing_library::saved_contests::SummaryState;
 use rsing_library::settings::{PARTY_TEAMS_MAX, PARTY_TEAMS_MIN, PARTY_TEAM_SIZE_MAX};
+use rsing_library::ContestKind;
 use rsing_render::*;
+
+pub(crate) fn contest_entry(kind: ContestKind) -> Entry {
+    match kind {
+        ContestKind::Single | ContestKind::League => Entry::Challenge,
+        ContestKind::Teams => Entry::Teams,
+        ContestKind::TicTacToe => Entry::TicTacToe,
+        ContestKind::Tournament => Entry::Tournament,
+    }
+}
 
 /// The modes that are built, from left to right.
 const SING: &[Entry] = &[Entry::Normal, Entry::Medley, Entry::Karaoke];
-const PARTY: &[Entry] = &[Entry::Challenge, Entry::Teams, Entry::OpenMic];
+const PARTY: &[Entry] = &[
+    Entry::Challenge,
+    Entry::Teams,
+    Entry::TicTacToe,
+    Entry::Tournament,
+    Entry::OpenMic,
+];
 
 /// The question at the head of the page behind Sing, and behind Party.
-pub(crate) const QUESTIONS: [&str; 2] =
-    ["How do you want to sing?", "What are we playing tonight?"];
+pub(crate) const QUESTIONS: [&str; 2] = ["How do you want to sing?", "Choose a party mode"];
 
 /// Edges of the cards. Canti stands on the upper one.
 pub(crate) const CARDS_TOP: f32 = 158.0;
-const CARDS_BOTTOM: f32 = 596.0;
-/// The strip at the foot of a card with a saved game.
-const STRIP: f32 = 58.0;
-/// The free space at the sides of a card.
-const INSET: f32 = 18.0;
+const CARDS_BOTTOM: f32 = 502.0;
+const DESCRIPTION: Rect = Rect {
+    x: 80.0,
+    y: 526.0,
+    w: 1120.0,
+    h: 64.0,
+};
+const DESCRIPTION_SIZE: f32 = 26.0;
 
 /// One mode, and how far its saved game is, in the words of the mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Card {
     pub entry: Entry,
     pub saved: Option<String>,
+    unavailable: bool,
+    /// Both Challenge games share a card. Give the newer kind its own line.
+    pub challenge: Option<ContestKind>,
+}
+
+/// Follow the same rule as the Continue button on the next page. A file
+/// written by a later version still deserves a warning on the mode itself.
+pub fn can_continue(state: SummaryState) -> bool {
+    !matches!(state, SummaryState::Broken | SummaryState::Newer)
+}
+
+impl Card {
+    pub fn show_saved(&mut self, state: Option<SummaryState>, another: bool) {
+        self.unavailable = state.is_some_and(|s| !can_continue(s));
+        self.saved = state.map(|s| {
+            let mut label = crate::saved_page::state_text(s);
+            if another {
+                label.push_str(" +1");
+            }
+            label
+        });
+    }
 }
 
 /// A page of cards. The button that leads back stands below them.
@@ -72,7 +112,7 @@ pub fn line(entry: Entry) -> &'static str {
         Entry::Challenge => "Planned duels, everybody for themselves or in teams",
         Entry::Teams => "2 or 3 teams. Every team sings in every round",
         Entry::TicTacToe => "Two teams sing for fields. Whoever has a row first wins",
-        Entry::Tournament => "Knockout duels: whoever wins goes on, up to the final",
+        Entry::Tournament => "Knockout for up to 16, group tournament for up to 32",
         Entry::OpenMic => "Guests pick songs on their phones and sing into them",
         // The main menu shows only titles.
         Entry::Sing | Entry::Party | Entry::Statistics | Entry::Settings => "",
@@ -86,11 +126,17 @@ fn needs(entry: Entry) -> (People, Microphones) {
         Entry::Normal | Entry::Medley => {
             ((1, Some(MAX_PLAYERS)), Microphones::Some(1, MAX_PLAYERS))
         }
-        Entry::Challenge => ((2, Some(MAX_PARTICIPANTS)), Microphones::Some(2, 2)),
+        Entry::Challenge => (
+            (2, Some(*ContestKind::Single.limits().people.end())),
+            Microphones::Some(2, MAX_PLAYERS),
+        ),
         Entry::Teams => (teams, Microphones::Some(PARTY_TEAMS_MIN, PARTY_TEAMS_MAX)),
         Entry::TicTacToe => ((2, Some(20)), Microphones::Some(2, 2)),
-        Entry::Tournament => ((3, Some(16)), Microphones::Some(2, 2)),
-        Entry::OpenMic => ((2, None), Microphones::Phones),
+        Entry::Tournament => (
+            (3, Some(*ContestKind::Tournament.limits().people.end())),
+            Microphones::Some(2, 6),
+        ),
+        Entry::OpenMic => ((1, None), Microphones::Phones),
         _ => ((1, None), Microphones::None),
     }
 }
@@ -104,6 +150,22 @@ fn tint(entry: Entry) -> Color {
         Entry::Teams => INFO,
         _ => ACCENT,
     }
+}
+
+/// Short preview in the main menu, in the same order as the cards.
+pub(crate) fn preview(parent: Entry) -> Option<String> {
+    let entries = match parent {
+        Entry::Sing => SING,
+        Entry::Party => PARTY,
+        _ => return None,
+    };
+    Some(
+        entries
+            .iter()
+            .map(|entry| tr(entry.title()))
+            .collect::<Vec<_>>()
+            .join(" · "),
+    )
 }
 
 impl CardPage {
@@ -126,7 +188,12 @@ impl CardPage {
     }
 
     fn with(parent: Entry, entries: &[Entry], last: &str) -> Self {
-        let card = |&entry| Card { entry, saved: None };
+        let card = |&entry| Card {
+            entry,
+            saved: None,
+            unavailable: false,
+            challenge: None,
+        };
         let at = entries.iter().position(|entry| entry.code() == last);
         Self {
             parent,
@@ -209,15 +276,89 @@ pub fn draw(
         scale,
         left: (w - 1280.0 * scale) / 2.0,
     };
+    // Let the moving collage show around the pictures, but soften it where
+    // the names, player counts and description are set directly over it.
+    let middle = h * 0.36;
+    c.list.vfade(0.0, 0.0, w, middle, BG.with_alpha(0.66), 0.30);
+    c.list
+        .vfade(0.0, middle, w, h * 0.23, BG.with_alpha(0.30), 0.85);
+    c.list
+        .vfade(0.0, h * 0.59, w, h * 0.41, BG.with_alpha(0.85), 0.72);
     head(page, &mut c);
     let saved = page.cards.iter().any(|card| card.saved.is_some());
-    for (at, place) in page.places().into_iter().enumerate() {
+    let places = page.places();
+    for (at, &place) in places.iter().enumerate() {
         draw_card(page, at, place, saved, &mut c);
     }
+    description(page, places[page.cursor], &mut c);
+    footer(page.on_back, &mut c);
+}
+
+/// One full-width explanation for the currently highlighted picture. Leave it
+/// visible when moving down to Back, so Up restores the same choice in place.
+fn description(page: &CardPage, place: Rect, c: &mut Canvas<'_>) {
+    let entry = page.cards[page.cursor].entry;
+    let r = c.rect(DESCRIPTION.x, DESCRIPTION.y, DESCRIPTION.w, DESCRIPTION.h);
+    let y = r.y - 9.0 * c.scale;
+    c.list.line(r.x, y, r.right(), y, c.scale, PANEL_BORDER);
+    if !page.on_back {
+        let x = c.left + place.centerx() * c.scale;
+        let half = 35.0 * c.scale;
+        c.list.line(
+            x - half,
+            y,
+            x + half,
+            y,
+            4.0 * c.scale,
+            ink(tint(entry), 3.0),
+        );
+    }
+    starlight::button_content(
+        c.text,
+        c.gpu,
+        c.list,
+        tr(line(entry)),
+        r,
+        FontSpec::body(DESCRIPTION_SIZE * c.scale),
+        if page.on_back { TEXT_DIM } else { TEXT },
+        None,
+    );
+}
+
+fn footer(selected: bool, c: &mut Canvas<'_>) {
     let back = Action::Command(Command::Back);
-    c.button(tr("Back"), [80.0, 616.0, 180.0, 44.0], back, page.on_back);
+    let r = c.rect(80.0, 622.0, 180.0, 48.0);
+    let radius = r.h * 0.5;
+    if selected {
+        crate::motion::mark_focus(back, r, radius);
+    }
+    let fill = PANEL.lerp(ACCENT, 0.10 + 0.26 * crate::motion::fill(back, selected));
+    c.list.rrect(r.x, r.y, r.w, r.h, radius, fill);
+    starlight::button_content(
+        c.text,
+        c.gpu,
+        c.list,
+        tr("Back"),
+        r,
+        FontSpec::body(20.0 * c.scale),
+        TEXT,
+        Some("arrow_left"),
+    );
+    c.hits.push(HitRegion::new(r, back).rounded(radius));
+    c.label(&controls_hint(), 290.0, 634.0, 18.0, 910.0, TEXT_DIM);
+}
+
+fn controls_hint() -> String {
     let hint = crate::pad::hint("Arrows / Tab: choose · Enter: select · Esc: back");
-    c.label(&hint, 80.0, 681.0, 17.0, 1_120.0, TEXT_DIM);
+    crate::pad::with_actions(&crate::pad::with_phones(&hint))
+}
+
+/// Keep the same symbol and accent from the menu through the round and its results.
+pub(crate) fn emblem(entry: Entry, place: Rect, c: &mut Canvas<'_>) -> Color {
+    let tint = tint(entry);
+    let r = c.rect(place.x, place.y, place.w, place.h);
+    art::draw(entry, c.list, r, tint, 0.0);
+    ink(tint, 4.5)
 }
 
 /// The picture of a mode as large as on its card, in a frame of its own.
@@ -258,66 +399,89 @@ fn head(page: &CardPage, c: &mut Canvas<'_>) {
     starlight::label(c.text, c.gpu, c.list, question, r.x, r.y, font, TEXT, r.w);
 }
 
+/// The ring surrounds only the artwork. The whole column down to the last
+/// line of the saved game stays clickable, including the small captions.
+fn disc(place: Rect, saved: bool) -> Rect {
+    let d = if saved {
+        176.0
+    } else {
+        (place.w - 20.0).min(236.0)
+    };
+    Rect::new(place.centerx() - d * 0.5, place.y, d, d)
+}
+
 fn draw_card(page: &CardPage, at: usize, place: Rect, saved: bool, c: &mut Canvas<'_>) {
     let card = &page.cards[at];
     let (s, tint) = (c.scale, tint(card.entry));
     let action = Action::Card(at);
     let selected = at == page.cursor && !page.on_back;
     let start = c.list.items.len();
-    let r = c.rect(place.x, place.y, place.w, place.h);
-    let radius = 22.0 * s;
+    let picture = disc(place, saved);
+    let r = c.rect(picture.x, picture.y, picture.w, picture.h);
+    let radius = r.w * 0.5;
     if selected {
         crate::motion::mark_focus(action, r, radius);
     }
     // The color of the mode comes forward with the selection.
     let lit = crate::motion::fill(action, selected);
     c.list
-        .glow_rrect(r.x, r.y, r.w, r.h, radius, tint, 0.12 + 0.5 * lit);
-    let top = PANEL.lerp(tint, 0.20 + 0.28 * lit);
-    let foot = PANEL.lerp(tint, 0.02 + 0.05 * lit);
+        .glow_rrect(r.x, r.y, r.w, r.h, radius, tint, 0.14 + 0.6 * lit);
+    let top = PANEL.lerp(tint, 0.22 + 0.20 * lit);
+    let foot = PANEL.lerp(tint, 0.03 + 0.12 * lit);
     c.list
         .gradient(r.x, r.y, r.w, r.h, radius, top, foot, false);
-    // The ring of the focus lies around the selected one.
-    let border = PANEL_BORDER.lerp(tint, 0.25);
-    c.list.rrect_stroke(r.x, r.y, r.w, r.h, radius, s, border);
-
-    // From the foot up: the saved game, the signs, the line and the title. The
-    // picture gets what is left. Wide cards have larger letters and fewer rows.
-    let [title_size, line_size, line_height] = match place.w {
-        400.0.. => [32.0, 19.0, 58.0],
-        300.0.. => [32.0, 19.0, 80.0],
-        _ => [27.0, 17.0, 92.0],
+    // The Teams podium stands on the foot of the original artwork.
+    let inset = if card.entry == Entry::Teams {
+        0.07
+    } else {
+        0.15
     };
-    let foot = place.bottom() - if saved { STRIP + 2.0 * 12.0 } else { INSET };
-    let signs = foot - 24.0;
-    let line_top = signs - line_height - 10.0;
-    let title_top = line_top - title_size * 1.45;
-    let picture = Rect::new(place.x, place.y, place.w, title_top - 8.0 - place.y);
-    let picture = c.rect(picture.x, picture.y, picture.w, picture.h);
-    art::draw(card.entry, c.list, picture, tint, lit);
-
-    let (x, width) = (place.x + INSET, place.w - 2.0 * INSET);
-    let title = c.rect(x, title_top, width, 0.0);
-    let font = FontSpec::heading(title_size * s);
-    let name = tr(card.entry.title());
-    starlight::label(
-        c.text, c.gpu, c.list, name, title.x, title.y, font, TEXT, title.w,
-    );
-    let room = c.rect(x, line_top, width, line_height);
-    let font = FontSpec::body(line_size * s);
-    let what = tr(line(card.entry));
-    let shade = TEXT.lerp(TEXT_DIM, 0.45);
-    starlight::paragraph(c.text, c.gpu, c.list, what, room, font, shade);
-    draw_signs(card.entry, x, signs, width, ink(tint, 3.0), c);
-    if let Some(state) = &card.saved {
-        draw_saved(state, place, tint, c);
+    let art = Rect::new(r.x + 0.08 * r.w, r.y + inset * r.h, 0.84 * r.w, 0.70 * r.h);
+    art::draw(card.entry, c.list, art, tint, lit);
+    if lit > 0.0 {
+        let sparkle = ink(tint, 3.0).with_alpha(lit);
+        icon(
+            c,
+            "sparkle",
+            [picture.right() - 13.0, picture.y + 4.0, 22.0],
+            sparkle,
+        );
+        icon(
+            c,
+            "sparkle",
+            [picture.x, picture.bottom() - 26.0, 15.0],
+            sparkle,
+        );
     }
-    c.hits.push(HitRegion::new(r, action).rounded(radius));
-    crate::motion::mark_group(start, c.list.items.len(), at, r, action);
+
+    let title_y = picture.bottom() + if saved { 8.0 } else { 15.0 };
+    let title = c.rect(place.x, title_y, place.w, 42.0);
+    let size = if place.w > 300.0 { 33.0 } else { 27.0 };
+    starlight::button_content(
+        c.text,
+        c.gpu,
+        c.list,
+        tr(card.entry.title()),
+        title,
+        FontSpec::heading(size * s),
+        if selected {
+            ink(tint, 4.5).lerp(TEXT, 0.35)
+        } else {
+            TEXT
+        },
+        None,
+    );
+    draw_signs(card.entry, place, title_y + 50.0, ink(tint, 3.0), c);
+    if let Some(state) = &card.saved {
+        draw_saved(state, card, place, tint, c);
+    }
+    let hit = c.rect(place.x, place.y, place.w, place.h);
+    c.hits.push(HitRegion::new(hit, action).rounded(18.0 * s));
+    crate::motion::mark_group(start, c.list.items.len(), at, hit, action);
 }
 
 /// How many people and microphones a mode needs, as two small signs.
-fn draw_signs(entry: Entry, x: f32, y: f32, width: f32, color: Color, c: &mut Canvas<'_>) {
+fn draw_signs(entry: Entry, place: Rect, y: f32, color: Color, c: &mut Canvas<'_>) {
     let ((least, most), microphones) = needs(entry);
     let range = |least: usize, most: usize| {
         if least == most {
@@ -332,29 +496,67 @@ fn draw_signs(entry: Entry, x: f32, y: f32, width: f32, color: Color, c: &mut Ca
         Microphones::Some(least, most) => ("mic", range(least, most)),
         Microphones::Phones => ("phone", tr("Phones").to_string()),
     };
-    let mut x = x;
-    let end = x + width;
-    for (icon, value) in [("users", people), (icon, value)] {
-        self::icon(c, icon, [x, y, 20.0], color);
-        x += 27.0;
-        c.label(&value, x, y - 1.0, 17.0, end - x, TEXT);
-        let font = FontSpec::body(17.0 * c.scale);
-        x += c.text.measure(&value, font, None).0 / c.scale + 18.0;
+    let font = FontSpec::body(19.0 * c.scale);
+    let [people_w, mic_w] =
+        [&people, &value].map(|v| c.text.measure(v, font, None).0 / c.scale + 2.0);
+    let (prefix, gap) = (27.0, 18.0);
+    let fixed = 2.0 * prefix + people_w + gap;
+    let mic_w = mic_w.min(place.w - fixed);
+    let mut x = place.centerx() - (fixed + mic_w) * 0.5;
+    for (icon, value, width) in [("users", people, people_w), (icon, value, mic_w)] {
+        self::icon(c, icon, [x, y, 21.0], color);
+        c.label(&value, x + prefix, y - 2.0, 19.0, width, TEXT);
+        x += prefix + width + gap;
     }
 }
 
 /// The game that waits: that it goes on, and where.
-fn draw_saved(state: &str, place: Rect, tint: Color, c: &mut Canvas<'_>) {
+fn draw_saved(state: &str, card: &Card, place: Rect, tint: Color, c: &mut Canvas<'_>) {
     let s = c.scale;
-    let y = place.bottom() - 12.0 - STRIP;
-    let r = c.rect(place.x + 12.0, y, place.w - 24.0, STRIP);
-    let back = PANEL.lerp(tint, 0.22);
-    c.list.rrect(r.x, r.y, r.w, r.h, 12.0 * s, back);
-    let (x, width) = (place.x + 24.0, place.w - 48.0);
-    let color = ink(tint, 4.5);
-    icon(c, "play", [x, y + 9.0, 13.0], color);
-    c.label(tr("Continue"), x + 20.0, y + 6.0, 15.0, width - 20.0, color);
-    c.label(state, x, y + 28.0, 18.0, width, TEXT);
+    let top = place.bottom() - 74.0;
+    let mut row = |msg: &str, y, size, color, icon| {
+        let r = c.rect(place.x, y, place.w, 23.0);
+        starlight::button_content(
+            c.text,
+            c.gpu,
+            c.list,
+            msg,
+            r,
+            FontSpec::body(size * s),
+            color,
+            icon,
+        );
+    };
+    if card.unavailable {
+        let label = card.challenge.map_or("", |kind| tr(kind.title()));
+        row(label, top, 16.0, ink(GOLD, 4.5), Some("lock"));
+        let r = c.rect(place.x, top + 23.0, place.w, 46.0);
+        starlight::paragraph(
+            c.text,
+            c.gpu,
+            c.list,
+            state,
+            r,
+            FontSpec::body(17.0 * s),
+            TEXT,
+        );
+        return;
+    }
+    row(tr("Continue"), top, 17.0, ink(tint, 4.5), Some("play"));
+    if let Some(kind) = card.challenge {
+        row(tr(kind.title()), top + 23.0, 16.0, TEXT, None);
+    } else if let Some((tournament, stage)) = state.split_once(" · ") {
+        row(tournament, top + 23.0, 16.0, TEXT, None);
+        row(stage, top + 46.0, 17.0, TEXT, None);
+        return;
+    }
+    row(
+        state,
+        top + if card.challenge.is_some() { 46.0 } else { 23.0 },
+        17.0,
+        TEXT,
+        None,
+    );
 }
 
 #[cfg(test)]
@@ -369,6 +571,10 @@ mod tests {
         };
         assert_eq!(entries(Entry::Sing), SING);
         assert_eq!(entries(Entry::Party), PARTY);
+        assert_eq!(
+            needs(Entry::Tournament),
+            ((3, Some(32)), Microphones::Some(2, 6))
+        );
         for entry in Entry::ALL {
             let pages = [Entry::Sing, Entry::Party].map(|parent| {
                 let page = CardPage::complete(parent);
@@ -391,6 +597,36 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_files_show_the_reason_instead_of_a_continue_prompt() {
+        for entry in [Entry::Challenge, Entry::Teams, Entry::OpenMic] {
+            let mut page = CardPage::new(Entry::Party, entry.code());
+            let card = &mut page.cards[page.cursor];
+            for state in [SummaryState::Broken, SummaryState::Newer] {
+                card.show_saved(Some(state), false);
+                assert!(card.unavailable);
+                assert_eq!(card.saved, Some(crate::saved_page::state_text(state)));
+                card.show_saved(None, false);
+                assert!(!card.unavailable && card.saved.is_none());
+            }
+            card.show_saved(Some(SummaryState::Finished), false);
+            assert!(!card.unavailable && card.saved.is_some());
+        }
+    }
+
+    #[test]
+    fn the_signs_show_who_can_start_a_mode() {
+        // A single guest can request a song and sing it from their phone.
+        assert_eq!(needs(Entry::OpenMic), ((1, None), Microphones::Phones));
+        assert_eq!(needs(Entry::Karaoke), ((1, None), Microphones::None));
+        for kind in ContestKind::ALL {
+            let limits = kind.limits();
+            let people = (*limits.people.start(), Some(*limits.people.end()));
+            let mics = Microphones::Some(*limits.singers.start(), *limits.singers.end());
+            assert_eq!(needs(contest_entry(kind)), (people, mics), "{kind:?}");
+        }
+    }
+
+    #[test]
     fn the_keys_reach_every_card_and_the_button() {
         let mut page = CardPage::new(Entry::Party, "");
         page.step(Direction::Left);
@@ -407,13 +643,13 @@ mod tests {
         assert_eq!(page.selected(), Some(Entry::Teams));
 
         let mut way = Vec::new();
-        for _ in 0..4 {
+        for _ in 0..6 {
             page.turn(false);
             way.push(page.selected());
         }
         let round = [Some(Entry::OpenMic), None, Some(Entry::Challenge)];
-        assert_eq!(way[..3], round);
-        assert_eq!(way[3], Some(Entry::Teams));
+        assert_eq!(way[2..5], round);
+        assert_eq!(way[5], Some(Entry::Teams));
         for expected in [Some(Entry::Challenge), None, Some(Entry::OpenMic)] {
             page.turn(true);
             assert_eq!(page.selected(), expected);
@@ -437,5 +673,61 @@ mod tests {
             // Five cards still have room for a word such as "Tournament".
             assert!(places.iter().all(|p| p.w > 200.0 && p.bottom() < 616.0));
         }
+    }
+
+    #[test]
+    fn up_from_back_restores_the_picture_above_its_own_caption() {
+        for parent in [Entry::Sing, Entry::Party] {
+            let mut page = CardPage::new(parent, "");
+            for (at, place) in page.places().into_iter().enumerate() {
+                page.focus(at);
+                let entry = page.cards[at].entry;
+                page.step(Direction::Down);
+                assert_eq!(page.selected(), None);
+                page.step(Direction::Up);
+                assert_eq!(page.selected(), Some(entry));
+                for saved in [false, true] {
+                    let picture = disc(place, saved);
+                    assert_eq!(picture.w, picture.h);
+                    assert!((picture.centerx() - place.centerx()).abs() < 0.01);
+                    assert!(picture.x >= place.x && picture.right() <= place.right());
+                    assert!(picture.bottom() + 90.0 <= place.bottom());
+                    assert!(place.bottom() < DESCRIPTION.y);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_whole_explanation_and_the_last_button_hint_fit_in_every_language() {
+        use crate::i18n::{language, set_language};
+        use crate::pad::{set_look, Look};
+        let previous = language();
+        let mut text = TextRenderer::embedded_only();
+        for lang in rsing_library::Language::ALL {
+            set_language(lang);
+            for &entry in SING.iter().chain(PARTY) {
+                let sentence = tr(line(entry));
+                let font = FontSpec::body(DESCRIPTION_SIZE);
+                let (shown, _) =
+                    starlight::fit(&mut text, sentence, font, DESCRIPTION.w - font.size, 0.65);
+                assert_eq!(shown, sentence, "{entry:?}, {lang:?}");
+            }
+            for look in [
+                None,
+                Some(Look {
+                    style: PadStyle::PlayStation,
+                    swapped: false,
+                }),
+            ] {
+                set_look(look);
+                let hint = controls_hint();
+                let (shown, _) =
+                    starlight::fit(&mut text, &hint, FontSpec::body(18.0), 910.0, 0.65);
+                assert_eq!(shown, hint, "{lang:?}, {look:?}");
+            }
+        }
+        set_look(None);
+        set_language(previous);
     }
 }

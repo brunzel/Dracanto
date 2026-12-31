@@ -11,7 +11,8 @@ use rsing_platform::config;
 use rsing_platform::mic::{self, Assignments, MicState};
 use rsing_render::ThemePalette;
 use rsing_ui::mic_test::Assignment;
-use rsing_ui::open_mic::{draw_picture, CONNECTED, SCAN, SING_WITH_PHONE, UNREACHABLE};
+use rsing_ui::open_mic::{draw_picture, SCAN, SING_WITH_PHONE, UNREACHABLE};
+use rsing_ui::party_screen::{Invitation, PhoneGuests, Target as PhoneTarget};
 use rsing_ui::{pad, starlight};
 
 /// Opens and closes the picture.
@@ -50,6 +51,10 @@ pub(super) struct PhoneDesk {
     /// again, and then the printed picture has to work.
     before: Vec<Phones>,
     shown: bool,
+    page: usize,
+    /// Only contest setups hold a modal invitation with an unchanged roster.
+    inviting: Option<Vec<String>>,
+    back: bool,
     tidy_ms: f64,
     /// The inputs of the song that is sung.
     song: Assignments,
@@ -175,7 +180,11 @@ fn with_phones(
     singers: &[String],
     chosen: &[(String, Microphone)],
 ) -> Assignments {
-    let of = |singer: &String| chosen.iter().find(|(person, _)| person == singer);
+    let of = |singer: &String| {
+        chosen
+            .iter()
+            .find(|(person, _)| !singer.is_empty() && person == singer)
+    };
     let own: Assignments = singers
         .iter()
         .enumerate()
@@ -183,7 +192,7 @@ fn with_phones(
         .collect();
     let mut inputs = saved.clone();
     // Nobody else has to share it while there is another one.
-    inputs.retain(|_, input| !own.values().any(|taken| taken == input));
+    inputs.retain(|_, input| input.0.is_empty() || !own.values().any(|taken| taken == input));
     inputs.extend(own);
     inputs
 }
@@ -246,8 +255,22 @@ fn named(names: &[String]) -> Vec<String> {
 impl App {
     pub(super) fn toggle_phones(&mut self) {
         self.phone_desk.shown = !self.phone_desk.shown;
+        self.phone_desk.page = 0;
+        self.phone_desk.back = false;
+        self.phone_desk.inviting = None;
         if self.phone_desk.shown {
+            if self.game.state == AppState::ChallengeSetup || self.party_setup_open() {
+                let players = self.setup_players();
+                players.adjusting = false;
+                self.phone_desk.inviting = Some(players.names[..players.num_players].to_vec());
+            }
             self.connect_phones();
+        }
+    }
+
+    pub(super) fn turn_phones(&mut self, delta: i32) {
+        if self.phone_desk.shown {
+            self.phone_desk.page = self.phone_desk.guests().turn(delta);
         }
     }
 
@@ -263,20 +286,78 @@ impl App {
 
     /// Returns whether the key belongs to the picture. Everything else goes on below it.
     pub(super) fn phones_key(&mut self, key: KeyCode) -> bool {
+        if key == KEY && self.helping_phones() {
+            return self.pages_key(KeyCode::F1, None);
+        }
+        if key == KeyCode::F1 && self.phone_desk.shown && self.help.is_none() {
+            return self.pages_key(key, None);
+        }
         let closes = self.phone_desk.shown && key == KeyCode::Escape;
         if key == KEY || closes {
             self.toggle_phones();
+            return true;
         }
-        key == KEY || closes
+        if !self.phone_desk.shown {
+            return false;
+        }
+        if matches!(key, KeyCode::PageUp | KeyCode::PageDown) {
+            self.turn_phones(if key == KeyCode::PageUp { -1 } else { 1 });
+            return true;
+        }
+        let Some(invite) = self.phone_desk.invitation() else {
+            return false;
+        };
+        match key {
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                if invite.back || !invite.can_add() {
+                    self.toggle_phones();
+                } else {
+                    self.take_phones();
+                }
+            }
+            KeyCode::Tab if invite.can_add() => self.phone_desk.back ^= true,
+            KeyCode::ArrowLeft | KeyCode::ArrowUp if invite.can_add() => {
+                self.phone_desk.back = true
+            }
+            KeyCode::ArrowRight | KeyCode::ArrowDown => self.phone_desk.back = false,
+            _ => {}
+        }
+        true
     }
 
     /// Who sings now or next, by place.
-    fn singers(&self) -> Vec<String> {
+    pub(super) fn singers(&self) -> Vec<String> {
+        let page = self.intermission.mic_origin.unwrap_or(self.game.state);
+        if let Some(game) = self
+            .contest
+            .game
+            .as_ref()
+            .filter(|_| matches!(page, AppState::ChallengeRound | AppState::Party))
+        {
+            // The microphone page and the round cards keep their seat numbers
+            // even while another team is still choosing a singer.
+            let core = game.core();
+            let seats = core.current().into_iter().flat_map(|round| &round.seats);
+            return seats
+                .take(mic::MAX_PLAYERS)
+                .map(|seat| {
+                    let person = seat.singer.and_then(|i| core.people.get(i));
+                    person
+                        .filter(|person| person.here())
+                        .map_or_else(String::new, |person| person.name().to_owned())
+                })
+                .collect();
+        }
         if self.game.state == AppState::PlayerSelect {
             let players = &self.player_select;
             return named(&players.names[..players.num_players]);
         }
         if self.game.state == AppState::PitchTest {
+            // The draw has not assigned anyone to a seat yet. Do not bind
+            // microphones to the singers of an earlier song during setup.
+            if matches!(page, AppState::ChallengeSetup | AppState::Party) {
+                return named(&vec![String::new(); mic::MAX_PLAYERS]);
+            }
             // This page has all places, also those that nobody has now.
             let mut names = match self.game.players.names.as_slice() {
                 [] => self.settings.player_names.clone(),
@@ -290,10 +371,24 @@ impl App {
 
     /// Everybody who may choose a phone: the whole party, or the singers.
     fn people(&self) -> Vec<String> {
+        let page = self.intermission.mic_origin.unwrap_or(self.game.state);
         let mut people = if self.open_mic.page.running {
             let everybody = self.phone_desk.room().map(Room::everybody);
             let names = everybody.into_iter().flatten().map(|singer| singer.name);
             names.collect()
+        } else if page == AppState::ChallengeSetup
+            || (page == AppState::Party && self.contest.page == rsing_ui::party_screen::Page::Setup)
+        {
+            let players = if page == AppState::ChallengeSetup {
+                &self.challenge_setup.players
+            } else {
+                &self.contest.setup.players
+            };
+            players.names[..players.num_players]
+                .iter()
+                .filter(|name| !name.trim().is_empty())
+                .cloned()
+                .collect()
         } else if let Some(game) = &self.contest.game {
             let mut names = game.names();
             // Teams keep theirs together.
@@ -318,16 +413,20 @@ impl App {
 
     /// The input of every place, with the phones of the singers.
     pub(super) fn inputs(&self) -> Assignments {
+        self.inputs_for(&self.singers())
+    }
+
+    pub(super) fn inputs_for(&self, singers: &[String]) -> Assignments {
         let chosen = self.phone_desk.room().map(Room::microphones);
         let chosen = chosen.unwrap_or_default();
-        with_phones(&self.settings.channel_map, &self.singers(), &chosen)
+        with_phones(&self.settings.channel_map, singers, &chosen)
     }
 
     /// Somebody chose a microphone on the microphone page. What concerns a phone is for
     /// this evening, the rest is saved for the place.
     pub(super) fn keep_input(&mut self, place: i64, input: Microphone) {
         let singers = self.singers();
-        let singer = singers.get(place as usize);
+        let singer = singers.get(place as usize).filter(|name| !name.is_empty());
         let room = self.phone_desk.room();
         let given = singer
             .zip(room)
@@ -401,6 +500,9 @@ impl App {
         let pauses = watch.look(&mics[..session.num_players], session.paused);
         if !session.paused && session.run_up().is_none() {
             // Who sings on without a phone does not get a bad result for it.
+            for (accepted, waived) in self.intermission.waived.iter_mut().zip(watch.waived) {
+                *accepted |= waived;
+            }
             for (uncounted, waived) in session.engine.uncounted.iter_mut().zip(watch.waived) {
                 *uncounted |= waived;
             }
@@ -432,17 +534,21 @@ impl App {
 }
 
 impl GameplaySession {
-    /// Take over what the phones of the singers have heard.
-    pub(super) fn hear_phones(&mut self) {
+    /// Keep a single batch of local and phone input across a quick resume.
+    pub(super) fn hear_inputs(&mut self, blocks: &[Vec<mic::Block>]) {
+        let now = mic::clock_ms();
+        let remote = self.mic.read_remote();
+        self.engine.pending_input(now, blocks, &remote);
         // Until the sound comes, the song stands at its beginning.
         if self.audio.position_ms() > self.playback.start_ms {
-            self.engine.follow_clock(mic::clock_ms());
+            self.engine.follow_clock(now);
         }
-        for (player, pitches) in self.mic.read_remote().iter().enumerate() {
+        for (player, pitches) in remote.iter().enumerate() {
             if !pitches.is_empty() {
                 self.engine.process_stamped(player, pitches);
             }
         }
+        self.engine.process_sound(blocks);
     }
 }
 
@@ -450,21 +556,62 @@ impl GameplaySession {
 pub(super) enum Card<'a> {
     Picture {
         dark: &'a [Vec<bool>],
-        connected: usize,
+        guests: PhoneGuests,
     },
-    Unreachable,
+    Unreachable(PhoneGuests),
 }
 
 impl PhoneDesk {
+    /// A remembered phone or a local name without a phone isn't a connection.
+    pub(super) fn connected_names(&self) -> Vec<String> {
+        self.room()
+            .map(|room| {
+                room.everybody()
+                    .into_iter()
+                    .filter(|s| s.phone && s.here)
+                    .map(|s| s.name)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn guests(&self) -> PhoneGuests {
+        PhoneGuests {
+            names: self.connected_names(),
+            page: self.page,
+        }
+    }
+
+    /// Temporarily hide the picture while help is open. Keep the current
+    /// guests, page and selection, including an invitation in progress.
+    pub(super) fn show_card(&mut self, shown: bool) {
+        self.shown = shown;
+    }
+
+    pub(super) fn invitation(&self) -> Option<Invitation<'_>> {
+        if !self.shown {
+            return None;
+        }
+        Some(Invitation {
+            roster: self.inviting.as_ref()?,
+            guests: self.guests(),
+            picture: self.phones().map(Phones::picture),
+            back: self.back,
+        })
+    }
+
     pub(super) fn card(&self) -> Option<Card<'_>> {
+        if !self.shown {
+            return None;
+        }
         let card = match &self.phones {
             Some(phones) => Card::Picture {
                 dark: phones.picture(),
-                connected: phones.room().connected(),
+                guests: self.guests(),
             },
-            None => Card::Unreachable,
+            None => Card::Unreachable(self.guests()),
         };
-        self.shown.then_some(card)
+        Some(card)
     }
 }
 
@@ -487,6 +634,30 @@ pub(super) fn draw_button(
     hits.push(HitRegion::new(place, Action::Phones).rounded(radius));
 }
 
+/// A setup invitation masks the setup controls while people sign in.
+pub(super) fn draw_invitation(
+    invite: Invitation<'_>,
+    renderer: &mut Renderer,
+    text: &mut TextRenderer,
+    target: &Target,
+    hits: &mut Vec<HitRegion>,
+) {
+    let (w, h) = (target.width as f32, target.height as f32);
+    let scale = rsing_ui::viewport_scale(w, h);
+    let mut list = DrawList::new();
+    list.rrect(0.0, 0.0, w, h, 0.0, rsing_render::SCRIM.with_alpha(0.78));
+    hits.clear();
+    invite.draw(&mut rsing_ui::stats::Canvas {
+        gpu: renderer.gpu(),
+        text,
+        list: &mut list,
+        hits,
+        scale,
+        left: (w - 1280.0 * scale) / 2.0,
+    });
+    renderer.render(&mut text.atlas, target, None, &list);
+}
+
 /// The card at the right edge, over whatever is there. A song goes on beside it.
 pub(super) fn draw(
     card: &Card,
@@ -495,24 +666,55 @@ pub(super) fn draw(
     list: &mut DrawList,
     w: f32,
     h: f32,
+    hits: &mut Vec<HitRegion>,
 ) {
-    use rsing_render::{PANEL, PANEL_BORDER, TEXT, TEXT_DIM};
+    use rsing_render::{PANEL, PANEL_BORDER, TEXT};
     let s = rsing_ui::viewport_scale(w, h);
-    let (width, height, pad) = (340.0 * s, 560.0 * s, 24.0 * s);
+    let (width, height, pad) = (376.0 * s, 690.0 * s, 18.0 * s);
     let place = Rect::new(w - width - pad, (h - height) / 2.0, width, height);
     let radius = 22.0 * s;
     list.rrect(place.x, place.y, place.w, place.h, radius, PANEL);
     list.rrect_stroke(place.x, place.y, place.w, place.h, radius, s, PANEL_BORDER);
+    // A click on the picture must not activate a control underneath.
+    hits.push(HitRegion::new(place, Action::Party(PhoneTarget::PhonePage(0))).rounded(radius));
     let inner = width - 2.0 * pad;
     let row = |y: f32, h: f32| Rect::new(place.x + pad, place.y + y * s, inner, h * s);
     let (title, body) = (FontSpec::body(22.0 * s), FontSpec::body(16.0 * s));
-    let mut line = |list: &mut DrawList, content: &str, rect, font, color| {
-        starlight::button_content(text, gpu, list, content, rect, font, color, None);
+    starlight::button_content(
+        text,
+        gpu,
+        list,
+        tr(SING_WITH_PHONE),
+        row(10.0, 36.0),
+        title,
+        TEXT,
+        None,
+    );
+    let close = if pad::active() {
+        pad::caption("Esc", tr("Close"))
+    } else {
+        pad::caption("F10", tr("Close"))
     };
-    line(list, tr(SING_WITH_PHONE), row(12.0, 40.0), title, TEXT);
-    let close = pad::caption("F10", tr("Close"));
-    line(list, &close, row(516.0, 32.0), body, TEXT_DIM);
-    let Card::Picture { dark, connected } = card else {
+    let mut canvas = rsing_ui::stats::Canvas {
+        gpu,
+        text,
+        list,
+        hits,
+        scale: s,
+        left: place.x + pad,
+    };
+    canvas.button(
+        &close,
+        [0.0, place.y / s + 635.0, inner / s, 40.0],
+        Action::Phones,
+        false,
+    );
+    // A previous address may still have live guests while a new one fails to open.
+    let guests = match card {
+        Card::Picture { guests, .. } | Card::Unreachable(guests) => guests,
+    };
+    guests.draw(&mut canvas, 0.0, place.y / s + 451.0, inner / s, None);
+    let Card::Picture { dark, .. } = card else {
         starlight::paragraph(
             text,
             gpu,
@@ -524,15 +726,57 @@ pub(super) fn draw(
         );
         return;
     };
-    let count = numbered(CONNECTED, *connected);
-    line(list, &count, row(486.0, 30.0), body, TEXT_DIM);
-    draw_picture(dark, list, row(58.0, 292.0));
-    starlight::paragraph(text, gpu, list, tr(SCAN), row(362.0, 120.0), body, TEXT);
+    draw_picture(dark, list, row(48.0, 269.0));
+    starlight::paragraph(text, gpu, list, tr(SCAN), row(319.0, 78.0), body, TEXT);
+    starlight::paragraph(
+        text,
+        gpu,
+        list,
+        tr("Enter your name on the phone and tap Sign in."),
+        row(399.0, 45.0),
+        body,
+        TEXT,
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_card_pages_the_live_guests_and_switches_to_the_setup_invitation() {
+        use crate::open_mic::tests::{evening, join};
+        let (mut app, _evening) = evening(&[]);
+        app.game.state = AppState::MainMenu;
+        assert!(app.phones_key(KEY));
+        let away = join(&app, "Ada");
+        for name in ["Britt", "Cleo", "Dee", "Ellis"] {
+            join(&app, name);
+        }
+        assert!(app.phones_key(KeyCode::PageDown));
+        let Some(Card::Picture { guests, .. }) = app.phone_desk.card() else {
+            panic!()
+        };
+        assert_eq!(guests.names.len(), 5);
+        assert_eq!(guests.page, 1);
+        assert!(app.phone_desk.invitation().is_none());
+        let attached = app.phone_desk.phones.take().unwrap();
+        app.phone_desk.before.push(attached);
+        let Some(Card::Unreachable(guests)) = app.phone_desk.card() else {
+            panic!()
+        };
+        assert_eq!(guests.names.len(), 5);
+        app.open_contest_setup(rsing_library::ContestKind::Teams);
+        assert!(app.phone_desk.card().is_none());
+        assert!(app.phones_key(KEY));
+        assert!(app.phone_desk.invitation().is_some());
+        app.phone_desk.room().unwrap().leave(away.0, away.1);
+        assert!(app.phones_key(KeyCode::Enter));
+        assert_eq!(
+            app.setup_players().result(),
+            ["Britt", "Cleo", "Dee", "Ellis"]
+        );
+    }
 
     #[test]
     fn a_song_waits_once_for_every_lost_phone() {
@@ -574,6 +818,10 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let phone = "Ada (iPhone)".to_string();
+        assert_eq!(
+            inputs(&["", "Ada"]),
+            [(0, "USB".into()), (1, phone.clone())]
+        );
         assert_eq!(
             inputs(&["Ada", "Bob"]),
             [(0, phone.clone()), (1, "Built-in".into())]

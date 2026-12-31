@@ -123,9 +123,7 @@ fn blank((stage, consolation): Block) -> Duel {
 fn draw(mut people: Vec<usize>, rng: &mut Lcg) -> Vec<Option<usize>> {
     rng.shuffle(&mut people);
     let duels = people.len().next_power_of_two() / 2;
-    // One in each half of the bracket, then one in each quarter: 3, 1 and 2 of four duels.
-    let spread = |i: usize| duels - 1 - (i.reverse_bits() >> (usize::BITS - duels.ilog2()));
-    let byes: Vec<_> = (0..2 * duels - people.len()).map(spread).collect();
+    let byes = Bracket::byes(people.len());
     let mut people = people.into_iter();
     let mut slots = Vec::with_capacity(2 * duels);
     for duel in 0..duels {
@@ -173,13 +171,24 @@ impl DerefMut for Bracket {
 }
 
 impl Bracket {
+    /// Opening duels with a free place, for both the draw and its preview.
+    pub(crate) fn byes(people: usize) -> Vec<usize> {
+        let duels = people.next_power_of_two() / 2;
+        // One in each half of the bracket, then one in each quarter: 3, 1 and 2 of four duels.
+        let spread = |i: usize| duels - 1 - (i.reverse_bits() >> (usize::BITS - duels.ilog2()));
+        (0..2 * duels - people).map(spread).collect()
+    }
+
     /// None if so many people or jokers are not possible. The number of rounds follows from the
     /// bracket.
     pub fn start(mut start: Start) -> Option<Self> {
         let sides = start.sides()?;
         let jokers = start.options.jokers;
-        let possible = start.kind.jokers()?.0.contains(&jokers)
-            && start.kind.limits().singers.contains(&start.at_once);
+        let possible = start.kind == rsing_library::ContestKind::Tournament
+            && sides.len() <= rsing_library::ContestKind::KNOCKOUT_MAX
+            && start.kind.jokers()?.0.contains(&jokers)
+            && start.at_once == 2
+            && !start.options.groups;
         if !possible {
             return None;
         }
@@ -208,6 +217,9 @@ impl Bracket {
         people.sort_unstable();
         let fits = [4, 8, 16].contains(&slots.len())
             && people.into_iter().eq(0..core.sides.len())
+            && core.rounds.iter().all(|round| {
+                round.seats.len() == 2 && duel_of(round).is_some_and(|at| at < duels.len())
+            })
             && [0, 2, 4, 8].contains(&drawn)
             && course(slots.len(), third_place, drawn)
                 .into_iter()

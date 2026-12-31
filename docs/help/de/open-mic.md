@@ -1,16 +1,15 @@
 # Open Mic
 
-Für einen Abend ohne Plan: Ein Bild mit einem QR-Code hängt an der Wand, die Gäste scannen es
-und suchen am Handy Songs aus. Wer denselben Song will, singt zusammen. Auf den Handys muss
-nichts installiert werden. Mit iPads und anderen Tablets geht es genauso.
+Bei Open Mic wählen die Gäste ihre Songs am Handy. Wer denselben Song wählt, singt
+zusammen. Ein Browser auf dem Handy oder Tablet genügt.
 
-![Open Mic am Computer: das Bild für die Handys, die Warteschlange und die Gäste](pictures/open-mic.jpg)
+![Open Mic mit QR-Code, Warteschlange und Gästeliste](pictures/open-mic.jpg)
 
 ## Den Abend vorbereiten
 
 1. Verbinde den Computer und die Handys mit demselben WLAN.
-2. Wähle im Hauptmenü **Party**, dann **Open Mic**. Links steht das Bild.
-3. Drucke es mit `P`. Es gilt auch nach einem Neustart des Spiels, solange der Computer seine
+2. Wähle im Hauptmenü **Party**, dann **Open Mic**. Links steht der QR-Code.
+3. Drucke ihn mit `P`. Er gilt auch nach einem Neustart des Spiels, solange der Computer seine
    Adresse im Netz behält.
 4. Wähle mit `←` und `→` die Zahl der Runden oder lass es bei **Offenes Ende**.
 
@@ -19,9 +18,9 @@ Geräte oft voneinander.
 
 ## Mit dem Handy anmelden
 
-1. Scanne das Bild mit der Kamera und öffne den Link.
-2. Das Handy warnt einmal, weil der Computer seine Seite selbst unterschreibt. Fahre trotzdem
-   fort.
+1. Scanne den QR-Code mit der Kamera und öffne den Link.
+2. Das Spiel erstellt das Zertifikat für die lokale Verbindung selbst. Wenn das Handy eine
+   Warnung zeigt, prüfe, ob die Adresse dem gerade gescannten QR-Code entspricht.
 3. Gib deinen Namen ein und tippe auf **Anmelden**.
 
 Die Seite ist auf einem deutsch eingestellten Handy deutsch, sonst englisch.
@@ -35,7 +34,8 @@ Die Seite **Songs** hat die ganze Bibliothek:
 
 - Suche nach dem, was du über den Song weißt, wie in der [Songauswahl](song-selection.md#suche): Titel,
   Interpret, Jahr, Sprache, Genre oder Wörter aus dem Liedtext, in beliebiger Reihenfolge. Songs, die nicht
-  über ihren Namen gefunden werden, zeigen, was passt.
+  über ihren Namen gefunden werden, zeigen, was passt. Schaltest du die Suche im Liedtext im
+  Spiel aus, lassen auch die Handys den Liedtext aus.
 - Der Knopf unter der Suche zeigt, was auch die Songliste im Spiel zeigt: Favoriten, neue Songs, deine
   Playlists und die Songs nach Ordner, Genre, Jahrzehnt, Sprache, Edition oder Interpret. Die Liste
   daneben sortiert sie. Im Spiel ändert sich dadurch nichts.
@@ -61,7 +61,7 @@ Die Seite **Party** sagt dir, was als Nächstes kommt:
   aber auch gesungen.
 - Niemand singt zweimal hintereinander, solange andere bereit sind. Ein Song, der vor dem Ende
   abgebrochen wurde, zählt nicht.
-- Unter **Hier fehlt noch jemand** siehst du die Wünsche der anderen. Tippe auf einen und wähle
+- Unter **Zum Mitsingen** siehst du die Wünsche der anderen. Tippe auf einen und wähle
   **Mitsingen**. Ein Song hat Platz für sechs Sänger.
 - Unter jedem Wunsch steht, wie lange er schon wartet, auch im Spiel. Wo du mitsingst, ist die Zeile
   farbig und trägt das Schild **Du singst mit**.
@@ -100,6 +100,7 @@ bereit sind.
 
 Holt sich jemand gerade etwas zu trinken, wähle **Später** oder drücke `L`: Dann singt zuerst die nächste
 Gruppe und diese gleich danach. `Esc` stellt die Gruppe wieder an den Anfang der Warteschlange.
+Habt ihr den Mikrofontest aus der Rangliste geöffnet, geht es zur Rangliste zurück.
 
 Deine Stimme bleibt auf deinem Handy. Nur Tonhöhe und Lautstärke gehen an den Computer, deshalb
 ist sie in [Aufnahmen](camera-and-recording.md) nicht zu hören.
@@ -113,7 +114,8 @@ Mit `A` oder **Automatisch starten** läuft der Abend von selbst:
   erst, wenn seit dem Aufruf der Gruppe eine Stimme darin zu hören war. Singt also oder sagt etwas.
   Solange ist die Musik im Hintergrund still.
 - Die Ergebnisse schließen nach 20 Sekunden. Drückst du eine Taste oder blätterst darin, bleiben sie
-  offen.
+  offen. Mit **Open Mic** kommst du zur Rangliste. Solange die Ergebnisse offen sind, kann der
+  Organisator den Countdown auch am Handy anhalten und wieder starten.
 
 Das Spiel und die Handys der Sänger zählen herunter. `A` oder **Stopp** beendet das, und genauso
 geht es wieder weiter. Auf der Seite der Mikrofone geht das auch mit der `Leertaste`. `Esc` stellt die Gruppe
@@ -126,14 +128,23 @@ merkt sich deine Wahl für den nächsten Abend.
 Zuerst kommen die Ergebnisse wie immer, dann die Rangliste des Abends. Es zählt der
 Durchschnitt, weil nicht alle gleich oft singen. Ist ein Mikrofon ausgefallen oder habt ihr
 ohne ein verlorenes Handy weitergesungen, zählt dieser Song für die Person nicht. Zwischen zwei Songs
-zeigt `Tab` die Rangliste. Nach der letzten Runde steht fest, wer gewonnen hat. Dann könnt ihr ohne Ende
+zeigt `Tab` die Rangliste. Mit `↑` und `↓` blättert ihr durch längere Ranglisten.
+`Tab` oder `Esc` bringt euch zur Warteschlange zurück. Dort verlasst ihr Open Mic mit `Esc`.
+Nach der letzten Runde steht fest, wer gewonnen hat. Dann könnt ihr ohne Ende
 weitermachen oder eine **Neue Rangliste** beginnen. Alle Wünsche bleiben.
+
+## Mikrofone einstellen
+
+Wählt **Mikrofone** oben rechts oder drückt `M` bzw. LB/L1 am Gamepad. Das geht in der
+Warteschlange, in der Rangliste und beim Mikrofoncheck vor dem Song. Solange ihr die
+Einstellungen prüft, startet kein Song automatisch. `Esc` führt zur selben Seite zurück.
 
 ## An einem anderen Tag weitermachen
 
-Das Spiel behält den Abend: Gäste, Wünsche, Warteschlange, Rangliste, Runden und Organisatoren. Du kannst die
-Seite jederzeit verlassen, ohne dass etwas nachfragt. Solange das Spiel läuft, führt die Karte **Open Mic**
-direkt zurück.
+Beim Verlassen speichert das Spiel Gäste, Wünsche, Warteschlange, Rangliste, Runden und
+Organisatoren. Solange das Spiel läuft, führt die Karte **Open Mic** direkt zurück.
+Hat Dracanto keinen Schreibzugriff, zeigt das Partymenü einen Hinweis. Dann könnt ihr
+den Abend nur fortsetzen, solange das Spiel geöffnet bleibt.
 
 Nach einem Neustart steht auf der Karte, wie viele Songs gesungen sind, auch wenn der Computer plötzlich aus
 war. `Enter` öffnet dann eine kleine Seite:
@@ -169,7 +180,9 @@ anmeldet.
 
 ## Handys im übrigen Spiel
 
-`F10` zeigt das Bild auf jeder Seite. So sind Handys auch in den anderen Spielarten Mikrofone.
+`F10` zeigt den QR-Code und die Namen der verbundenen Gäste. Bei mehr als vier Gästen
+blättert ihr mit `Bild↑` und `Bild↓` oder den hinteren Schultertasten. In der
+[Party-Vorbereitung](party.md#mit-dem-handy-anmelden) könnt ihr ihnen freie Plätze geben.
 Jedes Handy gehört zu seiner Person: Wähle am Handy deinen Namen, und es ist überall dein
 Mikrofon. Ein Handy, das weg war, geht wieder, sobald es zurück ist, auch nach dem nächsten Start des
 Spiels. Fällt es im Song aus, [macht der Song Pause](microphones.md#wenn-ein-handy-im-song-ausfällt).

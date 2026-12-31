@@ -59,13 +59,16 @@ In den Einstellungen kannst du [den Liedtext weglassen](settings.md#auch-im-lied
 ## Das Songmenü
 
 `F8` öffnet ein Menü für den gewählten Song. Es zeigt nur, was gerade möglich ist.
+Mit `↑` und `↓` oder den Schultertasten wechselst du den Eintrag. Mit `Enter`, der
+Bestätigungstaste oder `Start` führst du die markierte Aktion aus. Die angezeigten
+Tastenkürzel funktionieren auch im offenen Menü.
 
 ![Das Songmenü mit allem, was sich mit dem gewählten Song machen lässt](pictures/song-menu.jpg)
 
 | Eintrag | Was er macht |
 |---|---|
-| **Singen** | startet den Song, wie `Enter` |
-| **Gemeinsam singen** | erst wählt ihr, wer singt, dann startet dieser Song |
+| **Singen** | startet den Song |
+| **Gemeinsam singen** | Sänger wählen und nur für diesen Song den Durchschnitt teilen, ohne Rekorde |
 | **Medley mit diesem Song** | beginnt eine Liste für ein [Medley](medley.md) mit diesem Song, wie `F9` |
 | **Medley aus 5 zufälligen Songs** | singt sofort [fünf Songs der Gruppe](medley.md#aus-der-songauswahl), wie `F2` |
 | **Medley aus dieser Gruppe** | singt bis zu 90 Songs der Gruppe in zufälliger Reihenfolge, eine Playlist in ihrer eigenen |
@@ -74,9 +77,10 @@ In den Einstellungen kannst du [den Liedtext weglassen](settings.md#auch-im-lied
 | **Rangliste** | zeigt [alle, die den Song gesungen haben](#die-rangliste) |
 | **Zufälliger Song aus allen Gruppen** | geht zu einem anderen Song, wie `Umschalt+Tab` |
 | **Nur anhören** | [spielt zufällige Songs](#nur-anhören), wie `F7` |
-| **Songs neu einlesen** | sucht in deinen Ordnern nach [neuen Songs](songs.md#neue-songs), wie `Strg+R` |
+| **Songs neu einlesen** | sucht in deinen Ordnern nach [neuen Songs](songs.md#neue-songs), wie `Strg+R` (am Mac `Cmd+R`) |
+| **Song aus einer MIDI-Datei** | öffnet den [MIDI-Konverter](editor.md#songs-aus-midi-dateien) |
 | **Songdatei prüfen** | [sucht Fehler](editor.md#eine-songdatei-prüfen) in den Noten |
-| **Song bearbeiten** | öffnet den [Song-Editor](editor.md) |
+| **Song bearbeiten** | öffnet den [Song-Editor](editor.md), wie `Strg+E` (am Mac `Cmd+E`) |
 
 <!-- id: Ranking -->
 ## Die Rangliste
@@ -134,8 +138,9 @@ oder bringt sie in eine zufällige Reihenfolge. **Meistgesungen** und die Playli
 
 ## Einen Song bearbeiten
 
-`Strg+E` öffnet den gewählten Song im [Song-Editor](editor.md), am Mac auch `Cmd+E`. `Strg+M`
-öffnet die Seite für Songs [aus MIDI-Dateien](editor.md#songs-aus-midi-dateien).
+`Strg+E` (am Mac `Cmd+E`) öffnet den gewählten Song im [Song-Editor](editor.md). Die aktuelle Taste
+steht unten und im Songmenü. `Strg+M` öffnet den [MIDI-Konverter](editor.md#songs-aus-midi-dateien).
+Am Mac drückst du dafür `Ctrl+M`. `Cmd+M` ist für macOS reserviert.
 
 ---
 

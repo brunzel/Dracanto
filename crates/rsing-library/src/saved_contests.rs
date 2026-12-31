@@ -83,6 +83,9 @@ pub enum Presence {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedSide {
+    /// The chosen team name. An empty name leaves the team number to the UI.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// Places in [`SavedContest::people`].
     pub members: Vec<usize>,
     /// Jokers that the side has left, if they do not belong to the round.
@@ -115,7 +118,7 @@ pub struct SavedRound {
     /// Raised when the round begins again, so that chance is another one.
     #[serde(default)]
     pub attempt: u64,
-    /// The field of the board or the duel of the bracket that it is about. None on a board
+    /// The field, duel or tournament group that it is about. None on a board
     /// also for the duel that decides about all of it.
     #[serde(default)]
     pub decides: Option<usize>,
@@ -241,6 +244,7 @@ pub enum SavedPlan {
     Teams,
     TicTacToe(SavedBoard),
     Tournament(SavedBracket),
+    Groups(SavedGroups),
 }
 
 /// Everybody against everybody.
@@ -298,6 +302,31 @@ pub struct SavedBracket {
     /// Codes of the modes that the next duels get before one comes a second time.
     #[serde(default)]
     pub bag: Vec<String>,
+}
+
+/// One draw for every phase of a group tournament, in the same slot as a bracket.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedGroups {
+    pub at_once: usize,
+    pub groups: Vec<SavedGroup>,
+    #[serde(default)]
+    pub bag: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedGroup {
+    /// Both start at one. Numbering starts again after each draw.
+    pub phase: usize,
+    pub number: usize,
+    /// Original draw, even if somebody has since left.
+    pub sides: Vec<usize>,
+    pub quota: usize,
+    /// Also includes people who are through before a tie is broken.
+    pub qualified: Vec<usize>,
+    /// Only those still competing for a place across the cutoff.
+    pub tiebreak: Vec<usize>,
+    pub finale: bool,
+    pub done: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,6 +432,12 @@ pub enum SummaryState {
         stage: Stage,
         consolation: bool,
     },
+    Groups {
+        phase: usize,
+        number: usize,
+        finale: bool,
+        tiebreak: bool,
+    },
     /// Songs of an evening that has no end of its own.
     Songs(usize),
     /// Only the final standings are left to see.
@@ -420,7 +455,7 @@ impl SavedContest {
             SavedPlan::League(_) => ContestKind::League,
             SavedPlan::Teams => ContestKind::Teams,
             SavedPlan::TicTacToe(_) => ContestKind::TicTacToe,
-            SavedPlan::Tournament(_) => ContestKind::Tournament,
+            SavedPlan::Tournament(_) | SavedPlan::Groups(_) => ContestKind::Tournament,
         }
     }
 
@@ -449,6 +484,16 @@ impl SavedContest {
                 open.or_else(next).map(|duel| SummaryState::Stage {
                     stage: duel.stage,
                     consolation: duel.consolation,
+                })
+            }
+            SavedPlan::Groups(plan) => {
+                let open = self.rounds.get(self.completed);
+                let group = open.and_then(|round| plan.groups.get(round.decides?));
+                group.map(|group| SummaryState::Groups {
+                    phase: group.phase,
+                    number: group.number,
+                    finale: group.finale,
+                    tiebreak: !group.tiebreak.is_empty(),
                 })
             }
             SavedPlan::Single(_) | SavedPlan::League(_) | SavedPlan::Teams => {
@@ -481,6 +526,7 @@ impl SavedContest {
             let of = match &self.plan {
                 SavedPlan::TicTacToe(board) => board.fields.len(),
                 SavedPlan::Tournament(bracket) => bracket.duels.len(),
+                SavedPlan::Groups(plan) => plan.groups.len(),
                 _ => 0,
             };
             let decides = round.decides.is_none_or(|place| place < of);
@@ -514,6 +560,27 @@ impl SavedContest {
                 let known = |duel: &SavedDuel| sides(&duel.sides) && sides(&[duel.winner]);
                 let known = slots && bracket.duels.iter().all(known);
                 holds(known, "a duel of nobody")
+            }
+            SavedPlan::Groups(plan) => {
+                let known = |group: &SavedGroup| {
+                    group.sides.iter().all(side)
+                        && group
+                            .qualified
+                            .iter()
+                            .chain(&group.tiebreak)
+                            .all(|side| group.sides.contains(side))
+                };
+                holds(plan.groups.iter().all(known), "a group of nobody")?;
+                let fits = |round: &SavedRound| {
+                    let Some(group) = round.decides.and_then(|at| plan.groups.get(at)) else {
+                        return false;
+                    };
+                    round
+                        .seats
+                        .iter()
+                        .all(|seat| group.sides.contains(&seat.side))
+                };
+                holds(self.rounds.iter().all(fits), "a round outside its group")
             }
             _ => Ok(()),
         }

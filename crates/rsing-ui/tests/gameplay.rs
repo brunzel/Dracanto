@@ -902,6 +902,96 @@ fn only_a_stamped_player_waits_for_late_pitches() {
     assert_eq!(engine.samples[1].len(), 2);
 }
 
+#[test]
+fn delayed_phone_input_belongs_to_the_old_take_only_before_the_cut() {
+    let song = parse_song(SONG);
+    let clock = Arc::new(SongClock::new());
+    let difficulty = rsing_scoring::Difficulty::Easy;
+    let mut engine = GameplayEngine::new(&song, 1, SAMPLE_RATE, BLOCK, clock.clone(), difficulty);
+    engine.set_stamped(&[true]);
+    engine.set_mic_delays(&[100.0]);
+    clock.set_position_ms(300.0);
+    engine.follow_clock(8_300.0);
+    clock.set_position_ms(500.0);
+    engine.pause_at(500.0, 8_500.0);
+    let at = |recorded_ms, pitch| RemotePitch {
+        recorded_ms,
+        pitch: Some(pitch),
+        level_db: -12.0,
+    };
+    engine.set_mic_delays(&[30.0]);
+    engine.pending_input(
+        8_610.0,
+        &[],
+        &[vec![at(8_550.0, 0.0), at(8_600.0, 7.0), at(8_610.0, 7.0)]],
+    );
+    engine.interrupt();
+    clock.set_position_ms(0.0);
+    engine.resume_at(500.0);
+    engine.follow_clock(10_000.0);
+    clock.set_position_ms(499.0);
+    engine.process_stamped(0, &[at(10_480.0, 3.0)]);
+    engine.process_sound(&[]);
+    assert!(engine.samples[0].is_empty());
+    assert_eq!(engine.live_scores(), [0]);
+    clock.set_position_ms(530.0);
+    engine.process_stamped(0, &[at(10_529.0, 6.0), at(10_530.0, 2.0)]);
+    let heard: Vec<_> = engine.samples[0]
+        .iter()
+        .map(|s| (s.time_ms, s.pitch))
+        .collect();
+    assert_eq!(heard, [(450.0, Some(0.0)), (500.0, Some(2.0))]);
+    assert!(engine.live_scores()[0] > 0);
+}
+
+#[test]
+fn local_and_phone_mics_are_ready_at_the_first_beat_after_a_pause() {
+    use rsing_platform::mic::Block;
+    let song = parse_song(SONG);
+    let clock = Arc::new(SongClock::new());
+    let difficulty = rsing_scoring::Difficulty::Easy;
+    let mut engine = GameplayEngine::new(&song, 2, SAMPLE_RATE, BLOCK, clock.clone(), difficulty);
+    engine.set_mic_delays(&[100.0, 20.0]);
+    engine.set_stamped(&[false, true]);
+    engine.interrupt();
+    engine.resume_at(1_000.0);
+    let at = |recorded_ms| RemotePitch {
+        recorded_ms,
+        pitch: Some(4.0),
+        level_db: -20.0,
+    };
+    let block = |age_ms| Block {
+        sound: (0..BLOCK)
+            .map(|i| {
+                (0.3 * (std::f64::consts::TAU * pitch_hz(4.0) * i as f64 / SAMPLE_RATE as f64)
+                    .sin()) as f32
+            })
+            .collect(),
+        age_ms,
+    };
+    clock.set_position_ms(500.0);
+    engine.follow_clock(500.0);
+    clock.set_position_ms(990.0);
+    engine.process_sound(&[]);
+    engine.process_stamped(1, &[at(980.0), at(1_020.0)]);
+    engine.process_sound(&[vec![block(0.0)]]);
+    assert!(engine.levels().iter().all(|level| *level > 0.0));
+    assert!(engine.samples.iter().all(Vec::is_empty));
+    assert!(engine.update(&SongVoice::all(&song)).is_empty());
+    assert!(engine.note_hits().iter().flatten().all(Option::is_none));
+
+    // Both queues cross the entry in one frame. Their delays are different.
+    clock.set_position_ms(1_100.0);
+    engine.follow_clock(1_100.0);
+    engine.process_stamped(1, &[at(1_019.0), at(1_020.0)]);
+    engine.process_sound(&[vec![block(45.0), block(0.0)]]);
+    for samples in &engine.samples {
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].time_ms, 1_000.0);
+        assert!(samples[0].pitch.is_some());
+    }
+}
+
 /// A voice from the sound to the points: syllables with consonants, glides and vibrato, read
 /// by a picture that hangs now and then, from a device that delivers two blocks at once.
 #[test]

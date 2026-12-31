@@ -266,11 +266,11 @@ const TEXTS = {
     seeking: (song) => `“${song}” still needs somebody`, seekhelp: "You wait until somebody joins. You can also sing alone.",
     queued: (n) => `You are number ${n}`,
     soon: "Get ready!", warm: "Try your microphone. The organizer starts the song.",
-    bythemselves: "Try your microphone. The song starts by itself when all of them work.",
+    bythemselves: "Test your microphone. The song starts when everyone is ready.",
     singing: "You are singing!", next: "You are next", test: "To the microphone",
     begins: (n) => `The song starts in ${n} s`, turns: (n) => `It is your turn in ${n} s`, together: (names) => `with ${names}`,
-    now: "On the stage", queue: "Next songs", open: "Looking for others", nobody: "Nobody waits yet.",
-    rule: "Whoever has not sung for longest sings next. That is why places can change.",
+    now: "On the stage", queue: "Next songs", open: "Open duets and groups", nobody: "The queue is empty.",
+    rule: "New singers go first. Then the singer who’s waited longest goes next.",
     waits: "waiting for", you: "you", with: "I sing with",
     search: "Title, artist or lyrics", all: "All songs", sort: "Sort",
     favourites: "Favorites", new: "New", "never-sung": "Never sung", "most-sung": "Most sung", lists: "Playlists",
@@ -293,7 +293,7 @@ const TEXTS = {
     this: "this phone", channel: "channel", who: "Who are you in the game?",
     first: "Sing next", more: "Add singers", remove: "Remove", check: "On the stage",
     begin: "Start the song", anyway: "Start anyway", later: "Later: the next ones sing first",
-    automatic: "Start the songs automatically", stop: "Stop the automatic start", auto: "The songs start by themselves.", runs: "The song is running.", noqueue: "As soon as a group is complete, you can start here.",
+    automatic: "Start the songs automatically", stop: "Stop the automatic start", auto: "Auto-start is on.", runs: "The song is running.", noqueue: "As soon as a group is complete, you can start here.",
     allready: "All microphones work.", notready: "A microphone is still missing.",
     singers: "Singers", add: "Add", newname: "Name without a phone",
     whom: "Who sings? One to six.", free: (n) => n === 1 ? "Who sings too? One more." : `Who sings too? Up to ${n} more.`, enqueue: "Put in the queue",
@@ -322,8 +322,8 @@ const TEXTS = {
     bythemselves: "Probier dein Mikrofon aus. Der Song startet von selbst, sobald alle funktionieren.",
     singing: "Du singst gerade!", next: "Du bist als Nächstes dran", test: "Zum Mikrofon",
     begins: (n) => `Der Song startet in ${n} s`, turns: (n) => `Du bist in ${n} s dran`, together: (names) => `mit ${names}`,
-    now: "Auf der Bühne", queue: "Nächste Songs", open: "Hier fehlt noch jemand", nobody: "Noch wartet niemand.",
-    rule: "Wer am längsten nicht gesungen hat, ist als Nächstes dran. Deshalb können sich Plätze ändern.",
+    now: "Auf der Bühne", queue: "Nächste Songs", open: "Zum Mitsingen", nobody: "Die Warteschlange ist leer.",
+    rule: "Neue Sänger kommen zuerst dran. Dann folgt, wer am längsten nicht gesungen hat.",
     waits: "wartet seit", you: "du", with: "Ich singe mit",
     search: "Titel, Interpret oder Liedtext", all: "Alle Songs", sort: "Sortierung",
     favourites: "Favoriten", new: "Neu", "never-sung": "Nie gesungen", "most-sung": "Meistgesungen", lists: "Playlists",
@@ -346,7 +346,7 @@ const TEXTS = {
     this: "diesem Handy", channel: "Kanal", who: "Wer bist du im Spiel?",
     first: "Als Nächstes singen", more: "Sänger dazu", remove: "Entfernen", check: "Auf die Bühne",
     begin: "Song starten", anyway: "Trotzdem starten", later: "Später: Erst singen die Nächsten",
-    automatic: "Songs automatisch starten", stop: "Automatischen Start anhalten", auto: "Die Songs starten von selbst.", runs: "Der Song läuft.", noqueue: "Sobald eine Gruppe vollständig ist, kannst du sie hier starten.",
+    automatic: "Songs automatisch starten", stop: "Automatischen Start anhalten", auto: "Automatischer Start ist an.", runs: "Der Song läuft.", noqueue: "Sobald eine Gruppe vollständig ist, kannst du sie hier starten.",
     allready: "Alle Mikrofone funktionieren.", notready: "Ein Mikrofon fehlt noch.",
     singers: "Sänger", add: "Hinzufügen", newname: "Name ohne Handy",
     whom: "Wer singt? Eine bis sechs Personen.", free: (n) => n === 1 ? "Wer singt mit? Eine Person noch." : `Wer singt mit? Bis zu ${n} Personen noch.`, enqueue: "In die Warteschlange",
@@ -1320,7 +1320,7 @@ function showLead() {
     say(named(now.song), null, ...readiness(), make("p", "small", all ? text.allready : text.notready),
       button(all ? text.begin : text.anyway, () => order("start"), all ? "main" : ""),
       next && button(text.later, () => order("later")), automatic());
-  } else if (now) say(named(now.song), withYou(now), make("p", "small", text.runs));
+  } else if (now) say(named(now.song), withYou(now), make("p", "small", text.runs), automatic());
   else if (next) say(named(next.song), withYou(next), wait(next), button(text.check, () => order("start"), "main"), automatic());
   else say(text.nobody, text.noqueue, automatic());
   const line = (entry, at) => group(entry, at === undefined ? null : place(at), () => show(() => groupSheet(entry.id)));

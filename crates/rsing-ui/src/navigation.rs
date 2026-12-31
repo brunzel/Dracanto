@@ -57,21 +57,20 @@ impl SetupLayout {
         let avatar = 46.8 * 1.15;
         let avatar_gap = 46.8 * 0.45;
         if challenge {
+            // The four settings, and up to six rows of names below, share one
+            // grid. Adding a person never moves an existing button.
+            let column = |i: usize, y, h| Rect::new(80.0 + (i % 4) as f32 * 284.0, y, 268.0, h);
             for i in 0..players {
-                targets.push(Rect::new(
-                    80.0 + (i / 5) as f32 * 580.0,
-                    279.0 + (i % 5) as f32 * 56.0,
-                    530.0,
-                    48.0,
-                ));
+                targets.push(column(i, 247.0 + (i / 4) as f32 * 51.0, 44.0));
             }
+            targets.extend((0..4).map(|i| column(i, 136.0, 46.0)));
             targets.extend([
-                Rect::new(80.0, 174.0, 530.0, 48.0),
-                Rect::new(660.0, 174.0, 530.0, 48.0),
-                Rect::new(460.0, 618.0, 360.0, 46.0),
-                Rect::new(850.0, 618.0, 160.0, 46.0),
-                // Options, behind Back.
-                Rect::new(1030.0, 618.0, 160.0, 46.0),
+                Rect::new(80.0, 618.0, 252.0, 46.0),
+                Rect::new(851.0, 618.0, 160.0, 46.0),
+                Rect::new(1027.0, 618.0, 173.0, 46.0),
+                Rect::new(840.0, 20.0, 360.0, 44.0),
+                Rect::new(348.0, 618.0, 252.0, 46.0),
+                Rect::new(616.0, 618.0, 219.0, 46.0),
             ]);
         } else {
             let cols = if players >= 3 { 2 } else { 1 };
@@ -114,20 +113,24 @@ mod tests {
     use Direction::*;
 
     #[test]
-    fn challenge_roster_moves_up_to_its_own_count_or_rounds_control() {
-        for n in 2..=9 {
+    fn challenge_settings_keep_their_order_and_all_slots_stay_put() {
+        let max = crate::challenge::MAX_PARTICIPANTS;
+        let full = SetupLayout::new(max, true);
+        for n in 2..=max {
             let layout = SetupLayout::new(n, true);
-            assert_eq!(neighbor(&layout.targets, 0, Up), n);
-            assert_eq!(neighbor(&layout.targets, n, Down), 0);
-            assert_eq!(neighbor(&layout.targets, n, Right), n + 1);
-            assert_eq!(neighbor(&layout.targets, n, Up), n);
-            if n > 5 {
-                assert_eq!(neighbor(&layout.targets, 5, Up), n + 1);
-                assert_eq!(neighbor(&layout.targets, n + 1, Down), 5);
+            for i in 0..layout.targets.len() {
                 assert_eq!(
-                    neighbor(&layout.targets, 4, Right),
-                    if n == 6 { n + 3 } else { n - 1 }
+                    layout.bounds(i),
+                    full.bounds(if i < n { i } else { max + i - n })
                 );
+            }
+            for i in 0..n.min(4) {
+                assert_eq!(neighbor(&layout.targets, i, Up), n + i);
+                assert_eq!(neighbor(&layout.targets, n + i, Down), i);
+            }
+            for i in 0..3 {
+                assert_eq!(neighbor(&layout.targets, n + i, Right), n + i + 1);
+                assert_eq!(neighbor(&layout.targets, n + i + 1, Left), n + i);
             }
         }
     }
@@ -160,7 +163,10 @@ mod tests {
     }
     #[test]
     fn every_setup_control_is_reachable_with_arrows_at_all_roster_sizes_and_scales() {
-        for (challenge, max) in [(false, crate::MAX_PLAYERS), (true, 9)] {
+        for (challenge, max) in [
+            (false, crate::MAX_PLAYERS),
+            (true, crate::challenge::MAX_PARTICIPANTS),
+        ] {
             for n in if challenge { 2 } else { 1 }..=max {
                 let layout = SetupLayout::new(n, challenge);
                 for scale in [1.0, 1.5, 2.0, 3.0] {

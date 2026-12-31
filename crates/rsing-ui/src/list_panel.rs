@@ -225,17 +225,28 @@ pub fn draw(
     let width = (WIDTH * s).min(w * 0.94);
     let inner = width - 2.0 * pad;
     let key_font = FontSpec::body(16.0 * s);
-    // The keys that a controller has a button for in a list.
-    let on_pad = |key: &str| matches!(key, "Enter" | "Esc" | "Del" | "F3" | "F9");
     let caption = |button: &Button| {
-        let key = Some(button.key).filter(|key| !crate::pad::active() || on_pad(key));
-        let shown = |key| match crate::pad::active() {
-            true => crate::pad::key(key),
-            false => Some(crate::pad::key_name(key).into()),
-        };
-        match key.and_then(shown) {
-            Some(key) if !key.is_empty() => format!("{key}  {}", button.label),
-            _ => button.label.clone(),
+        if crate::pad::active() {
+            use rsing_render::PadSign::*;
+            let sign = match button.press {
+                Press::Enter => South,
+                Press::Back => East,
+                Press::Out | Press::Into => Horizontal,
+                Press::Remove => West,
+                Press::New => North,
+                Press::Medley => Start,
+                // View offers all of the extra commands of the current list.
+                _ => View,
+            };
+            format!(
+                "{}  {}",
+                crate::pad::sign(sign).unwrap_or_default(),
+                button.label
+            )
+        } else if button.key.is_empty() {
+            button.label.clone()
+        } else {
+            format!("{}  {}", crate::pad::key_name(button.key), button.label)
         }
     };
     let captions: Vec<String> = view.buttons.iter().map(caption).collect();

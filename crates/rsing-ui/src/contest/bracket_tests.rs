@@ -13,7 +13,7 @@ use crate::contest::core::tests::people;
 use crate::contest::people::Refusal;
 use crate::contest::{Game, Options};
 
-const POOL: [usize; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+use crate::contest::tests::POOL;
 
 const NOTHING: BracketRules = BracketRules {
     third_place: false,
@@ -640,7 +640,7 @@ fn the_consolation_round_waits_for_everybody_who_can_still_join_it() {
 #[test]
 fn chance_never_breaks_a_bracket() {
     let mut rng = crate::rules::seeded(77);
-    let library: Vec<SongIndexEntry> = (0..9)
+    let library: Vec<SongIndexEntry> = (0..POOL.len())
         .map(|i| {
             let mut song = crate::contest::tests::song();
             song.title = format!("Title {i}");
@@ -744,6 +744,9 @@ fn a_file_whose_duels_do_not_fit_together_is_not_opened() {
         Game::from_saved(saved, &[], &SongFinder::new(&[]), Vec::new()).is_some()
     };
     assert!(opens(&|_| {}));
+    let mut broken = saved.clone();
+    broken.rounds[broken.completed].seats.pop();
+    assert!(Game::from_saved(broken, &[], &SongFinder::new(&[]), Vec::new()).is_none());
     assert!(!opens(&|bracket| {
         bracket.duels.pop();
     }));

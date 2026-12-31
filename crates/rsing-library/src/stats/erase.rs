@@ -90,14 +90,18 @@ impl From<rusqlite::Error> for EraseError {
 }
 
 /// Everything that can go, one line per result. `slot` is the line of an import.
+/// Keep empty slots for deletion too, but only count actual song and contest
+/// results in the dialog. An interrupted attempt still has a history entry.
 fn results() -> String {
     let sung = both(
         "SELECT 0 AS imported,f.attempt AS attempt,f.slot AS slot,f.player AS player,
-         f.name AS name,a.song AS song,a.title AS title,coalesce(a.ended,a.started) AS sung
+         f.name AS name,a.song AS song,a.title AS title,coalesce(a.ended,a.started) AS sung,
+         (f.score IS NOT NULL OR a.status='interrupted' OR
+          EXISTS(SELECT 1 FROM contest_rounds r WHERE r.attempt=a.id)) AS visible
          FROM known_performances f JOIN attempts a ON a.id=f.attempt
          WHERE a.status!='in_progress'",
     );
-    format!("({sung} UNION ALL SELECT 1,'',line,player,name,chart,title,ended FROM ({ROUNDS}))")
+    format!("({sung} UNION ALL SELECT 1,'',line,player,name,chart,title,ended,1 FROM ({ROUNDS}))")
 }
 
 /// The day of a result in local time.
@@ -131,7 +135,7 @@ impl Store {
     }
 
     fn read_erasable(&self, about: &Subject) -> rusqlite::Result<Erasable> {
-        let results = results();
+        let results = format!("(SELECT * FROM {} WHERE visible)", results());
         let mut found = Erasable::default();
         let (mut song, mut singer) = (about.song.clone(), about.singer.clone());
         let mut wanted = Vec::new();
@@ -200,10 +204,18 @@ impl Store {
             "INSERT INTO doomed SELECT imported,attempt,slot FROM {} WHERE {condition}",
             results()
         );
-        let count = self.db.execute(&sql, params_from_iter(bound))?;
-        if count == 0 && *what != Erase::All {
+        let slots = self.db.execute(&sql, params_from_iter(&bound))?;
+        if slots == 0 && *what != Erase::All {
             return Ok(0);
         }
+        let count = self.db.query_row(
+            &format!(
+                "SELECT count(*) FROM {} WHERE visible AND {condition}",
+                results()
+            ),
+            params_from_iter(bound),
+            |r| r.get(0),
+        )?;
         self.keep_copy()?;
         let tx = self.db.transaction()?;
         remove(&tx, what)?;

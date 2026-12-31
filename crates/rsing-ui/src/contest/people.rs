@@ -293,6 +293,7 @@ impl Game {
         let new = match core.sides.get_mut(side) {
             None => {
                 core.sides.push(Side {
+                    name: String::new(),
                     members: vec![place],
                     jokers: 0,
                 });
@@ -317,6 +318,7 @@ impl Game {
             Self::Teams(party) => party.people_changed(),
             Self::TicTacToe(board) => board.people_changed(),
             Self::Tournament(bracket) => bracket.settle(),
+            Self::Groups(groups) => groups.settle(),
         }
         self.core_mut().changed();
     }

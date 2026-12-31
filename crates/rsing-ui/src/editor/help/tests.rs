@@ -512,7 +512,7 @@ fn one_command_or_all_get_their_original_keys_back() {
 
     // All only after a question.
     assert_eq!(player.keys("Shift+F9"), Outcome::Nothing);
-    let text = "Give all commands their original shortcuts again?";
+    let text = "Reset all keyboard shortcuts?";
     assert_eq!(player.text(), text);
     assert_eq!(player.keys("Shift+F9 Down"), Outcome::Nothing);
     assert_eq!(player.text(), text);

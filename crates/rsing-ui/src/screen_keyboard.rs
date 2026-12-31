@@ -34,6 +34,12 @@ const LATIN: Page = Page {
     languages: &[],
 };
 
+const NUMBERS: Page = Page {
+    name: "BPM",
+    rows: &["123456", "7890.,"],
+    languages: &[],
+};
+
 const PAGES: [Page; 17] = [
     LATIN,
     Page {
@@ -203,7 +209,7 @@ pub struct Written {
 
 #[derive(Clone, Debug)]
 pub struct ScreenKeyboard {
-    /// Pages in the order of the language of the game.
+    /// Alphabet pages in language order. The numeric keypad has none.
     order: Vec<usize>,
     page: usize,
     row: usize,
@@ -226,8 +232,19 @@ impl ScreenKeyboard {
         }
     }
 
+    /// The editor accepts both decimal marks in every language.
+    pub fn numbers() -> Self {
+        Self {
+            order: Vec::new(),
+            page: 0,
+            row: 0,
+            column: 0,
+            capitals: false,
+        }
+    }
+
     fn page(&self) -> &'static Page {
-        &PAGES[self.order[self.page]]
+        self.order.get(self.page).map_or(&NUMBERS, |&at| &PAGES[at])
     }
 
     fn row_len(&self, row: usize) -> usize {
@@ -246,6 +263,9 @@ impl ScreenKeyboard {
 
     pub fn change_page(&mut self, by: i32) {
         let count = self.order.len() as i64;
+        if count == 0 {
+            return;
+        }
         self.page = (self.page as i64 + i64::from(by)).rem_euclid(count) as usize;
         self.row = self.row.min(self.page().rows.len() - 1);
         self.column = self.column.min(self.row_len(self.row) - 1);
@@ -380,7 +400,8 @@ pub fn draw(
     let s = viewport_scale(w, h);
     let page = keyboard.page();
     let (key_w, key_h, gap) = (58.0 * s, 42.0 * s, 6.0 * s);
-    let columns = 10.0;
+    let numeric = keyboard.order.is_empty();
+    let columns = if numeric { 6.0 } else { 10.0 };
     let width = columns * (key_w + gap) - gap + 48.0 * s;
     let height = page.rows.len() as f32 * (key_h + gap) + 112.0 * s;
     let panel = Rect::new((w - width) / 2.0, h - height - 14.0 * s, width, height);
@@ -398,7 +419,13 @@ pub fn draw(
         end.remove(0);
     }
     label(text, gpu, list, &end, x, y, font, TEXT, room);
-    let near = |by: usize| PAGES[keyboard.order[(keyboard.page + by) % PAGES.len()]].name;
+    let near = |by: usize| {
+        if numeric {
+            ""
+        } else {
+            PAGES[keyboard.order[(keyboard.page + by) % PAGES.len()]].name
+        }
+    };
     let small = FontSpec::body(17.0 * s);
     let names = [
         (near(PAGES.len() - 1), TEXT_DIM),
@@ -458,7 +485,7 @@ pub fn draw(
         }
     }
 
-    let help = help();
+    let help = help(numeric);
     let font = FontSpec::body(16.0 * s);
     let (shown, font) = fit(text, &help, font, inner, 0.6);
     let (hw, hh) = text.measure(&shown, font, None);
@@ -480,7 +507,7 @@ pub fn draw(
 }
 
 /// What the buttons do here.
-fn help() -> String {
+fn help(numeric: bool) -> String {
     let parts = [
         (&[PadSign::South][..], "Write"),
         (&[PadSign::West], "Erase"),
@@ -490,17 +517,36 @@ fn help() -> String {
         (&[PadSign::Start], "Done"),
         (&[PadSign::East], "Close"),
     ];
-    let parts = parts.map(|(buttons, words)| {
-        let signs = buttons.iter().filter_map(|button| pad::sign(*button));
-        let signs: Vec<_> = signs.collect();
-        format!("{} {}", signs.join(" "), tr(words))
-    });
-    parts.join("   ")
+    let parts = parts
+        .into_iter()
+        .filter(|(_, words)| !numeric || !matches!(*words, "Space" | "Capitals" | "Letters"))
+        .map(|(buttons, words)| {
+            let signs = buttons.iter().filter_map(|button| pad::sign(*button));
+            let signs: Vec<_> = signs.collect();
+            format!("{} {}", signs.join(" "), tr(words))
+        });
+    parts.collect::<Vec<_>>().join("   ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tempo_keypad_always_has_ten_digits_and_both_decimal_marks() {
+        let mut keys = ScreenKeyboard::numbers();
+        let mut typed = String::new();
+        for _ in 0..2 {
+            keys.change_page(1);
+            keys.change_case();
+            for _ in 0..6 {
+                typed.push(keys.press(None).unwrap().letter);
+                keys.go(1, 0);
+            }
+            keys.go(0, 1);
+        }
+        assert_eq!(typed, "1234567890.,");
+    }
 
     /// A keyboard whose selected key is `key`.
     fn at(key: char) -> ScreenKeyboard {

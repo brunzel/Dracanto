@@ -31,6 +31,9 @@ pub struct Limits {
 }
 
 impl ContestKind {
+    /// Only a tournament with a new draw after each phase can have more.
+    pub const KNOCKOUT_MAX: usize = 16;
+
     pub const ALL: [Self; 5] = [
         Self::Single,
         Self::League,
@@ -38,6 +41,17 @@ impl ContestKind {
         Self::TicTacToe,
         Self::Tournament,
     ];
+
+    /// Text of the catalog, shared by the game and the tables of the statistics.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Single => "Everybody against everybody",
+            Self::League => "League",
+            Self::Teams => "Teams",
+            Self::TicTacToe => "Tic Tac Toe",
+            Self::Tournament => "Tournament",
+        }
+    }
 
     /// Name in the statistics, the settings and the files. It never changes.
     pub fn code(self) -> &'static str {
@@ -77,9 +91,9 @@ impl ContestKind {
             Self::Single => limits(2..=24, None, 1..=1, 2..=6),
             // The other teams need somebody, too.
             Self::League => limits(2..=24, Some(2..=8), 1..=23, 2..=6),
-            Self::Teams => limits(2..=12, Some(2..=3), 1..=4, 2..=3),
+            Self::Teams => limits(2..=30, Some(2..=3), 1..=10, 2..=3),
             Self::TicTacToe => limits(2..=20, Some(2..=2), 1..=10, 2..=2),
-            Self::Tournament => limits(3..=16, None, 1..=1, 2..=2),
+            Self::Tournament => limits(3..=32, None, 1..=1, 2..=6),
         }
     }
 }

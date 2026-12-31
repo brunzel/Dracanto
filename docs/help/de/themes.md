@@ -1,7 +1,7 @@
 # Designs und Canti
 
 Ein Design ändert die Farben des Spiels, und Canti bekommt ein anderes Accessoire. Du wählst es unter
-**Einstellungen → Bild und Video → Design**.
+**Einstellungen → Allgemein → Design**.
 
 Dracanto hat sieben Designs: **Starlight**, **Aurora**, **Afterglow**, **Warm Sand**, **Sage**, **Midnight**
 und **Retro Blue**. Retro Blue hat einen eigenen Hintergrund mit einem Band aus Sternen am unteren Rand. Es

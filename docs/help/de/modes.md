@@ -8,7 +8,7 @@ einer wiederholt. Name und Regel stehen auf der Seite der Runde.
 
 ## Modi auswählen
 
-Öffne **Optionen → Modi auswählen** in einer Challenge oder bei Teams. In **Einstellungen → Party**
+Öffne beim Einrichten des Wettkampfs **Optionen → Modi auswählen**. In **Einstellungen → Party**
 heißen die Zeilen **Modi der Challenge** und **Modi für Teams**. Beide haben ihre eigene
 Auswahl, und der Titel der Seite sagt, welche du änderst.
 
@@ -30,7 +30,9 @@ Auswahl, und der Titel der Seite sagt, welche du änderst.
 
 Modi, die sich nicht spielen lassen, fallen weg:
 
-- **Teamsingen** braucht [Teams](party.md), und in einem davon mindestens zwei Sänger.
+- **Teamsingen** braucht mindestens zwei Spieler in einem Team. Es gibt den Modus bei
+  [Teams](party.md), in der [Liga](challenge.md) und bei [Tic Tac Toe](party.md#tic-tac-toe).
+- **Regulator** braucht eine Rangliste. Bei Tic Tac Toe und im Turnier gibt es ihn daher nicht.
 - **Die Medleys** brauchen fünf Songs mit einem passenden Ausschnitt. Mit
   [Nur Songs mit Medley-Angaben](settings.md#nur-songs-mit-medley-angaben) muss ihn die Songdatei nennen.
   Sind es weniger, zeigt die Liste die Medleys grau mit einem Schloss, und du kannst sie nicht ankreuzen. Was du
@@ -46,7 +48,7 @@ Höhere Punktzahl** gewinnt immer die höhere Punktzahl.
 
 Runden, deren Modus oder Handicap das Ergebnis verändert, zählen nicht für Rekorde und Bestwerte, ebenso
 wenig das Teamsingen und Runden, die vorzeitig enden. Sie stehen im
-[Verlauf](statistics.md). Medley-Runden stehen gar nicht in den Statistiken. Kann ein Modus den Song vorzeitig
+[Verlauf](statistics.md). Medleys zählen für die Rangliste des Wettkampfs, ohne Rekorde für die einzelnen Songs. Kann ein Modus den Song vorzeitig
 beenden, siehst du keinen Rekord, den du
 schlagen kannst. Ein Song, den du zu Ende singst, zählt trotzdem.
 
@@ -119,7 +121,7 @@ In diesen Modi gewinnt die höchste Punktzahl, aber nicht alle bekommen für ein
 |---|---|
 | **Tausendermarken** | Wer einen neuen Tausender zuerst erreicht, bekommt eine Marke. Die meisten Marken gewinnen. |
 | **Punktetausch** | Alle 12 bis 40 Sekunden tauschen zwei Punktestände die Plätze. Die höchste Punktzahl gewinnt. |
-| **Teamsingen** | Gib das Mikrofon an den Nächsten im Team weiter, wenn das Spiel es sagt: nach 7 Zeilen, oder früher, wenn ein großes Team einen kurzen Song singt. Sein Name erscheint zwei Zeilen vorher. Die höchste Punktzahl gewinnt. |
+| **Teamsingen** | Gib das Mikrofon an den Nächsten im Team weiter, wenn das Spiel es sagt: nach 2 bis 7 Zeilen, je nach Länge des Songs und Größe deines Teams. Sein Name erscheint zwei Zeilen vorher. Die höchste Punktzahl gewinnt. |
 | **Musik aus** | Ab und zu ist der Song für eine Zeile stumm, und ihr singt weiter. Die höchste Punktzahl gewinnt. |
 
 Bei **Musik aus** sind auch der Originalgesang und die [Klicks](settings.md#klicks) stumm; Noten, Songtext und

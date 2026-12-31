@@ -3,7 +3,7 @@
 You can connect microphones before or after the start of the game. Dracanto looks for
 them in the player selection and on the microphone page, and assigns them on its own:
 every device gets one player first. A second channel is used only if there are more
-players than devices. Players without a microphone share the first one.
+players than devices. When channels run out, players can share the first automatic input.
 Three wireless sets with two microphones each are enough for six singers.
 
 ## Assign and test
@@ -20,7 +20,13 @@ Open **Settings → Microphones → Assign and test microphones**.
    within 10 cents of a clean note, gold within 25. A cent is a hundredth of a
    semitone.
 
-The game remembers your choice, even while a device is unplugged.
+If a channel is already in use, Dracanto asks before switching. **Cancel** keeps all
+assignments. **Take over** gives the channel to the selected player. The previous
+player has **No microphone** until you assign one, even after restarting the game.
+
+Press **Esc**, right-click or press Back on the gamepad to cancel. You can then use
+the arrow keys or D-pad to move past that channel. The game remembers your choice,
+even while a device is unplugged.
 
 In the player selection you can check the microphones as well: the symbol of each
 singer fills with their voice.
@@ -79,11 +85,13 @@ and the channel, so it stays right when another player takes the microphone.
 If it hears too few tones, turn up the [sound effects](settings.md#sound-effects) or the
 loudspeakers, or go closer to them.
 
+<!-- id: Phones -->
 ## Phones
 
-A phone can be a microphone, too. `F10` shows a picture on every screen: scan it with the phone, in
-the same Wi-Fi, and choose your name. For a whole evening with phones there is
-[Open Mic](open-mic.md).
+Press `F10` to show the QR code. On the microphone page or during setup, use **Y** or **Triangle**.
+Connect to the same Wi-Fi, scan the code, enter your name and sign in. Turn on the microphone
+on your phone to sing. In [contest setup](party.md#players) you can see who has joined and fill
+free places. For an evening of song requests, choose [Open Mic](open-mic.md).
 
 The saved delay is shared by phones of the same model. It starts at 120 ms. Use the test
 tones above to change it. During a song each phone measures its own delay independently.

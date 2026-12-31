@@ -3,7 +3,7 @@
 ## Das Spiel zeigt keine Songs
 
 Die Songauswahl nennt den Ordner, in dem sie gesucht hat. Prüfe, ob deine Songs dort liegen, und drücke
-`Strg+R`, oder füge unter **Einstellungen → Songauswahl → Songordner** den richtigen Ordner hinzu. Die üblichen
+`Strg+R` (am Mac `Cmd+R`), oder füge unter **Einstellungen → Songauswahl → Songordner** den richtigen Ordner hinzu. Die üblichen
 Ordner stehen unter [Songs](songs.md#die-songsammlung).
 
 ## Ein Song fehlt
@@ -53,7 +53,7 @@ Fernsehern, stelle den [Bildversatz](settings.md#bildversatz) ein.
 
 - Computer und Handy müssen im selben WLAN sein. Gastnetze trennen Geräte oft voneinander.
 - Die Firewall des Computers muss Dracanto erlauben.
-- Das Handy warnt einmal, weil der Computer seine Seite selbst unterschreibt. Fahre trotzdem fort.
+- Bei einer Zertifikatswarnung prüfe, ob die Adresse dem QR-Code im Spiel entspricht.
 - Kommt vom Handy kein Ton, muss sein Browser das Mikrofon benutzen dürfen. Lade die Seite neu und erlaube es.
 - Ist der Computer jetzt in einem anderen Netz, scanne das neue Bild. Namen und Wünsche bleiben.
 

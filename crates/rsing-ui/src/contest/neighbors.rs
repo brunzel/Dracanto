@@ -44,13 +44,7 @@ impl Core {
         let Some(song) = round.and_then(super::Round::song) else {
             return Neighbors::default();
         };
-        let held = self.held();
-        let mut pool = self.pool(library);
-        pool.retain(|song| {
-            let gone = self.deck.played.contains(song) || self.deck.broken.contains(song);
-            !gone && !held.contains(song)
-        });
-        neighbors(library, &pool, song)
+        neighbors(library, &self.pool(library), song)
     }
 
     /// Sing one of the neighbors instead. It costs a joker like another draw. False if there is
@@ -124,7 +118,17 @@ mod tests {
     #[test]
     fn a_neighbor_costs_a_joker_and_is_no_song_that_was_sung() {
         use crate::rules::{Mode, Verdict};
-        let library = library(&[("A", "1"), ("B", "1"), ("C", "1"), ("D", "1"), ("E", "1")]);
+        let library = library(&[
+            ("A", "1"),
+            ("B", "1"),
+            ("C", "1"),
+            ("D", "1"),
+            ("E", "1"),
+            ("F", "1"),
+            ("G", "1"),
+            ("H", "1"),
+            ("I", "1"),
+        ]);
         let names = vec!["Ann".into(), "Ben".into()];
         let mut c = Challenge::new(names, 3, 0).unwrap();
         let around = |c: &Challenge| {
@@ -145,12 +149,13 @@ mod tests {
         assert!(c.revision() > revision);
         // A song that cannot be played is no neighbor either.
         c.discard(Some(3));
-        assert!(c.draw_song(&[2], 0.0));
-        assert_eq!(around(&c), (Some(0), Some(4)));
-        for song in [0, 2, 4, 2] {
+        assert!(!c.draw_song(&[2, 3], 0.0), "skipped or broken");
+        assert!(c.draw_song(&[4], 0.0));
+        assert_eq!(around(&c), (Some(0), Some(5)));
+        for song in [0, 5, 6, 7] {
             assert!(c.take_neighbor(&library, song, None));
         }
-        assert_eq!((around(&c), c.jokers(None)), ((Some(0), Some(4)), 0));
-        assert!(!c.take_neighbor(&library, 4, None), "no joker is left");
+        assert_eq!((around(&c), c.jokers(None)), ((None, Some(8)), 0));
+        assert!(!c.take_neighbor(&library, 8, None), "no joker is left");
     }
 }

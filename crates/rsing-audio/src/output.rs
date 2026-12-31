@@ -49,7 +49,7 @@ impl State {
 
 enum Command {
     Open(Source, Arc<State>),
-    Pause(Arc<State>),
+    Pause(Arc<State>, Duration),
     Resume(Arc<State>),
     Close(Arc<State>, Duration),
     Finish(mpsc::Sender<()>),
@@ -75,7 +75,13 @@ impl Stream {
     /// Let the device rest until [`Self::resume`]. The source has to be silent
     /// by itself: the device stops only after its fade.
     pub fn pause(&self) {
-        let _ = self.commands.send(Command::Pause(self.state.clone()));
+        self.pause_after(Duration::ZERO);
+    }
+
+    /// Keep requesting samples throughout a timed fade, then let queued audio
+    /// drain before stopping the device. Resume cancels this deadline.
+    pub fn pause_after(&self, fade: Duration) {
+        let _ = self.commands.send(Command::Pause(self.state.clone(), fade));
     }
 
     pub fn resume(&self) {
@@ -211,9 +217,9 @@ fn run<H: Host>(mut host: H, commands: mpsc::Receiver<Command>) {
                     }
                 }
             }
-            Some(Command::Pause(state)) => {
+            Some(Command::Pause(state, fade)) => {
                 if let Some(i) = find(&mut streams, &state) {
-                    streams[i].due = Some((now + GRACE, Due::Pause));
+                    streams[i].due = Some((now + fade + GRACE, Due::Pause));
                 }
             }
             Some(Command::Resume(state)) => {

@@ -33,6 +33,64 @@ fn enter(app: &mut App) {
     app.key_down(KeyCode::Enter, None);
 }
 
+#[test]
+fn back_from_open_mic_keeps_the_last_change_and_returns_to_party() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _evening) = started(home.path(), &["One"]);
+    assert_eq!(card(&mut app), None);
+    enter(&mut app);
+    app.open_mic
+        .page
+        .record("One", &[("Ada".to_string(), 7_500)]);
+    app.key_down(KeyCode::Escape, None);
+    assert!(!app.open_mic.page.table);
+    assert_eq!(app.game.state, AppState::OpenMic);
+    app.key_down(KeyCode::Escape, None);
+    assert!(app
+        .saved_states
+        .keeper
+        .wait(std::time::Duration::from_secs(3)));
+    app.follow_saved_page();
+    assert_eq!(app.game.state, AppState::PartyMenu);
+    app.key_down(KeyCode::Escape, None);
+    assert_eq!(app.game.state, AppState::MainMenu);
+    let Found::State(saved) = app.saved_states.keeper.load::<SavedEvening>(FILE) else {
+        panic!("no evening saved");
+    };
+    assert_eq!(saved.played, 1);
+    assert_eq!(saved.standings[0].name, "Ada");
+}
+
+#[test]
+fn an_evening_without_file_ownership_can_resume_the_queue_and_standings() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _evening) = started(home.path(), &["One", "Two"]);
+    app.saved_states = SavedStates::wait_in(home.path().to_owned());
+    assert_eq!(card(&mut app), None);
+    enter(&mut app);
+    app.follow_open_mic(0.0);
+    let guest = join(&app, "Ada");
+    app.open_mic.page.record("One", &[("Ada".into(), 5_000)]);
+    wish(&app, guest, "keyTwo");
+    wish(&app, join(&app, "Bob"), "keyTwo");
+    assert_eq!(app.phone_desk.room().unwrap().queue().len(), 1);
+    app.key_down(KeyCode::Escape, None);
+    app.key_down(KeyCode::Escape, None);
+    assert_eq!(app.game.state, AppState::PartyMenu);
+    app.follow_open_mic(0.0);
+    assert_eq!(card(&mut app).as_deref(), Some("1 song sung"));
+    enter(&mut app);
+    app.follow_open_mic(0.0);
+    app.follow_saved_page();
+    assert_eq!(app.game.state, AppState::OpenMic);
+    assert!(app.tools.toast.is_none());
+    assert_eq!(app.open_mic.page.standings[0].name, "Ada");
+    assert_eq!(app.open_mic.page.played, 1);
+    let room = app.phone_desk.room().unwrap();
+    assert_eq!(room.queue()[0].names(), ["Ada", "Bob"]);
+    assert!(!home.path().join(FILE).exists());
+}
+
 /// Two songs were sung, one group waits, and Ada organizes.
 fn sung(home: &Path) {
     let (mut app, _evening) = started(home, &["One", "Two"]);

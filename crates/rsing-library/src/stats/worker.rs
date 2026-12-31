@@ -51,6 +51,8 @@ enum Command {
 pub enum Reply {
     Ready,
     Saved,
+    /// The final state is on disk. A matching saved game can now be retired.
+    ContestClosed(String),
     /// The oldest record is invalid and was dropped; later ones continue.
     Rejected(String),
     /// The scores of a song were saved, but its contest did not get the round.
@@ -88,7 +90,7 @@ pub enum Read {
     Contest(String),
     /// How a singer has done in each kind of contest, see [`Store::kinds_of`].
     KindsOf(String),
-    Profiles(String, usize, bool),
+    Profiles(String, usize, bool, Vec<String>),
     /// Best earlier scores of the song of this attempt.
     Records(String),
     /// Best scores of a song and who sang them, each in one part (0 in a solo
@@ -232,6 +234,14 @@ impl Worker {
                                     let deleted = db.deleted_selections(profiles);
                                     deleted.ok().map(Reply::DeletedProfiles)
                                 }
+                                Write::ContestState(state)
+                                    if matches!(
+                                        state.status,
+                                        ContestStatus::Aborted | ContestStatus::Completed
+                                    ) =>
+                                {
+                                    Some(Reply::ContestClosed(state.contest.clone()))
+                                }
                                 Write::Finish(_) => db.take_refused().map(Reply::ContestRefused),
                                 _ => None,
                             });
@@ -282,7 +292,7 @@ impl Worker {
                                     })
                                     .and_then(|db| db.kinds_of(&singer)),
                             ),
-                            Read::Profiles(s, p, include_deleted) => Reply::Profiles(
+                            Read::Profiles(s, p, include_deleted, phones) => Reply::Profiles(
                                 id,
                                 store
                                     .as_ref()
@@ -290,7 +300,7 @@ impl Worker {
                                         "Statistics unavailable. Retry saving.".to_string()
                                     })
                                     .and_then(|db| {
-                                        db.profiles_including_deleted(&s, p, include_deleted)
+                                        db.profiles_with_phones(&s, p, include_deleted, &phones)
                                     }),
                             ),
                             Read::Records(attempt) => Reply::Records(

@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use super::keymap::original;
-use super::{Command, Group, Key, Keymap, Level, Press, Reach, Refusal, Shortcut};
+use super::{Chord, Command, Group, Key, Keymap, Level, Press, Reach, Refusal, Shortcut};
 use crate::i18n::{message, sentences, tr};
 use crate::scroll_bar::{self, Grab};
 use rsing_render::Rect;
@@ -144,6 +144,7 @@ struct Status {
 /// The open help.
 #[derive(Debug)]
 pub struct Help {
+    pad_labels: Vec<(Command, String)>,
     selected: Command,
     /// The marked one of its shortcuts.
     shortcut: usize,
@@ -152,6 +153,10 @@ pub struct Help {
     /// How many lines the last picture had room for.
     rows: Cell<usize>,
     state: State,
+    /// Proposed keyboard shortcut when a controller picks a key and modifiers.
+    pad_chord: Chord,
+    /// An unfinished tempo may not be lost by starting a different command.
+    typing_bpm: bool,
     news: Option<News>,
     /// Texts that were measured already.
     laid: RefCell<draw::Laid>,
@@ -161,17 +166,25 @@ impl Help {
     /// `selected` is marked and visible, with as much before it as behind it.
     pub fn new(selected: Command) -> Self {
         let mut help = Self {
+            pad_labels: Vec::new(),
             selected,
             shortcut: 0,
             top: 0,
             rows: Cell::new(16),
             state: State::Looking,
+            pad_chord: Chord::new(Key::A),
+            typing_bpm: false,
             news: None,
             laid: RefCell::default(),
         };
         help.top = line_of(selected).saturating_sub(help.rows.get() / 2);
         help.reveal();
         help
+    }
+
+    pub fn with_buttons(mut self, labels: Vec<(Command, String)>) -> Self {
+        self.pad_labels = labels;
+        self
     }
 
     pub fn selected(&self) -> Command {
@@ -181,6 +194,33 @@ impl Help {
     /// The next press becomes a shortcut, whatever it means elsewhere.
     pub fn listens(&self) -> bool {
         matches!(self.state, State::Waiting { .. })
+    }
+
+    pub fn question(&self) -> bool {
+        matches!(self.state, State::ResettingAll | State::Taken { .. })
+    }
+
+    pub fn with_editor(mut self, editor: &super::Editor) -> Self {
+        self.typing_bpm = matches!(editor.mode(), super::Mode::Bpm(_));
+        self
+    }
+
+    /// Both the controller hint and the confirm button use this decision.
+    pub fn to_run(&self) -> Option<Command> {
+        let command = self.selected();
+        let available = !matches!(command, Command::Open | Command::Help)
+            && (!self.typing_bpm || matches!(command, Command::EditBpm | Command::Leave));
+        available.then_some(command)
+    }
+
+    /// Select a physical key, including punctuation, without requiring the
+    /// controller to generate text or borrowing the computer keyboard.
+    pub fn choose_chord(&mut self, change: impl FnOnce(&mut Chord)) -> Chord {
+        if let State::Waiting { refused, .. } = &mut self.state {
+            *refused = None;
+            change(&mut self.pad_chord);
+        }
+        self.pad_chord
     }
 
     /// The storage failed. The keys work until the program ends.
@@ -316,6 +356,11 @@ impl Help {
         match step {
             Step::Replace | Step::Add => {
                 self.reveal();
+                self.pad_chord = keymap
+                    .chords(self.selected)
+                    .get(self.shortcut)
+                    .and_then(|shortcut| shortcut.press(keyboard.labels))
+                    .map_or_else(|| Chord::new(Key::A), |press| press.chord);
                 self.state = State::Waiting {
                     additional: step == Step::Add,
                     since: now,
@@ -520,7 +565,9 @@ impl Help {
                 since,
                 refused,
             } => {
-                let (level, text) = if now.saturating_sub(*since) >= SILENCE {
+                let (level, text) = if !crate::pad::active()
+                    && now.saturating_sub(*since) >= SILENCE
+                {
                     // Also after a refused key: the next ones may not arrive.
                     let text = "Nothing arrived? The system may use these keys itself. Try others.";
                     (None, text)
@@ -541,7 +588,7 @@ impl Help {
                 return status(warning, text);
             }
             State::ResettingAll => {
-                let text = "Give all commands their original shortcuts again?";
+                let text = "Reset all keyboard shortcuts?";
                 return status(warning, tr(text).to_string());
             }
         }

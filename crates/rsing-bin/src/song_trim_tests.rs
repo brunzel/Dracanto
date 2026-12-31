@@ -136,7 +136,7 @@ fn a_pause_right_behind_a_cut_brings_the_sound_back() {
     app.key_down(KeyCode::KeyP, None);
     app.key_down(KeyCode::KeyP, None);
     let session = singing(&mut app);
-    session.playback.count_ms = None;
+    assert!(session.runs());
     let back = session.audio.position_ms();
     assert!((37_000.0..39_000.0).contains(&back), "{back}");
     assert_eq!(

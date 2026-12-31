@@ -16,6 +16,9 @@ use crate::decode::DecodedAudio;
 use crate::extras::Extras;
 use crate::output::{Output, Source, Stream};
 
+mod transition;
+use transition::{Edge, Fade};
+
 /// Fade-out applied when a playing stream is stopped, so the output ramps
 /// to silence instead of cutting mid-waveform (which would click).
 pub const FADE_OUT_MS: f32 = 80.0;
@@ -89,9 +92,13 @@ pub struct PlayerCore {
     heard: bool,
     /// Paused: the callback plays silence and the clock stands still.
     held: bool,
-    /// The place that was heard before a jump or a pause. The next block fades
-    /// it out; that sound does not count on the clock.
+    /// What is still audible after a jump or pause, outside the clock.
     leaving: Option<Leaving>,
+    /// Optional multi-block pause or resume ramp on the device mix.
+    transition: Option<Fade>,
+    /// Smooth any interrupted tail at the next nonempty device block,
+    /// even if the player pauses again before that block arrives.
+    smooth_cut: bool,
     /// Without the voice, and with clicks.
     extras: Extras,
     /// This block fades out the place that was left.
@@ -125,6 +132,8 @@ impl Default for PlayerCore {
             heard: false,
             held: false,
             leaving: None,
+            transition: None,
+            smooth_cut: false,
             extras: Extras::default(),
             ending: false,
             viz: vec![0.0; VIZ_LEN],
@@ -168,8 +177,11 @@ impl PlayerCore {
         self.gain = self.volume;
         self.fade_start = 0;
         self.fade_frames = 0.0;
+        self.heard = false;
         self.held = false;
         self.leaving = None;
+        self.transition = None;
+        self.smooth_cut = false;
         self.viz = vec![0.0; VIZ_LEN * self.viz_channels.max(1)];
         self.viz_pos = 0;
     }
@@ -195,8 +207,10 @@ impl PlayerCore {
 
     /// Leave the current place: the callback fades out what it was playing, and
     /// what follows starts from silence.
-    fn leave(&mut self) {
-        if self.audible() {
+    fn leave(&mut self, timed: bool) {
+        // A timed pause fades the complete mix. The clicks can still be
+        // audible even when the song volume itself is zero.
+        if self.audible() || (timed && self.heard && !self.held && !self.done) {
             self.leaving.get_or_insert(Leaving {
                 frame_pos: self.frame_pos,
                 revision: self.revision,
@@ -207,10 +221,48 @@ impl PlayerCore {
         self.gain = 0.0;
     }
 
+    /// Cancel any part of the old tail the device has not yet taken.
+    fn enter(&mut self, ms: f32) {
+        self.held = false;
+        self.leaving = None;
+        self.heard = false;
+        self.transition = Some(Fade::new(0.0, 1.0, ms));
+        self.smooth_cut = true;
+        self.extras = self.extras.renewed();
+        // The separate device ramp starts at zero. Starting the ordinary
+        // volume ramp at zero as well would change its shape with block size.
+        self.gain = self.volume;
+        if let Some((swell, audio)) = self.swell.zip(self.audio.as_ref()) {
+            self.gain *= swell.gain(self.frame_pos as f64 * 1000.0 / audio.sample_rate as f64);
+        }
+    }
+
     /// Fill `out` (interleaved, `channels` wide) with the next samples and
     /// advance the clock. Returns true once the tail of the audio has been
     /// emitted (or a fade-out ramp has reached silence).
     pub fn consume(
+        &mut self,
+        out: &mut [f32],
+        sample_rate: u32,
+        channels: usize,
+        clock: &SongClock,
+    ) -> bool {
+        let before = self.frame_pos;
+        let done = self.consume_block(out, sample_rate, channels, clock);
+        let heard = &out[..(self.frame_pos - before) * channels];
+        self.reference(before, sample_rate, channels, heard);
+        done
+    }
+
+    fn reference(&mut self, first: usize, rate: u32, channels: usize, heard: &[f32]) {
+        if self.fade_frames == 0.0 && !heard.is_empty() {
+            if let Some(tap) = &mut self.tap {
+                tap.push(self.revision, first, rate, channels, heard);
+            }
+        }
+    }
+
+    fn consume_block(
         &mut self,
         out: &mut [f32],
         sample_rate: u32,
@@ -286,17 +338,6 @@ impl PlayerCore {
             let heard = &mut out[..chunk_frames * channels];
             self.extras
                 .apply(heard, channels, audio.sample_rate, self.frame_pos, loud);
-            if !self.ending {
-                if let Some(tap) = &mut self.tap {
-                    tap.push(
-                        self.revision,
-                        self.frame_pos,
-                        audio.sample_rate,
-                        channels,
-                        heard,
-                    );
-                }
-            }
             self.viz_push(chunk, chunk_frames, channels);
             self.frame_pos = end;
         }
@@ -366,6 +407,7 @@ struct CallbackState {
     frac: f64,
     start_frame: usize,
     output_frames: u64,
+    edge: Edge,
 }
 
 impl CallbackState {
@@ -377,20 +419,55 @@ impl CallbackState {
         dev_ch: usize,
         clock: &SongClock,
     ) {
+        if data.is_empty() {
+            return;
+        }
+        let smooth_cut = std::mem::take(&mut core.smooth_cut);
+        let mut reference = None;
         if let Some(old) = core.leaving.take() {
+            let timed = core.transition.as_ref().is_some_and(Fade::leaving);
             let place = (core.frame_pos, core.revision, core.volume, core.done);
-            (core.frame_pos, core.revision, core.volume) = (old.frame_pos, old.revision, 0.0);
+            (core.frame_pos, core.revision) = (old.frame_pos, old.revision);
+            core.done = false;
+            if !timed {
+                core.volume = 0.0;
+            }
             core.gain = old.gain;
-            core.ending = true;
+            core.ending = !timed;
             self.advance(core, data, dev_rate, dev_ch, None);
             core.ending = false;
+            if timed && !core.done {
+                core.leaving = Some(Leaving {
+                    frame_pos: core.frame_pos,
+                    revision: old.revision,
+                    gain: core.gain,
+                });
+            }
             (core.frame_pos, core.revision, core.volume, core.done) = place;
             core.gain = 0.0;
         } else if core.held {
             data.fill(0.0);
         } else {
             core.heard = true;
-            self.advance(core, data, dev_rate, dev_ch, Some(clock));
+            let frames = self.advance(core, data, dev_rate, dev_ch, Some(clock));
+            if frames != 0 && core.tap.is_some() {
+                let rate = core.audio.as_ref().unwrap().sample_rate;
+                let start = self.start_frame as u64 * u64::from(dev_rate) / u64::from(rate);
+                let first = (start + self.output_frames) as usize - frames;
+                reference = Some((first, frames));
+            }
+        }
+        if let Some(fade) = &mut core.transition {
+            if fade.apply(data, dev_rate, dev_ch) {
+                core.transition = None;
+                core.leaving = None;
+            }
+        }
+        self.edge.finish(data, dev_rate, dev_ch, smooth_cut);
+        if let Some((first, frames)) = reference {
+            // Tap only the samples actually sent to the speakers. Neither
+            // interpolation lookahead nor a fading pause belongs to this epoch.
+            core.reference(first, dev_rate, dev_ch, &data[..frames * dev_ch]);
         }
     }
 
@@ -402,11 +479,11 @@ impl CallbackState {
         dev_rate: u32,
         dev_ch: usize,
         clock: Option<&SongClock>,
-    ) {
+    ) -> usize {
         data.fill(0.0);
         let Some(audio) = core.audio.as_ref() else {
             core.done = true;
-            return;
+            return 0;
         };
         let (rate, ch, total) = (audio.sample_rate, audio.channels, audio.frames());
         if self.revision != Some(core.revision) {
@@ -417,11 +494,14 @@ impl CallbackState {
             self.output_frames = 0;
         }
         if rate == dev_rate && ch == dev_ch {
+            let before = core.frame_pos;
             match clock {
-                Some(clock) => core.consume(data, rate, ch, clock),
+                Some(clock) => core.consume_block(data, rate, ch, clock),
                 None => core.consume_samples(data, ch),
             };
-            return;
+            let frames = core.frame_pos - before;
+            self.output_frames += frames as u64;
+            return frames;
         }
 
         let total_output =
@@ -430,7 +510,7 @@ impl CallbackState {
             (data.len() / dev_ch).min(total_output.saturating_sub(self.output_frames) as usize);
         if frames == 0 {
             core.done = self.output_frames >= total_output;
-            return;
+            return 0;
         }
 
         let step = rate as f64 / dev_rate as f64;
@@ -465,6 +545,7 @@ impl CallbackState {
         if core.done {
             self.scratch.clear();
         }
+        frames
     }
 }
 
@@ -726,18 +807,35 @@ impl AudioPlayer {
     /// the player stops playing again as soon as that is known; the game still
     /// runs, just without sound.
     pub fn start(&mut self) {
+        self.start_with(None);
+    }
+
+    fn start_with(&mut self, fade_ms: Option<f32>) {
         if let Some(stream) = self.stream.as_ref().filter(|s| s.is_usable()) {
             // Still open: paused, or at the end of a song that is played again.
             // It goes on from the current position by itself.
-            self.core.lock().expect("audio core").held = false;
+            let mut core = self.core.lock().expect("audio core");
+            if let Some(ms) = fade_ms {
+                core.enter(ms);
+            } else {
+                core.held = false;
+            }
+            drop(core);
             if std::mem::take(&mut self.paused) {
                 stream.resume();
             }
             return;
         }
         // Lets go of a broken stream, and of the core that it may still use.
+        let tapped = fade_ms.is_some() && self.core.lock().expect("audio core").tap.is_some();
         self.stop(None);
-        let core = self.core.lock().expect("audio core");
+        let mut core = self.core.lock().expect("audio core");
+        if let Some(ms) = fade_ms {
+            core.enter(ms);
+            if tapped {
+                core.tap.get_or_insert_with(Default::default);
+            }
+        }
         let Some(audio) = core.audio.as_ref().filter(|a| a.frames() > 0) else {
             return;
         };
@@ -745,7 +843,10 @@ impl AudioPlayer {
         drop(core);
         let core = Arc::clone(&self.core);
         let clock = Arc::clone(&self.clock);
-        let mut callback = CallbackState::default();
+        let mut callback = CallbackState {
+            edge: Edge::new(channels),
+            ..Default::default()
+        };
         self.stream = Some(self.output.open(Source {
             sample_rate,
             channels,
@@ -763,7 +864,7 @@ impl AudioPlayer {
             return;
         };
         let mut core = self.core.lock().expect("audio core");
-        core.leave();
+        core.leave(false);
         core.tap = None;
         core.held = true;
         drop(core);
@@ -771,10 +872,50 @@ impl AudioPlayer {
         self.paused = true;
     }
 
+    /// Stop both clock readings now. The device alone hears the following
+    /// `ms` of the song fade out while the caller can already seek elsewhere.
+    pub fn pause_faded(&mut self, ms: f32) {
+        if !ms.is_finite() || ms <= 0.0 {
+            return self.pause();
+        }
+        let Some(stream) = self.stream.as_ref().filter(|_| !self.paused) else {
+            return;
+        };
+        let mut core = self.core.lock().expect("audio core");
+        let at = self.clock.position_ms();
+        let remaining = core.audio.as_ref().map_or(0.0, |a| a.duration_ms() - at);
+        let ms = ms.min(remaining.max(0.0) as f32);
+        let level = core.transition.as_ref().map_or(1.0, |fade| fade.level);
+        core.leave(true);
+        core.transition = core.leaving.map(|_| Fade::new(level, 0.0, ms));
+        core.held = true;
+        // Read-ahead belongs to the fading tail. Resume from the position
+        // actually played, even if the caller does not seek during the pause.
+        self.clock.set_position_ms(at);
+        if let Some(audio) = &core.audio {
+            core.frame_pos =
+                ((at * audio.sample_rate as f64 / 1000.0).round() as usize).min(audio.frames());
+        }
+        if let Some(tap) = &mut core.tap {
+            tap.reset();
+        }
+        drop(core);
+        self.paused = true;
+        stream.pause_after(std::time::Duration::from_secs_f32(ms / 1000.0));
+    }
+
     /// Fade in again at the position where [`Self::pause`] stopped the clock.
     pub fn resume(&mut self) {
         if self.paused {
             self.start();
+        }
+    }
+
+    /// Resume at the current (possibly newly sought) frame. Clock and
+    /// microphone reference follow the first block, including its fade-in.
+    pub fn resume_faded(&mut self, ms: f32) {
+        if self.paused {
+            self.start_with(Some(if ms.is_finite() { ms.max(0.0) } else { 0.0 }));
         }
     }
 
@@ -788,7 +929,7 @@ impl AudioPlayer {
     /// the jump clicks.
     pub fn seek_softly(&self, ms: f64) {
         let mut core = self.core.lock().expect("audio core");
-        core.leave();
+        core.leave(false);
         self.seek_with(&mut core, ms);
     }
 
@@ -830,9 +971,15 @@ impl AudioPlayer {
                 extras: core.extras.renewed(),
                 ..PlayerCore::default()
             };
-            match fade_ms.filter(|fade| *fade > 0.0 && core.audible()) {
-                Some(fade) => core.begin_fade_out(fade),
-                None => core.audio = None,
+            match fade_ms.filter(|fade| *fade > 0.0) {
+                Some(fade) if core.audible() => core.begin_fade_out(fade),
+                // A pause may just have been confirmed as the end of a
+                // song. Let its existing ramp finish on the detached core.
+                Some(_)
+                    if core.held
+                        && core.leaving.is_some()
+                        && core.transition.as_ref().is_some_and(Fade::leaving) => {}
+                _ => core.audio = None,
             }
             next
         };
@@ -1650,6 +1797,162 @@ mod tests {
             assert!((heard[5][0] - audio.samples[at]).abs() < 0.03);
             assert_eq!(bench.events(), ["open 0"], "the device was not touched");
         }
+    }
+
+    #[test]
+    fn timed_pause_and_resume_follow_device_frames_across_block_sizes() {
+        for (rate, device, channels) in [
+            (48_000, 48_000, 1),
+            (44_100, 48_000, 2),
+            (48_000, 44_100, 2),
+        ] {
+            let (mut player, bench) = playing(constant(0.75, rate));
+            let block = |frames| {
+                let output = bench.render(0, frames, device, channels);
+                output
+                    .chunks_exact(channels)
+                    .map(|f| f[0])
+                    .collect::<Vec<_>>()
+            };
+            let collect = |count: usize| {
+                let mut samples = Vec::new();
+                for size in [1, 37, 512, 0, 4096, 127, 1024].into_iter().cycle() {
+                    samples.extend(block(size.min(count - samples.len())));
+                    if samples.len() == count {
+                        break;
+                    }
+                }
+                samples
+            };
+            player.take_reference();
+            block(256);
+            let epoch = player.take_reference().epoch;
+            let at = player.position_ms();
+            player.pause_faded(160.0);
+            assert!(player.is_paused() && !player.is_playing());
+            assert_eq!(player.display_ms(), at);
+            let duration = device as usize * 160 / 1000;
+            let out = collect(duration + 333);
+            assert_eq!(out[0], 0.75);
+            assert!((out[duration / 2] - 0.375).abs() < 0.001);
+            assert!(out.windows(2).all(|s| s[0] >= s[1]));
+            assert!(out[duration - 1..].iter().all(|&s| s == 0.0));
+            assert_eq!(player.position_ms(), at);
+            assert_eq!(player.display_ms(), at);
+            assert!(player.take_reference().frames.is_empty());
+
+            player.seek(1_000.0);
+            player.resume_faded(300.0);
+            assert!(player.is_playing());
+            let duration = device as usize * 300 / 1000;
+            let mut up = block(441);
+            let packet = player.take_reference();
+            assert_ne!(packet.epoch, epoch);
+            assert_eq!(packet.first, 16_000);
+            assert_eq!(packet.frames.len(), 441 * 16_000 / device as usize);
+            assert!(packet.frames[0][0] <= 1);
+            assert!((player.position_ms() - 1_000.0 - 441_000.0 / device as f64).abs() < 1e-6);
+            up.extend(collect(duration + 50 - up.len()));
+            assert_eq!(up[0], 0.0);
+            assert!((up[duration / 2] - 0.375).abs() < 0.001);
+            assert!(up.windows(2).all(|s| s[0] <= s[1]));
+            assert!(up[duration - 1..].iter().all(|&s| s == 0.75));
+        }
+    }
+
+    #[test]
+    fn a_quick_resume_cancels_the_old_sound_without_a_click_or_clock_delay() {
+        for (rate, channels) in [(48_000, 1), (44_100, 2)] {
+            let mut audio = constant(0.8, 48_000);
+            Arc::make_mut(&mut audio).samples[48_000..].fill(-0.4);
+            let (mut player, bench) = playing(audio);
+            let block = |n| bench.render(0, n, rate, channels);
+            let mut heard = vec![block(256)];
+            player.pause_faded(160.0);
+            player.seek(1_000.0);
+            heard.push(block(37));
+            assert_eq!(player.position_ms(), 1_000.0);
+            player.resume_faded(300.0);
+            heard.push(block(1));
+            assert!((player.position_ms() - 1_000.0 - 1_000.0 / rate as f64).abs() < 1e-6);
+            heard.push(block(128));
+            let current = block(4096);
+            assert!(current.iter().all(|&s| s < 0.0));
+            heard.push(current);
+            player.pause_faded(160.0);
+            let out = block(512);
+            assert!(out.iter().all(|&s| s < 0.0));
+            assert!(out[511] > out[0]);
+            heard.push(out);
+            player.seek(0.0);
+            player.resume_faded(300.0);
+            heard.push(block(128));
+            assert!(steepest(&heard) < 0.01);
+            assert!(block(512).iter().all(|&s| s > 0.0));
+        }
+    }
+
+    #[test]
+    fn a_resume_cancelled_before_the_device_asks_never_plays_the_new_place() {
+        let (mut player, bench) = playing(constant(0.7, 48_000));
+        let block = |n| bench.render(0, n, 48_000, 1);
+        let previous = block(128);
+        player.pause_faded(160.0);
+        player.seek(2_000.0);
+        player.resume_faded(300.0);
+        block(0);
+        player.pause_faded(160.0);
+        let next = block(256);
+        assert!(next[96..].iter().all(|&s| s == 0.0));
+        assert!(steepest(&[previous, next]) < 0.01);
+        assert_eq!(player.position_ms(), 2_000.0);
+        assert!(block(512).iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn a_timed_pause_near_the_end_reaches_silence_before_the_song_runs_out() {
+        let (mut player, bench) = playing(constant(0.75, 48_000));
+        player.seek(9_980.0);
+        bench.render(0, 480, 48_000, 1);
+        player.pause_faded(160.0);
+        let tail = bench.render(0, 512, 48_000, 1);
+        assert_eq!(tail[0], 0.75);
+        assert!(tail[479..].iter().all(|&s| s == 0.0));
+        assert_eq!(player.position_ms(), 9_990.0);
+        assert!(!player.reached_eof());
+    }
+
+    #[test]
+    fn a_device_lost_while_paused_resumes_faded_with_a_fresh_reference() {
+        let (mut player, bench) = playing(constant(0.5, 48_000));
+        player.take_reference();
+        bench.render(0, 480, 48_000, 1);
+        let previous = player.take_reference().epoch;
+        player.pause_faded(160.0);
+        bench.lose(0);
+        player.seek(2_000.0);
+        player.resume_faded(300.0);
+        bench.await_event("open 1");
+        let data = bench.render(1, 441, 44_100, 2);
+        assert_eq!(data[0], 0.0);
+        assert!((0.0..0.01).contains(data.last().unwrap()));
+        assert_eq!(player.position_ms(), 2_010.0);
+        let reference = player.take_reference();
+        assert_ne!(reference.epoch, previous);
+        assert_eq!(reference.first, 32_000);
+        assert_eq!(reference.frames.len(), 160);
+    }
+
+    #[test]
+    fn ending_a_paused_song_does_not_cut_off_its_fade_or_move_the_clock() {
+        let (mut player, bench) = playing(constant(0.75, 48_000));
+        bench.render(0, 480, 48_000, 1);
+        player.pause_faded(160.0);
+        player.stop(Some(FADE_OUT_MS));
+        let tail = bench.render(0, 7_680, 48_000, 1);
+        assert_eq!(tail[0], 0.75);
+        assert_eq!(tail[7_679], 0.0);
+        assert_eq!(player.position_ms(), 10.0);
     }
 
     #[test]

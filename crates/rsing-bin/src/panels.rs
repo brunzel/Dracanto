@@ -36,6 +36,10 @@ const PLAYLIST_FILE_MAX: u64 = 4 * 1024 * 1024;
 #[derive(Hash)]
 enum Panel {
     Menu(SongMenu),
+    TeamName {
+        team: usize,
+        typed: String,
+    },
     Playlists(PlaylistPanel),
     /// Choose a file or a folder; a list goes there if one is exported.
     Files(FileBrowser, Option<usize>),
@@ -146,7 +150,8 @@ impl Panels {
         let settings = |panel: &Panel| {
             matches!(
                 panel,
-                Panel::Folders(..)
+                Panel::TeamName { .. }
+                    | Panel::Folders(..)
                     | Panel::Skipped(_)
                     | Panel::Files(..)
                     | Panel::UltraStar(_)
@@ -179,6 +184,7 @@ impl Panels {
         let setting = |row| ("settings", Some(rsing_ui::help::heading_of(row)));
         let mut open = self.open.iter().rev().filter(|_| self.over(state));
         open.find_map(|panel| match panel {
+            Panel::TeamName { .. } => Some(("party", None)),
             Panel::Menu(_) => Some(("song-selection", Some("SongMenu".into()))),
             Panel::Ranking(_) => Some(("song-selection", Some("Ranking".into()))),
             Panel::Erase(_) => Some(("statistics", Some("DeleteResults".into()))),
@@ -192,10 +198,26 @@ impl Panels {
         })
     }
 
-    /// The name of a playlist that is being typed.
+    pub fn choosing_file(&self) -> bool {
+        matches!(self.open.last(), Some(Panel::Files(..)))
+    }
+
+    pub(super) fn active_song_menu(&self) -> Option<&SongMenu> {
+        match self.open.last() {
+            Some(Panel::Menu(menu)) => Some(menu),
+            _ => None,
+        }
+    }
+
+    /// Editable text in the topmost list.
     pub fn name(&self) -> Option<&str> {
         match self.open.last() {
+            Some(Panel::TeamName { typed, .. }) => Some(typed),
             Some(Panel::Playlists(panel)) => panel.name(),
+            Some(Panel::Demucs(panel)) => match &panel.page {
+                rsing_ui::demucs_panel::Page::Url(url) => Some(url),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -203,10 +225,7 @@ impl Panels {
     /// Length of a text that is being typed, and everything else that a key can
     /// change.
     pub fn seen(&self) -> (usize, u64) {
-        let typed = match self.open.last() {
-            Some(Panel::Playlists(panel)) => panel.name().map_or(0, str::len),
-            _ => 0,
-        };
+        let typed = self.name().map_or(0, str::len);
         let hasher = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default();
         let looks = (self.open.len(), self.open.last(), self.changes);
         (typed, hasher.hash_one(looks))
@@ -307,16 +326,33 @@ impl App {
         self.panels.open.push(panel);
     }
 
+    pub(super) fn rename_team(&mut self, team: usize) {
+        let setup = &self.contest.setup;
+        if !self.party_setup_open()
+            || team >= setup.sizes.len()
+            || setup.kind.limits().teams.is_none()
+        {
+            return;
+        }
+        let typed = setup.team_names.get(team).cloned().unwrap_or_default();
+        self.open_panel(Panel::TeamName { team, typed });
+    }
+
     /// F8 in the song selection.
     pub(super) fn open_song_menu(&mut self) {
         if self.game.state != AppState::SongSelect || self.panel_open() {
             return;
         }
+        if let Some(menu) = self.song_menu() {
+            self.open_panel(Panel::Menu(menu));
+        } else {
+            self.choose_playlist();
+        }
+    }
+
+    pub(super) fn song_menu(&self) -> Option<SongMenu> {
         let library = &self.game.library;
-        let Some(index) = self.song_select.selected(library) else {
-            // Without a song there are still the playlists.
-            return self.choose_playlist();
-        };
+        let index = self.song_select.selected(library)?;
         let song = &library[index];
         let tagged = self.settings.medley_tagged;
         let group = self.song_select.visible_indices().iter().copied();
@@ -327,9 +363,11 @@ impl App {
             queueing: self.medley.enabled,
             karaoke: self.game.session.karaoke,
             group_songs: medley_songs(group, library, tagged).len(),
-            gamepad: self.gamepad.in_use(),
+            editor_keys: self
+                .editor_setup
+                .all_keys_of(rsing_ui::editor::Command::Open),
         };
-        self.open_panel(Panel::Menu(SongMenu::new(offers)));
+        Some(SongMenu::new(offers))
     }
 
     /// Everybody who sang the selected song, at first at the own difficulty.
@@ -370,13 +408,41 @@ impl App {
         self.open_panel(Panel::Skipped(Cursor::default()));
     }
 
+    /// Use the same entry as a click, even for shortcuts that would do
+    /// something else on the screen behind the menu.
+    fn song_menu_shortcut(&self, key: KeyCode, typed: Option<char>) -> Option<Entry> {
+        let menu = self.panels.active_song_menu()?;
+        let held = self.modifiers;
+        let name = match key {
+            _ if self.editor_setup.opens(key, held, typed) => "Ctrl+E",
+            _ if self.reads_songs(key) => "Ctrl+R",
+            KeyCode::KeyM if held == ModifiersState::CONTROL => "Ctrl+M",
+            KeyCode::Tab if held == ModifiersState::SHIFT => "Shift+Tab",
+            KeyCode::F5 if held == ModifiersState::SHIFT => "Shift+F5",
+            KeyCode::F2 if held.is_empty() => "F2",
+            KeyCode::F3 if held.is_empty() => "F3",
+            KeyCode::F7 if held.is_empty() => "F7",
+            KeyCode::F9 if held.is_empty() => "F9",
+            _ => return None,
+        };
+        menu.shortcut(name)
+    }
+
     /// Keys belong to the open list alone.
     pub(super) fn panel_key(&mut self, key: KeyCode, typed: Option<char>) -> bool {
         if !self.panel_open() {
             return false;
         }
-        if let Some(press) = press_of(key, self.modifiers.alt_key()) {
+        if let Some(entry) = self.song_menu_shortcut(key, typed) {
+            self.choose_entry(entry);
+        } else if let Some(press) = press_of(key, self.modifiers.alt_key()) {
             self.press_panel(press);
+        } else if let (Some(Panel::TeamName { typed: name, .. }), Some(c)) =
+            (self.panels.open.last_mut(), typed)
+        {
+            if !c.is_control() && name.chars().count() < 24 {
+                name.push(c);
+            }
         } else if let (Some(Panel::Demucs(panel)), Some(c)) = (self.panels.open.last_mut(), typed) {
             panel.edit(c.encode_utf8(&mut [0; 4]));
         } else if let (Some(Panel::Playlists(panel)), Some(c)) =
@@ -421,7 +487,7 @@ impl App {
                 panel.cursor.go(row, panel.rows().len());
                 false
             }
-            None => false,
+            Some(Panel::TeamName { .. }) | None => false,
         };
         if enter {
             self.press_panel(Press::Enter);
@@ -444,6 +510,28 @@ impl App {
         let folders = self.folder_rows();
         let panels = &mut self.panels;
         match panels.open.last_mut() {
+            Some(Panel::TeamName { team, typed }) => match press {
+                Press::Back => panels.close(),
+                Press::Erase => {
+                    typed.pop();
+                }
+                Press::Enter => {
+                    let setup = &mut self.contest.setup;
+                    if let Some(name) = setup.team_names.get_mut(*team) {
+                        *name = typed.trim().to_owned();
+                        let prefs = self
+                            .settings
+                            .contest_setups
+                            .kinds
+                            .entry(setup.kind.code().into())
+                            .or_default();
+                        prefs.team_names.clone_from(&setup.team_names);
+                    }
+                    panels.close();
+                    self.save_settings();
+                }
+                _ => {}
+            },
             Some(Panel::Menu(menu)) => match menu.press(press) {
                 song_menu::Outcome::Stay => {}
                 song_menu::Outcome::Close => panels.close(),
@@ -559,8 +647,7 @@ impl App {
             Entry::RandomSong => self.random_song_anywhere(),
             Entry::Playback => self.start_jukebox(),
             Entry::ReadSongs => self.ask_for_songs(),
-            // The menu was opened with the keyboard or the mouse.
-            Entry::Editor if self.gamepad.in_use() => {}
+            Entry::Midi => self.open_midi_converter(None),
             Entry::Editor => self.editor_button(rsing_ui::editor::Command::Open),
         }
     }
@@ -1135,6 +1222,14 @@ impl Panels {
     /// The list on top, for drawing.
     pub fn view(&self, around: &Surroundings) -> Option<View> {
         Some(match self.open.last()? {
+            Panel::TeamName { typed, .. } => View {
+                title: tr("Team name").into(),
+                note: tr("Leave the name empty to use the team number.").into(),
+                field: Some(typed.clone()),
+                ..Default::default()
+            }
+            .button("Enter", tr("Save"), Press::Enter)
+            .button("Esc", tr("Cancel"), Press::Back),
             Panel::Menu(menu) => menu.view(),
             Panel::Playlists(panel) => panel.view(&self.lists, around.library),
             Panel::Files(browser, _) => browser.view(display_path),
@@ -1290,6 +1385,7 @@ pub(super) mod tests {
                     song: "Canti & the Embers – Dragonlight".into(),
                     medley: true,
                     group_songs: 42,
+                    editor_keys: vec![rsing_ui::pad::key_name("Ctrl+E")],
                     ..Default::default()
                 });
                 if name == "menu-end" {
@@ -1504,6 +1600,15 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_song_menu_opens_the_midi_converter() {
+        let mut app = app();
+        app.game.state = AppState::SongSelect;
+        choose(&mut app, Entry::Midi);
+        assert!(!app.panel_open());
+        assert_eq!(app.game.state, AppState::Converter);
+    }
+
+    #[test]
     fn the_song_menu_reads_the_songs_again_and_medleys_offer_it_too() {
         for medley in [false, true] {
             let mut app = app();
@@ -1529,6 +1634,98 @@ pub(super) mod tests {
             app.poll_panels();
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
+    }
+
+    #[test]
+    fn song_menu_shortcuts_follow_the_offered_actions_and_the_editors_own_key() {
+        let mut app = app();
+        app.song_select
+            .set_filter("Song 1".into(), &app.game.library);
+        press(&mut app, &[KeyCode::F8]);
+        let plain = ModifiersState::empty();
+        for (held, key, expected) in [
+            (plain, KeyCode::F3, Entry::Favourite),
+            (plain, KeyCode::F7, Entry::Playback),
+            (plain, KeyCode::F9, Entry::Medley),
+            (ModifiersState::SHIFT, KeyCode::F5, Entry::Playlist),
+            (ModifiersState::SHIFT, KeyCode::Tab, Entry::RandomSong),
+            (ModifiersState::CONTROL, KeyCode::KeyR, Entry::ReadSongs),
+            (ModifiersState::CONTROL, KeyCode::KeyM, Entry::Midi),
+            (ModifiersState::CONTROL, KeyCode::KeyE, Entry::Editor),
+        ] {
+            app.modifiers = held;
+            assert_eq!(app.song_menu_shortcut(key, None), Some(expected), "{key:?}");
+        }
+        app.modifiers = plain;
+        // Only one song in this search: there is no quick medley.
+        press(&mut app, &[KeyCode::F2]);
+        assert!(app.panel_open() && !app.medley.enabled);
+        press(&mut app, &[KeyCode::F3]);
+        assert!(!app.panel_open());
+        assert!(app.settings.favourites.contains("key 1"));
+        assert_eq!(app.song_select.filter, "Song 1");
+
+        app.song_select.set_filter(String::new(), &app.game.library);
+        app.editor_setup.keymap =
+            rsing_ui::editor::Keymap::from_stored([("open", ["Ctrl+G", "F7"])]);
+        press(&mut app, &[KeyCode::F8]);
+        assert_eq!(
+            app.song_menu_shortcut(KeyCode::F2, None),
+            Some(Entry::QuickMedley)
+        );
+        assert_eq!(
+            app.song_menu_shortcut(KeyCode::F7, None),
+            Some(Entry::Editor)
+        );
+        app.modifiers = ModifiersState::CONTROL;
+        assert_eq!(app.song_menu_shortcut(KeyCode::KeyE, None), None);
+        assert_eq!(
+            app.song_menu_shortcut(KeyCode::KeyG, None),
+            Some(Entry::Editor)
+        );
+        assert!(app
+            .panels
+            .active_song_menu()
+            .unwrap()
+            .shortcut("F7")
+            .is_none());
+        app.modifiers = ModifiersState::SHIFT;
+        press(&mut app, &[KeyCode::F5]);
+        assert!(matches!(app.panels.open.last(), Some(Panel::Playlists(_))));
+    }
+
+    #[test]
+    fn the_song_menu_rejects_hidden_shortcuts_in_karaoke() {
+        let mut app = app();
+        app.game.session.karaoke = true;
+        press(&mut app, &[KeyCode::F8, KeyCode::F2, KeyCode::F9]);
+        assert!(app.panel_open() && !app.medley.enabled);
+        app.modifiers = ModifiersState::CONTROL;
+        press(&mut app, &[KeyCode::KeyM]);
+        assert_eq!(app.game.state, AppState::Converter);
+    }
+
+    #[test]
+    fn the_song_menu_uses_shoulders_to_move_and_start_to_confirm() {
+        use crate::gamepad::tests::{press as button, KeysAgain};
+        use rsing_platform::gamepad::Button;
+        let _reset = KeysAgain;
+        let mut app = app();
+        button(&mut app, Button::Start);
+        button(&mut app, Button::RightShoulder);
+        assert_eq!(view(&app).selected, 1);
+        button(&mut app, Button::LeftShoulder);
+        button(&mut app, Button::North);
+        assert!(app.settings.favourites.is_empty());
+        assert_eq!(view(&app).selected, 0);
+        let entries = app.panels.menu_entries();
+        let playlist = entries.iter().position(|&e| e == Entry::Playlist).unwrap();
+        for _ in 0..playlist {
+            button(&mut app, Button::Down);
+        }
+        button(&mut app, Button::Start);
+        assert!(matches!(app.panels.open.last(), Some(Panel::Playlists(_))));
+        assert!(!app.medley.enabled);
     }
 
     #[test]
@@ -1988,10 +2185,19 @@ pub(super) mod tests {
         choose(&mut app, Entry::Together);
         assert_eq!(app.game.state, AppState::PlayerSelect);
         assert!(app.player_select.num_players > 1);
+        app.player_select.num_players = 2;
+        app.change_setup_count(-1);
+        assert_eq!(app.player_select.num_players, app.player_select.max_players);
+        app.change_setup_count(1);
+        assert_eq!(app.player_select.num_players, 2);
         app.game.confirm_players(vec!["Ann".into(), "Bob".into()]);
         app.sing_chosen_song();
         assert_eq!(app.game.state, AppState::Countdown);
         assert_eq!(app.game.session.song_index, Some(song));
+        assert!(app.sings_together());
+        assert!(!app.settings.singing.sing_together);
+        app.game.select_song(song);
+        assert!(!app.sings_together());
         // The next round is chosen in the list again.
         app.game.confirm_players(vec!["Ann".into()]);
         app.sing_chosen_song();

@@ -143,7 +143,7 @@ fn stand_at(app: &mut App, ms: f64, runs: bool) {
         session.audio.pause();
     }
     session.audio.seek(ms + ahead_ms);
-    session.playback.count_ms = (!runs).then_some(ahead_ms + 5.0);
+    session.playback.karaoke_wait_ms = (!runs).then_some(ahead_ms + 5.0);
 }
 
 #[test]

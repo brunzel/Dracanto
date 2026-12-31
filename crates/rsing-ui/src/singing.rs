@@ -73,15 +73,16 @@ pub struct GameplayView<'a> {
     /// Time until the song starts, while it is counted in: the stage stands
     /// already, but scores and controls come in with the start.
     pub count_in_ms: Option<f64>,
-    /// Where singing goes on after a pause, while the song stands before it or runs
-    /// up to it.
+    /// Where singing goes on after a pause or the lead-in to an excerpt.
     pub continues_at_ms: Option<f64>,
-    /// A number over the notes counts this time: until a paused song goes on, or until
-    /// the first note of a medley excerpt.
+    /// Time left on the song clock until that entry.
     pub counted_ms: Option<f64>,
     /// Everything is sung, and the points stand there to be read.
     pub points_stay: bool,
-    pub vocals: rsing_audio::VocalStatus,
+    /// Selected level including K, even when the backing is still loading.
+    pub vocal_level: i64,
+    /// The temporary footer reports only reduction that has taken effect.
+    pub vocal_hint: rsing_audio::VocalStatus,
 }
 
 impl<'a> GameplayView<'a> {
@@ -117,8 +118,21 @@ impl<'a> GameplayView<'a> {
             continues_at_ms: None,
             counted_ms: None,
             points_stay: false,
-            vocals: Default::default(),
+            vocal_level: 100,
+            vocal_hint: Default::default(),
         }
+    }
+
+    fn controls(&self, text: &mut TextRenderer, show: &Show, w: f32, h: f32) -> Vec<HudButton> {
+        hud_controls(
+            text,
+            self.difficulty,
+            self.can_skip,
+            show.selected_view(),
+            self.vocal_level,
+            w,
+            h,
+        )
     }
 
     /// The voices that somebody sings, in the order of the chart. Each of them
@@ -545,7 +559,7 @@ pub fn draw_gameplay(
     if focus * scores > 0.0 {
         let start = list.items.len();
         for player in 0..layout.players {
-            draw_slim_card(text, gpu, list, &layout, view, player);
+            draw_slim_card(text, gpu, list, layout.slim_card(player), view, player);
         }
         list.present_since(start, [0.0, 0.0], focus * resting * entered);
     }
@@ -555,12 +569,12 @@ pub fn draw_gameplay(
     let crowned = sung.len() == 1 && full * scores > 0.0;
     let artist_end = artist_end(&layout, crowned);
     let (w, h) = (width, height);
-    let buttons = hud_controls(text, view.difficulty, view.can_skip, w, h);
+    let buttons = view.controls(text, show, w, h);
     draw_header(text, gpu, list, song, buttons, show, artist_end, w, h);
     if show.recording {
         draw_recording(text, gpu, list, width, height);
     }
-    crate::stage_extras::draw_vocals(view.vocals, text, gpu, list, width, height);
+    crate::stage_extras::draw_vocals(view.vocal_hint, text, gpu, list, width, height);
     let bar = list.items.len();
     draw_time_bar(text, gpu, list, &layout, &sheets, view, show);
     if time < 1.0 {
@@ -1541,42 +1555,80 @@ fn draw_bursts(list: &mut DrawList, sheets: &[Sheet], feedback: &PerformanceFeed
 /// A button of the singing screen: its place, its words and what it does.
 pub type HudButton = (Rect, String, Command);
 
+fn vocal_caption(level: i64) -> String {
+    crate::pad::caption_with(
+        "K",
+        &format!("{} {level} %", tr("Original vocals")),
+        &[("K", &[PadSign::RightShoulder])],
+        " · ",
+    )
+}
+
+fn view_caption(view: StageView) -> String {
+    crate::pad::caption_with(
+        "V",
+        tr(crate::settings_page::stage_view_name(view)),
+        &[("V", &[PadSign::LeftShoulder])],
+        " · ",
+    )
+}
+
 /// Drawn HUD controls and their mouse targets share translated physical bounds.
 pub fn hud_controls(
     text: &mut TextRenderer,
     difficulty: &str,
     can_skip: bool,
+    view: StageView,
+    vocal_level: i64,
     w: f32,
     h: f32,
 ) -> Vec<HudButton> {
-    let mut captions = vec![
+    let captions = vec![
         (
+            // Difficulty is in the actions menu, without a direct pad button.
             caption("D", &capitalized(tr(difficulty))),
             Command::Difficulty,
         ),
-        (caption("V", tr("View")), Command::View),
+        (view_caption(view), Command::View),
+        (vocal_caption(vocal_level), Command::ToggleVocals),
         (caption("P", tr("Pause")), Command::Pause),
         (caption("Esc", tr("Leave")), Command::Back),
     ];
-    if can_skip {
-        captions.insert(0, (caption("S", tr("Skip")), Command::Skip));
-    }
-    hud_row(text, captions, w, h)
+    hud_row(text, captions, can_skip, w, h)
 }
 
 /// Buttons side by side, up to the right edge.
 fn hud_row(
     text: &mut TextRenderer,
-    captions: Vec<(String, Command)>,
+    mut captions: Vec<(String, Command)>,
+    can_skip: bool,
     w: f32,
     h: f32,
 ) -> Vec<HudButton> {
     let s = sheet::viewport_scale(w, h);
-    let widths: Vec<_> = captions
+    // Measure with Skip even when hidden. The other targets stay put and
+    // the song title keeps at least one third of the screen in every language.
+    captions.insert(0, (caption("S", tr("Skip")), Command::Skip));
+    // Reserve the widest state so the pointer stays over the same control.
+    let mut measure = |caption: &str| text.measure(caption, FontSpec::body(18.0 * s), None).0;
+    let mut widths: Vec<_> = captions
         .iter()
-        .map(|(caption, _)| text.measure(caption, FontSpec::body(18.0 * s), None).0 + 24.0 * s)
+        .map(|(caption, command)| match command {
+            Command::ToggleVocals => measure(&vocal_caption(100)),
+            Command::View => StageView::ALL
+                .into_iter()
+                .map(|view| measure(&view_caption(view)))
+                .fold(0.0, f32::max),
+            _ => measure(caption),
+        })
         .collect();
     let gaps = 8.0 * s * widths.len().saturating_sub(1) as f32;
+    let padding = 24.0 * s;
+    let room = w * (2.0 / 3.0) - 102.0 * s - gaps - padding * widths.len() as f32;
+    let scale = (room / widths.iter().sum::<f32>()).clamp(0.0, 1.0);
+    for width in &mut widths {
+        *width = *width * scale + padding;
+    }
     let mut x = w - 40.0 * s - widths.iter().sum::<f32>() - gaps;
     captions
         .into_iter()
@@ -1586,6 +1638,7 @@ fn hud_row(
             x += width + 8.0 * s;
             (rect, caption, command)
         })
+        .skip(usize::from(!can_skip))
         .collect()
 }
 
@@ -1637,23 +1690,34 @@ fn draw_header(
             continue;
         }
         let start = list.items.len();
-        list.rrect(rect.x, rect.y, rect.w, rect.h, 12.0 * s, PANEL);
-        list.rrect_stroke(rect.x, rect.y, rect.w, rect.h, 12.0 * s, s, PANEL_BORDER);
-        let (x, y) = (rect.x + 12.0 * s, rect.y + 5.0 * s);
-        let font = FontSpec::body(18.0 * s);
-        label(
-            text,
-            gpu,
-            list,
-            &caption,
-            x,
-            y,
-            font,
-            TEXT_DIM,
-            rect.w - 24.0 * s,
-        );
+        draw_hud_button(text, gpu, list, rect, &caption, s);
         list.present_since(start, [0.0, 0.0], alpha);
     }
+}
+
+fn hud_text(text: &mut TextRenderer, rect: Rect, caption: &str, s: f32) -> (String, FontSpec) {
+    crate::starlight::fit(
+        text,
+        caption,
+        FontSpec::body(17.0 * s),
+        rect.w - 14.0 * s,
+        0.65,
+    )
+}
+
+pub(crate) fn draw_hud_button(
+    text: &mut TextRenderer,
+    gpu: &Gpu,
+    list: &mut DrawList,
+    rect: Rect,
+    caption: &str,
+    s: f32,
+) {
+    list.rrect(rect.x, rect.y, rect.w, rect.h, 12.0 * s, PANEL);
+    list.rrect_stroke(rect.x, rect.y, rect.w, rect.h, 12.0 * s, s, PANEL_BORDER);
+    let (caption, font) = hud_text(text, rect, caption, s);
+    let y = rect.centery() - font.size * 0.65;
+    crate::starlight::centered(text, gpu, list, &caption, rect.centerx(), y, font, TEXT_DIM);
 }
 
 fn score_font(size: f32) -> FontSpec {
@@ -1982,12 +2046,11 @@ fn draw_slim_card(
     text: &mut TextRenderer,
     gpu: &Gpu,
     list: &mut DrawList,
-    layout: &StageLayout,
+    r: Rect,
     view: &GameplayView<'_>,
     player: usize,
 ) {
-    let s = layout.scale;
-    let r = layout.slim_card(player);
+    let s = r.h / 40.0;
     let color = player_color(player);
     list.rrect(r.x, r.y, r.w, r.h, 12.0 * s, PANEL.with_alpha(0.92));
     let mark = (r.x + 20.0 * s, r.centery());
@@ -3161,7 +3224,7 @@ mod tests {
                 let mut end = |crowned| {
                     let end = artist_end(&layout, crowned);
                     let mut list = DrawList::new();
-                    let buttons = hud_controls(&mut text, view.difficulty, view.can_skip, w, h);
+                    let buttons = view.controls(&mut text, &show, w, h);
                     draw_header(&mut text, &gpu, &mut list, &song, buttons, &show, end, w, h);
                     let row = list.items.iter().map(|item| item.pos_size);
                     let row = row.filter(|[x, y, ..]| *x < w * 0.5 && y + 1.0 > crown.y - 6.0);
@@ -3176,6 +3239,50 @@ mod tests {
                     assert!(short > 100.0 * layout.scale, "{players}: {short}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn stage_buttons_show_the_whole_view_name_and_percentage() {
+        let mut text = TextRenderer::embedded_only();
+        crate::pad::set_look(None);
+        for language in rsing_library::Language::ALL {
+            crate::i18n::set_language(language);
+            for view in StageView::ALL {
+                let buttons = hud_controls(&mut text, "medium", true, view, 100, 1280.0, 720.0);
+                for (rect, label, command) in buttons {
+                    if matches!(command, Command::View | Command::ToggleVocals) {
+                        assert_eq!(
+                            hud_text(&mut text, rect, &label, 1.0).0,
+                            label,
+                            "{language:?}"
+                        );
+                    }
+                }
+            }
+        }
+        crate::i18n::set_language(rsing_library::Language::default());
+    }
+
+    #[test]
+    fn stage_buttons_keep_the_selected_view_and_mix_after_the_hint() {
+        use rsing_library::StageView::{Focus, Full, Lyrics};
+        let mut text = TextRenderer::embedded_only();
+        crate::pad::set_look(None);
+        let mut show = Show::new(Full);
+        let mut view = GameplayView::new(&[]);
+        for (selected, level) in [(Full, 100), (Focus, 0), (Lyrics, 35)] {
+            show.set_view(selected);
+            view.vocal_level = level;
+            assert_eq!(view.vocal_hint, rsing_audio::VocalStatus::default());
+            let buttons = view.controls(&mut text, &show, 1280.0, 720.0);
+            let caption = |command| &buttons.iter().find(|b| b.2 == command).unwrap().1;
+            let name = tr(crate::settings_page::stage_view_name(selected));
+            assert_eq!(caption(Command::View), &format!("V · {name}"));
+            assert_eq!(
+                caption(Command::ToggleVocals),
+                &format!("K · {} {level} %", tr("Original vocals"))
+            );
         }
     }
 

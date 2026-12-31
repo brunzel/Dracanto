@@ -269,6 +269,11 @@ impl Show {
         self.view = view;
     }
 
+    /// The selection is immediate even while the old view fades out.
+    pub fn selected_view(&self) -> StageView {
+        self.view
+    }
+
     pub fn options(&self) -> &StageOptions {
         &self.options
     }
@@ -416,10 +421,11 @@ impl Show {
             if singer.voice.praise(model) {
                 engine.feedback.observe_vibrato(player);
             }
-            // A failed microphone sings no records.
-            let beaten = self.records[player]
-                .as_ref()
-                .is_some_and(|r| scores[player] > r.score && !engine.uncounted[player]);
+            // Even a very low previous record needs a qualifying score.
+            let beaten = scores[player] >= rsing_library::stats::MIN_SONG_SCORE
+                && self.records[player]
+                    .as_ref()
+                    .is_some_and(|r| scores[player] > r.score && !engine.uncounted[player]);
             if let Some(age) = &mut singer.record_ms {
                 *age += dt;
             } else if beaten {

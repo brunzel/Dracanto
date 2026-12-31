@@ -1,7 +1,7 @@
 # Themes and Canti
 
 A theme changes the colors of the game, and Canti gets another accessory. You choose it
-under **Settings → Picture and video → Theme**.
+under **Settings → General → Theme**.
 
 Dracanto has seven themes: **Starlight**, **Aurora**, **Afterglow**, **Warm Sand**,
 **Sage**, **Midnight** and **Retro Blue**. Retro Blue has a background of its own, with a

@@ -25,6 +25,7 @@ pub enum Command {
     NextSong,
     Difficulty,
     View,
+    ToggleVocals,
     Joker,
     Favourite,
     /// Put the song into the playlist, or take it out.
@@ -72,6 +73,7 @@ pub enum Action {
     OpenMic(crate::open_mic::Target),
     /// On the page of a saved game.
     Saved(crate::saved_page::Choice),
+    Intermission(crate::people::Target),
     /// Show or hide the picture that phones scan.
     Phones,
     Search,
@@ -84,6 +86,7 @@ pub enum Action {
     ChallengeChoice(crate::challenge::RoundFocus, i32),
     Stats(usize, i32),
     Profile(usize),
+    RemoveProfile(usize),
     OpenProfiles,
     ModelTest(usize),
     MedleyQueue(usize),
@@ -368,6 +371,66 @@ mod tests {
     }
 
     #[test]
+    fn stage_hints_name_the_direct_buttons_for_each_controller() {
+        use crate::pad::{set_look, Look};
+        use rsing_render::{PadSign, PadStyle};
+        let mut text = rsing_render::TextRenderer::new();
+        for style in [PadStyle::PlayStation, PadStyle::Xbox, PadStyle::Plain] {
+            let look = Look {
+                style,
+                swapped: true,
+            };
+            set_look(Some(look));
+            let buttons = crate::gameplay::hud_controls(
+                &mut text,
+                "hard",
+                true,
+                Default::default(),
+                0,
+                1280.,
+                720.,
+            );
+            for (command, sign) in [
+                (Command::Pause, PadSign::Start),
+                (Command::Back, PadSign::East),
+                (Command::View, PadSign::LeftShoulder),
+                (Command::ToggleVocals, PadSign::RightShoulder),
+                (Command::Skip, PadSign::West),
+            ] {
+                let (_, label, _) = buttons.iter().find(|(_, _, c)| *c == command).unwrap();
+                assert!(
+                    label.starts_with(&format!("{} ", look.sign(sign))),
+                    "{label}"
+                );
+                assert!(!label.contains(['=', ':']));
+            }
+            assert!(buttons
+                .iter()
+                .all(|(_, label, _)| !label.contains(&look.sign(PadSign::View))));
+            let karaoke = crate::singing::karaoke_controls(&mut text, false, true, 35, 1280., 720.);
+            assert!(!karaoke.iter().any(|(_, _, c)| *c == Command::View));
+            assert!(karaoke
+                .iter()
+                .any(|(_, label, c)| *c == Command::ToggleVocals
+                    && label.starts_with(&look.sign(PadSign::RightShoulder))
+                    && label.ends_with("35 %")));
+        }
+        set_look(None);
+        let buttons = crate::gameplay::hud_controls(
+            &mut text,
+            "easy",
+            false,
+            Default::default(),
+            100,
+            1280.,
+            720.,
+        );
+        assert!(buttons
+            .iter()
+            .any(|(_, label, c)| *c == Command::ToggleVocals && label.starts_with("K · ")));
+    }
+
+    #[test]
     fn gameplay_controls_clear_titles_and_player_cards_at_all_scales() {
         let mut text = rsing_render::TextRenderer::new();
         for language in rsing_library::Language::ALL {
@@ -375,13 +438,31 @@ mod tests {
             for (w, h) in [(1280.0, 720.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
                 let s = crate::viewport_scale(w, h);
                 for difficulty in ["easy", "medium", "hard"] {
-                    let short = crate::gameplay::hud_controls(&mut text, difficulty, false, w, h);
-                    assert_eq!(short.len(), 4);
-                    let controls = crate::gameplay::hud_controls(&mut text, difficulty, true, w, h);
-                    assert_eq!(controls.len(), 5);
+                    let short = crate::gameplay::hud_controls(
+                        &mut text,
+                        difficulty,
+                        false,
+                        rsing_library::StageView::Focus,
+                        0,
+                        w,
+                        h,
+                    );
+                    assert_eq!(short.len(), 5);
+                    let controls = crate::gameplay::hud_controls(
+                        &mut text,
+                        difficulty,
+                        true,
+                        rsing_library::StageView::Full,
+                        100,
+                        w,
+                        h,
+                    );
+                    assert_eq!(controls.len(), 6);
                     assert_eq!(controls[0].2, Command::Skip);
-                    // The other buttons stay in place when "Skip" appears.
-                    assert!((controls[1].0.x - short[0].0.x).abs() < 0.01);
+                    // Skip, a change of view and toggling vocals leave the targets in place.
+                    for (left, right) in controls[1..].iter().zip(&short) {
+                        assert_eq!(left.0, right.0);
+                    }
                     // The title of the song still has a third of the width.
                     assert!(controls[0].0.x >= 60.0 * s + w / 3.0, "{language:?}");
                     for (rect, _, _) in &controls {

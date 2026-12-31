@@ -1,11 +1,13 @@
 //! The pages of Teams, and what all contests share: options, the choice of
 //! modes, and the rules of a round while it is sung.
+#[path = "contest_input.rs"]
+mod contest_input;
 use super::*;
 use rsing_library::stats::{worker::Read, Person};
 use rsing_library::ContestKind;
 use rsing_ui::challenge::Challenge;
 use rsing_ui::contest::{self, NotRecorded, Options, Source, Start};
-use rsing_ui::party::{Control, Party, RoundFocus, Setup};
+use rsing_ui::party::{Control, Party, Setup};
 use rsing_ui::party_screen::{self, OptionRow, Page, Target};
 use rsing_ui::rules::{self, Mode, Progress, Referee, Verdict};
 use rsing_ui::rules_screen::{mode_controls, ModeTarget};
@@ -13,10 +15,10 @@ use rsing_ui::silence::Silence;
 use rsing_ui::song_model::SongModel;
 
 /// How long the winners stay at least.
-const FINALE_MS: f64 = 800.0;
+pub(super) const FINALE_MS: f64 = 800.0;
 const NO_SONGS: &str = "No songs available in this category.";
-const NO_OTHER_SONG: &str = "There is no other song to draw. You keep the joker.";
-const BROKEN_SONG: &str = "This song can't be played. Draw another one without a joker.";
+const NO_OTHER_SONG: &str = "No other song available. You keep the joker.";
+const BROKEN_SONG: &str = "This song can't be played. Draw a replacement for free.";
 const BROKEN_MEDLEY: &str = "Medley unavailable. Choose another song or retry.";
 const NO_RESULT: &str = "The result of this song was lost. Please sing it again.";
 pub(super) const NO_AUDIO: &str = "Audio unavailable. Retry or use a joker.";
@@ -24,6 +26,15 @@ pub(super) const NO_AUDIO: &str = "Audio unavailable. Retry or use a joker.";
 /// Everything about contests that is not in the running one itself.
 pub(super) struct Contest {
     pub page: Page,
+    pub board_focus: rsing_ui::board_screen::Focus,
+    pub microphones: Option<usize>,
+    pub mic_labels: Vec<(String, bool)>,
+    pub mic_signals: Vec<rsing_ui::contest_screen::MicSignal>,
+    pub phones: Vec<String>,
+    pub controls: rsing_ui::contest_screen::Controls,
+    /// Round control and filter confirmation to restore after checking the standings.
+    round_opener: Option<(rsing_ui::contest_screen::Focus, bool)>,
+    neighbor_key: Option<(String, u64)>,
     pub setup: Setup,
     /// The contest that is running. There is never more than one.
     pub game: Option<contest::Game>,
@@ -59,12 +70,15 @@ impl Contest {
     pub fn new(settings: &rsing_library::Settings) -> Self {
         Self {
             page: Page::Setup,
-            setup: Setup::new(
-                &settings.party_player_names,
-                &settings.party_player_ids,
-                &settings.party_teams,
-                settings.party_rounds,
-            ),
+            board_focus: Default::default(),
+            microphones: None,
+            mic_labels: Vec::new(),
+            mic_signals: Vec::new(),
+            phones: Vec::new(),
+            controls: Default::default(),
+            round_opener: None,
+            neighbor_key: None,
+            setup: Setup::from_settings(ContestKind::Teams, settings),
             game: None,
             source: Source::All,
             for_party: true,
@@ -85,13 +99,20 @@ impl Contest {
     }
 
     pub fn begin(&mut self, game: contest::Game) {
+        self.board_focus = rsing_ui::board_screen::Focus::for_game(&game);
+        self.controls = Default::default();
+        self.round_opener = None;
+        self.neighbor_key = None;
         self.game = Some(game);
         self.notice = None;
     }
 
     /// No contest is running any more.
     pub fn end(&mut self) {
+        self.round_opener = None;
         self.game = None;
+        self.last = None;
+        self.recorded = None;
         self.referee = None;
         self.notice = None;
         self.page = Page::Setup;
@@ -118,18 +139,12 @@ impl Contest {
         }
     }
 
+    #[cfg(test)]
     pub fn party_mut(&mut self) -> Option<&mut Party> {
         match &mut self.game {
             Some(contest::Game::Teams(party)) => Some(party),
             _ => None,
         }
-    }
-
-    /// The song of the round on the page, if it is the only one.
-    fn drawn_song(&self) -> Option<usize> {
-        let round = self.party()?.current()?;
-        let shown = self.page == Page::Round && round.mode.medley().is_none();
-        round.song().filter(|_| shown)
     }
 
     pub fn referee(&self) -> Option<&Referee> {
@@ -255,7 +270,7 @@ impl App {
     }
 
     /// The playlists of the library: name and songs, as places in the library.
-    fn playlists(&self) -> Vec<(String, Vec<usize>)> {
+    pub(super) fn playlists(&self) -> Vec<(String, Vec<usize>)> {
         self.listed_songs()
     }
 
@@ -279,7 +294,7 @@ impl App {
         };
         Options {
             source: source.unwrap_or_default(),
-            ..Options::from_settings(&self.settings, party)
+            ..self.setup_options(party)
         }
     }
 
@@ -287,8 +302,14 @@ impl App {
     /// source, so nobody has to look for its songs.
     pub(super) fn shown_contest_options(&self) -> Options {
         Options {
-            source: self.contest.source.clone(),
-            ..Options::from_settings(&self.settings, self.contest.for_party)
+            source: match &self.contest.source {
+                Source::Playlist { name, .. } => Source::Playlist {
+                    name: name.clone(),
+                    songs: Vec::new(),
+                },
+                source => source.clone(),
+            },
+            ..self.setup_options(self.contest.for_party)
         }
     }
 
@@ -298,27 +319,214 @@ impl App {
         self.count_medley_songs();
     }
 
-    /// The mode Teams: who sings in which team.
-    pub(super) fn open_party(&mut self) {
+    pub(super) fn open_contest_setup(&mut self, kind: ContestKind) {
+        // The global QR card has no roster. Here the next F10 must open the invitation.
+        if self.phone_desk.card().is_some() {
+            self.toggle_phones();
+        }
+        let previous = self.contest.setup_kind();
         self.leave_modes();
         self.song_select = rsing_ui::SongSelectState::for_challenge(&self.game.library);
-        self.contest.for_party = true;
+        self.contest.for_party = kind != ContestKind::Single;
+        self.contest.page = Page::Setup;
+        if kind == ContestKind::Single {
+            self.challenge_setup = Self::saved_challenge_setup(&self.settings);
+            self.challenge_setup.players.focus = self.challenge_setup.players.num_players;
+            self.game.state = AppState::ChallengeSetup;
+        } else {
+            self.contest.setup = Setup::from_settings(kind, &self.settings);
+            self.game.state = AppState::Party;
+        }
+        self.limit_setup_singers();
+        let prefs = self.settings.contest_setups.kinds.get(kind.code());
+        if previous != kind {
+            self.contest.source = Source::All;
+        }
+        if let Some(prefs) = prefs {
+            self.contest.source = if let Some(name) = &prefs.playlist {
+                Source::Playlist {
+                    name: name.clone(),
+                    songs: vec![],
+                }
+            } else if let Some(folder) = &prefs.folder {
+                Source::Folder(folder.clone())
+            } else {
+                Source::All
+            };
+        }
         self.renew_contest_source();
-        self.contest.setup.set_focus(Control::Start);
-        self.game.state = AppState::Party;
+    }
+
+    #[cfg(test)]
+    pub(super) fn open_party(&mut self) {
+        self.open_contest_setup(ContestKind::Teams);
+    }
+
+    /// Settings may be from another evening, and microphones can leave during setup.
+    pub(super) fn limit_setup_singers(&mut self) {
+        let inputs = self.contest.microphones;
+        if self.game.state == AppState::ChallengeSetup {
+            self.challenge_setup.limit_singers(inputs);
+        } else if self.party_setup_open() {
+            self.contest.setup.limit_singers(inputs);
+        }
+    }
+
+    fn setup_options(&self, party: bool) -> Options {
+        let kind = if party {
+            self.contest.setup.kind
+        } else {
+            ContestKind::Single
+        };
+        let mut options = Options::for_kind(&self.settings, kind);
+        if kind == ContestKind::Tournament {
+            options.groups = self.contest.setup.groups;
+        }
+        options
+    }
+
+    pub(super) fn change_single(&mut self, offset: usize, delta: i32) {
+        let setup = &mut self.challenge_setup;
+        let n = setup.players.num_players;
+        let limit = contest::SingerLimit::of(ContestKind::Single, n, self.contest.microphones);
+        match offset {
+            0 => self.change_setup_count(delta),
+            1 => {
+                let count = (setup.singers as i32 + delta).clamp(2, limit.most as i32) as usize;
+                if count != setup.singers {
+                    setup.singers = count;
+                    setup.reset_rounds();
+                }
+            }
+            2 => setup.rounds = setup.lineup().change_songs(setup.rounds, delta),
+            3 => setup.change_rounds(delta),
+            7 => {
+                self.save_setup_profiles();
+                return self.open_contest_setup(ContestKind::League);
+            }
+            8 => {
+                setup.players.focus = n + offset;
+                return self.toggle_phones();
+            }
+            9 => {
+                setup.players.focus = n + offset;
+                return self.open_contest_mics();
+            }
+            _ => return,
+        }
+        let players = &mut self.challenge_setup.players;
+        players.focus = players.num_players + offset;
+        self.save_setup_profiles();
+    }
+
+    pub(super) fn take_phones(&mut self) {
+        let Some(invite) = self.phone_desk.invitation() else {
+            return;
+        };
+        let guests: Vec<_> = invite.arrivals().map(str::to_owned).collect();
+        if guests.is_empty() {
+            return;
+        }
+        self.toggle_phones();
+        let players = self.setup_players();
+        let count = players.num_players;
+        for guest in guests {
+            let free = (0..count).filter(|&i| players.names[i].trim().is_empty());
+            // A guest may have signed in as the numbered default of a place.
+            let slot = free.min_by_key(|&i| players.guest(i) != guest);
+            let Some(slot) = slot else {
+                break;
+            };
+            players.names[slot] = guest;
+            players.profile_ids[slot] = None;
+        }
+        players.reset_entry();
+        let focus = players.focus;
+        if self.party_setup_open() {
+            self.contest.setup.set_focus(if focus < count {
+                Control::Player(focus)
+            } else {
+                Control::Start
+            });
+        }
+        self.contest.phones = self.phone_desk.connected_names();
+        self.contest.notice = None;
+        self.save_setup_profiles();
+    }
+
+    pub(super) fn remember_people(&mut self) {
+        let Some(game) = &self.contest.game else {
+            return;
+        };
+        let core = game.core();
+        let saved = &mut self.settings.contest_setups;
+        saved.ids.clear();
+        saved.names.clear();
+        saved.teams.clear();
+        for side in &core.sides {
+            let from = saved.names.len();
+            for member in side
+                .members
+                .iter()
+                .map(|&i| &core.people[i])
+                .filter(|p| p.takes_part())
+            {
+                saved.names.push(member.name().to_owned());
+                saved.ids.push(member.person().id.clone());
+            }
+            let n = saved.names.len() - from;
+            if n > 0 && game.kind().limits().teams.is_some() {
+                saved.teams.push(n);
+            }
+        }
+        self.save_settings();
+    }
+
+    /// The options of this kind stay in its own part of the settings.
+    fn keep_setup_options(&mut self, options: &Options) {
+        let kind = self.contest.setup_kind();
+        let prefs = self
+            .settings
+            .contest_setups
+            .kinds
+            .entry(kind.code().into())
+            .or_default();
+        prefs.choose_singers = options.choose_singers;
+        prefs.jokers = Some(options.jokers);
+        prefs.handicap = Some(options.handicap);
+        prefs.difficulty = Some(options.difficulty.clone());
+        prefs.board_size = Some(options.board.size);
+        prefs.hidden_modes = options.board.hidden_modes;
+        prefs.groups = options.groups;
+        prefs.third_place = Some(options.bracket.third_place);
+        prefs.best_of_three = options.bracket.best_of_three;
+        prefs.consolation = options.bracket.consolation;
+        prefs.folder = match &options.source {
+            Source::Folder(folder) => Some(folder.clone()),
+            _ => None,
+        };
+        prefs.playlist = match &options.source {
+            Source::Playlist { name, .. } => Some(name.clone()),
+            _ => None,
+        };
     }
 
     /// The options of a Challenge or of Teams, from its setup page.
     pub(super) fn open_contest_options(&mut self, party: bool) {
         self.contest.for_party = party;
         self.renew_contest_source();
-        self.contest.option = party_screen::option_rows()[0].0;
+        self.contest.option =
+            party_screen::option_rows(self.contest.setup_kind(), self.contest.setup.groups)[0].0;
         self.contest.page = Page::Options;
         self.game.state = AppState::Party;
     }
 
     pub(super) fn open_mode_list(&mut self, from_settings: bool) {
         self.contest.from_settings = from_settings;
+        if from_settings && self.contest.for_party && self.contest.setup.kind != ContestKind::Teams
+        {
+            self.contest.setup = Setup::from_settings(ContestKind::Teams, &self.settings);
+        }
         self.contest.mode = ModeTarget::Mode(0);
         self.contest.page = Page::Modes;
         self.game.state = AppState::Party;
@@ -356,14 +564,6 @@ impl App {
     }
 
     pub(super) fn party_key(&mut self, key: KeyCode) {
-        if self.game.state == AppState::ConfirmPartyExit {
-            match self.confirm_choice(key) {
-                Some(rsing_ui::ConfirmChoice::Abort) => self.leave_contest(),
-                Some(rsing_ui::ConfirmChoice::Resume) => self.game.state = AppState::Party,
-                _ => {}
-            }
-            return;
-        }
         use rsing_ui::navigation::Direction;
         let direction = match key {
             KeyCode::ArrowUp => Some(Direction::Up),
@@ -378,7 +578,7 @@ impl App {
         match page.page {
             Page::Setup => self.party_setup_key(key),
             Page::Options => {
-                let rows = party_screen::option_rows();
+                let rows = party_screen::option_rows(page.setup_kind(), page.setup.groups);
                 match (key, direction) {
                     (KeyCode::Escape | KeyCode::Backspace, _) => self.close_contest_options(),
                     (KeyCode::Tab, _) => {
@@ -403,49 +603,7 @@ impl App {
                 _ if enter => self.press_mode(),
                 _ => {}
             },
-            Page::Round => match (key, direction) {
-                (KeyCode::Escape, _) => self.show_party_table(),
-                (KeyCode::Tab, _) => {
-                    if let Some(party) = page.party_mut() {
-                        party.navigate(turn);
-                    }
-                }
-                (_, Some(direction)) => {
-                    if let Some(party) = page.party_mut() {
-                        party.navigate_direction(direction);
-                    }
-                }
-                (KeyCode::KeyR, _) => self.draw_contest_song(None),
-                (KeyCode::Digit1 | KeyCode::Numpad1, _) => self.draw_contest_song(Some(0)),
-                (KeyCode::Digit2 | KeyCode::Numpad2, _) => self.draw_contest_song(Some(1)),
-                (KeyCode::Digit3 | KeyCode::Numpad3, _) => self.draw_contest_song(Some(2)),
-                _ if enter => self.press_party_round(),
-                _ => {}
-            },
-            Page::Table => {
-                let finished = page.party().is_none_or(|party| party.finished());
-                match key {
-                    KeyCode::Escape if !finished => {
-                        self.open_confirmation(AppState::ConfirmPartyExit);
-                    }
-                    _ if enter && !finished => {
-                        page.page = Page::Round;
-                        if let Some(party) = page.party_mut() {
-                            party.focus = RoundFocus::Primary;
-                            party.presentation_ms = 0.0;
-                        }
-                    }
-                    // A second press after the last song must not close the
-                    // page before anybody has seen the winners.
-                    _ if enter || key == KeyCode::Escape => {
-                        let shown = page.party().map_or(FINALE_MS, |p| p.presentation_ms);
-                        if shown >= FINALE_MS {
-                            self.leave_contest();
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            Page::Round | Page::Table => self.round_key(key),
         }
     }
 
@@ -453,6 +611,11 @@ impl App {
     pub(super) fn party_click(&mut self, target: Target) {
         let contest = &mut self.contest;
         match target {
+            Target::PhonePage(delta) => self.turn_phones(delta),
+            Target::TakePhones => self.take_phones(),
+            Target::Board(target) => self.board_click(target),
+            Target::Single(offset, delta) => self.change_single(offset, delta),
+            Target::Action(focus) => self.contest_press(focus),
             Target::ChallengeOptions => self.open_contest_options(false),
             Target::Setup(control) => {
                 contest.setup.players.adjusting = false;
@@ -479,13 +642,7 @@ impl App {
                 contest.mode = target;
                 self.press_mode();
             }
-            Target::Round(focus) => {
-                if let Some(party) = contest.party_mut() {
-                    party.focus = focus;
-                }
-                self.press_party_round();
-            }
-            Target::Continue => self.party_key(KeyCode::Enter),
+            Target::Continue => self.contest_press(rsing_ui::contest_screen::Focus::Start),
         }
     }
 
@@ -497,15 +654,18 @@ impl App {
                 contest.setup.navigate(steps);
             }
             Page::Options => {
-                let rows = party_screen::option_rows();
+                let rows = party_screen::option_rows(contest.setup_kind(), contest.setup.groups);
                 contest.option = party_screen::turn(&rows, contest.option, steps);
             }
             Page::Modes => {
                 contest.mode = party_screen::turn(&mode_controls(), contest.mode, steps);
             }
             Page::Round => {
-                if let Some(party) = contest.party_mut() {
-                    party.navigate(steps);
+                if let Some(game) = &contest.game {
+                    let targets = contest.navigation_targets(game, false);
+                    let selected = contest.controls.selected(game, &targets);
+                    let next = party_screen::turn(&targets, selected, steps);
+                    self.set_round_focus(next);
                 }
             }
             Page::Table => {}
@@ -514,6 +674,9 @@ impl App {
 
     fn party_setup_key(&mut self, key: KeyCode) {
         use rsing_ui::navigation::Direction;
+        if key == KeyCode::KeyM {
+            return self.open_contest_mics();
+        }
         let backwards = self.modifiers.shift_key();
         let setup = &mut self.contest.setup;
         if setup.players.adjusting {
@@ -543,7 +706,34 @@ impl App {
     fn press_party_setup(&mut self) {
         let setup = &mut self.contest.setup;
         match setup.focus() {
-            Control::Teams | Control::Rounds | Control::Size(_) => setup.players.adjusting = true,
+            Control::Teams
+            | Control::Rounds
+            | Control::Size(_)
+            | Control::Singers
+            | Control::Songs => setup.players.adjusting = true,
+            Control::AddTeam => {
+                if setup.kind == ContestKind::Teams
+                    && setup.sizes.len() < rsing_library::settings::PARTY_TEAMS_MAX
+                {
+                    setup.change_teams(1);
+                }
+                setup.set_focus(Control::Size(setup.sizes.len() - 1));
+                self.save_setup_profiles();
+            }
+            Control::TeamName(team) => self.rename_team(team),
+            Control::Phones => self.toggle_phones(),
+            Control::TournamentKind
+                if setup.kind == ContestKind::Tournament && !setup.large_tournament() =>
+            {
+                setup.groups = !setup.groups;
+                setup.limit_singers(self.contest.microphones);
+                self.save_setup_profiles();
+            }
+            Control::TournamentKind => {}
+            Control::ChallengeKind => {
+                self.save_setup_profiles();
+                self.open_contest_setup(ContestKind::Single);
+            }
             Control::Shuffle => {
                 let seed = self.contest_seed();
                 self.contest.setup.shuffle(seed);
@@ -553,6 +743,7 @@ impl App {
                 setup.set_focus(Control::Player(i));
                 self.open_profiles();
             }
+            Control::Microphones => self.open_contest_mics(),
             Control::Options => self.open_contest_options(true),
             Control::Back => self.game.state = AppState::PartyMenu,
             Control::Start => self.start_party(),
@@ -565,6 +756,19 @@ impl App {
             Control::Teams => setup.change_teams(delta),
             Control::Rounds => setup.change_rounds(delta),
             Control::Size(team) => setup.change_size(team, delta),
+            Control::Singers => {
+                let limit = contest::SingerLimit::of(
+                    setup.kind,
+                    setup.sizes.len(),
+                    self.contest.microphones,
+                );
+                let count = (setup.singers as i32 + delta).clamp(2, limit.most as i32) as usize;
+                if count != setup.singers {
+                    setup.singers = count;
+                    setup.reset_rounds();
+                }
+            }
+            Control::Songs => setup.rounds = setup.lineup().change_songs(setup.rounds, delta),
             _ => return,
         }
         self.save_setup_profiles();
@@ -574,10 +778,18 @@ impl App {
     pub(super) fn save_party_setup(&mut self) {
         let setup = &self.contest.setup;
         let count = setup.players.num_players;
-        self.settings.party_player_names = setup.players.names[..count].to_vec();
-        self.settings.party_player_ids = setup.players.profile_ids[..count].to_vec();
-        self.settings.party_teams = setup.sizes.iter().map(|size| *size as i64).collect();
-        self.settings.party_rounds = setup.rounds as i64;
+        let saved = &mut self.settings.contest_setups;
+        saved.names = setup.players.names[..count].to_vec();
+        saved.ids = setup.players.profile_ids[..count].to_vec();
+        if setup.kind.limits().teams.is_some() {
+            saved.teams.clone_from(&setup.sizes);
+        }
+        let prefs = saved.kinds.entry(setup.kind.code().into()).or_default();
+        prefs.teams.clone_from(&setup.sizes);
+        prefs.team_names.clone_from(&setup.team_names);
+        prefs.rounds = Some(setup.rounds);
+        prefs.singers = Some(setup.singers);
+        prefs.groups = setup.groups;
     }
 
     fn contest_seed(&mut self) -> u64 {
@@ -593,36 +805,56 @@ impl App {
     }
 
     fn change_contest_option(&mut self, delta: i32) {
+        let kind = self.contest.setup_kind();
+        let mut options = self.shown_contest_options();
+        let people = self.contest.setup.players.num_players;
+        if !self.contest.option.available(people) {
+            return;
+        }
         match self.contest.option {
-            OptionRow::Handicap => self.settings.contest_handicap ^= true,
+            OptionRow::Handicap => options.handicap ^= true,
             OptionRow::Difficulty => {
-                let current = self.settings.difficulty.as_str();
                 let levels = rsing_library::DIFFICULTIES;
-                if let Some(level) = cycled(&levels, &current, delta) {
-                    self.settings.difficulty = level.to_string();
+                if let Some(level) = cycled(&levels, &options.difficulty.as_str(), delta) {
+                    options.difficulty = level.to_string();
                 }
             }
             OptionRow::Songs => {
                 let current = self.contest_options(self.contest.for_party).source;
                 if let Some(source) = cycled(&self.contest_sources(), &current, delta) {
-                    self.contest.source = source;
+                    self.contest.source = source.clone();
+                    options.source = source;
+                    self.count_medley_songs();
                 }
             }
+            OptionRow::Singers => options.choose_singers ^= true,
+            OptionRow::Jokers => {
+                if let Some((range, _)) = kind.jokers() {
+                    options.jokers =
+                        (options.jokers as i32 + delta).rem_euclid(range.count() as i32) as usize;
+                }
+            }
+            OptionRow::BoardSize => {
+                options.board.size = (options.board.size as i32 + delta).rem_euclid(3) as usize + 3
+            }
+            OptionRow::HiddenModes => options.board.hidden_modes ^= true,
+            OptionRow::ThirdPlace => options.bracket.third_place ^= true,
+            OptionRow::BestOfThree => options.bracket.best_of_three ^= true,
+            OptionRow::Consolation => options.bracket.consolation ^= true,
             OptionRow::Modes | OptionRow::Back => return,
         }
+        self.keep_setup_options(&options);
         self.save_settings();
     }
 
     fn press_mode(&mut self) {
         let party = self.contest.for_party;
-        let mut modes = contest::selected_modes(&self.settings, party);
+        let options = self.setup_options(party);
+        let conditions = self.contest.conditions(&options);
+        let mut modes = options.modes;
         match self.contest.mode {
             // The page tells the reason.
-            ModeTarget::Mode(i)
-                if Mode::ALL[i]
-                    .songs_needed(self.contest.medley_songs)
-                    .is_some() =>
-            {
+            ModeTarget::Mode(i) if Mode::ALL[i].obstacle(conditions).is_some() => {
                 return;
             }
             ModeTarget::Mode(i) => contest::toggle_mode(&mut modes, Mode::ALL[i]),
@@ -631,11 +863,13 @@ impl App {
             ModeTarget::None => modes.clear(),
             ModeTarget::Back => return self.close_mode_list(),
         }
-        contest::save_modes(&mut self.settings, party, &modes);
+        let kind = self.contest.setup_kind();
+        contest::save_modes_for(&mut self.settings, kind, &modes);
         self.save_settings();
     }
 
     fn start_party(&mut self) {
+        self.limit_setup_singers();
         let options = self.contest_options(true);
         self.contest.notice = None;
         if options.source.pool(&self.game.library, None).is_empty() {
@@ -650,10 +884,22 @@ impl App {
             return;
         }
         self.save_setup_profiles();
-        let (teams, rounds) = (self.contest.setup.teams(), self.contest.setup.rounds);
-        let at_once = teams.len();
-        if self.start_contest(ContestKind::Teams, teams, at_once, rounds, options) {
-            self.contest.page = Page::Round;
+        let setup = &self.contest.setup;
+        let kind = setup.kind;
+        let at_once = match kind {
+            ContestKind::Teams => setup.sizes.len(),
+            ContestKind::Tournament if setup.groups => setup.singers,
+            ContestKind::League => setup.singers,
+            _ => 2,
+        };
+        if self.start_contest(kind, setup.teams(), at_once, setup.rounds, options) {
+            self.show_contest(
+                if matches!(kind, ContestKind::TicTacToe | ContestKind::Tournament) {
+                    Page::Table
+                } else {
+                    Page::Round
+                },
+            );
         }
     }
 
@@ -667,10 +913,16 @@ impl App {
         rounds: usize,
         options: Options,
     ) -> bool {
+        if (matches!(kind, ContestKind::Single | ContestKind::League) || options.groups)
+            && self.contest.microphones.is_some_and(|n| at_once > n.max(2))
+        {
+            self.contest.notice = Some("F10: connect phones");
+            return false;
+        }
         let library = &self.game.library;
         let tagged = options.medley_tagged;
         let medley_songs = options.source.medley_pool(library, None, tagged).len();
-        let game = contest::Game::start(Start {
+        let start = Start {
             kind,
             people: self.statistics.roster.clone(),
             teams,
@@ -679,35 +931,21 @@ impl App {
             options,
             medley_songs,
             seed: self.contest_seed(),
-        });
+        };
+        let game = contest::Game::start(start);
         let Some(mut game) = game else {
             return false;
         };
+        if kind.limits().teams.is_some() {
+            game.core_mut()
+                .set_team_names(&self.contest.setup.team_names);
+        }
         let playlists = self.playlists();
         game.core_mut().offer_choices(&self.game.library, playlists);
         self.contest.begin(game);
         self.record_contest_start();
         self.request_averages();
         true
-    }
-
-    fn show_party_table(&mut self) {
-        self.contest.page = Page::Table;
-        if let Some(party) = self.contest.party_mut() {
-            party.presentation_ms = 0.0;
-        }
-    }
-
-    fn press_party_round(&mut self) {
-        let Some(party) = self.contest.party() else {
-            return;
-        };
-        match party.focus {
-            RoundFocus::Table => self.show_party_table(),
-            RoundFocus::Joker(team) => self.draw_contest_song(Some(team)),
-            RoundFocus::Primary if !party.ready() => self.draw_contest_song(None),
-            RoundFocus::Primary => self.start_contest_round(),
-        }
     }
 
     /// Draw the song of the round. Another one costs a joker, in Teams one of `team`.
@@ -717,8 +955,16 @@ impl App {
             return;
         };
         let pool = game.pool(&self.game.library);
+        let replacing = game.core().ready();
         let refused = game.draw(&pool, random, team);
-        self.contest.notice = draw_notice(&pool, refused);
+        self.contest.notice = if replacing {
+            refused.then_some(NO_OTHER_SONG)
+        } else {
+            draw_notice(&pool, refused)
+        };
+        self.contest.controls.reset();
+        self.keep_contest();
+        self.update_neighbors();
     }
 
     /// Count the songs of the round in: one, or the excerpts of a medley.
@@ -728,6 +974,8 @@ impl App {
             return;
         };
         self.tell_contest();
+        self.intermission.heard = vec![false; call.names.len()];
+        self.intermission.waived = vec![false; call.names.len()];
         self.contest.round = call.round;
         self.contest.referee = None;
         self.contest.last = None;
@@ -841,6 +1089,7 @@ impl App {
             Ok(number) => {
                 self.contest.last = Some(verdict);
                 self.contest.recorded = Some(number);
+                self.keep_contest();
                 self.show_contest(Page::Table);
             }
             // It has its result already, and the table shows it.
@@ -853,7 +1102,34 @@ impl App {
     }
 
     /// The page of the round or the table, wherever the running contest has it.
-    fn show_contest(&mut self, page: Page) {
+    pub(super) fn show_contest(&mut self, page: Page) {
+        let opener = self
+            .contest
+            .round_opener
+            .take()
+            .filter(|_| page == Page::Round);
+        self.contest.controls.reset();
+        self.contest.controls.from_round = false;
+        if let Some((focus, confirmed)) = opener {
+            self.set_round_focus(focus);
+            self.contest.controls.filter_confirmed = confirmed;
+        } else if page == Page::Round && self.contest.challenge().is_some_and(|c| c.chooses()) {
+            self.set_round_focus(rsing_ui::contest_screen::Focus::Kind);
+        } else if let Some(c) = self.contest.challenge_mut() {
+            c.focus = rsing_ui::challenge::RoundFocus::Primary;
+        }
+        if let Some(game) = &mut self.contest.game {
+            *game.presentation_ms() = 0.0;
+            if page == Page::Table {
+                self.contest.board_focus = rsing_ui::board_screen::Focus::for_game(game);
+            }
+        }
+        self.resume_contest(page);
+    }
+
+    /// Return from a dialog without resetting the round, the selected
+    /// control or the bracket that was visible under it.
+    pub(super) fn resume_contest(&mut self, page: Page) {
         self.game.state = match (&self.contest.game, page) {
             (Some(contest::Game::Challenge(_)), Page::Table) => AppState::ChallengeTable,
             (Some(contest::Game::Challenge(_)), _) => AppState::ChallengeRound,
@@ -928,11 +1204,13 @@ impl App {
     }
 
     pub(super) fn leave_contest(&mut self) {
+        self.keep_contest();
         self.record_contest_end();
+        self.dismiss_contest();
         self.contest.end();
         self.game.session = Default::default();
         self.game.players = Default::default();
-        self.game.state = AppState::PartyMenu;
+        self.open_cards(AppState::PartyMenu);
     }
 
     /// Ask for the latest results of everybody, for the handicap.
@@ -972,27 +1250,119 @@ impl App {
         }
     }
 
-    /// The only drawn song of the round on the page of the party.
-    pub(super) fn party_song(&self) -> Option<&rsing_library::SongIndexEntry> {
-        let song = self.contest.drawn_song();
-        let song = song.filter(|_| self.game.state == AppState::Party)?;
-        self.game.library.get(song)
+    /// Opening the standings leaves the round's preview and its clock alone.
+    /// Once the result is in, the next round has no song yet.
+    pub(super) fn contest_preview(&self) -> Option<&rsing_library::SongIndexEntry> {
+        let round = self.contest.game.as_ref()?.core().current()?;
+        let plays = match self.game.state {
+            AppState::ChallengeRound | AppState::ChallengeTable => true,
+            AppState::Party => {
+                matches!(self.contest.page, Page::Round | Page::Table)
+                    && round.mode.medley().is_none()
+            }
+            _ => false,
+        };
+        self.game.library.get(round.song().filter(|_| plays)?)
     }
 
     /// The page where the teams are put together.
     pub(super) fn party_setup_open(&self) -> bool {
         self.game.state == AppState::Party && self.contest.page == Page::Setup
     }
-
-    /// The collage plays behind the pages without a song of their own.
-    pub(super) fn party_shows_collage(&self) -> bool {
-        self.contest.page != Page::Table && self.contest.drawn_song().is_none()
-    }
 }
 
 impl Contest {
+    pub(super) fn round_view<'a>(
+        &'a self,
+        game: &'a contest::Game,
+        library: &'a [rsing_library::SongIndexEntry],
+        preview: Option<&'a preview::SongPreview>,
+    ) -> rsing_ui::contest_screen::Scene<'a> {
+        let song = game
+            .core()
+            .current()
+            .and_then(|r| r.song())
+            .and_then(|i| library.get(i));
+        let current = preview.zip(song);
+        let duration = current.and_then(|(p, song)| p.audio_duration_ms(&song.txt_path));
+        let words = current.and_then(|(p, song)| {
+            let at = match game {
+                contest::Game::Challenge(c) => c.preview_position_ms,
+                _ => p.audio_position_ms(&song.txt_path),
+            }?;
+            Some((p.words(&song.txt_path)?, at))
+        });
+        rsing_ui::contest_screen::Scene {
+            game,
+            controls: &self.controls,
+            library,
+            microphones: self.microphones,
+            mic_labels: &self.mic_labels,
+            mic_signals: &self.mic_signals,
+            notice: self.notice,
+            duration,
+            words,
+        }
+    }
+
+    pub(super) fn setup_kind(&self) -> ContestKind {
+        if self.for_party {
+            self.setup.kind
+        } else {
+            ContestKind::Single
+        }
+    }
+    pub(super) fn conditions(&self, options: &Options) -> rules::Conditions {
+        let kind = self.setup_kind();
+        let teams = if self.for_party {
+            self.setup.teams()
+        } else {
+            Vec::new()
+        };
+        let singers = match kind {
+            ContestKind::Teams => teams.len(),
+            ContestKind::Tournament if self.setup.groups => self.setup.singers,
+            ContestKind::League => self.setup.singers,
+            _ => 2,
+        };
+        Start {
+            kind,
+            people: Vec::new(),
+            teams,
+            at_once: singers,
+            rounds: self.setup.rounds,
+            options: options.clone(),
+            medley_songs: self.medley_songs,
+            seed: 0,
+        }
+        .conditions()
+    }
     /// The page of the help about the page that is open, and its heading.
     pub fn help(&self) -> (&'static str, Option<&'static str>) {
+        let kind = self
+            .game
+            .as_ref()
+            .map_or_else(|| self.setup_kind(), contest::Game::kind);
+        if self.page != Page::Modes {
+            match kind {
+                ContestKind::Tournament => {
+                    let groups = self.game.as_ref().map_or(self.setup.groups, |game| {
+                        matches!(game, contest::Game::Groups(_))
+                    });
+                    return (
+                        "party",
+                        Some(if groups {
+                            "GroupTournament"
+                        } else {
+                            "Tournament"
+                        }),
+                    );
+                }
+                ContestKind::TicTacToe => return ("party", Some("TicTacToe")),
+                ContestKind::League => return ("challenge", None),
+                _ => {}
+            }
+        }
         match self.page {
             Page::Modes => ("modes", None),
             Page::Options if self.for_party => ("party", Some("ContestOptions")),
@@ -1003,7 +1373,10 @@ impl Contest {
 
     /// What makes a page different from the last one.
     pub fn page_key(&self) -> u64 {
-        let completed = self.party().map_or(0, |party| party.completed as u64);
+        let completed = self
+            .game
+            .as_ref()
+            .map_or(0, |game| game.core().completed as u64);
         (self.page as u64) << 32 | completed
     }
 
@@ -1020,6 +1393,7 @@ impl Contest {
             (self.setup.focus(), self.setup.rounds, &self.setup.sizes),
             (players.adjusting, &players.names, &players.profile_ids),
             &players.numbers,
+            (self.board_focus, self.controls.focus),
             party,
         )
     }
@@ -1030,9 +1404,8 @@ impl Contest {
 pub(super) fn draw(
     contest: &Contest,
     options: &Options,
-    difficulty: &str,
+    preview: Option<&preview::SongPreview>,
     library: &[rsing_library::SongIndexEntry],
-    has_cover: bool,
     videos: bool,
     gpu: &Gpu,
     text: &mut TextRenderer,
@@ -1046,14 +1419,18 @@ pub(super) fn draw(
         page: contest.page,
         setup: &contest.setup,
         options,
-        for_party: contest.for_party,
+        kind: contest.setup_kind(),
+        microphones: contest.microphones,
+        phones: &contest.phones,
         option: contest.option,
         mode: contest.mode,
-        medley_songs: contest.medley_songs,
-        difficulty,
+        conditions: contest.conditions(options),
+        difficulty: &options.difficulty,
         party: contest.party(),
-        library,
-        has_cover,
+        round: contest
+            .game
+            .as_ref()
+            .map(|game| contest.round_view(game, library, preview)),
         videos: videos.then_some([w, h]),
         notice: contest.notice,
     };
@@ -1065,6 +1442,23 @@ pub(super) fn draw(
         scale,
         left: (w - 1280.0 * scale) / 2.0,
     };
+    if let Some(game) = &contest.game {
+        if contest.page == Page::Table
+            && matches!(
+                game,
+                contest::Game::Tournament(_)
+                    | contest::Game::Groups(_)
+                    | contest::Game::TicTacToe(_)
+            )
+        {
+            return rsing_ui::board_screen::draw(game, &contest.board_focus, &mut canvas);
+        }
+        if contest.page == Page::Table && matches!(game, contest::Game::Challenge(_)) {
+            return contest
+                .round_view(game, library, preview)
+                .draw(true, &mut canvas);
+        }
+    }
     party_screen::draw(&scene, &mut canvas);
 }
 

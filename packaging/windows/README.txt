@@ -12,17 +12,24 @@ START
 SONGS
   Dracanto comes without music. Put your UltraStar song folders into the
   folder Songs beside Dracanto.exe, or drag your song folder onto
-  Dracanto.exe.
+  Dracanto.exe. Press Ctrl-R in song selection after adding songs.
 
 TAKE IT ALONG
   Settings and results are kept in %APPDATA%\rsing. To keep everything beside
   the program, for example on a USB stick, make an empty file portable.txt
   beside Dracanto.exe. The data is then in the folder Data.
 
+UPDATING
+  Close the game and unpack the new version into a separate folder. Keep
+  your Songs folder. For a portable copy, also keep portable.txt and Data
+  beside the new Dracanto.exe.
+
 KEYS
   Arrows choose, Enter selects, Esc goes back, P pauses a song, F11 switches
   full screen. The mouse works everywhere.
+  F1 shows the keys and gamepad buttons for the current screen.
   With a gamepad, the lower button selects and the right one goes back.
+  View or Share/Create opens the actions and help.
 
 IF SOMETHING GOES WRONG
   Start the game in a command prompt and read the messages in log.txt:

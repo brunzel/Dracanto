@@ -75,6 +75,18 @@ impl Store {
              ON CONFLICT(id) DO UPDATE SET status='in_progress',ended=NULL,planned=excluded.planned",
             params![id, contest.kind.code(), contest.started, contest.planned],
         ))?;
+        // A crash can leave these tables ahead of the separately saved game. Only
+        // discard contest data newer than that game. The attempts remain in History.
+        if let Some(next) = contest.resume_at {
+            sql(tx.execute(
+                "DELETE FROM contest_rounds WHERE contest=?1 AND number>=?2",
+                params![id, next],
+            ))?;
+            sql(tx.execute(
+                "DELETE FROM contest_places WHERE contest=?1 AND place>=?2",
+                params![id, contest.places.len()],
+            ))?;
+        }
         for (team, name) in contest.teams.iter().enumerate() {
             sql(tx.execute(
                 "INSERT INTO contest_teams(contest,team,name) VALUES (?1,?2,?3)

@@ -241,8 +241,8 @@ const BAND_HEIGHT: f32 = 0.24;
 const HINTS_HEIGHT: f32 = 72.0;
 const STARS_ABOVE: f32 = 54.0;
 
-/// The background of the blue theme: a gradient with a bright middle, light at two edges,
-/// two long curves and a band of stars near the lower edge, some bright and some faint.
+/// The background of the blue theme: a gradient with a bright middle, soft light
+/// and a band of stars near the lower edge, some bright and some faint.
 /// Nothing moves or changes.
 fn star_band(list: &mut rsing_render::DrawList, w: f32, h: f32) {
     use rsing_render::{draw_icon, Rect, ACCENT, ACCENT2, ACCENT_HOT, BG, SCRIM};
@@ -254,33 +254,14 @@ fn star_band(list: &mut rsing_render::DrawList, w: f32, h: f32) {
     list.soft_light(-w * 0.45, h * 0.12, w * 1.35, h * 1.05, glow);
     let glow = ACCENT.with_alpha(0.13);
     list.soft_light(w * 0.25, -h * 0.05, w * 0.75, h * 0.8, glow);
-    // Two curves rise to the right.
-    const STEPS: usize = 28;
-    for (from, rise, alpha) in [(0.86, 0.17, 0.20), (0.80, 0.05, 0.12)] {
-        let point = |i: usize| {
-            let x = i as f32 / STEPS as f32;
-            let bend = (x * std::f32::consts::PI).sin() * 0.05;
-            (x * w, (from + bend - rise * x * x) * h)
-        };
-        for i in 0..STEPS {
-            let ((x0, y0), (x1, y1)) = (point(i), point(i + 1));
-            list.line(x0, y0, x1, y1, 1.6 * s, ACCENT2.with_alpha(alpha));
-        }
-    }
-    // Light at the upper and the lower edge, each with a bright line.
-    let (foot, thin) = (HINTS_HEIGHT * s, 1.5 * s);
+    // A soft glow without horizontal rules behind titles or hints.
+    let foot = HINTS_HEIGHT * s;
     let light = ACCENT_HOT.with_alpha(0.34);
     list.gradient(0.0, h - foot, w, foot, 0.0, clear(ACCENT_HOT), light, false);
-    list.gradient(0.0, 0.0, w, 14.0 * s, 0.0, light, clear(ACCENT_HOT), false);
-    for y in [h - thin, 14.0 * s] {
-        let edge = ACCENT2.with_alpha(0.5);
-        list.gradient(0.0, y, w * 0.5, thin, 0.0, edge, edge, true);
-        list.gradient(w * 0.5, y, w * 0.5, thin, 0.0, edge, clear(ACCENT2), true);
-    }
     for i in 0..BAND_STARS {
         let k = i as f32;
         let x = (k * 0.618_034 + 0.13).fract();
-        // Denser near the hints, and higher on the right as the curves are.
+        // Denser near the hints, and higher on the right.
         let up = (k * 0.381_966 + 0.27).fract().powi(2);
         let reach = BAND_HEIGHT * (0.45 + 0.55 * x) * h;
         let y = h - STARS_ABOVE * s - up * reach;
@@ -402,13 +383,11 @@ mod tests {
                 assert!(item.pos_size[1] > h * 0.6, "{:?}", item.pos_size);
                 assert!(item.pos_size[1] + item.pos_size[3] < h);
             }
-            // No line crosses the hints: neither a thin bar nor a part of a curve.
-            let s = crate::viewport_scale(w, h);
-            let hints = h - HINTS_HEIGHT * s..h - 12.0 * s;
+            // The star band follows the gradient and three broad lights.
+            // Neither the header nor the footer gets a rule behind text.
+            assert_eq!(stars, 4);
             for item in &now[..stars] {
-                let [_, y, _, high] = item.pos_size;
-                let line = high < 12.0 * s && y < hints.end && y + high > hints.start;
-                assert!(!line, "{w}x{h}: {:?}", item.pos_size);
+                assert!(item.pos_size[3] >= 54.0 * crate::viewport_scale(w, h));
             }
         }
         // Only this theme shows it.
@@ -418,7 +397,9 @@ mod tests {
             draw_background(&mut list, 1280.0, 720.0, 1_250.0);
             let blue = active_palette().scenery == rsing_render::Scenery::StarBand;
             assert_eq!(blue, theme == "retro_blue");
-            assert_eq!(list.items.len() > 128, blue, "{theme}");
+            if blue {
+                assert!(list.items.len() >= BAND_STARS + 4);
+            }
         }
         set_active_palette(before);
     }

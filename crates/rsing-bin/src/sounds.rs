@@ -261,12 +261,16 @@ impl App {
                 players(&self.challenge_setup.players),
                 self.challenge_setup.rounds,
             ),
-            (round, self.contest.seen()),
+            (round, self.contest.seen(), self.intermission.page.focus),
             (page.tab, page.focus, page.selected, page.days),
             (page.filters_open, page.adjusting, page.sort_focus),
             (page.history.len(), page.top),
             (stats.profile_cursor, stats.profile_page),
-            (stats.profile_creating, stats.profile_deleting, panels),
+            (
+                stats.profile_creating,
+                stats.profile_delete_target.is_some(),
+                panels,
+            ),
         ));
         Seen {
             state: self.game.state,

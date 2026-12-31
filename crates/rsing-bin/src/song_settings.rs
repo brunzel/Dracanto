@@ -178,6 +178,10 @@ impl App {
         let at_ms = session.audio.position_ms();
         session.playback.video_gap_ms = gap_ms;
         session.playback.video_path = path.clone();
+        session.playback.resume_video = false;
+        if session.prepare_run_up(&self.song_videos) {
+            return;
+        }
         session.video = path.map(|path| {
             session.playback.picture.skip(at_ms);
             let clock = session.audio.clock().clone();

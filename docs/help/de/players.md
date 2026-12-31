@@ -20,20 +20,27 @@ Mit **Einstellungen → Noten und Text → Notenblatt** kann jeder Sänger eigen
 <!-- id: Profiles -->
 ## Profile
 
-Ein Profil ist ein Name mit einem Verlauf. Zu ihm gehören Rekorde, Bestwerte und Siege. Auf der
-Profilseite stehen die zuerst, die zuletzt gesungen haben.
+Oben siehst du, für welchen Spieler du ein Profil auswählst. Wähle einen Namen, um ihm das
+Profil zuzuweisen. Wer zuletzt gesungen hat, steht vorn. Ist das bisherige Profil auf der
+ersten Seite, ist es schon markiert. Zum Suchen tippst du einfach los.
 
 | Taste | Wirkung |
 |---|---|
 | tippen | suchen |
-| `F3` | ein Profil erstellen |
-| `F4` | als Gast singen |
+| `F3` | ein Profil anlegen und den eingegebenen Namen übernehmen |
+| `F4` | als Gast singen, auf Wunsch mit dem eingegebenen Namen |
+| `Entf` | nachfragen, ob du das markierte Profil löschen möchtest |
 | `Bild ↑` `Bild ↓` | vorherige oder nächste Seite |
 
-Ein Name hat höchstens 24 Zeichen.
+Ein Name hat höchstens 24 Zeichen. Mit `Esc` leerst du die Suche. Ist die Suche leer,
+kommst du zurück. **Zurück** verlässt die Auswahl direkt.
 
-**Profil löschen** entfernt den Namen aus der Auswahl. Die [Statistiken](statistics.md) dieses
-Spielers bleiben erhalten.
+Zum Löschen wählst du den Papierkorb neben dem Namen. Auf dem Gamepad markierst du den Namen
+und wählst über **View** oder **Share/Create** den Eintrag **Profil löschen**.
+Prüfe den Namen in der Rückfrage. **Abbrechen** ist vorausgewählt. Wenn du das Löschen
+bestätigst, verschwindet das Profil aus der Auswahl und aus der Aufstellung für neue Spiele.
+In laufenden und gespeicherten Partien singt der Spieler als Gast weiter.
+Alle [Statistiken](statistics.md) bleiben erhalten.
 
 ## Gäste
 

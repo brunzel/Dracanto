@@ -8,7 +8,7 @@ use super::*;
 use crate::contest::core::tests::{dealt, people};
 use crate::contest::{Game, Options};
 
-const POOL: [usize; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+use crate::contest::tests::POOL;
 
 /// Two teams of two.
 fn board(options: Options, seed: u64) -> Board {
@@ -411,4 +411,53 @@ fn a_small_board_is_not_enough_for_a_big_team() {
     assert!(enough(3, 4) && !enough(3, 5));
     assert!(enough(4, 8) && !enough(4, 9));
     assert!(enough(5, 10));
+}
+
+/// The next singer is first drawn assuming that whoever sings this field will
+/// get credit for one song. A field for the whole team changes that calculation.
+#[test]
+fn the_next_singer_is_still_eligible_after_a_team_field() {
+    for seed in 0..32 {
+        let options = Options {
+            modes: vec![Mode::Blind, Mode::TeamSinging],
+            ..Default::default()
+        };
+        let mut board = board(options, seed);
+        let field = |mode| board.fields().iter().position(|f| f.mode == mode).unwrap();
+        let (single, team) = (field(Mode::Blind), field(Mode::TeamSinging));
+        let first = board.current().unwrap().singers();
+        take(&mut board, single, 0);
+        assert!(board.choose_field(team));
+        let next = board.rounds[board.completed + 1].singers();
+        assert!(next.iter().all(|i| !first.contains(i)), "seed {seed}");
+        sing(&mut board, [7_200, 8_100]);
+        assert_eq!(board.current().unwrap().singers(), next);
+        for side in 0..2 {
+            for member in board.candidates(side) {
+                assert_eq!(member.sung, usize::from(first.contains(&member.place)));
+                assert_eq!(member.may_sing(), next.contains(&member.place));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_selected_field_can_give_either_team_a_winning_line() {
+    for size in BoardRules::SIZES {
+        let mut board = of_size(size, 3);
+        let need = board.options.board.in_a_row();
+        assert_eq!(board.wins_on(0), [false; 2]);
+        for at in 1..need {
+            take(&mut board, at, 0);
+        }
+        assert_eq!(board.wins_on(0), [true, false]);
+        for at in 1..need {
+            take(&mut board, at * size, 1);
+        }
+        assert_eq!(board.wins_on(0), [true, true]);
+        assert_eq!(board.wins_on(1), [false; 2]);
+        take(&mut board, 0, 1);
+        assert_eq!(board.winner(), Some(1));
+        assert_eq!(board.wins_on(size + 1), [false; 2]);
+    }
 }

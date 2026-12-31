@@ -44,6 +44,12 @@ The language of all texts in the game. There are 21. Song titles, lyrics and nam
 they are. This help is written in English and German; the other languages show the English
 pages.
 
+<!-- id: Theme -->
+### Theme
+
+The colors of the game, its background and the costume of Canti. See [Themes and
+Canti](themes.md).
+
 <!-- id: Canti -->
 ### Canti
 
@@ -59,7 +65,7 @@ Opens a page with all moves of Canti. See [Themes and Canti](themes.md#meet-cant
 ### Ask before leaving
 
 **On:** the game asks again before you leave a song or quit the game. **Off:** `Esc` does it
-at once. A Challenge and Teams always ask.
+at once. Contests always ask.
 
 <!-- id: Fullscreen -->
 ### Start in full screen
@@ -193,7 +199,7 @@ What you see while you sing. During a song, `V` changes it.
 
 - **Everything:** notes, lyrics and all displays
 - **Notes and lyrics**
-- **Lyrics only:** not in a Challenge or in Teams
+- **Lyrics only** is unavailable in contests.
 
 <!-- id: Streaks -->
 ### Streak
@@ -326,8 +332,8 @@ Normally it is off.
 <!-- id: Difficulty -->
 ### Difficulty
 
-The level for everybody who has not chosen one: **Easy**, **Medium** or **Hard**. A
-Challenge and Teams use it for all singers. What the levels mean is on the page
+The level for everybody who has not chosen one: **Easy**, **Medium** or **Hard**.
+Each contest has one common level. Change it in its options or with `D` during a song. What the levels mean is on the page
 [Scoring](scoring.md#difficulty).
 
 <!-- id: LineBonus -->
@@ -339,8 +345,8 @@ all 10,000 points, and no result becomes a record.
 <!-- id: SingTogether -->
 ### Sing together
 
-All singers of a song share the average of their points, and no result becomes a record. A
-Challenge and Teams ignore this setting. Normally it is off.
+All singers of a song share the average of their points, and no result becomes a record.
+Contests ignore this setting. Normally it is off. **Sing together** in the song menu applies to the selected song only and leaves the saved setting unchanged.
 
 <!-- id: Category-Sound -->
 ## Sound
@@ -436,12 +442,6 @@ long notes with the song.
 
 <!-- id: Category-Picture -->
 ## Picture and video
-
-<!-- id: Theme -->
-### Theme
-
-The colors of the game, its background and the costume of Canti. See [Themes and
-Canti](themes.md).
 
 <!-- id: Motion -->
 ### Motion
@@ -614,22 +614,22 @@ normally 5. Teams have jokers of their own.
 <!-- id: Handicap -->
 ### Handicap
 
-**On:** whoever was better in the last 10 songs gets fewer points in a Challenge and in
-Teams. It needs four results of everybody in the round, so it does nothing for guests.
+**On** gives fewer points to whoever was better in the last 10 songs.
+You can also change the handicap in each contest's options. It needs four results of everybody in the round, so it does nothing for guests.
 Normally it is off.
 
 <!-- id: Pairings -->
 ### Pairings
 
-Who meets whom in a Challenge. **Fixed plan:** everybody sings against everybody. **Drawn:**
-chance decides.
+With a **Fixed plan**, two singers at a time and up to nine individuals, everyone meets
+everyone in turn. **Drawn**, larger groups and the League use a balanced draw.
 
 <!-- id: AbortedDuel -->
 ### Round left early
 
 What happens when you leave a song in a Challenge or in Teams before its end: **Sing again**
 repeats the round, **Counts** takes the points up to then, if somebody has finished a line.
-Medley rounds are always sung again.
+Medleys, Tic Tac Toe and Tournament always repeat interrupted rounds. Closing the window counts a round only after all notes are over.
 
 <!-- id: PointsBy -->
 ### Who wins a round

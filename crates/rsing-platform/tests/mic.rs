@@ -105,6 +105,21 @@ fn saved_choices_win_and_nobody_else_gets_the_same_input() {
 }
 
 #[test]
+fn an_explicitly_empty_input_survives_free_channels_and_hotplug() {
+    let saved = BTreeMap::from([(0, (String::new(), 0)), (1, ("USB".into(), 0))]);
+    let mut devices = vec![dev(0, "USB", 1)];
+    assert_eq!(
+        mic::assign_inputs(3, &saved, &devices, None),
+        [None, Some((0, 0)), None]
+    );
+    devices.push(dev(1, "Other", 2));
+    assert_eq!(
+        mic::assign_inputs(3, &saved, &devices, Some(1)),
+        [None, Some((0, 0)), Some((1, 0))]
+    );
+}
+
+#[test]
 fn a_microphone_in_the_network_serves_only_who_chose_it() {
     let phone = DeviceSpec {
         remote: true,

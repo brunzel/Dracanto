@@ -53,13 +53,71 @@ fn quick(sides: usize, at_once: usize, count: usize, seed: u64) -> Vec<Vec<usize
 fn check(plan: &[Vec<usize>], sides: usize, at_once: usize, count: usize) {
     let case = format!("{sides} sides, {at_once} at once, {count} rounds");
     assert_eq!(plan.len(), count, "{case}");
+    let mut played = vec![0; sides];
     for round in plan {
         assert_eq!(round.len(), at_once, "{case}");
+        for &side in round {
+            played[side] += 1;
+        }
+        assert!(
+            spread(&played) <= 1,
+            "{case}: after round {round:?}: {played:?}"
+        );
         let different: HashSet<_> = round.iter().collect();
         assert_eq!(different.len(), at_once, "{case}: against itself");
     }
     assert!(spread(&songs(plan, sides)) <= 1, "{case}: songs");
     assert!(spread(&firsts(plan, sides)) <= 1, "{case}: first");
+    let first = &plan[..sides.min(count)];
+    assert!(
+        spread(&firsts(first, sides)) <= 1,
+        "{case}: a second choice before everybody's first {first:?}"
+    );
+}
+
+#[test]
+fn all_three_get_a_choice_before_the_fourth_song() {
+    for kind in KINDS {
+        for seed in 0..10 {
+            let plan = rounds(kind, 3, 3, 4, false, seed);
+            assert_eq!(firsts(&plan[..3], 3), [1, 1, 1], "{kind:?} {seed} {plan:?}");
+            assert_eq!(plan[3][0], plan[0][0], "{kind:?} {seed} {plan:?}");
+        }
+    }
+}
+
+#[test]
+fn choices_go_round_in_every_block_of_drawn_rounds() {
+    for lineup in lineups() {
+        let sides = lineup.members.len();
+        let plan = quick(sides, lineup.at_once, sides * 3 + 1, 7);
+        for round in plan.chunks(sides) {
+            assert!(spread(&firsts(round, sides)) <= 1, "{lineup:?}: {round:?}");
+        }
+        assert!(
+            plan.windows(2).all(|pair| pair[0][0] != pair[1][0]),
+            "{lineup:?}: {plan:?}"
+        );
+    }
+}
+
+#[test]
+fn a_new_plan_keeps_the_open_seats_and_remembers_who_chose() {
+    let sung = [vec![2, 0, 1], vec![0, 1, 2]];
+    let open = [1, 2, 0];
+    let plan = Plan {
+        to_come: &[Some(5); 3],
+        at_once: 3,
+        count: 5,
+        sung: &sung,
+        open: &open,
+    };
+    let rounds = plan.best_of(1, &mut crate::rules::seeded(10));
+    assert_eq!(rounds[0], open);
+    assert_eq!(
+        rounds.iter().map(|r| r[0]).collect::<Vec<_>>(),
+        [1, 2, 0, 1, 2]
+    );
 }
 
 #[test]
@@ -134,6 +192,10 @@ fn up_to_nine_people_keep_the_plan_of_every_pair() {
     for sides in 2..=9 {
         let both = sides * (sides - 1);
         let plan = rounds(ContestKind::Single, sides, 2, both, false, 3);
+        assert!(
+            plan.windows(2).all(|pair| pair[0][0] != pair[1][0]),
+            "{sides}: {plan:?}"
+        );
         let pairs: HashSet<_> = plan.iter().collect();
         assert_eq!(pairs.len(), both, "every pair in both orders");
         assert_eq!(songs(&plan, sides), vec![2 * (sides - 1); sides]);
@@ -149,7 +211,20 @@ fn up_to_nine_people_keep_the_plan_of_every_pair() {
         // With any other number somebody else plans where the old one would be unfair.
         for count in 1..=MAX_ROUNDS {
             let plan = rounds_quick(sides, count);
-            assert_eq!(plan.len(), count);
+            check(&plan, sides, 2, count);
+            for complete in plan.chunks_exact(both) {
+                let pairs: HashSet<_> = complete.iter().collect();
+                assert_eq!(
+                    pairs.len(),
+                    both,
+                    "{sides}, {count}: both orders in every full season"
+                );
+            }
+            if [5, 7, 9].contains(&sides) {
+                for pair in plan.windows(2) {
+                    assert!(pair[0].iter().all(|side| !pair[1].contains(side)));
+                }
+            }
             assert!(spread(&songs(&plan, sides)) <= 1, "{sides}, {count}");
         }
     }
@@ -280,6 +355,55 @@ fn rounds_to_come_are_planned_for_uneven_numbers() {
         }
         for round in &planned {
             assert_eq!(round.iter().collect::<HashSet<_>>().len(), at_once);
+        }
+    }
+}
+
+#[test]
+fn medleys_do_not_use_up_a_turn_to_choose_a_song() {
+    use crate::challenge::Challenge;
+    use crate::contest::core::tests::{dealt, people};
+    use crate::contest::{Options, Start};
+    use crate::rules::{Mode, Verdict};
+    let check = |game: &Challenge| {
+        let turns = game
+            .rounds
+            .iter()
+            .filter(|round| round.mode.medley().is_none());
+        let turns: Vec<_> = turns.map(|round| round.seats[0].side).collect();
+        assert_eq!(turns.len(), 8);
+        for pass in turns.chunks_exact(4) {
+            assert_eq!(pass.iter().collect::<HashSet<_>>().len(), 4, "{turns:?}");
+        }
+    };
+    for kind in KINDS {
+        for seed in 0..4 {
+            let teams = kind.limits().teams.map_or(Vec::new(), |_| dealt(4, 4));
+            let mut game = Challenge::start(Start {
+                kind,
+                people: people(4),
+                teams,
+                at_once: 4,
+                rounds: 16,
+                options: Options {
+                    modes: vec![Mode::Blind, Mode::MedleySurprise],
+                    ..Default::default()
+                },
+                medley_songs: 50,
+                seed,
+            })
+            .unwrap();
+            check(&game);
+            for number in 0..3 {
+                assert!(game.draw_song(&crate::contest::tests::POOL, 0.0));
+                let mode = game.current().unwrap().mode;
+                game.record(number, Verdict::of_scores(mode, &[9, 8, 7, 6]))
+                    .unwrap();
+            }
+            let open = game.current().unwrap().sides();
+            game.set_at_once(5);
+            assert_eq!(game.current().unwrap().sides(), open);
+            check(&game);
         }
     }
 }

@@ -21,7 +21,11 @@ fn options(modes: &[Mode]) -> Options {
 /// possible.
 fn game(kind: ContestKind, options: Options) -> Game {
     let limits = kind.limits();
-    let at_once = *limits.singers.end().min(&3);
+    let at_once = if kind == ContestKind::Tournament && !options.groups {
+        2
+    } else {
+        *limits.singers.end().min(&3)
+    };
     let teams = limits.teams.map_or(0, |teams| *teams.end().min(&3));
     let team = |team| (team..6).step_by(teams).collect();
     let jokers = kind.jokers().map_or(0, |(_, usual)| usual);
@@ -72,7 +76,9 @@ fn prepare(game: &mut Game) {
             .position(|field| field.owner.is_none());
         board.choose_field(free.unwrap_or(0));
     }
-    let pool: Vec<_> = (0..EXCERPTS).collect();
+    // Later rounds cannot draw a title that was sung before.
+    let first = game.core().completed * EXCERPTS;
+    let pool: Vec<_> = (first..first + EXCERPTS).collect();
     for at in 0..EXCERPTS {
         game.draw(&pool[at..], 0.0, None);
     }
@@ -101,6 +107,10 @@ fn sing(app: &mut App) {
     }
     app.screen = Screen::Gameplay(Box::new(session));
     app.finish_song();
+    // Only the first microphone delivered a voice.
+    if app.game.state == AppState::ContestBreak {
+        app.intermission_press(rsing_ui::people::Target::CountRound);
+    }
 }
 
 /// The excerpts of a medley are over, with these points.
@@ -215,12 +225,55 @@ fn the_statistics_get_what_stands_in_the_table() {
 }
 
 #[test]
+fn all_thirty_team_members_survive_a_saved_game_and_have_a_statistics_row() {
+    use rsing_library::playlists::SongFinder;
+    use rsing_library::saved_states::Keep;
+
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("statistics.sqlite3");
+    let mut app = app(&file);
+    app.game.library = crate::party::tests::library(12);
+    let game = Game::start(Start {
+        kind: ContestKind::Teams,
+        people: (0..30).map(|p| guest(&format!("Singer {p}"))).collect(),
+        teams: (0..3).map(|t| (10 * t..10 * t + 10).collect()).collect(),
+        at_once: 3,
+        rounds: 2,
+        options: options(&[Mode::Duel]),
+        medley_songs: 0,
+        seed: 3,
+    })
+    .unwrap();
+    let id = begin(&mut app, game);
+    sing(&mut app);
+    let library = &app.game.library;
+    let saved = app.contest.game.as_ref().unwrap().to_saved(library, 1);
+    saved.check().unwrap();
+    let loaded = Game::from_saved(saved, library, &SongFinder::new(library), Vec::new()).unwrap();
+    assert_eq!(loaded.core().people.len(), 30);
+    assert_eq!(loaded.core().name(29), "Singer 29");
+    app.contest.game = Some(loaded);
+    sing(&mut app);
+    app.leave_contest();
+    let past = written(app, &file, &id).unwrap();
+    assert_eq!(past.status, ContestStatus::Completed);
+    assert_eq!(past.teams.len(), 3);
+    assert_eq!(past.places.len(), 30);
+    for (p, place) in past.places.iter().enumerate() {
+        assert_eq!(place.team, Some(p / 10));
+        assert_eq!(place.holders[0].name, format!("Singer {p}"));
+    }
+}
+
+#[test]
 fn a_whole_contest_stands_in_the_statistics() {
     for kind in ContestKind::ALL {
         let home = tempfile::tempdir().unwrap();
         let file = home.path().join("statistics.sqlite3");
         let mut app = app(&file);
-        let contest = begin(&mut app, game(kind, options(&[Mode::Duel])));
+        let mut game = game(kind, options(&[Mode::Duel]));
+        game.core_mut().set_team_names(&["Blue birds".into()]);
+        let contest = begin(&mut app, game);
         let first = running(&mut app).singers()[0];
         sing(&mut app);
         assert!(app.contest.last.as_ref().unwrap().scores[0] > 0);
@@ -247,6 +300,12 @@ fn a_whole_contest_stands_in_the_statistics() {
         app.leave_contest();
         let past = written(app, &file, &contest).unwrap();
         assert_eq!((past.kind, past.status), (kind, ContestStatus::Completed));
+        if kind.limits().teams.is_some() {
+            assert_eq!(past.teams[0].name, "Blue birds");
+            assert!(past.teams[1..].iter().all(|team| team.name.is_empty()));
+        } else {
+            assert!(past.teams.is_empty());
+        }
         let table = !matches!(kind, ContestKind::TicTacToe | ContestKind::Tournament);
         assert_eq!(past.planned, table.then_some(2));
         assert_eq!(past.rounds.len(), completed);
@@ -277,6 +336,90 @@ fn a_whole_contest_stands_in_the_statistics() {
             assert_eq!(medley.singers[1].beaten, medley.singers.len() - 1);
         }
     }
+}
+
+#[test]
+fn a_full_group_tournament_keeps_all_thirty_two_places_in_the_statistics() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("statistics.sqlite3");
+    let mut app = app(&file);
+    let tournament = Game::start(Start {
+        kind: ContestKind::Tournament,
+        people: (1..=32).map(|i| guest(&format!("Singer {i}"))).collect(),
+        teams: Vec::new(),
+        at_once: 2,
+        rounds: 0,
+        options: Options {
+            groups: true,
+            ..options(&[])
+        },
+        medley_songs: 0,
+        seed: 2,
+    })
+    .unwrap();
+    let id = begin(&mut app, tournament);
+    for _ in 0..31 {
+        sing(&mut app);
+    }
+    let expected = running(&mut app).ranks();
+    assert_eq!(expected.len(), 32);
+    app.leave_contest();
+    let past = written(app, &file, &id).unwrap();
+    assert_eq!(past.status, ContestStatus::Completed);
+    assert_eq!(past.rounds.len(), 31);
+    assert_eq!(
+        past.rounds[15].stage,
+        Some(RoundStage::Group {
+            phase: 1,
+            number: 16
+        })
+    );
+    assert_eq!(
+        past.rounds[30].stage,
+        Some(RoundStage::Group {
+            phase: 5,
+            number: 1
+        })
+    );
+    let actual = past
+        .places
+        .iter()
+        .filter_map(|p| p.rank)
+        .collect::<Vec<_>>();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn the_group_tournament_records_its_draw_and_the_final_in_the_statistics() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("statistics.sqlite3");
+    let mut app = app(&file);
+    let options = Options {
+        groups: true,
+        ..options(&[])
+    };
+    let id = begin(&mut app, game(ContestKind::Tournament, options));
+    for size in [3, 3, 2] {
+        assert_eq!(running(&mut app).singers().len(), size);
+        sing(&mut app);
+    }
+    assert!(running(&mut app).finished());
+    let (places, _) = ranks(running(&mut app));
+    assert_eq!(places.iter().filter(|&&rank| rank == 1).count(), 1);
+    app.leave_contest();
+    let past = written(app, &file, &id).unwrap();
+    assert_eq!(past.status, ContestStatus::Completed);
+    assert_eq!(past.rounds.len(), 3);
+    for (round, (phase, number)) in past.rounds.iter().zip([(1, 1), (1, 2), (2, 1)]) {
+        assert_eq!(round.stage, Some(RoundStage::Group { phase, number }));
+    }
+    assert_eq!(
+        past.places
+            .iter()
+            .filter_map(|p| p.rank)
+            .collect::<Vec<_>>(),
+        places
+    );
 }
 
 /// The stage of a round is the one that the bracket and the board know.
@@ -474,4 +617,103 @@ fn a_contest_ends_in_the_statistics_although_they_have_a_gap() {
     let past = written(app, &file, &contest).unwrap();
     assert_eq!(past.status, ContestStatus::Completed);
     assert_eq!((past.rounds.len(), past.places.len()), (1, 7));
+}
+
+#[test]
+fn every_contest_resumes_at_people_and_keeps_the_draw() {
+    use rsing_library::saved_contests::{file_of, SavedContest};
+    use rsing_library::saved_states::{Found, Keeper};
+    use rsing_ui::party_screen::Page;
+    use rsing_ui::people::Target;
+    for (kind, groups) in ContestKind::ALL
+        .into_iter()
+        .map(|kind| (kind, false))
+        .chain([(ContestKind::Tournament, true)])
+    {
+        let home = tempfile::tempdir().unwrap();
+        let db = home.path().join("statistics.sqlite3");
+        let mut app = app(&db);
+        app.saved_states.keeper = Keeper::new(home.path().to_owned());
+        app.game.library = crate::party::tests::library(12);
+        let mut game = game(
+            kind,
+            Options {
+                groups,
+                ..options(&[])
+            },
+        );
+        let teams = has_teams(&game);
+        game.core_mut()
+            .set_team_names(&["  Blue birds ".into(), " ".into()]);
+        let id = begin(&mut app, game);
+        prepare(running(&mut app));
+        let round = running(&mut app).core().current().unwrap();
+        let before = (round.song(), round.singers(), round.jokers);
+        assert!(before.0.is_some());
+        app.show_contest(Page::Table);
+        app.begin_leave_contest();
+        app.key_down(KeyCode::ArrowRight, None);
+        app.key_down(KeyCode::KeyN, None);
+        assert!(app.in_contest());
+        app.begin_leave_contest();
+        app.key_down(KeyCode::KeyY, None);
+        assert!(app
+            .saved_states
+            .keeper
+            .wait(std::time::Duration::from_secs(3)));
+        app.follow_saved_page();
+        assert_eq!(app.game.state, AppState::PartyMenu);
+        let file = file_of(kind);
+        assert!(home.path().join(&file).exists());
+        drain(&mut app);
+        // Read it from disk, including the summary on the card.
+        app.saved_states.keeper = Keeper::new(home.path().to_owned());
+        app.report_saved_states();
+        let card = match kind {
+            ContestKind::Single | ContestKind::League => Entry::Challenge,
+            ContestKind::Teams => Entry::Teams,
+            ContestKind::TicTacToe => Entry::TicTacToe,
+            ContestKind::Tournament => Entry::Tournament,
+        };
+        app.open_entry(card);
+        assert_eq!(app.game.state, AppState::SavedGame);
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.game.state, AppState::ContestBreak, "{kind:?}");
+        assert_eq!(app.intermission.page.focus, Target::Go);
+        assert_eq!(matches!(running(&mut app), Game::Groups(_)), groups);
+        let core = running(&mut app).core();
+        assert_eq!(core.id, id);
+        if teams {
+            assert_eq!(core.team_name(0), "Blue birds");
+            assert_eq!(core.team_name(1), rsing_ui::i18n::numbered("Team {n}", 2));
+            assert!(core.sides[1..].iter().all(|side| side.name.is_empty()));
+        } else {
+            assert!(core.sides.iter().all(|side| side.name.is_empty()));
+        }
+        let round = core.current().unwrap();
+        assert_eq!((round.song(), round.singers(), round.jokers), before);
+        app.intermission_press(Target::Name(0));
+        app.intermission_press(Target::Replace);
+        app.selected_person(guest("Mia"));
+        assert_ne!(running(&mut app).core().name(0), "Mia");
+        app.intermission_press(Target::Accept);
+        assert_eq!(running(&mut app).core().name(0), "Mia");
+        app.key_down(KeyCode::Enter, None);
+        app.begin_leave_contest();
+        app.key_down(KeyCode::ArrowRight, None);
+        app.key_down(KeyCode::Enter, None);
+        assert!(running(&mut app).finished());
+        assert!(running(&mut app).leaders().is_empty());
+        assert!(matches!(
+            app.saved_states.keeper.load::<SavedContest>(&file),
+            Found::State(_)
+        ));
+        app.leave_contest();
+        drain(&mut app);
+        assert!(app
+            .saved_states
+            .keeper
+            .wait(std::time::Duration::from_secs(3)));
+        assert!(!home.path().join(&file).exists(), "{kind:?}");
+    }
 }

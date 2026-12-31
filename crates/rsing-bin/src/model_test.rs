@@ -362,7 +362,12 @@ impl ModelTest {
                     ACCENT,
                 );
             }
-            let content = tr(label);
+            let content = match i {
+                rsing_ui::model_test::PAUSE => pad::caption("P", tr(label)),
+                rsing_ui::model_test::RESTART => pad::caption("R", tr(label)),
+                _ => tr(label).into(),
+            };
+            let content = content.as_str();
             let (font, tw, th) = ModelTest::model_label_layout(text, content, rect, s);
             let available = rect.w - 12. * s;
             text.draw(
@@ -384,7 +389,16 @@ impl ModelTest {
             list,
             34. * s,
             h - 40. * s,
-            &pad::hint("Tab / arrows: select · Enter: activate · Esc / right-click: settings"),
+            &pad::hint_with(
+                "Tab / arrows: select · Enter: activate · Esc / right-click: settings",
+                &[(
+                    "Tab",
+                    &[
+                        rsing_render::PadSign::LeftShoulder,
+                        rsing_render::PadSign::RightShoulder,
+                    ],
+                )],
+            ),
             FontSpec::body(16. * s),
             rsing_render::TEXT_DIM,
             Some(w - 68. * s),

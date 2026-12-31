@@ -97,7 +97,9 @@ fn rounds_that_do_not_count_have_no_list() {
     db.finish(&silent).unwrap();
     assert!(db.top_lists("silent").unwrap().is_empty());
     assert!(db.top_lists("unknown").unwrap().is_empty());
-    sing(&mut db, &start("now", ann), &[10]);
+    sing(&mut db, &start("low", ann.clone()), &[99]);
+    assert!(db.top_lists("low").unwrap().is_empty());
+    sing(&mut db, &start("now", ann), &[100]);
     assert_eq!(db.top_lists("now").unwrap()[0].rows.len(), 1);
 }
 
@@ -120,7 +122,7 @@ fn artists_are_ranked_by_their_rounds_and_open_their_songs() {
         sing(
             &mut db,
             &other_song(id, title, artist, people.clone()),
-            &[1, 2],
+            &[100, 200],
         );
     }
     let rows = table(&db, View::Artists, "");

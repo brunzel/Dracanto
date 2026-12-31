@@ -93,15 +93,24 @@ pub fn offset_flash(picture_ms: f64, reduced: bool) -> f32 {
 /// How fast a level falls after a loud block, in dB per block.
 const LEVEL_FALL_DB: f64 = 4.0;
 
+/// A proposed transfer. Until confirmed, neither the routing nor the saved
+/// choices change. Older settings can have several owners of one input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MicTransfer {
+    pub input: Assignment,
+    pub player: usize,
+    pub owners: Vec<usize>,
+}
+
 /// Mic test screen state.
 pub struct PitchTestState {
     /// The input-capable devices that are connected now.
     pub devices: Vec<DeviceSpec>,
     /// Those that nobody wants to see elsewhere. The page shows them behind the others.
     pub hidden: Vec<DeviceSpec>,
-    /// The hidden device that Up/Down stands on. It serves nobody, so the player keeps
-    /// the own one meanwhile.
-    looking_at: Option<String>,
+    /// Browsing a hidden device or moving past a declined channel.
+    looking_at: Option<Assignment>,
+    transfer: Option<MicTransfer>,
     default_index: Option<usize>,
     /// What the user chose, per player. Choices for devices that are not
     /// connected now stay until they are replaced.
@@ -132,6 +141,7 @@ impl PitchTestState {
             devices,
             hidden: Vec::new(),
             looking_at: None,
+            transfer: None,
             default_index,
             saved: saved.clone(),
             assignment: Vec::new(),
@@ -156,9 +166,18 @@ impl PitchTestState {
 
     /// The connected devices that are hidden.
     pub fn update_hidden(&mut self, hidden: Vec<DeviceSpec>) {
+        if self.looking_at.as_ref().is_some_and(|(name, _)| {
+            self.hidden.iter().any(|d| d.name == *name) && !hidden.iter().any(|d| d.name == *name)
+        }) {
+            self.looking_at = None;
+        }
         self.hidden = hidden;
-        let there = |name: &String| self.hidden.iter().any(|d| d.name == *name);
-        self.looking_at = self.looking_at.take().filter(there);
+        self.looking_at = self.looking_at.take().filter(|(name, _)| {
+            self.devices
+                .iter()
+                .chain(&self.hidden)
+                .any(|d| d.name == *name)
+        });
     }
 
     /// The row that Up/Down stands on: the device of the player, or a hidden one behind
@@ -167,7 +186,8 @@ impl PitchTestState {
         let own = self.assignment_for(self.current).0;
         let place = |list: &[DeviceSpec], name: &str| list.iter().position(|d| d.name == name);
         match &self.looking_at {
-            Some(name) => place(&self.hidden, name).map(|at| self.devices.len() + at),
+            Some((name, _)) => place(&self.devices, name)
+                .or_else(|| place(&self.hidden, name).map(|at| self.devices.len() + at)),
             None => place(&self.devices, &own),
         }
     }
@@ -202,11 +222,30 @@ impl PitchTestState {
                 (name(index), channel as i64)
             })
         };
-        self.assignment = inputs.into_iter().map(assignment).collect();
+        let next: Vec<_> = inputs.into_iter().map(assignment).collect();
+        for (i, (old, new)) in self.assignment.iter().zip(&next).enumerate() {
+            if old != new {
+                self.pitches[i] = None;
+                self.last_pitches[i] = None;
+                self.levels[i] = rsing_pitch::LEVEL_FLOOR_DB;
+            }
+        }
+        self.assignment = next;
+        // A device may have disappeared or a phone may have changed owner.
+        if let Some(request) = &self.transfer {
+            let (name, channel) = &request.input;
+            let present = self
+                .devices
+                .iter()
+                .any(|d| d.name == *name && (*channel as usize) < d.max_input_channels);
+            if !present || self.owners(&request.input) != request.owners {
+                self.transfer = None;
+            }
+        }
     }
 
-    /// The choices to save. Automatic inputs are not among them: they follow
-    /// the devices that are connected at the next start.
+    /// Opening the page never saves automatic inputs. A transfer keeps
+    /// unrelated singers on their existing channels.
     pub fn saved(&self) -> &Assignments {
         &self.saved
     }
@@ -218,8 +257,60 @@ impl PitchTestState {
 
     /// Keys 1 to 6: select the edited player.
     pub fn select_player(&mut self, player: usize) {
+        self.transfer = None;
         self.current = player.min(MAX_PLAYERS - 1);
         self.looking_at = None;
+    }
+
+    pub fn transfer(&self) -> Option<&MicTransfer> {
+        self.transfer.as_ref()
+    }
+
+    fn owners(&self, input: &Assignment) -> Vec<usize> {
+        (0..self.assignment.len())
+            .filter(|&i| i != self.current && self.assignment[i] == *input)
+            .collect()
+    }
+
+    /// Only confirmed transfers leave an explicitly empty channel in the map.
+    pub fn resolve_transfer(&mut self, accept: bool) -> Option<MicTransfer> {
+        let request = self.transfer.take()?;
+        if !accept {
+            // Continue navigating from here, so the next key can reach a free
+            // channel beyond a busy one, even when the player has no input.
+            self.looking_at = Some(request.input);
+            return None;
+        }
+        self.looking_at = None;
+        let before = self.assignment.clone();
+        for &player in &request.owners {
+            self.saved.insert(player as i64, Assignment::default());
+        }
+        self.saved
+            .insert(request.player as i64, request.input.clone());
+        self.assign();
+        // The released channel can be earlier in the automatic order. Keep
+        // unrelated singers on their existing microphones if they would move.
+        let mut changed = false;
+        for (i, input) in before.iter().enumerate() {
+            if input.0.is_empty() || input == &self.assignment[i] || before[..i].contains(input) {
+                continue;
+            }
+            if let std::collections::btree_map::Entry::Vacant(slot) = self.saved.entry(i as i64) {
+                slot.insert(input.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            self.assign();
+        }
+        Some(request)
+    }
+
+    fn cursor(&self) -> Assignment {
+        self.looking_at
+            .clone()
+            .unwrap_or_else(|| self.assignment_for(self.current))
     }
 
     /// Give the selected player an input. Returns true when the choice is new
@@ -233,6 +324,19 @@ impl PitchTestState {
             return false;
         }
         let new = (spec.name.clone(), channel.clamp(0, last));
+        if self.transfer.is_some() {
+            return false;
+        }
+        self.looking_at = None;
+        let owners = self.owners(&new);
+        if !owners.is_empty() {
+            self.transfer = Some(MicTransfer {
+                input: new,
+                player: self.current,
+                owners,
+            });
+            return false;
+        }
         let old = self.saved.insert(self.current as i64, new.clone());
         self.assign();
         old != Some(new)
@@ -243,31 +347,37 @@ impl PitchTestState {
     /// only looked at.
     pub fn move_device(&mut self, delta: i32) -> bool {
         let count = self.devices.len() + self.hidden.len();
-        if count == 0 || (count == 1 && !self.devices.is_empty()) {
+        if count == 0 || self.transfer.is_some() {
             return false;
         }
         let row = self.focused_row();
+        if count == 1 && !self.devices.is_empty() && row.is_some() && self.looking_at.is_none() {
+            return false;
+        }
+        let channel = self.cursor().1;
         let row = row.map_or(0, |i| {
             (i as i64 + delta as i64).rem_euclid(count as i64) as usize
         });
         let hidden = row.checked_sub(self.devices.len());
-        self.looking_at = hidden.and_then(|at| Some(self.hidden.get(at)?.name.clone()));
-        let channel = self.assignment_for(self.current).1;
+        self.looking_at = hidden.and_then(|at| Some((self.hidden.get(at)?.name.clone(), channel)));
         hidden.is_none() && self.choose(row, channel)
     }
 
     /// Direct device/channel selection from a rendered mouse target.
     pub fn select_input(&mut self, index: usize, channel: Option<usize>) -> bool {
+        if self.transfer.is_some() {
+            return false;
+        }
         let hidden = index.checked_sub(self.devices.len());
-        self.looking_at = hidden.and_then(|at| Some(self.hidden.get(at)?.name.clone()));
         let channel = channel.map_or(self.assignment_for(self.current).1, |c| c as i64);
+        self.looking_at = hidden.and_then(|at| Some((self.hidden.get(at)?.name.clone(), channel)));
         self.choose(index, channel)
     }
 
     /// Left/Right: cycle the channel within the device (no-op on mono
     /// devices).
     pub fn move_channel(&mut self, delta: i32) -> bool {
-        let (name, channel) = self.assignment_for(self.current);
+        let (name, channel) = self.cursor();
         let Some(index) = self.devices.iter().position(|d| d.name == name) else {
             return false;
         };
@@ -372,6 +482,36 @@ impl Trace {
     }
 }
 
+/// Live pitch and level for a singer who is testing an input before the song.
+/// Each unvoiced pause starts a new line. A noise may still move the level bar.
+pub(crate) fn draw_signal(
+    list: &mut rsing_render::DrawList,
+    field: rsing_render::Rect,
+    scale: f32,
+    color: rsing_render::Color,
+    level: f32,
+    sung: &[Vec<(f32, f32)>],
+) {
+    let edge = 7.0 * scale;
+    let left = field.x + edge;
+    let width = field.w - 2.0 * edge;
+    let floor = field.bottom() - 6.0 * scale;
+    let height = field.h - 2.0 * edge - 5.0 * scale;
+    let bar = 3.0 * scale;
+    list.rrect(left, floor, width, bar, bar / 2.0, color.with_alpha(0.18));
+    let meter = width * level.clamp(0.0, 1.0);
+    if meter > 0.0 {
+        list.rrect(left, floor, meter, bar, bar / 2.0, color);
+    }
+    let at = |(x, y): (f32, f32)| (left + x * width, field.y + edge + y * height);
+    for line in sung {
+        for step in line.windows(2) {
+            let ((x0, y0), (x1, y1)) = (at(step[0]), at(step[1]));
+            list.line(x0, y0, x1, y1, 2.5 * scale, color);
+        }
+    }
+}
+
 /// Color bucket for the cents display: green within 10 cents, gold within 25,
 /// red beyond.
 pub fn cents_bucket(cents: f64) -> u8 {
@@ -388,6 +528,26 @@ pub fn cents_bucket(cents: f64) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_microphone_graphs_keep_pauses_and_levels_within_the_card() {
+        use rsing_render::{DrawList, Rect, ACCENT};
+        let mut list = DrawList::new();
+        let card = Rect::new(80.0, 200.0, 156.0, 42.0);
+        let sung = [
+            vec![(0.0, 1.0), (0.25, 0.0)],
+            vec![(0.75, 0.25), (1.0, 0.1)],
+        ];
+        draw_signal(&mut list, card, 1.0, ACCENT, 1.5, &sung);
+        assert_eq!(list.items.len(), 4, "track, level and two separate curves");
+        for item in &list.items {
+            let [x, y, w, h] = item.pos_size;
+            assert!(x >= card.x && y >= card.y && x + w <= card.right() && y + h <= card.bottom());
+        }
+        list.items.clear();
+        draw_signal(&mut list, card, 1.0, ACCENT, 0.0, &[]);
+        assert_eq!(list.items.len(), 1, "no voice and no input level");
+    }
 
     #[test]
     fn a_trace_breaks_at_pauses_and_forgets_what_is_old() {
@@ -430,10 +590,70 @@ mod tests {
         vec![device("USB Mic", 0, 2), device("Built-in", 1, 1)]
     }
 
+    fn one_player() -> Assignments {
+        (1..MAX_PLAYERS as i64)
+            .map(|i| (i, Assignment::default()))
+            .collect()
+    }
+
+    #[test]
+    fn a_channel_transfer_requires_consent_and_leaves_the_previous_owner_silent() {
+        let saved = (3..MAX_PLAYERS as i64)
+            .map(|p| (p, Assignment::default()))
+            .collect();
+        let mut st = PitchTestState::new(&saved, devices(), None);
+        let before = st.assignment.clone();
+        assert!(!st.move_channel(1));
+        assert_eq!(st.transfer().unwrap().owners, [2]);
+        assert_eq!(st.assignment, before);
+        assert_eq!(st.saved(), &saved);
+        assert!(st.resolve_transfer(false).is_none());
+        assert_eq!(st.assignment, before);
+        assert!(!st.select_input(0, Some(1)));
+        st.resolve_transfer(true).unwrap();
+        assert_eq!(st.assignment[0], before[2]);
+        assert_eq!(st.assignment[1], before[1]);
+        assert_eq!(st.assignment[2], Assignment::default());
+        let mut reopened = PitchTestState::new(st.saved(), devices(), Some(1));
+        assert_eq!(reopened.assignment[2], Assignment::default());
+        reopened.select_player(2);
+        assert!(reopened.select_input(0, Some(0)));
+        assert_eq!(reopened.assignment[2], before[0]);
+    }
+
+    #[test]
+    fn a_pending_transfer_cannot_overwrite_a_changed_device_or_owner() {
+        let mut st = PitchTestState::new(&Assignments::new(), devices(), None);
+        assert!(!st.move_channel(1));
+        assert!(st.transfer().is_some());
+        st.update_devices(vec![device("USB Mic", 0, 1)], None);
+        assert!(st.resolve_transfer(true).is_none());
+        st.update_devices(devices(), None);
+        assert!(!st.move_channel(1));
+        let newer = Assignments::from([(1, ("USB Mic".into(), 1))]);
+        st.follow(&newer);
+        assert!(st.resolve_transfer(true).is_none());
+        assert_eq!(st.saved(), &newer);
+    }
+
+    #[test]
+    fn an_unassigned_player_can_move_past_an_occupied_channel_on_one_device() {
+        let mut map = one_player();
+        map.insert(0, ("USB".into(), 0));
+        let mut st = PitchTestState::new(&map, vec![device("USB", 3, 2)], None);
+        st.select_player(1);
+        assert!(!st.move_device(1));
+        assert_eq!(st.transfer().unwrap().owners, [0]);
+        st.resolve_transfer(false);
+        assert!(st.move_channel(1));
+        assert_eq!(st.assignment[1], ("USB".into(), 1));
+        assert_eq!(st.assignment[0], ("USB".into(), 0));
+    }
+
     #[test]
     fn direct_mouse_assignment_clamps_and_ignores_stale_targets() {
         let mut state = PitchTestState::new(
-            &BTreeMap::new(),
+            &one_player(),
             vec![device("Stereo", 0, 2), device("Mono", 1, 1)],
             None,
         );
@@ -444,7 +664,7 @@ mod tests {
         assert!(!state.select_input(1, Some(100)));
         assert!(!state.select_input(99, None));
         state.select_player(1);
-        assert_eq!(state.assignment_for(1), ("Stereo".into(), 0));
+        assert_eq!(state.assignment_for(1), Assignment::default());
         assert!(state.select_input(0, Some(1)));
         assert_eq!(state.assignment_for(0), ("Mono".into(), 0));
     }
@@ -472,13 +692,15 @@ mod tests {
         assert_eq!(st.assignment_for(0), ("USB Mic".into(), 0));
         assert_eq!(st.assignment_for(1), ("Built-in".into(), 0));
         st.select_player(1);
-        assert!(st.select_input(0, Some(1)));
+        assert!(!st.select_input(0, Some(1)));
+        assert_eq!(st.resolve_transfer(true).unwrap().owners, [2]);
         assert_eq!(st.saved()[&0], gone);
         assert_eq!(st.saved()[&1], ("USB Mic".into(), 1));
-        assert_eq!(st.saved().len(), 2);
+        assert_eq!(st.saved()[&2], Assignment::default());
         // A new choice replaces the absent device.
         st.select_player(0);
-        assert!(st.select_input(1, None));
+        assert!(!st.select_input(1, None));
+        st.resolve_transfer(true).unwrap();
         assert_eq!(st.saved()[&0], ("Built-in".into(), 0));
     }
 
@@ -539,7 +761,7 @@ mod tests {
 
     #[test]
     fn device_cycling_wraps_and_clamps_channel() {
-        let mut st = PitchTestState::new(&BTreeMap::new(), devices(), None);
+        let mut st = PitchTestState::new(&one_player(), devices(), None);
         // USB ch 1 -> next device Built-in (mono): channel clamps to 0.
         assert!(st.move_channel(1));
         assert!(st.move_device(1));
@@ -555,7 +777,7 @@ mod tests {
 
     #[test]
     fn channel_cycling_wraps_within_device() {
-        let mut st = PitchTestState::new(&BTreeMap::new(), devices(), None);
+        let mut st = PitchTestState::new(&one_player(), devices(), None);
         st.select_player(0); // USB ch 0 (stereo)
         assert!(st.move_channel(1));
         assert_eq!(st.assignment_for(0), ("USB Mic".into(), 1));

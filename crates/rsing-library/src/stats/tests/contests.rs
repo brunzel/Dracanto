@@ -28,6 +28,7 @@ fn single(id: &str, people: &[Person]) -> ContestStart {
         id: id.into(),
         kind: ContestKind::Single,
         started: MONDAY,
+        resume_at: None,
         planned: Some(4),
         teams: Vec::new(),
         places: people.iter().map(place).collect(),
@@ -108,6 +109,27 @@ fn list(db: &Store, query: Query) -> Vec<String> {
         ..query
     });
     page.unwrap().rows.into_iter().map(|row| row.key).collect()
+}
+
+#[test]
+fn a_low_score_keeps_the_contest_result_but_leaves_no_song_result() {
+    let mut db = Store::memory().unwrap();
+    let people = named(&["Ada", "Ben"]);
+    db.contest(&single("c", &people)).unwrap();
+    let who: Vec<_> = people.iter().collect();
+    sing_round(&mut db, &who, &round("c", 0, &[0, 1], &[99, 100]));
+    sing_round(&mut db, &who, &round("c", 1, &[0, 1], &[90, 50]));
+    let contest = past(&db, "c");
+    let first = &contest.rounds[0].singers;
+    assert_eq!((first[0].score, first[1].score), (None, Some(100)));
+    assert_eq!((first[0].points, first[1].points), (99, 100));
+    assert_eq!(contest.rounds[1].singers[0].points, 90);
+    for place in &contest.places {
+        assert_eq!((place.played, place.beaten, place.lost), (2, 1, 1));
+    }
+    let history = table(&db, View::History, "");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0][0], "Ben");
 }
 
 #[test]
@@ -197,7 +219,9 @@ fn six_singers_of_one_round_have_their_points_in_the_table() {
     assert_eq!(standings[6], "7|Ada|0|0 / 0 / 0|0|0");
     assert_eq!(rows(View::History).len(), 6);
     let contests = rows(View::Contests);
-    assert!(contests[0].ends_with("|Challenge|completed|1 / 4|Ada, Ben, Cid, Dora, Eve, Fay, Gus"));
+    assert!(contests[0].ends_with(
+        "|Everybody against everybody|completed|1 / 4|Ada, Ben, Cid, Dora, Eve, Fay, Gus"
+    ));
     // Whoever has not sung has not taken part.
     let contestants = rows(View::Contestants);
     assert_eq!(contestants.len(), 6);
@@ -417,6 +441,63 @@ fn a_contest_that_goes_back_takes_its_people_and_its_rounds_along() {
 }
 
 #[test]
+fn resuming_an_older_file_removes_only_later_rounds_and_new_places() {
+    // The database and saved game have different workers. Quit after each database
+    // write beyond the save and resume the same older state twice.
+    let people = named(&["Ada", "Ben", "Cid"]);
+    let mut contest = single("c", &people[..2]);
+    contest.resume_at = Some(1);
+    let who = [&people[0], &people[1]];
+    for through in 0..=2 {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("statistics.sqlite3");
+        let mut db = Store::open(&file).unwrap();
+        db.contest(&contest).unwrap();
+        sing_round(&mut db, &who, &round("c", 0, &[0, 1], &[100, 200]));
+        if through >= 1 {
+            db.contest_people(&ContestPeople {
+                contest: "c".into(),
+                since: 1,
+                planned: Some(5),
+                places: vec![PlaceChange {
+                    place: 2,
+                    team: None,
+                    person: Some(people[2].clone()),
+                }],
+            })
+            .unwrap();
+        }
+        if through >= 2 {
+            sing_round(
+                &mut db,
+                &[&people[2], &people[1]],
+                &round("c", 1, &[2, 1], &[800, 700]),
+            );
+        }
+        drop(db);
+        let mut db = Store::open(&file).unwrap();
+        for _ in 0..2 {
+            db.contest(&contest).unwrap();
+            let saved = past(&db, "c");
+            assert_eq!(saved.places.len(), 2);
+            assert_eq!(saved.rounds.len(), 1);
+            assert_eq!(saved.places[1].points, 2);
+            assert_eq!(saved.planned, Some(4));
+        }
+        db.contest_state(&state("c", ContestStatus::Completed, &[2, 1]))
+            .unwrap();
+        assert_eq!(
+            number(
+                &db,
+                "SELECT count(*) FROM attempts WHERE status='completed'"
+            ),
+            if through >= 2 { 2 } else { 1 }
+        );
+        assert_tidy(&db);
+    }
+}
+
+#[test]
 fn the_scores_are_saved_even_if_the_contest_refuses_the_round() {
     let mut db = Store::memory().unwrap();
     let people = named(&["Ada", "Ben"]);
@@ -608,6 +689,79 @@ fn three_contests() -> (Store, Vec<Person>) {
 }
 
 #[test]
+fn the_list_names_each_kind_and_ending_early_gives_nobody_first_place() {
+    let mut db = Store::memory().unwrap();
+    let people = named(&["Ada", "Ben", "Cid"]);
+    for kind in ContestKind::ALL {
+        let id = kind.code();
+        let mut start = single(id, &people);
+        start.kind = kind;
+        if kind.limits().teams.is_some() {
+            start.teams = vec!["007".into(), String::new()];
+            for (i, place) in start.places.iter_mut().enumerate() {
+                place.team = Some(i % 2);
+            }
+        }
+        db.contest(&start).unwrap();
+        sing_round(
+            &mut db,
+            &[&people[0], &people[1]],
+            &round(id, 0, &[0, 1], &[5000, 3500]),
+        );
+        db.contest_state(&state(id, ContestStatus::Paused, &[]))
+            .unwrap();
+        let query = Query {
+            view: View::Contests,
+            kind: Some(kind),
+            status: Some(ContestStatus::Paused),
+            ..Default::default()
+        };
+        let rows = db.query(&query).unwrap().rows;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].cells[1], Cell::Label(kind.title().into()));
+        let ranks = |db: &Store| {
+            let page = db
+                .query(&Query {
+                    view: View::Standings,
+                    contest: id.into(),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(page.total, 3);
+            if kind.limits().teams.is_some() {
+                assert_eq!(page.headers[2], "Team");
+                for row in &page.rows {
+                    let team = if row.cells[1].text() == "Ben" {
+                        Cell::TeamNumber(2)
+                    } else {
+                        Cell::Text("007".into())
+                    };
+                    assert_eq!(row.cells[2], team);
+                }
+            } else {
+                assert!(!page.headers.contains(&"Team"));
+            }
+            page.rows
+                .iter()
+                .map(|row| row.cells[0].text())
+                .collect::<Vec<_>>()
+        };
+        if matches!(kind, ContestKind::TicTacToe | ContestKind::Tournament) {
+            assert_eq!(ranks(&db), ["—"; 3]);
+        } else {
+            assert_eq!(ranks(&db)[0], "1");
+        }
+        db.contest_state(&state(id, ContestStatus::Aborted, &[]))
+            .unwrap();
+        assert_eq!(ranks(&db), ["—"; 3]);
+        assert!(db.query(&query).unwrap().rows.is_empty());
+    }
+    assert!(table(&db, View::Contestants, "")
+        .iter()
+        .all(|row| row[3] == "0"));
+}
+
+#[test]
 fn old_and_new_contests_stand_in_one_list() {
     let (db, people) = three_contests();
     let id = |at: usize| people[at].id.clone().unwrap();
@@ -615,7 +769,12 @@ fn old_and_new_contests_stand_in_one_list() {
     let rows = table(&db, View::Contests, "");
     assert_eq!(
         rows[0][1..],
-        ["Challenge", "in_progress", "2 / 4", "Ben, Cid, Dora"]
+        [
+            "Everybody against everybody",
+            "in_progress",
+            "2 / 4",
+            "Ben, Cid, Dora"
+        ]
     );
     assert_eq!(
         rows[1][1..],
@@ -623,7 +782,12 @@ fn old_and_new_contests_stand_in_one_list() {
     );
     assert_eq!(
         rows[2][1..],
-        ["Challenge", "completed", "1 / 1", "Ada, Ben"]
+        [
+            "Everybody against everybody",
+            "completed",
+            "1 / 1",
+            "Ada, Ben"
+        ]
     );
     let kind = |kind| Query {
         kind: Some(kind),
@@ -772,7 +936,15 @@ fn old_and_new_contests_stand_in_one_list() {
     let rows = db.query(&standings).unwrap().rows;
     let cells: Vec<_> = rows[1].cells.iter().map(Cell::text).collect();
     // Everybody has the points of the team, but Ben has not sung.
-    assert_eq!(cells, ["1", "Ben", "0", "0 / 0 / 0", "0", "1"]);
+    assert_eq!(cells, ["1", "Ben", "Blue", "0", "0 / 0 / 0", "0", "1"]);
+    let red = db
+        .query(&Query {
+            sort_column: Some(2),
+            reverse: true,
+            ..standings
+        })
+        .unwrap();
+    assert_eq!(red.rows[0].cells[2].text(), "Red");
 }
 
 #[test]
@@ -973,7 +1145,7 @@ fn dracanto_1_4_2_goes_on_with_a_file_that_knows_contests() {
     assert_eq!(past(&db, "open").status, ContestStatus::Paused);
     // It goes on, and so does everything else.
     db.contest(&of("open", ContestKind::League)).unwrap();
-    sing_round(&mut db, &who[..2], &round("open", 0, &[0, 1], &[30, 40]));
+    sing_round(&mut db, &who[..2], &round("open", 0, &[0, 1], &[300, 400]));
     assert_eq!(past(&db, "open").rounds.len(), 1);
     assert_eq!(db.query(&Query::default()).unwrap().summary[0].1, 4);
     drop(db);

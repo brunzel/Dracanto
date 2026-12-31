@@ -71,6 +71,10 @@ impl App {
         if self.pointer.position != Some(position) {
             self.pointer.enter(self.pointer_epoch.elapsed());
             self.pointer.position = Some(position);
+            if self.gamepad.actions_open() {
+                self.mouse_activity();
+                return;
+            }
             self.pull_note(position);
             if let Some(bar) = self.bar {
                 self.pull_bar(bar, position[1]);
@@ -97,6 +101,7 @@ impl App {
                         page.focus(i);
                     }
                 }
+                Some(Action::Intermission(i)) => self.intermission.page.focus = i,
                 Some(Action::Saved(choice)) => {
                     if let Some(page) = &mut self.saved_page {
                         page.point(choice);
@@ -162,7 +167,13 @@ impl App {
 
     pub(super) fn mouse_button(&mut self, button: winit::event::MouseButton, pressed: bool) {
         self.mouse_activity();
+        let dismiss = self.gamepad.actions_open();
         self.gamepad.leave();
+        if dismiss {
+            self.pointer.cancel();
+            self.hit_screen = None;
+            return;
+        }
         if button == winit::event::MouseButton::Right {
             if pressed {
                 // The next movement would lead back into the rows, so one click
@@ -201,6 +212,11 @@ impl App {
     }
 
     pub(super) fn mouse_action(&mut self, action: Action) {
+        if self.mic_transfer_open()
+            && !matches!(action, Action::Command(Command::Back | Command::Confirm))
+        {
+            return;
+        }
         self.shuffle.touch();
         self.ui_motion.controls.activate(action);
         self.ui_motion.back = action == Action::Command(Command::Back);
@@ -234,7 +250,16 @@ impl App {
             Action::ChartCheck(target) => self.chart_check_target(target),
             Action::Stats(i, d) => self.stats_action(i, d),
             Action::Profile(i) => self.choose_profile(i),
+            Action::RemoveProfile(i) => self.ask_remove_profile(i),
             Action::OpenProfiles => self.open_profiles(),
+            Action::Command(Command::Restart)
+                if matches!(
+                    self.game.state,
+                    AppState::ConfirmPartyExit | AppState::ConfirmChallengeExit
+                ) =>
+            {
+                self.end_early()
+            }
             Action::Command(command) => {
                 if self.medley.enabled
                     && self.game.state == AppState::SongSelect
@@ -263,9 +288,7 @@ impl App {
                     players.focus = players.start_focus();
                 }
                 if self.game.state == AppState::ChallengeRound && command == Command::Confirm {
-                    if let Some(c) = self.contest.challenge_mut() {
-                        c.focus = rsing_ui::challenge::RoundFocus::Primary;
-                    }
+                    self.set_round_focus(rsing_ui::contest_screen::Focus::Start);
                 }
                 let key = match command {
                     Command::Back => KeyCode::Escape,
@@ -282,6 +305,7 @@ impl App {
                     Command::NextSong => KeyCode::KeyN,
                     Command::Difficulty => KeyCode::KeyD,
                     Command::View => KeyCode::KeyV,
+                    Command::ToggleVocals => KeyCode::KeyK,
                     Command::Joker => KeyCode::KeyJ,
                     Command::Favourite => KeyCode::F3,
                     Command::Playlist => return self.toggle_in_playlist(false),
@@ -348,8 +372,15 @@ impl App {
             }
             Action::Party(target) => self.party_click(target),
             Action::ChallengeChoice(field, steps) => {
-                if let Some(c) = self.contest.challenge_mut().filter(|c| c.chooses()) {
-                    c.focus = field;
+                if !self.contest.challenge().is_some_and(|c| c.chooses()) {
+                    return;
+                }
+                self.set_round_focus(if field == rsing_ui::challenge::RoundFocus::Kind {
+                    rsing_ui::contest_screen::Focus::Kind
+                } else {
+                    rsing_ui::contest_screen::Focus::Shelf
+                });
+                if let Some(c) = self.contest.challenge_mut() {
                     c.change_choice(field, steps);
                 }
             }
@@ -409,6 +440,7 @@ impl App {
             Action::MicMeasure => self.measure_mic_delay(),
             Action::Phones => self.toggle_phones(),
             Action::OpenMic(target) => self.open_mic_target(target),
+            Action::Intermission(i) => self.intermission_press(i),
             Action::Saved(choice) => self.saved_page_choice(choice),
             Action::PauseSetting(row, delta) => self.change_pause_setting(row, delta),
             Action::Editor(target) => self.editor_click(target),
@@ -420,10 +452,7 @@ impl App {
             Action::SetupCount(delta) | Action::ChallengeCount(delta) => {
                 self.change_setup_count(delta)
             }
-            Action::ChallengeRounds(delta) => {
-                self.challenge_setup.change_rounds(delta);
-                self.challenge_setup.players.focus = self.challenge_setup.players.num_players + 1;
-            }
+            Action::ChallengeRounds(delta) => self.change_single(3, delta),
             Action::ClearSearch => {
                 self.medley.browser_focus = None;
                 self.song_select
@@ -435,6 +464,12 @@ impl App {
     }
 
     pub(super) fn mouse_wheel(&mut self, delta: winit::event::MouseScrollDelta) {
+        if self.mic_transfer_open() {
+            return;
+        }
+        if self.gamepad.actions_open() || self.phone_desk.invitation().is_some() {
+            return;
+        }
         self.mouse_activity();
         if self.pointer.position.is_none() {
             return;
@@ -466,6 +501,7 @@ impl App {
             _ if self.panel_open() => self.scroll_panel(steps),
             _ if self.jukebox.on() => {}
             AppState::Stats => self.statistics.ui.scroll(steps * rows),
+            AppState::Profiles if self.statistics.profile_delete_target.is_some() => {}
             AppState::Profiles => {
                 for _ in 0..steps.unsigned_abs() {
                     self.move_profile_focus(if steps < 0 {
@@ -509,8 +545,16 @@ impl App {
                     Some(Action::ChallengeChoice(field, _)) => Some(field),
                     _ => None,
                 };
-                if let Some(c) = self.contest.challenge_mut() {
+                if let Some(c) = self.contest.challenge_mut().filter(|c| c.chooses()) {
                     c.change_choice(below.unwrap_or(c.focus), steps);
+                    if let Some(field) = below {
+                        use rsing_ui::contest_screen::Focus;
+                        self.set_round_focus(if field == rsing_ui::challenge::RoundFocus::Kind {
+                            Focus::Kind
+                        } else {
+                            Focus::Shelf
+                        });
+                    }
                 }
             }
             AppState::Party => self.party_wheel(steps),
@@ -616,6 +660,8 @@ pub(super) fn draw_buttons(
 pub(super) struct GameplayControls {
     pub paused: bool,
     pub skip: bool,
+    pub view: rsing_library::StageView,
+    pub vocals: rsing_audio::VocalStatus,
     /// The other buttons rest while somebody sings.
     pub visible: bool,
     pub restart: bool,
@@ -634,8 +680,23 @@ impl GameplayControls {
         h: f32,
     ) -> Vec<rsing_ui::singing::HudButton> {
         match self.karaoke {
-            true => rsing_ui::singing::karaoke_controls(text, self.skip, self.next, w, h),
-            false => rsing_ui::gameplay::hud_controls(text, difficulty, self.skip, w, h),
+            true => rsing_ui::singing::karaoke_controls(
+                text,
+                self.skip,
+                self.next,
+                self.vocals.level,
+                w,
+                h,
+            ),
+            false => rsing_ui::gameplay::hud_controls(
+                text,
+                difficulty,
+                self.skip,
+                self.view,
+                self.vocals.level,
+                w,
+                h,
+            ),
         }
     }
 }
@@ -669,7 +730,9 @@ pub(super) fn draw_controls(
         }
         AppState::MainMenu => controls.push((tr("Quit"), Action::Command(Command::Back))),
         AppState::Medley | AppState::Stats | AppState::Profiles | AppState::ModelTest => return,
-        AppState::SingMenu | AppState::PartyMenu | AppState::SavedGame => return,
+        AppState::SingMenu | AppState::PartyMenu | AppState::SavedGame | AppState::ContestBreak => {
+            return
+        }
         AppState::ChallengeSetup | AppState::PlayerSelect => return,
         AppState::Settings
         | AppState::PitchTest
@@ -748,11 +811,29 @@ pub(super) fn draw_controls(
             draw_buttons(rects, &buttons, focus, gpu, text, list, w, h, hits);
             return;
         }
-        AppState::ConfirmExit
-        | AppState::ConfirmQuit
-        | AppState::ConfirmReset
-        | AppState::ConfirmPartyExit
-        | AppState::ConfirmChallengeExit => {
+        AppState::ConfirmPartyExit | AppState::ConfirmChallengeExit => {
+            hits.clear();
+            let buttons = [
+                (tr("Continue later"), Command::Confirm, ConfirmChoice::Abort),
+                (tr("End now"), Command::Restart, ConfirmChoice::Restart),
+                (tr("Back"), Command::Back, ConfirmChoice::Resume),
+            ];
+            let rects = confirmation_layout(text, confirmation_copy(state).1, w, h)
+                .buttons(buttons.len(), s);
+            draw_buttons(
+                rects,
+                &buttons,
+                Some(dialog_focus),
+                gpu,
+                text,
+                list,
+                w,
+                h,
+                hits,
+            );
+            return;
+        }
+        AppState::ConfirmExit | AppState::ConfirmQuit | AppState::ConfirmReset => {
             hits.clear();
             let confirm = tr(match state {
                 AppState::ConfirmQuit => "Quit",
@@ -889,7 +970,6 @@ mod tests {
         for (parent, dialog) in [
             (AppState::MainMenu, AppState::ConfirmQuit),
             (AppState::Gameplay, AppState::ConfirmExit),
-            (AppState::ChallengeTable, AppState::ConfirmChallengeExit),
         ] {
             let mut app = app();
             app.contest.game =
@@ -1019,12 +1099,25 @@ mod tests {
             rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0).map(Into::into);
         app.contest.challenge_mut().unwrap().choices =
             rsing_ui::contest::choices(&app.game.library, Vec::new());
+        use rsing_ui::contest_screen::Focus;
+        let filters = |app: &App| {
+            app.contest
+                .controls
+                .targets(app.contest.game.as_ref().unwrap(), false, None)
+                .into_iter()
+                .filter(|(focus, _)| matches!(focus, Focus::Kind | Focus::Shelf))
+                .collect::<Vec<_>>()
+        };
+        let fields = filters(&app);
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].1.x + fields[0].1.w / 2.0, 640.0);
         app.key_down(KeyCode::ArrowUp, None);
         assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Kind);
         app.key_down(KeyCode::ArrowRight, None);
         let choice = |app: &App| app.contest.challenge().unwrap().current().unwrap().choice;
         assert_eq!(choice(&app), [1, 0]);
-        app.key_down(KeyCode::Enter, None);
+        assert_eq!(filters(&app).len(), 2);
+        app.key_down(KeyCode::ArrowDown, None);
         assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Value);
         app.key_down(KeyCode::ArrowRight, None);
         assert_eq!(choice(&app), [1, 1]);
@@ -1037,8 +1130,9 @@ mod tests {
         assert_eq!(choice(&app), [0, 0]);
         app.contest.challenge_mut().unwrap().focus = RoundFocus::Kind;
         app.key_down(KeyCode::ArrowUp, None);
-        assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Table);
+        assert!(matches!(app.contest.controls.focus, Focus::Person(_)));
         app.key_down(KeyCode::ArrowDown, None);
+        assert_eq!(app.contest.controls.focus, Focus::Kind);
         app.key_down(KeyCode::ArrowDown, None);
         assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Primary);
         assert_eq!(
@@ -1046,7 +1140,21 @@ mod tests {
             None
         );
         app.key_down(KeyCode::Enter, None);
+        assert!(app.contest.controls.filter_confirmed);
+        assert!(app
+            .contest
+            .challenge()
+            .unwrap()
+            .current()
+            .unwrap()
+            .song()
+            .is_none());
+        app.key_down(KeyCode::Enter, None);
+        assert!(filters(&app).is_empty());
         app.key_down(KeyCode::ArrowUp, None);
+        assert_eq!(app.contest.controls.focus, Focus::Microphones);
+        app.key_down(KeyCode::ArrowDown, None);
+        app.key_down(KeyCode::ArrowRight, None);
         assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Table);
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ChallengeTable);
@@ -1110,10 +1218,11 @@ mod tests {
         // Left selects the joker, but a direct Sing click still means Sing.
         app.key_down(KeyCode::ArrowLeft, None);
         assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Joker);
-        // Another choice changes neither the song nor the jokers.
+        // A stale click cannot change the filter or steal focus.
         app.mouse_action(Action::ChallengeChoice(RoundFocus::Value, 1));
         let round = app.contest.challenge().unwrap().current().unwrap();
-        assert_eq!((round.choice, round.jokers), ([1, 1], 5));
+        assert_eq!((round.choice, round.jokers), ([1, 0], 5));
+        assert_eq!(app.contest.challenge().unwrap().focus, RoundFocus::Joker);
         assert_eq!(round.song(), Some(selected));
         app.mouse_action(Action::Command(Command::Confirm));
         assert_eq!(app.game.state, AppState::Countdown);
@@ -1144,15 +1253,25 @@ mod tests {
         app.key_down(KeyCode::ArrowRight, None);
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ChallengeRound);
-        app.key_down(KeyCode::Escape, None);
+        let standings = Action::Party(rsing_ui::party_screen::Target::Action(
+            rsing_ui::contest_screen::Focus::Table,
+        ));
+        app.mouse_action(standings);
         assert_eq!(app.game.state, AppState::ChallengeTable);
-        app.key_down(KeyCode::Escape, None);
+        app.mouse_button(winit::event::MouseButton::Right, true);
+        app.mouse_button(winit::event::MouseButton::Right, false);
+        assert_eq!(app.game.state, AppState::ChallengeRound);
+        let round = app.contest.challenge().unwrap().current().unwrap();
+        assert_eq!((round.song(), round.jokers), (redrawn, before));
+        app.mouse_action(standings);
+        app.key_down(KeyCode::ArrowRight, None);
+        app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ConfirmChallengeExit);
         app.key_down(KeyCode::Escape, None);
         assert_eq!(app.game.state, AppState::ChallengeTable);
         assert!(app.contest.game.is_some());
-        app.key_down(KeyCode::Escape, None);
         app.key_down(KeyCode::ArrowRight, None);
+        app.key_down(KeyCode::Enter, None);
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::PartyMenu);
         assert!(app.contest.game.is_none());
@@ -1313,6 +1432,18 @@ mod tests {
         assert!(app.song_select.filter.is_empty());
         assert_eq!(app.song_select.group().map(|g| g.code()), Some("B"));
         assert_eq!(app.song_select.selected(&app.game.library), Some(2));
+    }
+
+    #[test]
+    fn scrolling_cannot_arm_profile_deletion() {
+        let mut app = app();
+        app.game.state = AppState::Profiles;
+        app.statistics.profiles = vec![rsing_library::stats::Person::named("Alex".into())];
+        target(&mut app, Action::RemoveProfile(0));
+        click(&mut app);
+        assert!(app.statistics.profile_delete_target.is_some());
+        app.mouse_wheel(winit::event::MouseScrollDelta::LineDelta(0.0, -1.0));
+        assert_eq!(app.statistics.profile_cursor, 59);
     }
 
     #[test]

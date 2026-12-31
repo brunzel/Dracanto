@@ -486,7 +486,7 @@ pub fn menu(
 ) {
     let s = viewport_scale(w, h);
     let x = w * 0.07;
-    let row_w = 380.0 * s;
+    let row_w = 452.0 * s;
     {
         label(
             text,
@@ -529,7 +529,7 @@ pub fn menu(
             text,
             gpu,
             list,
-            tr("Tonight, the stage"),
+            tr("Your turn"),
             x,
             174.0 * s,
             FontSpec::heading(66.0 * s),
@@ -540,28 +540,17 @@ pub fn menu(
             text,
             gpu,
             list,
-            tr("belongs to you."),
+            tr("on stage"),
             x,
             250.0 * s,
             FontSpec::heading(66.0 * s),
             ACCENT,
             w * 0.6,
         );
-        label(
-            text,
-            gpu,
-            list,
-            crate::mascot::greeting(),
-            x,
-            343.0 * s,
-            FontSpec::body(23.0 * s),
-            TEXT_DIM,
-            w * 0.55,
-        );
     }
-    let top = 394.0 * s;
+    let top = 389.0 * s;
     // The rows end above the hint, however many there are.
-    let step = (276.0 / menu.items.len().max(1) as f32).min(56.0) * s;
+    let step = (270.0 / menu.items.len().max(1) as f32).min(67.0) * s;
     let row_h = step - (8.0 * s).min(step * 0.14);
     for (i, (entry, icon)) in menu.items.iter().enumerate() {
         let group_start = list.items.len();
@@ -603,14 +592,60 @@ pub fn menu(
         let rect = Rect::new(x, y, row_w, row_h);
         let font = FontSpec::body(23.0 * s);
         let caption = tr(entry.title());
-        button_content(text, gpu, list, caption, rect, font, ink, Some(icon));
+        let symbol = Rect::new(x + 19.0 * s, rect.centery() - 13.0 * s, 26.0 * s, 26.0 * s);
+        draw_icon(list, icon, symbol, ink);
+        let start = x + 61.0 * s;
+        let width = row_w - 104.0 * s;
+        if let Some(subtitle) = crate::mode_cards::preview(*entry) {
+            label(
+                text,
+                gpu,
+                list,
+                caption,
+                start,
+                y + 3.0 * s,
+                font,
+                ink,
+                width,
+            );
+            label(
+                text,
+                gpu,
+                list,
+                &subtitle,
+                start,
+                y + 33.0 * s,
+                FontSpec::body(15.0 * s),
+                if filled { ink } else { TEXT_DIM },
+                width,
+            );
+            let arrow = Rect::new(
+                rect.right() - 35.0 * s,
+                rect.centery() - 9.0 * s,
+                18.0 * s,
+                18.0 * s,
+            );
+            draw_icon(list, "arrow_right", arrow, ink);
+        } else {
+            label(
+                text,
+                gpu,
+                list,
+                caption,
+                start,
+                rect.centery() - 14.0 * s,
+                font,
+                ink,
+                width,
+            );
+        }
         crate::motion::mark_group(group_start, list.items.len(), i, rect, Action::Menu(i));
     }
     label(
         text,
         gpu,
         list,
-        hint,
+        &crate::pad::with_phones(hint),
         x,
         h - 42.0 * s,
         FontSpec::body(17.0 * s),

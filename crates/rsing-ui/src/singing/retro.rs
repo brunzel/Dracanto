@@ -111,6 +111,14 @@ impl Stage {
         Rect::new(strip.right() - w, strip.y, w, strip.h - 13.0 * s)
     }
 
+    /// Keep each compact card with its singer's lines, even in two columns.
+    fn slim_card(&self, place: &Place) -> Rect {
+        let strip = place.strip;
+        let h = (40.0 * self.scale).min(strip.h);
+        let w = (280.0 * self.scale).min(strip.w);
+        Rect::new(strip.x, strip.centery() - h / 2.0, w, h)
+    }
+
     fn rating(&self, place: &Place) -> Rect {
         let (s, box_) = (self.scale, self.score(place));
         Rect::new(box_.x, box_.bottom() + 2.0 * s, box_.w, 10.0 * s)
@@ -298,8 +306,8 @@ pub(super) fn draw(
         .map_or(0.0, |_| crate::count_in::covered(w, h));
     // The views leave out the same things as on the normal screen.
     let full = show.view(StageView::Full);
-    let named = 1.0 - show.view(StageView::Lyrics);
-    let (notes, scores) = (notes * named, scores * named);
+    let focus = show.view(StageView::Focus);
+    let notes = notes * (1.0 - show.view(StageView::Lyrics));
     let lively = show.options().effects && !crate::motion::policy().reduced() && full > 0.5;
 
     let start = list.items.len();
@@ -337,22 +345,27 @@ pub(super) fn draw(
     list.present_since(start, [0.0, 0.0], notes);
 
     let start = list.items.len();
-    for place in &stage.places {
+    for place in stage.places.iter().filter(|_| full > 0.0) {
         draw_bubble(text, gpu, list, &stage, place, view);
     }
     let points = list.items.len();
-    for place in stage.places.iter().filter(|_| scores > 0.0) {
+    for place in stage.places.iter().filter(|_| full * scores > 0.0) {
         draw_score(text, gpu, list, &stage, place, view, show);
     }
-    let praise = list.items.len();
     if let Some(feedback) = view.feedback.filter(|_| scores * full > 0.0) {
         for place in &stage.places {
             draw_praise(text, gpu, list, &stage, place, feedback, show.streaks);
         }
     }
-    list.present_since(praise, [0.0, 0.0], full);
     list.present_since(points, [0.0, 0.0], scores);
-    list.present_since(start, [0.0, 0.0], entered * named);
+    list.present_since(start, [0.0, 0.0], entered * full);
+    if focus * scores > 0.0 {
+        let start = list.items.len();
+        for place in &stage.places {
+            draw_slim_card(text, gpu, list, stage.slim_card(place), view, place.player);
+        }
+        list.present_since(start, [0.0, 0.0], entered * focus * scores);
+    }
 
     let start = list.items.len();
     for (sheet, &bar) in sheets.iter().zip(&stage.lyrics) {
@@ -403,12 +416,12 @@ pub(super) fn draw(
 
     let start = list.items.len();
     let song = &view.voices[sheets[0].voice].song;
-    let buttons = hud_controls(text, view.difficulty, view.can_skip, w, h);
+    let buttons = view.controls(text, show, w, h);
     draw_header(text, gpu, list, song, buttons, show, w, w, h);
     if show.recording {
         draw_recording(text, gpu, list, w, h);
     }
-    crate::stage_extras::draw_vocals(view.vocals, text, gpu, list, w, h);
+    crate::stage_extras::draw_vocals(view.vocal_hint, text, gpu, list, w, h);
     let bar = list.items.len();
     draw_time(text, gpu, list, &stage, sheets, view, show);
     list.present_since(bar, [0.0, 0.0], time);
@@ -673,7 +686,8 @@ fn draw_line_stars(
     }
 }
 
-/// After a pause: the part of the line that was sung already is dim.
+/// Mark the return after a pause. Retro has no panel behind the notes,
+/// so a veil over the sung part would also darken the video.
 fn draw_run_up(
     list: &mut DrawList,
     sheet: &Sheet,
@@ -693,7 +707,6 @@ fn draw_run_up(
         .map(|frame| frame.x(goal_ms));
     if let Some(goal) = goal {
         let (y, h) = (r.y - 6.0 * s, r.h + 12.0 * s);
-        list.rrect(r.x, y, goal - r.x, h, 8.0 * s, SCRIM.with_alpha(0.4));
         list.line(goal, y, goal, y + h, 2.0 * s, ACCENT2.with_alpha(0.8));
     }
 }
@@ -897,7 +910,7 @@ fn draw_time(
 ) {
     let s = stage.scale;
     // Leave the left of the footer to the persistent vocal control.
-    let r = stage.footer(view.vocals.source != rsing_audio::VocalSource::Off);
+    let r = stage.footer(view.vocal_hint.source != rsing_audio::VocalSource::Off);
     list.rrect(r.x, r.y, r.w, r.h, r.h / 2.0, SCRIM.with_alpha(0.88));
     let font = FontSpec::body(15.0 * s);
     let track = time_track(r, text.measure("-00:00", font, None).0, s);
@@ -981,6 +994,13 @@ mod tests {
                 for place in &stage.places {
                     assert!(singers[place.storey].contains(&place.player));
                     taken.extend([place.strip, place.lines]);
+                    let compact = stage.slim_card(place);
+                    assert!(
+                        compact.y >= place.strip.y
+                            && compact.bottom() <= place.strip.bottom() + 0.01
+                    );
+                    assert!(!overlap(compact, place.lines));
+                    assert!(!overlap(compact, stage.score(place)));
                     let s = stage.scale;
                     assert!(place.lines.h > 80.0 * s, "{singers:?} {w}x{h}");
                     assert!(place.strip.h > 36.0 * s, "{singers:?} {w}x{h}");
@@ -1055,6 +1075,73 @@ mod tests {
         };
         assert!(b.lines.y > a.lines.y && b.lines.x == a.lines.x);
         assert!(c.lines.y == a.lines.y && c.lines.x > a.lines.x);
+    }
+
+    #[test]
+    fn retro_view_replaces_the_score_box_even_without_effects() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            eprintln!("no GPU adapter - skipping");
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 16 0 a\nE");
+        let voices = SongVoice::all(&song);
+        let view = GameplayView {
+            samples: &[Vec::new(), Vec::new()],
+            names: &["Kim".into(), "Sam".into()],
+            scores: &[803, 864],
+            ..GameplayView::new(&voices)
+        };
+        let stage = Stage::new(&[vec![0, 1]], 1280.0, 720.0);
+        for selected in StageView::ALL {
+            let mut show = Show::new(selected);
+            show.set_options(crate::stage_extras::StageOptions {
+                screen: rsing_library::SingScreen::Retro,
+                effects: false,
+                ..*show.options()
+            });
+            let mut list = DrawList::new();
+            crate::gameplay::draw_gameplay(
+                &mut text, &gpu, &mut list, 500.0, &view, &mut show, 1280.0, 720.0,
+            );
+            let drawn = |r: Rect| {
+                list.items
+                    .iter()
+                    .any(|item| item.pos_size == [r.x, r.y, r.w, r.h])
+            };
+            for place in &stage.places {
+                assert_eq!(drawn(stage.score(place)), selected == StageView::Full);
+                assert_eq!(drawn(stage.slim_card(place)), selected == StageView::Focus);
+            }
+        }
+    }
+
+    #[test]
+    fn resuming_marks_the_entry_without_shading_the_note_lines() {
+        let song = rsing_format::parse_song("#BPM:120\n#GAP:0\n: 0 8 0 a\n: 8 8 5 b\nE");
+        let voices = SongVoice::all(&song);
+        let view = GameplayView {
+            samples: &[Vec::new()],
+            ..GameplayView::new(&voices)
+        };
+        let layout = StageLayout::new(1, false, 1280.0, 720.0);
+        let sheet = Sheet::new(&view, 0, 0, &layout, 500.0, None);
+        let stage = Stage::new(&[vec![0]], 1280.0, 720.0);
+        let place = &stage.places[0];
+        let goal = 1_000.0;
+        let mut list = DrawList::new();
+        draw_run_up(&mut list, &sheet, place, sheet.now_ms, goal, stage.scale);
+        let [marker] = list.items.as_slice() else {
+            panic!("only the entry marker belongs over the notes");
+        };
+        assert_eq!(marker.params[0], rsing_render::KIND_LINE);
+        let [x, top, end, bottom] = marker.aux;
+        assert_eq!(x, end);
+        assert_eq!(x, place.lines.centerx());
+        assert!(top <= place.lines.y && bottom >= place.lines.bottom());
+        list.items.clear();
+        draw_run_up(&mut list, &sheet, place, goal, goal, stage.scale);
+        assert!(list.items.is_empty());
     }
 
     /// The lines have another pitch for every line of the song. The letters follow.

@@ -1,5 +1,4 @@
-//! After a pause: the number that counts while the song still stands, and the
-//! seconds between the place to which it went back and the one where singing goes on.
+//! Countdown over the paused notes or the lead-in to a medley excerpt.
 
 use crate::motion;
 use crate::sheet::x_for;

@@ -1,15 +1,14 @@
 # Open Mic
 
-For an evening without a plan: a picture with a QR code hangs on the wall, guests scan it and
-choose songs on their phones. Whoever wants the same song sings together. Nothing has to be
-installed on the phones. iPads and other tablets work the same way.
+In Open Mic, guests pick songs on their phones. Choose the same song to sing together.
+All you need is a browser on a phone or tablet.
 
-![Open Mic on the computer: the picture for the phones, the queue and the guests](pictures/open-mic.jpg)
+![Open Mic with the QR code, song queue and guest list](pictures/open-mic.jpg)
 
 ## Set up the evening
 
 1. Connect the computer and the phones to the same Wi-Fi.
-2. Choose **Party** in the main menu, then **Open Mic**. The picture is on the left.
+2. Choose **Party** in the main menu, then **Open Mic**. The QR code is on the left.
 3. Press `P` to print it. It stays valid when you restart the game, as long as the computer
    keeps its address in the network.
 4. Choose the number of rounds with `←` and `→`, or leave it at **Open end**.
@@ -19,8 +18,8 @@ keep devices apart from each other.
 
 ## Sign in with the phone
 
-1. Scan the picture with the camera and open the link.
-2. The phone warns once, because the computer signs its page itself. Go on anyway.
+1. Scan the QR code with the camera and open the link.
+2. The game signs its own local certificate. If you see a warning, check that the address matches the QR code you just scanned.
 3. Enter your name and tap **Sign in**.
 
 The page is in German on a phone set to German, otherwise in English.
@@ -34,6 +33,7 @@ The page **Songs** has the whole library:
 
 - Search for what you know about the song, as in the [song selection](song-selection.md#search): title, artist,
   year, language, genre or words from the lyrics, in any order. A song that is not found by its names says why.
+  If you turn off searching the lyrics in the game, the phones skip them too.
 - The button below the search shows what the song list of the game shows: favorites, new songs, your
   playlists, and the songs by folder, genre, decade, language, edition or artist. The list beside it
   sorts them. This changes nothing in the game.
@@ -51,13 +51,13 @@ The page **Party** tells you what comes next:
 - If somebody else wants the same song, you are a group and stand in the queue.
 - If nobody joins, tap **I also sing alone**. Your wish stands in the queue then, and others can still
   join. **Only with others** takes this back.
-- Whoever has not sung for longest sings next, and somebody new comes before everybody who has sung.
+- New singers go first. After that, the singer who has waited longest goes next.
   So five wishes do not mean five songs in a row, and your place can change while you wait.
 - For a group, the turn of its first guest counts. If two have waited equally long, the older wish
   goes first. You lose nothing if somebody joins only later, but whoever sings along has sung, too.
 - Nobody sings twice in a row while others are ready. A song that was stopped before its end does not
   count.
-- Under **Looking for others** you see the wishes of others. Tap one and choose **Sing along** to join.
+- Under **Open duets and groups** you see the wishes of others. Tap one and choose **Sing along** to join.
   A song has room for six singers.
 - Below every wish you see how long it has waited, in the game as well. Where you sing, the line is
   colored and has the sign **You sing this**.
@@ -95,6 +95,7 @@ seconds, and whether every microphone works. The song waits until somebody start
 
 If somebody is just getting a drink, choose **Later** or press `L`: the next group sings first, and
 this one comes right after it. `Esc` puts the group back at the head of the queue.
+If you opened the microphone check from the standings, you return to the standings.
 
 Your voice stays on your phone. Only pitch and loudness go to the computer, so
 [recordings](camera-and-recording.md) do not contain it.
@@ -108,6 +109,8 @@ Your voice stays on your phone. Only pitch and loudness go to the computer, so
   a voice was heard in it since the group was called. So sing or say something. Meanwhile, the
   music of the background is quiet.
 - The results close after 20 seconds. If you press a key or turn their pages, they stay open.
+  Choose **Open Mic** to return to the standings. The organizer can also stop or restart
+  the countdown from a phone while the results are open.
 
 The game and the phones of the singers count down. `A` or **Stop** ends this, and the same turns it on
 again. On the page of the microphones, `Space` does it as well. `Esc` puts the group back, and nothing starts
@@ -118,13 +121,22 @@ phones is open, nor after the last round. The game remembers your choice for the
 
 First come the results as always, then the standings of the evening. The average counts,
 because nobody sings equally often. If a microphone failed, or if you went on without a lost
-phone, that song does not count for its singer. `Tab` shows the standings between two songs. After the last round
+phone, that song does not count for its singer. `Tab` shows the standings between two songs.
+Use `↑` and `↓` to page through longer standings. Press `Tab` or `Esc` to return to the queue.
+From the queue, press `Esc` to leave Open Mic. After the last round
 the winner is announced. Then you can go on without an end, or begin **New standings**. All wishes stay.
+
+## Set up microphones
+
+Choose **Microphones** at the top right or press `M` or LB/L1 on the controller. You can do
+this from the queue, standings or microphone check before a song. No song starts
+automatically while you change settings. Press `Esc` to return to the same page.
 
 ## Go on another day
 
-The game keeps the evening: guests, wishes, queue, standings, rounds and organizers. You can leave the page
-at any time, and nothing asks you. As long as the game runs, the card of **Open Mic** leads straight back.
+When you leave, the game saves guests, wishes, queue, standings, rounds and organizers.
+Choose **Open Mic** to return. If Dracanto has no write access, you will see a message
+in the Party menu. In that case you can resume the evening only until you quit the game.
 
 After a restart, even if the computer was suddenly off, the card says how many songs were sung. `Enter`
 opens a small page then:
@@ -158,7 +170,9 @@ it for this phone. It forgets it when somebody signs in there with another name.
 
 ## Phones in the rest of the game
 
-`F10` shows the picture on every screen, so phones can be microphones for the other modes, too.
+`F10` shows the QR code and the names of connected guests. With more than four guests,
+turn pages with `PgUp` and `PgDn` or the triggers. In [party setup](party.md#sign-in-with-your-phone)
+you can give these guests empty places.
 Every phone belongs to its person: choose your name on the phone, and it is your microphone
 wherever you play. A phone that was away works again as soon as it is back, also after the next
 start of the game. If it goes away during a song, [the song pauses](microphones.md#when-a-phone-is-gone-during-a-song).

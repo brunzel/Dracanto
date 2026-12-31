@@ -1,5 +1,6 @@
 //! The microphone page, and the microphones that listen before a song.
 
+use super::contest_break::{round_inputs, RoundInput};
 use super::delay_test::{self, Card, DelayTest, Finding};
 use super::*;
 use rsing_library::{
@@ -8,6 +9,7 @@ use rsing_library::{
 };
 use rsing_platform::mic::{self, InputDevices, MicCapture, MicState, MAX_PLAYERS};
 use rsing_render::DANGER;
+use rsing_ui::contest_screen::MicSignal;
 use rsing_ui::mic_test::{self, mic_notice, MUTED_HELP, OFFSET_CLICK_MS, OFFSET_TEST_MS};
 use rsing_ui::MicField;
 
@@ -106,6 +108,8 @@ pub(super) struct SetupMic {
     detectors: Vec<rsing_pitch::Hybrid>,
     pitches: Vec<Vec<mic::RemotePitch>>,
     inputs: Vec<Option<(String, i64)>>,
+    /// A different singer on the same wired channel starts with a clean trace.
+    round_singers: Vec<String>,
 }
 
 impl SetupMic {
@@ -125,6 +129,7 @@ impl SetupMic {
                 .collect(),
             pitches: Vec::new(),
             inputs: Vec::new(),
+            round_singers: Vec::new(),
         }
     }
 
@@ -138,28 +143,46 @@ impl SetupMic {
         }
     }
 
+    fn clear_voice(&mut self, player: usize) {
+        self.traces[player] = Default::default();
+        self.voiced_ms[player] = 0.0;
+        self.heard[player] = false;
+        self.levels[player] = 0.0;
+        self.detectors[player].reset();
+    }
+
     fn update(
         &mut self,
         players: usize,
         inputs: &mic::Assignments,
         settings: &rsing_library::Settings,
     ) {
-        // How much a level falls per block, so that it does not flicker.
-        const FALL: f32 = 0.12;
         listen(&mut self.mic, players, inputs);
         self.mic.set_gain_db(settings.singing.mic_gain_db as f64);
         self.states = self.mic.states();
         let sound = self.mic.read_available();
         let phones = self.mic.read_remote();
-        let inputs = self.mic.inputs();
+        self.observe(self.mic.inputs(), sound, phones, settings);
+    }
+
+    fn observe(
+        &mut self,
+        inputs: Vec<Option<mic_test::Assignment>>,
+        mut sound: Vec<Vec<f32>>,
+        mut phones: Vec<Vec<mic::RemotePitch>>,
+        settings: &rsing_library::Settings,
+    ) {
+        // How much a level falls per block, so that it does not flicker.
+        const FALL: f32 = 0.12;
         if inputs != self.inputs {
-            for (player, heard) in self.heard.iter_mut().enumerate() {
-                let same = inputs.get(player) == self.inputs.get(player);
-                *heard &= same;
-                if !same {
-                    self.traces[player] = Default::default();
-                    self.voiced_ms[player] = 0.0;
-                    self.detectors[player].reset();
+            for (player, (samples, pitches)) in sound.iter_mut().zip(&mut phones).enumerate() {
+                if inputs.get(player) != self.inputs.get(player) {
+                    self.clear_voice(player);
+                    // This batch may still contain samples from the old routing.
+                    if self.inputs.get(player).is_some_and(Option::is_some) {
+                        samples.clear();
+                        pitches.clear();
+                    }
                 }
             }
             self.inputs = inputs;
@@ -179,6 +202,48 @@ impl SetupMic {
         }
         self.sound = sound;
         self.pitches = phones;
+    }
+
+    fn round(
+        &mut self,
+        singers: Vec<String>,
+        seats: Vec<RoundInput>,
+        settings: &rsing_library::Settings,
+        labels: &mut Vec<(String, bool)>,
+        signals: &mut Vec<MicSignal>,
+    ) {
+        for (i, seat) in seats.into_iter().enumerate() {
+            let mut live = false;
+            let label = match seat {
+                RoundInput::Waiting => (String::new(), true),
+                RoundInput::Missing(problem) => (tr(problem).into(), false),
+                RoundInput::Ready { source, phone } => {
+                    let matches = self.inputs.get(i).and_then(Option::as_ref) == Some(&source);
+                    live = matches && self.states[i] == MicState::Works;
+                    if let Some(problem) = mic_notice(self.states[i]).filter(|_| matches) {
+                        (tr(problem).into(), false)
+                    } else if phone {
+                        (tr("Phones").into(), true)
+                    } else {
+                        (format!("{} · {}", source.0, source.1 + 1), true)
+                    }
+                }
+            };
+            if !live || self.round_singers.get(i) != singers.get(i) {
+                self.clear_voice(i);
+                self.sound[i].clear();
+                self.pitches[i].clear();
+            }
+            labels.push(label);
+        }
+        self.round_singers = singers;
+        self.trace(settings);
+        let now = mic::clock_ms();
+        signals.extend((0..self.round_singers.len()).map(|i| MicSignal {
+            level: self.levels[i],
+            note: self.traces[i].pitch(now).map(rsing_pitch::pitch_to_note),
+            sung: self.traces[i].lines(now),
+        }));
     }
 
     /// Find out what everybody sings. Only a page that shows it needs that.
@@ -279,7 +344,7 @@ impl PitchTestSession {
 
     fn can_measure(&self) -> bool {
         let works = self.state.mics[self.state.current] == MicState::Works;
-        works && !self.state.devices.is_empty()
+        works && !self.input().0.is_empty()
     }
 
     /// The microphone of the selected player: the page changes its delay.
@@ -320,7 +385,9 @@ impl PitchTestSession {
         }
         let test = self.delay_test.as_ref()?;
         let input = test.input.clone();
-        if !self.shows(&input, test.player) {
+        // The channel still belongs to the player while a transfer is pending.
+        // Do not play test tones or commit a measurement behind the dialog.
+        if self.state.transfer().is_some() || !self.shows(&input, test.player) {
             self.stop_delay_test();
             return None;
         }
@@ -450,9 +517,51 @@ impl App {
     /// Open the mic test screen with the saved assignments and a live
     /// capture of all players.
     pub(super) fn start_pitch_test(&mut self) {
+        self.reset_dialog_focus();
         self.rest_song_mics();
+        self.setup_mic = None;
+        self.contest.mic_signals.clear();
         self.pitch_test = Some(PitchTestSession::new(&self.settings, &self.inputs()));
         self.game.state = AppState::PitchTest;
+    }
+
+    pub(super) fn mic_transfer_open(&self) -> bool {
+        self.game.state == AppState::PitchTest
+            && self
+                .pitch_test
+                .as_ref()
+                .is_some_and(|session| session.state.transfer().is_some())
+    }
+
+    /// Cancel is the initial choice. No setting or capture changes until a
+    /// confirmation, even when the channel was selected with the wheel.
+    pub(super) fn mic_transfer_key(&mut self, key: KeyCode) {
+        let Some(choice) = self.confirm_choice(key) else {
+            return;
+        };
+        self.reset_dialog_focus();
+        let inputs = self.inputs();
+        let Some(session) = self.pitch_test.as_mut() else {
+            return;
+        };
+        session.state.follow(&inputs);
+        let accept = choice == rsing_ui::ConfirmChoice::Abort;
+        if let Some(request) = session.state.resolve_transfer(accept) {
+            for (&seat, input) in session.state.saved() {
+                if !inputs.contains_key(&seat)
+                    && seat != request.player as i64
+                    && !input.0.is_empty()
+                {
+                    self.settings.channel_map.insert(seat, input.clone());
+                }
+            }
+            for other in request.owners {
+                self.player_inputs.0[other] = None;
+                self.keep_input(other as i64, Default::default());
+            }
+            self.keep_input(request.player as i64, request.input);
+            self.save_settings();
+        }
     }
 
     /// Keep an assignment change. The capture follows with the next frame.
@@ -557,25 +666,46 @@ impl App {
     /// Leave the mic test.
     pub(super) fn stop_pitch_test(&mut self) {
         self.close_pitch_test();
+        if let Some(origin) = self.intermission.mic_origin.take() {
+            self.game.state = origin;
+            self.contest_devices();
+            return;
+        }
         self.game.state = AppState::Settings;
         self.wake_song_mics();
     }
 
     /// Follow the microphones on every screen that listens without a song.
     pub(super) fn update_microphones(&mut self, dt_ms: f64) {
-        let inputs = self.inputs();
+        self.contest.mic_signals.clear();
+        self.contest.mic_labels.clear();
+        let singers = self.singers();
+        let inputs = self.inputs_for(&singers);
         if let Some(session) = &mut self.pitch_test {
+            let confirming = session.state.transfer().is_some();
             session.state.follow(&inputs);
-            if let Some((input, delay_ms)) = session.update(dt_ms, &self.settings) {
+            let measurement = session.update(dt_ms, &self.settings);
+            if confirming && session.state.transfer().is_none() {
+                self.dialog_focus = Default::default();
+                self.pointer.cancel();
+                self.hit_screen = None;
+            }
+            if let Some((input, delay_ms)) = measurement {
                 phones::set_delay(&mut self.settings, &input, delay_ms);
                 self.save_settings();
             }
+            return;
         }
+        let round = self.in_contest()
+            && (self.game.state == AppState::ChallengeRound
+                || (self.game.state == AppState::Party
+                    && self.contest.page == rsing_ui::party_screen::Page::Round));
         let players = match self.game.state {
             AppState::PlayerSelect => self.player_select.num_players,
             AppState::Countdown if !self.game.session.karaoke => {
                 self.game.session.num_players.max(1)
             }
+            _ if round && singers.iter().any(|name| !name.is_empty()) => singers.len(),
             _ => match self.checked_players() {
                 Some(players) => players,
                 None => {
@@ -585,11 +715,29 @@ impl App {
             },
         };
         let setup = self.setup_mic.get_or_insert_with(SetupMic::new);
+        if !round {
+            for i in 0..setup.round_singers.len() {
+                setup.clear_voice(i);
+            }
+            setup.round_singers.clear();
+        }
         setup.update(players, &inputs, &self.settings);
-        if self.game.state == AppState::OpenMic {
+        if round {
+            let room = self.phone_desk.room();
+            let seats = round_inputs(&singers, &inputs, mic::input_devices().as_deref(), |name| {
+                room.map_or(rsing_phone::stage::Voice::NoPhone, |room| room.voice(name))
+            });
+            setup.round(
+                singers,
+                seats,
+                &self.settings,
+                &mut self.contest.mic_labels,
+                &mut self.contest.mic_signals,
+            );
+        } else if self.game.state == AppState::OpenMic {
             setup.trace(&self.settings);
         }
-        self.player_inputs.note(setup.mic.inputs());
+        self.player_inputs.note(setup.inputs.clone());
     }
 
     /// The song that is being sung takes over the delays of its microphones,
@@ -967,13 +1115,7 @@ pub(super) fn draw_pitch_test(
             );
         }
         // Summary line.
-        let summary = message(
-            "{device} · channel {channel}",
-            &[
-                ("device", dev_name.to_string()),
-                ("channel", channel_label(ch)),
-            ],
-        );
+        let summary = input_label(&dev_name, ch);
         let sfont = FontSpec::body(ui_height(w, h, 0.024));
         let (sw, sh) = text.measure(&summary, sfont, None);
         text_draw(
@@ -996,12 +1138,73 @@ pub(super) fn draw_pitch_test(
     } else if let Some(delay) = delay {
         draw_card(list, page.top, s);
         delay_test::draw(delay, gpu, text, list, page.top, s, hits);
+    } else if st.assignment_for(st.current).0.is_empty() {
+        draw_card(list, page.top, s);
+        card_line(
+            gpu,
+            text,
+            list,
+            page.top,
+            page.top.centery() - 15.0 * s,
+            tr("No microphone"),
+            FontSpec::body(24.0 * s),
+            rsing_render::TEXT,
+        );
     } else if st.mics[st.current] == MicState::Muted {
         draw_muted(gpu, text, list, page.top, s);
     } else {
         draw_pitch(st, gpu, text, list, page.pitch, s);
         draw_tuning(st, gpu, text, list, page.tuning, s);
     }
+}
+
+fn input_label(device: &str, ch: i64) -> String {
+    if device.is_empty() {
+        return tr("No microphone").into();
+    }
+    message(
+        "{device} · channel {channel}",
+        &[
+            ("device", device.to_owned()),
+            ("channel", channel_label(ch)),
+        ],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_transfer(
+    request: &mic_test::MicTransfer,
+    focus: rsing_ui::ConfirmChoice,
+    gpu: &Gpu,
+    text: &mut TextRenderer,
+    list: &mut DrawList,
+    w: f32,
+    h: f32,
+    hits: &mut Vec<HitRegion>,
+) {
+    use rsing_ui::ConfirmChoice::{Abort, Resume};
+    let player = |i: usize| ("player", format!("P{}", i + 1));
+    let title = message(
+        "Assign this channel to {player}?",
+        &[player(request.player)],
+    );
+    let mut body = input_label(&request.input.0, request.input.1);
+    for &owner in &request.owners {
+        body.push('\n');
+        body.push_str(&message(
+            "{player} will be left without a microphone.",
+            &[player(owner)],
+        ));
+    }
+    hits.clear();
+    draw_confirm_overlay(&title, &body, gpu, text, list, w, h);
+    let buttons = [
+        (tr("Cancel"), Command::Back, Resume),
+        (tr("Take over"), Command::Confirm, Abort),
+    ];
+    let rects = confirmation_layout(text, &body, w, h)
+        .buttons(buttons.len(), rsing_ui::viewport_scale(w, h));
+    mouse::draw_buttons(rects, &buttons, Some(focus), gpu, text, list, w, h, hits);
 }
 
 /// The rows of the list that are shown. After many parties, only the ones around the
@@ -1547,6 +1750,64 @@ mod tests {
     }
 
     #[test]
+    fn taking_a_channel_is_modal_cancelable_and_persistent() {
+        use crate::gamepad::tests::{press, KeysAgain};
+        use rsing_platform::gamepad::Button;
+        let _keys = KeysAgain;
+        let mut game = Saving::new("take-channel");
+        let left = ("Radio".to_string(), 0);
+        let right = ("Radio".to_string(), 1);
+        let old = mic::Assignments::from([(0, left.clone()), (1, right.clone())]);
+        game.0
+            .player_inputs
+            .note(vec![Some(left.clone()), Some(right.clone())]);
+        game.0.settings.channel_map = old.clone();
+        game.0.start_pitch_test();
+        game.0
+            .pitch_test
+            .as_mut()
+            .unwrap()
+            .show_devices(devices(&["Radio", "Laptop"]));
+        let pick = Action::MicChannel(0, 1);
+        game.0.mouse_action(pick);
+        assert!(game.0.mic_transfer_open());
+        assert_eq!(game.0.dialog_focus, rsing_ui::ConfirmChoice::Resume);
+        game.0.mouse_action(Action::MicPlayer(4));
+        game.0.key_down(KeyCode::Digit3, None);
+        assert_eq!(game.0.pitch_test.as_ref().unwrap().state.current, 0);
+        game.0.key_down(KeyCode::Enter, None);
+        assert!(!game.0.mic_transfer_open());
+        assert_eq!(game.0.settings.channel_map, old);
+        assert!(!game.1.exists());
+        game.0.mouse_action(pick);
+        game.0.mouse_button(winit::event::MouseButton::Right, true);
+        assert!(!game.0.mic_transfer_open());
+        assert_eq!(game.0.game.state, AppState::PitchTest);
+        assert_eq!(game.0.settings.channel_map, old);
+        game.0.key_down(KeyCode::Digit1, None);
+        press(&mut game.0, Button::Right);
+        assert!(game.0.mic_transfer_open());
+        press(&mut game.0, Button::East);
+        assert_eq!(game.0.settings.channel_map, old);
+        game.0.mouse_action(pick);
+        press(&mut game.0, Button::Right);
+        press(&mut game.0, Button::South);
+        assert!(!game.0.mic_transfer_open());
+        let saved = game.saved();
+        assert!(game.0.player_inputs.of(1).is_none());
+        assert_eq!(saved.channel_map[&0], right);
+        assert_eq!(saved.channel_map[&1], mic_test::Assignment::default());
+        let mut reopened = PitchTestSession::new(&saved, &saved.channel_map);
+        reopened.show_devices(devices(&["Laptop", "Radio"]));
+        assert_eq!(reopened.state.assignment_for(0), right);
+        assert_eq!(
+            reopened.state.assignment_for(1),
+            mic_test::Assignment::default()
+        );
+        assert_eq!(input_label("", 0), tr("No microphone"));
+    }
+
+    #[test]
     fn every_change_on_the_microphone_page_is_saved_at_once() {
         // Cmd+Q ends the program without leaving the page first.
         let mut game = Saving::new("page");
@@ -1554,8 +1815,14 @@ mod tests {
         let session = game.0.pitch_test.as_mut().unwrap();
         session.show_devices(devices(&["Built-in", "USB"]));
         game.0.key_down(KeyCode::ArrowDown, None);
+        assert!(game.0.mic_transfer_open());
+        game.0.mouse_action(Action::Command(Command::Confirm));
         assert_eq!(game.saved().channel_map[&0], ("USB".to_string(), 0));
         game.0.key_down(KeyCode::ArrowRight, None);
+        if game.0.mic_transfer_open() {
+            game.0.key_down(KeyCode::ArrowRight, None);
+            game.0.key_down(KeyCode::Enter, None);
+        }
         assert_eq!(game.saved().channel_map[&0], ("USB".to_string(), 1));
 
         for _ in 0..3 {
@@ -1786,6 +2053,13 @@ mod tests {
             app.key_down(end, None);
             app.update_microphones(16.0);
             assert!(!running(app), "{end:?}");
+            if end == KeyCode::ArrowDown {
+                assert!(app.mic_transfer_open());
+                assert!(!app.pitch_test.as_ref().unwrap().measures());
+                app.key_down(KeyCode::Escape, None);
+                assert!(!app.mic_transfer_open());
+                assert!(app.settings.channel_map.is_empty());
+            }
         }
 
         // The loudspeakers of a test do not play. That changes no setting.
@@ -1820,10 +2094,13 @@ mod tests {
         assert!(app.settings.mic_delays.is_empty());
         let session = app.pitch_test.as_mut().unwrap();
         session.show_devices(devices(&["Radio", "Laptop"]));
-        for (player, channel) in [(0, 0), (1, 1), (2, 1)] {
-            session.state.select_player(player);
-            session.state.select_input(0, Some(channel));
-        }
+        // Old settings could already have two players on the same input.
+        let saved = mic::Assignments::from([
+            (0, ("Radio".into(), 0)),
+            (1, ("Radio".into(), 1)),
+            (2, ("Radio".into(), 1)),
+        ]);
+        session.state.follow(&saved);
         let shown = |app: &App| {
             let state = &app.pitch_test.as_ref().unwrap().state;
             let delay = |p| app.settings.mic_delay_of(Some(&state.assignment_for(p)));
@@ -1838,6 +2115,7 @@ mod tests {
         // Whoever takes over a microphone takes over its delay.
         let state = &mut app.pitch_test.as_mut().unwrap().state;
         state.select_input(0, Some(1));
+        assert_eq!(state.resolve_transfer(true).unwrap().owners, [1, 2]);
         assert_eq!(shown(app)[0], 150);
     }
 
@@ -1868,6 +2146,172 @@ mod tests {
             assert!(first.abs_diff(rate / 2) < 10, "{first}");
             assert!(last < rate * 52 / 100, "{last}");
         }
+    }
+
+    #[test]
+    fn the_round_keeps_empty_seats_and_shares_its_capture_with_the_countdown() {
+        use rsing_library::{stats::Person, ContestKind};
+        use rsing_ui::{
+            contest::{Game, Start},
+            party_screen::Page,
+        };
+        for kind in ContestKind::ALL {
+            let mut app = app();
+            let teams = if kind.limits().teams.is_some() {
+                vec![vec![0, 1], vec![2, 3]]
+            } else {
+                Vec::new()
+            };
+            app.contest.begin(
+                Game::start(Start {
+                    kind,
+                    people: (0..4)
+                        .map(|p| Person::guest(format!("Singer {p}")))
+                        .collect(),
+                    teams,
+                    at_once: 2,
+                    rounds: 2,
+                    options: Default::default(),
+                    medley_songs: 0,
+                    seed: 1,
+                })
+                .unwrap(),
+            );
+            app.show_contest(Page::Round);
+            let game = app.contest.game.as_mut().unwrap();
+            let core = game.core_mut();
+            let second = core.current().unwrap().seats[1].singer.unwrap();
+            core.rounds[0].seats[0].singer = None;
+            let names = app.singers();
+            assert_eq!(
+                names,
+                [String::new(), format!("Singer {second}")],
+                "{kind:?}"
+            );
+            app.update_microphones(16.);
+            assert_eq!(app.contest.mic_signals.len(), 2);
+            assert!(app.contest.mic_signals[0].sung.is_empty());
+            assert!(app.contest.mic_labels[0].0.is_empty());
+            app.open_contest_mics();
+            assert!(app.setup_mic.is_none());
+            assert_eq!(app.singers(), names);
+            app.update_microphones(16.);
+            assert!(app.contest.mic_signals.is_empty() && app.setup_mic.is_none());
+            app.stop_pitch_test();
+            app.update_microphones(16.);
+            assert!(app.setup_mic.is_some() && app.pitch_test.is_none());
+            app.show_contest(Page::Table);
+            app.update_microphones(16.);
+            assert!(app.contest.mic_signals.is_empty() && app.setup_mic.is_none());
+            app.show_contest(Page::Round);
+            app.update_microphones(16.);
+            let capture = app.setup_mic.as_ref().unwrap().detectors.as_ptr();
+            app.game.state = AppState::Countdown;
+            app.update_microphones(16.);
+            assert!(app.contest.mic_signals.is_empty());
+            let setup = app.setup_mic.as_ref().unwrap();
+            assert!(setup.round_singers.is_empty());
+            assert_eq!(setup.detectors.as_ptr(), capture);
+            let _mic = app.take_mic(2);
+            assert!(app.setup_mic.is_none());
+        }
+    }
+
+    #[test]
+    fn the_round_draws_only_the_voice_of_the_current_singer_and_channel() {
+        use rsing_phone::stage::Voice;
+        let mut devices = devices(&["USB", "Mobile"]).unwrap();
+        Arc::make_mut(&mut devices).list[1].remote = true;
+        let usb = ("USB".to_owned(), 0);
+        let phone = ("Mobile".to_owned(), 0);
+        let mut setup = SetupMic::new();
+        let settings = rsing_library::Settings::default();
+        let sound: Vec<_> = (0..BLOCK_SIZE)
+            .map(|i| {
+                let phase = std::f64::consts::TAU * 220.0 * i as f64 / f64::from(SAMPLE_RATE);
+                (0.25 * phase.sin()) as f32
+            })
+            .collect();
+        let frame = |setup: &mut SetupMic,
+                     names: [&str; 2],
+                     source: [mic_test::Assignment; 2],
+                     voice: Voice| {
+            let names = names.map(str::to_string).to_vec();
+            let map = mic::Assignments::from([(0, usb.clone()), (1, phone.clone())]);
+            let channels = round_inputs(&names, &map, Some(&devices), |name| {
+                if name == "Bob" {
+                    voice.clone()
+                } else {
+                    Voice::NoPhone
+                }
+            });
+            let pitch = |ago, pitch| mic::RemotePitch {
+                recorded_ms: mic::clock_ms() - ago,
+                pitch: Some(pitch),
+                level_db: -10.,
+            };
+            let remote = vec![pitch(65., 2.), pitch(25., 7.)];
+            setup.observe(
+                source.map(Some).to_vec(),
+                vec![sound.clone(), vec![]],
+                vec![vec![], remote],
+                &settings,
+            );
+            let (mut labels, mut signals) = (Vec::new(), Vec::new());
+            setup.round(names, channels, &settings, &mut labels, &mut signals);
+            (labels, signals)
+        };
+        let both = ["Ada", "Bob"];
+        let assigned = [usb.clone(), phone.clone()];
+        let (labels, _) = frame(&mut setup, both, assigned.clone(), Voice::On);
+        assert_eq!(
+            labels,
+            [("USB · 1".into(), true), (tr("Phones").into(), true)]
+        );
+        let (_, heard) = frame(&mut setup, both, assigned.clone(), Voice::On);
+        assert!(heard[0].level > 0. && !heard[0].sung.is_empty());
+        assert_eq!(heard[0].note.as_deref(), Some("A3"));
+        assert_eq!(heard[1].note.as_deref(), Some("G4"));
+        assert_eq!(heard[1].level, 1.);
+        assert_eq!(heard[1].sung[0].len(), 2);
+        assert!(heard[1].sung[0][0].1 > heard[1].sung[0][1].1);
+        let empty = |s: &MicSignal| s.level == 0. && s.sung.is_empty() && s.note.is_none();
+        let (_, changed) = frame(&mut setup, ["Cid", "Bob"], assigned.clone(), Voice::On);
+        assert!(empty(&changed[0]) && !empty(&changed[1]));
+        let (_, absent) = frame(&mut setup, ["", "Bob"], assigned.clone(), Voice::Away);
+        assert!(absent.iter().all(empty));
+        let (_, pending) = frame(&mut setup, both, [phone.clone(), usb.clone()], Voice::On);
+        assert!(pending.iter().all(empty));
+        setup.states[..2].copy_from_slice(&[MicState::Failed, MicState::Off]);
+        let (labels, failed) = frame(&mut setup, both, assigned, Voice::On);
+        assert!(failed.iter().all(empty));
+        assert!(labels.iter().all(|(_, ready)| !ready));
+    }
+
+    #[test]
+    fn a_shared_channel_never_duplicates_the_curve_on_other_cards() {
+        use rsing_phone::stage::Voice;
+        let devices = devices(&["USB"]);
+        let mut saved = mic::Assignments::new();
+        for i in [0, 1] {
+            saved.insert(i, ("USB".into(), 1));
+        }
+        let inputs = round_inputs(
+            &["Ada".into(), "Ben".into()],
+            &saved,
+            devices.as_deref(),
+            |_| Voice::NoPhone,
+        );
+        assert!(matches!(inputs[0], RoundInput::Ready { .. }));
+        assert!(matches!(inputs[1], RoundInput::Missing("No microphone")));
+        let mut single = devices.unwrap();
+        Arc::make_mut(&mut single).list[0].max_input_channels = 1;
+        let saved = mic::Assignments::from([(1, ("USB".into(), 0))]);
+        let inputs = round_inputs(&["Ada".into(), "Ben".into()], &saved, Some(&single), |_| {
+            Voice::NoPhone
+        });
+        assert!(matches!(inputs[0], RoundInput::Missing("No microphone")));
+        assert!(matches!(inputs[1], RoundInput::Ready { .. }));
     }
 
     #[test]

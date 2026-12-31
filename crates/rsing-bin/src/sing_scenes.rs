@@ -664,6 +664,15 @@ fn export_singing_scenes() {
         ("retro-large-six", 6, 28_500.0, StageView::Full, true),
         ("retro-failed", 2, 15_300.0, StageView::Full, false),
         ("retro-focus", 2, 21_600.0, StageView::Focus, false),
+        ("retro-controls", 2, 21_600.0, StageView::Full, false),
+        ("retro-controls-focus", 2, 21_600.0, StageView::Focus, false),
+        (
+            "normal-controls-focus",
+            2,
+            21_600.0,
+            StageView::Focus,
+            false,
+        ),
         ("retro-lyrics", 2, 21_600.0, StageView::Lyrics, true),
         ("retro-run-up", 2, 15_300.0, StageView::Full, false),
         ("vocals-solo", 1, 10_900.0, StageView::Full, true),
@@ -741,6 +750,10 @@ fn export_singing_scenes() {
                 rsing_ui::sheet::nearest_pitch(ms, &notes[player])
             });
         } else {
+            if name.contains("controls") {
+                sim.run_to(now - 300.0, voice);
+                sim.show.wake_controls();
+            }
             sim.run_to(now, voice);
         }
         let can_skip = sim.engine.skip(&sim.voices, now).is_some();
@@ -779,15 +792,19 @@ fn export_singing_scenes() {
                 view.points_stay = name.starts_with("points");
                 view.continues_at_ms = name.contains("run-up").then_some(now + 1_700.0);
                 view.counted_ms = name.contains("run-up").then_some(1_700.0);
+                if name.contains("controls-focus") {
+                    view.vocal_level = 0;
+                }
                 if name.contains("vocals") {
                     let late = name.contains("late");
-                    view.vocals = rsing_audio::VocalStatus {
+                    view.vocal_level = if late { 100 } else { 30 };
+                    view.vocal_hint = rsing_audio::VocalStatus {
                         source: if late {
                             rsing_audio::VocalSource::Preparing
                         } else {
                             rsing_audio::VocalSource::Separated
                         },
-                        level: if late { 100 } else { 30 },
+                        level: view.vocal_level,
                     };
                 }
             });

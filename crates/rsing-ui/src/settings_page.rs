@@ -13,9 +13,9 @@ use rsing_library::settings::{
     STICK_SENSITIVITY_MAX, STICK_SENSITIVITY_MIN,
 };
 use rsing_library::{
-    BestList, CantiPlace, Clicks, ExtraDisplay, GroupBy, LinePraise, LyricEffect, MotionMode,
-    NoteNames, NoteSize, PadSigns, Settings, SheetMode, ShuffleTime, SingScreen, SongSort,
-    StageView, VideoFit, VideoShow, MIC_GAIN_MAX_DB, MIC_GAIN_STEP_DB, SONG_VOLUME_STEP,
+    BestList, CantiPlace, Clicks, ContestKind, ExtraDisplay, GroupBy, LinePraise, LyricEffect,
+    MotionMode, NoteNames, NoteSize, PadSigns, Settings, SheetMode, ShuffleTime, SingScreen,
+    SongSort, StageView, VideoFit, VideoShow, MIC_GAIN_MAX_DB, MIC_GAIN_STEP_DB, SONG_VOLUME_STEP,
     TRIM_MAX_S, TRIM_MIN_S,
 };
 use rsing_platform::config::display_path;
@@ -25,6 +25,7 @@ use rsing_render::{
     SCRIM, SURFACE, SURFACE_SOFT, TEXT, TEXT_DIM,
 };
 
+use crate::contest::{save_modes, selected_modes};
 use crate::i18n::tr;
 use crate::pointer::{Action, HitRegion};
 use crate::setting_list::SettingList;
@@ -201,6 +202,50 @@ pub enum Row {
     SessionLog,
 }
 
+// The shared rows follow the first Challenge. Changing them here sets the
+// value for all applicable contests. A single setup can still override it.
+fn jokers(settings: &Settings) -> i64 {
+    settings
+        .contest_setups
+        .kinds
+        .get(ContestKind::Single.code())
+        .and_then(|setup| setup.jokers)
+        .map_or(settings.challenge_jokers, |n| {
+            n.min(CHALLENGE_JOKERS_MAX as usize) as i64
+        })
+}
+
+fn set_jokers(settings: &mut Settings, value: i64) {
+    for kind in [ContestKind::Single, ContestKind::League] {
+        let default = if kind == ContestKind::Single {
+            settings.challenge_jokers
+        } else {
+            CHALLENGE_JOKERS_MAX
+        };
+        settings.contest_setups.edit(kind, |setup| {
+            setup.jokers = (value != default).then_some(value as usize);
+        });
+    }
+}
+
+fn handicap(settings: &Settings) -> bool {
+    settings
+        .contest_setups
+        .kinds
+        .get(ContestKind::Single.code())
+        .and_then(|setup| setup.handicap)
+        .unwrap_or(settings.contest_handicap)
+}
+
+fn set_handicap(settings: &mut Settings, value: bool) {
+    let own = (value != settings.contest_handicap).then_some(value);
+    for kind in ContestKind::ALL {
+        settings
+            .contest_setups
+            .edit(kind, |setup| setup.handicap = own);
+    }
+}
+
 /// Rows whose value is one field of the settings. What is not listed here is
 /// never marked as changed and never reset: most links, and the language, which would
 /// leave a player with texts that they cannot read.
@@ -211,6 +256,12 @@ macro_rules! fields {
             pub fn changed(self, settings: &Settings, standard: &Settings) -> bool {
                 match self {
                     $(Self::$row => settings.$($field).+ != standard.$($field).+,)*
+                    Self::ChallengeModes | Self::PartyModes => {
+                        let party = self == Self::PartyModes;
+                        selected_modes(settings, party) != selected_modes(standard, party)
+                    }
+                    Self::ChallengeJokers => jokers(settings) != jokers(standard),
+                    Self::Handicap => handicap(settings) != handicap(standard),
                     _ => false,
                 }
             }
@@ -219,6 +270,12 @@ macro_rules! fields {
             pub fn reset(self, settings: &mut Settings, standard: &Settings) {
                 match self {
                     $(Self::$row => settings.$($field).+ = standard.$($field).+.clone(),)*
+                    Self::ChallengeModes | Self::PartyModes => {
+                        let party = self == Self::PartyModes;
+                        save_modes(settings, party, &selected_modes(standard, party));
+                    }
+                    Self::ChallengeJokers => set_jokers(settings, jokers(standard)),
+                    Self::Handicap => set_handicap(settings, handicap(standard)),
                     _ => {}
                 }
             }
@@ -294,12 +351,8 @@ fields! {
     FrameRate => singing.show_frame_rate,
     MicGain => singing.mic_gain_db,
     RecordVoices => singing.record_voices,
-    ChallengeModes => challenge_modes,
-    PartyModes => party_modes,
     DuelShare => duel_share,
     MusicOff => music_off_share,
-    ChallengeJokers => challenge_jokers,
-    Handicap => contest_handicap,
     Pairings => drawn_pairs,
     AbortedDuel => aborted_counts,
     PointsBy => points_by_score,
@@ -314,6 +367,7 @@ fields! {
 impl Row {
     pub const ALL: [Self; 90] = [
         Self::Language,
+        Self::Theme,
         Self::Canti,
         Self::MeetCanti,
         Self::AskToLeave,
@@ -367,7 +421,6 @@ impl Row {
         Self::MatchLoudness,
         Self::Clicks,
         Self::EditorNotes,
-        Self::Theme,
         Self::Motion,
         Self::Background,
         Self::CollageCount,
@@ -408,6 +461,7 @@ impl Row {
     pub fn category(self) -> Category {
         match self {
             Self::Language
+            | Self::Theme
             | Self::Canti
             | Self::MeetCanti
             | Self::AskToLeave
@@ -459,8 +513,7 @@ impl Row {
             | Self::MatchLoudness
             | Self::Clicks
             | Self::EditorNotes => Category::Sound,
-            Self::Theme
-            | Self::Motion
+            Self::Motion
             | Self::Background
             | Self::CollageCount
             | Self::CollageTenure
@@ -589,7 +642,7 @@ impl Row {
     }
 
     /// One or two sentences about what the setting does.
-    pub fn help(self) -> &'static str {
+    pub fn help(self) -> std::borrow::Cow<'static, str> {
         tr(match self {
             Self::Language => "Language of all texts in the game.",
             Self::Canti => "Where the dragon Canti appears.",
@@ -608,7 +661,11 @@ impl Row {
             Self::PreviewFade => "How long the preview takes to reach its volume.",
             Self::PreviewVideo => "Show the video of the selected song behind the song selection.",
             Self::SongFolders => "Use songs from more than one folder, for example from another disk.",
-            Self::ReadSongs => "Take over new, changed and deleted songs without a restart of the game. In the song selection, Ctrl+R does the same.",
+            Self::ReadSongs if crate::pad::active() => "Take over new, changed and deleted songs without a restart of the game.",
+            Self::ReadSongs => return crate::i18n::message(
+                "Take over new, changed and deleted songs without a restart of the game. In the song selection, {key} does the same.",
+                &[("key", crate::pad::key_name("Ctrl+R"))],
+            ).into(),
             Self::EveryVersion => "If a folder has several charts of one song, list all of them. Otherwise one solo chart and one duet stand for the folder.",
             Self::SkippedSongs => "Which files in your song folders are not in the list, and why.",
             Self::UltraStar => "Take over the results of the file Ultrastar.db, or write all results into such a file.",
@@ -671,7 +728,7 @@ impl Row {
             Self::DuelShare => "How many of the rounds with modes are normal duels in spite of it.",
             Self::MusicOff => "How likely the song is silent for a line in both modes with this name. The first line and the one after a silent line always sound.",
             Self::ChallengeJokers => "How often another song can be drawn in one round of a Challenge.",
-            Self::Handicap => "Whoever was better in the last 10 songs gets fewer points. It needs 4 results of everybody.",
+            Self::Handicap => "A higher average over the last 10 songs reduces your score. Everyone needs at least 4 results.",
             Self::Pairings => "The fixed plan lets everybody sing against everybody. Drawn pairings are a surprise.",
             Self::AbortedDuel => "Sing a round again that was left before its end, or count the points up to then.",
             Self::PointsBy => "The rule of the mode decides who wins, or always the higher score.",
@@ -681,7 +738,7 @@ impl Row {
             Self::OutputFolder => "For screenshots (F12), recordings and the session log. To choose another folder, drop it on this window.",
             Self::SessionLog => "Write the songs, singers and points of this evening to a text file.",
             Self::MedleyTagged => "Use only songs whose file names the excerpt. Otherwise the game also finds excerpts by itself.",
-        })
+        }).into()
     }
 
     /// Current value; empty for a row that opens something.
@@ -691,7 +748,7 @@ impl Row {
             row if row.opens() => return String::new(),
             Self::DuelShare => return format!("{}%", settings.duel_share),
             Self::MusicOff => return format!("{}%", settings.music_off_share),
-            Self::ChallengeJokers => return settings.challenge_jokers.to_string(),
+            Self::ChallengeJokers => return jokers(settings).to_string(),
             Self::Language => return settings.language.native_name().into(),
             Self::Sounds => return volume(settings.sound_volume),
             Self::Applause => return volume(settings.applause_volume),
@@ -768,11 +825,7 @@ impl Row {
                 SingScreen::Normal => "Normal",
                 SingScreen::Retro => "Retro",
             },
-            Self::StageView => match settings.stage_view {
-                StageView::Full => "Everything",
-                StageView::Focus => "Notes and lyrics",
-                StageView::Lyrics => "Lyrics only",
-            },
+            Self::StageView => stage_view_name(settings.stage_view),
             Self::Motion => match settings.motion_mode {
                 MotionMode::Reduced => "Reduced",
                 MotionMode::Normal => "Normal",
@@ -854,7 +907,7 @@ impl Row {
             Self::TopList => on_off(settings.top_list),
             Self::HardwareDecoding => on_off(settings.hardware_decoding),
             Self::SessionLog => on_off(settings.session_log),
-            Self::Handicap => on_off(settings.contest_handicap),
+            Self::Handicap => on_off(handicap(settings)),
             Self::Pairings if settings.drawn_pairs => "Drawn",
             Self::Pairings => "Fixed plan",
             Self::AbortedDuel if settings.aborted_counts => "Counts",
@@ -1030,14 +1083,11 @@ impl Row {
                 100,
             ),
             Self::ChallengeJokers => {
-                turn(
-                    &mut settings.challenge_jokers,
-                    step,
-                    0,
-                    CHALLENGE_JOKERS_MAX,
-                );
+                let mut value = jokers(settings);
+                turn(&mut value, step, 0, CHALLENGE_JOKERS_MAX);
+                set_jokers(settings, value);
             }
-            Self::Handicap => settings.contest_handicap ^= true,
+            Self::Handicap => set_handicap(settings, !handicap(settings)),
             Self::Pairings => settings.drawn_pairs ^= true,
             Self::AbortedDuel => settings.aborted_counts ^= true,
             Self::PointsBy => settings.points_by_score ^= true,
@@ -1139,7 +1189,7 @@ impl Row {
             Self::CollageTenure => settings.collage_tenure = COLLAGE_TENURE_MIN,
             Self::DuelShare => settings.duel_share = 0,
             Self::MusicOff => settings.music_off_share = MUSIC_OFF_STEP,
-            Self::ChallengeJokers => settings.challenge_jokers = 0,
+            Self::ChallengeJokers => set_jokers(settings, 0),
             Self::MedleyLead => settings.medley_lead = MEDLEY_LEAD_MIN,
             Self::MedleyPause => settings.medley_pause = 0,
             Self::SkipIntro => settings.singing.intro_s = 0,
@@ -1257,6 +1307,15 @@ pub fn volume(percent: i64) -> String {
     match percent {
         0 => tr("Off").into(),
         percent => format!("{percent}%"),
+    }
+}
+
+/// Shared by the settings and the view button during a song.
+pub(crate) fn stage_view_name(view: StageView) -> &'static str {
+    match view {
+        StageView::Full => "Everything",
+        StageView::Focus => "Notes and lyrics",
+        StageView::Lyrics => "Lyrics only",
     }
 }
 
@@ -1456,11 +1515,10 @@ pub fn draw(
         shade(pen.list, w, h, [top - 34.0 * s, foot], 50.0 * s);
     }
     let quiet = if collage { TEXT } else { TEXT_DIM };
-    let above = page.song.as_ref().map_or_else(
-        || tr("MAKE IT YOURS").to_string(),
-        |song| format!("{} · {song}", tr("Paused")),
-    );
-    pen.label(&above, left, 43.0 * s, small, quiet, w * 0.5);
+    if let Some(song) = &page.song {
+        let above = format!("{} · {song}", tr("Paused"));
+        pen.label(&above, left, 43.0 * s, small, quiet, w * 0.5);
+    }
     label(
         pen.text,
         gpu,
@@ -1630,7 +1688,7 @@ pub fn draw(
         let (right, y) = (area.right(), area.y);
         let more = crate::help::draw::opener(right, y, gpu, pen.text, pen.list, s, hits);
         let area = Rect::new(area.x, area.y, area.w - more - 16.0 * s, area.h);
-        paragraph(pen.text, gpu, pen.list, row.help(), area, font, TEXT);
+        paragraph(pen.text, gpu, pen.list, &row.help(), area, font, TEXT);
     }
     if any_changed {
         let caption = tr("Reset this page");
@@ -1673,6 +1731,16 @@ pub fn draw(
     } else {
         "Up/Down = choose   Enter = open   Esc = back"
     });
+    let hint = if open_row.is_none() && crate::pad::active() {
+        use rsing_render::PadSign::{LeftTrigger, RightTrigger};
+        format!(
+            "{hint}   {}",
+            crate::pad::bounds_hint(LeftTrigger, RightTrigger)
+        )
+        .into()
+    } else {
+        hint
+    };
     let font = FontSpec::body(17.0 * s);
     pen.label(&hint, left, h - 33.0 * s, font, quiet, w * 0.76);
 }
@@ -1750,6 +1818,43 @@ mod tests {
     }
 
     #[test]
+    fn contest_settings_do_not_overwrite_legacy_values() {
+        use crate::contest::Options;
+        let mut settings = Settings {
+            challenge_jokers: 3,
+            contest_handicap: true,
+            challenge_modes: vec!["blind".into()],
+            ..Default::default()
+        };
+        Row::ChallengeJokers.change(&mut settings, 1, &THEMES);
+        Row::Handicap.change(&mut settings, 1, &THEMES);
+        Row::ChallengeModes.reset(&mut settings, &Settings::default());
+        for kind in [ContestKind::Single, ContestKind::League] {
+            let options = Options::for_kind(&settings, kind);
+            assert_eq!(options.jokers, 4);
+            assert!(!options.handicap);
+            assert!(options.modes.is_empty());
+        }
+        assert_eq!(settings.challenge_jokers, 3);
+        assert!(settings.contest_handicap);
+        assert_eq!(settings.challenge_modes, ["blind"]);
+    }
+
+    #[test]
+    fn the_song_setting_shows_only_a_keyboard_shortcut_that_can_be_used() {
+        let shortcut = crate::pad::key_name("Ctrl+R");
+        assert!(Row::ReadSongs.help().contains(&shortcut));
+        crate::pad::set_look(Some(crate::pad::Look {
+            style: rsing_render::PadStyle::Xbox,
+            swapped: false,
+        }));
+        let help = Row::ReadSongs.help();
+        crate::pad::set_look(None);
+        assert!(!help.contains(&shortcut));
+        assert!(!help.is_empty());
+    }
+
+    #[test]
     fn rows_that_open_something_have_no_value() {
         let standard = Settings::default();
         for row in Row::ALL {
@@ -1800,7 +1905,7 @@ mod tests {
                 assert!((0..=100).contains(&settings.applause_volume));
                 assert!((0..=100).contains(&settings.duel_share));
                 assert!((MUSIC_OFF_STEP..=100).contains(&settings.music_off_share));
-                assert!((0..=CHALLENGE_JOKERS_MAX).contains(&settings.challenge_jokers));
+                assert!((0..=CHALLENGE_JOKERS_MAX).contains(&jokers(&settings)));
                 assert!((0..=100).contains(&settings.preview_volume));
                 assert!((0..=PREVIEW_FADE_MAX_MS).contains(&settings.preview_fade_ms));
                 assert!((1..=COLLAGE_COUNT_MAX).contains(&settings.collage_count));
@@ -1911,6 +2016,10 @@ mod tests {
         page.move_cursor(1);
         page.inside = true;
         assert_eq!(page.focused(), Some(Row::Language));
+        page.move_cursor(1);
+        assert_eq!(page.focused(), Some(Row::Theme));
+        assert_eq!(Row::Theme.category(), Category::General);
+        page.move_cursor(-1);
         page.move_cursor(-1);
         assert_eq!(page.focused().map(Row::category), Some(Category::General));
         page.change_category(1);

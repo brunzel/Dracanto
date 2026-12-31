@@ -5,7 +5,6 @@ use std::collections::HashSet;
 
 use rsing_library::scanner::{SkipReason, SkippedSong};
 use rsing_library::{Library, NewPlaces, SongIndexEntry};
-use rsing_ui::i18n::counted;
 
 use super::*;
 
@@ -17,7 +16,11 @@ impl App {
         let held =
             self.modifiers.control_key() || cfg!(target_os = "macos") && self.modifiers.super_key();
         let listed = self.game.state == AppState::SongSelect && !self.jukebox.on();
-        key == KeyCode::KeyR && held && listed && !self.panel_open() && self.help.is_none()
+        key == KeyCode::KeyR
+            && held
+            && listed
+            && (!self.panel_open() || self.panels.active_song_menu().is_some())
+            && self.help.is_none()
     }
 
     /// Somebody wants the songs of now. A reading that runs already is as good.
@@ -51,24 +54,18 @@ impl App {
         let before = std::mem::replace(&mut self.game.library, library.songs);
         self.panels.skipped = library.skipped;
         let (songs, folder) = (&self.game.library, lost.first());
-        if before.is_empty() {
+        let added = if before.is_empty() {
             self.song_select = self.song_select.for_library(songs);
             self.medley.queue.clear();
+            songs.len()
         } else {
             let places = NewPlaces::new(&before, songs);
             self.song_select.follow(songs, |song| places.of(song));
             let queue = std::mem::take(&mut self.medley.queue);
             let queue: Vec<_> = queue.into_iter().filter_map(|i| places.of(i)).collect();
             rsing_ui::medley_queue::add_to_queue(&mut self.medley.queue, &queue);
-            if folder.is_none() {
-                let args = [
-                    ("n", songs.len().to_string()),
-                    ("new", places.added.to_string()),
-                ];
-                let text = message("Songs read: {n}, new ones: {new}", &args);
-                self.tools.say(text, false);
-            }
-        }
+            places.added
+        };
         if let Some((folder, songs)) = folder.filter(|(_, songs)| asked || *songs > 0) {
             let path = rsing_platform::config::display_path(folder);
             let mut text = message("The folder {path} cannot be read.", &[("path", path)]);
@@ -76,9 +73,10 @@ impl App {
                 text = format!("{text} {}", tr("Its songs stay in the list."));
             }
             self.tools.say(text, true);
-        } else if asked && before.is_empty() {
-            let songs = counted("1 song", "{n} songs", self.game.library.len());
-            self.tools.say(songs, false);
+        } else if asked || !before.is_empty() && folder.is_none() {
+            let args = [("n", songs.len().to_string()), ("new", added.to_string())];
+            let text = message("Songs read: {n}, new ones: {new}", &args);
+            self.tools.say(text, false);
         }
         self.browsing.open_again();
     }
@@ -299,7 +297,10 @@ mod tests {
         song(&root, "Pop", "Ants");
         app.mouse_action(Action::Command(Command::ReadSongs));
         read(&mut app);
-        assert_eq!((selected(&app), said(&app)), ("Ants", "1 song"));
+        assert_eq!(
+            (selected(&app), said(&app)),
+            ("Ants", "Songs read: 1, new ones: 1")
+        );
     }
 
     #[test]
@@ -338,8 +339,20 @@ mod tests {
         };
         wait(&mut app);
         assert!(app.panel_open());
-        // Behind the menu nobody asks for the songs once more.
+        // The menu offers the normal shortcut. It closes the menu and
+        // reuses the already running scan.
+        app.modifiers = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        app.keyboard(KeyCode::KeyR, None);
+        app.modifiers = ModifiersState::empty();
+        assert!(!app.panel_open() && app.library_asked);
+        // Other lists still consume their keys.
+        app.open_skipped_songs();
         ctrl_r(&mut app);
+        assert!(app.panel_open());
         app.key_down(KeyCode::Escape, None);
         app.game.state = AppState::Countdown;
         wait(&mut app);

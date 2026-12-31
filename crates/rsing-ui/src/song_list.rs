@@ -593,6 +593,11 @@ impl SongSelectState {
         self.tabs.get(self.group_index).map(|tab| &tab.group)
     }
 
+    /// A search spans all groups, so there is no previous or next group.
+    pub fn can_change_group(&self) -> bool {
+        self.filter.is_empty() && self.tabs.len() > 1
+    }
+
     /// The most sung songs are a ranking and a playlist has the order of the
     /// player, everything else can be sorted.
     pub fn sortable(&self) -> bool {

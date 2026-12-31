@@ -385,6 +385,7 @@ fn export_motion_scenes() {
                 "profile" => {
                     player_setup::draw_player_select(
                         &rsing_ui::PlayerSelectState::default(),
+                        false,
                         &[rsing_scoring::Difficulty::Easy],
                         None,
                         &gpu,

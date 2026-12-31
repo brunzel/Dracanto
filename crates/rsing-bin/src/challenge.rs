@@ -1,16 +1,13 @@
 //! App-edge Challenge navigation. Media and scoring reuse ordinary gameplay.
 use super::*;
-use rsing_ui::challenge::RoundFocus;
 use rsing_ui::contest;
-
-/// How long the final standings stay at least.
-const FINALE_MS: f64 = 800.0;
 
 impl App {
     pub(super) fn challenge_key(&mut self, key: KeyCode) {
         match self.game.state {
             AppState::ChallengeSetup => match key {
                 KeyCode::Enter | KeyCode::NumpadEnter => {
+                    self.limit_setup_singers();
                     if !self.resolve_roster() {
                         return;
                     }
@@ -18,100 +15,21 @@ impl App {
                     let options = self.contest_options(false);
                     let rounds = self.challenge_setup.rounds;
                     let single = rsing_library::ContestKind::Single;
-                    if self.start_contest(single, Vec::new(), 2, rounds, options) {
-                        self.game.state = AppState::ChallengeRound;
+                    if self.start_contest(
+                        single,
+                        Vec::new(),
+                        self.challenge_setup.singers,
+                        rounds,
+                        options,
+                    ) {
+                        self.show_contest(rsing_ui::party_screen::Page::Round);
                     }
                 }
                 _ => {}
             },
-            AppState::ChallengeRound => match key {
-                KeyCode::Escape => {
-                    self.game.state = AppState::ChallengeTable;
-                    if let Some(c) = self.contest.challenge_mut() {
-                        c.presentation_ms = 0.0;
-                    }
-                }
-                KeyCode::Tab => {
-                    if let Some(c) = self.contest.challenge_mut() {
-                        c.navigate(if self.modifiers.shift_key() { -1 } else { 1 });
-                    }
-                }
-                KeyCode::ArrowUp
-                | KeyCode::ArrowDown
-                | KeyCode::ArrowLeft
-                | KeyCode::ArrowRight => {
-                    use rsing_ui::navigation::Direction;
-                    if let Some(c) = self.contest.challenge_mut() {
-                        if matches!(c.focus, RoundFocus::Kind | RoundFocus::Value)
-                            && matches!(key, KeyCode::ArrowLeft | KeyCode::ArrowRight)
-                        {
-                            let steps = if key == KeyCode::ArrowLeft { -1 } else { 1 };
-                            c.change_choice(c.focus, steps);
-                        } else {
-                            c.navigate_direction(match key {
-                                KeyCode::ArrowUp => Direction::Up,
-                                KeyCode::ArrowDown => Direction::Down,
-                                KeyCode::ArrowLeft => Direction::Left,
-                                _ => Direction::Right,
-                            });
-                        }
-                    }
-                }
-                KeyCode::KeyR | KeyCode::KeyJ => self.draw_contest_song(None),
-                KeyCode::Enter | KeyCode::NumpadEnter => {
-                    let Some(c) = self.contest.challenge_mut() else {
-                        return;
-                    };
-                    let ready = c.ready();
-                    match c.focus {
-                        RoundFocus::Table => self.challenge_key(KeyCode::Escape),
-                        RoundFocus::Kind | RoundFocus::Value => c.accept_choice(),
-                        RoundFocus::Primary if ready => self.start_contest_round(),
-                        RoundFocus::Joker | RoundFocus::Primary => self.draw_contest_song(None),
-                    }
-                }
-                _ => {}
-            },
-            AppState::ChallengeTable => {
-                let finished = self.contest.challenge().is_none_or(|c| c.finished());
-                match key {
-                    KeyCode::Enter | KeyCode::NumpadEnter if !finished => {
-                        self.contest.notice = None;
-                        self.game.state = AppState::ChallengeRound;
-                        if let Some(c) = self.contest.challenge_mut() {
-                            c.focus = RoundFocus::Primary;
-                            c.presentation_ms = 0.0;
-                        }
-                    }
-                    KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter if finished => {
-                        // A second press after the last song must not close the
-                        // final standings before anybody has seen them.
-                        if self.ui_motion.shown_ms(self.game.state) >= FINALE_MS {
-                            self.leave_contest()
-                        }
-                    }
-                    KeyCode::Escape => self.open_confirmation(AppState::ConfirmChallengeExit),
-                    _ => {}
-                }
-            }
-            AppState::ConfirmChallengeExit => match self.confirm_choice(key) {
-                Some(rsing_ui::ConfirmChoice::Abort) => self.leave_contest(),
-                Some(rsing_ui::ConfirmChoice::Resume) => self.game.state = AppState::ChallengeTable,
-                _ => {}
-            },
+            AppState::ChallengeRound | AppState::ChallengeTable => self.round_key(key),
             _ => {}
         }
-    }
-
-    /// Everybody against everybody: who sings and how many rounds.
-    pub(super) fn open_challenge(&mut self) {
-        self.leave_modes();
-        // Medley leaves only its own songs and categories.
-        self.song_select = rsing_ui::SongSelectState::for_challenge(&self.game.library);
-        if self.settings.challenge_player_names.is_empty() {
-            self.challenge_setup = Self::saved_challenge_setup(&self.settings);
-        }
-        self.game.state = AppState::ChallengeSetup;
     }
 
     pub(super) fn song_selection_state(&self) -> AppState {

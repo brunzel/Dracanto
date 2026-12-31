@@ -21,7 +21,7 @@ fn library() -> Vec<SongIndexEntry> {
         song.artist = format!("Artist {}", i % 5);
         song.title = format!("Title {i}");
         song.metadata.genre = vec![["Pop", "Rock", "Jazz"][i % 3].to_string()];
-        song.metadata.year = Some(1_970 + 7 * i as i64);
+        song.metadata.year = Some(1_970 + 7 * (i % 16) as i64);
         song.facts.key = format!("v1:{i}");
         song.medley = Some(rsing_format::medley::Medley {
             start_beat: 0.0,
@@ -30,7 +30,7 @@ fn library() -> Vec<SongIndexEntry> {
         });
         song
     };
-    (0..16).map(song).collect()
+    (0..128).map(song).collect()
 }
 
 fn playlists() -> Vec<(String, Vec<usize>)> {
@@ -41,8 +41,15 @@ fn one<T: Copy>(rng: &mut Lcg, from: &[T]) -> Option<T> {
     (!from.is_empty()).then(|| from[rng.below(from.len())])
 }
 
+fn variants() -> impl Iterator<Item = (ContestKind, bool)> {
+    ContestKind::ALL
+        .into_iter()
+        .map(|kind| (kind, false))
+        .chain([(ContestKind::Tournament, true)])
+}
+
 /// A contest of any size and with any rules.
-fn start(kind: ContestKind, rng: &mut Lcg, library: &[SongIndexEntry]) -> Game {
+fn start(kind: ContestKind, groups: bool, rng: &mut Lcg, library: &[SongIndexEntry]) -> Game {
     let limits = kind.limits();
     let (people, teams) = match limits.teams {
         Some(teams) => {
@@ -58,7 +65,9 @@ fn start(kind: ContestKind, rng: &mut Lcg, library: &[SongIndexEntry]) -> Game {
             (count + more, teams)
         }
         None => {
-            let more = if kind == ContestKind::Tournament {
+            let more = if groups {
+                limits.people.clone().count()
+            } else if kind == ContestKind::Tournament {
                 14
             } else {
                 7
@@ -73,11 +82,12 @@ fn start(kind: ContestKind, rng: &mut Lcg, library: &[SongIndexEntry]) -> Game {
     };
     let at_once = match kind {
         ContestKind::Teams => sides,
-        ContestKind::TicTacToe | ContestKind::Tournament => 2,
+        ContestKind::TicTacToe | ContestKind::Tournament if !groups => 2,
         _ => 2 + rng.below(sides.min(6) - 1),
     };
     let modes = Mode::ALL.into_iter().filter(|_| rng.below(3) == 0);
     let options = Options {
+        groups,
         modes: modes.collect(),
         duel_share: 30,
         choose_singers: rng.below(2) == 0,
@@ -261,12 +271,16 @@ fn check(game: &Game) {
         return;
     };
 
-    let seats = match game {
-        Game::Challenge(challenge) => challenge.at_once().min(active.len()),
-        Game::Teams(_) => active.len(),
-        Game::TicTacToe(_) | Game::Tournament(_) => 2,
-    };
     for (number, round) in core.rounds.iter().enumerate().skip(core.completed) {
+        let seats = match game {
+            Game::Challenge(challenge) => challenge.at_once().min(active.len()),
+            Game::Teams(_) => active.len(),
+            Game::TicTacToe(_) | Game::Tournament(_) => 2,
+            Game::Groups(groups) => {
+                assert!((2..=groups.at_once()).contains(&round.seats.len()));
+                round.seats.len()
+            }
+        };
         let mut sides = round.sides();
         assert_eq!(sides.len(), seats, "in round {number}");
         sides.sort_unstable();
@@ -336,6 +350,9 @@ fn finish(game: &mut Game, rng: &mut Lcg, library: &[SongIndexEntry]) {
         if chooses_field(game) {
             choose_field(game, rng);
         } else if !game.core().ready() {
+            if game.core().shelf().is_some() && game.pool(library).is_empty() {
+                game.core_mut().set_choice([0, 0]);
+            }
             let pool = game.pool(library);
             assert!(!game.draw(&pool, rng.uniform(0.0, 1.0), None), "no song");
         } else if game.core().chooser().is_some() {
@@ -359,9 +376,9 @@ fn stored(game: &Game, library: &[SongIndexEntry]) -> SavedContest {
 fn an_evening_of_chance_ends_as_it_should() {
     let library = library();
     for seed in 0..40 {
-        for kind in ContestKind::ALL {
+        for (kind, groups) in variants() {
             let mut rng = crate::rules::seeded(seed);
-            let mut game = start(kind, &mut rng, &library);
+            let mut game = start(kind, groups, &mut rng, &library);
             check(&game);
             for _ in 0..60 {
                 let core = game.core();
@@ -408,9 +425,9 @@ fn a_contest_that_is_loaded_after_every_step_ends_like_one_that_never_stops() {
     let library = library();
     let finder = SongFinder::new(&library);
     for seed in 0..12 {
-        for kind in ContestKind::ALL {
+        for (kind, groups) in variants() {
             let mut chance = [0; 2].map(|_| crate::rules::seeded(1_000 + seed));
-            let [mut on, mut off] = [0, 1].map(|i| start(kind, &mut chance[i], &library));
+            let [mut on, mut off] = [0, 1].map(|i| start(kind, groups, &mut chance[i], &library));
             off.core_mut().id = on.core().id.clone();
             off.core_mut().started = on.core().started;
             for step in 0..50 {
@@ -465,7 +482,7 @@ fn everybody_of_a_team_sings_the_same_number_of_songs() {
     for seed in 0..30 {
         for kind in [ContestKind::League, ContestKind::Teams] {
             let mut rng = crate::rules::seeded(300 + seed);
-            let mut game = start(kind, &mut rng, &library);
+            let mut game = start(kind, false, &mut rng, &library);
             let core = game.core();
             let goals: Vec<_> = (0..core.sides.len())
                 .flat_map(|side| core.candidates(side))

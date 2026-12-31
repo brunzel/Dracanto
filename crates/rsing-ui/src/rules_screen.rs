@@ -294,14 +294,14 @@ pub fn mode_controls() -> Vec<(ModeTarget, Rect)> {
     controls
 }
 
-/// `contest` is the English name of the contest that has these modes. With too few
+/// Show the available modes of this contest. With too few
 /// `medley_songs` the medleys are locked; what was selected before stays selected
 /// and counts again with another source. The `veil` covers videos behind the page.
 pub fn draw_modes(
     c: &mut Canvas<'_>,
-    contest: &str,
+    contest: rsing_library::ContestKind,
     selected: &[Mode],
-    medley_songs: usize,
+    conditions: crate::rules::Conditions,
     focus: ModeTarget,
     veil: Option<[f32; 2]>,
     action: impl Fn(ModeTarget) -> Action,
@@ -309,13 +309,24 @@ pub fn draw_modes(
     if let Some([w, h]) = veil {
         c.list.rrect(0.0, 0.0, w, h, 0.0, BG.with_alpha(0.85));
     }
-    let title = format!("{} · {}", tr("Game modes"), tr(contest));
-    c.label(&title, 80.0, 30.0, 38.0, 740.0, TEXT);
-    let lacking = |mode: Mode| mode.songs_needed(medley_songs);
+    let entry = crate::mode_cards::contest_entry(contest);
+    let tint = crate::mode_cards::emblem(entry, Rect::new(80., 14., 82., 74.), c);
+    let title = format!("{} · {}", tr(contest.title()), tr("Game modes"));
+    c.label(&title, 178., 17., 32., 655., TEXT);
+    let hint = crate::pad::hint("Arrows / Tab: choose · Enter: select · Esc: back");
+    c.label(
+        &crate::pad::with_actions(&hint),
+        178.,
+        62.,
+        17.,
+        1020.,
+        TEXT_DIM,
+    );
+    let lacking = |mode: Mode| mode.obstacle(conditions);
     let count = selected.iter().filter(|m| lacking(**m).is_none()).count();
     let count = [("n", count.to_string())];
     let count = message("{n} of 39 selected", &count);
-    c.label(&count, 850.0, 48.0, 20.0, 350.0, ACCENT);
+    c.label(&count, 850.0, 25.0, 20.0, 350.0, tint);
     let s = c.scale;
     for (cell, place) in cells() {
         let i = match cell {
@@ -378,15 +389,16 @@ pub fn draw_modes(
         ModeTarget::Mode(i) => lacking(Mode::ALL[i]),
         _ => None,
     };
-    let reason = needed.map(|needed| {
-        let values = [
-            ("needed", needed.to_string()),
-            ("n", medley_songs.to_string()),
-        ];
-        message(
+    use crate::rules::Obstacle;
+    let reason = needed.map(|why| match why {
+        Obstacle::Songs { needed, found } => message(
             "A medley needs {needed} suitable songs. The chosen songs have only {n}.",
-            &values,
-        )
+            &[("needed", needed.to_string()), ("n", found.to_string())],
+        ),
+        Obstacle::Team => tr("A team needs at least two people.").into(),
+        Obstacle::Jokers => tr("You need at least four jokers.").into(),
+        Obstacle::Table => tr("This mode needs standings.").into(),
+        Obstacle::Singers => tr("Singers").into(),
     });
     let rule = match focus {
         _ if reason.is_some() => reason.as_deref().unwrap_or_default(),

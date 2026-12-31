@@ -22,12 +22,12 @@ somebody else at the place of a friend who had to leave. Whoever only wants to s
 | League | Liga | Challenge of teams | 2 bis 8 Teams. Aus jedem Team, das dran ist, singt einer, die Punkte bekommt das Team |
 | Teams | Teams | the mode that was called Party | 2 oder 3 Teams. In jeder Runde singt jedes Team mit |
 | Open Mic, Tic Tac Toe | the same | *Open Mic* is a name and is never translated | |
-| Tournament | Turnier | knockout. No text calls the Challenge a tournament any more | |
+| Tournament | Turnier | knockout or groups. No text calls the Challenge a tournament any more | |
 | People | Leute | the page of everybody who takes part | |
 | Replace | Auswechseln | another name takes over a place | |
 | Consolation round | Trostrunde | a second small bracket of the tournament | |
 
-In the Tournament a song is a *duel* (Duell), a stage is Round of 16, Quarterfinal, Semifinal, Final (Achtelfinale,
+In the knockout tournament a song is a *duel* (Duell), a stage is Round of 16, Quarterfinal, Semifinal, Final (Achtelfinale,
 Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said only when two people who take part change places.
 
 ## Rules
@@ -58,7 +58,9 @@ Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said onl
    and title, from the songs that this round can draw, without those that were already sung. An arrow, the title and the price
    "1 joker" show that they can be taken. They are buttons of their own: arrow keys only move the focus, only
    `Enter` or a click takes the song and pays. Without a joker they are dimmed. Medley rounds have none. If several teams or
-   people have jokers (Teams, Tic Tac Toe, Tournament), the game asks who pays.
+   people have jokers (Teams, Tic Tac Toe, Tournament), the game asks who pays. A skipped song
+   stays out of that selection, including after a filter change. A sung song stays out of the
+   entire contest, even after the last remaining song has been drawn.
 
 9a. **Sing together** in the song menu counts what its name says, as Ctrl+Return in the CMD does: all singers of exactly this song share the average of their points, and nothing becomes a record.
     The setting with the same name stays as it was saved. The entry says so in its line, and the players page and the results show that this song is sung together (decided by the author on 31 December 2026).
@@ -93,13 +95,13 @@ Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said onl
 20. A card with a saved state opens a small page: **Continue** with people, date and state, **New** and Back, the focus on Continue. The page of the
     Challenge shows both modes, each with its own Continue. The old state stays until a new one of the same kind really starts;
     the game says so before.
-21. Continue first opens the page **People** with the question "Who is here today?". The focus is on *Go on*, so one `Enter` is enough.
+21. Continue first opens the page **Players** with the question "Who is here today?". The focus is on *Go on*, so one `Enter` is enough.
 22. Continue waits until the songs are read.
 
-### People
+### Players
 
-23. The page **People** opens from the round page and the standings, and after Continue. For each name: *Is here*, *Pause*, *Replace*, *Out*, and below
-    them *Somebody joins*. `Enter` on a name on the round page opens the same choices for that person.
+23. Open **Players** from the round page, the standings or after Continue. Show *Pause* or *Resume* according to each player's status,
+    plus *Replace* and *Leave*. Show *Add player* below the roster where allowed. `Enter` on a name on the round page opens the same choices for that person.
 24. **Replace**: another profile or guest takes over the place with points, jokers, counters and the rounds to come. The results of
     songs that were sung stay with whoever sang them, later ones count for the new name. The final place belongs to whoever holds the place
     at the end. The game says before what happens: "Mia takes over the place of Tom with 14 points". If the new person already takes part, the two
@@ -138,7 +140,8 @@ Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said onl
     people have a fixed plan, in which everybody meets everybody once in each half and the first place, which chooses the song, is shared evenly. With 3, 4, 6 and 8 people that is
     the old circle plan. With 5, 7 and 9 people the circle plan would let the numbers differ by two in between, and with 5 people somebody would sing twice in a row, so they get plans of
     their own without both (decided by the author on 31 December 2026). If a number of rounds set by hand would leave somebody more than one song behind, the drawn plan is taken. Members of one team never sing against each other.
-36. Whoever stands first in a round chooses where the song comes from and holds the jokers of the round (the setting, 0 to 5). Being first goes round.
+36. The first side chooses the song and holds the round's jokers (0 to 5). Only regular rounds
+    count towards this rotation. In both kinds of Challenge, medley rounds have no jokers.
     In the League that is the team.
 37. Every pair of the round is compared: 2 points for a pair that is won, 1 for a draw. If both fulfill the rule of the mode, what decides the mode is
     compared: points, or hits, marks and the bar. If only one fulfills it, that one wins. If neither does, both have lost and get nothing.
@@ -180,6 +183,13 @@ Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said onl
 
 ### Tournament
 
+The setup also offers a group tournament for 3 to 32 people and 2 to 6 microphones. After
+each stage draw fresh groups of similar sizes. One singer advances from a group of two
+or three and two advance from a group of four to six. Break a tie at the cutoff with a
+normal song for just those tied. The final is one group with a single winner.
+
+The following bracket rules apply to the knockout tournament.
+
 53. 3 to 16 people, drawn at random into a bracket of 4, 8 or 16 with byes, spread so that two byes never meet. The bracket is a page of its own, the way of
     the winners is highlighted.
 54. Two singers. If a duel has not exactly one winner, it is sung again with a new song that costs nothing, always as a normal duel, without the 50 points. No song comes twice as long as there are others.
@@ -201,7 +211,8 @@ Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said onl
 
 ### Microphones and whose turn it is
 
-62. The round page shows the microphone of every singer and says who has none, or "Phone is still off" if somebody has a connected phone with its microphone off. The button is then *Start anyway*. The page
+62. The round page shows the input level, pitch curve and current note with octave for each microphone
+    and identifies its singer. It shows the assignment and says who has none, or "Phone is still off" if somebody has a connected phone with its microphone off. The button is then *Start anyway*. The page
     of the microphones can be opened from there.
 63. The round page shows below the singers who comes afterwards, the table shows the next singers in large letters. Random singers are drawn one round ahead. The phones of whoever sings now and next say so, in all contests.
 64. If the game could not hear a singer in a part of the song, it asks before anything counts: **Repeat the round** (same songs, no joker) or **Let it count**. In a medley a mark in any excerpt is enough. Closing the window means
@@ -222,7 +233,7 @@ Viertelfinale, Halbfinale, Finale), never "round". "Swap" (tauschen) is said onl
 - `contest/core.rs`: `Core` with people (`Member`), `Side`s (a single person or a team), `Round`s with any number of
   sides and singers, options, choices, deck, chance, the id for the statistics and a `revision` that every change raises. What the Challenge and
   the party had twice moves there: draw, discard, jokers, medley songs, entrants, the guard against a second result.
-- `Challenge` (single and league), `Party` (Teams), `Board` (Tic Tac Toe) and `Bracket` (Tournament) hold a `Core`
+- `Challenge` (single and league), `Party` (Teams), `Board` (Tic Tac Toe) and `Bracket` or `Groups` (Tournament) hold a `Core`
   and only their own plan, points and end. `Game` is the enum of the four. The app holds one `contest.game` instead
   of `challenge` and `contest.party`.
 - Every kind says itself whether it is over. Only the Challenge and Teams compare completed rounds with a planned number.

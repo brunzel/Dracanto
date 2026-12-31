@@ -210,7 +210,7 @@ pub fn draw(
     } else {
         status
     };
-    let caption = format!("{caption}    U −   I +");
+    let caption = vocal_controls(&caption);
     draw_setting(
         row,
         &caption,
@@ -231,6 +231,15 @@ pub fn draw(
     let filled = width * (scene.vocals.level as f32 / 100.).clamp(0., 1.);
     if filled > 0. {
         list.rrect(x, y, filled, 3. * s, 1.5 * s, ink);
+    }
+}
+
+fn vocal_controls(status: &str) -> String {
+    use crate::pad::sign;
+    use rsing_render::PadSign::{LeftTrigger, RightShoulder, RightTrigger};
+    match (sign(RightShoulder), sign(LeftTrigger), sign(RightTrigger)) {
+        (Some(toggle), Some(down), Some(up)) => format!("{toggle} {status}    {down} −   {up} +"),
+        _ => format!("K · {status}    U −   I +"),
     }
 }
 
@@ -643,6 +652,30 @@ fn draw_setting(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vocal_row_shows_the_toggle_and_both_level_controls() {
+        use crate::pad::{set_look, Look};
+        use rsing_render::{PadSign, PadStyle};
+        for style in [PadStyle::PlayStation, PadStyle::Xbox, PadStyle::Plain] {
+            let look = Look {
+                style,
+                swapped: false,
+            };
+            set_look(Some(look));
+            let label = vocal_controls("Vocals");
+            for button in [
+                PadSign::RightShoulder,
+                PadSign::LeftTrigger,
+                PadSign::RightTrigger,
+            ] {
+                assert!(label.contains(&look.sign(button)));
+            }
+            assert!(!label.contains("U −"));
+        }
+        set_look(None);
+        assert_eq!(vocal_controls("Vocals"), "K · Vocals    U −   I +");
+    }
 
     #[test]
     fn rows_are_walked_to_their_ends() {

@@ -29,6 +29,7 @@ impl App {
     /// Show it where it was left. The player may have changed the keyboard since
     /// the last time.
     pub(super) fn open_help(&mut self) {
+        let pads = self.editor_pad_labels();
         let setup = &mut self.editor_setup;
         setup.labels.read_keyboard();
         let Some(session) = &mut self.editor else {
@@ -37,8 +38,13 @@ impl App {
         session.held = None;
         session.pressed = None;
         session.composing = false;
+        let Some(editor) = session.editor() else {
+            return;
+        };
         session.help = Some(Box::new(Open {
-            help: Help::new(setup.helped.unwrap_or(Edit::Help)),
+            help: Help::new(setup.helped.unwrap_or(Edit::Help))
+                .with_editor(editor)
+                .with_buttons(pads),
             clicks: Clicks::default(),
         }));
     }
@@ -98,6 +104,55 @@ impl App {
         self.in_help_open(|open, now, keymap, keyboard| {
             let double = open.clicks.click(target, now);
             open.help.click(target, double, now, keymap, keyboard)
+        });
+    }
+
+    pub(crate) fn editor_commands(&self) -> Option<&Help> {
+        Some(&self.editor.as_ref()?.help.as_ref()?.help)
+    }
+
+    pub(crate) fn controller_help_step(&mut self, step: help::Step) {
+        self.help_click(Target::Button(step));
+    }
+
+    /// The same conflict checks and persistence as for a shortcut typed on a
+    /// keyboard. Only an explicit confirmation submits the proposed chord.
+    pub(crate) fn pad_shortcut(&mut self, button: rsing_platform::gamepad::Button) {
+        use rsing_platform::gamepad::Button::*;
+        self.in_help(|help, now, keymap, keyboard| {
+            if matches!(button, East | View) {
+                return help.click(
+                    Target::Button(help::Step::Cancel),
+                    false,
+                    now,
+                    keymap,
+                    keyboard,
+                );
+            }
+            let chord = help.choose_chord(|chord| match button {
+                Left | Right | Up | Down => {
+                    let by = match button {
+                        Left => -1,
+                        Right => 1,
+                        Up => -10,
+                        _ => 10,
+                    };
+                    let at = (chord.key as i32 + by).rem_euclid(Key::ALL.len() as i32);
+                    chord.key = Key::ALL[at as usize];
+                }
+                West => chord.shift = !chord.shift,
+                North => chord.ctrl = !chord.ctrl,
+                RightShoulder => chord.alt = !chord.alt,
+                _ => {}
+            });
+            if button != South {
+                return Outcome::Nothing;
+            }
+            let press = Press {
+                label: (keyboard.labels)(chord.key),
+                ..Press::new(chord)
+            };
+            help.key(press, now, keymap, keyboard)
         });
     }
 

@@ -17,10 +17,11 @@ pub(super) struct Statistics {
     /// For whom the page of the profiles is open.
     pub profile_target: Option<ProfileTarget>,
     pub profiles: Vec<Person>,
+    pub profile_phones: Vec<String>,
+    take_first: bool,
     pub profile_search: String,
     pub profile_name: String,
     pub profile_creating: bool,
-    pub profile_deleting: bool,
     pub profile_delete_target: Option<Person>,
     pub profile_pending_delete: Option<String>,
     pub profile_has_next: bool,
@@ -221,6 +222,15 @@ impl Statistics {
         self.notice = (!ready).then_some("F5: retry saving · F6: continue without recording");
         ready
     }
+    pub(super) fn can_remove_profile(&self, index: usize) -> bool {
+        !self.filters()
+            && !self.profile_loading
+            && !self.profile_creating
+            && self.profile_delete_target.is_none()
+            && self.profile_pending_delete.is_none()
+            && self.profiles.get(index).is_some_and(|p| p.id.is_some())
+    }
+
     /// The page of the profiles is open for the filter. Nobody gets a new profile there.
     fn filters(&self) -> bool {
         self.profile_target == Some(ProfileTarget::Filter)
@@ -271,14 +281,28 @@ impl App {
                             profiles.truncate(data::PROFILE_PAGE_SIZE);
                             self.statistics.profiles = profiles;
                             self.statistics.profile_error = None;
+                            if let Some(index) = self.assigned_profile_index() {
+                                self.statistics.profile_cursor = index;
+                            }
                         }
                         Err(e) => self.statistics.profile_failed(&e),
+                    }
+                    if std::mem::take(&mut self.statistics.take_first)
+                        && self.game.state == AppState::Profiles
+                        && !self.statistics.profile_creating
+                        && self.statistics.profile_delete_target.is_none()
+                    {
+                        self.choose_profile(if self.statistics.profiles.is_empty() {
+                            51
+                        } else {
+                            0
+                        });
                     }
                     if !self
                         .profile_actions()
                         .contains(&self.statistics.profile_cursor)
                     {
-                        self.statistics.profile_cursor = self.profile_actions()[0];
+                        self.statistics.profile_cursor = self.default_profile_action();
                     }
                 }
                 Reply::Records(id, result) if id == self.statistics.song_records_request => {
@@ -349,6 +373,7 @@ impl App {
                         self.ultrastar_done(Some(text));
                     }
                 },
+                Reply::ContestClosed(id) => self.contest_closed(id),
                 Reply::Saved => {
                     self.statistics.notice = None;
                     self.refresh_top_list();
@@ -446,6 +471,10 @@ impl App {
                 &mut self.settings.party_player_names,
                 &mut self.settings.party_player_ids,
             ),
+            (
+                &mut self.settings.contest_setups.names,
+                &mut self.settings.contest_setups.ids,
+            ),
         ] {
             for (i, id) in profiles.iter_mut().enumerate() {
                 if id.as_ref().is_some_and(|id| ids.contains(id)) {
@@ -455,6 +484,14 @@ impl App {
                     }
                 }
             }
+        }
+        if let Some((label, _)) = self
+            .statistics
+            .profile_target
+            .as_ref()
+            .and_then(|t| self.profile_slot(t))
+        {
+            self.statistics.profile_label = label;
         }
         self.save_settings();
         self.forget_open_profiles(ids);
@@ -487,10 +524,15 @@ impl App {
         }
         self.close_pitch_test();
         if matches!(self.screen, Screen::Gameplay(_)) {
+            self.closing_window = true;
             self.leave_song();
+            self.closing_window = false;
             self.stop_results_media();
             self.forget_song_settings();
         }
+        // Finishing the outro above can itself ask about a missing voice.
+        self.decide_silence(false);
+        self.keep_contest();
         self.record_contest_end();
         if self
             .statistics
@@ -593,7 +635,7 @@ impl App {
                 ui.focus = action;
                 return;
             }
-            3..=6 => {
+            3..=6 | rsing_ui::stats::KIND | rsing_ui::stats::STATUS => {
                 ui.focus = action;
                 ui.cycle(value);
             }
@@ -609,13 +651,6 @@ impl App {
                 ui.rewind();
             }
             9 => ui.contests(),
-            10 => {
-                ui.query.status = match ui.query.status {
-                    None => Some(data::ContestStatus::Completed),
-                    Some(_) => None,
-                };
-                ui.rewind();
-            }
             11 => {
                 self.statistics.suspended = false;
                 self.statistics.notice = None;
@@ -733,7 +768,10 @@ impl App {
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 let focus = self.statistics.ui.focus;
-                if matches!(focus, 3..=6) {
+                if matches!(
+                    focus,
+                    3..=6 | rsing_ui::stats::KIND | rsing_ui::stats::STATUS
+                ) {
                     self.statistics.ui.adjusting = true;
                     return;
                 }
@@ -783,15 +821,15 @@ impl App {
     fn open_setup(&self) -> Option<ContestKind> {
         match self.game.state {
             AppState::ChallengeSetup => Some(ContestKind::Single),
-            AppState::Party => Some(ContestKind::Teams),
+            AppState::Party => Some(self.contest.setup.kind),
             _ => None,
         }
     }
     fn players_of(&mut self, setup: Option<ContestKind>) -> &mut rsing_ui::PlayerSelectState {
         match setup {
             None => &mut self.player_select,
-            Some(ContestKind::Teams) => &mut self.contest.setup.players,
-            Some(_) => &mut self.challenge_setup.players,
+            Some(ContestKind::Single) => &mut self.challenge_setup.players,
+            Some(_) => &mut self.contest.setup.players,
         }
     }
     /// The people in the setup that is open.
@@ -801,6 +839,10 @@ impl App {
     /// Returns false only when the focused Start action should submit setup.
     pub(super) fn setup_navigation(&mut self, key: KeyCode) -> bool {
         let challenge = self.game.state == AppState::ChallengeSetup;
+        if challenge && key == KeyCode::KeyM {
+            self.open_contest_mics();
+            return true;
+        }
         if self.setup_players().adjusting {
             match key {
                 KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Escape => {
@@ -810,10 +852,11 @@ impl App {
                 KeyCode::ArrowLeft | KeyCode::ArrowRight => {
                     let delta = if key == KeyCode::ArrowLeft { -1 } else { 1 };
                     let p = self.setup_players();
-                    if p.focus == p.num_players {
-                        self.change_setup_count(delta);
+                    if challenge {
+                        let offset = p.focus.saturating_sub(p.num_players);
+                        self.change_single(offset, delta);
                     } else {
-                        self.challenge_setup.change_rounds(delta);
+                        self.change_setup_count(delta);
                     }
                     return true;
                 }
@@ -840,12 +883,13 @@ impl App {
                 let players = self.setup_players();
                 if players.focus < players.num_players {
                     self.open_profiles();
-                } else if players.focus == players.num_players
-                    || (challenge && players.focus == players.num_players + 1)
-                {
+                } else if players.focus < players.start_focus() {
                     players.adjusting = true;
                 } else if players.focus == players.start_focus() {
                     return false;
+                } else if challenge && players.focus >= players.num_players + 7 {
+                    let offset = players.focus - players.num_players;
+                    self.change_single(offset, 0);
                 } else if challenge && players.focus > players.start_focus() + 1 {
                     self.open_contest_options(false);
                 } else {
@@ -873,8 +917,13 @@ impl App {
             self.challenge_setup.change_count(delta);
         } else {
             let p = &mut self.player_select;
-            p.num_players =
-                (p.num_players as i32 - 1 + delta).rem_euclid(p.max_players as i32) as usize + 1;
+            let min = if self.panels.next_song.is_some() && p.max_players > 1 {
+                2
+            } else {
+                1
+            };
+            let count = p.max_players as i32 - min + 1;
+            p.num_players = ((p.num_players as i32 - min + delta).rem_euclid(count) + min) as usize;
             p.editing = p.editing.min(p.num_players - 1);
         }
         let players = self.setup_players();
@@ -889,24 +938,73 @@ impl App {
             (_, Some(kind)) => ProfileTarget::Setup(kind, slot),
             _ => return,
         };
-        let label = match target {
-            ProfileTarget::Filter => tr("Player").to_string(),
-            _ => {
-                let players = self.setup_players();
-                players.adjusting = false;
-                players.guest(players.editing)
-            }
-        };
+        if target != ProfileTarget::Filter {
+            self.setup_players().adjusting = false;
+        }
+        let label = self
+            .profile_slot(&target)
+            .map_or_else(|| tr("Player").to_string(), |(name, _)| name);
         self.choose_profile_for(target, label);
     }
+
+    /// On entry, focus the assigned profile if visible. Keep a search
+    /// on the first result and respect input received while the page loaded.
+    fn assigned_profile_index(&self) -> Option<usize> {
+        let stats = &self.statistics;
+        if stats.profile_cursor != 0 || stats.profile_page != 0 || !stats.profile_search.is_empty()
+        {
+            return None;
+        }
+        let (_, id) = self.profile_slot(stats.profile_target.as_ref()?)?;
+        let id = id?;
+        stats
+            .profiles
+            .iter()
+            .position(|p| p.id.as_deref() == Some(id))
+    }
+
+    /// The same name as on the setup screen, even for an unnamed or shuffled guest.
+    fn profile_slot(&self, target: &ProfileTarget) -> Option<(String, Option<&str>)> {
+        let (players, slot) = match *target {
+            ProfileTarget::Sing(i) => (&self.player_select, i),
+            ProfileTarget::Setup(ContestKind::Single, i) => (&self.challenge_setup.players, i),
+            ProfileTarget::Setup(_, i) => (&self.contest.setup.players, i),
+            _ => return None,
+        };
+        let mut label = players.guest(slot);
+        if let Some(name) = players
+            .names
+            .get(slot)
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+        {
+            label = format!("{label} · {name}");
+        }
+        if matches!(target, ProfileTarget::Setup(kind, _) if kind.limits().teams.is_some()) {
+            let setup = &self.contest.setup;
+            let team = (0..setup.sizes.len())
+                .rfind(|&t| setup.first(t) <= slot)
+                .unwrap_or(0);
+            label = format!("{} · {label}", setup.team_name(team));
+        }
+        Some((
+            label,
+            players.profile_ids.get(slot).and_then(|id| id.as_deref()),
+        ))
+    }
+
     /// Open the page of the profiles. `label` tells for whom.
     pub(super) fn choose_profile_for(&mut self, target: ProfileTarget, label: String) {
+        self.statistics.profile_phones = if matches!(target, ProfileTarget::Setup(..)) {
+            self.contest.phones.clone()
+        } else {
+            Vec::new()
+        };
         self.statistics.profile_target = Some(target);
         self.statistics.profile_label = label;
         self.statistics.profile_search.clear();
         self.statistics.profile_name.clear();
         self.statistics.profile_creating = false;
-        self.statistics.profile_deleting = false;
         self.statistics.profile_delete_target = None;
         self.statistics.profile_page = 0;
         self.statistics.profile_cursor = 0;
@@ -914,6 +1012,7 @@ impl App {
         self.refresh_profiles();
     }
     fn refresh_profiles(&mut self) {
+        self.statistics.take_first = false;
         self.statistics.profile_generation += 1;
         self.statistics.profile_loading = true;
         self.statistics.profiles.clear();
@@ -927,13 +1026,41 @@ impl App {
                     self.statistics.profile_search.clone(),
                     self.statistics.profile_page * data::PROFILE_PAGE_SIZE,
                     filters,
+                    self.statistics.profile_phones.clone(),
                 ),
             );
         } else {
             self.statistics.profile_loading = false;
-            self.statistics.profile_cursor = self.profile_actions()[0];
+            self.statistics.profile_cursor = self.default_profile_action();
         }
     }
+    fn default_profile_action(&self) -> usize {
+        let typed = matches!(
+            self.statistics.profile_target,
+            Some(ProfileTarget::Setup(..))
+        ) && !self.statistics.profile_search.trim().is_empty();
+        let actions = self.profile_actions();
+        if typed && self.statistics.profiles.is_empty() && actions.contains(&51) {
+            51 // Use the typed name as a guest.
+        } else {
+            actions[0]
+        }
+    }
+
+    /// The bin beside a name and Delete on the focused name ask the same
+    /// question. Keep the identity, not an index into a changing search.
+    pub(super) fn ask_remove_profile(&mut self, index: usize) {
+        let stats = &mut self.statistics;
+        if self.game.state == AppState::Profiles && stats.can_remove_profile(index) {
+            stats.take_first = false;
+            stats.profile_delete_target = Some(stats.profiles[index].clone());
+            stats.profile_cursor = 59;
+            stats.profile_error = None;
+            self.pointer.cancel();
+            self.hit_screen = None;
+        }
+    }
+
     fn profile_actions(&self) -> Vec<usize> {
         if self.statistics.profile_delete_target.is_some() {
             return if self.statistics.profile_pending_delete.is_some() {
@@ -946,33 +1073,27 @@ impl App {
             return vec![56, 55, 54];
         }
         let mut actions: Vec<_> = (0..self.statistics.profiles.len()).collect();
-        if !self.statistics.profile_deleting {
-            if !self.statistics.filters() {
-                actions.push(50);
-            }
-            actions.push(51);
+        if !self.statistics.filters() {
+            actions.push(50);
         }
+        actions.push(51);
         if self.statistics.profile_page > 0 {
             actions.push(52);
         }
         if self.statistics.profile_has_next {
             actions.push(53);
         }
-        if !self.statistics.filters() && self.statistics.profile_pending_delete.is_none() {
-            actions.push(57);
-        }
         actions.push(54);
         actions
     }
     fn profile_back(&mut self) {
-        if self.statistics.profile_delete_target.is_some() {
-            self.statistics.profile_delete_target = None;
-            self.statistics.profile_cursor = 0;
-            return;
-        }
-        if self.statistics.profile_deleting {
-            self.statistics.profile_deleting = false;
-            self.statistics.profile_cursor = 57;
+        if let Some(person) = self.statistics.profile_delete_target.take() {
+            self.statistics.profile_cursor = self
+                .statistics
+                .profiles
+                .iter()
+                .position(|p| p.id == person.id)
+                .unwrap_or_else(|| self.default_profile_action());
             return;
         }
         if self.statistics.profile_creating {
@@ -991,7 +1112,10 @@ impl App {
     /// Back to the page that has asked.
     fn leave_profiles(&mut self) {
         let target = self.statistics.profile_target.take();
-        self.game.state = target.map_or(AppState::PlayerSelect, |target| target.page());
+        self.game.state = match target {
+            Some(ProfileTarget::Place(_)) if self.in_contest() => AppState::ContestBreak,
+            target => target.map_or(AppState::PlayerSelect, |target| target.page()),
+        };
     }
     /// Persist the selected identities immediately, including explicit guests.
     pub(super) fn save_setup_profiles(&mut self) {
@@ -1005,8 +1129,16 @@ impl App {
         let names = players.names[..players.num_players].to_vec();
         let ids = players.profile_ids[..players.num_players].to_vec();
         if challenge {
-            self.settings.challenge_player_names = names;
-            self.settings.challenge_player_ids = ids;
+            let saved = &mut self.settings.contest_setups;
+            saved.names = names;
+            saved.ids = ids;
+            let prefs = saved
+                .kinds
+                .entry(ContestKind::Single.code().into())
+                .or_default();
+            prefs.teams = vec![1; saved.names.len()];
+            prefs.rounds = Some(self.challenge_setup.rounds);
+            prefs.singers = Some(self.challenge_setup.singers);
         } else {
             self.settings.player_names = names;
             self.settings.player_ids = ids;
@@ -1044,35 +1176,14 @@ impl App {
             }
             return;
         }
-        if index == 57
-            && !self.statistics.filters()
-            && self.statistics.profile_pending_delete.is_none()
-        {
-            self.statistics.profile_deleting = !self.statistics.profile_deleting;
-            self.statistics.profile_cursor = self.profile_actions().first().copied().unwrap_or(54);
-            return;
-        }
-        if self.statistics.profile_deleting
-            && self.statistics.profile_pending_delete.is_some()
-            && index < data::PROFILE_PAGE_SIZE
-        {
-            return;
-        }
-        if self.statistics.profile_deleting
-            && index < data::PROFILE_PAGE_SIZE
-            && !self.statistics.profile_loading
-        {
-            if let Some(person) = self.statistics.profiles.get(index).cloned() {
-                self.statistics.profile_delete_target = Some(person);
-                self.statistics.profile_cursor = 59;
-                self.statistics.profile_error = None;
-            }
+        if self.statistics.profile_creating && !matches!(index, 54..=56) {
             return;
         }
         match index {
             50 if !self.statistics.filters() => {
                 self.statistics.profile_creating = true;
-                self.statistics.profile_name.clear();
+                self.statistics.take_first = false;
+                self.statistics.profile_name = self.statistics.profile_search.trim().to_owned();
                 self.statistics.profile_cursor = 56;
                 self.statistics.profile_error = None;
                 return;
@@ -1089,6 +1200,17 @@ impl App {
                     self.statistics.profile_cursor = 0;
                     self.refresh_profiles();
                 }
+                return;
+            }
+            57 => {
+                self.statistics.profile_search.clear();
+                self.statistics.profile_page = 0;
+                self.statistics.profile_cursor = 0;
+                self.refresh_profiles();
+                return;
+            }
+            54 if !self.statistics.profile_creating => {
+                self.leave_profiles();
                 return;
             }
             54 => {
@@ -1110,6 +1232,13 @@ impl App {
                     return;
                 }
                 Person::named(name.chars().take(24).collect())
+            }
+            51 if matches!(
+                self.statistics.profile_target,
+                Some(ProfileTarget::Setup(..) | ProfileTarget::Sing(_))
+            ) =>
+            {
+                Person::guest(self.statistics.profile_search.trim().to_owned())
             }
             51 => Person::guest(String::new()),
             i if i < data::PROFILE_PAGE_SIZE && !self.statistics.profile_loading => {
@@ -1136,6 +1265,28 @@ impl App {
             ui.rewind();
             self.leave_profiles();
             self.refresh_stats();
+            return;
+        }
+        if let Some(ProfileTarget::Place(_)) = self.statistics.profile_target {
+            let mut person = p;
+            if person.id.is_some() {
+                if person.id == self.statistics.profile_pending_delete
+                    || !self.statistics.can_start()
+                {
+                    return;
+                }
+                self.statistics.write(Write::Profile(person.clone()));
+            } else {
+                person.name = self
+                    .statistics
+                    .profile_search
+                    .trim()
+                    .chars()
+                    .take(24)
+                    .collect();
+            }
+            self.leave_profiles();
+            self.selected_person(person);
             return;
         }
         if let Some(ProfileTarget::Guest(guest)) = &self.statistics.profile_target {
@@ -1180,6 +1331,16 @@ impl App {
         players.names[slot] = p.name;
         players.profile_ids[slot] = p.id;
         players.selected_profile();
+        if setup.is_some() {
+            let count = players.num_players;
+            let next = (1..count)
+                .map(|d| (slot + d) % count)
+                .find(|&i| players.names[i].trim().is_empty());
+            players.focus = next.unwrap_or_else(|| players.start_focus());
+            if let Some(i) = next {
+                players.editing = i;
+            }
+        }
         self.statistics.profile_creating = false;
         self.leave_profiles();
         self.save_setup_profiles();
@@ -1195,13 +1356,31 @@ impl App {
         let delta = if backwards { -1 } else { 1 };
         let next = if key == KeyCode::Tab {
             (pos as i32 + delta).rem_euclid(actions.len() as i32) as usize
-        } else if !self.statistics.profile_creating
-            && current < data::PROFILE_PAGE_SIZE
-            && matches!(key, KeyCode::ArrowUp | KeyCode::ArrowDown)
+        } else if self.statistics.profile_creating
+            || self.statistics.profile_delete_target.is_some()
         {
-            (pos as i32 + delta * 3).clamp(0, self.statistics.profiles.len() as i32) as usize
-        } else {
             (pos as i32 + delta).clamp(0, actions.len() as i32 - 1) as usize
+        } else {
+            use rsing_ui::navigation::{neighbor, Direction};
+            let direction = match key {
+                KeyCode::ArrowUp => Direction::Up,
+                KeyCode::ArrowDown => Direction::Down,
+                KeyCode::ArrowLeft => Direction::Left,
+                KeyCode::ArrowRight => Direction::Right,
+                _ => return,
+            };
+            let rects: Vec<_> = actions
+                .iter()
+                .map(|&i| rsing_ui::profile_picker::bounds(i, self.statistics.filters()))
+                .collect();
+            let candidate = neighbor(&rects, pos, direction);
+            // Do not jump to another row at the end of a short row.
+            if matches!(direction, Direction::Left | Direction::Right)
+                && rects[pos].y != rects[candidate].y
+            {
+                return;
+            }
+            candidate
         };
         self.statistics.profile_cursor = actions[next];
     }
@@ -1231,18 +1410,22 @@ impl App {
             | KeyCode::ArrowRight => self.move_profile_focus(key),
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 let cursor = self.statistics.profile_cursor;
-                self.choose_profile(if cursor == 56 { 55 } else { cursor });
+                let typed = matches!(
+                    self.statistics.profile_target,
+                    Some(ProfileTarget::Setup(..))
+                ) && !self.statistics.profile_search.trim().is_empty()
+                    && !self.statistics.profile_creating;
+                if typed && self.statistics.profile_loading {
+                    self.statistics.take_first = true;
+                } else if typed && self.statistics.profiles.is_empty() && cursor == 0 {
+                    self.choose_profile(51);
+                } else {
+                    self.choose_profile(if cursor == 56 { 55 } else { cursor });
+                }
             }
-            KeyCode::F3
-                if !self.statistics.profile_creating && !self.statistics.profile_deleting =>
-            {
-                self.choose_profile(50)
-            }
-            KeyCode::F4
-                if !self.statistics.profile_creating && !self.statistics.profile_deleting =>
-            {
-                self.choose_profile(51)
-            }
+            KeyCode::Delete => self.ask_remove_profile(self.statistics.profile_cursor),
+            KeyCode::F3 if !self.statistics.profile_creating => self.choose_profile(50),
+            KeyCode::F4 if !self.statistics.profile_creating => self.choose_profile(51),
             KeyCode::F5 => {
                 if let Some(w) = &mut self.statistics.worker {
                     w.retry();
@@ -1285,12 +1468,15 @@ impl App {
         if !self.statistics.can_start() {
             return false;
         }
+        let contest = self.open_setup().is_some();
         let players = self.setup_players();
+        let names = players.result();
         // Increasing the count can reactivate a hidden slot whose identity was
         // selected elsewhere in the meantime. Keep setup visible for correction.
         for i in 0..players.num_players {
-            if players.profile_ids[i].is_some()
-                && players.profile_ids[..i].contains(&players.profile_ids[i])
+            if (players.profile_ids[i].is_some()
+                && players.profile_ids[..i].contains(&players.profile_ids[i]))
+                || (contest && names[..i].contains(&names[i]))
             {
                 players.focus = i;
                 players.editing = i;
@@ -1345,10 +1531,21 @@ pub(super) fn draw_save_status(
 ) {
     let scale = rsing_ui::viewport_scale(w, h);
     // While the recording rests, the buttons keep their usual meaning.
-    let shown = if status == PAUSED {
-        tr(PAUSED).into()
-    } else {
-        pad::hint(status)
+    let shown = match status {
+        PAUSED => pad::hint_with(status, &[("F5", &[rsing_render::PadSign::View])]),
+        "Results are not saved. Retry or press Q to quit without saving." if pad::active() => {
+            format!(
+                "{} · {} · {}",
+                tr(RESULT_REJECTED),
+                pad::actions_hint(),
+                tr("Quit without saving")
+            )
+            .into()
+        }
+        UNAVAILABLE if pad::active() => {
+            format!("{} · {}", tr(RESULT_REJECTED), pad::actions_hint()).into()
+        }
+        _ => pad::hint(status),
     };
     rsing_ui::starlight::label(
         text,
@@ -1382,259 +1579,113 @@ pub(super) fn draw_profiles(
         scale: s,
         left: (w - 1280.0 * s) / 2.0,
     };
-    if let Some(person) = &stats.profile_delete_target {
-        c.label(tr("Delete profile?"), 80.0, 80.0, 38.0, 1120.0, ACCENT);
-        c.label(
-            &format!(
-                "{} · {}",
-                person.name,
-                data::short_id(person.id.as_deref().unwrap_or(""))
-            ),
-            80.0,
-            160.0,
-            28.0,
-            1120.0,
-            TEXT,
-        );
-        c.label(
-            tr("The profile disappears from player selection. All statistics are kept."),
-            80.0,
-            225.0,
-            22.0,
-            1120.0,
-            TEXT_DIM,
-        );
-        if stats.profile_pending_delete.is_some() {
-            c.label(tr("Saving statistics…"), 80.0, 300.0, 24.0, 1120.0, TEXT);
-            c.button(
-                tr("Back"),
-                [80.0, 390.0, 350.0, 52.0],
-                Action::Profile(54),
-                true,
-            );
+    use rsing_ui::{profile_picker::Picker, starlight};
+    let modal = stats.profile_creating || stats.profile_delete_target.is_some();
+    let player = stats.profile_delete_target.as_ref();
+    Picker {
+        target: stats.profile_target.as_ref(),
+        label: &stats.profile_label,
+        profiles: &stats.profiles,
+        phones: &stats.profile_phones,
+        search: &stats.profile_search,
+        cursor: if modal {
+            usize::MAX
         } else {
-            for (id, label, x) in [(59, "Cancel", 80.0), (58, "Delete profile", 460.0)] {
-                let r = [x, 330.0, 350.0, 52.0];
-                c.button(tr(label), r, Action::Profile(id), false);
-                if stats.profile_cursor == id {
-                    let rect = c.rect(r[0], r[1], r[2], r[3]);
-                    c.list
-                        .rrect(rect.x, rect.y, rect.w, rect.h, 8.0 * s, ACCENT2);
-                    rsing_ui::starlight::button_content(
-                        c.text,
-                        c.gpu,
-                        c.list,
-                        tr(label),
-                        rect,
-                        FontSpec::body(17.0 * s),
-                        SCRIM,
-                        None,
-                    );
-                }
-            }
-        }
-        if let Some(error) = stats.profile_error {
-            c.label(tr(error), 80.0, 470.0, 18.0, 1120.0, TEXT);
-            c.label(
-                tr("F5: retry saving · F6: continue without recording"),
-                80.0,
-                510.0,
-                17.0,
-                1120.0,
-                TEXT_DIM,
-            );
-        }
+            stats.profile_cursor
+        },
+        page: stats.profile_page,
+        next: stats.profile_has_next,
+        loading: stats.profile_loading,
+        deleting: stats.profile_pending_delete.is_some(),
+        error: if modal { None } else { stats.profile_error },
+    }
+    .draw(&mut c);
+    if !modal {
         return;
     }
-    c.label(
-        tr(if stats.profile_creating {
-            "New profile"
+    c.hits.clear();
+    let error = stats.profile_error.map(tr);
+    if let Some(person) = player {
+        let pending = stats.profile_pending_delete.is_some();
+        let explanation = if pending {
+            tr("Saving statistics…")
         } else {
-            "Choose player profile"
-        }),
-        80.0,
-        35.0,
-        42.0,
-        1100.0,
-        ACCENT,
-    );
-    c.label(
-        &stats.profile_label,
-        80.0,
-        95.0,
-        22.0,
-        1100.0,
-        rsing_render::TEXT_DIM,
-    );
-    if stats.profile_creating {
-        c.label(
-            tr("Enter a name for the new profile."),
-            80.0,
-            160.0,
-            24.0,
-            1100.0,
-            rsing_render::TEXT,
-        );
-        c.button(
-            &format!("{} |", stats.profile_name),
-            [80.0, 220.0, 1120.0, 64.0],
-            Action::Profile(56),
-            stats.profile_cursor == 56,
-        );
-        for (label, id, x) in [(tr("Create profile"), 55, 80.0), (tr("Cancel"), 54, 460.0)] {
+            tr("The profile disappears from player selection. All statistics are kept.")
+        };
+        let mut name = person.name.clone();
+        if stats
+            .profiles
+            .iter()
+            .any(|p| p.name == person.name && p.id != person.id)
+        {
+            if let Some(id) = &person.id {
+                name.push_str(&format!(" · {}", data::short_id(id)));
+            }
+        }
+        let mut body = explanation.to_owned();
+        if let Some(error) = error {
+            body.push('\n');
+            body.push_str(error);
+        }
+        let title = if pending {
+            name
+        } else {
+            rsing_ui::i18n::message("Delete profile “{name}”?", &[("name", name)])
+        };
+        draw_confirm_overlay(&title, &body, c.gpu, c.text, c.list, w, h);
+        let choices: &[(usize, &str)] = if pending {
+            &[(54, "Back")]
+        } else {
+            &[(59, "Cancel"), (58, "Delete profile")]
+        };
+        let layout = confirmation_layout(c.text, &body, w, h);
+        for (&(id, label), r) in choices.iter().zip(layout.buttons(choices.len(), s)) {
             c.button(
-                label,
-                [x, 330.0, 350.0, 52.0],
+                tr(label),
+                [(r.x - c.left) / s, r.y / s, r.w / s, r.h / s],
                 Action::Profile(id),
-                stats.profile_cursor == id || (id == 55 && stats.profile_cursor == 56),
+                stats.profile_cursor == id,
             );
         }
     } else {
+        c.list.rrect(0.0, 0.0, w, h, 0.0, SCRIM.with_alpha(0.68));
+        rsing_ui::motion::mark_dialog(c.list.items.len());
+        let area = c.rect(260.0, 186.0, 760.0, 348.0);
+        starlight::panel(c.list, area, s, ACCENT);
+        c.label(&stats.profile_label, 294.0, 209.0, 19.0, 692.0, ACCENT);
+        c.label(tr("New profile"), 294.0, 236.0, 34.0, 692.0, TEXT);
+        let prompt = tr("Enter a name for the new profile.");
         c.label(
-            tr(if stats.profile_deleting {
-                "Choose a profile to delete. Statistics are kept."
-            } else {
-                "Recently played first · Type to search"
-            }),
-            80.0,
-            135.0,
+            prompt,
+            294.0,
+            292.0,
             21.0,
-            1100.0,
-            rsing_render::TEXT_DIM,
+            692.0,
+            if error == Some(prompt) {
+                rsing_render::GOLD
+            } else {
+                TEXT_DIM
+            },
         );
-        c.label(
-            &format!("{}: {}", tr("Search"), stats.profile_search),
-            80.0,
-            174.0,
-            22.0,
-            1100.0,
-            rsing_render::TEXT,
-        );
-        if stats.profile_loading {
-            c.label(
-                tr("Loading statistics…"),
-                80.0,
-                235.0,
-                24.0,
-                1100.0,
-                rsing_render::TEXT,
-            );
-        } else {
-            for (i, p) in stats.profiles.iter().enumerate() {
-                let x = 80.0 + (i % 3) as f32 * 380.0;
-                let y = 225.0 + (i / 3) as f32 * 82.0;
-                let active = i == stats.profile_cursor;
-                c.button("", [x, y, 360.0, 70.0], Action::Profile(i), active);
-                let name_rect = c.rect(x, y + 4.0, 360.0, 38.0);
-                rsing_ui::starlight::button_content(
-                    c.text,
-                    c.gpu,
-                    c.list,
-                    &p.name,
-                    name_rect,
-                    FontSpec::body(23.0 * s),
-                    if active { ACCENT } else { rsing_render::TEXT },
-                    None,
-                );
-                let id_rect = c.rect(x, y + 41.0, 360.0, 23.0);
-                rsing_ui::starlight::button_content(
-                    c.text,
-                    c.gpu,
-                    c.list,
-                    &data::short_id(p.id.as_deref().unwrap_or("")),
-                    id_rect,
-                    FontSpec::body(14.0 * s),
-                    rsing_render::TEXT_DIM,
-                    None,
-                );
-            }
-            if stats.profiles.is_empty() {
-                c.label(
-                    tr("No matching player profile."),
-                    80.0,
-                    245.0,
-                    23.0,
-                    1100.0,
-                    rsing_render::TEXT,
-                );
-            }
-        }
-        let filter = stats.filters();
-        if !filter && stats.profile_pending_delete.is_none() {
-            c.button(
-                tr(if stats.profile_deleting {
-                    "Done"
-                } else {
-                    "Delete profile"
-                }),
-                [920.0, 92.0, 280.0, 38.0],
-                Action::Profile(57),
-                stats.profile_cursor == 57 || stats.profile_deleting,
-            );
-        }
-        if !filter && !stats.profile_deleting {
-            c.button(
-                tr("New profile"),
-                [80.0, 568.0, 280.0, 48.0],
-                Action::Profile(50),
-                stats.profile_cursor == 50,
-            );
-        }
-        if !stats.profile_deleting {
-            c.button(
-                tr(match stats.profile_target {
-                    Some(ProfileTarget::Filter) => "All players",
-                    Some(ProfileTarget::Guest(_)) => rsing_ui::ultrastar_panel::KEEP_NAME,
-                    _ => "Guest",
-                }),
-                [380.0, 568.0, 240.0, 48.0],
-                Action::Profile(51),
-                stats.profile_cursor == 51,
-            );
-        }
-        if stats.profile_page > 0 {
-            c.button(
-                "‹",
-                [650.0, 568.0, 60.0, 48.0],
-                Action::Profile(52),
-                stats.profile_cursor == 52,
-            );
-        }
-        c.label(
-            &numbered("Page {n}", stats.profile_page + 1),
-            725.0,
-            580.0,
-            20.0,
-            145.0,
-            rsing_render::TEXT_DIM,
-        );
-        if stats.profile_has_next {
-            c.button(
-                "›",
-                [870.0, 568.0, 60.0, 48.0],
-                Action::Profile(53),
-                stats.profile_cursor == 53,
-            );
-        }
+        let cursor = if stats.profile_cursor == 56 { " |" } else { "" };
         c.button(
-            tr("Back"),
-            [960.0, 568.0, 240.0, 48.0],
-            Action::Profile(54),
-            stats.profile_cursor == 54,
+            &format!("{}{cursor}", stats.profile_name),
+            [294.0, 330.0, 692.0, 56.0],
+            Action::Profile(56),
+            stats.profile_cursor == 56,
         );
+        if let Some(error) = error.filter(|&e| e != prompt) {
+            c.label(error, 294.0, 399.0, 19.0, 692.0, rsing_render::GOLD);
+        }
+        for (id, label, x) in [(55, "Create profile", 294.0), (54, "Cancel", 648.0)] {
+            c.button(
+                tr(label),
+                [x, 453.0, 338.0, 50.0],
+                Action::Profile(id),
+                stats.profile_cursor == id,
+            );
+        }
     }
-    let choose = pad::hint("Arrows / Tab: choose · Enter: select · PgUp/PgDn: page · Esc: back");
-    if let Some(error) = stats.profile_error {
-        c.label(tr(error), 80.0, 632.0, 19.0, 1100.0, rsing_render::TEXT);
-    }
-    c.label(
-        if stats.profile_creating { "" } else { &choose },
-        80.0,
-        676.0,
-        17.0,
-        1100.0,
-        rsing_render::TEXT_DIM,
-    );
 }
 
 #[cfg(test)]
@@ -1785,6 +1836,22 @@ pub(super) mod tests {
             playback: Default::default(),
         }
     }
+    /// The first voices sing the synthetic song perfectly, the rest stay silent.
+    fn sung_session(app: &mut App, completed: bool, voices: usize) -> GameplaySession {
+        let mut round = session(app, completed);
+        let pitch = round.voices[0].model.notes[0].pitch;
+        let clock = round.engine.clock.clone();
+        clock.set_position_ms(0.0);
+        while clock.position_ms() < 1_000.0 {
+            clock.advance_ms(round.engine.block_duration_ms());
+            for i in 0..voices {
+                round.engine.record_pitch(i, Some(pitch));
+            }
+            round.engine.update(&round.voices);
+        }
+        round
+    }
+
     #[test]
     fn the_results_know_the_best_score_before_this_round() {
         let mut app = app();
@@ -1792,7 +1859,7 @@ pub(super) mod tests {
         app.statistics.roster = vec![Person::guest("Alex".into())];
         let mut sing = |changed: bool, expected: &[Option<i64>]| {
             app.game.state = AppState::Gameplay;
-            let mut round = session(&mut app, true);
+            let mut round = sung_session(&mut app, true, 1);
             round.recording.as_mut().unwrap().changed = changed;
             app.screen = Screen::Gameplay(Box::new(round));
             app.finish_song();
@@ -1807,7 +1874,7 @@ pub(super) mod tests {
             assert_eq!(app.statistics.song_records, expected);
         };
         sing(false, &[None]);
-        sing(false, &[Some(0)]);
+        sing(false, &[Some(10_000)]);
         // A round with two difficulties competes with nothing.
         sing(true, &[]);
     }
@@ -1817,7 +1884,7 @@ pub(super) mod tests {
         app.game.players.names = vec!["Alex".into()];
         app.statistics.roster = vec![Person::guest("Alex".into())];
         app.game.state = AppState::Gameplay;
-        let round = session(&mut app, true);
+        let round = sung_session(&mut app, true, 1);
         let song = round.song.clone();
         app.screen = Screen::Gameplay(Box::new(round));
         app.finish_song();
@@ -1834,7 +1901,7 @@ pub(super) mod tests {
             let record = app.counting.records.pop().flatten();
             record.map(|record| (record.score, record.holder))
         };
-        assert_eq!(ask("easy"), Some((0, "Alex".into())));
+        assert_eq!(ask("easy"), Some((10_000, "Alex".into())));
         assert_eq!(ask("hard"), None);
     }
     #[test]
@@ -1844,7 +1911,7 @@ pub(super) mod tests {
         app.statistics.roster = vec![Person::guest("Alex".into())];
         for plays in 1..3 {
             app.game.state = AppState::Gameplay;
-            let round = session(&mut app, true);
+            let round = sung_session(&mut app, true, 1);
             let key = data::fingerprint(&round.song).unwrap();
             app.screen = Screen::Gameplay(Box::new(round));
             app.finish_song();
@@ -1862,6 +1929,100 @@ pub(super) mod tests {
         }
     }
     #[test]
+    fn phones_can_be_selected_as_guests_but_never_deleted_as_profiles() {
+        let mut app = app();
+        app.open_contest_setup(ContestKind::Single);
+        app.contest.phones = vec!["Kim".into()];
+        app.choose_profile_for(
+            ProfileTarget::Setup(ContestKind::Single, 0),
+            "Player".into(),
+        );
+        await_profiles(&mut app);
+        assert_eq!(app.statistics.profiles[0].name, "Kim");
+        assert!(app.statistics.profiles[0].id.is_none());
+        app.mouse_action(Action::RemoveProfile(0));
+        app.profiles_key(KeyCode::Delete, None);
+        assert!(app.statistics.profile_delete_target.is_none());
+        assert_eq!(app.statistics.profiles[0].name, "Kim");
+        app.profiles_key(KeyCode::KeyX, Some('X'));
+        await_profiles(&mut app);
+        assert_eq!(app.statistics.profile_cursor, 51);
+        app.profiles_key(KeyCode::Enter, None);
+        assert_eq!(app.challenge_setup.players.names[0], "X");
+    }
+
+    #[test]
+    fn profile_navigation_stays_in_the_grid_and_returns_to_the_same_person() {
+        let mut app = app();
+        app.game.state = AppState::Profiles;
+        app.statistics.profile_target = Some(ProfileTarget::Sing(0));
+        app.statistics.profiles = ["Sam", "Alex", "Kim", "Robin", "Jules"]
+            .into_iter()
+            .map(|n| Person::named(n.into()))
+            .collect();
+        for (key, selected) in [
+            (KeyCode::ArrowRight, 1),
+            (KeyCode::ArrowUp, 1),
+            (KeyCode::ArrowDown, 4),
+            (KeyCode::ArrowRight, 4),
+            (KeyCode::ArrowDown, 51),
+            (KeyCode::ArrowUp, 4),
+            (KeyCode::Delete, 59),
+            (KeyCode::Escape, 4),
+        ] {
+            app.profiles_key(key, None);
+            assert_eq!(app.statistics.profile_cursor, selected, "{key:?}");
+        }
+        app.statistics.profile_target = Some(ProfileTarget::Filter);
+        app.mouse_action(Action::RemoveProfile(1));
+        app.profiles_key(KeyCode::Delete, None);
+        assert!(app.statistics.profile_delete_target.is_none());
+    }
+
+    #[test]
+    fn league_profile_picker_shows_the_team_and_focuses_the_assigned_player() {
+        let mut app = app();
+        for name in ["Alex", "Sam"] {
+            app.statistics
+                .write(Write::Profile(Person::named(name.into())));
+        }
+        drain(&mut app);
+        app.open_contest_setup(ContestKind::League);
+        app.open_profiles();
+        await_profiles(&mut app);
+        let chosen = app.statistics.profiles[1].clone();
+        app.profile_back();
+        let setup = &mut app.contest.setup;
+        setup.team_names[1] = "Orbit".into();
+        let slot = setup.first(1);
+        setup.players.editing = slot;
+        setup.players.names[slot] = chosen.name.clone();
+        setup.players.profile_ids[slot] = chosen.id;
+        app.open_profiles();
+        await_profiles(&mut app);
+        assert!(app.statistics.profile_label.contains("Orbit"));
+        assert!(app.statistics.profile_label.contains(&chosen.name));
+        assert_eq!(app.statistics.profile_cursor, 1);
+    }
+
+    #[test]
+    fn the_search_name_can_be_used_for_a_profile_or_a_guest() {
+        let mut app = app();
+        app.start_sing();
+        app.open_profiles();
+        app.profiles_key(KeyCode::KeyX, Some('X'));
+        app.profiles_key(KeyCode::F3, None);
+        assert!(app.statistics.profile_creating);
+        assert_eq!(app.statistics.profile_name, "X");
+        app.profiles_key(KeyCode::Escape, None);
+        assert_eq!(app.statistics.profile_search, "X");
+        app.profiles_key(KeyCode::F4, None);
+        assert_eq!(app.game.state, AppState::PlayerSelect);
+        assert_eq!(app.player_select.names[0], "X");
+        assert!(app.player_select.profile_ids[0].is_none());
+    }
+
+    #[test]
     fn profile_deletion_requires_confirmation_and_clears_only_future_selections() {
         let mut app = app();
         let person = Person::named("Keep my scores".into());
@@ -1872,16 +2033,17 @@ pub(super) mod tests {
         app.settings.player_ids = vec![Some(id.clone())];
         app.settings.challenge_player_names = vec![person.name.clone()];
         app.settings.challenge_player_ids = vec![Some(id.clone())];
+        app.settings.contest_setups.names = vec![person.name.clone(), "Guest".into()];
+        app.settings.contest_setups.ids = vec![Some(id.clone()), None];
         app.start_sing();
         app.open_profiles();
         await_profiles(&mut app);
-        app.choose_profile(57);
-        app.choose_profile(0);
+        app.mouse_action(Action::RemoveProfile(0));
         assert_eq!(app.statistics.profile_cursor, 59);
         app.key_down(KeyCode::Enter, None); // Default Cancel.
         assert!(app.statistics.profile_delete_target.is_none());
         assert_eq!(app.statistics.profiles.len(), 1);
-        app.choose_profile(0);
+        app.key_down(KeyCode::Delete, None);
         app.key_down(KeyCode::Tab, None);
         assert_eq!(app.statistics.profile_cursor, 58);
         app.key_down(KeyCode::Enter, None);
@@ -1891,6 +2053,9 @@ pub(super) mod tests {
         assert!(app.statistics.profile_pending_delete.is_none());
         assert_eq!(app.settings.player_ids[0], None);
         assert_eq!(app.settings.challenge_player_ids[0], None);
+        assert_eq!(app.settings.contest_setups.names, ["", "Guest"]);
+        assert_eq!(app.settings.contest_setups.ids[0], None);
+        assert!(!app.statistics.profile_label.contains(&person.name));
         assert!(app.player_select.names[0].is_empty());
         app.statistics.profile_target = Some(ProfileTarget::Filter);
         app.refresh_profiles();
@@ -1914,6 +2079,30 @@ pub(super) mod tests {
         app.settings.player_names.clear();
         app.start_sing();
         assert_eq!(app.player_select.focus, 0);
+    }
+    #[test]
+    fn filter_contests_with_mouse_and_keyboard() {
+        use rsing_ui::stats::{KIND, STATUS};
+        let mut app = app();
+        app.open_stats();
+        app.statistics.ui.show(View::Contestants);
+        app.stats_action(KIND, 1);
+        assert_eq!(app.statistics.ui.query.kind, Some(ContestKind::Single));
+        app.stats_action(9, 1);
+        assert_eq!(app.statistics.ui.query.view, View::Contests);
+        assert_eq!(app.statistics.ui.focus, KIND);
+        for key in [KeyCode::Enter, KeyCode::ArrowRight, KeyCode::Enter] {
+            app.key_down(key, None);
+        }
+        assert_eq!(app.statistics.ui.query.kind, Some(ContestKind::League));
+        app.stats_action(STATUS, 1);
+        app.stats_action(STATUS, 1);
+        assert_eq!(
+            app.statistics.ui.query.status,
+            Some(data::ContestStatus::Paused)
+        );
+        app.stats_action(15, 1);
+        assert!(!app.statistics.ui.filters_active());
     }
     #[test]
     fn statistics_filters_navigate_until_enter_locks_value_editing() {
@@ -2030,7 +2219,7 @@ pub(super) mod tests {
         );
         for status in ["completed", "aborted", "failed"] {
             app.game.state = AppState::Gameplay;
-            let s = session(&mut app, status == "completed");
+            let s = sung_session(&mut app, status == "completed", 3);
             app.screen = Screen::Gameplay(Box::new(s));
             if status == "aborted" {
                 app.abort_song();
@@ -2043,25 +2232,67 @@ pub(super) mod tests {
         app.open_stats();
         await_page(&mut app);
         assert_eq!(app.statistics.ui.page.summary[0].1, 1);
-        assert_eq!(app.statistics.ui.page.summary[1].1, 4);
-        assert_eq!(app.statistics.ui.page.total, 12);
+        assert_eq!(app.statistics.ui.page.summary[1].1, 3);
+        assert_eq!(app.statistics.ui.page.total, 9);
+        assert!(app
+            .statistics
+            .ui
+            .page
+            .rows
+            .iter()
+            .all(|row| row.cells[0].text() != "Singer 3"));
         assert!(app.statistics.ui.error.is_none());
     }
+    #[test]
+    fn open_mic_keeps_both_singers_on_its_table_but_only_qualifying_song_results() {
+        let mut app = app();
+        app.open_mic.page.running = true;
+        app.game.players.names = vec!["Ada".into(), "Kim".into()];
+        app.statistics.roster = app
+            .game
+            .players
+            .names
+            .iter()
+            .cloned()
+            .map(Person::guest)
+            .collect();
+        app.game.state = AppState::Gameplay;
+        let round = sung_session(&mut app, true, 1);
+        app.screen = Screen::Gameplay(Box::new(round));
+        app.finish_song();
+        assert_eq!(app.open_mic.page.standings.len(), 2);
+        assert!(app
+            .open_mic
+            .page
+            .standings
+            .iter()
+            .any(|s| s.name == "Kim" && s.total == 0));
+        drain(&mut app);
+        app.statistics.ui.query.view = View::History;
+        app.open_stats();
+        await_page(&mut app);
+        assert_eq!(app.statistics.ui.page.total, 1);
+        assert_eq!(app.statistics.ui.page.rows[0].cells[0].text(), "Ada");
+    }
+
     #[test]
     fn challenge_writes_rounds_and_final_ties_through_app() {
         let mut app = app();
         app.statistics.roster = vec![Person::named("A".into()), Person::named("B".into())];
         let challenge = rsing_ui::challenge::Challenge::new(vec!["A".into(), "B".into()], 2, 0);
         app.contest.begin(challenge.unwrap().into());
+        app.game.library = crate::party::tests::library(2);
         app.record_contest_start();
-        for _ in 0..2 {
+        for i in 0..2 {
             let c = app.contest.challenge_mut().unwrap();
-            c.draw_song(&[0], 0.0);
+            assert!(c.draw_song(&[i], 0.0));
             app.start_contest_round();
             app.game.state = AppState::Gameplay;
             let s = session(&mut app, true);
             app.screen = Screen::Gameplay(Box::new(s));
             app.finish_song();
+            assert_eq!(app.game.state, AppState::ContestBreak);
+            app.intermission_press(rsing_ui::people::Target::CountRound);
             app.finish_song();
         }
         assert_eq!(app.contest.challenge().unwrap().completed, 2);
@@ -2151,7 +2382,8 @@ pub(super) mod tests {
             assert!(ids[count - 1].is_none());
         }
         assert_eq!(app.settings.player_names.len(), 2);
-        assert_eq!(app.settings.challenge_player_names.len(), 9);
+        assert_eq!(app.settings.contest_setups.names.len(), 9);
+        assert!(app.settings.challenge_player_names.is_empty());
     }
 
     #[test]
@@ -2311,7 +2543,7 @@ pub(super) mod tests {
         app.key_down(KeyCode::Tab, None); // Guest
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ChallengeSetup);
-        assert_eq!(app.challenge_setup.players.focus, 4); // Start
+        assert_eq!(app.challenge_setup.players.focus, 6); // Start
         app.modifiers = ModifiersState::SHIFT;
         app.key_down(KeyCode::Tab, None); // Rounds
         app.modifiers = ModifiersState::empty();
@@ -2319,15 +2551,20 @@ pub(super) mod tests {
         app.key_down(KeyCode::ArrowRight, None);
         assert_eq!(app.challenge_setup.rounds, 3);
         app.modifiers = ModifiersState::SHIFT;
-        app.key_down(KeyCode::Tab, None); // Count; navigation ends editing.
+        app.key_down(KeyCode::Tab, None); // Songs; navigation ends editing.
+        assert!(!app.challenge_setup.players.adjusting);
+        app.key_down(KeyCode::Tab, None); // Singing at once
+        app.key_down(KeyCode::Tab, None); // Count
         app.modifiers = ModifiersState::empty();
         app.key_down(KeyCode::Enter, None); // Edit
         app.key_down(KeyCode::ArrowRight, None);
         assert_eq!(app.challenge_setup.players.num_players, 3);
         assert_eq!(app.challenge_setup.players.focus, 3);
         app.key_down(KeyCode::ArrowLeft, None);
-        app.key_down(KeyCode::Tab, None);
-        app.key_down(KeyCode::Tab, None);
+        for focus in 3..=6 {
+            app.key_down(KeyCode::Tab, None);
+            assert_eq!(app.challenge_setup.players.focus, focus);
+        }
         app.key_down(KeyCode::Enter, None);
         assert_eq!(app.game.state, AppState::ChallengeRound);
         assert_eq!(app.statistics.roster[0].id, p.id);
@@ -2545,13 +2782,13 @@ pub(super) mod tests {
         assert_eq!(app.challenge_setup.players.focus, 2); // Alex -> Count above.
         app.key_down(KeyCode::ArrowDown, None);
         assert_eq!(app.challenge_setup.players.focus, 0);
+        app.key_down(KeyCode::ArrowRight, None);
+        assert_eq!(app.challenge_setup.players.focus, 1); // Sam is beside Alex.
+        app.key_down(KeyCode::ArrowLeft, None);
         app.key_down(KeyCode::ArrowDown, None);
-        assert_eq!(app.challenge_setup.players.focus, 1);
-        app.key_down(KeyCode::ArrowDown, None);
-        assert_eq!(app.challenge_setup.players.focus, 4); // Sam -> Start below.
+        assert_eq!(app.challenge_setup.players.focus, 6); // Alex -> Start below.
         app.key_down(KeyCode::ArrowUp, None);
-        assert_eq!(app.challenge_setup.players.focus, 1);
-        app.key_down(KeyCode::ArrowUp, None);
+        assert_eq!(app.challenge_setup.players.focus, 0);
         app.key_down(KeyCode::ArrowUp, None);
         app.key_down(KeyCode::Enter, None);
         app.key_down(KeyCode::ArrowRight, None);
@@ -2577,7 +2814,7 @@ pub(super) mod tests {
         setup
             .players
             .navigate_direction(rsing_ui::navigation::Direction::Right);
-        assert_eq!(setup.players.focus, 5);
+        assert_eq!(setup.players.focus, 1);
         setup
             .players
             .navigate_direction(rsing_ui::navigation::Direction::Left);
@@ -2586,12 +2823,28 @@ pub(super) mod tests {
         setup
             .players
             .navigate_direction(rsing_ui::navigation::Direction::Right);
-        assert_eq!(setup.players.focus, 10); // Count -> Rounds
-        setup.players.focus = 11;
+        assert_eq!(setup.players.focus, 10); // Participants -> Singing at once
         setup
             .players
             .navigate_direction(rsing_ui::navigation::Direction::Right);
-        assert_eq!(setup.players.focus, 12); // Start -> Back
+        assert_eq!(setup.players.focus, 11); // Singing at once -> Songs
+        setup
+            .players
+            .navigate_direction(rsing_ui::navigation::Direction::Right);
+        assert_eq!(setup.players.focus, 12); // Songs -> Rounds
+        setup.players.focus = setup.players.start_focus();
+        setup
+            .players
+            .navigate_direction(rsing_ui::navigation::Direction::Right);
+        assert_eq!(setup.players.focus, 17); // Start -> Phone QR code
+        setup
+            .players
+            .navigate_direction(rsing_ui::navigation::Direction::Right);
+        assert_eq!(setup.players.focus, 18); // Microphones
+        setup
+            .players
+            .navigate_direction(rsing_ui::navigation::Direction::Right);
+        assert_eq!(setup.players.focus, 14); // Back
     }
     fn demo_database() -> Store {
         let mut db = Store::memory().unwrap();
@@ -2654,8 +2907,7 @@ pub(super) mod tests {
         demo_contests(&mut db, &people);
         db
     }
-    /// Three contests: one that is over, one that somebody has left, and one that waits for
-    /// another day.
+    /// All five kinds of contest, including several that wait for another day.
     fn demo_contests(db: &mut Store, people: &[Person]) {
         let day = 86_400;
         for (id, kind, days, status, planned, rounds) in [
@@ -2683,8 +2935,33 @@ pub(super) mod tests {
                 12,
                 &[[4_310, 4_290], [6_100, 7_700]],
             ),
+            (
+                "league",
+                ContestKind::League,
+                4,
+                data::ContestStatus::Paused,
+                8,
+                &[[6_810, 6_390], [5_500, 6_430]],
+            ),
+            (
+                "board",
+                ContestKind::TicTacToe,
+                6,
+                data::ContestStatus::Paused,
+                0,
+                &[[7_110, 7_130]],
+            ),
+            (
+                "bracket",
+                ContestKind::Tournament,
+                7,
+                data::ContestStatus::Paused,
+                0,
+                &[[5_330, 4_600], [8_140, 8_170]],
+            ),
         ] {
-            let teams = kind == ContestKind::Teams;
+            let teams = kind.limits().teams.is_some();
+            let pairs = matches!(kind, ContestKind::League | ContestKind::Single);
             let ended = data::now() - 20 - days * day;
             let place = |(i, person): (usize, &Person)| data::ContestPlace {
                 team: teams.then_some(i % 2),
@@ -2697,7 +2974,8 @@ pub(super) mod tests {
                 id: id.into(),
                 kind,
                 started: ended - 900,
-                planned: Some(planned),
+                resume_at: None,
+                planned: (planned > 0).then_some(planned),
                 teams: vec![String::new(); if teams { 2 } else { 0 }],
                 places: people.iter().enumerate().map(place).collect(),
             })
@@ -2715,20 +2993,23 @@ pub(super) mod tests {
                     players: places.map(|place| people[place].clone()).to_vec(),
                     difficulties: vec!["hard".into(); 2],
                     parts: vec![0; 2],
-                    mode: if teams { "sing" } else { "challenge" }.into(),
+                    mode: if kind==ContestKind::Teams { "sing" } else { "challenge" }.into(),
                     started: ended - 200,
                 })
                 .unwrap();
                 let singer = |seat: usize| {
-                    let won = scores[seat] > scores[1 - seat];
+                    let draw = pairs
+                        && i64::abs(scores[seat] - scores[1 - seat]) < rsing_ui::rules::DRAW_MARGIN;
+                    let won = !draw && scores[seat] > scores[1 - seat];
                     data::ContestSinger {
                         place: places[seat],
                         points: scores[seat],
                         beaten: usize::from(won),
-                        lost: usize::from(!won),
-                        award: usize::from(won) * if teams { 1 } else { 2 },
+                        lost: usize::from(!won && !draw),
+                        drawn: usize::from(draw),
+                        award: usize::from(won) * if pairs { 2 } else { 1 } + usize::from(draw),
                         difference: scores[seat] - scores[1 - seat],
-                        ..Default::default()
+                        marks: None,
                     }
                 };
                 db.finish(&Finish {
@@ -2751,8 +3032,18 @@ pub(super) mod tests {
                         number,
                         mode: "duel".into(),
                         category: "Pop".into(),
-                        stage: None,
-                        jokers: (!teams).then_some(1),
+                        stage: match kind {
+                            ContestKind::TicTacToe => Some(data::RoundStage::Field(4).code()),
+                            ContestKind::Tournament => Some(
+                                data::RoundStage::Duel {
+                                    stage: rsing_library::saved_contests::Stage::Semifinal,
+                                    consolation: false,
+                                }
+                                .code(),
+                            ),
+                            _ => None,
+                        },
+                        jokers: pairs.then_some(1),
                         ended,
                         singers: vec![singer(0), singer(1)],
                     }),
@@ -2900,6 +3191,13 @@ pub(super) mod tests {
             }
             rsing_ui::i18n::set_language(language);
             for (w, h) in super::ACCEPTANCE_RESOLUTIONS {
+                if std::env::var("RSING_SCENE_SIZES").is_ok_and(|sizes| {
+                    !sizes
+                        .split(',')
+                        .any(|size| size.trim() == format!("{w}x{h}"))
+                }) {
+                    continue;
+                }
                 for scene in [
                     "overview",
                     "songs",
@@ -2924,7 +3222,6 @@ pub(super) mod tests {
                     "profiles-empty",
                     "profiles-loading",
                     "profiles-new",
-                    "profiles-delete",
                     "profiles-delete-confirm",
                     "profiles-filter",
                     "profiles-error",
@@ -3078,12 +3375,9 @@ pub(super) mod tests {
                                 .collect();
                             stats.profile_has_next = true;
                         }
-                        if scene == "profiles-delete" || scene == "profiles-delete-confirm" {
-                            stats.profile_deleting = true;
-                            if scene == "profiles-delete-confirm" {
-                                stats.profile_delete_target = stats.profiles.first().cloned();
-                                stats.profile_cursor = 59;
-                            }
+                        if scene == "profiles-delete-confirm" {
+                            stats.profile_delete_target = stats.profiles.first().cloned();
+                            stats.profile_cursor = 59;
                         }
                         if scene == "profiles-new" {
                             stats.profile_creating = true;

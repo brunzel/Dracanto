@@ -17,8 +17,22 @@ Die Leiste links führt zu jeder Seite:
 | **Nie gesungen** | Songs, die noch niemand zu Ende gesungen hat |
 | **Aktivste Spieler** | Spieler, geordnet nach der Zahl ihrer Auftritte; öffne einen für die Einzelheiten |
 | **Bester Durchschnitt** | Spieler, geordnet nach ihrem Durchschnitt, für jede Schwierigkeit |
-| **Challenge** | Siege in Challenges und in [Teams](party.md), dazu jeder Wettkampf mit seiner Rangliste |
+| **Wettkämpfe** | Siege, pausierte und beendete Wettkämpfe und ihre Ranglisten |
 | **Verlauf** | alles, was gesungen wurde |
+
+## Wettkämpfe
+
+![Wettkampfverlauf mit Filtern für Modus und Status](pictures/contests.jpg)
+
+Unter **Wettkämpfe** stehen die Sänger. Wähle einen Namen für die Wettkämpfe dieser Person oder
+**Wettkampfverlauf** für die ganze Liste. Öffne einen Wettkampf für seine Rangliste. Beide Listen kannst du
+nach Modus und Status filtern. Klicke auf den Filter oder drücke `Enter`, wähle mit `←` und `→` und drücke wieder `Enter`.
+
+- Die fünf Modi sind Jeder gegen jeden, Liga, Teams, Tic Tac Toe und Turnier.
+- In der Rangliste von Liga, Teams und Tic Tac Toe seht ihr die Teamnamen aus dem jeweiligen Wettkampf.
+- Frühere Challenges stehen unter Jeder gegen jeden und behalten ihre ursprünglichen Ergebnisse.
+- Pausierte Wettkämpfe könnt ihr unter **Party** fortsetzen. Beendet ihr einen Wettkampf vorzeitig, gewinnt niemand.
+- Übernimmt jemand einen Platz, bleiben die Punkte beim Platz. Jeder Song zählt für die Person, die ihn gesungen hat.
 
 ## Die Diagramme
 
@@ -44,7 +58,11 @@ Wähle in der Übersicht ein Diagramm aus, um die Seite dazu zu öffnen.
 
 ## Wie gezählt wird
 
-- Ein Song mit vier Sängern ist ein Durchlauf und vier Auftritte.
+- Ab **100 Punkten** zählt das Ergebnis eines Spielers für die Songstatistik. Das gilt für
+  neue Ergebnisse. Frühere Ergebnisse und Importe bleiben erhalten.
+- Singen vier Personen und eine erreicht nur 99 Punkte, zählt ein Durchlauf mit drei Auftritten.
+  Bleiben alle unter 100, zählt auch der Durchlauf nicht.
+- Für die laufende Party und die Wettkampfwertung gelten weiter die Regeln des jeweiligen Modus.
 - Sind zwei Ergebnisse gleich, hält das frühere den Rekord.
 - In einem [Duett](duets.md) hat jede Stimme eigene Rekorde.
 - Der Verlauf gehört zum Song, nicht zu seinem Platz auf der Festplatte. Du kannst Songordner verschieben
@@ -57,8 +75,7 @@ Diese Ergebnisse sind keine Rekorde:
 - das Ergebnis eines Spielers, dessen Mikrofon nicht funktioniert hat
 - ein Song ohne [Zeilenbonus](settings.md#zeilenbonus) oder mit
   [Gemeinsam singen](settings.md#gemeinsam-singen)
-- eine Runde einer Challenge oder von [Teams](party.md), die ihr [Modus](modes.md) oder das Handicap verändert hat
-  oder die vorzeitig verlassen wurde
+- eine Wettkampfrunde, die ihr [Modus](modes.md) oder das Handicap verändert hat oder die vorzeitig verlassen wurde
 
 ## Ergebnisse aus UltraStar
 

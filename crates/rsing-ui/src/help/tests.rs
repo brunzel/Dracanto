@@ -53,6 +53,62 @@ fn file_blocks(page: &pages::Page, language: Language) -> Vec<Block> {
 }
 
 #[test]
+fn the_screen_controls_follow_the_target_heading_before_the_description() {
+    for (language, _) in WRITTEN {
+        for section in [None, Some("People"), Some("PhoneInvite")] {
+            let help = Help::new("party", section).with_controls(
+                vec![Control {
+                    keys: vec!["Ctrl+|_*".into()],
+                    buttons: "Y".into(),
+                    effect: "Test".into(),
+                }],
+                "Gamepad".into(),
+            );
+            let i = pages::index_of("party").unwrap();
+            let blocks = help.blocks(i, language);
+            let target = blocks
+                .iter()
+                .position(|block| {
+                    matches!(block, Block::Heading {names, ..}
+                if section.is_none_or(|id| names.iter().any(|s| s == id)))
+                })
+                .unwrap();
+            let Block::Table { head, rows } = &blocks[target + 1] else {
+                panic!("table before prose")
+            };
+            assert_eq!(head[2][0].text, "Gamepad");
+            assert_eq!(rows[0][1][0].text, "Ctrl+|_*");
+            assert_eq!(rows[0][1][0].style, Style::Code);
+            assert_eq!(rows[0][2][0].text, "Y");
+            assert_eq!(blocks.len(), pages::at(i).blocks(language).len() + 1);
+            let other = pages::index_of("players").unwrap();
+            assert_eq!(
+                help.blocks(other, language).len(),
+                pages::at(other).blocks(language).len()
+            );
+        }
+    }
+}
+
+#[test]
+fn each_help_picture_has_one_export_recipe() {
+    let table = std::fs::read(folder("").join("pictures.json")).unwrap();
+    let table: serde_json::Value = serde_json::from_slice(&table).unwrap();
+    let mut exported = BTreeSet::new();
+    for recipe in table["pictures"].as_array().unwrap() {
+        let name = recipe["name"].as_str().unwrap();
+        assert!(exported.insert(name), "duplicate recipe for {name}");
+        let scene = recipe["scene"].as_str().unwrap();
+        let file = recipe["file"].as_str().unwrap();
+        if recipe["exporter"] == "export_karaoke_scenes" {
+            // The exporter adds the prefix after it filters the scenes.
+            assert_eq!(file, format!("karaoke-{scene}-{{language}}-1920x1080.png"));
+        }
+    }
+    assert_eq!(exported, pages::picture_names().collect());
+}
+
+#[test]
 fn the_folders_hold_exactly_the_pages_and_pictures_of_the_help() {
     let pages: BTreeSet<String> = pages::all().map(|page| page.id.to_string()).collect();
     assert_eq!(pages.len(), pages::count(), "no page twice");
@@ -266,7 +322,7 @@ fn key_rows(blocks: &[Block]) -> Vec<(String, usize)> {
 fn the_page_of_the_keys_is_the_table_of_the_game() {
     let page = pages::at(pages::index_of("keys").unwrap());
     let file = page.file(Language::English);
-    let table = keys::markdown(Language::English);
+    let table = keys::table(Language::English, None);
     assert!(file.starts_with(&table), "docs/help/en/keys.md:\n{table}");
     // German names are translated elsewhere; rows and keys are the same.
     let counts = |blocks: &[Block]| -> Vec<usize> {
@@ -274,6 +330,7 @@ fn the_page_of_the_keys_is_the_table_of_the_game() {
     };
     let en = counts(&markdown::parse(&table));
     assert_eq!(counts(&file_blocks(page, Language::German)), en);
+    let en = counts(&page.blocks(Language::English));
     for language in Language::ALL {
         let blocks = page.blocks(language);
         assert_eq!(counts(&blocks), en, "{language:?}");
@@ -287,6 +344,36 @@ fn the_page_of_the_keys_is_the_table_of_the_game() {
             }
         }
     }
+}
+
+#[test]
+fn keyboard_help_names_only_the_shortcuts_of_the_platform() {
+    let mac = keys::table(Language::German, Some(true));
+    let other = keys::table(Language::German, Some(false));
+    for (command, control) in [
+        ("Cmd+E", "Strg+E"),
+        ("Cmd+R", "Strg+R"),
+        ("Ctrl+M", "Strg+M"),
+        ("Cmd+F", "F11"),
+    ] {
+        assert!(mac.contains(command) && !mac.contains(control), "{command}");
+        assert!(
+            other.contains(control) && !other.contains(command),
+            "{control}"
+        );
+    }
+    assert!(!mac.contains("Cmd+M"));
+}
+
+#[test]
+fn the_keys_page_shows_the_players_shortcut_for_the_editor() {
+    let help = Help::new("keys", None).with_editor_key(Some("Ctrl+G".into()));
+    let blocks = help.blocks(help.shown().page, Language::English);
+    let words = blocks.iter().flat_map(words_of).collect::<Vec<_>>();
+    assert!(words.iter().any(|text| text.contains("Ctrl+G")));
+    assert!(!words
+        .iter()
+        .any(|text| text.contains("Ctrl+E") || text.contains("Cmd+E")));
 }
 
 #[test]
@@ -391,6 +478,7 @@ const EN: Language = Language::English;
 fn back_leads_to_where_one_came_from() {
     let mut help = Help::new("songs", None);
     drawn(&mut help, EN);
+    help.key(Key::Left, EN);
     help.key(Key::Right, EN);
     help.key(Key::Down, EN);
     let place = help.place;
@@ -422,8 +510,25 @@ fn back_leads_to_where_one_came_from() {
 }
 
 #[test]
+fn opening_help_scrolls_the_requested_page_without_moving_the_contents() {
+    for (page, heading) in [("editor", None), ("party", Some("Tournament"))] {
+        let mut help = Help::new(page, heading);
+        drawn(&mut help, EN);
+        assert!(help.place.inside);
+        let before = help.place.scroll;
+        help.key(Key::Down, EN);
+        assert_eq!(help.page(), page);
+        assert!(help.place.scroll > before);
+        help.key(Key::Up, EN);
+        assert_eq!(help.page(), page);
+        assert_eq!(help.key(Key::Esc, EN), Outcome::Closed);
+    }
+}
+
+#[test]
 fn the_arrows_choose_a_page_and_then_move_in_it() {
     let mut help = Help::new("getting-started", None);
+    help.key(Key::Left, EN);
     // The first and the last page are neighbors.
     help.key(Key::Up, EN);
     assert_eq!(help.page(), "about");
@@ -462,6 +567,7 @@ fn scrolling_ends_at_both_ends() {
     let mut help = Help::new("editor", None);
     drawn(&mut help, EN);
     assert!(help.limit > 1000.0);
+    help.key(Key::Left, EN);
     // The list may keep the focus while one reads.
     help.key(Key::PageDown, EN);
     assert_eq!((help.place.scroll, help.place.inside), (510.0, false));

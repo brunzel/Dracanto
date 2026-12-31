@@ -86,10 +86,12 @@ fn contest(plan: SavedPlan) -> SavedContest {
         ],
         sides: vec![
             SavedSide {
+                name: "Blue birds".into(),
                 members: vec![0, 1],
                 jokers: 4,
             },
             SavedSide {
+                name: String::new(),
                 members: vec![2, 3],
                 jokers: 0,
             },
@@ -187,6 +189,60 @@ fn every_kind() -> [SavedContest; 5] {
 fn read(file: Value) -> Result<SavedContest, String> {
     let contest: SavedContest = serde_json::from_value(file).map_err(|e| e.to_string())?;
     contest.check().map(|()| contest)
+}
+
+#[test]
+fn group_draws_share_the_tournament_slot_and_keep_tiebreaks() {
+    let groups = SavedGroups {
+        at_once: 4,
+        bag: vec!["blind".into()],
+        groups: vec![SavedGroup {
+            phase: 1,
+            number: 1,
+            sides: vec![0, 1, 2, 3],
+            quota: 1,
+            qualified: Vec::new(),
+            tiebreak: vec![0, 1],
+            finale: true,
+            done: false,
+        }],
+    };
+    let mut game = contest(SavedPlan::Groups(groups));
+    game.sides = (0..4)
+        .map(|side| SavedSide {
+            name: String::new(),
+            members: vec![side],
+            jokers: 2,
+        })
+        .collect();
+    let mut first = judged(round("duel", &[0, 1, 2, 3], Some(0)));
+    first.points = vec![3, 3, 1, 0];
+    game.rounds = vec![first, round("duel", &[0, 1], Some(0))];
+    assert_eq!(game.kind(), ContestKind::Tournament);
+    assert_eq!(
+        file_of(game.kind()),
+        file_of(contest(SavedPlan::Tournament(bracket())).kind())
+    );
+    assert_eq!(
+        game.summary().state,
+        SummaryState::Groups {
+            phase: 1,
+            number: 1,
+            finale: true,
+            tiebreak: true,
+        }
+    );
+    let file = json!(&game);
+    assert_eq!(read(file.clone()).unwrap(), game);
+    for path in [
+        "/rounds/1/decides",
+        "/plan/groups/0/sides/0",
+        "/plan/groups/0/tiebreak/0",
+    ] {
+        let mut bad = file.clone();
+        *bad.pointer_mut(path).unwrap() = json!(9);
+        assert!(read(bad).is_err());
+    }
 }
 
 #[test]
@@ -306,12 +362,14 @@ fn names_that_are_unknown_are_left_out_one_by_one() {
 #[test]
 fn what_a_file_does_not_say_has_the_standard_value() {
     let mut file = serde_json::to_value(contest(SavedPlan::Teams)).unwrap();
+    file["sides"][0].as_object_mut().unwrap().remove("name");
     file["options"] = json!({});
     file["deck"] = json!({});
     file["rounds"] = json!([{ "mode": "duel", "seats": [] }]);
     file["completed"] = json!(0);
     let contest = read(file).unwrap();
     let options = SavedOptions::default();
+    assert!(contest.sides.iter().all(|side| side.name.is_empty()));
     assert_eq!(contest.options, options);
     assert_eq!(options.jokers, 5);
     assert_eq!(contest.deck, SavedDeck::default());

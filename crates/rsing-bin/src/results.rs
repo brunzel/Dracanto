@@ -143,7 +143,7 @@ impl App {
     /// up the volume does not.
     pub(super) fn results_key(&mut self, key: KeyCode) {
         let evening = &self.open_mic.page;
-        if key == KeyCode::KeyA && evening.running && !evening.finished() {
+        if key == KeyCode::KeyA && evening.running {
             return self.open_mic_target(rsing_ui::open_mic::Target::Automatic);
         }
         // Whoever presses a key wants to see them longer.
@@ -219,7 +219,7 @@ impl App {
         self.stage_extras.voices = super::voice_recording::Voices::None;
         self.game.back_to_song_select();
         match step {
-            _ if self.return_to_open_mic() => {}
+            _ if self.return_to_open_mic() => self.open_mic.page.automatic.go_on(),
             _ if self.medley.end_quick() => {}
             _ if self.medley.enabled => self.game.state = AppState::Medley,
             NextStep::Restart => {
@@ -366,6 +366,7 @@ pub(super) mod fixtures {
         pub age_ms: f64,
         pub over_video: bool,
         pub single: bool,
+        pub open_mic: bool,
         pub delay: Option<DelayOffer>,
     }
 
@@ -378,6 +379,7 @@ pub(super) mod fixtures {
                 age_ms: 6000.0,
                 over_video: false,
                 single: true,
+                open_mic: false,
                 delay: None,
             }
         }
@@ -408,6 +410,7 @@ pub(super) mod fixtures {
                 records: &self.rows.iter().map(record).collect::<Vec<_>>(),
                 motion: &motion,
                 over_video: self.over_video,
+                open_mic: self.open_mic,
                 steps: NextStep::available(self.single),
                 focus: NextStep::default(),
                 delay: self.delay.as_ref(),

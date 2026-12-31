@@ -37,6 +37,14 @@ impl Default for Tap {
 }
 
 impl Tap {
+    /// Start a fresh reference epoch without allocating in the callback.
+    pub fn reset(&mut self) {
+        self.revision = None;
+        self.frames.clear();
+        self.epoch = 0;
+        self.tick = 0;
+    }
+
     pub fn push(
         &mut self,
         revision: u64,

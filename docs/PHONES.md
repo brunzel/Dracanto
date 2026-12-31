@@ -5,6 +5,16 @@ The game uses this in every mode (`F10`) and in the party mode [Open Mic](help/e
 This document is about the technology. The decisions behind the party mode are in
 [OPEN-MIC-PLAN.md](OPEN-MIC-PLAN.md).
 
+## Connected guests
+
+The `F10` card lists four names per page. Page Up, Page Down, the gamepad triggers and
+the on-screen arrows turn pages. The list comes from `Room::everybody()` and includes only
+entries with both `phone` and `here`. A remembered name alone does not count as a connection.
+
+In contest setup the card also shows each guest's current place. **Fill empty places**
+checks the connections again, skips names already in the roster and fills only empty slots.
+It leaves the chosen profiles intact. Guests can sign in without enabling a microphone.
+
 ## Measure without the game
 
 `rsing-phone` also is a small program of its own. It answers one question on real phones: how late
@@ -67,7 +77,7 @@ apart is in the way.
 - **Phones are told whose turn it is, in any mode.** The game announces a `Stage` with `Room::announce`: the name of
   the mode, and an `Act` for now and for next, with the names of the singers, the song and the seconds until it
   begins. Each phone gets its own `Turn` from this, found by the name of its person. The page counts the
-  seconds down by itself. Open Mic uses it so far (`tell_stage` in `rsing-bin/src/open_mic.rs`).
+  seconds down by itself. `tell_stage` in `rsing-bin/src/open_mic.rs` publishes the current and next groups for Open Mic and every contest. An unknown song stays blank until the draw. A paused or finished contest clears the announcement.
 - **What somebody sings into is one question,** `Room::voice`: no phone, a microphone of the computer, a phone that
   is on, off, or away. The pages before a round use it.
 - **The organizer asks, the game decides.** Starting, letting others go first and the automatic start are orders

@@ -39,9 +39,17 @@ VIDEO
 
 SONGS, KEYS
   Dracanto comes without music. Put your UltraStar song folders into the
-  folder Songs. Arrows choose, Enter selects, Esc goes back, P pauses a song.
-  With a gamepad, the lower button selects and the right one goes back. For it
-  your user may also need the group input.
+  folder Songs. Press Ctrl-R in song selection after adding songs.
+  Arrows choose, Enter selects, Esc goes back, P pauses a song.
+  F1 shows the keys and gamepad buttons for the current screen.
+  With a gamepad, the lower button selects and the right one goes back.
+  View or Share/Create opens the actions and help. Your user may need
+  the group input to use a gamepad.
+
+UPDATING
+  Close the game and unpack the new version into a separate folder. Keep
+  your Songs folder. For a portable copy, also keep portable.txt and Data
+  beside the new program.
 
 MORE
   Guide and source code: https://github.com/brunzel/Dracanto

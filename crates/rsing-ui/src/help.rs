@@ -73,6 +73,8 @@ struct Place {
     scroll: f32,
     /// The page has the focus, not the contents list.
     inside: bool,
+    /// Escape returns to the list only when it was used to enter this page.
+    from_list: bool,
 }
 
 impl Place {
@@ -107,6 +109,14 @@ const STEP: f32 = 64.0;
 const HISTORY: usize = 50;
 const QUERY: usize = 40;
 
+/// One command with the current keyboard and controller assignments.
+#[derive(Clone, Debug)]
+pub struct Control {
+    pub effect: String,
+    pub keys: Vec<String>,
+    pub buttons: String,
+}
+
 /// The help while it is open.
 #[derive(Debug, Default)]
 pub struct Help {
@@ -126,6 +136,10 @@ pub struct Help {
     heading: Option<String>,
     /// All parts of all pages, in one language.
     sections: Option<(Language, Vec<Section>)>,
+    /// What opens the editor on this player's keyboard.
+    editor_key: Option<String>,
+    /// The controls belong to the screen that opened this exact section.
+    controls: Option<(usize, Option<String>, Block)>,
     laid: Laid,
     /// Height of the part of the page that is seen, and of what can be scrolled.
     view: f32,
@@ -148,6 +162,7 @@ pub fn page_for(state: AppState) -> (&'static str, Option<&'static str>) {
     match state {
         Splash | MainMenu | ConfirmQuit => ("getting-started", None),
         SingMenu => ("getting-started", Some("Sing")),
+        ContestBreak => ("party", Some("People")),
         PartyMenu | SavedGame => ("getting-started", Some("Party")),
         ConfirmCopy => ("data", Some("Portable")),
         Medley => ("medley", None),
@@ -188,7 +203,7 @@ impl Help {
     pub fn new(page: &str, heading: Option<&str>) -> Self {
         let page = pages::index_of(page).unwrap_or(0);
         Self {
-            place: Place::top(page),
+            place: Place::top(page).inside(),
             heading: heading.map(String::from),
             contents: Contents {
                 reveal: true,
@@ -196,6 +211,84 @@ impl Help {
             },
             ..Default::default()
         }
+    }
+
+    pub fn with_editor_key(mut self, key: Option<String>) -> Self {
+        self.editor_key = key;
+        self
+    }
+
+    /// The heading remains a valid link and search target. Its table comes
+    /// before the first paragraph, picture or list, including for a deep link.
+    pub fn with_controls(mut self, rows: Vec<Control>, gamepad: String) -> Self {
+        use markdown::{Span, Style};
+        let plain = |text: String| Span {
+            text,
+            style: Style::Plain,
+            link: None,
+        };
+        let cell = |text: String| vec![plain(text)];
+        let head = vec![
+            cell(crate::i18n::tr("Effect").into()),
+            cell(crate::i18n::tr("Key").into()),
+            cell(gamepad),
+        ];
+        let rows = rows
+            .into_iter()
+            .map(|row| {
+                let mut keys = Vec::new();
+                for key in row.keys {
+                    if !keys.is_empty() {
+                        keys.push(plain(" ".into()));
+                    }
+                    keys.push(Span {
+                        style: Style::Code,
+                        ..plain(key)
+                    });
+                }
+                vec![cell(row.effect), keys, cell(row.buttons)]
+            })
+            .collect();
+        self.controls = Some((
+            self.place.page,
+            self.heading.clone(),
+            Block::Table { head, rows },
+        ));
+        self
+    }
+
+    fn blocks(&self, page: usize, language: Language) -> Vec<Block> {
+        let mut blocks = pages::at(page).blocks(language);
+        if let Some((_, section, table)) =
+            self.controls.as_ref().filter(|(index, ..)| *index == page)
+        {
+            let i = blocks
+                .iter()
+                .position(|block| match block {
+                    Block::Heading { names, .. } => {
+                        section.as_ref().is_none_or(|name| names.contains(name))
+                    }
+                    _ => false,
+                })
+                .unwrap_or(0);
+            blocks.insert((i + 1).min(blocks.len()), table.clone());
+        }
+        let page = pages::at(page);
+        let Some(key) = self.editor_key.as_ref().filter(|_| page.id == "keys") else {
+            return blocks;
+        };
+        // Change just the key cap. A custom shortcut might contain Markdown.
+        let original = crate::pad::keyboard_name("Ctrl+E", language, cfg!(target_os = "macos"));
+        for block in &mut blocks {
+            if let Block::Table { rows, .. } = block {
+                for span in rows.iter_mut().flat_map(|row| &mut row[0]) {
+                    if span.style == markdown::Style::Code && span.text == original {
+                        span.text.clone_from(key);
+                    }
+                }
+            }
+        }
+        blocks
     }
 
     /// What is typed into the search.
@@ -281,7 +374,7 @@ impl Help {
                 true
             }
             // From the page to the list, as in the settings.
-            None if self.place.inside => {
+            None if self.place.inside && self.place.from_list => {
                 self.leave_page();
                 true
             }
@@ -327,7 +420,10 @@ impl Help {
             Key::PageUp => self.scroll(-self.view * 0.85),
             Key::PageDown => self.scroll(self.view * 0.85),
             Key::Tab { back } => {
-                self.place.inside |= !self.searching();
+                if !self.searching() && !self.place.inside {
+                    self.place.from_list = true;
+                    self.place.inside = true;
+                }
                 self.next_item(back);
             }
             // In the search they would leave it by surprise.
@@ -345,7 +441,10 @@ impl Help {
             Key::Left if self.place.inside => self.leave_page(),
             Key::Right if self.place.inside => {}
             // The contents list has it.
-            Key::Enter | Key::Right => self.place.inside = true,
+            Key::Enter | Key::Right => {
+                self.place.from_list = true;
+                self.place.inside = true;
+            }
             Key::Left => {}
             Key::Home => self.walk(0),
             Key::End => self.walk(pages::count() - 1),
@@ -500,7 +599,7 @@ impl Help {
     fn search(&mut self, language: Language) {
         // The page of the keys speaks every language.
         if self.sections.as_ref().map(|(own, _)| *own) != Some(language) {
-            self.sections = Some((language, sections(language)));
+            self.sections = Some((language, sections(self, language)));
         }
         let query = fold(&self.query);
         let words: Vec<&str> = query.split_whitespace().collect();
@@ -524,12 +623,12 @@ impl Help {
 }
 
 /// All pages, cut at their headings.
-fn sections(language: Language) -> Vec<Section> {
+fn sections(help: &Help, language: Language) -> Vec<Section> {
     let mut sections = Vec::new();
     for (index, page) in pages::all().enumerate() {
         let title = page.title(language);
         let mut texts: Vec<(String, String, String)> = Vec::new();
-        for block in page.blocks(language) {
+        for block in help.blocks(index, language) {
             if let Block::Heading { text, names, .. } = &block {
                 texts.push((names[0].clone(), plain(text), String::new()));
                 continue;

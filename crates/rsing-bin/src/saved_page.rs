@@ -3,27 +3,85 @@
 //! the card in [`App::refresh_cards`].
 
 use super::*;
+use rsing_ui::mode_cards::can_continue;
 use rsing_ui::navigation::Direction;
 use rsing_ui::saved_page::{state_text, Choice, Game, SavedPage};
+
+use rsing_library::{saved_contests::Summary, ContestKind};
+
+pub(super) fn kinds(entry: Entry) -> &'static [ContestKind] {
+    use ContestKind::*;
+    match entry {
+        Entry::Challenge => &[Single, League],
+        Entry::Teams => &[Teams],
+        Entry::TicTacToe => &[TicTacToe],
+        Entry::Tournament => &[Tournament],
+        _ => &[],
+    }
+}
+
+fn saved_row(kind: ContestKind, summary: Option<&Summary>) -> Game {
+    let usable = summary.is_some_and(|s| can_continue(s.state));
+    Game {
+        name: kind.title(),
+        state: summary.map(|s| state_text(s.state)),
+        date: summary
+            .filter(|_| usable)
+            .map(|s| rsing_platform::config::format_local_date(s.saved_at))
+            .unwrap_or_default(),
+        people: summary.map(|s| s.people.clone()).unwrap_or_default(),
+        usable,
+        new: "New",
+        ..Default::default()
+    }
+}
 
 impl App {
     /// The cards say how far the saved games are, in the language of now.
     pub(super) fn refresh_cards(&mut self) {
-        let evening = self
-            .evening_summary()
-            .map(|summary| state_text(summary.state));
+        let evening = self.evening_summary().map(|summary| summary.state);
         for card in &mut self.party_menu.cards {
-            card.saved = match card.entry {
-                Entry::OpenMic => evening.clone(),
-                _ => None,
-            };
+            card.challenge = None;
+            if card.entry == Entry::OpenMic {
+                card.show_saved(evening, false);
+                continue;
+            }
+            let saved = self
+                .saved_states
+                .summaries
+                .iter()
+                .filter(|s| s.kind.is_some_and(|kind| kinds(card.entry).contains(&kind)));
+            let both = saved.clone().count() > 1;
+            // Prefer a playable Challenge even when the file dates are tied.
+            let latest = saved.max_by_key(|s| (can_continue(s.state), s.saved_at));
+            if card.entry == Entry::Challenge {
+                card.challenge = latest.and_then(|s| s.kind);
+            }
+            card.show_saved(latest.map(|s| s.state), both);
         }
     }
 
     fn saved_games(&self, entry: Entry) -> Vec<Game> {
         match entry {
             Entry::OpenMic => self.saved_evening().into_iter().collect(),
-            _ => Vec::new(),
+            _ => {
+                let rows: Vec<_> = kinds(entry)
+                    .iter()
+                    .map(|&kind| {
+                        let summary = self
+                            .saved_states
+                            .summaries
+                            .iter()
+                            .find(|s| s.kind == Some(kind));
+                        saved_row(kind, summary)
+                    })
+                    .collect();
+                if rows.iter().any(|row| row.state.is_some()) {
+                    rows
+                } else {
+                    Vec::new()
+                }
+            }
         }
     }
 
@@ -33,7 +91,23 @@ impl App {
         if games.is_empty() {
             return false;
         }
-        self.saved_page = Some(SavedPage::new(entry, games));
+        let mut page = SavedPage::new(entry, games);
+        // Continue the same game the card names, even if it is in the second row.
+        if entry == Entry::Challenge {
+            let recent = self
+                .saved_states
+                .summaries
+                .iter()
+                .filter_map(|s| {
+                    let i = kinds(entry).iter().position(|k| Some(*k) == s.kind)?;
+                    page.games[i].usable.then_some((s.saved_at, i))
+                })
+                .max_by_key(|&(date, _)| date);
+            if let Some((_, i)) = recent {
+                page.point(Choice::Continue(i));
+            }
+        }
+        self.saved_page = Some(page);
         self.game.state = AppState::SavedGame;
         true
     }
@@ -74,6 +148,8 @@ impl App {
                 match (entry, choice) {
                     (Entry::OpenMic, Choice::Continue(_)) => self.continue_evening(),
                     (Entry::OpenMic, _) => self.new_evening(),
+                    (_, Choice::Continue(i)) => self.continue_contest(kinds(entry)[i]),
+                    (_, Choice::New(i)) => self.open_contest_setup(kinds(entry)[i]),
                     _ => self.leave_saved_page(),
                 }
             }
@@ -82,6 +158,7 @@ impl App {
 
     /// Once per frame: a game that waits for its songs goes on.
     pub(super) fn follow_saved_page(&mut self) {
+        self.follow_party_return();
         if self.game.state != AppState::SavedGame || self.reads_first_songs() {
             return;
         }
@@ -104,7 +181,64 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use rsing_library::saved_contests::{Stage, SummaryState};
+    use rsing_library::saved_contests::SummaryState;
+
+    #[test]
+    fn a_readable_challenge_and_the_button_agree_even_when_the_dates_are_tied() {
+        let mut app = App::from_library(Vec::new(), Default::default(), theme_catalog());
+        for (kind, state) in [
+            (ContestKind::Single, SummaryState::Round { round: 2, of: 6 }),
+            (ContestKind::League, SummaryState::Newer),
+        ] {
+            app.saved_states.summaries.push(Summary {
+                kind: Some(kind),
+                saved_at: 0,
+                people: vec![],
+                state,
+            });
+        }
+        app.refresh_cards();
+        let card = app
+            .party_menu
+            .cards
+            .iter()
+            .find(|c| c.entry == Entry::Challenge)
+            .unwrap();
+        assert_eq!(card.challenge, Some(ContestKind::Single));
+        assert!(card.saved.as_deref().unwrap().ends_with(" +1"));
+        assert!(app.open_saved_page(Entry::Challenge));
+        assert_eq!(app.saved_page.unwrap().focus(), Choice::Continue(0));
+    }
+
+    #[test]
+    fn the_newer_challenge_is_named_and_selected_on_both_pages() {
+        let mut app = App::from_library(Vec::new(), Default::default(), theme_catalog());
+        for (i, kind) in [ContestKind::Single, ContestKind::League]
+            .into_iter()
+            .enumerate()
+        {
+            app.saved_states.summaries.push(Summary {
+                kind: Some(kind),
+                saved_at: i as i64 + 1,
+                people: vec![],
+                state: SummaryState::Round {
+                    round: i + 1,
+                    of: 6,
+                },
+            });
+        }
+        app.refresh_cards();
+        let card = app
+            .party_menu
+            .cards
+            .iter()
+            .find(|c| c.entry == Entry::Challenge)
+            .unwrap();
+        assert_eq!(card.challenge, Some(ContestKind::League));
+        assert!(card.saved.as_deref().unwrap().ends_with(" +1"));
+        assert!(app.open_saved_page(Entry::Challenge));
+        assert_eq!(app.saved_page.unwrap().focus(), Choice::Continue(1));
+    }
 
     /// The page with invented games for the pictures.
     pub(crate) fn scene(name: &str, canvas: &mut rsing_ui::stats::Canvas) {
@@ -141,13 +275,11 @@ pub(crate) mod tests {
         let mut page = match name {
             "saved-game-two" => {
                 let mut all = game(SummaryState::Round { round: 7, of: 16 }, &people, &[]);
-                all.name = "All against all";
-                let semifinal = SummaryState::Stage {
-                    stage: Stage::Semifinal,
-                    consolation: false,
-                };
-                let mut cup = game(semifinal, &people[..4], &[]);
-                cup.name = "Tournament";
+                all.name = ContestKind::Single.title();
+                all.new = "New";
+                let mut cup = game(SummaryState::Round { round: 4, of: 12 }, &people[..4], &[]);
+                cup.name = ContestKind::League.title();
+                cup.new = "New";
                 cup.date = "2026-12-28 23:02".into();
                 SavedPage::new(Entry::Challenge, vec![all, cup])
             }
