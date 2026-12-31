@@ -297,8 +297,10 @@ pub(super) struct PitchTestSession {
 
 impl PitchTestSession {
     fn new(settings: &rsing_library::Settings, inputs: &mic::Assignments) -> Self {
+        let mut state = rsing_ui::PitchTestState::new(inputs, Vec::new(), None);
+        state.follow(inputs, &settings.channel_map);
         PitchTestSession {
-            state: rsing_ui::PitchTestState::new(inputs, Vec::new(), None),
+            state,
             mic: MicCapture::new(SAMPLE_RATE, BLOCK_SIZE, MAX_PLAYERS),
             detectors: (0..MAX_PLAYERS).map(|_| detector(settings)).collect(),
             devices: None,
@@ -544,7 +546,7 @@ impl App {
         let Some(session) = self.pitch_test.as_mut() else {
             return;
         };
-        session.state.follow(&inputs);
+        session.state.follow(&inputs, &self.settings.channel_map);
         let accept = choice == rsing_ui::ConfirmChoice::Abort;
         if let Some(request) = session.state.resolve_transfer(accept) {
             for (&seat, input) in session.state.saved() {
@@ -556,6 +558,14 @@ impl App {
                 }
             }
             for other in request.owners {
+                let seat = other as i64;
+                if self.settings.channel_map.get(&seat) == Some(&request.input)
+                    && inputs.get(&seat) != Some(&request.input)
+                {
+                    // The transfer takes the local channel, never the phone on top.
+                    self.settings.channel_map.insert(seat, Default::default());
+                    continue;
+                }
                 self.player_inputs.0[other] = None;
                 self.keep_input(other as i64, Default::default());
             }
@@ -683,7 +693,7 @@ impl App {
         let inputs = self.inputs_for(&singers);
         if let Some(session) = &mut self.pitch_test {
             let confirming = session.state.transfer().is_some();
-            session.state.follow(&inputs);
+            session.state.follow(&inputs, &self.settings.channel_map);
             let measurement = session.update(dt_ms, &self.settings);
             if confirming && session.state.transfer().is_none() {
                 self.dialog_focus = Default::default();
@@ -2100,7 +2110,7 @@ mod tests {
             (1, ("Radio".into(), 1)),
             (2, ("Radio".into(), 1)),
         ]);
-        session.state.follow(&saved);
+        session.state.follow(&saved, &saved);
         let shown = |app: &App| {
             let state = &app.pitch_test.as_ref().unwrap().state;
             let delay = |p| app.settings.mic_delay_of(Some(&state.assignment_for(p)));
@@ -2108,10 +2118,15 @@ mod tests {
         };
         app.key_down(KeyCode::Digit2, None);
         app.change_mic_setting(MicField::Delay, -5);
-        assert_eq!(shown(app)[..3], [200, 150, 150], "two share a microphone");
+        // The extra saved owner is silent and has no channel delay.
+        assert_eq!(
+            app.pitch_test.as_ref().unwrap().state.assignment_for(2),
+            mic_test::Assignment::default()
+        );
+        assert_eq!(shown(app)[..3], [200, 150, 200]);
         app.key_down(KeyCode::Digit1, None);
         app.change_mic_setting(MicField::Delay, 3);
-        assert_eq!(shown(app)[..3], [230, 150, 150]);
+        assert_eq!(shown(app)[..3], [230, 150, 200]);
         // Whoever takes over a microphone takes over its delay.
         let state = &mut app.pitch_test.as_mut().unwrap().state;
         state.select_input(0, Some(1));

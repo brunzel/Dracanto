@@ -417,7 +417,13 @@ impl App {
     }
 
     pub(super) fn inputs_for(&self, singers: &[String]) -> Assignments {
-        let chosen = self.phone_desk.room().map(Room::microphones);
+        let chosen = self.phone_desk.room().map(|room| {
+            if self.open_mic.page.running {
+                room.microphones()
+            } else {
+                room.phone_inputs()
+            }
+        });
         let chosen = chosen.unwrap_or_default();
         with_phones(&self.settings.channel_map, singers, &chosen)
     }
@@ -428,9 +434,13 @@ impl App {
         let singers = self.singers();
         let singer = singers.get(place as usize).filter(|name| !name.is_empty());
         let room = self.phone_desk.room();
-        let given = singer
-            .zip(room)
-            .is_some_and(|(s, room)| room.give(s, &input));
+        let given = singer.zip(room).is_some_and(|(s, room)| {
+            if self.open_mic.page.running {
+                room.give(s, &input)
+            } else {
+                room.give_phone_or_use_seat(s, &input)
+            }
+        });
         if !given && mic::remote_input(&input.0).is_none() {
             self.settings.channel_map.insert(place, input);
         }

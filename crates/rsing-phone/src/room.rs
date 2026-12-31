@@ -560,6 +560,16 @@ impl Inside {
         phones.find(|phone| phone.registered && phone.input.name() == input.0)
     }
 
+    fn remember_input(&mut self, person: &str, input: &Microphone) {
+        let phone = self.phone_of(input).is_some();
+        self.given
+            .retain(|(other, taken)| other != person && !(phone && taken == input));
+        self.given.push((person.to_string(), input.clone()));
+        let surplus = self.given.len().saturating_sub(MAX_PHONES);
+        self.given.drain(..surplus);
+        self.others_revision += 1;
+    }
+
     /// What a phone says counts more than what was given at the computer before.
     fn decide_anew(&mut self, place: usize) {
         let Some(phone) = self.phones.get(place) else {
@@ -860,6 +870,17 @@ impl Room {
         self.inside().chosen()
     }
 
+    /// Only actual phone microphones travel with a singer between seats.
+    /// Older registrations and Open Mic can also name local device channels.
+    pub fn phone_inputs(&self) -> Vec<(String, Microphone)> {
+        let inside = self.inside();
+        inside
+            .chosen()
+            .into_iter()
+            .filter(|(_, input)| inside.phone_of(input).is_some())
+            .collect()
+    }
+
     /// Everybody at the party, for the screen.
     pub fn everybody(&self) -> Vec<Singer> {
         self.inside().everybody()
@@ -962,15 +983,22 @@ impl Room {
         {
             return false;
         }
-        // A phone has one singer.
-        let gone =
-            |(other, taken): &(String, Microphone)| other == person || (phone && taken == input);
-        inside.given.retain(|given| !gone(given));
-        inside.given.push((person.to_string(), input.clone()));
-        let surplus = inside.given.len().saturating_sub(MAX_PHONES);
-        inside.given.drain(..surplus);
-        inside.others_revision += 1;
+        inside.remember_input(person, input);
         true
+    }
+
+    /// Return true if the choice was a phone. Choosing the seat's local input
+    /// releases a phone without attaching the local channel to this singer.
+    pub fn give_phone_or_use_seat(&self, person: &str, input: &Microphone) -> bool {
+        let mut inside = self.inside();
+        if inside.phone_of(input).is_some() {
+            inside.remember_input(person, input);
+            return true;
+        }
+        if matches!(inside.voice(person), Voice::On | Voice::Off | Voice::Away) {
+            inside.remember_input(person, &Microphone::default());
+        }
+        false
     }
 
     /// The microphones before a song, `None` while nothing is checked.

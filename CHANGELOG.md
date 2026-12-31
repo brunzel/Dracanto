@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1
+
+- Microphones connected to the computer stay on P1 to P6 when singers change places between rounds. This fixes a bug where an old phone registration could move a USB or wireless microphone to another singer.
+- Phone microphones still follow their singers. Open Mic keeps each guest’s choice of microphone.
+- The game asks before you take a channel reserved for another place, even when a phone is in use there. If older settings assign the same channel twice, only the first place receives sound. Open **Microphones** and choose a different channel for one of the two places.
+
 ## 1.5.0
 
 ### Singing and song selection

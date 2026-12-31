@@ -29,6 +29,12 @@ Mit **Esc**, Rechtsklick oder der Zurück-Taste am Gamepad brichst du die Übern
 Mit den Pfeiltasten oder dem Steuerkreuz kannst du danach zum nächsten Kanal weitergehen.
 Das Spiel merkt sich deine Wahl, auch wenn ein Gerät gerade nicht angeschlossen ist.
 
+Mikrofone am Rechner bleiben auf **P1** bis **P6**, auch wenn die Sänger wechseln.
+Nur Handymikrofone folgen der Person. Bei Open Mic können Gäste auch ein Mikrofon
+am Rechner wählen. Ist in älteren Einstellungen ein Kanal doppelt belegt, bekommt
+nur der erste Platz Ton. Wähle den Platz aus, den du ändern möchtest, und stelle
+einen anderen Kanal ein.
+
 Auch in der Spielerauswahl kannst du die Mikrofone prüfen: Das Zeichen jedes Spielers füllt
 sich mit seiner Stimme.
 

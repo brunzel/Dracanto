@@ -10,7 +10,7 @@ Mit Dracanto stellt der Entwickler der CMD-Version von [UltraStar Deluxe](https:
 (Challenge, Medley & Duet Mod) diese Version auf eine neue technische Stufe: als neues
 Programm in Rust.
 
-![Version](https://img.shields.io/badge/Version-1.5.0-FF82BD)
+![Version](https://img.shields.io/badge/Version-1.5.1-FF82BD)
 ![Systeme](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Sprachen](https://img.shields.io/badge/Sprachen-21-71E9CF)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-FFC857)
@@ -32,10 +32,9 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 
 ## Funktionen
 
-**Neu in 1.5.0** · Richte eine [Liga](docs/help/de/challenge.md) oder ein
-[Gruppenturnier](docs/help/de/party.md#gruppenturnier) ein und spiele an einem anderen Tag weiter.
-Wenn du ohne Mikrofon mitsingen möchtest, wähle [Singen → Karaoke](docs/help/de/karaoke.md).
-[Alle Änderungen auf Englisch](CHANGELOG.md#150)
+**Behoben in 1.5.1** · [Mikrofone](docs/help/de/microphones.md#zuordnen-und-testen) am Rechner
+bleiben auf P1 bis P6, wenn die Sänger zwischen den Runden die Plätze wechseln.
+Handymikrofone folgen weiterhin der Person. [Alle Änderungen auf Englisch](CHANGELOG.md#151)
 
 - 1 bis 6 Stimmen, Schwierigkeit pro Person
 - Duette
@@ -98,14 +97,14 @@ Installation ist nicht nötig: entpacken und starten.
 
 | Dein Computer | Datei |
 |---|---|
-| Mac mit Apple Silicon, ab macOS 11 | `Dracanto-1.5.0-macos-arm64.zip` |
-| Mac mit Prozessor von Intel, ab macOS 11 | `Dracanto-1.5.0-macos-x64.zip` |
-| PC mit Prozessor von Intel oder AMD, ab Windows 10 | `Dracanto-1.5.0-windows-x64.zip` |
-| Windows 11 auf ARM | `Dracanto-1.5.0-windows-arm64.zip` |
-| Linux-PC mit Prozessor von Intel oder AMD | `Dracanto-1.5.0-linux-x64.tar.gz` |
-| Linux auf ARM mit 64 Bit | `Dracanto-1.5.0-linux-arm64.tar.gz` |
-| NVIDIA Jetson Xavier NX, JetPack 5 | `Dracanto-1.5.0-linux-jetson-r35.tar.gz` |
-| NVIDIA Jetson Orin NX, JetPack 7 | `Dracanto-1.5.0-linux-jetson-r39.tar.gz` |
+| Mac mit Apple Silicon, ab macOS 11 | `Dracanto-1.5.1-macos-arm64.zip` |
+| Mac mit Prozessor von Intel, ab macOS 11 | `Dracanto-1.5.1-macos-x64.zip` |
+| PC mit Prozessor von Intel oder AMD, ab Windows 10 | `Dracanto-1.5.1-windows-x64.zip` |
+| Windows 11 auf ARM | `Dracanto-1.5.1-windows-arm64.zip` |
+| Linux-PC mit Prozessor von Intel oder AMD | `Dracanto-1.5.1-linux-x64.tar.gz` |
+| Linux auf ARM mit 64 Bit | `Dracanto-1.5.1-linux-arm64.tar.gz` |
+| NVIDIA Jetson Xavier NX, JetPack 5 | `Dracanto-1.5.1-linux-jetson-r35.tar.gz` |
+| NVIDIA Jetson Orin NX, JetPack 7 | `Dracanto-1.5.1-linux-jetson-r39.tar.gz` |
 
 Linux braucht glibc ab 2.31, zum Beispiel Ubuntu 20.04.
 

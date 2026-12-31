@@ -711,13 +711,72 @@ fn another_microphone_on_the_page_leaves_the_phones_alone() {
     app.keep_input(1, second.clone());
     assert_eq!((&app.inputs()[&0], &app.inputs()[&1]), (&first, &second));
     assert_eq!(person(&app, bob), ("Bob".into(), Some("Bob".into())));
-    assert!(
-        app.settings.channel_map.is_empty(),
-        "phones are for one evening"
+    assert_eq!(
+        app.settings.channel_map,
+        rsing_platform::mic::Assignments::from([(0, input("USB"))]),
+        "only the wired choice belongs to the seat"
     );
     // A place without a player can have a phone as well.
     app.keep_input(4, second.clone());
     assert_eq!(app.inputs()[&4], second);
+}
+
+#[test]
+fn physical_channels_stay_on_their_seats_across_rounds_and_restarts() {
+    use rsing_platform::mic::Assignments;
+    let (mut app, _evening) = evening(&["One"]);
+    app.open_mic.page.running = false;
+    let radio = |ch| ("Radio".to_string(), ch);
+    let camera = ("Camera".to_string(), 0);
+    let people = ["Ada", "Bob", "Cleo", "Dan"].map(String::from);
+    let room = app.phone_desk.room().unwrap();
+    room.set_people(people.to_vec());
+    room.offer_microphones(vec![radio(0), radio(1), camera.clone()]);
+    // Reproduce a 1.5.0 register with two personal overrides for the same
+    // receiver channel and a duplicate camera entry in the local settings.
+    for who in ["Ada", "Bob"] {
+        turn_on(&app, join(&app, who));
+        assert!(room.give(who, &radio(1)));
+    }
+    let register = room.register();
+    app.settings.channel_map = Assignments::from([
+        (0, radio(0)),
+        (1, camera.clone()),
+        (2, camera.clone()),
+        (3, Default::default()),
+        (4, Default::default()),
+        (5, Default::default()),
+    ]);
+    app.game.players.names = ["Cleo", "Bob", "Dan"].map(String::from).to_vec();
+    app.game.state = AppState::Countdown;
+    app.keep_input(1, radio(1));
+    let expected = app.settings.channel_map.clone();
+    assert_eq!(expected[&1], radio(1));
+    assert_eq!(expected[&2], camera);
+    for order in [[1, 0, 2], [2, 1, 3], [0, 1, 3], [3, 0, 2]] {
+        let singers = order.map(|i| people[i].clone());
+        assert_eq!(app.inputs_for(&singers), expected);
+        app.game.players.names = singers.to_vec();
+        assert_eq!(app.song_inputs(), expected);
+    }
+    // Open Mic still uses its guests' choices. They must not leak into a
+    // contest even after restoring the old phone register.
+    let (mut restarted, _other) = evening(&["Two"]);
+    restarted.settings.channel_map = expected.clone();
+    let room = restarted.phone_desk.room().unwrap();
+    room.restore(register);
+    room.set_people(people.to_vec());
+    room.offer_microphones(vec![radio(0), radio(1), camera]);
+    assert_eq!(restarted.inputs_for(&people)[&0], radio(1));
+    restarted.open_mic.page.running = false;
+    assert_eq!(restarted.inputs_for(&people), expected);
+    turn_on(&restarted, join(&restarted, "Dan"));
+    let phone = restarted.inputs_for(&people)[&3].clone();
+    assert!(phone.0.starts_with("Dan"));
+    let next = ["Dan", "Ada", "Bob"].map(String::from);
+    assert_eq!(restarted.inputs_for(&next)[&0], phone);
+    assert_eq!(restarted.inputs_for(&next)[&1], radio(1));
+    assert_eq!(restarted.settings.channel_map, expected);
 }
 
 #[test]

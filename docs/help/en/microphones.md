@@ -28,6 +28,11 @@ Press **Esc**, right-click or press Back on the gamepad to cancel. You can then 
 the arrow keys or D-pad to move past that channel. The game remembers your choice,
 even while a device is unplugged.
 
+Computer microphones stay on **P1** to **P6** when singers change places. Only phone
+microphones follow their singers. In Open Mic, guests can also choose a local input.
+If older settings give two places the same channel, only the first receives sound.
+Select the place you want to change and choose a different channel.
+
 In the player selection you can check the microphones as well: the symbol of each
 singer fills with their voice.
 

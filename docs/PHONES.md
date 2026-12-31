@@ -62,9 +62,11 @@ apart is in the way.
 - **The address contains a random key.** Key, port and certificate lie in the folder `phones` of the
   settings and stay the same, so that a printed picture stays valid. Whoever has the picture can join;
   deleting the folder makes a new key. The page for the computer answers only on the computer itself.
-- **The phone belongs to a person, not to a place.** The capture knows phones as devices without
-  sound (`RemoteInput` in `rsing-platform`), and the game gives each singer the phone or the
-  microphone that they chose. A phone keeps its person when its connection breaks.
+- **A phone follows its singer.** The capture knows phones as devices without sound
+  (`RemoteInput` in `rsing-platform`). A phone keeps its person when its connection breaks.
+  Outside Open Mic, only registered phones override the input of a seat. A local channel
+  chosen on the microphone page is saved for that seat even if the singer had a phone.
+  Open Mic keeps personal choices of local microphones for its guests.
 - **A phone that was a microphone is registered.** `phones/registered.json` keeps its name, person and model,
   so it is in the list after the next start, as not connected. Only somebody at the computer removes it. If
   the browser has forgotten who it is, a phone that signs in with the same name takes its place. If phones are

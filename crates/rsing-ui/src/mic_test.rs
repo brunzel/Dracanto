@@ -115,6 +115,8 @@ pub struct PitchTestState {
     /// What the user chose, per player. Choices for devices that are not
     /// connected now stay until they are replaced.
     saved: Assignments,
+    /// Local channels that a phone can temporarily cover.
+    seats: Assignments,
     /// The input that serves each player: the choice, or a free input.
     assignment: Vec<Assignment>,
     /// Currently selected player (0-based).
@@ -144,6 +146,7 @@ impl PitchTestState {
             transfer: None,
             default_index,
             saved: saved.clone(),
+            seats: Assignments::new(),
             assignment: Vec::new(),
             current: 0,
             field: MicField::default(),
@@ -204,9 +207,10 @@ impl PitchTestState {
     }
 
     /// The choices as they are now. A phone may have come, gone or decided something.
-    pub fn follow(&mut self, saved: &Assignments) {
-        if self.saved != *saved {
+    pub fn follow(&mut self, saved: &Assignments, seats: &Assignments) {
+        if self.saved != *saved || self.seats != *seats {
             self.saved = saved.clone();
+            self.seats = seats.clone();
             self.assign();
         }
     }
@@ -268,7 +272,12 @@ impl PitchTestState {
 
     fn owners(&self, input: &Assignment) -> Vec<usize> {
         (0..self.assignment.len())
-            .filter(|&i| i != self.current && self.assignment[i] == *input)
+            .filter(|&i| {
+                i != self.current
+                    && (self.assignment[i] == *input
+                        || self.saved.get(&(i as i64)) == Some(input)
+                        || self.seats.get(&(i as i64)) == Some(input))
+            })
             .collect()
     }
 
@@ -597,6 +606,43 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_cannot_hide_a_reserved_channel_from_confirmation() {
+        let mut seats = one_player();
+        seats.insert(0, ("USB Mic".into(), 0));
+        let mut live = seats.clone();
+        live.insert(0, ("Phone".into(), 0));
+        let mut devices = devices();
+        devices.push(DeviceSpec {
+            remote: true,
+            ..device("Phone", 2, 1)
+        });
+        let mut state = PitchTestState::new(&live, devices, None);
+        state.follow(&live, &seats);
+        state.select_player(1);
+        assert!(!state.select_input(0, Some(0)));
+        assert_eq!(state.transfer().unwrap().owners, [0]);
+        state.resolve_transfer(false);
+        assert_eq!(state.saved(), &live);
+    }
+
+    #[test]
+    fn a_transfer_still_asks_about_every_owner_in_older_settings() {
+        let camera = ("Built-in".to_owned(), 0);
+        let mut saved = one_player();
+        saved.insert(1, camera.clone());
+        saved.insert(2, camera.clone());
+        let mut state = PitchTestState::new(&saved, devices(), None);
+        assert_eq!(state.assignment_for(2), Assignment::default());
+        assert!(!state.select_input(1, Some(0)));
+        assert_eq!(state.transfer().unwrap().owners, [1, 2]);
+        state.resolve_transfer(false);
+        assert_eq!(state.saved(), &saved);
+        state.select_player(1);
+        assert!(state.select_input(0, Some(1)));
+        assert_eq!(state.assignment_for(2), camera);
+    }
+
+    #[test]
     fn a_channel_transfer_requires_consent_and_leaves_the_previous_owner_silent() {
         let saved = (3..MAX_PLAYERS as i64)
             .map(|p| (p, Assignment::default()))
@@ -631,7 +677,7 @@ mod tests {
         st.update_devices(devices(), None);
         assert!(!st.move_channel(1));
         let newer = Assignments::from([(1, ("USB Mic".into(), 1))]);
-        st.follow(&newer);
+        st.follow(&newer, &newer);
         assert!(st.resolve_transfer(true).is_none());
         assert_eq!(st.saved(), &newer);
     }

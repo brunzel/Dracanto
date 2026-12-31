@@ -222,11 +222,14 @@ pub fn assign_inputs(
             {
                 return None;
             }
-            chosen
-                .get(&(player as i64))
-                .copied()
-                .or_else(|| free.next())
-                .or(first)
+            let seat = player as i64;
+            if let Some(&slot) = chosen.get(&seat) {
+                // Older settings can reserve the same channel more than once.
+                // Never score one voice twice or silently choose another input.
+                let duplicate = chosen.range(0..seat).any(|(_, &other)| other == slot);
+                return (!duplicate).then_some(slot);
+            }
+            free.next().or(first)
         })
         .collect()
 }

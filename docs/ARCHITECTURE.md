@@ -464,6 +464,10 @@ the same reason: they hear better, but the rules stayed. Rules that change what 
   The microphone page asks before transferring a channel. An empty device name in
   `channel_map` keeps the previous seat unassigned across restarts. A missing entry
   allows automatic selection. A manually reserved channel cannot be a shared fallback.
+  If older settings resolve two seats to the same channel, the first seat receives sound.
+  The other stays silent until the conflict is resolved. The microphone page still asks
+  before taking the channel from any of its saved owners. Outside Open Mic, only an
+  actual phone can override the local microphone when the person in a seat changes.
 - **Names, not numbers.** Devices are remembered by name, since their order changes. Two devices
   with one name are numbered. Swapping two identical ones cannot be detected.
 - **The gate applies to all singers.** People in one room share the loudspeakers that it keeps out.

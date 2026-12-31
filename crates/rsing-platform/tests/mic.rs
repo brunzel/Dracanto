@@ -105,6 +105,25 @@ fn saved_choices_win_and_nobody_else_gets_the_same_input() {
 }
 
 #[test]
+fn legacy_duplicates_do_not_feed_two_singers_or_move_to_a_free_channel() {
+    let devices = [dev(0, "Radio", 2), dev(1, "Camera", 2)];
+    let mut saved = BTreeMap::from([
+        (0, ("Radio".into(), 0)),
+        (1, ("Camera".into(), 0)),
+        (2, ("Camera".into(), 0)),
+    ]);
+    assert_eq!(
+        mic::assign_inputs(3, &saved, &devices, None),
+        [Some((0, 0)), Some((1, 0)), None]
+    );
+    saved.insert(1, ("Radio".into(), 1));
+    assert_eq!(
+        mic::assign_inputs(3, &saved, &devices, None),
+        [Some((0, 0)), Some((0, 1)), Some((1, 0))]
+    );
+}
+
+#[test]
 fn an_explicitly_empty_input_survives_free_channels_and_hotplug() {
     let saved = BTreeMap::from([(0, (String::new(), 0)), (1, ("USB".into(), 0))]);
     let mut devices = vec![dev(0, "USB", 1)];
