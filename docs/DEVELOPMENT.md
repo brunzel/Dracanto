@@ -505,13 +505,13 @@ compares the picture with that of the software decoder.
 
 ## Release packages
 
-Three scripts build the packages that players download. Each builds FFmpeg 7.1.3 from
-its official source archive, checks the checksum and writes to `target/packages/`:
+Each platform script builds FFmpeg 7.1.3 from its official source archive and checks
+the checksum. Use `target/packages/signed/` for **both macOS release ZIPs** and
+`target/packages/` for Linux and Windows.
 
 | Script | Result | Runs on | Needs |
 |---|---|---|---|
-| `tools/build-macos.sh arm64` | `Dracanto-<version>-macos-arm64.zip` | Mac with Apple Silicon | Rust, Xcode command line tools |
-| `tools/build-macos.sh x64` | `Dracanto-<version>-macos-x64.zip` | Mac with Apple Silicon | the same |
+| `tools/release-macos.sh` | `Dracanto-<version>-macos-{arm64,x64}.zip` | Apple Silicon, macOS 14+ | Rust, Xcode, Developer ID and Keychain profile (below) |
 | `tools/build-windows.sh x64` | `Dracanto-<version>-windows-x64.zip` | macOS, Linux | Rust, Zig, `cargo-zigbuild`, LLVM |
 | `tools/build-windows.sh arm64` | `Dracanto-<version>-windows-arm64.zip` | macOS, Linux | the same |
 | `tools/build-linux.sh x64` | `Dracanto-<version>-linux-x64.tar.gz` | everywhere | Docker |
@@ -552,12 +552,65 @@ llvm-objdump -p Dracanto.exe | grep -i "DLL Name: mf"
 ```
 
 The scripts stop when a file names a folder of the build computer or when a library is
-missing. They do not sign: the macOS app has an ad-hoc signature and is not notarized,
-and the Windows program has none. Try every package on its system before you publish it.
+missing. The Windows program is unsigned. Try every package on its system before
+you publish it.
 
 For a new version, change `version` in `Cargo.toml`, run `cargo check` to update
 `Cargo.lock`, and add a section to [CHANGELOG.md](../CHANGELOG.md). README.md names the
 files of the current version.
+
+### macOS builds for local use
+
+Run `tools/build-macos.sh arm64` or `tools/build-macos.sh x64` for one ad-hoc
+ZIP in `target/packages/`. This path needs no developer account, never submits
+the app to Apple and stays local even if signing variables are set.
+The app remains under `target/macos-build-<arch>/stage/`.
+
+### macOS releases for GitHub
+
+Use your own [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)
+with its private key in your login Keychain. Use a notary profile for the
+same team. This workflow is separate from the Mac App Store.
+Install Xcode with `notarytool` and `stapler` and prepare both Rust targets.
+The macOS 14 requirement is for the build host's `syspolicy_check` only.
+
+Once per Mac, list the valid identities and create a Keychain profile if needed.
+Choose your own profile name. Enter credentials only at the interactive prompts.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+security find-identity -v -p codesigning
+xcrun notarytool store-credentials "MyNotaryProfile"
+```
+
+Set these two values in your shell. Copy the fingerprint printed before the
+Developer ID Application name. Update it when you renew the certificate.
+Keep credentials, certificates and private keys out of Git.
+
+```sh
+export RSING_MACOS_IDENTITY="replace with the 40-character fingerprint"
+export RSING_NOTARY_PROFILE="MyNotaryProfile"
+tools/release-macos.sh
+```
+
+The script checks the identity and profile, stages each architecture, signs
+the FFmpeg libraries before the app and requests secure timestamps. It enables
+the hardened runtime with microphone and camera access. It submits the app to
+Apple, waits for `Accepted`, staples the ticket and packs the final ZIP. It
+extracts that ZIP and checks the signature, ticket, Gatekeeper and distribution
+policy before computing SHA-256. Run builds sequentially because they share staging
+folders. The script does not publish to GitHub.
+
+On failure, stop the release. There is no ad-hoc fallback. Older verified files
+may still exist. For a rejection, find the submission ID in
+`target/macos-build-<arch>/notary-result.json` and run
+`xcrun notarytool log <id> --keychain-profile "$RSING_NOTARY_PROFILE"`.
+
+After a successful run, use only the two matching ZIPs and their `.sha256`
+files from `target/packages/signed/` for the Mac downloads and release notes.
+Check the published downloads against those hashes. Test the packaging logic
+offline with `tools/test-macos-release.sh`, which uses synthetic apps and
+simulates Apple's services.
 
 ---
 

@@ -2,9 +2,7 @@ Dracanto @VERSION@ for macOS (@PROCESSOR@, macOS 11 or later)
 
 START
   Move Dracanto.app to your Applications folder and double-click it.
-  The app is not notarized by Apple, so macOS stops it the first time. Open
-  System Settings > Privacy & Security, scroll down, choose "Open Anyway".
-  On macOS 14 and earlier you can also right-click the app and choose Open.
+@LOCAL_WARNING@
   Allow microphone access when macOS asks: singing needs it.
 
 SONGS

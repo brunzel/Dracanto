@@ -109,13 +109,11 @@ Installation ist nicht nötig: entpacken und starten.
 
 Linux braucht glibc ab 2.31, zum Beispiel Ubuntu 20.04.
 
-Die Programme sind nicht von einem registrierten Entwickler signiert. macOS und Windows
-blockieren deshalb möglicherweise den ersten Start:
-
-- **macOS:** Öffne Dracanto einmal und schließe die Meldung. Öffne dann
-  **Systemeinstellungen → Datenschutz & Sicherheit** und wähle **Dennoch öffnen**. Erlaube den
-  Zugriff auf das Mikrofon, wenn macOS danach fragt.
-- **Windows:** Wähle **Weitere Informationen → Trotzdem ausführen**.
+- **macOS:** Beide Mac-Versionen sind mit einer Developer ID signiert und von Apple
+  notarisiert. Verschiebe Dracanto.app in den Ordner Programme, öffne die App und
+  erlaube den Mikrofonzugriff, wenn macOS danach fragt.
+- **Windows:** Das Programm ist unsigniert. Falls SmartScreen erscheint, prüfe zuerst
+  die Prüfsumme aus den Release Notes. Wähle dann **Weitere Informationen → Trotzdem ausführen**.
 
 Alle Schritte und [Hilfe bei Problemen](docs/GUIDE.md#troubleshooting) stehen im
 [Handbuch](docs/GUIDE.md#install) (Englisch).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Dracanto.app with its own copy of FFmpeg.
+# Local ad-hoc builds. Use tools/release-macos.sh for GitHub releases.
 #
 # Usage: tools/build-macos.sh [arm64|x64]        (on a Mac with Apple Silicon)
 #   arm64  Apple Silicon (default)
@@ -16,6 +16,10 @@ root="$PWD"
 # shellcheck source=tools/packaging.sh
 source tools/packaging.sh
 
+if (( $# > 2 )) || [[ -n ${2:-} && $2 != --stage-only ]]; then
+    echo "Usage: tools/build-macos.sh [arm64|x64] [--stage-only]" >&2
+    exit 2
+fi
 arch="${1:-arm64}"
 case "$arch" in
     arm64) cpu=aarch64; processor="Apple Silicon" ;;
@@ -32,7 +36,9 @@ rustc --print target-libdir --target "$target" | xargs test -d || {
 build="$root/target/macos-build-$arch"
 name="Dracanto-$version-macos-$arch"
 # A build that stops must not leave the package of an earlier one.
-rm -f "${packages:?}/$name.zip" "${packages:?}/$name.zip.sha256"
+if [[ ${2:-} != --stage-only ]]; then
+    rm -f "${packages:?}/$name.zip" "${packages:?}/$name.zip.sha256"
+fi
 export MACOSX_DEPLOYMENT_TARGET=11.0
 mkdir -p "$build"
 
@@ -86,7 +92,11 @@ for library in avcodec avformat avutil swresample swscale; do
 done
 collect_licenses "$target" "$source" "$app/Contents/Resources/licenses"
 collect_ffmpeg_source "$source" "$app/Contents/Resources/source" tools/build-macos.sh
-sed -e "s/@VERSION@/$version/g" -e "s/@PROCESSOR@/$processor/g" packaging/macos/README.txt \
+warning=""
+if [[ ${2:-} != --stage-only ]]; then
+    warning="  This local build is ad-hoc signed and has not been notarized."
+fi
+sed -e "s/@LOCAL_WARNING@/$warning/g" -e "s/@VERSION@/$version/g" -e "s/@PROCESSOR@/$processor/g" packaging/macos/README.txt \
     > "$stage/README.txt"
 reject_private_paths "$stage"
 
@@ -98,6 +108,9 @@ for binary in "$app/Contents/MacOS/Dracanto" "$app/Contents/Frameworks/"*.dylib;
         exit 1
     fi
 done
+# The release driver signs this exact bundle before creating any archives.
+if [[ ${2:-} == --stage-only ]]; then exit 0; fi
+
 # Apple Silicon only runs signed programs. This signature names no developer,
 # so macOS asks the player before the first start.
 codesign --force --sign - "$app/Contents/Frameworks/"*.dylib

@@ -45,12 +45,10 @@ there too. The `contests` folder inside it holds the games you can continue late
 ### macOS
 
 1. Unpack the ZIP file and move `Dracanto.app` to your Applications folder.
-2. Double-click the app. It is not notarized by Apple, so macOS stops it the
-   first time.
-3. Open **System Settings → Privacy & Security**, scroll down and choose
-   **Open Anyway**. On macOS 14 and earlier you can also right-click the app
-   and choose **Open**.
-4. Allow microphone access when macOS asks for it. Without it the game cannot
+2. Double-click the app. Both official Mac downloads are signed with Developer ID
+   and notarized by Apple. If you have an older, unnotarized copy of 1.5.2,
+   download the current ZIP from the release page.
+3. Allow microphone access when macOS asks for it. Without it the game cannot
    hear you. It asks for the camera only when you switch one on.
 
 ### Windows

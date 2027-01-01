@@ -91,6 +91,13 @@ Without the FFmpeg libraries, add `--exclude rsing-video --exclude rsing-bin` to
 Tests skip themselves when a GPU, an audio device or a codec is missing; a
 skipped test proves nothing. Say what you could not check.
 
+## macOS releases
+
+For GitHub releases run `tools/release-macos.sh` as described in
+[Development](docs/DEVELOPMENT.md#macos-releases-for-github). Require success
+for both architectures and use the ZIPs and hashes from `target/packages/signed/`.
+Never substitute local ad-hoc packages from `tools/build-macos.sh`.
+
 ## Useful commands
 
 ```sh

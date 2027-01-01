@@ -108,12 +108,10 @@ install: unpack it and start the game.
 
 Linux needs glibc 2.31 or later, for example Ubuntu 20.04.
 
-The programs are not signed by a registered developer. macOS and Windows may block the first
-start:
-
-- **macOS:** open Dracanto once and close the message. Then open **System Settings → Privacy &
-  Security** and choose **Open Anyway**. Allow microphone access when macOS asks.
-- **Windows:** choose **More info → Run anyway**.
+- **macOS:** Both Mac downloads are signed with Developer ID and notarized by Apple.
+  Move Dracanto.app to Applications, open it and allow microphone access when asked.
+- **Windows:** The program is unsigned. If SmartScreen appears, check the download
+  against the release checksum before choosing **More info → Run anyway**.
 
 The [guide](docs/GUIDE.md#install) has all steps and
 [help for problems](docs/GUIDE.md#troubleshooting).
