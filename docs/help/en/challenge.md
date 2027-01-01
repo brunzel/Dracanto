@@ -37,7 +37,8 @@ Press `F10` or **Y/Triangle** to [sign in with your phone](party.md#sign-in-with
    a [phone](microphones.md#phones). Use **Microphones** to correct the assignments.
 5. Choose **Standings** to see the scores. The music keeps playing.
    Press `Esc` to return to song selection. From there, `Esc` saves the game and returns
-   to the Party menu. After a song, choose **Next round** to go on.
+   to the Party menu. After a song you see the [round results](scoring.md#party-results)
+   first. Go to **Standings** and choose **Next round** to go on.
 
 ![A round of a Challenge: two singers and the song that was drawn](pictures/challenge-round.jpg)
 

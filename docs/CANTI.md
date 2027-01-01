@@ -79,6 +79,9 @@ of clip blends for 200 ms from the pose that is visible.
 - **Visits** happen on screens without a fixed place, 16 to 38 seconds apart. On the pages for
   singers he stays where no control is.
 - **Reduced motion** shows one still pose on his fixed places and no visits.
+- **General settings** use the same model and costume for the icons beside **Canti** and
+  **Meet Canti**. They sample the idle clip at different times, independently of visits.
+  Reduced motion holds their poses. Switching Canti off hides both icons.
 - **He can be switched off** (`CantiPlace` in the settings), while singing or everywhere. `frame()`
   then returns nothing, so he costs no GPU time. Switched off everywhere, he is not named in any
   sentence either, except in the settings. In his own dialog he stands on its edge, in front of it.

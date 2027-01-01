@@ -3,6 +3,8 @@
 use super::*;
 use rsing_ui::{help::Control, i18n::language, pad};
 
+type Description = [&'static str; pages::WRITTEN.len()];
+
 #[derive(Default)]
 pub(super) struct Shortcuts(Vec<(Vec<String>, String)>);
 
@@ -22,16 +24,28 @@ impl Shortcuts {
         self.row(keys, tr(label));
     }
 
-    /// Additional descriptions use the language of the article.
-    pub(super) fn pair(&mut self, keys: &[&str], en: &str, de: &str) {
-        self.row(
-            keys,
-            if language() == Language::German {
-                de
-            } else {
-                en
-            },
-        );
+    pub(super) const DELETE_LAST: Description = [
+        "Delete the last character",
+        "Letztes Zeichen löschen",
+        "Borrar el último carácter",
+        "Effacer le dernier caractère",
+    ];
+    pub(super) const FIRST_OR_LAST: Description = [
+        "First or last entry",
+        "Erster oder letzter Eintrag",
+        "Primera o última entrada",
+        "Première ou dernière entrée",
+    ];
+    pub(super) const TYPE_TEXT: Description = [
+        "Type text",
+        "Text eingeben",
+        "Escribir texto",
+        "Saisir du texte",
+    ];
+
+    /// Descriptions specific to the articles follow the help language.
+    pub(super) fn describe(&mut self, keys: &[&str], descriptions: Description) {
+        self.row(keys, pages::localized(language(), descriptions));
     }
 
     pub(super) fn navigation(&mut self) {
@@ -75,23 +89,23 @@ impl Shortcuts {
         if view.count > 0 {
             self.add(&["↑", "↓"], "Move the selection");
             self.add(&["PageUp", "PageDown"], "Previous or next page");
-            self.pair(
-                &["Home", "End"],
-                "First or last entry",
-                "Erster oder letzter Eintrag",
-            );
+            self.describe(&["Home", "End"], Shortcuts::FIRST_OR_LAST);
         }
         if view.field.is_some() {
-            self.pair(&["A–Z"], "Type text", "Text eingeben");
-            self.pair(
-                &["Backspace"],
-                "Delete the last character",
-                "Letztes Zeichen löschen",
-            );
+            self.describe(&["A–Z"], Shortcuts::TYPE_TEXT);
+            self.describe(&["Backspace"], Shortcuts::DELETE_LAST);
         }
         if app.panels.choosing_file() {
             self.add(&["←", "Backspace"], "One folder up");
-            self.pair(&["→"], "Open folder", "Ordner öffnen");
+            self.describe(
+                &["→"],
+                [
+                    "Open folder",
+                    "Ordner öffnen",
+                    "Abrir carpeta",
+                    "Ouvrir le dossier",
+                ],
+            );
         }
         for button in view.buttons {
             let code = gamepad::panel_key(button.press);
@@ -161,18 +175,10 @@ impl Shortcuts {
                 Converter => {
                     rows.navigation();
                     rows.add(&["PageUp", "PageDown"], "Previous or next page");
-                    rows.pair(
-                        &["Home", "End"],
-                        "First or last entry",
-                        "Erster oder letzter Eintrag",
-                    );
+                    rows.describe(&["Home", "End"], Shortcuts::FIRST_OR_LAST);
                     if app.tools.converter.as_ref().is_some_and(|s| s.ui.writes()) {
-                        rows.pair(&["A–Z"], "Type text", "Text eingeben");
-                        rows.pair(
-                            &["Backspace"],
-                            "Delete the last character",
-                            "Letztes Zeichen löschen",
-                        );
+                        rows.describe(&["A–Z"], Shortcuts::TYPE_TEXT);
+                        rows.describe(&["Backspace"], Shortcuts::DELETE_LAST);
                     } else {
                         rows.add(&["Backspace"], "Back");
                     }

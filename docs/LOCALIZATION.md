@@ -115,20 +115,21 @@ one key alone there are `pad::key` and `pad::caption`.
 
 ### Help pages
 
-The pages of the help are whole texts in `docs/help/en` and `docs/help/de`. All other languages
-show the English ones. The page with the keys is the exception: the game makes it from
-`crates/rsing-ui/src/help/keys.rs` through the catalogs, so it speaks every language. Change both
-folders together. A test compares their headings, links and pictures.
+The full help lives in `docs/help/{en,de,es,fr}`. Keep all four versions together.
+Use English as the source, translate the headings and link fragments, and keep the
+same section IDs, page names and picture names. Tests compare the structure, check the
+links and verify that each language has its own screenshots. Other languages use the
+English articles. The keyboard overview comes from `crates/rsing-ui/src/help/keys.rs`
+and the catalogs in every language.
 
 When F1 opens a page, the game inserts a table of keyboard and controller bindings after
 the target heading. The actions come from `rsing-bin/src/help`, the controller symbols from
 `rsing-bin/src/gamepad/guide.rs`. Descriptions use the regular catalogs where available
 and the article language for additional instructions.
 
-**Planned for later** — Translate the full help into Spanish and French from the English pages.
-Keep the same section IDs, links and pictures. Add both languages to the page and wiki
-checks when their translations are ready. Until then, these two languages use the English
-articles.
+The order in `help/pages.rs::WRITTEN` applies to the article and picture macros,
+the group titles and the extra F1 descriptions. Keep the same order in
+`tools/build-wiki.py` and `tools/help-pictures.py`.
 
 ## Adding a language
 

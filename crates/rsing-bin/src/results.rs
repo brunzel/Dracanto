@@ -7,6 +7,7 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 #[derive(Default)]
 pub(super) struct ResultsScreen {
+    pub round: Option<rsing_ui::results::RoundResult>,
     pub review: rsing_ui::performance::Review,
     pub focus: NextStep,
     pub delay: DelayHint,
@@ -114,9 +115,32 @@ impl DelayHint {
 impl App {
     /// Start the show for `self.results`.
     pub(super) fn open_results(&mut self) {
-        let parts: Vec<_> = self.results.iter().map(|r| r.counted_parts()).collect();
+        self.statistics.song_records.clear();
+        self.results_screen.round = self.contest.game.as_ref().and_then(|game| {
+            rsing_ui::results::RoundResult::new(game, self.contest.recorded?, &mut self.results)
+        });
+        let parts: Vec<_> = self
+            .results
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                self.results_screen
+                    .round
+                    .as_ref()
+                    .map_or_else(|| row.counted_parts(), |round| round.parts(i, row))
+            })
+            .collect();
         self.ui_motion.results = rsing_ui::results_motion::ResultsMotion::open(&parts);
         self.results_screen.review = rsing_ui::performance::Review::new(&self.results);
+        if self
+            .results_screen
+            .round
+            .as_ref()
+            .is_some_and(|round| round.adjusted())
+        {
+            // The line-by-line history contains the original singing points.
+            self.results_screen.review.race = None;
+        }
         self.results_screen.focus = NextStep::default();
         self.results_screen.delay.close();
         self.results_screen.pages.close();
@@ -136,7 +160,19 @@ impl App {
 
     pub(super) fn results_steps(&self) -> &'static [NextStep] {
         // The next song of an open mic comes from the queue.
-        NextStep::available(!self.medley.enabled && !self.open_mic.page.running)
+        NextStep::available(
+            !self.medley.enabled && !self.open_mic.page.running && !self.in_contest(),
+        )
+    }
+
+    pub(super) fn results_destination(&self) -> Option<&'static str> {
+        if let Some(round) = &self.results_screen.round {
+            if self.settings.top_list && self.results_screen.pages.top_pending() {
+                return Some("The best results");
+            }
+            return Some(round.destination);
+        }
+        self.open_mic.page.running.then_some("Open Mic")
     }
 
     /// Only keys that mean something here complete the reveal, so that turning
@@ -217,6 +253,12 @@ impl App {
         self.stop_results_media();
         // Nobody listens to the last round while the next one is counted in.
         self.stage_extras.voices = super::voice_recording::Voices::None;
+        self.results_screen.round = None;
+        if self.in_contest() {
+            self.medley.enabled = false;
+            self.show_contest(rsing_ui::party_screen::Page::Table);
+            return;
+        }
         self.game.back_to_song_select();
         match step {
             _ if self.return_to_open_mic() => self.open_mic.page.automatic.go_on(),
@@ -360,6 +402,7 @@ pub(super) mod fixtures {
 
     pub struct Scene<'a> {
         pub rows: Vec<rsing_ui::ResultRow>,
+        pub round: Option<rsing_ui::results::RoundResult>,
         pub song_label: &'a str,
         /// The same for everybody, or one per part of a duet.
         pub record: [Option<i64>; 2],
@@ -374,6 +417,7 @@ pub(super) mod fixtures {
         fn default() -> Self {
             Self {
                 rows: Vec::new(),
+                round: None,
                 song_label: "Dragonlight · Canti & the Embers",
                 record: [None; 2],
                 age_ms: 6000.0,
@@ -410,8 +454,13 @@ pub(super) mod fixtures {
                 records: &self.rows.iter().map(record).collect::<Vec<_>>(),
                 motion: &motion,
                 over_video: self.over_video,
-                open_mic: self.open_mic,
-                steps: NextStep::available(self.single),
+                round: self.round.as_ref(),
+                destination: self
+                    .round
+                    .as_ref()
+                    .map(|r| r.destination)
+                    .or(self.open_mic.then_some("Open Mic")),
+                steps: NextStep::available(self.single && self.round.is_none()),
                 focus: NextStep::default(),
                 delay: self.delay.as_ref(),
             };

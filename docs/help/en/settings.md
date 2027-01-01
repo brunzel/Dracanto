@@ -16,8 +16,9 @@ once and is saved at once.
 | `F1` | this page, at the selected row |
 | `Esc` | back to the categories, then to the main menu or the waiting song |
 
-In the list, choose a value with `↑` `↓` and take it with `Enter`. `Esc` closes the list and
-changes nothing. With the mouse, click a row to open its list, or the arrows beside a value.
+Click a row to open its list. Browse with the mouse wheel or `↑` `↓`. Click a value or
+press `Enter` to apply it. `Esc` closes the list without changing anything.
+The arrows beside a value change it directly.
 
 A changed value is colored, and the round
 arrow beside it takes the change back. **Reset this page** does that for the whole
@@ -40,9 +41,10 @@ that you already have stay.
 <!-- id: Language -->
 ### Language
 
-The language of all texts in the game. There are 21. Song titles, lyrics and names stay as
-they are. This help is written in English and German; the other languages show the English
-pages.
+The list shows each of the 21 languages with a flag and its native name. The check mark
+shows the current language. Song titles, lyrics and names stay the same. Help is available
+in English, German, Spanish and French. Other languages show the English pages.
+The keyboard overview is available in all 21 languages.
 
 <!-- id: Theme -->
 ### Theme
@@ -55,6 +57,7 @@ Canti](themes.md).
 
 Where the dragon [Canti](themes.md#canti) appears: **Everywhere**, **Not while singing** or
 **Off**. He asks before he goes. If you change the row again, he comes back at once.
+With reduced motion, Canti also stands still beside both menu entries.
 
 <!-- id: MeetCanti -->
 ### Meet Canti

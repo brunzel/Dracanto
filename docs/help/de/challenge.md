@@ -39,7 +39,8 @@ gleichzeitig, setzen immer zwei aus. Mit `F10` oder **Y/Dreieck** könnt ihr euc
    ändert ihr bei Bedarf die Zuordnung.
 5. Wählt **Rangliste**, um den Punktestand zu sehen. Die Musik läuft weiter.
    `Esc` führt zur Songauswahl zurück. Dort speichert `Esc` das Spiel und führt ins Partymenü.
-   Nach dem Song geht es mit **Nächste Runde** weiter.
+   Nach dem Song seht ihr zuerst das [Rundenergebnis](scoring.md#ergebnisse-in-der-party).
+   In der **Rangliste** geht es mit **Nächste Runde** weiter.
 
 ![Eine Runde der Challenge: zwei Spieler und der ausgeloste Song](pictures/challenge-round.jpg)
 

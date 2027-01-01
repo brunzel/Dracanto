@@ -1149,6 +1149,8 @@
     ("Surprise", "Mshangao"),
     ("{name} win!", "{name} wameshinda!"),
     ("{name} wins!", "Ushindi ni wa {name}!"),
+    ("Round won by {name}", "Ushindi wa raundi hii ni wa {name}"),
+    ("Draw", "Sare"),
     ("No winner", "Hakuna aliyeshinda!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "Duru za ushindi: {wins} · Jokari: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: endelea · Esc: ondoka Timu"),

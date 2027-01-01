@@ -1149,6 +1149,8 @@
     ("Surprise", "Abin mamaki"),
     ("{name} win!", "{name} sun yi nasara!"),
     ("{name} wins!", "Nasara ga {name}!"),
+    ("Round won by {name}", "Nasarar zagaye ga {name}"),
+    ("Draw", "Canjaras"),
     ("No winner", "Ba wanda ya ci nasara!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "Zagayen da aka ci: {wins} · Damar sauyawa: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: ci gaba · Esc: fita daga Ƙungiyoyi"),

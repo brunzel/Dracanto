@@ -208,6 +208,13 @@ fn a_party_goes_from_the_menu_to_the_winners() {
         begin(&mut app);
         assert_eq!(app.game.players.names.len(), 2, "one of each team");
         app.finish_song();
+        assert_eq!(app.game.state, AppState::Results);
+        assert_eq!(app.contest.party().unwrap().completed, round + 1);
+        assert!(app.results_media.is_some());
+        app.show_for(6000.);
+        press(&mut app, &[KeyCode::KeyR]);
+        assert_eq!(app.game.state, AppState::Results);
+        press(&mut app, &[KeyCode::Enter]);
         assert_eq!(app.game.state, AppState::Party);
         assert_eq!(app.contest.page, Page::Table);
         assert_eq!(app.contest.party().unwrap().completed, round + 1);
@@ -303,6 +310,9 @@ fn a_challenge_with_normal_duels_is_recorded_as_ever() {
     begin(&mut app);
     judge(&mut app, 100.0, &[4_321, 1_234]);
     app.finish_song();
+    assert_eq!(app.game.state, AppState::Results);
+    app.show_for(6000.);
+    press(&mut app, &[KeyCode::Escape]);
     assert_eq!(app.game.state, AppState::ChallengeTable);
     assert!(app.counts_as_record());
     let round = contest_round(app.contest.game.as_ref().unwrap(), 0).unwrap();
@@ -402,9 +412,12 @@ fn a_round_that_is_left_is_sung_again_or_counts() {
         assert_eq!(party.standings()[1].points, usize::from(counts));
         // Every new attempt has other chance.
         assert_eq!(party.rounds[0].attempt, if counts { 1 } else { 2 });
-        assert_eq!(app.contest.page == Page::Table, counts);
+        assert_eq!(app.game.state == AppState::Results, counts);
         if counts {
             assert!(!app.counts_as_record());
+            app.show_for(6000.);
+            press(&mut app, &[KeyCode::Enter]);
+            assert_eq!(app.contest.page, Page::Table);
         }
     }
 }
@@ -626,6 +639,14 @@ fn a_medley_belongs_to_its_round() {
     app.finish_contest_medley();
     let party = app.contest.party().unwrap();
     assert_eq!((party.completed, party.standings()[1].points), (1, 1));
+    assert_eq!(app.game.state, AppState::Results);
+    assert!(app.medley.enabled);
+    assert!(app.results_screen.pages.top.is_empty());
+    app.show_for(6000.);
+    app.mouse_action(rsing_ui::pointer::Action::NextStep(
+        rsing_ui::results::NextStep::Songs,
+    ));
+    assert!(!app.medley.enabled);
     assert_eq!(app.game.state, AppState::Party);
 }
 
@@ -1035,6 +1056,9 @@ fn a_contest_promises_only_records_that_it_can_keep() {
         (Mode::Regulator, false),
         (Mode::TeamSinging, false),
         (Mode::Lead500, false),
+        (Mode::AtMost3000, false),
+        (Mode::PitchPerfect, false),
+        (Mode::MusicOff, false),
     ] {
         party(&mut app, mode, &[2, 2]);
         assert_eq!(app.round_is_ranked(2), ranked, "{mode:?}");
@@ -1049,13 +1073,16 @@ fn a_contest_promises_only_records_that_it_can_keep() {
 }
 
 #[test]
-fn a_song_that_no_rule_has_stopped_counts_as_before() {
+fn a_lead_round_without_an_early_stop_still_counts_only_for_the_contest() {
     let mut app = app();
     party(&mut app, Mode::Lead1000, &[1, 1]);
     begin(&mut app);
     judge(&mut app, 100.0, &[1_500, 1_000]);
     app.finish_song();
-    assert!(app.counts_as_record());
+    assert!(!app.counts_as_record());
+    assert_eq!(app.contest.party().unwrap().completed, 1);
+    assert_eq!(app.game.state, AppState::Results);
+    assert!(app.results_screen.pages.top.is_empty());
 }
 
 #[test]
@@ -1081,7 +1108,48 @@ fn the_statistics_have_the_winner_of_the_table() {
         assert!(singers.map(|place| standings[place].wins == 1).eq(won));
         let round = contest_round(app.contest.game.as_ref().unwrap(), 0).unwrap();
         assert_eq!([0, 1].map(|side| round.singers[side].beaten == 1), won);
+        assert_eq!(app.results_screen.round.as_ref().unwrap().winners, won);
     }
+}
+
+#[test]
+fn the_cards_follow_the_rule_even_when_the_highest_score_loses() {
+    let mut app = app();
+    party(&mut app, Mode::AtMost3000, &[1, 1]);
+    begin(&mut app);
+    app.results = session(&app).result_rows();
+    app.record_verdict(Verdict::of_scores(Mode::AtMost3000, &[7000, 2900]));
+    let result = app.results_screen.round.as_ref().unwrap();
+    assert_eq!(result.winners, [false, true]);
+    assert!(result
+        .headline
+        .contains(&app.contest.party().unwrap().team_name(1)));
+    assert_eq!(result.parts(1, &app.results[1]).notes, 2900);
+    assert_eq!(app.results_steps(), [rsing_ui::results::NextStep::Songs]);
+}
+
+#[test]
+fn a_group_match_closes_to_the_group_draw_without_replaying() {
+    let mut app = navigation_round(ContestKind::Tournament, true);
+    app.start_contest_round();
+    app.results = session(&app).result_rows();
+    let scores = [5200, 6000, 7400, 5100];
+    app.record_verdict(Verdict::of_scores(Mode::Duel, &scores[..app.results.len()]));
+    assert_eq!(app.game.state, AppState::Results);
+    let result = app.results_screen.round.as_ref().unwrap();
+    assert_eq!(result.winners.iter().filter(|&&w| w).count(), 1);
+    app.show_for(6000.);
+    app.key_down(KeyCode::Escape, None);
+    assert_eq!(
+        (app.game.state, app.contest.page),
+        (AppState::Party, Page::Table)
+    );
+    let game = app.contest.game.as_ref().unwrap();
+    assert_eq!(
+        rsing_ui::contest_screen::table_label(game),
+        "Group tournament"
+    );
+    assert_eq!(game.core().completed, 1);
 }
 
 #[test]
@@ -1213,9 +1281,13 @@ fn a_result_counts_once() {
     app.results = session(&app).result_rows();
     for _ in 0..2 {
         app.finish_contest_round();
-        assert_eq!(app.game.state, AppState::ChallengeTable);
+        assert_eq!(app.game.state, AppState::Results);
         assert_eq!(app.contest.challenge().unwrap().completed, 1);
     }
+    app.show_for(6000.);
+    press(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.game.state, AppState::ChallengeTable);
+    assert_eq!(app.contest.challenge().unwrap().completed, 1);
 }
 
 /// Nobody knows how that can happen, so a debug build stops.
@@ -1869,6 +1941,15 @@ fn navigation_round(kind: ContestKind, groups: bool) -> App {
     app.contest.begin(game);
     app.show_contest(Page::Round);
     app
+}
+
+pub(crate) fn board_result(rows: &mut [rsing_ui::ResultRow]) -> rsing_ui::results::RoundResult {
+    let mut app = navigation_round(ContestKind::TicTacToe, false);
+    let game = app.contest.game.as_mut().unwrap();
+    let scores = rows.iter().map(|row| row.score).collect::<Vec<_>>();
+    game.record(0, Verdict::of_scores(Mode::Duel, &scores))
+        .unwrap();
+    rsing_ui::results::RoundResult::new(game, 0, rows).unwrap()
 }
 
 #[test]
@@ -2887,7 +2968,16 @@ fn a_planned_evening_announces_the_singers_and_keeps_their_places() {
                 assert_eq!(app.game.players.names, names);
             }
             let scores = [8000, 7000, 6000, 5000, 4000, 3000];
+            app.results = session(&app).result_rows();
             app.record_verdict(Verdict::of_scores(Mode::Duel, &scores[..singers]));
+            assert_eq!(app.game.state, AppState::Results);
+            assert!(app.results_screen.round.as_ref().unwrap().winners[0]);
+            app.show_for(6000.);
+            match round {
+                0 => press(&mut app, &[KeyCode::Enter]),
+                1 => app.mouse_action(Action::NextStep(rsing_ui::results::NextStep::Songs)),
+                _ => pad(&mut app, Button::South),
+            }
             assert_eq!(
                 app.contest.game.as_ref().unwrap().core().completed,
                 round + 1
@@ -2970,7 +3060,27 @@ fn board_evenings_from_the_menu_to_the_winners() {
                     assert_eq!(app.game.session.song_index, Some(song));
                 }
                 let score = if number == 0 { 5000 } else { 5001 };
+                app.results = session(&app).result_rows();
                 app.record_verdict(Verdict::of_scores(Mode::Duel, &[score, 5000]));
+                assert_eq!(app.game.state, AppState::Results);
+                let result = app.results_screen.round.as_ref().unwrap();
+                assert_eq!(result.winners, [number != 0, false]);
+                if number == 0 {
+                    assert_eq!(result.headline, tr("Draw"));
+                } else if entry == Entry::TicTacToe {
+                    assert!(result
+                        .headline
+                        .contains(&app.contest.game.as_ref().unwrap().core().team_name(0)));
+                }
+                app.show_for(6000.);
+                match input {
+                    Input::Keys => press(&mut app, &[KeyCode::Enter]),
+                    Input::Mouse => {
+                        app.mouse_action(Action::NextStep(rsing_ui::results::NextStep::Songs))
+                    }
+                    Input::Pad => pad(&mut app, Button::South),
+                }
+                assert_eq!(app.contest.page, Page::Table);
             }
             assert!(app.shows_contest_winner());
             let game = app.contest.game.as_ref().unwrap();

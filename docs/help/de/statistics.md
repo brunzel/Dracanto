@@ -75,7 +75,8 @@ Diese Ergebnisse sind keine Rekorde:
 - das Ergebnis eines Spielers, dessen Mikrofon nicht funktioniert hat
 - ein Song ohne [Zeilenbonus](settings.md#zeilenbonus) oder mit
   [Gemeinsam singen](settings.md#gemeinsam-singen)
-- eine Wettkampfrunde, die ihr [Modus](modes.md) oder das Handicap verändert hat oder die vorzeitig verlassen wurde
+- eine vorzeitig beendete Runde, eine Runde mit wirksamem Handicap oder eine Runde
+  außerhalb der [zwölf Modi mit Songrekorden](modes.md#songrekorde)
 
 ## Ergebnisse aus UltraStar
 

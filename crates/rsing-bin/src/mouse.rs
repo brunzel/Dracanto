@@ -118,11 +118,9 @@ impl App {
                     self.settings_page.row = i;
                     self.settings_page.inside = true;
                 }
-                Some(Action::SettingValue(i)) => {
-                    if let Some(list) = &mut self.settings_page.list {
-                        list.go(i);
-                    }
-                }
+                // Value lists already outline the row under the pointer. Only a
+                // click takes that value, so pointer drift cannot undo a scroll.
+                Some(Action::SettingValue(_)) => {}
                 Some(Action::NextStep(step)) => self.results_screen.focus = step,
                 Some(Action::PauseSetting(row, _)) => self.pause.row = row,
                 Some(Action::Command(command)) if self.dialog_open() => {
@@ -1319,12 +1317,19 @@ mod tests {
                 playback: Default::default(),
             }));
             app.finish_song();
-            assert_eq!(app.game.state, AppState::ChallengeTable);
+            assert_eq!(app.game.state, AppState::Results);
+            assert_eq!(app.results.len(), 2);
+            assert_eq!(app.results_destination(), Some("Standings"));
             assert_eq!(app.contest.challenge().unwrap().completed, completed + 1);
             assert!(matches!(app.screen, Screen::None));
-            assert!(app.results_media.is_none());
+            assert!(app.results_media.is_some());
             app.finish_song(); // Duplicate completion has no session to consume.
+            assert_eq!(app.game.state, AppState::Results);
+            app.show_for(6000.0);
+            app.mouse_button(winit::event::MouseButton::Right, true);
+            app.mouse_button(winit::event::MouseButton::Right, false);
             assert_eq!(app.game.state, AppState::ChallengeTable);
+            assert!(app.results_media.is_none());
             assert_eq!(app.contest.challenge().unwrap().completed, completed + 1);
             if completed == 1 {
                 // A second press that waited while the song closed, and one

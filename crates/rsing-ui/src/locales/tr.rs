@@ -1149,6 +1149,8 @@
     ("Surprise", "Sürpriz"),
     ("{name} win!", "{name} kazandılar!"),
     ("{name} wins!", "{name} kazandı!"),
+    ("Round won by {name}", "Bu turun kazananı {name}"),
+    ("Draw", "Berabere"),
     ("No winner", "Kimse kazanmadı!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "Kazanılan tur: {wins} · Joker: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: devam · Esc: Takımlar'dan ayrıl"),

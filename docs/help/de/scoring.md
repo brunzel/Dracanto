@@ -53,8 +53,20 @@ Die Ergebnisse erscheinen nach und nach. `Leertaste` oder ein Klick zeigt alles 
 4. **Deine beste Zeile,** markiert mit einem Stern.
 5. **Das Rennen** zeigt, wer wann vorn lag, wenn mehrere gesungen haben. In einem [Duett](duets.md) mit
    verschiedenen Stimmen steht hier euer Durchschnitt.
-6. **Wie es weitergeht.** `R` singt den Song noch einmal, `Esc` führt zur Songauswahl. Nach einem
-   Medley kommst du zurück zum Medley-Menü.
+6. **Wie es weitergeht.** Beim normalen Singen startet `R` den Song noch einmal und `Esc` führt
+   zur Songauswahl. Nach einem freien Medley kommst du zurück zum Medley-Menü.
+
+## Ergebnisse in der Party
+
+Bei Teams, Challenge, Tic Tac Toe und Turnier seht ihr zuerst, wer die Runde gewonnen hat.
+Entscheidend ist die Regel der Runde. Wenn sie die Punkte verändert, zeigt jede Karte auch,
+wie viele Punkte ihr gesungen habt und wie viel dazugekommen oder weggefallen ist.
+Bei einem Medley seht ihr das Ergebnis nach dem letzten Ausschnitt.
+
+Mit `Enter` oder `Esc` geht es nach der Auswertung zur Rangliste, zum Spielfeld oder zur
+Turnierübersicht. Die Top 8 gibt es nur in den [zwölf Modi mit Songrekorden](modes.md#songrekorde).
+Dafür braucht ihr mindestens ein [gewertetes Ergebnis](statistics.md#wie-gezählt-wird)
+von 100 Punkten oder mehr.
 
 ## Weitere Seiten der Ergebnisse
 

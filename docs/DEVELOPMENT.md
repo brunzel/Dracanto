@@ -313,14 +313,14 @@ look for and how to export a single language.
 
 ### Help and wiki
 
-The help in the game is made from the pages in `docs/help/en` and `docs/help/de`. A wiki can
-be made from them too; there is none at present. The game embeds them, so a change is seen after the next build.
+The game embeds the pages in `docs/help/{en,de,es,fr}` at build time.
+The same pages can also be exported as a wiki.
 
-- **A new page** needs a file in both languages and its name in `GROUPS` in
+- **A new page** needs a file in all four languages and its name in `GROUPS` in
   `crates/rsing-ui/src/help/pages.rs`.
-- **A new row of the settings** needs a heading in both files `settings.md`, with
+- **A new row of the settings** needs a heading in each `settings.md`, with
   `<!-- id: Row -->` above it. A new category has `<!-- id: Category-Name -->`.
-- **A new key** needs a row in `crates/rsing-ui/src/help/keys.rs` and in both files `keys.md`.
+- **A new key** needs a row in `crates/rsing-ui/src/help/keys.rs` and in each `keys.md`.
 - **A new screen** needs an arm in `help::page_for` and its own keyboard actions in
   `crates/rsing-bin/src/help`. Opening help captures the current screen before a song
   pauses. The controller column uses the input mapping and the actions menu.
@@ -332,6 +332,7 @@ be made from them too; there is none at present. The game embeds them, so a chan
 ```sh
 python3 tools/help-pictures.py                 # all pictures of the help, needs a GPU
 python3 tools/help-pictures.py --only singing
+python3 tools/help-pictures.py --language fr --only singing
 python3 tools/build-wiki.py ../Dracanto.wiki   # a folder outside of this repository
 ```
 

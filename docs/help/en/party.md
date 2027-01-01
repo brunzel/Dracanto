@@ -104,8 +104,9 @@ When you open the standings while choosing a song, the song preview or the music
 video collage keeps playing.
 
 Choose **Standings** to see the scores. Choose **Back to round**, press `Esc`, right-click
-or press Back on your gamepad to return to the song choice. After a song,
-choose **Next round** to go on. At the end, the standings show who won.
+or press Back on your gamepad to return to the song choice. After a song you see the
+[round results](scoring.md#party-results) first. Go to **Standings** and choose
+**Next round** to go on. At the end, the standings show who won.
 
 <!-- id: People -->
 ## Players
@@ -174,7 +175,8 @@ to sing. Each team starts with five jokers for the whole game. You can set this 
 
 1. Chance decides which team starts. Take turns choosing a free field with the arrows and
    `Enter`, or click one. Each field shows its [mode](modes.md) unless **Hidden modes** is on.
-2. Both teams sing for the field. The winner gets it, even if the other team chose it.
+2. Both teams sing for the field. You see both scores and who won the round. Choose
+   **Game board** to return. The winner gets the field, even if the other team chose it.
    In a normal duel a single point is enough to win. A song you interrupt leaves the same
    field and team up next.
 3. If both teams win or neither does, the field stays free and shows **Duel** from now on.

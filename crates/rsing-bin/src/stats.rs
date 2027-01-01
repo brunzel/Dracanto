@@ -42,7 +42,6 @@ pub(super) struct Statistics {
     unsaved_news: bool,
     /// Best score of the song before the round on the results screen.
     pub song_records: Vec<Option<i64>>,
-    song_records_request: u64,
     holder_request: u64,
     /// Plays and best results of every song, for the song selection.
     pub songs: Option<data::SongHistory>,
@@ -96,17 +95,6 @@ impl Statistics {
                 "Statistics saved"
             }
             _ => "",
-        }
-    }
-    /// Forget the last song's records and look up the ones of this round.
-    pub fn request_records(&mut self, recording: &Recording) {
-        self.song_records_request += 1;
-        self.song_records.clear();
-        if let Some(worker) = &mut self.worker {
-            worker.read(
-                self.song_records_request,
-                Read::Records(recording.id.clone()),
-            );
         }
     }
     /// Look up who holds the records of a song that is about to start: one per
@@ -305,8 +293,17 @@ impl App {
                         self.statistics.profile_cursor = self.default_profile_action();
                     }
                 }
-                Reply::Records(id, result) if id == self.statistics.song_records_request => {
-                    self.statistics.song_records = result.unwrap_or_default();
+                Reply::Records(id, result) if self.results_screen.pages.accepts(id) => {
+                    self.statistics.song_records = result
+                        .unwrap_or_default()
+                        .into_iter()
+                        .zip(&self.results)
+                        .map(|(record, row)| {
+                            record.filter(|_| {
+                                !row.mic_failed && row.score >= rsing_library::stats::MIN_SONG_SCORE
+                            })
+                        })
+                        .collect();
                 }
                 Reply::Holders(id, result) if id == self.statistics.holder_request => {
                     let record = |(score, holder)| rsing_ui::show::SongRecord { score, holder };

@@ -643,13 +643,17 @@ impl App {
                 // immediately, normally from the excerpt prefetched during play.
                 self.game.countdown_ms = 0.0;
             }
-        } else if self.in_contest() {
-            self.finish_contest_medley();
         } else {
-            self.game.state = AppState::Results;
-            self.record_open_round();
-            self.open_results();
-            self.results_screen.pages.songs = std::mem::take(&mut self.medley.songs);
+            if self.in_contest() {
+                self.finish_contest_medley();
+            } else {
+                self.game.state = AppState::Results;
+                self.record_open_round();
+                self.open_results();
+            }
+            if self.game.state == AppState::Results {
+                self.results_screen.pages.songs = std::mem::take(&mut self.medley.songs);
+            }
         }
     }
     pub(super) fn prepare_medley(&mut self) {

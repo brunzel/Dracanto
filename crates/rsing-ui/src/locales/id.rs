@@ -1149,6 +1149,8 @@
     ("Surprise", "Kejutan"),
     ("{name} win!", "{name} sama-sama menang!"),
     ("{name} wins!", "{name} menang!"),
+    ("Round won by {name}", "Pemenang ronde ini · {name}"),
+    ("Draw", "Seri"),
     ("No winner", "Tidak ada yang menang!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "Putaran dimenangkan: {wins} · Joker: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: lanjut · Esc: keluar dari Tim"),

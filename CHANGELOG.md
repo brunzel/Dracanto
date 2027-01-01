@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.2
+
+- Teams, Challenge, Tic Tac Toe and tournaments now show the results of each round before the standings, board or bracket. You can see who won, how everyone sang and how the rules changed the scores. Medleys show the results after the last excerpt.
+- The Top 8 appears only when a result qualifies for song records. Twelve contest modes allow records. The others, including **At most 3000**, **Pitch Perfect** and **Music Off**, still count toward the contest. Existing records stay unchanged. See [Song records](docs/help/en/modes.md#song-records).
+- The full in-game help is now available in Spanish and French, including screenshots and the keyboard and controller shortcuts for each screen. Search works with or without accents.
+- Scrolling a drop-down list no longer jumps to the item under the mouse pointer. Each language shows its flag, and Canti appears beside both of his settings. With reduced motion, he stands still.
+
 ## 1.5.1
 
 - Microphones connected to the computer stay on P1 to P6 when singers change places between rounds. This fixes a bug where an old phone registration could move a USB or wireless microphone to another singer.

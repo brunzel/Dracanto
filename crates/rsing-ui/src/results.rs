@@ -43,11 +43,10 @@ impl NextStep {
         steps[(at + delta).clamp(0, last) as usize]
     }
 
-    fn label(self, open_mic: bool) -> &'static str {
+    fn label(self, destination: Option<&'static str>) -> &'static str {
         match self {
             Self::Restart => "Restart",
-            Self::Songs if open_mic => "Open Mic",
-            Self::Songs => "Choose another song",
+            Self::Songs => destination.unwrap_or("Choose another song"),
             Self::Players => "Players",
         }
     }
@@ -57,6 +56,116 @@ impl NextStep {
             Self::Restart => "mic",
             Self::Songs => "music_note",
             Self::Players => "users",
+        }
+    }
+}
+
+/// Snapshot of the round just recorded. The next singers and even the next
+/// tournament stage may already be different by the time the cards appear.
+pub struct RoundResult {
+    pub headline: String,
+    pub winners: Vec<bool>,
+    pub destination: &'static str,
+    rule: String,
+    adjusted: Option<Vec<i64>>,
+}
+
+impl RoundResult {
+    pub fn new(game: &crate::contest::Game, number: usize, rows: &mut [ResultRow]) -> Option<Self> {
+        use crate::contest::{Game, Stake};
+        let core = game.core();
+        let round = core.rounds.get(number)?;
+        let verdict = round.verdict.as_ref()?;
+        if rows.len() != verdict.scores.len() {
+            return None;
+        }
+        let teams = core.kind().limits().teams.is_some();
+        let mut winners = round.winners();
+        let mut names = Vec::new();
+        for (seat, row) in rows.iter_mut().enumerate() {
+            let name = if teams {
+                let team = core.team_name(round.seats[seat].side);
+                row.name = if round.mode == crate::rules::Mode::TeamSinging {
+                    team.clone()
+                } else {
+                    format!("{} · {team}", row.name)
+                };
+                team
+            } else {
+                row.name.clone()
+            };
+            if winners[seat] {
+                names.push(name);
+            }
+        }
+        let headline = match names.len() {
+            0 => tr("Nobody wins this round.").to_owned(),
+            n if n == rows.len() => {
+                // In particular a tied duel awards neither the field nor a trophy.
+                winners.fill(false);
+                tr("Draw").to_owned()
+            }
+            _ => message("Round won by {name}", &[("name", names.join(" & "))]),
+        };
+        let stage = match (game, round.stake) {
+            (Game::TicTacToe(board), Stake::Field(at)) => {
+                format!(
+                    "{} · {}",
+                    tr("Tic Tac Toe"),
+                    crate::board_screen::coordinate(board, at)
+                )
+            }
+            (Game::TicTacToe(_), _) => tr("Deciding duel").to_owned(),
+            (Game::Tournament(bracket), Stake::Duel(at)) => {
+                let duel = &bracket.duels()[at];
+                crate::board_screen::stage_name(duel.stage, duel.consolation)
+            }
+            (Game::Groups(groups), Stake::Group(at)) => {
+                let group = &groups.groups()[at];
+                let tiebreak = number > 0 && core.rounds[number - 1].stake == round.stake;
+                crate::board_screen::groups::group_title(
+                    group.phase,
+                    group.number,
+                    group.finale,
+                    tiebreak,
+                )
+            }
+            _ => message(
+                "Round {n} of {total}",
+                &[
+                    ("n", (number + 1).to_string()),
+                    ("total", core.rounds.len().to_string()),
+                ],
+            ),
+        };
+        let rule = crate::challenge_screen::round_line(round.mode, Some(verdict), false);
+        // A plugin can change the total without changing the song statistics.
+        // Keep the original singing scores for the records and the breakdown.
+        let adjusted = rows
+            .iter()
+            .map(|r| r.score)
+            .ne(verdict.scores.iter().copied())
+            .then(|| verdict.scores.clone());
+        Some(Self {
+            headline,
+            winners,
+            rule: format!("{stage} · {rule}"),
+            destination: crate::contest_screen::table_label(game),
+            adjusted,
+        })
+    }
+
+    pub fn adjusted(&self) -> bool {
+        self.adjusted.is_some()
+    }
+
+    pub fn parts(&self, player: usize, row: &ResultRow) -> ScoreParts {
+        match &self.adjusted {
+            Some(scores) => ScoreParts {
+                notes: scores[player],
+                ..Default::default()
+            },
+            None => row.counted_parts(),
         }
     }
 }
@@ -114,7 +223,8 @@ pub struct ResultsView<'a> {
     pub records: &'a [Option<i64>],
     pub motion: &'a ResultsMotion,
     pub over_video: bool,
-    pub open_mic: bool,
+    pub round: Option<&'a RoundResult>,
+    pub destination: Option<&'static str>,
     pub steps: &'a [NextStep],
     pub focus: NextStep,
     pub delay: Option<&'a DelayOffer>,
@@ -357,7 +467,10 @@ pub fn draw(
     let review = view.review;
     let below = review.race.is_some() || review.average.is_some();
     let (cards, below) = layout(view.rows.len(), below, w, h);
-    let winners = crate::result_winners(view.rows);
+    let winners = view.round.map_or_else(
+        || crate::result_winners(view.rows),
+        |round| round.winners.clone(),
+    );
     let records = crate::new_records(view.rows, view.records);
     for (i, rect) in cards.iter().enumerate() {
         let start = c.list.items.len();
@@ -424,10 +537,15 @@ fn draw_header(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32) {
         return;
     }
     let start = c.list.items.len();
-    let (headline, note) = crate::verdict(view.rows);
+    let (headline, note) = if let Some(round) = view.round {
+        (round.headline.as_str(), round.rule.as_str())
+    } else {
+        let (headline, note) = crate::verdict(view.rows);
+        (tr(headline), tr(note))
+    };
     if !note.is_empty() {
         c.line(
-            tr(note),
+            note,
             [w / 2.0, 26.0 * s],
             c.body(16.0),
             dim,
@@ -436,7 +554,7 @@ fn draw_header(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32) {
         );
     }
     c.line(
-        tr(headline),
+        headline,
         [w / 2.0, 53.0 * s],
         FontSpec::heading(48.0 * s),
         bright,
@@ -472,9 +590,9 @@ fn own_record(row: &ResultRow, records: &[Option<i64>], player: usize) -> Option
 }
 
 /// `caption` behind the title of the score, if the player wants one.
-fn titled(row: &ResultRow, caption: &str) -> String {
+fn titled(row: &ResultRow, score: i64, caption: &str) -> String {
     if row.old_title {
-        let title = tr(crate::stage_extras::old_title(row.score));
+        let title = tr(crate::stage_extras::old_title(score));
         format!("{title}  ·  {caption}")
     } else {
         caption.to_string()
@@ -503,7 +621,8 @@ fn draw_card(
     let width = right - left;
 
     let radius = 20.0 * s;
-    let gold = decided && (winner || record);
+    // A song record can belong to someone who lost under the party rule.
+    let gold = decided && (winner || (record && view.round.is_none()));
     if gold {
         c.list
             .glow_rrect(rect.x, rect.y, rect.w, rect.h, radius, GOLD, 0.7 * shown);
@@ -570,15 +689,18 @@ fn draw_card(
     }
 
     // The counted score and what stands below it.
-    let parts = row.counted_parts();
+    let parts = view
+        .round
+        .map_or_else(|| row.counted_parts(), |round| round.parts(player, row));
     let cx = rect.centerx();
     let score_font = FontSpec {
         family: FontFamily::Body,
         weight: Weight::SemiBold,
         size: at.score.1 * s,
     };
+    let score = motion.score(&parts, policy);
     c.line(
-        &score_label(motion.score(&parts, policy)),
+        &score_label(score),
         [cx, y(at.score.0)],
         score_font,
         ink(GOLD, 3.0),
@@ -597,7 +719,7 @@ fn draw_card(
     } else if decided && record {
         let start = c.list.items.len();
         let font = c.body(14.0);
-        let caption = titled(row, tr("New record!"));
+        let caption = titled(row, score, tr("New record!"));
         let (label, font) = fit(c.text, &caption, font, width - 24.0 * s, 0.65);
         let tw = c.text.measure(&label, font, None).0 + 24.0 * s;
         let badge = Rect::new(cx - tw / 2.0, y(at.caption) - 3.0 * s, tw, 22.0 * s);
@@ -615,7 +737,7 @@ fn draw_card(
         // The title would tell too early how the count ends.
         let named = decided && row.old_title;
         let caption = if named {
-            titled(row, &caption)
+            titled(row, score, &caption)
         } else {
             caption
         };
@@ -647,7 +769,12 @@ fn draw_card(
     let columns = if rect.w > 480.0 * s { 2 } else { 1 };
     let gap = 28.0 * s;
     let column_w = (width - gap * (columns - 1) as f32) / columns as f32;
-    let captions = ["Notes", "Golden notes", "Line bonus"];
+    let adjusted = view.round.is_some_and(RoundResult::adjusted);
+    let captions = if adjusted {
+        ["Singing", "Difference", "Points"]
+    } else {
+        ["Notes", "Golden notes", "Line bonus"]
+    };
     for (i, caption) in captions.into_iter().enumerate() {
         let row_rect = Rect::new(
             left,
@@ -658,12 +785,22 @@ fn draw_card(
         let marker = |list: &mut DrawList, r: Rect| {
             list.rrect(r.x, r.y, r.w, r.h, 2.5 * s, PART_COLORS[i]);
         };
+        let value = if adjusted {
+            let delta = parts.notes - row.score;
+            match i {
+                0 => score_label((row.score as f64 * shares[0]).round() as i64),
+                1 => format!("{:+}", (delta as f64 * shares[0]).round() as i64),
+                _ => score_label(score),
+            }
+        } else {
+            score_label(counted[i].round() as i64)
+        };
         draw_fact(
             c,
             row_rect,
             tr(caption),
-            &score_label(counted[i].round() as i64),
-            Some(&marker),
+            &value,
+            if adjusted { None } else { Some(&marker) },
         );
     }
     let facts = motion.facts(policy);
@@ -1130,7 +1267,12 @@ fn draw_buttons(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32, h: f32) -> V
     let mut widths: Vec<f32> = view
         .steps
         .iter()
-        .map(|step| c.text.measure(tr(step.label(view.open_mic)), font, None).0 + 76.0 * s)
+        .map(|step| {
+            c.text
+                .measure(tr(step.label(view.destination)), font, None)
+                .0
+                + 76.0 * s
+        })
         .collect();
     // Canti stands in the lower right corner.
     let room = 860.0 * s - gap * widths.len().saturating_sub(1) as f32;
@@ -1173,11 +1315,17 @@ fn draw_buttons(c: &mut Canvas<'_>, view: &ResultsView<'_>, w: f32, h: f32) -> V
             c.text,
             c.gpu,
             c.list,
-            tr(step.label(view.open_mic)),
+            tr(step.label(view.destination)),
             rect,
             font,
             if fill > 0.75 { SCRIM } else { TEXT },
-            Some(step.icon()),
+            Some(
+                if matches!(view.destination, Some(label) if label != "Open Mic") {
+                    "arrow_right"
+                } else {
+                    step.icon()
+                },
+            ),
         );
         regions.push(HitRegion::new(rect, action).rounded(radius));
     }
@@ -1323,8 +1471,9 @@ mod tests {
         assert_eq!(Songs.moved(1, steps), Players);
         assert_eq!(Players.moved(1, steps), Players);
         assert_eq!(Songs.moved(1, NextStep::available(false)), Songs);
-        assert_eq!(Songs.label(false), "Choose another song");
-        assert_eq!(Songs.label(true), "Open Mic");
+        assert_eq!(Songs.label(None), "Choose another song");
+        assert_eq!(Songs.label(Some("Open Mic")), "Open Mic");
+        assert_eq!(Songs.label(Some("Game board")), "Game board");
     }
 
     #[test]
@@ -1367,7 +1516,8 @@ mod tests {
             records: &records.map(Some),
             motion: &motion,
             over_video: false,
-            open_mic: false,
+            round: None,
+            destination: None,
             steps: NextStep::available(true),
             focus: NextStep::default(),
             delay: None,

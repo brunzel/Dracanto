@@ -322,7 +322,10 @@ mod tests {
         for (w, h) in [(1280, 720), (1920, 1080)] {
             let (texture, view) = rsing_render::offscreen_target(&renderer.gpu().device, w, h);
             let target = rsing_render::Target::from_texture(&view, &texture);
-            for lang in [Language::German, Language::English] {
+            for lang in help::pages::WRITTEN {
+                if std::env::var("RSING_SCENE_LANGUAGE").is_ok_and(|code| code != lang.code()) {
+                    continue;
+                }
                 for state in [
                     AppState::MainMenu,
                     AppState::SongSelect,
@@ -335,6 +338,11 @@ mod tests {
                     AppState::Stats,
                     AppState::Converter,
                 ] {
+                    if std::env::var("RSING_SCENE_FILTER")
+                        .is_ok_and(|s| !s.split(',').any(|name| name == format!("{state:?}")))
+                    {
+                        continue;
+                    }
                     let mut app = App::from_library(
                         crate::party::tests::library(6),
                         Default::default(),
@@ -366,6 +374,24 @@ mod tests {
 
     fn page(app: &App) -> Option<&'static str> {
         app.help.as_ref().map(|open| open.help.page())
+    }
+
+    #[test]
+    fn shortcuts_for_a_setting_follow_the_article_language() {
+        use rsing_ui::i18n::{language, set_language};
+        let original = language();
+        let mut app = app(AppState::Settings);
+        app.settings_page.focus(Row::MicGate);
+        for (lang, expected) in [
+            (Language::Spanish, "Primer o último ajuste"),
+            (Language::French, "Premier ou dernier réglage"),
+            (Language::Italian, "First or last setting"),
+        ] {
+            set_language(lang);
+            let (rows, _) = app.screen_controls();
+            assert!(rows.iter().any(|r| r.effect == expected), "{lang:?}");
+        }
+        set_language(original);
     }
 
     #[test]
@@ -701,14 +727,16 @@ mod tests {
 
     #[test]
     fn pictures_are_decoded_on_their_own_thread() {
-        let names = vec!["singing".to_string(), "missing".into(), "results".into()];
-        let found: Vec<String> = read(names, Language::German)
-            .iter()
-            .map(|(name, data)| {
-                assert!(data.width > 100 && data.height > 100);
-                name
-            })
-            .collect();
-        assert_eq!(found, ["singing", "results"]);
+        for language in pages::WRITTEN {
+            let names = vec!["singing".to_string(), "missing".into(), "results".into()];
+            let found: Vec<String> = read(names, language)
+                .iter()
+                .map(|(name, data)| {
+                    assert!(data.width > 100 && data.height > 100);
+                    name
+                })
+                .collect();
+            assert_eq!(found, ["singing", "results"]);
+        }
     }
 }

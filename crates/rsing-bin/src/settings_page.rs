@@ -316,6 +316,44 @@ mod tests {
     }
 
     #[test]
+    fn pointer_drift_does_not_take_over_a_scrolling_dropdown() {
+        use rsing_render::Rect;
+        use rsing_ui::pointer::HitRegion;
+        use winit::event::{MouseButton, MouseScrollDelta};
+        for row in [Row::Language, Row::Applause, Row::Difficulty] {
+            let mut app = app();
+            app.settings_page.focus(row);
+            app.key_down(KeyCode::Enter, None);
+            let before = app.settings.clone();
+            app.mouse_move([20., 15.]);
+            app.mouse_wheel(MouseScrollDelta::LineDelta(0., -1.));
+            let list = app.settings_page.list.clone().unwrap();
+            let choices = row.choices(&before, &[]);
+            let at = choices
+                .iter()
+                .position(|v| row.value(v) == list.selected())
+                .unwrap();
+            let other = if at + 1 < choices.len() {
+                at + 1
+            } else {
+                at - 1
+            };
+            app.hit_screen = Some(AppState::Settings);
+            app.hit_regions = vec![HitRegion::new(
+                Rect::new(0., 0., 100., 30.),
+                Action::SettingValue(other),
+            )];
+            app.mouse_move([20.5, 15.]);
+            assert_eq!(app.settings_page.list.as_ref(), Some(&list), "{row:?}");
+            assert_eq!(app.settings, before);
+            app.mouse_button(MouseButton::Left, true);
+            app.mouse_button(MouseButton::Left, false);
+            assert_eq!(row.value(&app.settings), row.value(&choices[other]));
+            assert!(!app.setting_list_open());
+        }
+    }
+
+    #[test]
     fn a_volume_can_be_switched_off_in_its_list() {
         let mut app = app();
         app.settings_page.focus(Row::Applause);

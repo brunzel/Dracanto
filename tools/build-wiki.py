@@ -16,19 +16,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HELP = ROOT / "docs/help"
 TABLE = ROOT / "crates/rsing-ui/src/help/pages.rs"
-LANGUAGES = ("en", "de")
-NAMES = {"en": "English", "de": "Deutsch"}
-OTHER = {"en": "de", "de": "en"}
+NAMES = {"en": "English", "de": "Deutsch", "es": "Español", "fr": "Français"}
+LANGUAGES = tuple(NAMES)
 LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
 PICTURE = re.compile(r"!\[([^\]]*)\]\(pictures/([^)\s]+)\)")
 HOME = {
     "en": "Help for Dracanto, the karaoke game. The same pages are in the game: press `F1`.",
     "de": "Hilfe zu Dracanto, dem Karaokespiel. Dieselben Seiten stehen im Spiel: Drücke `F1`.",
+    "es": "Ayuda de Dracanto, el juego de karaoke. Pulsa `F1` en el juego para consultar estas páginas.",
+    "fr": "Aide de Dracanto, le jeu de karaoké. Appuie sur `F1` dans le jeu pour consulter ces pages.",
 }
 FOOTER = (
     "*These pages and their pictures were made with AI. See [Made with AI]({en}#made-with-ai).* · "
     "*Diese Seiten und ihre Bilder wurden mit KI erstellt. "
-    "Siehe [Mit KI erstellt]({de}#mit-ki-erstellt).*\n"
+    "Siehe [Mit KI erstellt]({de}#mit-ki-erstellt).* · "
+    "*Estas páginas y sus imágenes se han creado con IA. Consulta [Creado con IA]({es}#creado-con-ia).* · "
+    "*Ces pages et leurs images ont été créées avec l’aide de l’IA. Voir [Créé avec l’IA]({fr}#créé-avec-lia).*\n"
 )
 
 
@@ -36,10 +39,13 @@ def groups():
     """[(titles by language, [page ids])] in the order of the game."""
     source = TABLE.read_text(encoding="utf-8")
     table = source.split("= groups! {", 1)[1].split("};", 1)[0]
-    found = re.findall(r'"([^"]+)"\s*/\s*"([^"]+)"\s*:((?:\s*"[^"]+")+)\s*;', table)
+    found = re.findall(r'((?:"[^"]+"\s*/\s*)+"[^"]+")\s*:((?:\s*"[^"]+")+)\s*;', table)
     if not found:
         sys.exit(f"{TABLE}: no table of pages")
-    return [({"en": en, "de": de}, re.findall(r'"([^"]+)"', ids)) for en, de, ids in found]
+    return [
+        (dict(zip(LANGUAGES, re.findall(r'"([^"]+)"', titles), strict=True)), re.findall(r'"([^"]+)"', ids))
+        for titles, ids in found
+    ]
 
 
 def title_of(text, path):
@@ -52,7 +58,7 @@ def title_of(text, path):
 def file_name(title, language):
     """The wiki shows the file name as the title of the page."""
     name = re.sub(r"[^\w-]+", "-", title).strip("-")
-    return name if language == "en" else f"DE-{name}"
+    return name if language == "en" else f"{language.upper()}-{name}"
 
 
 def relink(text, page, language, names):
@@ -104,8 +110,9 @@ def main():
         body = text.split("\n", 1)[1].lstrip("\n")
         body = re.sub(r"^<!-- id: .* -->\n", "", body, flags=re.M)
         body = re.sub(r"\n---\n\n\*.*\*\n*\Z", "\n", body, flags=re.S)
-        other = OTHER[language]
-        change = f"[{NAMES[other]}]({names[page, other]})\n\n"
+        change = " · ".join(
+            f"[{NAMES[other]}]({names[page, other]})" for other in LANGUAGES if other != language
+        ) + "\n\n"
         write(names[page, language], change + relink(body, page, language, names))
     for language in LANGUAGES:
         folder = HELP / language / "pictures"
@@ -126,7 +133,7 @@ def main():
         f"<details{' open' if language == 'en' else ''}><summary>{NAMES[language]}</summary>\n\n"
         f"{contents(language)}\n</details>\n" for language in LANGUAGES
     ))
-    write("_Footer", FOOTER.format(en=names["about", "en"], de=names["about", "de"]))
+    write("_Footer", FOOTER.format(**{lang: names["about", lang] for lang in LANGUAGES}))
     print(f"{len(names)} pages in {output}")
     for old in sorted({path.name for path in output.glob("*.md")} - written):
         print(f"not from this run, delete it yourself if the wiki does not need it: {old}")

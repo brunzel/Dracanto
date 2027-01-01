@@ -1149,6 +1149,8 @@
     ("Surprise", "お楽しみ"),
     ("{name} win!", "{name} の勝ち！"),
     ("{name} wins!", "{name} の勝ち！"),
+    ("Round won by {name}", "このラウンドの勝者は{name}"),
+    ("Draw", "引き分け"),
     ("No winner", "勝者なし！"),
     ("Rounds won: {wins} · Jokers: {jokers}", "勝ったラウンド：{wins} · ジョーカー：{jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter：続行 · Esc：チーム戦を離れる"),

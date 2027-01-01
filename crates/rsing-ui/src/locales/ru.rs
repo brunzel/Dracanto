@@ -1149,6 +1149,8 @@
     ("Surprise", "Сюрприз"),
     ("{name} win!", "{name} побеждают!"),
     ("{name} wins!", "{name} побеждает!"),
+    ("Round won by {name}", "Победа в раунде у {name}"),
+    ("Draw", "Ничья"),
     ("No winner", "Никто не побеждает!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "Выиграно туров: {wins} · Джокеры: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: продолжить · Esc: выйти из «Команд»"),

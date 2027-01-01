@@ -1149,6 +1149,8 @@
     ("Surprise", "Sorpresa"),
     ("{name} win!", "Panalo ang {name}!"),
     ("{name} wins!", "Panalo ang {name}!"),
+    ("Round won by {name}", "Panalo sa round na ito si {name}"),
+    ("Draw", "Tabla"),
     ("No winner", "Walang nanalo!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "Naipanalong round: {wins} · Mga joker: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: ituloy · Esc: umalis sa Mga team"),

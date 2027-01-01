@@ -177,8 +177,7 @@ fn at_most_3000_wants_courage_but_no_silence() {
 }
 
 #[test]
-fn a_record_is_promised_only_for_a_whole_song_with_the_usual_points() {
-    let promising = Mode::ALL.into_iter().filter(|m| m.promises_records());
+fn the_same_twelve_modes_allow_song_records_before_and_after_singing() {
     let expected = [
         Mode::Duel,
         Mode::Blind,
@@ -190,14 +189,18 @@ fn a_record_is_promised_only_for_a_whole_song_with_the_usual_points() {
         Mode::AtLeast5000,
         Mode::AtLeast7500,
         Mode::Reach7000,
-        Mode::AtMost3000,
         Mode::WinBy500,
-        Mode::PitchPerfect,
         Mode::ThousandMarks,
-        Mode::MusicOff,
     ];
-    let songs = promising.filter(|m| m.medley().is_none());
-    assert_eq!(songs.collect::<Vec<_>>(), expected);
+    for mode in Mode::ALL {
+        let ranked = expected.contains(&mode);
+        assert_eq!(mode.promises_records(), ranked, "before {mode:?}");
+        // Even the modes with a target or a knockout can reach the last note.
+        let mut r = referee(mode);
+        scores(&mut r, 1000.0, &[2_500, 2_400]);
+        assert!(!r.ended(), "{mode:?}");
+        assert_eq!(r.verdict().unchanged, ranked, "after {mode:?}");
+    }
 }
 
 #[test]

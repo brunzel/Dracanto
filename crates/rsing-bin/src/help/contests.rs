@@ -12,10 +12,14 @@ pub(super) fn contest(app: &App, rows: &mut Shortcuts) {
             Page::Options => {
                 vertical(rows);
                 rows.add(&["←", "→"], "Change the value");
-                rows.pair(
+                rows.describe(
                     &["Enter"],
-                    "Change the value or open the selection",
-                    "Wert ändern oder Auswahl öffnen",
+                    [
+                        "Change the value or open the selection",
+                        "Wert ändern oder Auswahl öffnen",
+                        "Cambiar el valor o abrir la lista",
+                        "Modifier la valeur ou ouvrir la liste",
+                    ],
                 );
                 rows.add(&["Esc", "Backspace"], "Back");
             }
@@ -34,12 +38,16 @@ pub(super) fn contest(app: &App, rows: &mut Shortcuts) {
         AppState::ContestBreak => match app.intermission.page.view {
             View::Name => {
                 rows.navigation();
-                rows.pair(&["A–Z"], "Type a guest name", "Gastnamen eingeben");
-                rows.pair(
-                    &["Backspace"],
-                    "Delete the last character",
-                    "Letztes Zeichen löschen",
+                rows.describe(
+                    &["A–Z"],
+                    [
+                        "Type a guest name",
+                        "Gastnamen eingeben",
+                        "Escribir el nombre del invitado",
+                        "Saisir le nom de l’invité",
+                    ],
                 );
+                rows.describe(&["Backspace"], Shortcuts::DELETE_LAST);
             }
             View::Silence(_) => {
                 movement(rows);
@@ -97,14 +105,30 @@ fn setup(app: &App, rows: &mut Shortcuts, single: bool) {
         vertical(rows);
     } else {
         movement(rows);
-        rows.pair(&["Enter"], "Select or edit", "Auswählen oder bearbeiten");
+        rows.describe(
+            &["Enter"],
+            [
+                "Select or edit",
+                "Auswählen oder bearbeiten",
+                "Seleccionar o editar",
+                "Sélectionner ou modifier",
+            ],
+        );
         rows.add(&["Esc"], "Back");
     }
     rows.add(&["F2"], "Choose a profile");
     rows.add(&["M"], "Microphones");
     if player {
         // Typing on a player opens profile search before O reaches setup_navigation.
-        rows.pair(&["A–Z"], "Search for a profile", "Profil suchen");
+        rows.describe(
+            &["A–Z"],
+            [
+                "Search for a profile",
+                "Profil suchen",
+                "Buscar un perfil",
+                "Chercher un profil",
+            ],
+        );
     } else if single {
         rows.add(&["O"], "Options");
     }
@@ -151,10 +175,14 @@ fn round(app: &App, rows: &mut Shortcuts) {
     let controls = &app.contest.controls;
     if controls.payment.is_some() {
         movement(rows);
-        rows.pair(
+        rows.describe(
             &["Enter"],
-            "Use the selected joker",
-            "Ausgewählten Joker einsetzen",
+            [
+                "Use the selected joker",
+                "Ausgewählten Joker einsetzen",
+                "Usar el comodín elegido",
+                "Utiliser le joker choisi",
+            ],
         );
         rows.add(&["Esc"], "Cancel");
         return;

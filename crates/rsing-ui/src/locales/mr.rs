@@ -1149,6 +1149,8 @@
     ("Surprise", "सरप्राइज"),
     ("{name} win!", "{name} यांचा विजय!"),
     ("{name} wins!", "{name} चा विजय!"),
+    ("Round won by {name}", "या फेरीचे विजेते {name}"),
+    ("Draw", "बरोबरी"),
     ("No winner", "कोणीही जिंकले नाही!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "जिंकलेल्या फेऱ्या: {wins} · जोकर: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: पुढे जा · Esc: टीम सोडा"),

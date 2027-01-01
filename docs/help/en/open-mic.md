@@ -97,8 +97,8 @@ If somebody is just getting a drink, choose **Later** or press `L`: the next gro
 this one comes right after it. `Esc` puts the group back at the head of the queue.
 If you opened the microphone check from the standings, you return to the standings.
 
-Your voice stays on your phone. Only pitch and loudness go to the computer, so
-[recordings](camera-and-recording.md) do not contain it.
+Your voice stays on your phone. The computer receives pitch, loudness, timestamps and delay.
+You won't hear your voice in [recordings](camera-and-recording.md).
 
 ### Start automatically
 

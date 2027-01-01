@@ -295,18 +295,13 @@ impl App {
     }
 
     pub(super) fn record_finish(&mut self, session: &GameplaySession, status: &str) {
-        self.statistics.song_records.clear();
         let Some(recording) = &session.recording else {
             return;
         };
         let changed = recording.changed || recording.initial != session.engine.difficulties();
         let completed = status == "completed";
-        if completed && !self.in_contest() && !changed {
-            self.statistics.request_records(recording);
-            self.request_top_list(&recording.id);
-        }
         let usual = !completed || self.counts_as_record();
-        let scores = session
+        let scores: Vec<_> = session
             .engine
             .results(&session.voices)
             .iter()
@@ -319,6 +314,16 @@ impl App {
                 streak: r.longest_streak,
             })
             .collect();
+        // Ask only about an attempt that contributes to the song leaderboard.
+        // The contest standings have their own rules and always get the verdict.
+        if completed
+            && !changed
+            && scores
+                .iter()
+                .any(|s| s.counted && s.score >= data::MIN_SONG_SCORE)
+        {
+            self.request_top_list(&recording.id);
+        }
         let finish = data::Finish {
             id: recording.id.clone(),
             ended: data::now(),
@@ -340,8 +345,7 @@ impl App {
         contest_round(self.contest.game.as_ref()?, number)
     }
 
-    /// Whether the scores of the song that has just ended are those of a whole normal song.
-    /// A mode that changes them gives no record.
+    /// Whether the completed round allows individual song records.
     pub(super) fn counts_as_record(&self) -> bool {
         let last = self.contest.last.as_ref().filter(|_| self.in_contest());
         last.is_none_or(|verdict| verdict.unchanged)

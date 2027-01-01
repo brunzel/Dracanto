@@ -52,8 +52,20 @@ The results appear step by step. `Space` or a click shows everything at once.
 4. **Your best line,** marked by a star.
 5. **The race** shows who was ahead at which time, if several players sang. In a
    [duet](duets.md) with different parts, your average stands here.
-6. **What comes next.** `R` sings the song again, `Esc` returns to the song selection. After
-   a medley you return to the medley menu.
+6. **What comes next.** In regular singing, `R` starts the song again and `Esc` returns
+   to song selection. After a standalone medley you return to the medley menu.
+
+## Party results
+
+In Teams, Challenge, Tic Tac Toe and Tournament, the results show who won under the
+rule for that round. If the rule changes the scores, each card also shows how many points
+you earned by singing and how many you gained or lost under the rule.
+In a medley the results appear after the last excerpt.
+
+After the results, press `Enter` or `Esc` to see the standings, game board or tournament
+overview. The Top 8 only appear in the [twelve modes with song records](modes.md#song-records)
+when at least one singer earns 100 points or more and qualifies for the
+[song statistics](statistics.md#how-it-counts).
 
 ## More pages of the results
 

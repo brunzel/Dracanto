@@ -1149,6 +1149,8 @@
     ("Surprise", "ஆச்சரியம்"),
     ("{name} win!", "{name} வெற்றி!"),
     ("{name} wins!", "{name} வெற்றி!"),
+    ("Round won by {name}", "இந்தச் சுற்றில் வெற்றி பெற்றவர் {name}"),
+    ("Draw", "சமநிலை"),
     ("No winner", "யாரும் வெல்லவில்லை!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "வென்ற சுற்றுகள்: {wins} · ஜோக்கர்கள்: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: தொடரு · Esc: அணிகளை விட்டு வெளியேறு"),

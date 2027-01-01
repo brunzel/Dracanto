@@ -110,6 +110,7 @@ fn export_motion_scenes() {
             "gameplay",
             "profile",
             "settings",
+            "canti-icons",
             "canti-ask",
             "alone"
         ]
@@ -171,6 +172,7 @@ fn export_motion_scenes() {
             0., 240., 700., 1500., 2200., 2700., 3000., 3400., 3760., 3900., 4300., 6000.,
         ],
         "settings" | "alone" => vec![0.],
+        "canti-icons" => vec![0., 650., 1750.],
         "canti-ask" => vec![120., 500., 2900.],
         // The arrow key goes down at 0 ms and up at 3000 ms.
         "browse" => vec![0., 280., 500., 900., 1600., 2600., 3000., 3300., 3700.],
@@ -197,12 +199,12 @@ fn export_motion_scenes() {
             "gameplay" => AppState::Gameplay,
             case if RESULTS.contains(&case) => AppState::Results,
             "profile" => AppState::PlayerSelect,
-            "settings" => AppState::Settings,
+            "settings" | "canti-icons" => AppState::Settings,
             "canti-ask" => AppState::ConfirmCanti,
             _ => AppState::MainMenu,
         };
         motion.update(state, false, 0, 0., false, policy);
-        if ["stage", "settings", "buttons"].contains(&case.as_str()) {
+        if ["stage", "settings", "canti-icons", "buttons"].contains(&case.as_str()) {
             motion.entry.settle();
         }
         let mut mascot = rsing_ui::mascot::Mascot::new(7);
@@ -283,6 +285,7 @@ fn export_motion_scenes() {
             model.costume.clone_from(&theme);
             let start = std::time::Instant::now();
             let mut list = DrawList::new();
+            let mut settings_icons = rsing_ui::settings_page::CantiIcons::default();
             let mut hits = Vec::new();
             let mut background = DrawList::new();
             rsing_ui::background::draw_background(&mut background, wf, hf, time);
@@ -311,13 +314,13 @@ fn export_motion_scenes() {
                         );
                     }
                 }
-                "settings" | "canti-ask" => {
+                "settings" | "canti-icons" | "canti-ask" => {
                     use rsing_ui::settings_page::Row;
                     let mut page = rsing_ui::SettingsPage::default();
-                    page.focus(if case == "canti-ask" {
-                        Row::Canti
-                    } else {
+                    page.focus(if case == "settings" {
                         Row::Motion
+                    } else {
+                        Row::Canti
                     });
                     let settings = rsing_library::Settings {
                         language,
@@ -325,7 +328,7 @@ fn export_motion_scenes() {
                         motion_mode: policy.mode,
                         ..Default::default()
                     };
-                    rsing_ui::settings_page::draw(
+                    settings_icons = rsing_ui::settings_page::draw(
                         &page, &settings, &gpu, &mut text, &mut list, wf, hf, &mut hits,
                     );
                     if case == "canti-ask" {
@@ -457,6 +460,11 @@ fn export_motion_scenes() {
                 renderer.render(&mut text.atlas, &target, None, &layer.chrome);
             }
             renderer.render(&mut text.atlas, &target, None, &list);
+            let icons = settings_icons.frames(&list, time);
+            if case == "canti-icons" {
+                assert!(icons.iter().all(Option::is_some));
+            }
+            model.draw_setting_icons(&gpu, wgpu::TextureFormat::Rgba8Unorm, &target, icons);
             let submit_us = submit.elapsed().as_micros();
             {
                 let frame = mascot.frame(wf, hf);

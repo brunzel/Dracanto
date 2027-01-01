@@ -70,6 +70,16 @@ impl Cursor {
         self.top = self.top.min(last_top);
     }
 
+    /// Move the window immediately with the wheel, keeping the focus on the
+    /// same visible line while there are more rows to reveal.
+    pub(crate) fn scroll(&mut self, steps: i32, count: usize) {
+        self.top = self
+            .top
+            .saturating_add_signed(steps as isize)
+            .min(count.saturating_sub(ROWS));
+        self.go(self.at.saturating_add_signed(steps as isize), count);
+    }
+
     /// Whether the key was one that moves through a list. Single steps go
     /// around, and pages end at the ends.
     pub fn press(&mut self, press: Press, count: usize) -> bool {

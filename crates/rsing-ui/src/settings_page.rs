@@ -1460,9 +1460,10 @@ impl Pen<'_> {
         draw_icon(self.list, icon, rect, ink);
     }
 
-    /// The surface of a control; `fill` runs from 0 to 1 while it is selected.
-    fn surface(&mut self, r: Rect, fill: f32) {
+    /// Return the gradient that tracks the row through its entry and focus motion.
+    fn surface(&mut self, r: Rect, fill: f32) -> usize {
         let (s, radius) = (self.s, 13.0 * self.s);
+        let mut surface = self.list.items.len();
         if fill < 1.0 {
             self.list
                 .gradient(r.x, r.y, r.w, r.h, radius, SURFACE_SOFT, SURFACE, true);
@@ -1474,9 +1475,11 @@ impl Pen<'_> {
             let start = ACCENT.with_alpha(fill);
             self.list
                 .glow_rrect(r.x, r.y, r.w, r.h, radius, ACCENT, 0.3 * fill);
+            surface = self.list.items.len();
             self.list
                 .gradient(r.x, r.y, r.w, r.h, radius, start, end, true);
         }
+        surface
     }
 }
 
@@ -1491,6 +1494,48 @@ fn line_height(count: usize, room: f32, s: f32) -> (f32, f32) {
 /// Room right of the page for Canti, as a share of the width.
 const RIGHT: f32 = 0.84;
 
+pub(crate) const ICON_SIZE: f32 = 26.;
+const ROW_INSET: f32 = 22.;
+
+/// Anchors in the draw list, before the dialog is composited over the settings.
+#[derive(Default)]
+pub struct CantiIcons {
+    rows: [Option<usize>; 2],
+    scale: f32,
+    still: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CantiIcon {
+    pub rect: Rect,
+    pub yaw: f32,
+    pub seconds: f32,
+}
+
+impl CantiIcons {
+    /// Take the final positions after the rows have moved. Both use the same
+    /// small space as the flag, with their blinks and turns slightly apart.
+    pub fn frames(&self, list: &DrawList, time_ms: f64) -> [Option<CantiIcon>; 2] {
+        std::array::from_fn(|i| {
+            let [x, y, _, h] = list.items.get(self.rows[i]?)?.pos_size;
+            let side = ICON_SIZE * self.scale;
+            let cx = x + ROW_INSET * self.scale + side * 0.5;
+            let floor = y + (h + side) * 0.5;
+            let time = if self.still {
+                0.
+            } else {
+                (time_ms * 0.001) as f32
+            };
+            let seconds = time + i as f32 * 0.95;
+            Some(CantiIcon {
+                rect: crate::mascot::standing(cx, floor, side / 0.7),
+                yaw: -1.92 + 0.28 * (seconds * 2.2).sin(),
+                seconds,
+            })
+        })
+    }
+}
+
 /// Draw the page and publish its controls.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
@@ -1502,8 +1547,13 @@ pub fn draw(
     w: f32,
     h: f32,
     hits: &mut Vec<HitRegion>,
-) {
+) -> CantiIcons {
     let s = viewport_scale(w, h);
+    let mut icons = CantiIcons {
+        scale: s,
+        still: settings.motion_mode == MotionMode::Reduced,
+        ..Default::default()
+    };
     let left = w * 0.07;
     let mut pen = Pen { gpu, text, list, s };
     let heading = FontSpec::heading(50.0 * s);
@@ -1599,7 +1649,7 @@ pub fn draw(
             open_row = page.list.as_ref().map(|list| (list, r));
         }
         let fill = crate::motion::fill(action, focused);
-        pen.surface(r, fill);
+        let surface = pen.surface(r, fill);
         // Labels switch in one step, as in the main menu.
         let filled = fill > 0.75;
         let ink = if filled { SCRIM } else { TEXT };
@@ -1607,10 +1657,15 @@ pub fn draw(
         let changed = row.changed(settings, &standard);
         any_changed |= changed;
         let cy = r.centery();
-        let mut text_x = r.x + 22.0 * s;
+        let mut text_x = r.x + ROW_INSET * s;
         if row == Row::Language {
             let flag = format!("flag_{}", crate::i18n::language().code());
-            pen.icon(&flag, text_x + 13.0 * s, cy, 26.0, ink);
+            pen.icon(&flag, text_x + ICON_SIZE * 0.5 * s, cy, ICON_SIZE, ink);
+            text_x += 40.0 * s;
+        } else if matches!(row, Row::Canti | Row::MeetCanti)
+            && settings.canti != CantiPlace::Nowhere
+        {
+            icons.rows[usize::from(row == Row::MeetCanti)] = Some(surface);
             text_x += 40.0 * s;
         }
         let font = FontSpec::body(size);
@@ -1743,6 +1798,7 @@ pub fn draw(
     };
     let font = FontSpec::body(17.0 * s);
     pen.label(&hint, left, h - 33.0 * s, font, quiet, w * 0.76);
+    icons
 }
 
 /// How much of the videos the shade swallows above and below the rows.
@@ -1767,6 +1823,57 @@ mod tests {
     use super::*;
 
     const THEMES: [&str; 2] = ["starlight", "demo_theme"];
+
+    #[test]
+    fn both_canti_icons_follow_their_rows_and_respect_motion_and_visibility() {
+        let Some(gpu) = rsing_render::create_gpu() else {
+            return;
+        };
+        let mut text = TextRenderer::new();
+        let mut page = SettingsPage::default();
+        page.focus(Row::Canti);
+        for (canti, mode) in [
+            (CantiPlace::Everywhere, MotionMode::Normal),
+            (CantiPlace::NotSinging, MotionMode::Reduced),
+            (CantiPlace::Nowhere, MotionMode::Normal),
+        ] {
+            let settings = Settings {
+                canti,
+                motion_mode: mode,
+                ..Default::default()
+            };
+            let mut list = DrawList::new();
+            let mut hits = Vec::new();
+            crate::motion::begin_frame();
+            text.atlas.begin_frame(&gpu.device, &gpu.queue);
+            let icons = draw(
+                &page, &settings, &gpu, &mut text, &mut list, 1280., 720., &mut hits,
+            );
+            let start = icons.frames(&list, 0.);
+            if canti == CantiPlace::Nowhere {
+                assert_eq!(start, [None, None]);
+                continue;
+            }
+            let next = icons.frames(&list, 650.);
+            list.present_since(0, [7., -3.], 1.);
+            let moved = icons.frames(&list, 0.);
+            for (i, row) in [Row::Canti, Row::MeetCanti].into_iter().enumerate() {
+                let at = page.category().rows().position(|r| r == row).unwrap();
+                let area = hits
+                    .iter()
+                    .find(|h| h.action == Action::Menu(at))
+                    .unwrap()
+                    .rect;
+                let icon = start[i].unwrap();
+                assert_eq!(icon.rect.centerx(), area.x + ROW_INSET + ICON_SIZE * 0.5);
+                assert!((icon.rect.h * 0.7 - ICON_SIZE).abs() < 0.01);
+                assert_eq!(icon == next[i].unwrap(), mode == MotionMode::Reduced);
+                assert_eq!(moved[i].unwrap().rect.x, icon.rect.x + 7.);
+                assert_eq!(moved[i].unwrap().rect.y, icon.rect.y - 3.);
+            }
+        }
+        crate::motion::begin_frame();
+    }
 
     #[test]
     fn every_category_has_rows_and_every_row_has_its_place() {

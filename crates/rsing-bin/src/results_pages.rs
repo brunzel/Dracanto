@@ -79,8 +79,12 @@ impl Pages {
     }
 
     /// Whoever wants the list sees it once before the results are left.
+    pub fn top_pending(&self) -> bool {
+        !self.top.is_empty() && !self.top_seen
+    }
+
     fn show_top_once(&mut self) -> bool {
-        if self.top.is_empty() || self.top_seen {
+        if !self.top_pending() {
             return false;
         }
         self.page = self.count() - 1;
@@ -88,8 +92,12 @@ impl Pages {
         true
     }
 
+    pub fn accepts(&self, id: u64) -> bool {
+        id == self.request && self.attempt.is_some()
+    }
+
     fn accept(&mut self, id: u64, lists: Vec<TopList>) {
-        if id == self.request && self.attempt.is_some() {
+        if self.accepts(id) {
             self.top = lists.into_iter().filter(|l| !l.rows.is_empty()).collect();
             self.page = self.page.min(self.count() - 1);
         }
@@ -108,6 +116,11 @@ impl App {
         let pages = &mut self.results_screen.pages;
         if let (Some(attempt), Some(worker)) = (&pages.attempt, &mut self.statistics.worker) {
             pages.request += 1;
+            // A short round can finish before its start has reached the database.
+            // In that case even the lookup of previous records needs a retry.
+            if self.statistics.song_records.is_empty() {
+                worker.read(pages.request, Read::Records(attempt.clone()));
+            }
             worker.read(pages.request, Read::Top(attempt.clone()));
         }
     }

@@ -16,8 +16,9 @@ gespeichert.
 | `F1` | diese Seite, bei der gewählten Zeile |
 | `Esc` | zurück zu den Kategorien, dann ins Hauptmenü oder zum wartenden Song |
 
-In der Liste wählst du mit `↑` `↓` einen Wert und übernimmst ihn mit `Enter`. `Esc` schließt sie, ohne etwas
-zu ändern. Mit der Maus klickst du auf eine Zeile, um die Liste zu öffnen, oder auf die Pfeile neben einem Wert.
+Klicke auf eine Zeile, um die Liste zu öffnen. Blättere mit dem Mausrad oder mit `↑` `↓`.
+Ein Klick auf einen Wert oder `Enter` übernimmt ihn. `Esc` schließt die Liste, ohne etwas zu ändern.
+Mit den Pfeilen neben einem Wert kannst du ihn direkt ändern.
 
 Ein geänderter Wert ist farbig, und der runde
 Pfeil daneben nimmt die Änderung zurück. **Seite zurücksetzen** macht das für die ganze Kategorie.
@@ -39,8 +40,10 @@ hast, bleiben.
 <!-- id: Language -->
 ### Sprache
 
-Die Sprache aller Texte im Spiel. Es gibt 21. Songtitel, Liedtexte und Namen bleiben, wie sie sind. Diese
-Hilfe gibt es auf Deutsch und Englisch; die anderen Sprachen zeigen die englischen Seiten.
+Die Liste zeigt jede der 21 Sprachen mit Flagge und eigenem Namen. Der Haken markiert die
+aktuelle Sprache. Songtitel, Liedtexte und Namen bleiben gleich. Die Hilfe gibt es auf Deutsch,
+Englisch, Spanisch und Französisch. In den anderen Sprachen siehst du die englischen Seiten.
+Die Tastenübersicht gibt es in allen 21 Sprachen.
 
 <!-- id: Theme -->
 ### Design
@@ -52,6 +55,7 @@ Die Farben des Spiels, sein Hintergrund und Cantis Kostüm. Siehe [Designs und C
 
 Wo der Drache [Canti](themes.md#canti) auftaucht: **Überall**, **Nicht beim Singen** oder **Aus**. Er fragt,
 bevor er geht. Änderst du die Zeile noch einmal, ist er sofort wieder da.
+Bei reduzierter Bewegung steht Canti auch vor den beiden Menüeinträgen still.
 
 <!-- id: MeetCanti -->
 ### Lerne Canti kennen

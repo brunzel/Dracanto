@@ -1816,21 +1816,6 @@ impl App {
         // The rest of the outro fades out below the start of that replay.
         session.audio.stop(Some(rsing_audio::FADE_OUT_MS));
         session.video.take();
-        // Background replay of the just-sung song (own players/clock).
-        let entry = self.game.selected_song();
-        let video_path = entry
-            .filter(|e| e.video.is_some() && self.settings.singing.video.while_singing())
-            .map(|e| e.folder.join(e.video.as_ref().unwrap()))
-            .filter(|p| p.is_file());
-        self.results_media = (!self.in_contest()).then(|| {
-            self.open_results_media(
-                video_path,
-                session.playback.video_gap_ms,
-                session.playback.start_ms,
-                decoded,
-                self.settings.collage_volume as f32 / 100.0,
-            )
-        });
         self.results = session.result_rows();
         self.finish_voice_recording(completed);
         if completed {
@@ -1843,13 +1828,28 @@ impl App {
             } else {
                 self.contest_problem(party::NO_AUDIO, true);
             }
-            self.stop_results_media();
         } else {
             if completed {
                 self.record_open_round();
             }
             self.open_results();
         }
+        // A failed contest song goes back to the round without a replay.
+        self.results_media = (self.game.state == AppState::Results).then(|| {
+            let video_path = self
+                .game
+                .selected_song()
+                .filter(|_| self.settings.singing.video.while_singing())
+                .and_then(|e| e.video.as_ref().map(|video| e.folder.join(video)))
+                .filter(|p| p.is_file());
+            self.open_results_media(
+                video_path,
+                session.playback.video_gap_ms,
+                session.playback.start_ms,
+                decoded,
+                self.settings.collage_volume as f32 / 100.0,
+            )
+        });
         self.record_finish(&session, if completed { "completed" } else { "failed" });
         if !self.in_contest() {
             self.examine_delay(*session);
@@ -2017,8 +2017,9 @@ impl App {
                 self.leave_medley(None, false);
                 return;
             }
-            if !self.closing_window && self.abandoned_round_counts() {
+            if !self.closing_window && self.abandoned_round_counts(&session) {
                 self.record_finish(&session, "completed");
+                self.finish_voice_recording(false);
                 session.mic.stop();
                 return;
             }
@@ -2396,6 +2397,8 @@ impl App {
             AppState::Party | AppState::ChallengeSetup => self.shown_contest_options(),
             _ => Default::default(),
         };
+        let results_steps = self.results_steps();
+        let results_destination = self.results_destination();
         let App {
             window,
             renderer,
@@ -2621,6 +2624,7 @@ impl App {
         // Place and visibility of the song's cover; it lies over the list.
         let mut song_cover: Option<(Rect, f32)> = None;
         let mut pause_cover: Option<(Rect, f32)> = None;
+        let mut settings_icons = rsing_ui::settings_page::CantiIcons::default();
         let mut editor_video = None;
         if video_drawn && game.state == AppState::Results {
             if let Some(stage) = rsing_ui::stage::current() {
@@ -2814,7 +2818,7 @@ impl App {
                 model_test.draw_ui(gpu, text, &mut list, wf, hf, &mut self.hit_regions);
             }
             AppState::Settings | AppState::ConfirmCanti | AppState::ConfirmReset => {
-                rsing_ui::settings_page::draw(
+                settings_icons = rsing_ui::settings_page::draw(
                     settings_page,
                     &self.settings,
                     gpu,
@@ -3332,14 +3336,14 @@ impl App {
                     },
                     motion: &self.ui_motion.results,
                     over_video: video_drawn,
-                    open_mic: self.open_mic.page.running,
-                    steps: rsing_ui::results::NextStep::available(
-                        single && !self.open_mic.page.running,
-                    ),
+                    round: self.results_screen.round.as_ref(),
+                    destination: results_destination,
+                    steps: results_steps,
                     focus: self.results_screen.focus,
                     delay: self.results_screen.delay.offer.as_ref(),
                 };
                 if let Some(song) = pages.song() {
+                    view.round = None;
                     view.rows = &song.rows;
                     view.review = &song.review;
                     view.song_label = &song.label;
@@ -3425,6 +3429,7 @@ impl App {
         let dialog = self
             .ui_motion
             .finish(&mut list, &mut self.hit_regions, hovered, held, wf, hf);
+        let icons = settings_icons.frames(&list, now_ms);
         // The song selection has its own way out above.
         self.stage_extras
             .draw(&self.settings.singing, gpu, text, &mut list, wf, hf);
@@ -3498,6 +3503,7 @@ impl App {
                 images.draw(&target, None, &[cover]);
             }
         }
+        model_test.draw_setting_icons(renderer.gpu(), self.surface_format, &target, icons);
         // Only in his own dialog Canti stands in front of it.
         let asking = game.state == AppState::ConfirmCanti;
         if asking {
@@ -4763,6 +4769,7 @@ mod starlight_visual_tests {
                 "play-cue",
                 "results1",
                 "results2",
+                "results-ttt",
                 "results3",
                 "results4",
                 "results4-repeat",
@@ -4868,6 +4875,7 @@ mod starlight_visual_tests {
                     continue;
                 }
                 let scene_name = scene;
+                let mut settings_icons = rsing_ui::settings_page::CantiIcons::default();
                 let dialog_focus = if scene.ends_with("-action") {
                     rsing_ui::ConfirmChoice::Abort
                 } else {
@@ -5327,7 +5335,7 @@ mod starlight_visual_tests {
                         if name.starts_with("settings-list") {
                             page.open_list(&settings, &themes);
                         }
-                        rsing_ui::settings_page::draw(
+                        settings_icons = rsing_ui::settings_page::draw(
                             &page,
                             &settings,
                             &gpu,
@@ -5609,7 +5617,8 @@ mod starlight_visual_tests {
                     }
                     _ => {
                         let n = match scene {
-                            "results2" | "results2-low" | "results2-zero" | "results-auto" => 2,
+                            "results2" | "results2-low" | "results2-zero" | "results-auto"
+                            | "results-ttt" => 2,
                             "results3" => 3,
                             "results4" | "results4-repeat" | "mic-failed-results4" => 4,
                             "results5" => 5,
@@ -5635,6 +5644,8 @@ mod starlight_visual_tests {
                             }
                         }
                         results::fixtures::Scene {
+                            round: (scene == "results-ttt")
+                                .then(|| party::tests::board_result(&mut result_rows)),
                             rows: result_rows,
                             record: match scene {
                                 "results2" | "results4" | "results5" | "results6" => {
@@ -5756,6 +5767,7 @@ mod starlight_visual_tests {
                 motion.entry.settle();
                 motion.dialog.settle();
                 let dialog = motion.finish(&mut list, &mut regions, None, None, wf, hf);
+                let icons = settings_icons.frames(&list, 1250.);
                 let (texture, view) = rsing_render::offscreen_target(&gpu.device, w, h);
                 let target = Target {
                     view: &view,
@@ -5829,6 +5841,12 @@ mod starlight_visual_tests {
                     let cover =
                         song_select::challenge_cover(&entry, 1200.0, &covers, wf, hf).unwrap();
                     image_renderer.draw(&target, None, &[cover]);
+                }
+                if icons.iter().any(Option::is_some) {
+                    let mut model = model_test::ModelTest::ambient_fixture();
+                    model.costume =
+                        std::env::var("RSING_SCENE_THEME").unwrap_or_else(|_| "starlight".into());
+                    model.draw_setting_icons(&gpu, wgpu::TextureFormat::Rgba8Unorm, &target, icons);
                 }
                 model_test::ModelTest::draw_export_sample(
                     &gpu,

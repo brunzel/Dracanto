@@ -532,7 +532,7 @@ pub(crate) fn mark(c: &mut Canvas<'_>, side: usize, x: f32, y: f32, d: f32) {
     }
 }
 
-fn coordinate(board: &Board, at: usize) -> String {
+pub(crate) fn coordinate(board: &Board, at: usize) -> String {
     let size = board.options.board.size;
     let column = char::from(b'A' + (at % size) as u8);
     format!("{column}{}", at / size + 1)

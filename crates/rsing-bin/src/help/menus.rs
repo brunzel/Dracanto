@@ -67,7 +67,15 @@ fn profiles(app: &App, rows: &mut Shortcuts) {
     rows.navigation();
     if stats.profile_delete_target.is_none() {
         if stats.profile_creating {
-            rows.pair(&["A–Z"], "Enter the profile name", "Profilnamen eingeben");
+            rows.describe(
+                &["A–Z"],
+                [
+                    "Enter the profile name",
+                    "Profilnamen eingeben",
+                    "Escribir el nombre del perfil",
+                    "Saisir le nom du profil",
+                ],
+            );
         } else {
             rows.add(&["A–Z"], "Search");
             rows.add(&["PageUp", "PageDown"], "Previous or next page");
@@ -88,11 +96,7 @@ fn profiles(app: &App, rows: &mut Shortcuts) {
                 }
             }
         }
-        rows.pair(
-            &["Backspace"],
-            "Erase the last character",
-            "Letztes Zeichen löschen",
-        );
+        rows.describe(&["Backspace"], Shortcuts::DELETE_LAST);
     }
     rows.add(&["F5"], "Retry saving");
 }
@@ -112,11 +116,7 @@ fn statistics(app: &App, rows: &mut Shortcuts) {
             "Move the selection",
         );
         rows.filtered("Statistics", |keys| !keys.contains(&"F6"));
-        rows.pair(
-            &["Backspace"],
-            "Erase the last character",
-            "Letztes Zeichen löschen",
-        );
+        rows.describe(&["Backspace"], Shortcuts::DELETE_LAST);
         rows.add(&["Esc"], "Back");
     }
 }
@@ -125,10 +125,14 @@ fn settings(app: &App, rows: &mut Shortcuts) {
     rows.add(&["↑", "↓"], "Move the selection");
     if app.setting_list_open() {
         rows.add(&["PageUp", "PageDown"], "Previous or next page");
-        rows.pair(
+        rows.describe(
             &["Home", "End"],
-            "First or last value",
-            "Erster oder letzter Wert",
+            [
+                "First or last value",
+                "Erster oder letzter Wert",
+                "Primer o último valor",
+                "Première ou dernière valeur",
+            ],
         );
         rows.add(&["Enter"], "Choose");
         rows.add(&["Esc", "←", "Backspace", "F8"], "Back");
@@ -140,10 +144,14 @@ fn settings(app: &App, rows: &mut Shortcuts) {
     }
     rows.add(&["Tab", "Shift+Tab"], "Previous or next category");
     if let Some(row) = app.settings_page.focused() {
-        rows.pair(
+        rows.describe(
             &["Home", "End"],
-            "First or last setting",
-            "Erste oder letzte Einstellung",
+            [
+                "First or last setting",
+                "Erste oder letzte Einstellung",
+                "Primer o último ajuste",
+                "Premier ou dernier réglage",
+            ],
         );
         if !row.opens() {
             rows.add(&["←", "→"], "Change the value");
@@ -157,16 +165,24 @@ fn settings(app: &App, rows: &mut Shortcuts) {
             rows.add(&["Esc", "Backspace"], "Back");
         }
     } else {
-        rows.pair(
+        rows.describe(
             &["Home", "End"],
-            "First or last category",
-            "Erste oder letzte Kategorie",
+            [
+                "First or last category",
+                "Erste oder letzte Kategorie",
+                "Primera o última categoría",
+                "Première ou dernière catégorie",
+            ],
         );
         rows.add(&["→", "Enter"], "Choose");
-        rows.pair(
+        rows.describe(
             &["Delete"],
-            "Reset this category",
-            "Diese Kategorie zurücksetzen",
+            [
+                "Reset this category",
+                "Diese Kategorie zurücksetzen",
+                "Restablecer esta categoría",
+                "Réinitialiser cette catégorie",
+            ],
         );
         rows.add(&["Esc", "Backspace"], "Back");
     }

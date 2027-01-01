@@ -1149,6 +1149,8 @@
     ("Surprise", "Bất ngờ"),
     ("{name} win!", "{name} cùng thắng!"),
     ("{name} wins!", "{name} thắng!"),
+    ("Round won by {name}", "Thắng vòng này · {name}"),
+    ("Draw", "Hòa"),
     ("No winner", "Không ai thắng!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "Số vòng thắng: {wins} · Lượt đổi bài: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: tiếp tục · Esc: rời Đội"),

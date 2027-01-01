@@ -10,20 +10,32 @@ use rsing_library::Language;
 use super::keys;
 use super::markdown::{parse, plain, Block};
 
+/// Column order shared by articles, headings, illustrations and descriptions
+/// of shortcuts that only appear in the help.
+pub const WRITTEN: [Language; 4] = [
+    Language::English,
+    Language::German,
+    Language::Spanish,
+    Language::French,
+];
+
+pub fn localized<T: Copy>(language: Language, choices: [T; WRITTEN.len()]) -> T {
+    let column = WRITTEN.iter().position(|&l| l == language).unwrap_or(0);
+    choices[column]
+}
+
 /// A page and its texts.
 #[derive(Debug)]
 pub struct Page {
     /// File name without ending; links use it.
     pub id: &'static str,
-    en: &'static str,
-    de: &'static str,
+    files: [&'static str; WRITTEN.len()],
 }
 
 /// Pages that stand together in the contents.
 #[derive(Debug)]
 pub struct Group {
-    en: &'static str,
-    de: &'static str,
+    titles: [&'static str; WRITTEN.len()],
     pub pages: &'static [Page],
 }
 
@@ -41,14 +53,12 @@ macro_rules! text {
 }
 
 macro_rules! groups {
-    ($($en:literal / $de:literal: $($id:literal)+;)+) => {
+    ($($en:literal / $de:literal / $es:literal / $fr:literal: $($id:literal)+;)+) => {
         &[$(Group {
-            en: $en,
-            de: $de,
+            titles: [$en, $de, $es, $fr],
             pages: &[$(Page {
                 id: $id,
-                en: text!("en", $id),
-                de: text!("de", $id),
+                files: [text!("en", $id), text!("de", $id), text!("es", $id), text!("fr", $id)],
             }),+],
         }),+]
     };
@@ -57,34 +67,41 @@ macro_rules! groups {
 /// All pages in the order of the contents. The wiki has the same order: its
 /// script reads this table.
 pub const GROUPS: &[Group] = groups! {
-    "Get started" / "Erste Schritte":
+    "Get started" / "Erste Schritte" / "Para empezar" / "Pour commencer":
         "getting-started" "songs" "microphones" "players" "gamepad";
-    "Sing" / "Singen":
+    "Sing" / "Singen" / "Cantar" / "Chanter":
         "song-selection" "playlists" "singing" "duets" "scoring" "medley" "karaoke" "challenge" "party"
         "open-mic" "modes" "statistics";
-    "Make it yours" / "Anpassen":
+    "Make it yours" / "Anpassen" / "Personalizar" / "Personnaliser":
         "settings" "themes" "camera-and-recording" "editor";
-    "Look it up" / "Nachschlagen":
+    "Look it up" / "Nachschlagen" / "Consultas" / "Référence":
         "keys" "data" "troubleshooting" "about";
 };
 
-macro_rules! pictures {
-    ($($name:literal)*) => {
-        &[$((
+macro_rules! jpeg {
+    ($lang:literal, $name:literal) => {
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/help/",
+            $lang,
+            "/pictures/",
             $name,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"), "/../../docs/help/en/pictures/", $name, ".jpg"
-            )),
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"), "/../../docs/help/de/pictures/", $name, ".jpg"
-            )),
-        )),*]
+            ".jpg"
+        ))
     };
 }
 
-type Picture = (&'static str, &'static [u8], &'static [u8]);
+macro_rules! pictures {
+    ($($name:literal)*) => {
+        &[$(($name, [
+            jpeg!("en", $name), jpeg!("de", $name), jpeg!("es", $name), jpeg!("fr", $name),
+        ])),*]
+    };
+}
 
-/// Name, English and German picture.
+type Picture = (&'static str, [&'static [u8]; WRITTEN.len()]);
+
+/// One screenshot per article language.
 const PICTURES: &[Picture] = pictures! {
     "song-selection"
     "singing"
@@ -121,18 +138,12 @@ const PICTURES: &[Picture] = pictures! {
 
 /// The language in which the pages are shown.
 pub fn written(language: Language) -> Language {
-    match language {
-        Language::German => language,
-        _ => Language::English,
-    }
+    localized(language, WRITTEN)
 }
 
 impl Group {
     pub fn title(&self, language: Language) -> &'static str {
-        match written(language) {
-            Language::German => self.de,
-            _ => self.en,
-        }
+        localized(language, self.titles)
     }
 }
 
@@ -146,10 +157,7 @@ impl Page {
 
     /// The file in `docs/help`, also of the page of the keys.
     pub fn file(&self, language: Language) -> &'static str {
-        match written(language) {
-            Language::German => self.de,
-            _ => self.en,
-        }
+        localized(language, self.files)
     }
 
     pub fn blocks(&self, language: Language) -> Vec<Block> {
@@ -196,11 +204,8 @@ pub fn goal(from: usize, link: &str) -> Option<(usize, Option<&str>)> {
 
 /// The bytes of a JPEG.
 pub fn picture(name: &str, language: Language) -> Option<&'static [u8]> {
-    let (_, en, de) = PICTURES.iter().find(|(own, ..)| *own == name)?;
-    Some(match written(language) {
-        Language::German => de,
-        _ => en,
-    })
+    let (_, files) = PICTURES.iter().find(|(own, ..)| *own == name)?;
+    Some(localized(language, *files))
 }
 
 /// Width and height, without decoding it.

@@ -76,6 +76,10 @@ impl Region {
         })
     }
 
+    fn layer_slot(&self) -> usize {
+        usize::from(self.layer.0 <= 128 && self.layer.1 <= 128)
+    }
+
     /// Whether a layer of this size fits without holding on to far more memory
     /// than needed (a closed inspection screen, a finished fire plume).
     fn fits(&self, width: u32, height: u32) -> bool {
@@ -105,7 +109,9 @@ pub struct SceneRenderer {
     worlds: wgpu::Buffer,
     meshes: Vec<Buffers>,
     particles: wgpu::Buffer,
-    layer: Option<Layer>,
+    // Keep a small layer for icons so a simultaneous visit does not force
+    // two texture reallocations per frame.
+    layers: [Option<Layer>; 2],
     format: wgpu::TextureFormat,
 }
 impl SceneRenderer {
@@ -295,7 +301,7 @@ impl SceneRenderer {
             worlds,
             meshes,
             particles,
-            layer: None,
+            layers: [None, None],
             format,
         }
     }
@@ -517,14 +523,14 @@ impl SceneRenderer {
         let Some(region) = Region::new(low, high, (w, h)) else {
             return;
         };
-        if !self
-            .layer
+        let slot = region.layer_slot();
+        if !self.layers[slot]
             .as_ref()
             .is_some_and(|l| region.fits(l.width, l.height))
         {
-            self.layer = Some(self.create_layer(gpu, region.layer));
+            self.layers[slot] = Some(self.create_layer(gpu, region.layer));
         }
-        let layer = self.layer.as_ref().unwrap();
+        let layer = self.layers[slot].as_ref().unwrap();
         let camera = Camera {
             view_projection: (region.rect_to_region(rect) * projection * view).to_cols_array(),
             ground: linear(ground),
@@ -666,6 +672,8 @@ mod tests {
     #[test]
     fn layer_is_reused_until_it_is_too_small_or_far_too_large() {
         let r = Region::new([0., 0.], [500., 250.], (4000, 3000)).unwrap();
+        let icon = Region::new([0., 0.], [30., 30.], (4000, 3000)).unwrap();
+        assert_ne!(icon.layer_slot(), r.layer_slot());
         assert_eq!(r.layer, (512, 256));
         assert!(r.fits(512, 256) && r.fits(1024, 512));
         assert!(!r.fits(384, 256) && !r.fits(512, 128));

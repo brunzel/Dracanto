@@ -483,13 +483,24 @@ impl Mode {
             )
     }
 
-    /// Whether a record can be promised before the song: the usual points of
-    /// one singer, and nothing that ends the song early.
+    /// The countdown and the final verdict use the same list. A mode that
+    /// can end early stays unranked even if everyone sings the whole song.
     pub fn promises_records(self) -> bool {
-        let may_stop = self.goal().is_some()
-            || self.lead().is_some()
-            || matches!(self, Self::LineBonus | Self::BattleLines | Self::Behind1000);
-        !may_stop && !self.changes_scores() && self != Self::TeamSinging
+        matches!(
+            self,
+            Self::Duel
+                | Self::Blind
+                | Self::Unscored
+                | Self::BlindUnscored
+                | Self::BlindInLead
+                | Self::Secret5000
+                | Self::AtLeast3500
+                | Self::AtLeast5000
+                | Self::AtLeast7500
+                | Self::Reach7000
+                | Self::WinBy500
+                | Self::ThousandMarks
+        )
     }
 
     /// Whether a contest can offer the mode.
@@ -1170,9 +1181,8 @@ impl Referee {
             scores,
             marks: counts_marks.then(|| all.iter().map(|c| c.marks).collect()),
             strengths,
-            unchanged: !self.ended
-                && !self.mode.changes_scores()
-                && self.mode != Mode::TeamSinging
+            unchanged: self.mode.promises_records()
+                && !self.ended
                 && all.iter().all(|c| c.entrant.handicap == 1.0 && !c.out),
         }
     }
@@ -1199,8 +1209,7 @@ pub struct Verdict {
     /// What decided the mode: points, hits, marks or the bar. Nothing for whoever did not
     /// fulfill its rule.
     pub strengths: Vec<Option<i64>>,
-    /// The scores are those of one singer and a normal, whole song, so they
-    /// count for records.
+    /// The mode and the outcome of the round allow individual song records.
     pub unchanged: bool,
 }
 

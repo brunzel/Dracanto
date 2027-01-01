@@ -8,13 +8,15 @@ use rsing_render::{
 
 use crate::list_panel::{Cursor, Press, ROWS};
 use crate::pointer::{Action, HitRegion};
-use crate::settings_page::Row;
+use crate::settings_page::{Row, ICON_SIZE};
 use crate::starlight::label;
 
 /// The names of the values, and where the player is among them.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SettingList {
     names: Vec<String>,
+    /// Icons are paired with the actual choices, independent of the UI language.
+    flags: Option<Vec<String>>,
     /// The value that counts now.
     current: usize,
     cursor: Cursor,
@@ -26,12 +28,19 @@ impl SettingList {
         let choices = row.choices(settings, themes);
         let names: Vec<_> = choices.iter().map(|choice| row.value(choice)).collect();
         let current = names.iter().position(|name| *name == row.value(settings))?;
+        let flags = (row == Row::Language).then(|| {
+            choices
+                .iter()
+                .map(|choice| format!("flag_{}", choice.language.code()))
+                .collect()
+        });
         let mut cursor = Cursor::default();
         // The current value stands in the middle of a long list.
         cursor.go(current + ROWS / 2, names.len());
         cursor.go(current, names.len());
         Some(Self {
             names,
+            flags,
             current,
             cursor,
         })
@@ -53,7 +62,7 @@ impl SettingList {
 
     /// Steps of the wheel. They end at the ends.
     pub fn scroll(&mut self, steps: i32) {
-        self.go(self.cursor.at.saturating_add_signed(steps as isize));
+        self.cursor.scroll(steps, self.names.len());
     }
 }
 
@@ -94,7 +103,13 @@ pub(crate) fn draw(
     let bar = if count > ROWS { 14.0 * s } else { 0.0 };
     // Left of the names is room for the mark of the current value.
     let (mark, side) = (40.0 * s, 16.0 * s);
-    let width = (widest + mark + side + bar + 2.0 * pad).clamp((220.0 * s).min(row.w), row.w);
+    let indent = mark
+        + if open.flags.is_some() {
+            (ICON_SIZE + 10.) * s
+        } else {
+            0.0
+        };
+    let width = (widest + indent + side + bar + 2.0 * pad).clamp((220.0 * s).min(row.w), row.w);
     let shown = count.min(ROWS) as f32;
     let frame = place(row, [width, shown * line_h + 2.0 * pad], room, 4.0 * s);
 
@@ -126,15 +141,20 @@ pub(crate) fn draw(
             let area = Rect::new(line.x + 12.0 * s, line.centery() - d / 2.0, d, d);
             draw_icon(list, "check", area, accent);
         }
+        if let Some(flags) = &open.flags {
+            let d = ICON_SIZE * s;
+            let area = Rect::new(line.x + mark, line.centery() - d / 2.0, d, d);
+            draw_icon(list, &flags[index], area, ink);
+        }
         let name_y = line.centery() - font.size * 0.6;
-        let room = line.w - mark - side + 1.0;
+        let room = line.w - indent - side + 1.0;
         let name = &open.names[index];
         label(
             text,
             gpu,
             list,
             name,
-            line.x + mark,
+            line.x + indent,
             name_y,
             font,
             ink,
@@ -158,6 +178,40 @@ mod tests {
     use super::*;
 
     const THEMES: [&str; 2] = ["starlight", "demo_theme"];
+
+    #[test]
+    fn flag_and_name_follow_each_language_even_after_scrolling() {
+        let settings = Settings::default();
+        let mut list = SettingList::new(Row::Language, &settings, &THEMES).unwrap();
+        list.go(0);
+        for (i, language) in rsing_library::Language::ALL.into_iter().enumerate() {
+            assert_eq!(list.selected(), language.native_name());
+            assert_eq!(
+                list.flags.as_ref().unwrap()[i],
+                format!("flag_{}", language.code())
+            );
+            list.scroll(1);
+        }
+        assert!(SettingList::new(Row::Theme, &settings, &THEMES)
+            .unwrap()
+            .flags
+            .is_none());
+    }
+
+    #[test]
+    fn wheel_moves_the_visible_rows_from_the_first_step_without_wrapping() {
+        let settings = Settings {
+            applause_volume: 60,
+            ..Default::default()
+        };
+        let mut list = SettingList::new(Row::Applause, &settings, &THEMES).unwrap();
+        for (steps, first, at) in [(1, 9, 13), (-2, 7, 11), (40, 12, 20), (-40, 0, 0)] {
+            list.scroll(steps);
+            assert_eq!(list.cursor.window(21), first..first + ROWS);
+            assert_eq!(list.cursor.at, at);
+            assert_eq!(list.current, 12);
+        }
+    }
 
     #[test]
     fn it_opens_at_the_current_value_and_walks_through_all() {

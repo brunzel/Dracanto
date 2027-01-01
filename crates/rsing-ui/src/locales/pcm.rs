@@ -1149,6 +1149,8 @@
     ("Surprise", "Surprise"),
     ("{name} win!", "{name} don win!"),
     ("{name} wins!", "{name} don win!"),
+    ("Round won by {name}", "{name} win dis round"),
+    ("Draw", "Na draw"),
     ("No winner", "Nobody win!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "Rounds wey dem win: {wins} · Jokers: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: continue · Esc: comot from Teams"),

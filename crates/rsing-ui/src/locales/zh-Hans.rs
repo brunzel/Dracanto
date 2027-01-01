@@ -1149,6 +1149,8 @@
     ("Surprise", "惊喜"),
     ("{name} win!", "{name} 获胜！"),
     ("{name} wins!", "{name} 获胜！"),
+    ("Round won by {name}", "本轮获胜者 · {name}"),
+    ("Draw", "平局"),
     ("No winner", "无人获胜！"),
     ("Rounds won: {wins} · Jokers: {jokers}", "获胜回合：{wins} · 换歌机会：{jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter：继续 · Esc：离开队伍赛"),

@@ -124,22 +124,25 @@ fn sing_medley(app: &mut App, scores: &[i64]) {
     app.finish_contest_medley();
 }
 
-/// What the file has, after the game has written everything.
-fn written(mut app: App, file: &Path, contest: &str) -> Option<ContestPast> {
+/// Read the file after the game has written everything.
+fn saved_statistics(mut app: App, file: &Path) -> Store {
     drain(&mut app);
     let worker = app.statistics.worker.as_ref().unwrap();
     assert_eq!(worker.error, None);
     drop(app);
     let started = std::time::Instant::now();
     // The worker lets the file go a moment later.
-    let store = loop {
+    loop {
         match Store::open(file) {
-            Ok(store) => break store,
+            Ok(store) => return store,
             Err(e) => assert!(started.elapsed().as_secs() < 5, "{e}"),
         }
         std::thread::sleep(std::time::Duration::from_millis(2));
-    };
-    store.contest_past(contest).unwrap()
+    }
+}
+
+fn written(app: App, file: &Path, contest: &str) -> Option<ContestPast> {
+    saved_statistics(app, file).contest_past(contest).unwrap()
 }
 
 #[test]
@@ -148,25 +151,119 @@ fn a_record_and_the_part_of_the_contest_are_two_questions() {
     let mut app = app(&file.path().join("statistics.sqlite3"));
     assert!(app.counts_as_record());
     for mode in [Mode::Duel, Mode::Blind, Mode::FirstTo5000] {
-        for unchanged in [true, false] {
+        for abandoned in [true, false] {
             for kind in ContestKind::ALL {
                 begin(&mut app, game(kind, options(&[mode])));
                 let game = running(&mut app);
                 prepare(game);
                 let scores = &[5_100, 4_000, 3_000][..game.singers().len()];
-                let verdict = Verdict {
-                    unchanged,
-                    ..Verdict::of_scores(mode, scores)
-                };
+                let mut verdict = Verdict::of_scores(mode, scores);
+                if abandoned {
+                    verdict.unchanged = false;
+                }
                 app.contest.recorded = game.record(0, verdict.clone()).ok();
                 app.contest.last = Some(verdict);
-                assert_eq!(app.counts_as_record(), unchanged, "{mode:?}");
+                assert_eq!(
+                    app.counts_as_record(),
+                    !abandoned && mode != Mode::FirstTo5000,
+                    "{mode:?}"
+                );
                 let round = app.sung_round().unwrap();
                 assert_eq!((round.mode.as_str(), round.number), (mode.code(), 0));
                 assert_eq!(round.singers[0].beaten, scores.len() - 1);
                 assert_eq!(app.sung_round(), None, "every round only once");
             }
         }
+    }
+}
+
+#[test]
+fn only_ranked_party_songs_offer_the_top_list_before_the_board() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("statistics.sqlite3");
+    let mut app = app(&file);
+    app.settings.top_list = true;
+    let mut contests = Vec::new();
+    for mode in [
+        Mode::Duel,
+        Mode::Blind,
+        Mode::ScoreSwap,
+        Mode::LinePoints,
+        Mode::FirstTo5000,
+        Mode::BlindTo5000,
+        Mode::UnscoredTo5000,
+        Mode::Lead500,
+        Mode::Lead1000,
+        Mode::Lead2000,
+        Mode::Lead3000,
+        Mode::Behind1000,
+        Mode::BattleLines,
+        Mode::LineBonus,
+        Mode::AtMost3000,
+        Mode::PitchPerfect,
+        Mode::MusicOff,
+    ] {
+        let id = begin(&mut app, game(ContestKind::TicTacToe, options(&[mode])));
+        sing(&mut app);
+        assert_eq!(app.game.state, AppState::Results);
+        let round = &running(&mut app).core().rounds[0];
+        assert_eq!(round.mode, mode);
+        let eligible = round.verdict.as_ref().unwrap().unchanged;
+        assert_eq!(eligible, matches!(mode, Mode::Duel | Mode::Blind));
+        contests.push((id, mode, eligible));
+        drain(&mut app);
+        app.show_for(6000.);
+        if eligible {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while !app.results_screen.pages.top_pending() || app.statistics.song_records.is_empty()
+            {
+                app.poll_statistics();
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{mode:?}: top {:?}, records {:?}, scores {:?}",
+                    app.results_screen.pages.top,
+                    app.statistics.song_records,
+                    app.results
+                        .iter()
+                        .map(|r| (r.score, r.mic_failed))
+                        .collect::<Vec<_>>()
+                );
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            assert_eq!(
+                app.statistics.song_records[0].is_some(),
+                mode == Mode::Blind
+            );
+            assert_eq!(app.statistics.song_records[1], None, "silent singer");
+            let list = &app.results_screen.pages.top[0];
+            assert_eq!(list.rows.iter().filter(|row| row.new).count(), 1);
+            assert_eq!(app.results_destination(), Some("The best results"));
+            app.key_down(KeyCode::Enter, None);
+            assert!(app.results_screen.pages.on_top());
+            assert_eq!(app.game.state, AppState::Results);
+        } else {
+            assert_eq!(app.results_screen.pages.count(), 1);
+            assert!(app.statistics.song_records.is_empty());
+        }
+        assert_eq!(app.results_destination(), Some("Game board"));
+        app.key_down(KeyCode::Enter, None);
+        assert_eq!(app.game.state, AppState::Party);
+        assert_eq!(app.contest.page, rsing_ui::party_screen::Page::Table);
+        assert_eq!(running(&mut app).core().completed, 1);
+        app.leave_contest();
+    }
+    // Verify the stored leaderboard separately from the visibility of its page.
+    let store = saved_statistics(app, &file);
+    for (id, mode, eligible) in contests {
+        let past = store.contest_past(&id).unwrap().unwrap();
+        let round = &past.rounds[0];
+        assert_eq!(round.mode, mode.code());
+        let attempt = &round.song.as_ref().unwrap().attempt;
+        assert_eq!(
+            store.top_lists(attempt).unwrap().is_empty(),
+            !eligible,
+            "{mode:?}"
+        );
     }
 }
 
@@ -571,6 +668,10 @@ fn nobody_wins_a_contest_without_a_point() {
             while !running(&mut app).finished() {
                 assert!(!app.shows_contest_winner());
                 sing_medley(&mut app, &[best, 3_000, 2_000]);
+                assert_eq!(app.game.state, AppState::Results);
+                assert!(!app.shows_contest_winner());
+                app.show_for(6000.);
+                app.key_down(KeyCode::Enter, None);
             }
             assert_eq!(app.shows_contest_winner(), won, "{kind:?}");
             let leaders = running(&mut app).leaders();

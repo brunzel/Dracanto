@@ -1,8 +1,7 @@
 //! The keys of the game, screen by screen, in the language of the game. The
 //! song editor has a page of its own for its keys.
 //!
-//! `docs/help/en/keys.md` and its German sister are for the wiki; tests compare
-//! them with this table.
+//! Each language has a keys.md file for the wiki. Tests compare it with this table.
 
 use rsing_library::Language;
 

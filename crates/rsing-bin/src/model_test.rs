@@ -10,6 +10,7 @@ const METADATA: &[u8] = include_bytes!("../../../assets/models/plush_dragon/clip
 pub(super) struct ModelTest {
     pub state: ModelTestState,
     ambient_playback: Option<Playback>,
+    icon_playback: Option<Playback>,
     ambient_clip: Option<&'static str>,
     ambient_visible: bool,
     asset: Option<Asset>,
@@ -180,16 +181,9 @@ impl ModelTest {
         if !self.active && !self.ambient_visible {
             return;
         }
-        if let (Some(asset), Some(gpu)) = (&self.asset, gpu) {
-            if self.renderer.is_none() && self.error.is_none() {
-                match SceneRenderer::new(gpu, format, asset) {
-                    Ok(renderer) => self.renderer = Some(renderer),
-                    Err(error) => {
-                        eprintln!("[rsing] 3D renderer: {error}");
-                        self.error = Some(error);
-                    }
-                }
-            }
+        if let Some(gpu) = gpu {
+            self.prepare_renderer(gpu, format);
+            let Some(asset) = &self.asset else { return };
             if self.active && !self.suspended && !self.occluded {
                 if let Some(p) = &mut self.state.playback {
                     p.advance(asset, dt);
@@ -197,6 +191,59 @@ impl ModelTest {
             }
         }
     }
+
+    fn prepare_renderer(&mut self, gpu: &Gpu, format: wgpu::TextureFormat) {
+        let Some(asset) = &self.asset else {
+            self.prepare_asset();
+            return;
+        };
+        if self.renderer.is_none() && self.error.is_none() {
+            match SceneRenderer::new(gpu, format, asset) {
+                Ok(renderer) => self.renderer = Some(renderer),
+                Err(error) => {
+                    eprintln!("[rsing] 3D renderer: {error}");
+                    self.error = Some(error);
+                }
+            }
+        }
+    }
+
+    /// Share the meshes and costume with visits, but never seek their playback.
+    pub fn draw_setting_icons(
+        &mut self,
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        target: &Target,
+        icons: [Option<rsing_ui::settings_page::CantiIcon>; 2],
+    ) {
+        if icons.iter().all(Option::is_none) {
+            return;
+        }
+        self.prepare_renderer(gpu, format);
+        let (Some(asset), Some(renderer)) = (&self.asset, &mut self.renderer) else {
+            return;
+        };
+        if self.icon_playback.is_none() {
+            let Ok(metadata) = ClipMetadata::load(METADATA, asset) else {
+                return;
+            };
+            self.icon_playback = Some(Playback::new(asset, metadata));
+        }
+        let player = self.icon_playback.as_mut().unwrap();
+        for icon in icons.into_iter().flatten() {
+            player.synchronize(asset, icon.seconds);
+            renderer.draw_mascot(
+                gpu,
+                target,
+                icon.rect,
+                asset,
+                player,
+                icon.yaw,
+                Some(&self.costume),
+            );
+        }
+    }
+
     pub fn tick_ambient(&mut self, frame: Option<&rsing_ui::mascot::MascotFrame>, dt: f32) {
         self.ambient_visible = frame.is_some() && !self.active;
         if !self.ambient_visible {

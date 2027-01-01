@@ -803,6 +803,12 @@ A mode without players, points and microphones (`karaoke.rs` in `rsing-bin` and 
   best singer.
 - **The trophy** marks the best counted score among at least two singers. A failed microphone, a
   solo or a round without points has none.
+- **Party results** use the recorded round's winners, stake and rule before opening the standings,
+  board or tournament overview. Recording happens once, before the reveal. A medley gets a single
+  reveal after its last excerpt. When a rule adjusts the scores, the cards show the change and
+  keep the original singing scores for statistics. The race would show the wrong totals, so it
+  stays hidden. Only a completed song in a ranked mode with at least one eligible result
+  of 100 points or more requests records and the Top 8.
 - **Different parts are no contest.** They have different notes and lines, so there is no trophy, no
   crown while singing and no race. Records compare singers of the same part and level. If everybody
   sings the same part of a duet, it is a contest like any other. A Challenge takes solo songs only.
@@ -950,8 +956,10 @@ selection. Most follow the party modes of the mod, as its descriptions state the
   other modes compare their points, and where the points of the song decide
   (`Mode::decided_by_points`), the caller may ask for a distance below which it is a draw. Win by 500 has
   its own distance for each pair.
-- **A record is promised only if it can be kept.** `promises_records` is false for modes that change
-  points or can stop the song. A song in such a mode that nobody stopped still counts as before.
+- **Song records use the same rule before and after a round.** The countdown and the referee
+  both use `Mode::promises_records` to identify the [twelve eligible modes](help/en/modes.md#song-records).
+  A mode that can stop a song stays unranked even if the song plays to the end. The same applies
+  to At most 3000, Pitch Perfect and Music Off. Contest standings use the round's own rules.
 - **The bell of Pitch Perfect** is the only short sound during a song. It rings when a line has just
   ended, and the output of the effects stays awake for it.
 - **A mode has a code that never changes.** Settings and statistics store it. A Challenge and
@@ -1449,8 +1457,8 @@ SQLite, bundled with the program, in the folder of the settings.
 - **One copy per start.** The steps of a file are a list, and a start copies the file once, before the
   first step that needs it (`before-v2`, `before-parts`, `before-six-players`). A new table that no
   older version reads needs no copy.
-- **A round with other points is never a record:** changed difficulty, no line bonus, sung together, a
-  mode that changes points, a handicap, a song that ended early. A changed difficulty is stored as
+- **Song records** exclude a changed difficulty, a disabled line bonus, singing together, an
+  unranked mode, an applied handicap and songs that ended early. A changed difficulty is stored as
   Mixed, everything else without a number of hits (`hit` is NULL), and every version leaves both out of
   records and averages. The song was sung all the same, so such a round counts as a play, in the
   list of the songs as in the statistics (`rounds` in `query.rs`).
@@ -1551,8 +1559,9 @@ moved aside like a damaged one instead of being misread.
 ## Help
 
 - **The pages are the Markdown files in [help](help/en/getting-started.md),** embedded into the program.
-  A wiki can be made from the same files with `tools/build-wiki.py`; there is none at present. Pages exist in English and
-  German; other languages show the English ones.
+  The articles, pictures and extra shortcut descriptions are available in English, German,
+  Spanish and French. Other languages use the English articles. `tools/build-wiki.py` exports
+  the same four sets of pages and links their translations.
 - **The page with the keys is made from a table** (`help/keys.rs`) and speaks every language. Tests
   compare the files `keys.md` with it.
 - **Tests keep the help complete:** every screen has a page, every row of the settings has a heading

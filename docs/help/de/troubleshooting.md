@@ -67,7 +67,7 @@ Was dein System erlauben muss, steht auf der Seite
 ## Der Controller tut nichts
 
 - **Einstellungen → Gamepad → Gamepads verwenden** muss an sein.
-- Das Fenster des Spiels muss vorn sein. Im [Song-Editor](editor.md) bewirken Controller nichts.
+- Hol das Spielfenster nach vorn. Im [Song-Editor](editor.md) öffnest du mit **View** oder **Share/Create** die Aktionen.
 - Unter Linux braucht der Benutzer Zugriff auf die Eingabegeräte. Startest du das Spiel aus einem Terminal, nennt es
   die Controller, die es findet.
 

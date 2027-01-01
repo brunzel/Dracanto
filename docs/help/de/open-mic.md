@@ -102,8 +102,8 @@ Holt sich jemand gerade etwas zu trinken, wähle **Später** oder drücke `L`: D
 Gruppe und diese gleich danach. `Esc` stellt die Gruppe wieder an den Anfang der Warteschlange.
 Habt ihr den Mikrofontest aus der Rangliste geöffnet, geht es zur Rangliste zurück.
 
-Deine Stimme bleibt auf deinem Handy. Nur Tonhöhe und Lautstärke gehen an den Computer, deshalb
-ist sie in [Aufnahmen](camera-and-recording.md) nicht zu hören.
+Deine Stimme bleibt auf deinem Handy. Der Computer empfängt Tonhöhe, Lautstärke, Zeitstempel
+und Verzögerung. In [Aufnahmen](camera-and-recording.md) ist deine Stimme nicht zu hören.
 
 ### Automatisch starten
 

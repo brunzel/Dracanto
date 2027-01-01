@@ -17,10 +17,14 @@ pub(super) fn songs(app: &App, rows: &mut Shortcuts) {
             if matches!(app.medley.cursor, 4..=6) {
                 rows.add(&["←", "→"], "Change the value");
                 if app.medley.cursor == 5 {
-                    rows.pair(
+                    rows.describe(
                         &["Enter"],
-                        "Toggle applause",
-                        "Applaus ein- oder ausschalten",
+                        [
+                            "Toggle applause",
+                            "Applaus ein- oder ausschalten",
+                            "Activar o desactivar los aplausos",
+                            "Activer ou couper les applaudissements",
+                        ],
                     );
                 } else {
                     rows.add(&["Enter"], "Change the value");
@@ -94,12 +98,16 @@ fn browse(app: &App, rows: &mut Shortcuts) {
         rows.add(&["A–Z"], "Search");
     }
     if search {
-        rows.pair(
-            &["Backspace"],
-            "Delete the last character",
-            "Letztes Zeichen löschen",
+        rows.describe(&["Backspace"], Shortcuts::DELETE_LAST);
+        rows.describe(
+            &["Esc"],
+            [
+                "Clear the search",
+                "Suche leeren",
+                "Borrar la búsqueda",
+                "Effacer la recherche",
+            ],
         );
-        rows.pair(&["Esc"], "Clear the search", "Suche leeren");
     } else {
         rows.add(&["Esc"], "Back");
         if !queue && song.is_some() && list.group().is_some_and(|group| group.is_playlist()) {

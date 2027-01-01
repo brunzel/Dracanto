@@ -1558,6 +1558,8 @@ const MESSAGES: &[[&str; 5]] = &[
     ["Surprise", "Überraschung", "Sorpresa", "Surprise", "Sorpresa"],
     ["{name} win!", "{name} gewinnen!", "¡Ganan {name}!", "{name} gagnent !", "Vincono {name}!"],
     ["{name} wins!", "{name} gewinnt!", "¡Gana {name}!", "{name} gagne !", "Vince {name}!"],
+    ["Round won by {name}", "Rundensieg für {name}", "Victoria en la ronda para {name}", "Manche remportée par {name}", "Turno vinto da {name}"],
+    ["Draw", "Unentschieden", "Empate", "Match nul", "Pareggio"],
     ["No winner", "Kein Sieger", "¡No gana nadie!", "Personne ne gagne !", "Non vince nessuno!"],
     ["Rounds won: {wins} · Jokers: {jokers}", "Gewonnene Runden: {wins} · Joker: {jokers}", "Rondas ganadas: {wins} · Comodines: {jokers}", "Manches gagnées : {wins} · Jokers : {jokers}", "Turni vinti: {wins} · Jolly: {jokers}"],
     ["Enter: continue · Esc: leave Teams", "Enter: weiter · Esc: Teams verlassen", "Intro: continuar · Esc: salir de Equipos", "Entrée : continuer · Échap : quitter Équipes", "Invio: continua · Esc: esci da Squadre"],

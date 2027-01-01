@@ -19,7 +19,7 @@ fn facing(right: f32, toward_viewer: f32) -> f32 {
 
 /// The double-wide mascot rect that puts his feet at `x`, `floor`.
 /// He is about 0.7 `size` tall; the rest is headroom for jumps and flames.
-fn standing(x: f32, floor: f32, size: f32) -> Rect {
+pub(crate) fn standing(x: f32, floor: f32, size: f32) -> Rect {
     Rect::new(x - size, floor - size * MASCOT_FLOOR, size * 2., size)
 }
 

@@ -184,7 +184,8 @@ described in [SONG-FORMAT.md](SONG-FORMAT.md).
 | [Troubleshooting](help/en/troubleshooting.md) | what to do when something does not work |
 | [About Dracanto](help/en/about.md) | how it was made, and the work of others |
 
-The same pages exist in [German](help/de/getting-started.md).
+You can also read these pages in [German](help/de/getting-started.md),
+[Spanish](help/es/getting-started.md) and [French](help/fr/getting-started.md).
 
 ## Edit a song
 
@@ -268,8 +269,9 @@ Dracanto speaks 21 languages: English, Deutsch, Español, Français, Italiano, �
 Tiếng Việt, తెలుగు, Kiswahili, Hausa, Türkçe, Tagalog and தமிழ்.
 
 A new language applies at once. Song titles, lyrics and player names stay as they are.
-The pages of the help exist in English and German; only the overview of the keys is there
-in every language. If a translation sounds wrong, [LOCALIZATION.md](LOCALIZATION.md)
+Full help is available in [English](help/en/getting-started.md), [German](help/de/getting-started.md),
+[Spanish](help/es/getting-started.md) and [French](help/fr/getting-started.md).
+The keyboard overview supports all 21 languages. If a translation sounds wrong, [LOCALIZATION.md](LOCALIZATION.md)
 explains how to improve it.
 
 ## Troubleshooting

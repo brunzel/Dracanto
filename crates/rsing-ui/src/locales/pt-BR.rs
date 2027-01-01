@@ -1149,6 +1149,8 @@
     ("Surprise", "Surpresa"),
     ("{name} win!", "{name} vencem!"),
     ("{name} wins!", "{name} vence!"),
+    ("Round won by {name}", "Vitória na rodada para {name}"),
+    ("Draw", "Empate"),
     ("No winner", "Ninguém vence!"),
     ("Rounds won: {wins} · Jokers: {jokers}", "Rodadas vencidas: {wins} · Coringas: {jokers}"),
     ("Enter: continue · Esc: leave Teams", "Enter: continuar · Esc: sair de Equipes"),

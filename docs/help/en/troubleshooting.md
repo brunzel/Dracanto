@@ -68,7 +68,7 @@ allow.
 ## The controller does nothing
 
 - **Settings → Gamepad → Use gamepads** must be on.
-- The window of the game must be in front. In the [song editor](editor.md), controllers do nothing.
+- Bring the game window to the front. In the [song editor](editor.md), press **View** or **Share/Create** to open the actions.
 - On Linux the user needs access to the input devices. When you start the game from a terminal, it names the
   controllers that it finds.
 

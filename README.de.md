@@ -10,7 +10,7 @@ Mit Dracanto stellt der Entwickler der CMD-Version von [UltraStar Deluxe](https:
 (Challenge, Medley & Duet Mod) diese Version auf eine neue technische Stufe: als neues
 Programm in Rust.
 
-![Version](https://img.shields.io/badge/Version-1.5.1-FF82BD)
+![Version](https://img.shields.io/badge/Version-1.5.2-FF82BD)
 ![Systeme](https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-AD94FF)
 ![Sprachen](https://img.shields.io/badge/Sprachen-21-71E9CF)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-FFC857)
@@ -32,9 +32,10 @@ https://github.com/user-attachments/assets/382e48c3-f6b2-41d0-9900-1d32ee552c09
 
 ## Funktionen
 
-**Behoben in 1.5.1** · [Mikrofone](docs/help/de/microphones.md#zuordnen-und-testen) am Rechner
-bleiben auf P1 bis P6, wenn die Sänger zwischen den Runden die Plätze wechseln.
-Handymikrofone folgen weiterhin der Person. [Alle Änderungen auf Englisch](CHANGELOG.md#151)
+**Neu in 1.5.2** · Die [Ergebnisse in der Party](docs/help/de/scoring.md#ergebnisse-in-der-party)
+zeigen nach jeder Runde, wer gewonnen hat und wie die Punkte zustande kommen. Die Top 8
+erscheint nur bei gewerteten Ergebnissen. Die vollständige Hilfe gibt es jetzt auch auf
+Spanisch und Französisch. [Alle Änderungen auf Englisch](CHANGELOG.md#152)
 
 - 1 bis 6 Stimmen, Schwierigkeit pro Person
 - Duette
@@ -97,14 +98,14 @@ Installation ist nicht nötig: entpacken und starten.
 
 | Dein Computer | Datei |
 |---|---|
-| Mac mit Apple Silicon, ab macOS 11 | `Dracanto-1.5.1-macos-arm64.zip` |
-| Mac mit Prozessor von Intel, ab macOS 11 | `Dracanto-1.5.1-macos-x64.zip` |
-| PC mit Prozessor von Intel oder AMD, ab Windows 10 | `Dracanto-1.5.1-windows-x64.zip` |
-| Windows 11 auf ARM | `Dracanto-1.5.1-windows-arm64.zip` |
-| Linux-PC mit Prozessor von Intel oder AMD | `Dracanto-1.5.1-linux-x64.tar.gz` |
-| Linux auf ARM mit 64 Bit | `Dracanto-1.5.1-linux-arm64.tar.gz` |
-| NVIDIA Jetson Xavier NX, JetPack 5 | `Dracanto-1.5.1-linux-jetson-r35.tar.gz` |
-| NVIDIA Jetson Orin NX, JetPack 7 | `Dracanto-1.5.1-linux-jetson-r39.tar.gz` |
+| Mac mit Apple Silicon, ab macOS 11 | `Dracanto-1.5.2-macos-arm64.zip` |
+| Mac mit Prozessor von Intel, ab macOS 11 | `Dracanto-1.5.2-macos-x64.zip` |
+| PC mit Prozessor von Intel oder AMD, ab Windows 10 | `Dracanto-1.5.2-windows-x64.zip` |
+| Windows 11 auf ARM | `Dracanto-1.5.2-windows-arm64.zip` |
+| Linux-PC mit Prozessor von Intel oder AMD | `Dracanto-1.5.2-linux-x64.tar.gz` |
+| Linux auf ARM mit 64 Bit | `Dracanto-1.5.2-linux-arm64.tar.gz` |
+| NVIDIA Jetson Xavier NX, JetPack 5 | `Dracanto-1.5.2-linux-jetson-r35.tar.gz` |
+| NVIDIA Jetson Orin NX, JetPack 7 | `Dracanto-1.5.2-linux-jetson-r39.tar.gz` |
 
 Linux braucht glibc ab 2.31, zum Beispiel Ubuntu 20.04.
 
@@ -205,6 +206,9 @@ denselben Song will, singt zusammen. [Mehr dazu](docs/help/de/open-mic.md)
 Mit `F1` siehst du die Tasten und die Gamepad-Belegung für den aktuellen Bildschirm.
 Auf dem [Gamepad](docs/help/de/gamepad.md) öffnest du mit **View** oder **Share/Create** die Aktionen und die Hilfe.
 Hier findest du die [vollständige Tastenliste](docs/help/de/keys.md).
+Die vollständige Hilfe gibt es auf [Deutsch](docs/help/de/getting-started.md),
+[Englisch](docs/help/en/getting-started.md), [Spanisch](docs/help/es/getting-started.md)
+und [Französisch](docs/help/fr/getting-started.md).
 
 Das Spiel startet auf Englisch. Deutsch stellst du unter
 **Settings → General → Language** ein.
@@ -238,8 +242,7 @@ cargo run --release -p rsing-bin -- /pfad/zu/den/songs
 ```
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) beschreibt Windows und Linux, die Tests
-und die Skripte für die Pakete. Diese Dokumente sind auf Englisch, die
-[Hilfe](docs/help/de/getting-started.md) gibt es auch auf Deutsch:
+und die Skripte für die Pakete. Die folgenden Dokumente sind auf Englisch.
 
 | Dokument | Inhalt |
 |---|---|

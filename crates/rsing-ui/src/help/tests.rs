@@ -5,9 +5,8 @@ use rsing_render::{FontSpec, TextRenderer};
 
 use super::layout::{lay, Basis, Kind};
 use super::markdown::{Span, Style};
+use super::pages::WRITTEN;
 use super::*;
-
-const WRITTEN: [(Language, &str); 2] = [(Language::English, "en"), (Language::German, "de")];
 
 fn folder(language: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -54,7 +53,7 @@ fn file_blocks(page: &pages::Page, language: Language) -> Vec<Block> {
 
 #[test]
 fn the_screen_controls_follow_the_target_heading_before_the_description() {
-    for (language, _) in WRITTEN {
+    for language in WRITTEN {
         for section in [None, Some("People"), Some("PhoneInvite")] {
             let help = Help::new("party", section).with_controls(
                 vec![Control {
@@ -91,6 +90,40 @@ fn the_screen_controls_follow_the_target_heading_before_the_description() {
 }
 
 #[test]
+fn the_selected_language_controls_the_article_and_its_pictures() {
+    for language in Language::ALL {
+        let expected = if WRITTEN.contains(&language) {
+            language
+        } else {
+            Language::English
+        };
+        assert_eq!(pages::written(language), expected);
+        if language != expected {
+            assert_eq!(pages::at(0).file(language), pages::at(0).file(expected));
+            assert!(pages::picture("results", language) == pages::picture("results", expected));
+            continue;
+        }
+        let path = folder(language.code());
+        for page in pages::all() {
+            let file = std::fs::read_to_string(path.join(format!("{}.md", page.id))).unwrap();
+            assert!(page.file(language) == file, "{language:?}/{}", page.id);
+        }
+        // The picture exporter bootstraps missing assets with a copy of one
+        // screenshot. Catch an unfinished export even if all sizes match.
+        let mut images = HashSet::new();
+        for name in pages::picture_names() {
+            let file = std::fs::read(path.join("pictures").join(format!("{name}.jpg"))).unwrap();
+            let picture = pages::picture(name, language).unwrap();
+            assert!(picture == file, "{language:?}/{name}");
+            assert!(
+                images.insert(picture),
+                "duplicate picture {language:?}/{name}"
+            );
+        }
+    }
+}
+
+#[test]
 fn each_help_picture_has_one_export_recipe() {
     let table = std::fs::read(folder("").join("pictures.json")).unwrap();
     let table: serde_json::Value = serde_json::from_slice(&table).unwrap();
@@ -113,7 +146,8 @@ fn the_folders_hold_exactly_the_pages_and_pictures_of_the_help() {
     let pages: BTreeSet<String> = pages::all().map(|page| page.id.to_string()).collect();
     assert_eq!(pages.len(), pages::count(), "no page twice");
     let pictures: BTreeSet<String> = pages::picture_names().map(String::from).collect();
-    for (language, code) in WRITTEN {
+    for language in WRITTEN {
+        let code = language.code();
         assert_eq!(names(&folder(code), "md"), pages, "{code}");
         assert_eq!(
             names(&folder(code).join("pictures"), "jpg"),
@@ -136,10 +170,13 @@ fn the_folders_hold_exactly_the_pages_and_pictures_of_the_help() {
 }
 
 #[test]
-fn pictures_are_wide_enough_and_the_same_in_both_languages() {
+fn pictures_are_wide_enough_and_the_same_size_in_every_language() {
     for name in pages::picture_names() {
-        let sizes = WRITTEN.map(|(language, _)| pages::picture_size(name, language).unwrap());
-        assert_eq!(sizes[0], sizes[1], "{name}");
+        let sizes = WRITTEN.map(|language| pages::picture_size(name, language).unwrap());
+        assert!(
+            sizes.iter().all(|&size| size == sizes[0]),
+            "{name}: {sizes:?}"
+        );
         assert!(sizes[0].0 >= 1000.0, "{name}: {sizes:?}");
         let data = pages::picture(name, Language::Hindi).unwrap();
         let picture = rsing_render::decode_image_rgba8(data).unwrap();
@@ -148,9 +185,9 @@ fn pictures_are_wide_enough_and_the_same_in_both_languages() {
 }
 
 #[test]
-fn both_languages_say_the_same() {
+fn all_translations_have_the_same_structure_and_links() {
     for page in pages::all() {
-        let [en, de] = WRITTEN.map(|(language, _)| file_blocks(page, language));
+        let en = file_blocks(page, Language::English);
         // The same blocks in the same order, with as many items, rows and links.
         let shape = |blocks: &[Block]| -> Vec<String> {
             let shape = |block: &Block| match block {
@@ -168,7 +205,6 @@ fn both_languages_say_the_same() {
             };
             blocks.iter().map(shape).collect()
         };
-        assert_eq!(shape(&en), shape(&de), "{}", page.id);
         let goals = |blocks: &[Block]| -> Vec<String> {
             let all = links(blocks).into_iter();
             let mut goals: Vec<String> = all
@@ -177,13 +213,51 @@ fn both_languages_say_the_same() {
             goals.sort();
             goals
         };
-        assert_eq!(goals(&en), goals(&de), "links of {}", page.id);
+        for language in WRITTEN.into_iter().skip(1) {
+            let other = file_blocks(page, language);
+            assert_eq!(shape(&en), shape(&other), "{language:?}/{}", page.id);
+            assert_eq!(
+                goals(&en),
+                goals(&other),
+                "links of {language:?}/{}",
+                page.id
+            );
+        }
+    }
+}
+
+#[test]
+fn the_song_records_list_matches_the_eligible_modes_in_each_language() {
+    use crate::{i18n::translate, rules::Mode};
+
+    let page = pages::at(pages::index_of("modes").unwrap());
+    for language in WRITTEN {
+        let blocks = page.blocks(language);
+        let heading = blocks.iter().position(|b| {
+            matches!(b, Block::Heading { names, .. } if names.iter().any(|id| id == "SongRecords"))
+        }).expect("song records section");
+        let listed: BTreeSet<_> = blocks[heading + 1..]
+            .iter()
+            .take_while(|block| !matches!(block, Block::Heading { .. }))
+            .filter(|block| matches!(block, Block::List(_)))
+            .flat_map(texts_of)
+            .flatten()
+            .filter(|span| span.style == Style::Bold)
+            .map(|span| span.text.as_str())
+            .collect();
+        let eligible: BTreeSet<_> = Mode::ALL
+            .into_iter()
+            .filter(|mode| mode.promises_records())
+            .map(|mode| translate(language, mode.name()))
+            .collect();
+        assert_eq!(listed, eligible, "{language:?}");
     }
 }
 
 #[test]
 fn every_link_leads_somewhere() {
-    for (language, code) in WRITTEN {
+    for language in WRITTEN {
+        let code = language.code();
         for (index, page) in pages::all().enumerate() {
             for link in links(&file_blocks(page, language)) {
                 let goal = pages::goal(index, &link);
@@ -203,7 +277,8 @@ fn every_link_leads_somewhere() {
 
 #[test]
 fn pages_begin_with_their_title_and_end_with_the_notice() {
-    for (language, code) in WRITTEN {
+    for language in WRITTEN {
+        let code = language.code();
         let mut titles = HashSet::new();
         for page in pages::all() {
             let source = page.file(language);
@@ -216,11 +291,7 @@ fn pages_begin_with_their_title_and_end_with_the_notice() {
             let Some(Block::Small(last)) = blocks.last() else {
                 panic!("{code}/{}: no notice", page.id);
             };
-            let ai = if language == Language::German {
-                "mit KI"
-            } else {
-                "with AI"
-            };
+            let ai = pages::localized(language, ["with AI", "mit KI", "con IA", "l’IA"]);
             assert!(plain(last).contains(ai), "{code}/{}", page.id);
             assert!(titles.insert(page.title(language)), "{code}/{}", page.id);
             // Two headings with one name could not be told apart.
@@ -239,7 +310,8 @@ fn every_setting_and_every_screen_has_a_page() {
         let headings = headings(&file_blocks(page, language));
         headings.iter().any(|names| names.iter().any(|n| n == name))
     };
-    for (language, code) in WRITTEN {
+    for language in WRITTEN {
+        let code = language.code();
         for row in Row::ALL {
             let name = heading_of(row);
             assert!(
@@ -324,12 +396,21 @@ fn the_page_of_the_keys_is_the_table_of_the_game() {
     let file = page.file(Language::English);
     let table = keys::table(Language::English, None);
     assert!(file.starts_with(&table), "docs/help/en/keys.md:\n{table}");
-    // German names are translated elsewhere; rows and keys are the same.
+    // The files for the wiki show shortcuts for both platforms.
     let counts = |blocks: &[Block]| -> Vec<usize> {
         key_rows(blocks).into_iter().map(|(_, keys)| keys).collect()
     };
     let en = counts(&markdown::parse(&table));
-    assert_eq!(counts(&file_blocks(page, Language::German)), en);
+    for language in WRITTEN {
+        assert_eq!(counts(&file_blocks(page, language)), en, "{language:?}");
+    }
+    for language in [Language::Spanish, Language::French] {
+        assert!(
+            page.file(language)
+                .starts_with(&keys::table(language, None)),
+            "{language:?} key table"
+        );
+    }
     let en = counts(&page.blocks(Language::English));
     for language in Language::ALL {
         let blocks = page.blocks(language);
@@ -649,6 +730,29 @@ fn the_search_ranks_headings_first_and_ignores_accents() {
     assert!(!help.found.is_empty());
     help.key(Key::Backspace, Language::German);
     assert_eq!(help.query.chars().count(), 18);
+}
+
+#[test]
+fn search_finds_translated_headings_without_accents() {
+    for (language, query, heading) in [
+        (
+            Language::Spanish,
+            "reproduccion aleatoria",
+            "Reproducción aleatoria",
+        ),
+        (
+            Language::French,
+            "demarrer en plein ecran",
+            "Démarrer en plein écran",
+        ),
+    ] {
+        let mut help = Help::new("getting-started", None);
+        for c in query.chars() {
+            help.key(Key::Typed(c), language);
+        }
+        assert_eq!(help.page(), "settings");
+        assert_eq!(help.section(0).unwrap().heading, heading);
+    }
 }
 
 #[test]

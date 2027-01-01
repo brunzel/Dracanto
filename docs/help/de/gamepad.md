@@ -47,7 +47,7 @@ X und Y, bei PlayStation Quadrat und Dreieck, machen auf jeder Seite etwas ander
 | Song ziehen | Song ziehen oder verfügbaren Joker einsetzen | QR-Code für Handys zeigen |
 | Statistiken | Ergebnisse löschen | nach Spieler filtern |
 | Open Mic | nächste Gruppe aus der Warteschlange nehmen | einen Gast zum Organisator machen |
-| Ergebnisse | noch einmal singen | die vorgeschlagene Mikrofonverzögerung übernehmen |
+| Ergebnisse | beim normalen Singen den Song wiederholen | die vorgeschlagene Mikrofonverzögerung übernehmen |
 | Einstellungen | die Zeile zurücksetzen | |
 | Mikrofone | Kanal oder Einstellung | das Bild für Handys zeigen |
 | Hilfe | zum Anfang | zum Ende |

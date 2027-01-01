@@ -105,7 +105,8 @@ niemand Punkte.
 Videocollage weiter.
 
 Wählt **Rangliste**, um den Punktestand zu sehen. **Zurück zur Runde**, `Esc`, Rechtsklick
-oder die Zurück-Taste am Gamepad führen wieder zur Songauswahl. Nach dem Song
+oder die Zurück-Taste am Gamepad führen wieder zur Songauswahl. Nach dem Song seht ihr
+zuerst das [Rundenergebnis](scoring.md#ergebnisse-in-der-party). In der **Rangliste**
 geht es mit **Nächste Runde** weiter. Am Ende zeigt die Rangliste, wer gewonnen hat.
 
 <!-- id: People -->
@@ -180,7 +181,9 @@ Ihr könnt die Zahl auf 0 bis 9 einstellen.
 1. Das Los entscheidet, welches Team anfängt. Wählt abwechselnd ein freies Feld mit den
    Pfeiltasten und `Enter` oder per Klick. Auf jedem Feld steht der [Modus](modes.md).
    Bei **Verdeckte Modi** seht ihr ihn erst nach der Wahl.
-2. Beide Teams singen um das Feld. Wer gewinnt, bekommt es, auch wenn das andere Team es
+2. Beide Teams singen um das Feld. Ihr seht die Punkte beider Teams und wer die Runde
+   gewonnen hat. Mit **Spielfeld** geht es zurück zum Brett.
+   Wer gewinnt, bekommt das Feld, auch wenn das andere Team es
    gewählt hat. Im normalen Duell reicht ein Punkt Vorsprung. Wenn ihr den Song abbrecht,
    bleiben dasselbe Team und dasselbe Feld dran.
 3. Gewinnen beide Teams oder keines, bleibt das Feld frei und zeigt ab jetzt **Duell**.

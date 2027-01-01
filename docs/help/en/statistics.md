@@ -76,7 +76,8 @@ These results are no records:
 - the result of a player whose microphone was not working
 - a song without the [line bonus](settings.md#line-bonus), or with
   [Sing together](settings.md#sing-together)
-- a contest round changed by its [mode](modes.md) or handicap, or left early
+- a contest round that ended early, used a handicap or was played outside the
+  [twelve modes with song records](modes.md#song-records)
 
 ## Results from UltraStar
 

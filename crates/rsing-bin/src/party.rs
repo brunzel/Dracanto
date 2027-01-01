@@ -1062,7 +1062,7 @@ impl App {
 
     /// A round that somebody left counts with the points up to then, if the
     /// options say so and somebody has sung. Otherwise it is sung again.
-    pub(super) fn abandoned_round_counts(&mut self) -> bool {
+    pub(super) fn abandoned_round_counts(&mut self, session: &GameplaySession) -> bool {
         let begun = self.contest.begun();
         let Some(game) = &mut self.contest.game else {
             return false;
@@ -1077,6 +1077,7 @@ impl App {
             unchanged: false,
             ..referee.verdict()
         };
+        self.results = session.result_rows();
         self.record_verdict(verdict);
         true
     }
@@ -1090,10 +1091,15 @@ impl App {
                 self.contest.last = Some(verdict);
                 self.contest.recorded = Some(number);
                 self.keep_contest();
-                self.show_contest(Page::Table);
+                self.game.state = AppState::Results;
+                self.open_results();
             }
             // It has its result already, and the table shows it.
-            Err(NotRecorded::Round | NotRecorded::Over) => self.show_contest(Page::Table),
+            Err(NotRecorded::Round | NotRecorded::Over) => {
+                if self.game.state != AppState::Results {
+                    self.show_contest(Page::Table);
+                }
+            }
             Err(why @ (NotRecorded::Songs | NotRecorded::Singers)) => {
                 debug_assert!(false, "round {}: {why:?}", self.contest.round);
                 self.contest_problem(NO_RESULT, true);
@@ -1154,7 +1160,9 @@ impl App {
     /// The last excerpt of a medley in a contest was sung.
     pub(super) fn finish_contest_medley(&mut self) {
         self.finish_contest_round();
-        self.medley.enabled = false;
+        if self.game.state != AppState::Results {
+            self.medley.enabled = false;
+        }
         self.record_medley_round();
     }
 

@@ -46,7 +46,7 @@ X and Y, on a PlayStation Square and Triangle, do something else on each screen:
 | Song draw | draw a song or use a joker if available | show the QR code for phones |
 | Statistics | delete results | filter by player |
 | Open Mic | take the next group off the queue | make a guest the organizer |
-| Results | sing again | accept the suggested mic delay |
+| Results | sing again in normal play | accept the suggested mic delay |
 | Settings | reset the row | |
 | Microphones | channel or setting | show the picture for phones |
 | Help | jump to the beginning | jump to the end |

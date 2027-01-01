@@ -46,11 +46,18 @@ The rule of the mode decides. Several who fulfill it equally share the win. If n
 fulfills it, nobody gets points. With **Settings → Party → Who wins a round →
 Higher score**, the higher score always wins.
 
-Rounds whose mode or handicap changes the result do not count for records and best results, and
-neither do Team Singing and rounds that ended early. They are in the
-[history](statistics.md). Medley rounds count in the contest standings, without individual song records. If a mode can end the
-song early, you see no record to beat, but a
-song that you sing to its end still counts.
+<!-- id: SongRecords -->
+## Song records
+
+You can set a song record in these twelve modes only.
+
+- **Duel**, **Blind**, **Unscored Battle**, **Blind and unscored** and **Blind in Lead**
+- **Secret 5000**, **At least 3500**, **At least 5000**, **At least 7500** and **Reach 7000**
+- **Win by 500** and **Thousand Marks**
+
+The [song statistics rules](statistics.md#how-it-counts) apply to all twelve.
+In every other mode the round counts towards the contest and has no Top 8.
+If a mode can end a song early, this applies even when you sing the whole song.
 
 ## Duel
 

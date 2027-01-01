@@ -46,11 +46,18 @@ Die Regel des Modus entscheidet. Erfüllen sie mehrere gleich gut, teilen sie si
 niemand, bekommt niemand Punkte. Mit **Einstellungen → Party → Wer eine Runde gewinnt →
 Höhere Punktzahl** gewinnt immer die höhere Punktzahl.
 
-Runden, deren Modus oder Handicap das Ergebnis verändert, zählen nicht für Rekorde und Bestwerte, ebenso
-wenig das Teamsingen und Runden, die vorzeitig enden. Sie stehen im
-[Verlauf](statistics.md). Medleys zählen für die Rangliste des Wettkampfs, ohne Rekorde für die einzelnen Songs. Kann ein Modus den Song vorzeitig
-beenden, siehst du keinen Rekord, den du
-schlagen kannst. Ein Song, den du zu Ende singst, zählt trotzdem.
+<!-- id: SongRecords -->
+## Songrekorde
+
+Nur in diesen zwölf Modi kannst du einen Songrekord aufstellen.
+
+- **Duell**, **Blind**, **Ohne Punktestand**, **Blind ohne Punkte** und **Blind in Führung**
+- **Geheime 5000**, **Mindestens 3500**, **Mindestens 5000**, **Mindestens 7500** und **Erreiche 7000**
+- **Sieg mit 500** und **Tausendermarken**
+
+Für alle zwölf gelten die [Regeln der Songstatistik](statistics.md#wie-gezählt-wird).
+In den übrigen Modi zählt die Runde für den Wettkampf. Die Top 8 bleiben ausgeblendet,
+selbst wenn ihr zum Beispiel bei **500 Vorsprung** bis zum Schluss singt.
 
 ## Duell
 
